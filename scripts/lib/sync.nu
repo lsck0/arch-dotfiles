@@ -239,7 +239,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
             try { ^nu --no-config-file ($repo | path join scripts dot.nu) test check } catch { error make {msg: "dot test check found a problem, nothing committed (dot sync --no-verify overrides)"} }
             try { do { cd $repo; ^gitleaks git --staged --redact --no-banner } } catch { error make {msg: "gitleaks found a secret in the staged tree, nothing committed (dot sync --no-verify overrides)"} }
         }
-        generation-commit $repo $fpr
+        if not (generation-commit $repo $fpr) { return }
         $committed = true
     }
     mut tries = 0
@@ -261,7 +261,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
         }
         generated-refresh $repo
         ^git -C $repo add .
-        if $committed { generation-commit $repo $fpr }
+        if $committed and not (generation-commit $repo $fpr) { return }
         $push = ^git -C $repo push --no-recurse-submodules | complete
     }
 }
@@ -277,15 +277,16 @@ def generated-refresh [repo: path]: nothing -> nothing {
     if $check.exit_code != 0 { error make {msg: $"dot internal gen --check failed, nothing committed: ($check.stdout + $check.stderr | str trim)"} }
 }
 
-def generation-commit [repo: path, fpr: string]: nothing -> nothing {
+# Signs and commits the next generation; false when the signature was not given (the passphrase prompt declined or
+# timed out, no key): everything is applied by then, so that is the person's choice to push later, no failure.
+export def generation-commit [repo: path, fpr: string]: nothing -> bool {
     let last = ^git -C $repo log --format=%s | parse --regex '(?m)^Generation: (?<n>\d+)' | get --optional 0.n | default "0" | into int
-    # a passphrase prompt nobody answered (pinentry times out) or a missing key is the person's to fix, no crash
     let run = ^git -C $repo -c gpg.format=openpgp commit $"-S($fpr)" -m $"Generation: ($last + 1)" | complete
     print --raw $run.stdout
-    if $run.exit_code != 0 {
-        let why = $run.stderr | lines | where $it =~ '^gpg: ' | uniq | str join " / " | default --empty ($run.stderr | str trim | lines | last 2 | str join " / ")
-        error make {msg: $"signing Generation ($last + 1) failed \(($why)\): nothing is committed or pushed, the tree stays staged; answer the key's passphrase prompt and dot sync again"}
-    }
+    if $run.exit_code == 0 { return true }
+    let why = $run.stderr | lines | where $it =~ '^gpg: ' | uniq | str join " / " | default --empty ($run.stderr | str trim | lines | last 2 | str join " / ")
+    log-warn $"sync: Generation ($last + 1) not signed \(($why)\): applied, but nothing committed or pushed; the tree stays staged for the next dot sync"
+    false
 }
 
 def luks-header-path [repo: path]: nothing -> path {

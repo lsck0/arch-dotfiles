@@ -4,8 +4,9 @@
 # sync-pull's signature gate: origin's head is merged only when the key bootstrap.sh pins signed it; a head nobody
 # signed, one another key signed, and one whose signer is the key in the pinned file but not the pinned fingerprint
 # are refused with the checkout left where it was. Root runs what a pull brings in, so this is the check that decides
-# it, for the secrets checkout too: it moves only onto a revision a signed generation names.
-use sync.nu [secrets-stray secrets-changed secrets-staged-clear secrets-push secrets-fast-forward sync-pull]
+# it, for the secrets checkout too: it moves only onto a revision a signed generation names. A generation whose
+# signature is not given (a declined passphrase prompt) commits nothing and leaves the tree staged, no failure.
+use sync.nu [secrets-stray secrets-changed secrets-staged-clear secrets-push secrets-fast-forward sync-pull generation-commit]
 use std/assert
 
 const KEY_FILE = "signing.pub.asc"
@@ -200,6 +201,25 @@ def backup-cases [work: path]: nothing -> nothing {
     assert equal (secrets-staged-clear $repo | sort) [keys/clear keys/empty] "staged files under keys/ in clear"
 }
 
+# A key gpg cannot sign with stands in for a declined prompt: false, HEAD where it was, the change still staged.
+def unsigned-cases [work: path, owner: string]: nothing -> nothing {
+    let repo = $work | path join unsigned
+    mkdir $repo
+    git $repo init --quiet
+    "one\n" | save ($repo | path join file)
+    git $repo add file
+    git $repo commit --quiet -m "Generation: 1"
+    let before = head $repo
+    "two\n" | save --force ($repo | path join file)
+    git $repo add file
+    let missing = $owner | str replace --regex '.$' (if ($owner | str ends-with "0") { "1" } else { "0" })
+    assert equal (generation-commit $repo $missing) false "an unsigned generation reports false"
+    assert equal (head $repo) $before "an unsigned generation commits nothing"
+    assert equal (git $repo diff --cached --name-only | str trim) "file" "an unsigned generation leaves the tree staged"
+    assert equal (generation-commit $repo $owner) true "a signed generation commits"
+    assert equal (git $repo log -1 --format=%s | str trim) "Generation: 2" "the next generation's number"
+}
+
 def main []: nothing -> nothing {
     stray-cases
     # short: gpg-agent's socket path has to fit sun_path
@@ -216,6 +236,7 @@ def main []: nothing -> nothing {
                 let owner = key-create owner
                 signature-cases $work $owner (key-create other)
                 secrets-cases $work $owner
+                unsigned-cases $work $owner
                 null
             } catch {|e| $e }
             ^gpgconf --kill all | complete | ignore
