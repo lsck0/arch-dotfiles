@@ -42,8 +42,12 @@ the list. Prompts stay short: one question, the options, at most one line of con
   `~/.config/dotfiles/profile.nuon`.
 - Machine: `server` (not on WSL), `custom`, then each `platforms/<name>.nuon` by `label` (WSL: only `wsl`; `vm`
   hidden). A named pick goes to `/etc/dotfiles/platform`. `server` and `custom` ask hostname, an ssh key (empty:
-  console only), off WSL timezone, locale and secure boot (`own`, `microsoft` default, `off`), and write
-  `/etc/dotfiles/platform.nuon` and `.options.nuon`. `server` is base plus docker; `custom` asks the groups.
+  console only), off WSL timezone, locale and secure boot (`own`, `microsoft` default, `off`; `off` the default when
+  the firmware is not in Setup Mode, the `firmware` step reads it first), and write `/etc/dotfiles/platform.nuon` and
+  `.options.nuon`. `server` is base plus docker; `custom` asks the groups.
+- Esc or Cancel in a question offers back (the previous question, every answer prefilled), again or quit; a refused
+  answer stays in its box under the question's `invalid` text. Off WSL the bootstrap refuses below 2 GiB RAM (MemTotal,
+  less 10% reserve) before any question; argon2id takes a quarter of MemAvailable, at most cryptsetup's 1 GiB.
 
 ## Unattended variables
 

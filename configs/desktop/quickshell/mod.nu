@@ -1,7 +1,10 @@
 use module.nu *
+use ../../core/wallust/scripts/palette.nu [opacity-boost]
 
 export const meta = {
     deps: [desktop/hyprland]
+    # core/wallust: its opacity boost raises the shell's glass (theme.json fx.opacityBoost)
+    reads: [core/wallust]
     packages: {pacman: [cava imagemagick libqalculate pipewire-audio python-gobject qrencode qt6-shadertools quickshell udisks2 websocat wtype zenity]}
 }
 
@@ -149,6 +152,7 @@ def theme-config [cfg: record]: nothing -> record {
         cornerBrackets: $cfg.fx_corner_brackets
         crtFlicker: $cfg.fx_flicker
         matrixRain: $cfg.fx_matrix_rain
+        opacityBoost: (opacity-boost $cfg)
     }
     file-text ($nu.home-dir | path join $CONFIG_DIR theme.json) $"($theme | update fx $fx | to json --indent 2)\n" --in-place
 }

@@ -21,7 +21,8 @@ export const meta = {
     deps: [core/gh]                                   # modules that apply first, any group (theme pass included)
     reads: [base/ssh]                                 # options read from cfg.deps only: no ordering
     packages: {pacman: [btop], native: [], flatpak: {}, nix: []}  # installed versions are in the input hash
-    serial: false                                     # true: runs alone (rustup, a package manager)
+    serial: false                                     # true: runs alone (rewrites a shared file outside its lock)
+    lock: rustup                                      # holders of one name run one at a time, beside the others
     inputs: [configs/secrets/state/repositories]      # more input-hash files (never its own package's binary)
     volatile: false                                   # true: always evaluated (reads machine state)
     backup: {secrets: true}                           # its backup verb writes into secrets: runs only unlocked

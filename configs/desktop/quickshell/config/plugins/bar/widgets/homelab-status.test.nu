@@ -86,5 +86,11 @@ def main [] {
         let got = [$src.links.homepage $src.links.nas $src.nas_ip]
         if $got != [$c.want_homepage $c.want_nas $c.want_nas_ip] { fail $"($c.name): ($got | to nuon)" }
     }
+    # a demand guest (an idle window, as vm-103 media) asleep is no outage; the old enabled = onDemand counts too
+    let demand = $LAB.guests | upsert "9" {name: "9-internal-media", zone: internal, ip: "10.9.0.9", powered: true, idle: "30m", enabled: "true", roles: []}
+        | upsert "10" {name: "10-internal-old", zone: internal, ip: "10.9.0.10", powered: true, idle: null, enabled: onDemand, roles: []}
+    let by_ip = (source-load ($LAB | update guests $demand)).by_ip
+    let flags = ["10.9.0.7" "10.9.0.9" "10.9.0.10"] | each {|ip| $by_ip | get $ip | get onDemand }
+    if $flags != [false true true] { fail $"onDemand of always-on, idle-window, old onDemand: ($flags | to nuon)" }
     minecraft-cases
 }

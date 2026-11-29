@@ -49,6 +49,9 @@ the sync's due logic.
    drops tcp 853 reads `DNS-over-TLS unreachable (port 853 blocked?)` there, in `dot status` and the pending lines,
    with the captive portal window (`pkexec /usr/local/bin/toggle-root portal on && dot apply`) as the way through;
    the first run after which no module waits on the network removes it (`pending-banner-clear` in `scripts/lib/run.nu`).
+   With portmaster up (desktop group) and no name resolving, the reason reads `portmaster resolves no names` and the
+   way is `sudo systemctl stop portmaster.service && dot apply` (until the next boot). A display manager hides these
+   banners; `base/failure-notify`'s `banners-login.service` shows them as a notification at the graphical login.
 
 ## Updating
 

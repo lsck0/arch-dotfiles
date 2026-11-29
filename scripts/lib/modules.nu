@@ -23,7 +23,7 @@ const DISCOVER_ID_LENGTH = 16
 export const ROOT_MODULES = [scripts skills]
 export const SECRETS_GROUP = "secrets"
 export const SECRETS_DATA = ["secrets/keys/**" "secrets/state/**"]
-const META_DEFAULT = {deps: [], packages: {pacman: [], native: [], flatpak: {}, nix: []}, serial: false}
+const META_DEFAULT = {deps: [], packages: {pacman: [], native: [], flatpak: {}, nix: []}, serial: false, lock: null}
 # the lib files modules-eval's child loads beside the module dirs; keep in step with its script
 export const EVAL_LIB = [module.nu cause.nu]
 # a verb or hook evaluated in a child nu is killed past this; a whole layer's batch takes seconds
@@ -33,10 +33,19 @@ export const VERB_WORK_TIMEOUT = 30min
 # a config home no login has: profile-load under it reads no profile and no options but PROFILE_FILE
 const PROFILE_HOME_NONE = "/nonexistent"
 
-# The first word of each non-comment line of a dependencies.txt, none for a missing file.
-export def names-read [file: path]: nothing -> list<string> {
+# The second word of a dependencies.txt line whose group is reached (code, options) but not waited on as a whole: the
+# modules that need one of its modules first say so in meta.deps.
+export const DEPENDENCY_UNORDERED = "unordered"
+
+# The words of each non-comment line of a dependencies.txt, none for a missing file.
+export def dependency-lines [file: path]: nothing -> list<list<string>> {
     if not ($file | path exists) { return [] }
-    open --raw $file | lines | each { split row "#" | first | str trim | split row " " | first } | where $it != ""
+    open --raw $file | lines | each { split row "#" | first | str trim | split row " " | where $it != "" } | where { is-not-empty }
+}
+
+# The names a dependencies.txt lists; --ordered: only those waited on, without the unordered ones.
+export def names-read [file: path, --ordered]: nothing -> list<string> {
+    dependency-lines $file | where {|words| not $ordered or ($words | get --optional 1) != $DEPENDENCY_UNORDERED } | each { first }
 }
 
 # The mod.nu and dependencies.txt files under configs/, absolute. git's index and untracked list in a checkout and its
@@ -107,7 +116,7 @@ def modules-scan [repo: path, markers: list<path>]: nothing -> table {
         let group = if $root { "" } else { $id | path split | first }
         let native = $natives | where dir == $dir | get --optional 0 | default {consts: {}, commands: []}
         let meta = $META_DEFAULT | merge deep --strategy=append ($native.consts.meta? | default {})
-        let sibling_deps = if $root { [] } else { names-read ($dir | path join $DEPENDENCIES) | each {|d| $"($group)/($d)" } }
+        let sibling_deps = if $root { [] } else { names-read ($dir | path join $DEPENDENCIES) --ordered | each {|d| $"($group)/($d)" } }
         {
             id: $id
             group: $group
@@ -225,7 +234,7 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
 
     let group_info = $groups | each {|g|
         let dep_names = (if $g == $SECRETS_GROUP { $groups | where $it != $g } else {
-            names-read ($repo | path join configs $g $DEPENDENCIES) | append (if $g == "base" { [] } else { [base] })
+            names-read ($repo | path join configs $g $DEPENDENCIES) --ordered | append (if $g == "base" { [] } else { [base] })
         } | uniq | where $it in $groups)
         {group: $g, dep_groups: $dep_names, after: ($dep_names | each {|d| $group_id_map | get $d } | flatten | uniq)
             total: ($group_id_map | get $g | length)}

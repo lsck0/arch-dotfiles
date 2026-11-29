@@ -22,6 +22,9 @@ const DESKTOP_ENTRY = "[Desktop Entry]"
 const AGENT_HOMES = {claude: ".claude", copilot: ".copilot", gemini: ".gemini", hermes: ".hermes"}
 # an app rewriting a watched path in bursts would retrigger its hook in a loop
 const HOOK_BRAKE = "StartLimitIntervalSec=1min\nStartLimitBurst=20\n"
+# a burst settles before the hook reads: changes during the wait join the running start, and the hook then sees the
+# last write. Audacity's exit save was about 20 changes in 7 s, which ran into the brake and failed the hook.
+const HOOK_SETTLE = "ExecStartPre=/usr/bin/sleep 2\n"
 const MCP_GATE = path self ../mcp-gate.py
 const MCP_LOCK_KEY_LENGTH = 16
 
@@ -487,7 +490,9 @@ export def user-hook [name: string, script: path, --watch: list<string>, --perma
         "[Unit]" $"Description=($HOOK_WATCH_PREFIX) ($name) hook" "" "[Path]"
     ] ++ ($watch | each { $"PathChanged=($in)" }) ++ ["" "[Install]" "WantedBy=default.target"]
     let install = if $permanent { "\n[Install]\nWantedBy=default.target\n" } else { "" }
-    let service = $"[Unit]\nDescription=($HOOK_RUN_PREFIX) ($name) hook\n(if $no_brake { '' } else { $HOOK_BRAKE })\n[Service]\nType=oneshot\nExecStart=(module-path $script)\n($install)"
+    let brake = if $no_brake { "" } else { $HOOK_BRAKE }
+    let settle = if $no_brake { "" } else { $HOOK_SETTLE }
+    let service = $"[Unit]\nDescription=($HOOK_RUN_PREFIX) ($name) hook\n($brake)\n[Service]\nType=oneshot\n($settle)ExecStart=(module-path $script)\n($install)"
     [
         (file-text ($dir | path join $"($name).path") ($path_unit | to text))
         (file-text ($dir | path join $"($name).service") $service --then [systemctl --user start --no-block $"($name).service"])

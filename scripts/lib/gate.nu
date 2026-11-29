@@ -2,7 +2,7 @@
 
 use ../../configs/core/wallust/scripts/palette.nu
 use platform.nu [platform-errors platform-files]
-use modules.nu [VERBS HOOKS names-read modules-graph modules-discover ROOT_MODULES SECRETS_DATA SECRETS_GROUP]
+use modules.nu [VERBS HOOKS DEPENDENCY_UNORDERED dependency-lines names-read modules-graph modules-discover ROOT_MODULES SECRETS_DATA SECRETS_GROUP]
 use options.nu [options-resolve]
 use pipeline.nu [pipeline-load]
 use cli.nu [jobs]
@@ -96,6 +96,10 @@ def lint-modules []: nothing -> list<string> {
     let groups = ls $configs | where type == dir | get name | path basename
     let deps = $groups | where {|g| $configs | path join $g dependencies.txt | path exists } | each {|g| [$g (names-read ($configs | path join $g dependencies.txt))] } | into record
     let bad_deps = $deps | items {|g, ds| $ds | where $it not-in $groups | each { $"configs/($g)/dependencies.txt: '($in)' is not a group" } } | flatten
+    let bad_marks = glob $"($configs)/**/dependencies.txt" --exclude [secrets/**] | each {|df|
+        dependency-lines $df | where {|w| ($w | length) > 2 or (($w | length) == 2 and $w.1 != $DEPENDENCY_UNORDERED) }
+        | each {|w| $"(rel $df): '($w | str join ' ')', wants a name, then at most ($DEPENDENCY_UNORDERED)" }
+    } | flatten
     let siblings = glob $"($configs)/*/*/**/dependencies.txt" | each {|df|
         let grp = $df | path relative-to $configs | path split | first
         names-read $df | where {|d| not ($configs | path join $grp $d mod.nu | path exists) } | each { $"(rel $df): '($in)' is no module of configs/($grp)" }
@@ -116,7 +120,7 @@ def lint-modules []: nothing -> list<string> {
         $used ++ $metas | uniq | where {|h| $h != $grp and $h not-in $reach_skip and $h in $groups and $h not-in ($deps | get --optional $grp | default []) }
         | each {|h| $"(rel $f): reaches configs/($h), which configs/($grp)/dependencies.txt does not name" }
     } | flatten
-    $bad_deps ++ $siblings ++ $undeclared
+    $bad_deps ++ $bad_marks ++ $siblings ++ $undeclared
 }
 
 # Every module's mod.nu, the root modules' included.

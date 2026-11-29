@@ -20,6 +20,7 @@ use cause.nu [cause-from-error cause-text failure-line failure-is-system names-s
 use online.nu [network-offline]
 use usage.nu [counted]
 use proc.nu [succeeds]
+use fetch.nu [GIT_STALL_LIMITS]
 
 export const INTERNAL = path self internal.nu
 export const PIPELINE_CLI = path self pipeline-cli.nu
@@ -32,6 +33,13 @@ const LFS_FILTER = [
     -c "filter.lfs.clean=git-lfs clean -- %f" -c "filter.lfs.smudge=git-lfs smudge -- %f"
     -c "filter.lfs.process=git-lfs filter-process" -c filter.lfs.required=true
 ]
+# the whole lfs pull's bound past GIT_STALL_LIMITS, which end a stalled one sooner: every object (about 300 MB) at
+# 1 Mbit/s fits; GNU timeout's units, not nushell's
+const LFS_PULL_TIMEOUT = "1h"
+const LFS_PULL_KILL_AFTER = "10s"
+const EXIT_TIMED_OUT = 124
+# a pull that failed (a stall, a link drop) before its bound gets these waits, then one more try each
+const LFS_PULL_WAITS = [10sec 30sec]
 const FLATPAK_SYSTEM_EXPORTS = "/var/lib/flatpak/exports/share"
 const FLATPAK_USER_EXPORTS = ".local/share/flatpak/exports/share"
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
@@ -394,8 +402,26 @@ def --env config-report [ran: record]: nothing -> nothing {
 # What root's config stage needs from the user first: the unlocked secrets and the lfs objects.
 def secrets-ready []: nothing -> nothing {
     if (profile-has secrets) { try { yubikey-unlock } catch {|e| fail (failure-line "dot secrets unlock" null (cause-text (cause-from-error $e))) } }
-    if (which git-lfs | is-not-empty) {
-        try { ^git -C $REPO ...$LFS_FILTER lfs pull } catch {|e| fail (failure-line "git lfs pull" null (cause-text (cause-from-error $e))) }
+    if (which git-lfs | is-not-empty) { lfs-pull }
+}
+
+# git lfs pull under its bound, again after each of LFS_PULL_WAITS while it fails short of it; the last failure into
+# this run's failures.
+def lfs-pull []: nothing -> nothing {
+    let argv = [timeout $"--kill-after=($LFS_PULL_KILL_AFTER)" $LFS_PULL_TIMEOUT git -C $REPO ...$GIT_STALL_LIMITS ...$LFS_FILTER lfs pull]
+    for wait in ($LFS_PULL_WAITS | append null) {
+        let failed = try { run-external ...$argv; null } catch {|e| $e }
+        if $failed == null { return }
+        if $failed.exit_code? == $EXIT_TIMED_OUT {
+            fail (failure-line "git lfs pull" null $"ran past its ($LFS_PULL_TIMEOUT) bound, killed")
+            return
+        }
+        if $wait == null {
+            fail (failure-line "git lfs pull" null (cause-text (cause-from-error $failed)))
+            return
+        }
+        log-note $"git lfs pull failed, again in ($wait)"
+        sleep $wait
     }
 }
 

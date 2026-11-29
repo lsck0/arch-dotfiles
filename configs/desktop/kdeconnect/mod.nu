@@ -1,4 +1,5 @@
-# The phone link: KDE Connect's daemon starts from its XDG autostart entry and on D-Bus activation; `phone` sends to it.
+# The phone link: KDE Connect's daemon starts from its XDG autostart entry and on D-Bus activation, both only in a
+# graphical session; `phone` sends to it.
 use module.nu *
 use ini.nu [ini-rows]
 
@@ -39,6 +40,9 @@ export const options = {
 }
 
 const CLIPBOARD_PLUGIN = "kdeconnect_clipboard"
+# the user dir's activation file shadows the package's, which would start the daemon on any login
+const DBUS_SERVICE = "org.kde.kdeconnect.service"
+const DBUS_RELOAD = [busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig]
 const DEVICES_PATH = "/modules/kdeconnect/devices"
 
 # a running daemon keeps a device's plugins loaded until told to reload them; a stopped one reads the config on start
@@ -58,6 +62,8 @@ export def link [cfg: record] {
     let plugins = {Plugins: ($PLUGINS_GOVERNED | each {|p| {$"($p)Enabled": ($p not-in $cfg.plugins_off | into string)} } | into record)}
     [
         (link-commands scripts/phone.nu)
+        (unit-file services/kdeconnectd.service)
+        (file-copy $"config/($DBUS_SERVICE)" (xdg data dbus-1 services $DBUS_SERVICE) --then $DBUS_RELOAD)
         ($ids | each {|id| ini-merge ($config | path join $id $CLIPBOARD_PLUGIN config) $clipboard })
         ($ids | each {|id| ini-merge ($config | path join $id config) $plugins --then (device-plugins-reload $id) })
     ]

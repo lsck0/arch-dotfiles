@@ -150,7 +150,8 @@ QtObject {
   component TranslucencyTokens: QtObject {
     readonly property bool light: Palette.isLight([Colors.background.r, Colors.background.g, Colors.background.b],
       Theme.values.lightLuminance)
-    readonly property real shell: light ? Palette.OPACITY_SHELL_LIGHT : Palette.OPACITY_SHELL
+    readonly property real shell: Math.min(1, (light ? Palette.OPACITY_SHELL_LIGHT : Palette.OPACITY_SHELL)
+      + Theme.values.opacityBoost)
     readonly property real scrim: 0.55
   }
   readonly property TranslucencyTokens translucency: TranslucencyTokens {}

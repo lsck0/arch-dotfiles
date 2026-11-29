@@ -1,0 +1,13 @@
+[Unit]
+Description=KDE Connect daemon
+# a Qt app that aborts without a display: D-Bus activation from a console login is refused instead, without failing
+# the unit, and the daemon goes with the graphical session
+Requisite=graphical-session.target
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.kde.kdeconnect
+ExecStart=/usr/bin/kdeconnectd
+Slice=app.slice

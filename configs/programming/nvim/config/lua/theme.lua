@@ -4,27 +4,97 @@ local WAL = (vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/"
 local MARKER = WAL .. "nvim_theme"
 local STYLE_JSON = (vim.env.XDG_CONFIG_HOME or (vim.env.HOME .. "/.config")) .. "/dotfiles/style.json"
 
+-- every themes/*.json by name (theme.test.nu); wal draws a theme no colorscheme ports from its palette
 local COLORSCHEMES = {
+    ["alucard"] = "wal",
+    ["atuel"] = "wal",
+    ["atuel-light"] = "wal",
     ["ayu-dark"] = "ayu-dark",
     ["ayu-light"] = "ayu-light",
     ["ayu-mirage"] = "ayu-mirage",
+    ["bamboo"] = "bamboo",
+    ["bamboo-light"] = "bamboo-light",
+    ["carbonfox"] = "carbonfox",
     ["catppuccin-frappe"] = "catppuccin-frappe",
     ["catppuccin-latte"] = "catppuccin-latte",
     ["catppuccin-macchiato"] = "catppuccin-macchiato",
     ["catppuccin-mocha"] = "catppuccin-mocha",
+    ["cyberdream"] = "cyberdream",
+    ["cyberdream-light"] = "cyberdream-light",
+    ["dayfox"] = "dayfox",
     ["dracula"] = "dracula",
+    ["edge-dark"] = "edge",
+    ["edge-light"] = "edge",
+    ["everforest-dark"] = "everforest",
+    ["everforest-dark-soft"] = "everforest",
+    ["everforest-light"] = "everforest",
+    ["everforest-light-soft"] = "everforest",
+    ["flexoki-dark"] = "flexoki-dark",
+    ["flexoki-light"] = "flexoki-light",
+    ["github-dark"] = "github_dark",
+    ["github-light"] = "github_light",
+    ["gruber-darker"] = "gruber-darker",
+    ["gruber-darker-light"] = "wal",
     ["gruvbox-dark"] = "gruvbox",
     ["gruvbox-dark-soft"] = "gruvbox",
     ["gruvbox-light"] = "gruvbox",
     ["gruvbox-light-soft"] = "gruvbox",
+    ["iceberg-dark"] = "iceberg",
+    ["iceberg-light"] = "iceberg",
+    ["kanagawa"] = "kanagawa-wave",
+    ["kanagawa-lotus"] = "kanagawa-lotus",
+    ["kanso-mist"] = "kanso-mist",
+    ["kanso-pearl"] = "kanso-pearl",
+    ["kanso-zen"] = "kanso-zen",
+    ["light-owl"] = "wal",
+    ["melange-dark"] = "melange",
+    ["melange-light"] = "melange",
+    ["modus-operandi"] = "modus_operandi",
+    ["modus-vivendi"] = "modus_vivendi",
+    ["monokai"] = "monokai",
+    ["moonfly"] = "moonfly",
     ["night-owl"] = "night-owl",
+    ["nightfox"] = "nightfox",
     ["nord"] = "nord",
     ["one-dark"] = "onedark",
+    ["one-light"] = "onedark",
+    ["playstation"] = "wal",
+    ["playstation-light"] = "wal",
+    ["poimandres"] = "poimandres",
+    ["poimandres-white"] = "wal",
     ["pywal"] = "wal",
+    ["rose-pine"] = "rose-pine-main",
+    ["rose-pine-dawn"] = "rose-pine-dawn",
+    ["rose-pine-moon"] = "rose-pine-moon",
+    ["selenized-dark"] = "selenized",
+    ["selenized-light"] = "selenized",
+    ["shien"] = "wal",
+    ["shien-light"] = "wal",
+    ["solarized-dark"] = "solarized",
+    ["solarized-dawn"] = "solarized",
+    ["terafox"] = "terafox",
     ["tokyo-night"] = "tokyonight-night",
     ["tokyo-night-day"] = "tokyonight-day",
     ["tokyo-night-storm"] = "tokyonight-storm",
+    ["vesper"] = "vesper",
+    ["vesper-light"] = "wal",
     ["void"] = "tokyonight-night",
+    ["zenbones"] = "zenbones",
+    ["zenbones-light"] = "zenbones",
+}
+-- A variant the colorscheme reads from its config at load; every theme of that colorscheme sets its own, as the
+-- plugin keeps the last one.
+local EVERFOREST_BACKGROUND = {
+    ["everforest-dark"] = "medium",
+    ["everforest-dark-soft"] = "soft",
+    ["everforest-light"] = "medium",
+    ["everforest-light-soft"] = "soft",
+}
+local GRUVBOX_CONTRAST = {
+    ["gruvbox-dark"] = "",
+    ["gruvbox-dark-soft"] = "soft",
+    ["gruvbox-light"] = "",
+    ["gruvbox-light-soft"] = "soft",
 }
 -- no marker (or an empty one) means the stock theme; a bad name or a failed apply falls back to FALLBACK
 local DEFAULT = "ayu-dark"
@@ -232,6 +302,16 @@ function M.apply(name)
     name = name and name ~= "" and name or DEFAULT
     current = name
     local colorscheme = COLORSCHEMES[name] or FALLBACK
+    if EVERFOREST_BACKGROUND[name] then
+        vim.g.everforest_background = EVERFOREST_BACKGROUND[name]
+    end
+    if GRUVBOX_CONTRAST[name] then
+        require("gruvbox").setup({ contrast = GRUVBOX_CONTRAST[name] })
+    end
+    if colorscheme == "onedark" then
+        -- onedark keeps a light style it once loaded with, even on a dark background
+        vim.g.onedark_config = nil
+    end
     local background = background_from_wal()
     if background and background ~= vim.o.background then
         -- unset first: setting 'background' reloads the outgoing colorscheme

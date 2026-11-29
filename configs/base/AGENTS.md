@@ -25,7 +25,8 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   `/run/trusted-network` feeds the firewall's `trusted_links` sets, tor-router and the persona; `/run/home-network`
   the homelab wiring. The homelab mirror also comes back first on wg0. `toggle-portal` opens a captive portal window
   for `portal_window_s` (default 300) on every foreign link (the dispatcher's `<iface> portal`), off ends it early.
-  The MAC is one per network and boot (`connection.stable-id`), never the hardware one.
+  The MAC is one per network and boot (`connection.stable-id`), never the hardware one, except on a home wifi profile
+  and on ethernet where `home_wired` holds (detected on a desktop or vm): a laptop's wired link is never home.
 - `ssh` and `nftables`: sshd listens on `base/ssh.port` behind a three-port knock (`base/ssh.knock`, held open for
   `base/nftables.ssh_knock_window`); `sshk` and `wake-pc` knock first, 22 is the endlessh tarpit. `wake-pc` and
   programming/offload wake and reach the desktop through one library, `ssh/scripts/wake.nu` (`host-wake`). New

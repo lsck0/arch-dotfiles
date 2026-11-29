@@ -1,10 +1,11 @@
 use module.nu *
 use secrets.nu [owner-system-unlocked]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light passes quantize readable-on wal-colors-file]
+use ../../core/wallust/scripts/palette.nu [RADIUS_PX EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light passes quantize readable-on wal-colors-file]
 use ../../core/wallust/scripts/font.nu [font-load]
 
 export const meta = {
     deps: [desktop/qutebrowser]
+    reads: [core/wallust]
     packages: {pacman: [espeak-ng firefox plasma-browser-integration python-pywalfox speech-dispatcher]}
     inputs: [
         "~/.config/mozilla/firefox/profiles.ini"
@@ -81,6 +82,8 @@ const POLICIES = "/etc/firefox/policies/policies.json"
 # secrets group; found by name, so the public tree names no module
 const SECRETS_DIR = path self ../../secrets
 const PYWALFOX_HOST = ".mozilla/native-messaging-hosts/pywalfox.json"
+const PLASMA_HOST = ".mozilla/native-messaging-hosts/org.kde.plasma.browser_integration.json"
+const PLASMA_HOST_BIN = "/usr/bin/plasma-browser-integration-host"
 # the headless run is ended on purpose; profiles.ini is its result
 export const HEADLESS_TIMEOUT = "20"
 const SEARCH_OFF_HOMELAB = {
@@ -101,9 +104,9 @@ def tor-profiles []: nothing -> list<path> {
     mozilla-profiles ($nu.home-dir | path join $TOR_INI)
 }
 
-def chrome-style []: nothing -> string {
+def chrome-style [boost: float]: nothing -> string {
     let percent = {|opacity| $"($opacity * 100 | math round)%" }
-    $":root {\n    --rtk-radius: ($RADIUS_PX)px;\n    --rtk-edge-alpha: (do $percent $EDGE_ALPHA);\n    --appshell-opacity: (do $percent $OPACITY_SHELL_LIGHT);\n}\n@media \(prefers-color-scheme: dark\) {\n    :root {\n        --appshell-opacity: (do $percent $OPACITY_SHELL);\n    }\n}\n"
+    $":root {\n    --rtk-radius: ($RADIUS_PX)px;\n    --rtk-edge-alpha: (do $percent $EDGE_ALPHA);\n    --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL_LIGHT $boost));\n}\n@media \(prefers-color-scheme: dark\) {\n    :root {\n        --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL $boost));\n    }\n}\n"
 }
 
 # pywalfox install's manifest, pointed at pywalfox-host.sh instead of the package's main.sh
@@ -121,6 +124,20 @@ def pywalfox-host []: nothing -> list<record> {
     ]
 }
 
+# the package's manifest, shadowed by a user one pointed at plasma-host.sh
+def plasma-host []: nothing -> list<record> {
+    if not ($PLASMA_HOST_BIN | path exists) { return [] }
+    let host = xdg data dotfiles plasma-browser-integration-host
+    let manifest = {
+        name: org.kde.plasma.browser_integration, description: "Native connector for KDE Plasma"
+        path: $host, type: stdio, allowed_extensions: [plasma-browser-integration@kde.org]
+    }
+    [
+        (file-render scripts/plasma-host.sh $host {HOST: $PLASMA_HOST_BIN} --mode 755)
+        (file-text ($nu.home-dir | path join $PLASMA_HOST) $"($manifest | to json --indent 2)\n")
+    ]
+}
+
 export def link [cfg: record] {
     let root = $nu.home-dir | path join $HOME_DIR
     let ini = $root | path join profiles.ini
@@ -133,7 +150,7 @@ export def link [cfg: record] {
         (mozilla-profiles $ini | each {|dir|
             [
                 (file-copy config/userChrome.css ($dir | path join chrome userChrome.css))
-                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style) --generated)
+                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style (opacity-boost $cfg)) --generated)
                 (file-render config/user.js ($dir | path join user.js) {HOME: $nu.home-dir})
             ]
         })
@@ -142,11 +159,12 @@ export def link [cfg: record] {
             let chrome = "@import url('dotfiles-colors.css');\n" + (open --raw config/userChrome.css)
             [
                 (file-text ($dir | path join chrome userChrome.css) $chrome)
-                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style) --generated)
+                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style (opacity-boost $cfg)) --generated)
                 (file-copy config/user-tor.js ($dir | path join user.js))
             ]
         })
         (pywalfox-host)
+        (plasma-host)
         (if (which speech-dispatcher | is-not-empty) {
             [
                 (unit-enable speech-dispatcher.socket --now)

@@ -30,8 +30,8 @@ export const options = {
     home_wired: {
         type: bool?
         default: null
-        doc: ("Ethernet keeps its hardware MAC and IPv6, so a home gateway can vouch for it (a desktop); null detects "
-            + "it from the form factor")
+        doc: ("Ethernet keeps its hardware MAC and IPv6, so a home gateway can vouch for it (a desktop, a vm); null "
+            + "detects it from the form factor")
         label: "Wired is home"
     }
     wake_on_lan: {
@@ -113,9 +113,11 @@ def ethernet-up []: nothing -> bool {
         | any {|n| (file-trim ($n | path join carrier) "0") == "1" }
 }
 
+# A vm's nic is its host's virtual one, on the host's network wherever the host goes: its mac, the one the vm was given,
+# tells no foreign network anything, so it stays, and the install's home answer can hold (VM run S-A).
 export def detect [cfg: record]: nothing -> record {
     let desktop = $env.FORM_FACTOR? == "desktop"
-    {home_wired: $desktop, wifi_radio: (not ($desktop and (ethernet-up)))}
+    {home_wired: ($desktop or $env.FORM_FACTOR? == "vm"), wifi_radio: (not ($desktop and (ethernet-up)))}
 }
 
 def has-modem []: nothing -> bool {

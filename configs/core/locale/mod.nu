@@ -54,6 +54,7 @@ const X11_KEYBOARD = "/etc/X11/xorg.conf.d/00-keyboard.conf"
 const REGDOM = "/etc/conf.d/wireless-regdom"
 const ZONES = "/usr/share/zoneinfo/zone1970.tab"
 const XKB_MODEL = "pc105"
+const KBD_MODEL_MAP = "/usr/share/systemd/kbd-model-map"
 const LOCALE_BASE = "en_US.UTF-8"
 const FORMAT_CATEGORIES = [LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMENT LC_ADDRESS LC_TELEPHONE LC_NAME]
 
@@ -61,6 +62,16 @@ const FORMAT_CATEGORIES = [LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMEN
 def x11-keyboard []: nothing -> list<string> {
     let conf = if ($X11_KEYBOARD | path exists) { open --raw $X11_KEYBOARD } else { "" }
     [XkbLayout XkbVariant XkbOptions] | each {|key| $conf | parse --regex ('"' + $key + '"\s+"(?<v>[^"]*)"') | get --optional 0.v | default "" }
+}
+
+# The console keymap for an xkb layout and variant (the first of several): the one vconsole.conf names while
+# kbd-model-map pairs it with them (the install's de-latin1), else the first row that does, null for none. localectl's
+# own conversion weighs the model and turns us into us-acentos, with dead ' and " keys.
+export def console-keymap [layout: string, variant: string, current: string, map: string]: nothing -> any {
+    let want = {layout: ($layout | split row "," | first), variant: ($variant | split row "," | first | default --empty "-")}
+    let rows = $map | lines | where not ($it =~ '^\s*(#|$)') | parse --regex '^(?<console>\S+)\s+(?<layout>\S+)\s+\S+\s+(?<variant>\S+)'
+    | where layout == $want.layout and variant == $want.variant | get console
+    if $current in $rows { $current } else { $rows | get --optional 0 }
 }
 
 def zone-country []: nothing -> any {
@@ -93,11 +104,18 @@ export def system [cfg: record] {
     let conf = [[LANG $lang]] ++ $formats | where $it.1 != null | each { $"($in.0)=($in.1)" }
     let keyboard = [$cfg.keyboard_layout ($cfg.keyboard_variant | default "") ($cfg.keyboard_options | default [] | str join ",")]
     let current = x11-keyboard
+    let console_now = env-file-load $VCONSOLE | get --optional KEYMAP | default ""
+    let console = if $cfg.keyboard_layout == null or not ($KBD_MODEL_MAP | path exists) { null } else {
+        console-keymap $cfg.keyboard_layout ($cfg.keyboard_variant | default "") $console_now (open --raw $KBD_MODEL_MAP)
+    }
     [
         (file-text /etc/locale.gen $locale_gen --generated --then [locale-gen])
         (if ($conf | is-not-empty) { file-text $LOCALE_CONF ($conf | to text) --generated })
         (if $cfg.keyboard_layout != null and $env.FORM_FACTOR? != "wsl" and $keyboard != $current {
-            exec keymap ([localectl set-x11-keymap $cfg.keyboard_layout $XKB_MODEL] ++ ($keyboard | skip 1))
+            exec keymap ([localectl set-x11-keymap --no-convert $cfg.keyboard_layout $XKB_MODEL] ++ ($keyboard | skip 1))
+        })
+        (if $console != null and $env.FORM_FACTOR? != "wsl" and $console != $console_now {
+            exec console-keymap [localectl set-keymap --no-convert $console]
         })
         (if $cfg.wifi_country != null and ($REGDOM | path exists) {
             file-text $REGDOM $"WIRELESS_REGDOM=\"($cfg.wifi_country)\"\n" --generated

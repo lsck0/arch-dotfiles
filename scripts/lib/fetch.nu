@@ -5,6 +5,10 @@ use online.nu [remote-pending]
 
 # git has no retry of its own: a remote's 5xx or 429 gets these waits before the fetch fails (curl retries files itself)
 const GIT_RETRY_WAITS = [5sec 20sec]
+# a dead connection never errors on its own (VM run b2r: a 3 min link drop hung git lfs pull for 2 h): git's own http
+# (a fetch, a partial clone's lazy blob fetch) gives up under 1 kB/s for a minute, as curl's downloads below do, and
+# git-lfs's client after 30 s without a read or write, its default pinned. As -c, they reach git-lfs and its own gits.
+export const GIT_STALL_LIMITS = [-c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 -c lfs.activitytimeout=30]
 
 def fetch-cache []: nothing -> path {
     if (is-admin) { "/var/cache/dotfiles/fetch" } else { xdg cache dotfiles fetch }
@@ -87,13 +91,13 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
 export def fetch-git-run [url: string, commit: string, dir: path]: nothing -> nothing {
     if (fetch-git-done $commit $dir) { return }
     ^git init -q $dir
-    mut got = ^git -C $dir fetch -q --depth 1 $url $commit | complete
+    mut got = ^git -C $dir ...$GIT_STALL_LIMITS fetch -q --depth 1 $url $commit | complete
     for wait in $GIT_RETRY_WAITS {
         if $got.exit_code == 0 or (remote-pending $got.stderr) == null { break }
         sleep $wait
-        $got = ^git -C $dir fetch -q --depth 1 $url $commit | complete
+        $got = ^git -C $dir ...$GIT_STALL_LIMITS fetch -q --depth 1 $url $commit | complete
     }
     if $got.exit_code != 0 { error make {msg: $"git fetch of ($url) failed: ($got.stderr | str trim | lines | last)"} }
     ^git -C $dir -c advice.detachedHead=false checkout -q $commit
-    ^git -C $dir submodule -q update --init --recursive --depth 1
+    ^git -C $dir ...$GIT_STALL_LIMITS submodule -q update --init --recursive --depth 1
 }

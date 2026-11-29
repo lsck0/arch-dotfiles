@@ -41,6 +41,35 @@ return {
     { "oxfist/night-owl.nvim", lazy = true },
     { "Mofiqul/dracula.nvim", lazy = true },
     { "navarasu/onedark.nvim", lazy = true },
+    { "EdenEast/nightfox.nvim", lazy = true },
+    { "rebelot/kanagawa.nvim", lazy = true },
+    { "rose-pine/neovim", name = "rose-pine", lazy = true },
+    { "sainnhe/everforest", lazy = true },
+    { "sainnhe/edge", lazy = true },
+    { "projekt0n/github-nvim-theme", lazy = true },
+    { "miikanissi/modus-themes.nvim", lazy = true },
+    { "scottmckendry/cyberdream.nvim", lazy = true },
+    -- bamboo-light sets an option of the config its setup creates
+    { "ribru17/bamboo.nvim", lazy = true, opts = {} },
+    { "kepano/flexoki-neovim", lazy = true },
+    { "savq/melange-nvim", lazy = true },
+    { "bluz71/vim-moonfly-colors", lazy = true },
+    { "cocopon/iceberg.vim", lazy = true },
+    { "olivercederborg/poimandres.nvim", lazy = true },
+    { "webhooked/kanso.nvim", lazy = true },
+    { "datsfilipe/vesper.nvim", lazy = true },
+    {
+        "zenbones-theme/zenbones.nvim",
+        lazy = true,
+        -- its plain vim colorscheme, without the lush.nvim dependency
+        init = function()
+            vim.g.zenbones_compat = 1
+        end,
+    },
+    { "tanvirtin/monokai.nvim", lazy = true },
+    { "ishan9299/nvim-solarized-lua", lazy = true },
+    { "calind/selenized.nvim", lazy = true },
+    { "blazkowolf/gruber-darker.nvim", lazy = true },
 
     { "romgrk/barbar.nvim", event = "VeryLazy", opts = { sidebar_filetypes = { ["neo-tree"] = true } } },
 

@@ -33,6 +33,8 @@ export def link [cfg: record] {
             --delay 1h)
         # not --now: the notice belongs to the next login, not the middle of a run
         (unit-file services/failures-login.service --values {DOTFILES: $env.DOTFILES} --enable)
+        # ly holds tty1, where agetty would show the install chain's /etc/issue.d banners
+        (unit-file services/banners-login.service --enable)
         (unit-enable system-notify.service --now)
         (unit-switch update-check.timer (which checkupdates | is-not-empty))
         (unit-enable doctor-check.timer)

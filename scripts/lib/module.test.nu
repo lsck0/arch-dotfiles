@@ -6,11 +6,21 @@
 # unit-timer's text (key order, Persistent with a calendar, the mains condition) and enabling, and xwayland-scale-for
 # (the compositor's option, else its monitors' main scale, else the form factor's), skill-dirs and skills-link, and
 # sync-link (linked only while the live dir is absent, empty or with --same identical; otherwise left with a note),
-# and group-members-remove (one gpasswd -d per member /etc/group lists, nothing for a group without members).
-use module.nu [desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
+# and group-members-remove (one gpasswd -d per member /etc/group lists, nothing for a group without members), and
+# user-hook's service (a burst settles before the hook runs; --no-brake has neither the wait nor the start limit).
+use module.nu [user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
 use std/assert
 
+def hook-cases []: nothing -> nothing {
+    let braked = user-hook t scripts/x.nu --watch ["%h/x"] | get 1.content
+    assert ($braked | str contains "StartLimitBurst=") "a hook keeps its start limit"
+    assert ($braked =~ 'ExecStartPre=/usr/bin/sleep 2\nExecStart=') $"a hook waits before it runs:\n($braked)"
+    let bare = user-hook t scripts/x.nu --no-brake --watch ["%h/x"] | get 1.content
+    assert not ($bare =~ 'StartLimitBurst=|ExecStartPre=') $"--no-brake has neither:\n($bare)"
+}
+
 def main [] {
+    hook-cases
     let action = "\n[Desktop Action new]\nExec=app --new\nIcon=new\n"
     let entry = $"[Desktop Entry]\nName=App\nExec=app %U\nX-Key.a=1\nName[de]=Anw\n($action)"
     let cases = [

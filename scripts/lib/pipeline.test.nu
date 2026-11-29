@@ -180,7 +180,8 @@ def alive-cases [work: path]: nothing -> nothing {
 # rows that are no native module (ok, nothing run) or carry a plan error (failed): the scheduler alone decides
 def row [id: string, after: list<string>, --deps: list<string> = [], --pending: string, --error: string]: nothing -> record {
     {
-        id: $id, dir: "/nonexistent", after: $after, deps: $deps, level: 0, serial: false, cfg: {}, options: {}, force: false
+        id: $id, dir: "/nonexistent", after: $after, deps: $deps, level: 0, serial: false, lock: null, cfg: {}, options: {}
+        force: false
         native: ($error != null), skipped: false, input: "", prev: [], actions: [], error: $error, pending: $pending
     }
 }
@@ -232,6 +233,7 @@ const FAKE_MODULE = 'use module.nu *
 export def link [cfg: record] { if $cfg.hang { ^sleep 300 }; [] }
 export def hang [pidfile: string] { ^sh -c $"setsid sleep 300 & echo $! > ($pidfile); sleep 300" }
 export def mark [file: string] { touch $file }
+export def hold [file: string] { date now | into int | save $"($file).start"; ^sleep 1; date now | into int | save $"($file).end" }
 export def refuse [code: string] { error make {msg: $"git fetch of https://example.invalid failed: fatal: unable to access: The requested URL returned error: ($code)"} }
 '
 const STEP_BOUND = 2sec
@@ -246,9 +248,9 @@ def fake-module [work: path, name: string]: nothing -> path {
     $dir
 }
 
-def native-row [id: string, dir: path, actions: list<record>, --deps: list<string> = []]: nothing -> record {
+def native-row [id: string, dir: path, actions: list<record>, --deps: list<string> = [], --lock: string]: nothing -> record {
     {
-        id: $id, dir: $dir, after: $deps, deps: $deps, level: 0, serial: false, cfg: {}, options: {}, force: false
+        id: $id, dir: $dir, after: $deps, deps: $deps, level: 0, serial: false, lock: $lock, cfg: {}, options: {}, force: false
         native: true, skipped: false, input: "input", prev: [], actions: $actions, error: null, pending: null
     }
 }
@@ -286,6 +288,24 @@ def step-timeout-cases [work: path]: nothing -> nothing {
     let pid = try { open --raw $pidfile | str trim } catch { "" }
     assert not equal $pid "" "step timeout: the step never started its grandchild"
     if (pid-alive $pid) { ^kill -KILL $pid; error make {msg: $"step timeout: the setsid'd grandchild ($pid) outlived the timeout"} }
+}
+
+# Two holders of one lock never overlap; a module without it starts beside the first, where serial would wait.
+def lock-cases [work: path]: nothing -> nothing {
+    let dir = fake-module $work lock
+    let span_of = {|name| let f = $work | path join $name; {start: (open --raw $"($f).start" | into int), end: (open --raw $"($f).end" | into int)} }
+    let rows = [a b c] | each {|n|
+        let id = $"l/($n)"
+        let action = step-action $id (step hold ($work | path join $n))
+        if $n == "c" { native-row $id $dir [$action] } else { native-row $id $dir [$action] --lock rustup }
+    }
+    let run = apply-native $work $rows "file:///"
+    assert equal $run.failures [] $"lock: FAILURES lines ($run.failures | to nuon)"
+    let a = do $span_of a
+    let b = do $span_of b
+    let c = do $span_of c
+    assert (($a.end <= $b.start) or ($b.end <= $a.start)) $"lock: holders of one lock overlapped: a ($a | to nuon), b ($b | to nuon)"
+    assert ($c.start < ([$a.end $b.end] | math min)) $"lock: the unlocked module waited on the lock: c ($c | to nuon)"
 }
 
 def network-cases [work: path]: nothing -> nothing {
@@ -326,6 +346,7 @@ def remote-pending-cases []: nothing -> nothing {
         ["dns" "fatal: unable to access 'https://x/': Could not resolve host: x" "the remote did not resolve, retried on the next apply"]
         ["docker timeout" "Get \"https://registry.example/v2/\": context deadline exceeded" "the remote timed out, retried on the next apply"]
         ["uv timeout" "error sending request for url (https://pypi.org/simple/jiter/) / cause: operation timed out" "the remote timed out, retried on the next apply"]
+        ["git stalled" "fatal: unable to access 'https://x/': Operation too slow. Less than 1024 bytes/sec transferred the last 60 seconds" "the remote timed out, retried on the next apply"]
         ["gone" "Caused by: http status: 404" null]
         ["forbidden" "The requested URL returned error: 403" null]
         ["own failure" "blender -c extension build exited 1" null]
@@ -572,6 +593,7 @@ def main [] {
     alive-cases $work
     apply-cases
     step-timeout-cases $work
+    lock-cases $work
     network-cases $work
     remote-pending-cases
     requires-cases $work

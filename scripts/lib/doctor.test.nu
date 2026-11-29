@@ -5,9 +5,10 @@
 # systemd-run without --unit is its caller's, not a failed unit to report. The
 # printed lines put what needs action first and end on the count of each level. A package installed at a version no repo
 # carries is a stuck candidate, one an own build carries is not; core dumps are one note, the most frequent first.
-# Pending lines are notes; one with DNS-over-TLS blocked adds its own way through, never the untrusted_policy one.
+# Pending lines are notes; one with DNS-over-TLS blocked or portmaster resolving no names adds its own way through,
+# never the untrusted_policy one.
 use doctor.nu [luks-reports crash-reports packages-reports pending-reports doctor-lines units-owned stuck-candidates stuck-reports cores-reports]
-use online.nu [OFFLINE_PENDING DNS_TLS_PENDING]
+use online.nu [OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert
 
 const UUID = "39244fe4-3a83-414e-aa5e-f1a17f10057d"
@@ -122,6 +123,9 @@ def pending-cases []: nothing -> nothing {
     assert equal ($blocked | get level) [note note note] $"pending dot blocked: ($blocked | to nuon)"
     assert ($blocked | last | get text | str contains "allow tcp 853 out") $"pending dot blocked, no way through: ($blocked | to nuon)"
     assert not ($blocked.text | any { str contains "untrusted_policy" }) $"pending dot blocked names the policy: ($blocked | to nuon)"
+    let filtered = pending-reports [$"desktop/obsidian: ($PORTMASTER_PENDING)" $"desktop/plasma: ($PORTMASTER_PENDING)"]
+    assert equal ($filtered | get level) [note note note] $"pending portmaster: ($filtered | to nuon)"
+    assert ($filtered | last | get text | str contains "sudo systemctl stop portmaster.service && dot apply") $"pending portmaster, no way through: ($filtered | to nuon)"
 }
 
 def main []: nothing -> nothing {

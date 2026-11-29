@@ -39,7 +39,7 @@ export const THEME_VERB_TIMEOUT = 60sec
 const RESULT_NONE = {ok: true, pending: null, log: "", outcomes: [], error: null}
 # a planned row of a module outside the graph: one gone from the repo, or one whose mod.nu does not parse
 const ROW_OUTSIDE = {
-    after: [], deps: [], level: 0, serial: false, cfg: {}, options: {}, force: false, pending: null, native: true, skipped: false
+    after: [], deps: [], level: 0, serial: false, lock: null, cfg: {}, options: {}, force: false, pending: null, native: true, skipped: false
     input: "", prev: [], actions: [], error: null
 }
 
@@ -526,7 +526,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
     let planned_by = $planned | each {|p| [$p.id $p] } | into record
     let rows = $graph | each {|m|
         let native = $natives_by | get --optional $m.id
-        let row = {id: $m.id, dir: $m.dir, after: $m.after, deps: $m.meta.deps, level: $m.level, serial: $m.meta.serial, cfg: $m.cfg, options: $m.options, force: $force, pending: null}
+        let row = {id: $m.id, dir: $m.dir, after: $m.after, deps: $m.meta.deps, level: $m.level, serial: $m.meta.serial, lock: $m.meta.lock, cfg: $m.cfg, options: $m.options, force: $force, pending: null}
         if $native == null {
             $row | merge {native: false, skipped: false, input: "", prev: [], actions: [], error: null}
         } else if $m.id in $fresh {
@@ -684,8 +684,14 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         let serial_wait = $ready | where serial | is-not-empty
         # a serial module rewrites a whole shared file (~/.claude.json) without the lock, so it runs alone: while one is
         # running, start nothing, or a concurrent locked json-merge and its unlocked rewrite clobber each other
-        let running_serial = $planned | where id in ($running | columns) | any {|m| $m.serial? | default false }
-        let startable = if $running_serial { [] } else if $busy == 0 and $serial_wait { $ready | where serial | first 1 } else { $ready | where not serial | first ([($jobs - $busy) 0] | math max) }
+        let running_rows = $planned | where id in ($running | columns)
+        let running_serial = $running_rows | any {|m| $m.serial? | default false }
+        # a lock names what its holders cannot share (rustup's downloads and settings): one holder at a time, beside
+        # everything else, where serial would idle the whole pool for it
+        let held = $running_rows | each { $in.lock? } | compact
+        let lockers = $ready | where {|m| not $m.serial and $m.lock? != null and $m.lock not-in $held } | uniq-by lock | get id
+        let free = $ready | where {|m| not $m.serial and ($m.lock? == null or $m.id in $lockers) }
+        let startable = if $running_serial { [] } else if $busy == 0 and $serial_wait { $ready | where serial | first 1 } else { $free | first ([($jobs - $busy) 0] | math max) }
         for m in $startable {
             let cancel = cancel-file $cancel_dir $m.id
             let id = job spawn {

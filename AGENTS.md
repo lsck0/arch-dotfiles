@@ -60,7 +60,8 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 - `configs/<group>/<module>/mod.nu`: one tool or task. Read the group's `AGENTS.md` before editing there (one
   instruction file per directory, no `CLAUDE.md`; `configs/programming/claude/config/CLAUDE.md` is the global
   `~/.claude` file, which imports `MACHINE.md` from `programming/agent-rules`, the source of the machine rules for every
-  agent harness). `dependencies.txt` names the groups a group reaches into.
+  agent harness). `dependencies.txt` names the groups a group reaches into and waits on; one marked `unordered` is
+  reached only, its modules ordered by the reaching modules' `meta.deps`.
 - A module dir's top holds only `mod.nu`, `AGENTS.md`, `README.md`, `dependencies.txt`, `.gitignore`, `*.test.nu`
   (and a `.herdr-create`/`.tms-create` those tools read in place), plus `config/` (what dot installs), `services/`
   (every systemd unit and drop-in, user or system), `scripts/` (what runs: linked commands, helpers, shared code) and

@@ -191,7 +191,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `base/hardware.nvidia_driver` | `string?` | detected | NVIDIA driver branch: open (Turing on), 580xx (Maxwell to Volta), 470xx (Kepler), none (nouveau) |
 | `base/networkmanager.untrusted_policy` | `string` | `"firewall-only"` | On an untrusted network: lockdown-tor closes inbound and lets out only tor, dhcp and tunnels until a VPN is up; firewall-only closes inbound and leaves egress open; off treats every network as trusted |
 | `base/networkmanager.portal_window_s` | `int` | `300` | Seconds toggle-portal leaves a foreign link open for a captive portal's sign-in before the lockdown is back |
-| `base/networkmanager.home_wired` | `bool?` | detected | Ethernet keeps its hardware MAC and IPv6, so a home gateway can vouch for it (a desktop); null detects it from the form factor |
+| `base/networkmanager.home_wired` | `bool?` | detected | Ethernet keeps its hardware MAC and IPv6, so a home gateway can vouch for it (a desktop, a vm); null detects it from the form factor |
 | `base/networkmanager.wake_on_lan` | `bool` | `false` | Wake on a magic packet over ethernet (udev sets it on every wired link, NetworkManager leaves it) |
 | `base/networkmanager.wifi_radio` | `bool?` | detected | Wi-Fi radio on at first boot; off on a desktop wired to the network, so only the link in use is up. Later toggles (toggle-wifi) persist in NetworkManager's own state; null detects it |
 | `base/networkmanager.connectivity_check` | `bool` | `true` | Probe ping.archlinux.org over http every 10 minutes for internet and captive portals; off sends nothing |
@@ -269,6 +269,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `core/tmux.mouse` | `bool` | `true` | Mouse selects panes and windows, resizes and scrolls |
 | `core/trash.retention_days` | `int` | `1` | Days trash-empty.timer keeps a deleted file before purging it, trash-empty(1)'s days argument |
 | `core/wallust.palette` | `string` | `"salience"` | wallust palette that picks the colours from a wallpaper |
+| `core/wallust.opacity_boost` | `float` | `0.1` | Raises every translucent surface's opacity by this much: the shell, terminals, the browsers' chrome and the apps Hyprland fades whole; 0 is the lowest opacity that keeps each surface's contrast |
 | `core/yazi.show_hidden` | `bool` | `false` | Show dotfiles |
 | `core/yazi.sort_by` | `string` | `"alphabetical"` | File order in a directory |
 | `core/yt-dlp.download_dir` | `string` | `"~/downloads/yt-dlp"` | Directory downloads and the download archive go to |

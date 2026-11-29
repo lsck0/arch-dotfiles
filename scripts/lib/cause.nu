@@ -61,7 +61,7 @@ export const HINTS = [
     # a bound as nushell renders a duration, its parts space-separated (1hr 30min)
     [timeout 'timed out after (\d[\w.]*(?: \d[\w.]*)*)' "timed out" "<bound>" "hung past its bound (<1>): dot log --trace shows the last output; a step that needs longer takes --timeout"]
     [refused 'returned error: (403|429)' "mirror refused" "" "the mirror refuses this address (<1>, a rate ban): wait, then dot apply --packages"]
-    [dns '(?i)could not resolve(?: host)?|temporary failure in name resolution|name or service not known' "no DNS" "" $"no DNS, maybe the kill switch \(fw-egress\); to get online: ($ONLINE_ESCAPE)"]
+    [dns '(?i)could not resolve(?: host)?|temporary failure in name resolution|name or service not known' "no DNS" "" $"no DNS, maybe the kill switch \(fw-egress\) or portmaster \(`systemctl is-active portmaster`; sudo systemctl stop portmaster.service\); to get online: ($ONLINE_ESCAPE)"]
     [not-found 'target not found: (\S+)' "pacman targets not found" "<package>" "no repo has <1>: the mirror adds a new name with its nightly build, else drop it from its module's packages"]
     [unsatisfied "unable to satisfy dependency '([^']+)'" "unsatisfiable dependencies" "<dependency>" "no repo has <1>: pin or drop the package needing it (l-dotfiles-add-package)"]
     [locked '\\0GITCRYPT|GITCRYPT|(?i)secrets? (?:are |is |stay |still )?locked' "secrets locked" "" "dot secrets unlock (YubiKey)"]

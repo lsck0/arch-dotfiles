@@ -6,7 +6,7 @@ use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT]
 
 # after caveman and rtk: the orchestrator profile is a one-time clone of ~/.hermes, which they fill with skills
 export const meta = {
-    deps: [programming/caveman programming/rtk desktop/idle-guards llm/vllm llm/ollama]
+    deps: [programming/caveman programming/rtk desktop/idle-guards desktop/hyprland llm/vllm llm/ollama]
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
     # the guard appears after planning on a fresh install; as an input it re-plans the hooks. The MCP servers every
     # module's mcp-servers merged: one written after this module ran reaches hermes on its next apply

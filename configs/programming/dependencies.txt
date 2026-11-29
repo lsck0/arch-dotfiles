@@ -1,5 +1,7 @@
 core                              # wallust palette.nu and font.nu (theme verbs), core/gh core/git core/tmux (projects),
                                   # nas vendor.nu (jai, unreal)
-desktop                           # idle-guards (claude, copilot, gemini-cli, hermes), hyprland reload (hermes),
-                                  # hyprland's xwayland_scale option (debugging, emacs, renderdoc)
-llm                               # vllm model option and ollama LONG_CONTEXT (hermes)
+desktop unordered                 # idle-guards (claude, copilot, gemini-cli, hermes), hyprland reload (hermes),
+                                  # hyprland's xwayland_scale option (debugging, emacs, renderdoc); the order from
+                                  # their meta.deps, so the long toolchain installs start beside desktop
+llm unordered                     # vllm model option and ollama LONG_CONTEXT (hermes, ordered by its meta.deps);
+                                  # offload reads the llm socket files from the repo

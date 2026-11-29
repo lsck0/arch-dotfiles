@@ -369,9 +369,21 @@ export def palette-load []: nothing -> any {
     palette-of-slots $slots
 }
 
-# The opacity of a surface that fades only its background, under the palette in effect.
-export def opacity-shell []: nothing -> float {
-    if (palette-load | get --optional light) == "1" { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }
+# The opacity setting (core/wallust's opacity_boost) as a module that lists core/wallust in meta.deps or meta.reads
+# sees it; 0 without wallust.
+export def opacity-boost [cfg: record]: nothing -> float {
+    $cfg.deps?."core/wallust"?.opacity_boost? | default 0.0
+}
+
+# A translucent surface's floor raised by the opacity setting, at most opaque. Only ever raised: the floors are the
+# lowest opacities that keep their contrast.
+export def opacity-lift [base: float, boost: float]: nothing -> float {
+    [1.0 ($base + $boost)] | math min | math round --precision 2
+}
+
+# The opacity of a surface that fades only its background, under the palette in effect, raised by `boost`.
+export def opacity-shell [boost: float = 0.0]: nothing -> float {
+    opacity-lift (if (palette-load | get --optional light) == "1" { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) $boost
 }
 
 # The wal palette as rgb {bg fg c0..c15}, or null (said on stderr, as program) when colors.json is unreadable or lacks

@@ -73,6 +73,8 @@ const CONFIG_DIR = ".config/qutebrowser"
 const LISTS = [adblock-cache.dat blocked-hosts]
 const FETCH_QUIT_MS = "60000"
 const FETCH_TIMEOUT = "90"
+# how often the fetch looks for the rewritten lists; the update itself takes about a second
+const FETCH_POLL = 250ms
 # the bar's palette knobs, so the startpage's hues match it
 const BAR_THEME = path self ../quickshell/config/theme.json
 # the startpage before the first theme; accent2 also when every pool colour sits on the urgent hue
@@ -85,6 +87,17 @@ const STARTPAGE_SURFACE_SHADE = 0.06
 
 export def detect [cfg: record]: nothing -> record {
     {search_url: (if (platform-has homelab) { $SEARCH_HOMELAB } else { $SEARCH_DEFAULT })}
+}
+
+# Each list's modification time, null for one not there.
+def lists-modified []: nothing -> list<any> {
+    let data = xdg data qutebrowser
+    $LISTS | each {|f| let file = $data | path join $f; if ($file | path exists) { ls $file | first | get modified } }
+}
+
+# Both lists rewritten since before: qutebrowser writes them once every download of an update went through.
+def lists-written [before: list<any>]: nothing -> bool {
+    lists-modified | zip $before | all {|p| $p.0 != null and $p.0 != $p.1 }
 }
 
 def lists-ready [max_age_days: int]: nothing -> bool {
@@ -111,10 +124,24 @@ export def link [cfg: record] {
 }
 
 # Fetches the adblock lists in a windowless instance, never beside a running one: the quit would reach it over ipc.
+# qutebrowser signals no finished update, so the rewritten lists are the signal: a TERM to timeout, which hands it on,
+# ends the instance then instead of at its quit timer, a minute later. A failed download leaves the timer to end it.
 export def lists-fetch [max_age_days: string] {
     if (process-running qutebrowser) { return }
-    with-env {QT_QPA_PLATFORM: offscreen} {
-        ^timeout $FETCH_TIMEOUT qutebrowser --nowindow ":adblock-update" $":later ($FETCH_QUIT_MS) quit" | complete | ignore
+    let before = lists-modified
+    job spawn {
+        with-env {QT_QPA_PLATFORM: offscreen} {
+            ^timeout $FETCH_TIMEOUT qutebrowser --nowindow ":adblock-update" $":later ($FETCH_QUIT_MS) quit" | complete | ignore
+        }
+        true | job send 0
+    } | ignore
+    mut ended = false
+    while not $ended and not (lists-written $before) {
+        $ended = try { job recv --timeout $FETCH_POLL } catch { false }
+    }
+    if not $ended {
+        ps | where ppid == $nu.pid and name == "timeout" | each {|p| ^kill -TERM $p.pid } | ignore
+        job recv | ignore
     }
     if not (lists-ready ($max_age_days | into int)) { log-warn "qutebrowser: block lists not fetched, dot apply --user --force desktop/qutebrowser retries" }
 }
@@ -160,10 +187,10 @@ def startpage-colors []: nothing -> record {
 }
 
 # the shell's glass on the palette's background: dark and light themes take different fills
-def glass-percent []: nothing -> int {
+def glass-percent [boost: float]: nothing -> int {
     let p = palette-rgb "qutebrowser startpage"
     let light = $p != null and ($p.bg | condition-bg | is-light)
-    (if $light { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) * 100 | math round
+    opacity-lift (if $light { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) $boost | $in * 100 | math round
 }
 
 # config.py's chrome roles, conditioned like the startpage; config.py falls back to the raw slots without it.
@@ -209,7 +236,7 @@ export def theme [cfg: record, wallpaper: string] {
         DATA: (xdg data)
         RADIUS: $RADIUS_PX
         EDGE: ($EDGE_ALPHA * 100 | math round)
-        GLASS: (glass-percent)
+        GLASS: (glass-percent (opacity-boost $cfg))
         FONT: $font.family
         FONT_SIZE: $font.ui_size
         SEARCH: ($cfg.search_url | default $SEARCH_DEFAULT | to json)

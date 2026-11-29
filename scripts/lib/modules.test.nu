@@ -4,7 +4,7 @@
 # A discover cache that is missing, empty, cut off or of the wrong shape is a miss, never a crash; each checkout
 # keeps its own, and a miss prunes those of removed checkouts. Root runs the hooks of system and packages modules, and
 # a detect only where one of them reads its module.
-use modules.nu [module-packages-every packages-every-context modules-graph modules-discover modules-root-run]
+use modules.nu [module-packages-every packages-every-context modules-graph modules-discover modules-root-run names-read]
 use std/assert
 
 const HOOK_MODULE = "use profile.nu [profile-has]
@@ -39,11 +39,14 @@ def packages-every-check [] {
 
 # Group dependencies (dependencies.txt, implicit base) set each module's level; a meta.deps edge reaches one module
 # of another group without pulling its siblings along; root modules (group "") wait on every grouped module; a
-# meta.deps cycle is caught.
+# meta.deps cycle is caught. A group named unordered is no wait: only its meta.deps order a reaching module.
 def graph-cases [] {
     let repo = mktemp --directory --tmpdir dot-modules-test-XXXXXX
-    mkdir ($repo | path join configs base) ($repo | path join configs mid) ($repo | path join configs top)
+    mkdir ($repo | path join configs base) ($repo | path join configs mid) ($repo | path join configs top) ($repo | path join configs side)
     "mid" | save ($repo | path join configs top dependencies.txt)
+    "mid unordered  # reached for code\n" | save ($repo | path join configs side dependencies.txt)
+    assert equal (names-read ($repo | path join configs side dependencies.txt)) [mid] "names: an unordered group is still named"
+    assert equal (names-read ($repo | path join configs side dependencies.txt) --ordered) [] "names: an unordered group is waited on"
     let modules = [
         {id: base/a, group: base, meta: {deps: []}}
         {id: mid/a, group: mid, meta: {deps: []}}
@@ -52,10 +55,12 @@ def graph-cases [] {
         # beta reaches one mid module without a group-level dependencies.txt entry: only beta/a waits, not beta/b
         {id: beta/a, group: beta, meta: {deps: [mid/b]}}
         {id: beta/b, group: beta, meta: {deps: []}}
+        {id: side/a, group: side, meta: {deps: []}}
+        {id: side/b, group: side, meta: {deps: [mid/b]}}
         {id: root/x, group: "", meta: {deps: []}}
     ]
     let levels = modules-graph $repo $modules | select id level | reduce --fold {} {|r, acc| $acc | insert $r.id $r.level }
-    let wants = {base/a: 0, mid/a: 1, mid/b: 1, top/a: 2, beta/a: 2, beta/b: 1, root/x: 3}
+    let wants = {base/a: 0, mid/a: 1, mid/b: 1, top/a: 2, beta/a: 2, beta/b: 1, side/a: 1, side/b: 2, root/x: 3}
     assert equal $levels $wants $"graph levels: got ($levels | to nuon), wants ($wants | to nuon)"
     rm --recursive --force $repo
 

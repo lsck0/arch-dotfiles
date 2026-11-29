@@ -51,7 +51,8 @@ export def link [cfg: record] {
     [
         (files-into $user_dir config/keybindings.json)
         (settings $user_dir)
-        (exec vim-mode [$edition.bin --install-extension vscodevim.vim] --done=$installed --undo [$edition.bin --uninstall-extension vscodevim.vim] --network)
+        # the cli's node warns DEP0169 (url.parse) on every download, noise in the apply's output
+        (exec vim-mode [env NODE_OPTIONS=--no-deprecation $edition.bin --install-extension vscodevim.vim] --done=$installed --undo [$edition.bin --uninstall-extension vscodevim.vim] --network)
     ]
 }
 

@@ -9,7 +9,7 @@ use cause.nu [failures-group names-shown ONLINE_ESCAPE SYSTEM_FIX]
 use platform.nu [platform-load]
 use run.nu [log-tee-argv]
 use proc.nu [succeeds]
-use online.nu [network-offline dns-tls-escape DNS_TLS_BLOCKED DNS_TLS_PENDING]
+use online.nu [network-offline offline-escape]
 use pipeline.nu [pending-recorded pending-network]
 use usage.nu [counted]
 
@@ -156,11 +156,12 @@ def online-escape [options_file: any]: nothing -> record {
     {how: $"Log in, set ($ONLINE_POLICY) in root's options and apply:", command: $"sudoedit ($options_file) && ($SYSTEM_FIX)"}
 }
 
-# The banner's way online, two lines: strict DNS-over-TLS blocked (dns_tls) has its own, else online-escape's.
-# --portal: a dot apply follows within the captive portal window, which no chain's reboot would.
-def online-lines [options_file: any, dns_tls: bool, --portal]: nothing -> list<string> {
-    if $dns_tls {
-        let way = dns-tls-escape --portal=$portal
+# The banner's way online, two lines: offline lines that name why no name resolves (portmaster, strict DNS-over-TLS
+# blocked) have their own, else online-escape's. --portal: a dot apply follows within the captive portal window, which
+# no chain's reboot would.
+def online-lines [options_file: any, offline: list<string>, --portal]: nothing -> list<string> {
+    let way = offline-escape $offline --portal=$portal
+    if $way != null {
         return [$way.why ...(if $way.command == null { [] } else { [$"  ($way.command) && dot apply"] })]
     }
     let escape = online-escape $options_file
@@ -168,9 +169,9 @@ def online-lines [options_file: any, dns_tls: bool, --portal]: nothing -> list<s
 }
 
 # The login banner of a chain stopped before config: what failed, that it is disarmed, how to get online and resume.
-# options_file is the platform's, which decides how it gets online; --dns-tls: the stop found strict DNS-over-TLS
-# blocked.
-export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --dns-tls]: nothing -> string {
+# options_file is the platform's, which decides how it gets online; offline: network-offline's text at the stop, ""
+# online.
+export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --offline: string = ""]: nothing -> string {
     let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let disarmed = if $key_kept {
         "The temporary disk key could not be removed: the disk still unlocks without its passphrase. sudo asks again."
@@ -181,7 +182,7 @@ export def install-banner [attempts: int, failures: list<string>, --key-kept, --
         $"dotfiles install chain stopped: the package install failed ($attempts) times, so config did not run."
         ...(if ($shown | is-empty) { [] } else { ["What failed:" ...$shown] })
         $disarmed
-        ...(online-lines $options_file $dns_tls)
+        ...(online-lines $options_file [$offline])
         "then resume the chain from here (sudo asks once, each boot of it asks for the disk passphrase):"
         $"  ($STAGE_RESUME)"
         $"Logs: ($STAGE_STATE_DIR)/log and install.log in the checkout."
@@ -209,13 +210,12 @@ export def config-banner [failures: list<string>, status: int]: nothing -> strin
 export def pending-banner [network: record, --options-file: string]: nothing -> string {
     let shown = $network.offline | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let more = ($network.offline | length) - ($shown | length)
-    let dns_tls = $network.offline | any { str contains $DNS_TLS_BLOCKED }
     [
         "dotfiles install chain finished, but these modules wait on the network it could not reach:"
         ...$shown
         ...(if $more > 0 { [$"  and ($more) more, see `dot status`"] } else { [] })
         ...(if ($network.waiting | is-empty) { [] } else { [$"Waiting on them: (names-shown $network.waiting $WAITING_SHOWN)"] })
-        ...(online-lines $options_file $dns_tls --portal)
+        ...(online-lines $options_file $network.offline --portal)
         "Once online, run `dot apply` at a terminal; this banner clears once no module waits on the network."
         "Logs: config.log in the checkout, `dot status`."
     ] | str join "\n"
@@ -231,8 +231,8 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
     note $"install: failed ($attempts) times, the chain stops before config and is disarmed(if $key_kept { ' but for its disk key' } else { '' }), see the login banner"
     let options_file = try { (platform-load $repo).options_file } catch { null }
     # asked now, not per pass: the stop is where a person reads why
-    let dns_tls = (network-offline) == $DNS_TLS_PENDING
-    banner-write $ISSUE (install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --dns-tls=$dns_tls)
+    let offline = network-offline | default ""
+    banner-write $ISSUE (install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --offline=$offline)
     # a stopped chain uploads its logs too, the banner among them, and the report sends the verdict; the root copy
     # exists once the install ran as root
     let report = if ($STAGE_REPORT | path exists) and ($SYSTEM_REPO | path join scripts lib stage-report.nu | path exists) { $REPORT_RUN } else {

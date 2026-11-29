@@ -14,8 +14,8 @@ for _, class in ipairs({
 }) do
     hl.window_rule({ match = { class = class }, opacity = style.opacity_window })
 end
--- steam's library and store art turn to noise over the wallpaper at the shared opacity
-hl.window_rule({ match = { class = "^steam$" }, opacity = 0.9 })
+-- steam's library and store art turn to noise over the wallpaper at the shared opacity (OPACITY_STEAM in mod.nu)
+hl.window_rule({ match = { class = "^steam$" }, opacity = style.opacity_steam })
 
 -- a link opened from another app takes you to the browser's workspace; misc.focus_on_activate stays off so no other
 -- window pulls focus by asking
@@ -96,6 +96,16 @@ for _, match in ipairs({ { class = "^steam$" }, { title = "^gnyame$" }, { class 
 end
 -- steam's main window tiles, its dialogs float
 hl.window_rule({ match = { title = "^Steam$" }, float = false })
+-- steam draws each menu into an untitled window far larger than the menu, transparent around it: a border, shadow,
+-- blur and the steam opacity rule turned that canvas into a dark slab over whatever lies under the menu
+hl.window_rule({
+    match = { class = "^steam$", title = "^$" },
+    no_blur = true,
+    no_shadow = true,
+    border_size = 0,
+    opacity = 1,
+    no_anim = true,
+})
 
 hl.window_rule({
     match = { class = "^gamescope$", title = "^Diablo II$" },

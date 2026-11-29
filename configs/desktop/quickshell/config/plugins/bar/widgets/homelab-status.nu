@@ -48,7 +48,8 @@ export def source-load [lab: record]: nothing -> record {
             type: $g.guest.zone
             ip: $g.guest.ip
             enabled: $g.guest.enabled
-            onDemand: ($g.guest.enabled == onDemand)
+            # off until asked: lab.json's old enabled = onDemand, or a demand guest's idle window (null when always on)
+            onDemand: ($g.guest.enabled == onDemand or ($g.guest.idle? | default null) != null)
             roles: ($g.guest.roles? | default [])
         }
     }

@@ -15,6 +15,17 @@ export const options = {
         choices: [salience ansi kmeans]
         scope: user
     }
+    opacity_boost: {
+        type: float
+        default: 0.1
+        doc: ("Raises every translucent surface's opacity by this much: the shell, terminals, the browsers' chrome and "
+            + "the apps Hyprland fades whole; 0 is the lowest opacity that keeps each surface's contrast")
+        label: "Opacity boost"
+        min: 0.0
+        max: 0.4
+        step: 0.01
+        scope: user
+    }
 }
 
 const STAND_IN = "void"

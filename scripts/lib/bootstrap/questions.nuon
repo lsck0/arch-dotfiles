@@ -64,7 +64,7 @@
             when: {host_wsl: false}
             default: false
             title: "home network"
-            text: "On your home network right now?\n\nLets this machine find printers and other devices here."
+            text: "On your home network right now?\n\nLets this machine find printers and other devices here. A laptop trusts it over wifi only: on a cable it stays locked down."
         }
         {step: home-network, when: {host_wsl: false}}
         {step: platform-load}
@@ -76,8 +76,9 @@
             default: {server: "server", custom: "archlinux"}
             title: "hostname"
             text: "Hostname (letters, digits, dashes):"
-            pattern: '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$'
-            invalid: "invalid hostname '{value}': letters, digits and dashes, and none of {platforms}"
+            # one RFC 1123 label: 1 to 63 characters, no dash first or last
+            pattern: '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'
+            invalid: "invalid hostname '{value}': 1 to 63 letters, digits and dashes, no dash first or last (RFC 1123), and none of {platforms}"
         }
         {
             id: ssh_key
@@ -89,7 +90,7 @@
             title: "ssh key"
             text: "SSH public key: the line in your ~/.ssh/id_ed25519.pub, like ssh-ed25519 AAAA... you@host. Empty leaves just the console."
             pattern: '^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]+( [^\n]*)?$'
-            invalid: "BOOTSTRAP_SSH_KEY is not one ssh public key line"
+            invalid: "'{value}' is not one ssh public key line"
         }
         {
             id: timezone
@@ -142,18 +143,23 @@
             ]
             invalid: "unknown package group '{value}', one of: {choices}"
         }
+        {step: firmware, when: {host_wsl: false}}
         {
             id: secure_boot
             kind: menu
             env: BOOTSTRAP_SECURE_BOOT
             when: {platform: [server custom], host_wsl: false}
             default: "microsoft"
+            # keys enroll only in Setup Mode: without it the install starts with Secure Boot off
+            default_when: [{when: {setup_mode: false}, value: "off"}]
             title: "secure boot"
             text: "Secure Boot:"
             options: [
-                {value: "own", label: "own keys only, Windows will not boot"}
-                {value: "microsoft", label: "own keys plus Microsoft's, Windows still boots"}
+                {value: "own", label: "own keys only, Windows will not boot", when: {setup_mode: true}}
+                {value: "microsoft", label: "own keys plus Microsoft's, Windows still boots", when: {setup_mode: true}}
                 {value: "off", label: "no Secure Boot"}
+                {value: "own", label: "own keys only, once the firmware is in Setup Mode", when: {setup_mode: false}}
+                {value: "microsoft", label: "own plus Microsoft's, once the firmware is in Setup Mode", when: {setup_mode: false}}
             ]
             invalid: "BOOTSTRAP_SECURE_BOOT is '{value}', expected one of {choices}"
         }
@@ -263,10 +269,18 @@
     messages: {
         welcome: {
             title: "welcome"
-            text: "Installs Arch Linux. Nothing changes until you confirm at the end.\nThen the disk is erased and the install runs on its own over a few reboots. That can take hours.\n\nEsc quits."
-            text_wsl: "Sets up this WSL distro: a user with sudo, the dotfiles and wsl.conf.\n\nEsc quits."
+            text: "Installs Arch Linux. Nothing changes until you confirm at the end.\nThen the disk is erased and the install runs on its own over a few reboots. That can take hours.\n\nEsc on a question goes back or quits."
+            text_wsl: "Sets up this WSL distro: a user with sudo, the dotfiles and wsl.conf.\n\nEsc on a question goes back or quits."
         }
         aborted: "aborted"
+        stopped: {
+            title: "stopped"
+            text: "Your answers so far are kept."
+            back: "back to the previous question"
+            again: "ask this again"
+            quit: "quit, nothing installed"
+        }
+        ram_low: "{ram} MiB of RAM: the install needs at least {min} MiB"
         not_valid: "'{value}' is not valid."
         required: "{env} is required unattended"
         flag_invalid: "{env} is '{value}', expected 0 or 1"
@@ -284,8 +298,6 @@
         not_iso: "not running from the Arch ISO"
         not_uefi: "not booted in UEFI mode"
         offline: "no network"
-        setup_mode: {title: "secure boot", text: "The firmware is not in Setup Mode, so Secure Boot keys can't be enrolled.\n\nContinue without Secure Boot?"}
-        setup_mode_stop: "put the firmware in Secure Boot Setup Mode, then run this again"
         wsl_password_empty: "empty password"
         password_missing: "{username} password is required unattended, set BOOTSTRAP_PASSWORD or BOOTSTRAP_USER_PASSWORD"
         wsl_done: "done. in windows run: wsl --terminate archlinux, open it again (you land as your user), then: dot sync --no-push"
@@ -322,7 +334,7 @@
         encrypted: "encrypted"
         unencrypted: "not encrypted"
         secure_boot_off: "off"
-        secure_boot_no_setup_mode: "off, firmware not in Setup Mode"
+        secure_boot_no_setup_mode: "{secure_boot} once the firmware is in Setup Mode, off until then"
         root_locked: "locked"
         root_set: "password set"
         ssh_key_none: "none, console only"

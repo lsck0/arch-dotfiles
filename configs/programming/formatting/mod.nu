@@ -3,7 +3,7 @@ use module.nu *
 export const meta = {
     packages: {pacman: [kulala-fmt prettier rustup shellcheck shfmt stylua taplo-cli typstyle]}
     # two rustup runs at once race on its download and settings files
-    serial: true
+    lock: rustup
 }
 
 export def link [cfg: record] {

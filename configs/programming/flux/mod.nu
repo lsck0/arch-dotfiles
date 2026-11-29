@@ -5,7 +5,7 @@ const TOOLCHAIN = "/usr/lib/flux/rust-toolchain.toml"
 export const meta = {
     packages: {pacman: [flux-rs liquid-fixpoint]}
     # two rustup runs at once race on its download and settings files
-    serial: true
+    lock: rustup
     inputs: [$TOOLCHAIN]
 }
 

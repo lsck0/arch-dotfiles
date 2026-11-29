@@ -93,3 +93,11 @@ for m in $mac {
 let wired = ini-rows (open --raw $HOME_WIRED) | where key != null
 let matches = $wired | where key == match-device | get value
 assert (($wired | all { not ($in.key =~ '^wifi') }) and $matches == ["type:ethernet"]) "home-wired.conf reaches beyond ethernet"
+
+# The install's home answer holds on a wired link only where home_wired keeps its mac: detected on a desktop and a vm
+# (VM run S-A: a vm stayed in lockdown, its gateway named), never on a laptop.
+use mod.nu [detect]
+for f in [[form_factor home_wired]; [desktop true] [vm true] [laptop false] [server false]] {
+    let got = with-env {FORM_FACTOR: $f.form_factor} { detect {} } | get home_wired
+    assert equal $got $f.home_wired $"detect on a ($f.form_factor): home_wired ($got), want ($f.home_wired)"
+}

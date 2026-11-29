@@ -226,6 +226,7 @@ export def link [cfg: record] {
         (files-into $config config/user-dirs.conf config/user-dirs.dirs)
         (files-into ($config | path join environment.d) config/app-dirs.conf)
         (dropin xdg-document-portal.service services/doc-portal.conf --name 10-success-exit.conf)
+        (dropin xdg-desktop-portal-gtk.service services/portal-gtk-session.conf --name 10-graphical-session.conf)
         ($links | each {|r| file-link (reclaim-target $r) (home $r.name) })
         (file-copy config/home.hidden (home .hidden))
         ($cfg.autostart_hidden | each {|id|

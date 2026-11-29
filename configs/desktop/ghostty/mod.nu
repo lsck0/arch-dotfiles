@@ -1,8 +1,8 @@
 use module.nu *
-use ../../core/wallust/scripts/palette.nu [ACCENT_RATIO blend-floor hex-to-rgb opacity-shell palette-load]
+use ../../core/wallust/scripts/palette.nu [ACCENT_RATIO blend-floor hex-to-rgb opacity-boost opacity-shell palette-load]
 use ../../core/wallust/scripts/font.nu [font-load]
 
-export const meta = {deps: [desktop/kitty], reads: [desktop/hyprland], packages: {pacman: [ghostty xdg-terminal-exec]}}
+export const meta = {deps: [desktop/kitty], reads: [core/wallust desktop/hyprland], packages: {pacman: [ghostty xdg-terminal-exec]}}
 
 export const options = {
     cursor_style: {type: string, default: block, choices: [block bar underline block_hollow], doc: "Text cursor shape", label: "Cursor style", scope: user}
@@ -50,7 +50,7 @@ export def theme [cfg: record, wallpaper: string] {
         let a = blend-floor $bg ($p.fg | hex-to-rgb) $bg $FAINT_OPACITY_MIN $FAINT_OPACITY_STEP $ACCENT_RATIO | default 1.0
         $"faint-opacity = ($a | math round --precision 2)\n"
     }
-    let style = $"background-opacity = (opacity-shell)\n($faint)"
+    let style = $"background-opacity = (opacity-shell (opacity-boost $cfg))\n($faint)"
     [
         (file-text ($config | path join dotfiles ghostty-font.conf) $fragment --generated)
         (file-text ($config | path join dotfiles ghostty-style.conf) $style --generated)

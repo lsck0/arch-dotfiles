@@ -1,0 +1,13 @@
+[Unit]
+Description=Desktop notification while the install chain left a dotfiles login banner, which a display manager on tty1 hides
+After=graphical-session.target
+ConditionPathExistsGlob=/etc/issue.d/dotfiles-*.issue
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/gdbus wait --session org.freedesktop.Notifications
+ExecStart=/usr/bin/sh -c 'exec notify-send -u critical -a dotfiles "Dotfiles install unfinished" "$$(grep -hv "^[[:space:]]*$$" /etc/issue.d/dotfiles-*.issue)"'
+TimeoutStartSec=1min
+
+[Install]
+WantedBy=graphical-session.target

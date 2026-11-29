@@ -164,14 +164,15 @@ def scenario-resolve [spec: record, platform: any, profile: any]: nothing -> rec
 }
 
 # The VM's one nic is wired, and base/networkmanager keeps a wired link's hardware mac (so it can be home) only where
-# home_wired holds: set in the platform's options, else a desktop form factor. Elsewhere home_network reads no.
+# home_wired holds: set in the platform's options, else a desktop or vm form factor (a guest's probe says vm).
+# Elsewhere home_network reads no.
 def home-expect [platform: string]: record -> record {
     let expect = $in
     if ($expect.home_network? | default "") != "yes" { return $expect }
     let facts = open ($REPO | path join platforms $"($platform).nuon")
     let options = $REPO | path join platforms $"($platform).options.nuon"
     let set = if ($options | path exists) { open $options | get --optional "base/networkmanager" | get --optional home_wired } else { null }
-    let wired_home = $set | default ($facts.form_factor? == "desktop")
+    let wired_home = $set | default (($facts.form_factor? | default vm) in [desktop vm])
     if $wired_home { $expect } else { $expect | upsert home_network "no" }
 }
 

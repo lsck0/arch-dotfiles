@@ -1,6 +1,7 @@
 # managed by arch-dotfiles/apparmor
 @{lib}/python3.@{int}/site-packages/pywalfox/bin/main.sh rCx -> pywalfox,
 owner @{user_share_dirs}/dotfiles/pywalfox-host rCx -> pywalfox,
+owner @{user_share_dirs}/dotfiles/plasma-browser-integration-host rCx -> plasma-host,
 owner @{user_share_dirs}/mozilla/native-messaging-hosts/{,*.json} r,
 # the profile lives under XDG config here, where the upstream profile's mozilla dirs do not look: Widevine (DRM video,
 # Spotify) maps its library from the profile and crashed without this
@@ -54,4 +55,15 @@ profile pywalfox flags=(attach_disconnected) {
 
   owner @{user_config_dirs}/mozilla/firefox/profiles.ini r,
   owner @{user_config_dirs}/mozilla/firefox/*/chrome/{,*.css} rw,
+}
+
+profile plasma-host flags=(attach_disconnected) {
+  include <abstractions/base-strict>
+
+  @{sh_path} rix,
+  # skipped for a headless parent, read from its command line, or without a display; else the real host's own profile
+  owner @{user_share_dirs}/dotfiles/plasma-browser-integration-host r,
+  owner @{PROC}/@{pid}/cmdline r,
+  deny /dev/tty rw,
+  @{bin}/plasma-browser-integration-host px,
 }

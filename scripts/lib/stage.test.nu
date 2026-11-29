@@ -2,9 +2,9 @@
 # The banner of a chain stopped before config names the failure, that it is disarmed, the way online (a root edit where
 # the platform's options are root's, which dot set refuses) and the resume, within a tty's lines; the install stage's
 # next step follows the install pass file, not dot's exit code. A chain that ends with modules waiting on the network
-# says so, and why, where DNS-over-TLS was blocked.
+# says so, and why, where DNS-over-TLS was blocked or portmaster resolved no names.
 use stage.nu [install-banner config-banner pending-banner stage-argv stage-next stage-sudoers STAGE_RESUME]
-use online.nu [OFFLINE_PENDING DNS_TLS_PENDING DNS_TLS_BLOCKED]
+use online.nu [OFFLINE_PENDING DNS_TLS_PENDING DNS_TLS_BLOCKED PORTMASTER_PENDING PORTMASTER_BLOCKED]
 use std/assert
 
 const ESCAPE = "dot set --machine base/networkmanager.untrusted_policy firewall-only && dot apply --system"
@@ -73,9 +73,16 @@ def pending-cases []: nothing -> nothing {
     let blocked_root = pending-banner {offline: [$"core/cli: ($DNS_TLS_PENDING)"], waiting: []} --options-file $OPTIONS_ROOT
     let generic = ["untrusted_policy" $ESCAPE_ROOT "Offline or on an untrusted network"] | where {|w| $blocked_root | str contains $w }
     assert (($blocked_root | str contains "allow tcp 853 out") and ($generic | is-empty)) $"pending banner of root's options, dot blocked:\n($blocked_root)"
-    let blocked = install-banner 3 [] --dns-tls
+    # VM runs l2, l3: portmaster up, every desktop module offline behind it; the banner names it and how to stop it
+    let filtered = pending-banner {offline: [$"core/cli: ($PORTMASTER_PENDING)" $"desktop/obsidian: ($PORTMASTER_PENDING)"], waiting: [core/tmux]}
+    assert (($filtered | str contains $PORTMASTER_BLOCKED) and ($filtered | str contains "sudo systemctl stop portmaster.service && dot apply")) $"pending banner, portmaster:\n($filtered)"
+    assert not ($filtered | str contains $ESCAPE) $"pending banner, portmaster, names the firewall escape:\n($filtered)"
+    assert (($filtered | lines | length) <= $TTY_LINES) $"pending banner, portmaster, is ($filtered | lines | length) lines"
+    let stopped = install-banner 3 [] --offline $PORTMASTER_PENDING
+    assert ($stopped | str contains "sudo systemctl stop portmaster.service") $"install banner, portmaster:\n($stopped)"
+    let blocked = install-banner 3 [] --offline $DNS_TLS_PENDING
     assert (($blocked | str contains $DNS_TLS_BLOCKED) and not ($blocked | str contains $ESCAPE)) $"install banner with dot blocked:\n($blocked)"
-    let blocked_root = install-banner 3 [] --dns-tls --options-file $OPTIONS_ROOT
+    let blocked_root = install-banner 3 [] --offline $DNS_TLS_PENDING --options-file $OPTIONS_ROOT
     assert not ($blocked_root | str contains "untrusted_policy") $"install banner of root's options, dot blocked:\n($blocked_root)"
     assert ($blocked | lines | any { ($in | str trim) == $STAGE_RESUME }) $"install banner with dot blocked lost the resume:\n($blocked)"
 }

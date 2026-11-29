@@ -2,11 +2,14 @@
 # bootstrap-profile-resolve and bootstrap-platform-resolve against a throwaway repo: custom resolves to no file, a
 # named pick reads its capabilities or its platform's groups, and an unknown pick or server-on-wsl dies. The groups
 # answer unattended and its checklist's width, the install chain's ESP marker, the live pacman.conf's [lsck0] with the
-# lab up and down and its ParallelDownloads, and the installed zram-generator.conf rendered from base/zram's defaults
-# under the machine's options.
+# lab up and down and its ParallelDownloads, the installed zram-generator.conf rendered from base/zram's defaults
+# under the machine's options, the hostname rule and its message, the secure boot default by Setup Mode, and the LUKS
+# memory cost and RAM floor from /proc/meminfo. The question walk against a scripted dialog: an Esc offers back, back
+# re-asks the previous question prefilled, and a refused answer stays in its box.
 use bootstrap.nu [
     bootstrap-profile-resolve bootstrap-platform-resolve answer-groups stage-marker-state pacman-conf-lsck0 pacman-conf-parallel
-    timezone-known zram-config-render TUI_WIDTH
+    timezone-known zram-config-render TUI_WIDTH answer-valid answer-invalid-text question-default questions-with-current
+    meminfo-kib luks-pbkdf-memory-kib ram-short questions-walk
 ]
 use stage.nu [STAGE_ESP_RUNNING STAGE_ESP_STOPPED]
 use platform.nu [platform-groups-all]
@@ -159,8 +162,103 @@ def zram-cases []: nothing -> nothing {
     }
 }
 
+# One RFC 1123 label: 63 characters pass, 64 and a dash at either end do not, nor another platform's name; the refusal
+# names the rule.
+def hostname-cases []: nothing -> nothing {
+    let q = open $QUESTIONS
+    let e = $q.questions | where $it.id? == hostname | first
+    let c = {platform: custom, platforms: [luca-pc server vm]}
+    let label_63 = "a123456789-b123456789-c123456789-d123456789-e123456789-f1234567"
+    let cases = [
+        [name value wants];
+        ["63 characters" $label_63 true]
+        ["64 characters" $"($label_63)8" false]
+        ["one character" "a" true]
+        ["leading dash" "-host" false]
+        ["trailing dash" "host-" false]
+        ["a dot" "host.lan" false]
+        ["another platform" "luca-pc" false]
+        ["server on custom" "server" false]
+    ]
+    for t in $cases {
+        assert equal (answer-valid $e $t.value $c) $t.wants $"hostname ($t.name)"
+    }
+    let refused = answer-invalid-text $q.messages $e $"($label_63)8" $c
+    assert ($refused | str contains "63") $"hostname: the refusal names no length: ($refused)"
+    assert ($refused | str contains "luca-pc") $"hostname: the refusal names no platforms: ($refused)"
+}
+
+# Without Setup Mode the secure boot question defaults to off; a current answer (the review or back walk) wins.
+def secure-boot-cases []: nothing -> nothing {
+    let q = open $QUESTIONS
+    let e = $q.questions | where $it.id? == secure_boot | first
+    assert equal (question-default $e {setup_mode: true}) microsoft "secure boot: setup mode"
+    assert equal (question-default $e {setup_mode: false}) off "secure boot: no setup mode"
+    let current = questions-with-current $q {secure_boot: microsoft} | get questions | where $it.id? == secure_boot | first
+    assert equal (question-default $current {setup_mode: false}) microsoft "secure boot: the current answer wins"
+    for setup_mode in [true false] {
+        let shown = $e.options | where {|o| $o.when? == null or $o.when.setup_mode == $setup_mode } | get value
+        assert equal ($shown | sort) [microsoft off own] $"secure boot: the options with setup_mode ($setup_mode)"
+    }
+}
+
+def memory-cases []: nothing -> nothing {
+    let m = (open $QUESTIONS).messages
+    let meminfo = "MemTotal:        2014520 kB\nMemFree:          800000 kB\nMemAvailable:    1200000 kB\n"
+    assert equal (meminfo-kib $meminfo MemTotal) 2014520 "meminfo: MemTotal"
+    assert equal (meminfo-kib $meminfo MemAvailable) 1200000 "meminfo: MemAvailable"
+    assert equal (meminfo-kib $meminfo SwapTotal) 0 "meminfo: an absent field"
+    assert equal (luks-pbkdf-memory-kib 1200000) 300000 "luks: a quarter of MemAvailable on a small machine"
+    assert equal (luks-pbkdf-memory-kib 16000000) 1048576 "luks: cryptsetup's default on a large one"
+    assert equal (ram-short $m 2014520) null "ram: a 2 GiB machine passes"
+    let short = ram-short $m 1000000
+    assert ($short != null and ($short | str contains "2048")) $"ram: 1 GB must name the minimum: ($short)"
+}
+
+# A dialog on PATH that answers from replies, one "<exit code> <stdout>" line per call, and logs each argv, its
+# arguments split by unit separators, the calls by record separators.
+def dialog-fake [dir: path, replies: list<string>]: nothing -> nothing {
+    mkdir ($dir | path join bin)
+    $replies | to text | save ($dir | path join replies)
+    let script = [
+        "#!/bin/sh"
+        $"d=($dir)"
+        'n=$(($(cat "$d/count" 2>/dev/null || echo 0) + 1)); echo "$n" > "$d/count"'
+        'printf "%s\037" "$@" >> "$d/calls"; printf "\036" >> "$d/calls"'
+        'line=$(sed -n "${n}p" "$d/replies")'
+        'printf %s "${line#* }"'
+        'exit "${line%% *}"'
+    ]
+    $script | to text | save ($dir | path join bin dialog)
+    "#!/bin/sh\n" | save ($dir | path join bin clear)
+    ^chmod +x ($dir | path join bin dialog) ($dir | path join bin clear)
+}
+
+def walk-cases [repo: path]: nothing -> nothing {
+    let dir = $repo | path join walk
+    let text = {kind: text, title: "{id}", text: "?", default: "", pattern: '^[a-z]{1,3}$', invalid: "'{value}': 1 to 3 letters"}
+    let q = {
+        questions: [($text | merge {id: first, env: BOOTSTRAP_TEST_FIRST}) ($text | merge {id: second, env: BOOTSTRAP_TEST_SECOND})]
+        messages: (open $QUESTIONS).messages
+    }
+    # first: abcd refused then x; second: Esc, back; first again (prefilled x): y; second: z
+    dialog-fake $dir ["0 abcd" "0 x" "255 " "0 back" "0 y" "0 z"]
+    let env_test = {PATH: ([($dir | path join bin)] ++ $env.PATH), BOOTSTRAP_TUI: "1", BOOTSTRAP_ASSUME_YES: "", TERM: xterm}
+    let got = with-env $env_test { questions-walk $q {first: "", second: ""} }
+    assert equal ($got | select first second) {first: y, second: z} $"walk: got ($got | to nuon)"
+    let calls = open --raw ($dir | path join calls) | split row (char record_sep) | where $it != "" | each { split row (char unit_sep) | where $it != "" }
+    assert equal ($calls | length) 6 $"walk: dialog calls ($calls | to nuon)"
+    assert ($calls.1 | any { str contains "1 to 3 letters" }) $"walk: the refusal names no rule: ($calls.1)"
+    assert equal ($calls.1 | last) abcd "walk: the refused answer is not kept"
+    assert ($q.messages.stopped.back in $calls.3) $"walk: no back after an Esc: ($calls.3)"
+    assert equal ($calls.4 | last) x "walk: back does not prefill the answer"
+}
+
 def main [] {
     let repo = fixture
-    try { profile-cases $repo; platform-cases $repo; groups-cases $repo; marker-cases $repo; pacman-conf-cases; timezone-cases $repo; zram-cases } catch {|e| rm --recursive --force $repo; error make $e }
+    try {
+        profile-cases $repo; platform-cases $repo; groups-cases $repo; marker-cases $repo; pacman-conf-cases; timezone-cases $repo; zram-cases
+        hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo
+    } catch {|e| rm --recursive --force $repo; error make $e }
     rm --recursive --force $repo
 }

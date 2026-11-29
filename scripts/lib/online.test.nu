@@ -1,9 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 # A failed probe says why only when it can tell: a name that did not resolve, resolved running strict DNS-over-TLS, its
 # server taking no tcp on 853 while the network is up (that server's 443, or a link's own DNS server answering a lookup).
+# portmaster running on a routed link takes every lookup, so an unresolved name there is its doing (VM runs l2, l3).
 # Every other failure, and any machine whose probe went through, stays plain offline or online, never a false
-# DNS-over-TLS claim.
-use online.nu [resolved-tls-server resolved-link-servers offline-pending pending-is-network remote-pending OFFLINE_PENDING DNS_TLS_PENDING]
+# DNS-over-TLS or portmaster claim.
+use online.nu [resolved-tls-server resolved-link-servers offline-pending offline-escape pending-is-network remote-pending OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert
 
 const STRICT = "Global
@@ -69,6 +70,7 @@ def pending-cases []: nothing -> nothing {
     let all = {|address, port| true }
     let dhcp = {|address| $address == "10.0.2.3" }
     let silent = {|address| false }
+    let unfiltered = {|| false }
     let cases = [
         [name probe status reach answers wants];
         ["853 dropped, 443 through" $UNRESOLVED $STRICT $only_853 $silent $DNS_TLS_PENDING]
@@ -82,18 +84,36 @@ def pending-cases []: nothing -> nothing {
         ["dot off" $UNRESOLVED $PLAIN $only_853 $dhcp $OFFLINE_PENDING]
     ]
     for c in $cases {
-        assert equal (offline-pending $c.probe $c.status $c.reach $c.answers) $c.wants $c.name
+        assert equal (offline-pending $c.probe $c.status $c.reach $c.answers $unfiltered) $c.wants $c.name
     }
+    # VM runs l2, l3: portmaster's drop-in turned resolved's DoT off and it eats the dhcp resolver's answers too
+    let filtering = {|| true }
+    assert equal (offline-pending $RESOLVE_TIMEOUT $PLAIN $none $silent $filtering) $PORTMASTER_PENDING "portmaster up, no name resolves"
+    assert equal (offline-pending $UNRESOLVED $STRICT $only_853 $silent $filtering) $PORTMASTER_PENDING "portmaster up under strict dot: portmaster first"
+    assert equal (offline-pending $CONNECT_TIMEOUT $PLAIN $none $silent $filtering) $OFFLINE_PENDING "portmaster up, names resolved: not its doing"
+    let asked = {|| error make {msg: "asked portmaster"} }
+    assert equal (offline-pending $REFUSED $PLAIN $none $silent $asked) $OFFLINE_PENDING "portmaster asked for a failure that was no lookup"
     # the connects are the probe's cost offline: none unless the lookup failed under strict dot, and no lookup once 853
     # took the connect
     let refused = {|address, port| error make {msg: "connected"} }
     let looked = {|address| error make {msg: "looked up"} }
-    assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked) $OFFLINE_PENDING "a connect asked for a failure that was no lookup"
-    assert equal (offline-pending $UNRESOLVED $VM_DHCP $all $looked) $OFFLINE_PENDING "a lookup asked with 853 open"
+    assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked $unfiltered) $OFFLINE_PENDING "a connect asked for a failure that was no lookup"
+    assert equal (offline-pending $UNRESOLVED $VM_DHCP $all $looked $unfiltered) $OFFLINE_PENDING "a lookup asked with 853 open"
+}
+
+# Every offline module of a run shares one reason, so the way through is named once, whichever line carries it.
+def escape-cases []: nothing -> nothing {
+    assert equal (offline-escape [$"core/cli: ($OFFLINE_PENDING)" "core/tmux: waits on core/cli (pending)"]) null "plain offline: no way to name"
+    let stop = offline-escape [$"core/cli: ($PORTMASTER_PENDING)" $"desktop/obsidian: ($PORTMASTER_PENDING)"]
+    assert ($stop.command == "sudo systemctl stop portmaster.service" and ($stop.why | str contains portmaster)) $"portmaster: ($stop | to nuon)"
+    let first = offline-escape [$"core/cli: ($DNS_TLS_PENDING)" $"desktop/plasma: ($PORTMASTER_PENDING)"]
+    assert equal $first.command $stop.command "portmaster and dot blocked: portmaster's way first"
+    let dot = offline-escape [$"desktop/hyprland: ($DNS_TLS_PENDING)"]
+    assert (($dot.why | str contains "allow tcp 853 out") and $dot.command == null) $"dot blocked, no portal: ($dot | to nuon)"
 }
 
 def network-cases []: nothing -> nothing {
-    for text in [$OFFLINE_PENDING $DNS_TLS_PENDING (remote-pending "returned error: 503") (remote-pending "Could not resolve host: x")] {
+    for text in [$OFFLINE_PENDING $DNS_TLS_PENDING $PORTMASTER_PENDING (remote-pending "returned error: 503") (remote-pending "Could not resolve host: x")] {
         assert (pending-is-network $text) $"not the network's: ($text)"
     }
     for text in ["packages missing: tor" "waits on core/cli (pending)" "waits on /x, not there yet"] {
@@ -104,5 +124,6 @@ def network-cases []: nothing -> nothing {
 def main [] {
     server-cases
     pending-cases
+    escape-cases
     network-cases
 }

@@ -48,6 +48,15 @@ const SUBVOLS = [
     ["@libvirt" "/var/lib/libvirt/images"] ["@ollama" "/var/lib/ollama"] ["@docker" "/var/lib/docker"]
 ]
 const LUKS_FORMAT = [--type luks2 --cipher aes-xts-plain64 --key-size 512 --sector-size 4096 --pbkdf argon2id]
+# argon2id's memory cost: cryptsetup's LUKS2 default at most, else a quarter of MemAvailable, so luksFormat on a small
+# machine leaves room for the live iso (its tmpfs holds RAM) instead of being OOM-killed
+const LUKS_PBKDF_MEMORY_MAX_KIB = 1048576
+const LUKS_PBKDF_MEMORY_SHARE = 4
+# the nominal size of the smallest machine the install is tested on, less what firmware and kernel reserve before
+# MemTotal counts it
+const RAM_MIN_MIB = 2048
+const RAM_RESERVED_PERCENT = 10
+const MEMINFO = "/proc/meminfo"
 const LUKS_OPEN = [--allow-discards --perf-no_read_workqueue --perf-no_write_workqueue --persistent]
 # kernel-modules-hook from the start: the install stage moves the kernel to the snapshot's, which would otherwise delete
 # the running kernel's modules before the reboot (no modprobe, no nft, so no firewall, until then)
@@ -164,13 +173,16 @@ def screen [title: string, kind: string, text: string, ...init: string]: nothing
     dlg --title $title --no-collapse ...$extra $"--($kind)" $text (height $text $rows) (tui-width) ...$init
 }
 
-def ask [m: record, check: closure, label: string, text: string, default: string]: nothing -> any {
+# Asks until check holds; a refused answer stays in the box, with invalid's reason for it above the question.
+def ask [check: closure, invalid: closure, label: string, text: string, default: string]: nothing -> any {
     if (assume) { return $default }
     mut note = ""
+    mut prefill = $default
     loop {
-        let answer = if (tui) { screen $label inputbox $"($note)($text)" $default } else { input $"($label) [($default)]: " | if ($in | is-empty) { $default } else { $in } }
+        let answer = if (tui) { screen $label inputbox $"($note)($text)" $prefill } else { input $"($label) [($default)]: " | if ($in | is-empty) { $default } else { $in } }
         if (do $check $answer) { return $answer }
-        $note = $"(text-fill $m.not_valid {value: $answer})\n\n"
+        $note = $"(do $invalid $answer)\n\n"
+        $prefill = $answer
         if not (tui) { log-warn $note }
     }
 }
@@ -604,7 +616,7 @@ export def timezone-known [zone: string, root: path = /usr/share/zoneinfo]: noth
     try { (open --raw $file | bytes at 0..<4) == 0x[545A6966] } catch { false }
 }
 
-def answer-valid [e: record, value: string, c: record]: nothing -> bool {
+export def answer-valid [e: record, value: string, c: record]: nothing -> bool {
     if ($value | is-empty) and ($e.empty_ok? | default false) { return true }
     if $e.pattern? != null and $value !~ $e.pattern { return false }
     match $e.id {
@@ -617,8 +629,12 @@ def answer-valid [e: record, value: string, c: record]: nothing -> bool {
     }
 }
 
+export def answer-invalid-text [m: record, e: record, value: string, c: record, choices: list<string> = []]: nothing -> string {
+    text-fill (if $e.invalid? != null { $e.invalid } else { $m.not_valid }) ($c | merge {value: $value, choices: $choices, pattern: ($e.pattern? | default "")})
+}
+
 def answer-invalid [e: record, value: string, c: record, choices: list<string> = []]: nothing -> nothing {
-    die (text-fill $e.invalid ($c | merge {value: $value, choices: $choices, pattern: ($e.pattern? | default "")}))
+    die (answer-invalid-text {} $e $value $c $choices)
 }
 
 def answer-text [m: record, e: record, c: record]: nothing -> string {
@@ -628,7 +644,7 @@ def answer-text [m: record, e: record, c: record]: nothing -> string {
         if $default == null { die (text-fill $m.required $e) }
         $default
     } else {
-        ask $m {|v| answer-valid $e $v $c } (text-fill $e.title $c) (text-fill $e.text $c) ($default | default "")
+        ask {|v| answer-valid $e $v $c } {|v| answer-invalid-text $m $e $v $c } (text-fill $e.title $c) (text-fill $e.text $c) ($default | default "")
     }
     if not (answer-valid $e $value $c) { answer-invalid $e $value $c }
     $value
@@ -642,14 +658,20 @@ def answer-flag [m: record, e: record, c: record]: nothing -> bool {
     $value == "1"
 }
 
+# The question's default: its first default_when entry whose when holds, else default.
+export def question-default [e: record, c: record]: nothing -> any {
+    $e.default_when? | default [] | where {|d| when-holds $d.when $c } | get --optional 0.value | default $e.default?
+}
+
 def answer-menu [e: record, c: record]: nothing -> string {
     let items = options-items $e $c
-    let value = env-or $e.env | if ($in | is-not-empty) or (assume) { $in | default --empty $e.default } else if (tui) {
-        menu (text-fill $e.title $c) (text-fill $e.text $c) $e.default $items
+    let default = question-default $e $c
+    let value = env-or $e.env | if ($in | is-not-empty) or (assume) { $in | default --empty $default } else if (tui) {
+        menu (text-fill $e.title $c) (text-fill $e.text $c) $default $items
     } else {
-        menu-plain (text-fill $e.title $c) $e.default $items
+        menu-plain (text-fill $e.title $c) $default $items
     }
-    let values = $e.options.value
+    let values = $e.options.value | uniq
     if $value not-in $values { die (text-fill $e.invalid {value: $value, choices: ($values | str join ", ")}) }
     $value
 }
@@ -657,12 +679,13 @@ def answer-menu [e: record, c: record]: nothing -> string {
 # BOOTSTRAP_KEYMAP answers; BOOTSTRAP_KEYMAP_DEFAULT (the iso stub's Wi-Fi password keymap) only preselects
 def answer-keymap [m: record, e: record, c: record]: nothing -> string {
     let valid = {|k| answer-valid $e $k $c }
+    let invalid = {|k| answer-invalid-text $m $e $k $c }
     let given = env-or $e.env
     let preset = $env.BOOTSTRAP_KEYMAP_DEFAULT? | default "" | if ($in | is-empty) { $e.default } else { $in }
     let listed = $preset in $e.options.value
-    let keymap = if ($given | is-not-empty) { $given } else if not (tui) { ask $m $valid $e.other.title "" $preset } else {
+    let keymap = if ($given | is-not-empty) { $given } else if not (tui) { ask $valid $invalid $e.other.title "" $preset } else {
         let picked = menu $e.title $e.text (if $listed { $preset } else { $e.other.value }) ((options-items $e $c) ++ [$e.other.value $e.other.label])
-        if $picked != $e.other.value { $picked } else { ask $m $valid $e.other.title $e.other.text (if $listed { "" } else { $preset }) }
+        if $picked != $e.other.value { $picked } else { ask $valid $invalid $e.other.title $e.other.text (if $listed { "" } else { $preset }) }
     }
     if not (do $valid $keymap) { answer-invalid $e $keymap $c }
     $keymap
@@ -841,31 +864,89 @@ def step-platform-load [q: record, c: record]: nothing -> record {
     $c | merge {machine_wsl: $machine_wsl}
 }
 
+# Whether the firmware is in Secure Boot Setup Mode, read before the secure boot question so it can default to off.
+def step-firmware [c: record]: nothing -> record {
+    $c | merge {setup_mode: ((try { open --raw $SETUP_MODE_VAR | into binary | last 1 | into int } catch { 0 }) == 1)}
+}
+
 def step-install-checks [q: record, c: record]: nothing -> record {
     let m = $q.messages
     if not (on-archiso) { die $m.not_iso }
     if not ("/sys/firmware/efi" | path exists) { die $m.not_uefi }
     if not (online) { die $m.offline }
-    let setup_mode = (try { open --raw $SETUP_MODE_VAR | into binary | last 1 | into int } catch { 0 }) == 1
-    if $c.secure_boot != "off" and not $setup_mode and not (assume) and not (yes $m.setup_mode.title $m.setup_mode.text) {
-        die $m.setup_mode_stop
-    }
-    $c | merge {setup_mode: $setup_mode}
+    $c
+}
+
+# A /proc/meminfo field in KiB, 0 when absent.
+export def meminfo-kib [text: string, field: string]: nothing -> int {
+    $text | parse --regex ('(?m)^' + $field + ':\s+(?<kib>\d+) kB$') | get --optional 0.kib | default 0 | into int
+}
+
+export def luks-pbkdf-memory-kib [available_kib: int]: nothing -> int {
+    [($available_kib // $LUKS_PBKDF_MEMORY_SHARE) $LUKS_PBKDF_MEMORY_MAX_KIB] | math min
+}
+
+# MemTotal against RAM_MIN_MIB less its reserve: the message naming both when short, else null.
+export def ram-short [m: record, total_kib: int]: nothing -> any {
+    let total_mib = $total_kib // 1024
+    if $total_mib >= ($RAM_MIN_MIB * (100 - $RAM_RESERVED_PERCENT) // 100) { return null }
+    text-fill $m.ram_low {ram: $total_mib, min: $RAM_MIN_MIB}
 }
 
 def step-run [q: record, step: string, c: record]: nothing -> record {
     match $step {
         "home-network" => (step-home-network $q $c)
+        "firmware" => (step-firmware $c)
         "platform-load" => (step-platform-load $q $c)
         "install-checks" => (step-install-checks $q $c)
         _ => (error make {msg: $"($QUESTIONS): no step ($step) in bootstrap.nu"})
     }
 }
 
-def questions-walk [q: record, c: record]: nothing -> record {
-    $q.questions | reduce --fold $c {|e, c|
-        if not (when-holds $e.when? $c) { $c } else if $e.step? != null { step-run $q $e.step $c } else { $c | merge (question-ask $q $e $c) }
+# After an Esc or Cancel in a dialog: back to the previous question, this one again, or quit.
+def question-stop [m: record, back: bool]: nothing -> string {
+    let s = $m.stopped
+    let items = (if $back { [back $s.back] } else { [] }) ++ [again $s.again quit $s.quit]
+    try { dlg --title $s.title --no-tags --default-item ($items | first) --menu $s.text "0" (tui-width) "0" ...$items } catch { "quit" }
+}
+
+# Asks each question in order, running the steps between. An Esc in a dialog (the aborted error) offers back, again or
+# quit: back returns to the last question asked, with every answer so far prefilled, and walks on from there.
+export def questions-walk [q: record, c: record]: nothing -> record {
+    let m = $q.messages
+    mut walk = $q
+    mut c = $c
+    mut index = 0
+    # each question asked so far: its index and the answers before it
+    mut asked = []
+    while $index < ($walk.questions | length) {
+        let e = $walk.questions | get $index
+        if not (when-holds $e.when? $c) { $index += 1; continue }
+        if $e.step? != null {
+            $c = step-run $walk $e.step $c
+            $index += 1
+            continue
+        }
+        let answer = try { question-ask $walk $e $c } catch {|err| if $err.msg != $m.aborted or not (tui) or (assume) { error make $err }; null }
+        if $answer != null {
+            $asked = $asked | append {index: $index, c: $c}
+            $c = $c | merge $answer
+            $index += 1
+            continue
+        }
+        match (question-stop $m ($asked | is-not-empty)) {
+            "back" => {
+                let last = $asked | last
+                $walk = questions-with-current $walk $c
+                $asked = $asked | drop 1
+                $index = $last.index
+                $c = $last.c
+            }
+            "again" => {}
+            _ => (die $m.aborted)
+        }
     }
+    $c
 }
 
 def question-defaults [q: record]: nothing -> record {
@@ -876,10 +957,10 @@ def question-defaults [q: record]: nothing -> record {
 # For the review re-walk: each id'd question's current answer becomes its default, so a second pass prefills what was
 # chosen and the user only changes what they want. Profile and platform prefill their name, which answer-* resolves
 # again.
-def questions-with-current [q: record, c: record]: nothing -> record {
+export def questions-with-current [q: record, c: record]: nothing -> record {
     let qs = $q.questions | each {|e|
         let current = if $e.id? == null { null } else { $c | get --optional $e.id }
-        if $current != null { $e | upsert default $current } else { $e }
+        if $current != null { $e | upsert default $current | reject --optional default_when } else { $e }
     }
     $q | upsert questions $qs
 }
@@ -902,7 +983,7 @@ def summary-render [q: record, c: record]: nothing -> string {
                 $"(text-fill $s.home_router {router: ($c.home_gateway | default $s.home_router_none)})($wifi)"
             })
             "disk" => (text-fill $s.disk {disk: $c.disk, model: $c.disk_model, encryption: (if $c.encrypt { $s.encrypted } else { $s.unencrypted })})
-            "secure_boot" => (if $c.secure_boot == "off" { $s.secure_boot_off } else if $c.setup_mode { $c.secure_boot } else { $s.secure_boot_no_setup_mode })
+            "secure_boot" => (if $c.secure_boot == "off" { $s.secure_boot_off } else if $c.setup_mode { $c.secure_boot } else { text-fill $s.secure_boot_no_setup_mode $c })
             "root" => (if ($c.root_password | is-empty) { $s.root_locked } else { $s.root_set })
             "ssh_key" => (if ($c.ssh_key | is-not-empty) { $c.ssh_key | split row " " | first } else if $c.server { $s.ssh_key_none } else { null })
             _ => (error make {msg: $"($QUESTIONS): summary row ($row), not one bootstrap.nu fills"})
@@ -928,6 +1009,8 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
     if not (on-archiso) and not (on-wsl) { die $m.host }
     $env.LOG_TAG = "bootstrap"
     let wsl = on-wsl
+    let ram = if $wsl { null } else { ram-short $m (meminfo-kib (open --raw $MEMINFO) MemTotal) }
+    if $ram != null { die $ram }
     mirrors-rank
     tui-init
     if (tui) { screen $m.welcome.title msgbox (if $wsl { $m.welcome.text_wsl } else { $m.welcome.text }) | ignore }
@@ -956,7 +1039,11 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
             let text = $"($summary)\n\n(text-fill $q.summary.question $c)"
             let items = [install $q.summary.install review $q.summary.review quit $q.summary.quit]
             # clamped box height (not auto "0") so a long summary on a short console scrolls instead of aborting
-            let choice = dlg --title $q.summary.title --no-tags --default-item install --menu $text (height $text ($TUI_BOX_ROWS + 3)) (tui-width) "0" ...$items
+            let choice = try { dlg --title $q.summary.title --no-tags --default-item install --menu $text (height $text ($TUI_BOX_ROWS + 3)) (tui-width) "0" ...$items } catch {|err|
+                if $err.msg != $m.aborted { error make $err }
+                question-stop $m false
+            }
+            if $choice == "again" { continue }
             if $choice == "quit" { die $m.aborted }
             if $choice == "install" { ^clear; break }
             # re-walk from a fresh base so a changed platform re-derives its facts; current answers prefill
@@ -1000,7 +1087,8 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         let parts = ^lsblk -J -lnpo NAME,TYPE $disk | from json | get blockdevices | where type == part | get name
         if ($parts | length) != 2 { die $"expected 2 partitions on ($disk) after partitioning, got ($parts | length)" }
         if $c.encrypt {
-            $luks | ^cryptsetup --batch-mode luksFormat ...$LUKS_FORMAT --key-file - $parts.1
+            let memory = luks-pbkdf-memory-kib (meminfo-kib (open --raw $MEMINFO) MemAvailable)
+            $luks | ^cryptsetup --batch-mode luksFormat ...$LUKS_FORMAT --pbkdf-memory $memory --key-file - $parts.1
             $luks | ^cryptsetup open ...$LUKS_OPEN --key-file - $parts.1 $LUKS_NAME
         }
         let root = if $c.encrypt { $"/dev/mapper/($LUKS_NAME)" } else { $parts.1 }

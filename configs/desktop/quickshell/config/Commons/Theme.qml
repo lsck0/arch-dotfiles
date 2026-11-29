@@ -35,7 +35,9 @@ QtObject {
     "scanlineOpacity": ["fx", 0.06, 0, 0.3],
     "scanlineSpacing": ["fx", 3, 2, 8, true],
     "crtFlicker": ["fx", 0.02, 0, 0.1],
-    "matrixRain": ["fx", 0.5, 0, 1]
+    "matrixRain": ["fx", 0.5, 0, 1],
+    // core/wallust's opacity_boost, added to the shell's glass
+    "opacityBoost": ["fx", 0, 0, 0.4]
   })
   // the knobs as theme.json sets them, plus fx.cornerBrackets
   property var values: knobValues({})

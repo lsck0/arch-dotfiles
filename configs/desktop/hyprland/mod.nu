@@ -2,7 +2,8 @@
 
 use module.nu *
 use ../../core/wallust/scripts/palette.nu [
-    RADIUS_PX BORDER_PX OPACITY_WINDOW SHADE_CHROME SHADE_CURRENT SHADE_HOVER is-light palette-rgb readable-on shade rgb-to-hex
+    RADIUS_PX BORDER_PX OPACITY_WINDOW SHADE_CHROME SHADE_CURRENT SHADE_HOVER is-light opacity-boost opacity-lift palette-rgb
+    readable-on shade rgb-to-hex
 ]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/plugins.nu [plugins-missing plugins-unloaded]
@@ -15,7 +16,8 @@ export const meta = {
     # desktop/shimoji's enable reach platform.lua
     # core/locale: a keyboard change through dot set re-links this module, after root's localectl rewrote the X11 file
     # platform.lua follows; without it the compositor kept the old layout until the next whole dot apply
-    reads: [base/xdg core/locale desktop/cursor desktop/shimoji]
+    # core/wallust: its opacity boost raises the faded windows' opacity in style.lua
+    reads: [base/xdg core/locale core/wallust desktop/cursor desktop/shimoji]
     packages: {
         pacman: [
             app2unit bemenu-wayland brightnessctl ddcutil grim hyprcursor hypridle hyprland hyprlock hyprpicker
@@ -212,6 +214,8 @@ export const options = {
 }
 
 const CONFIG_DIR = ".config/hypr"
+# steam's library and store art turn to noise over the wallpaper at the shared window opacity
+const OPACITY_STEAM = 0.9
 const SHARE_PICKER_COLORS = ".local/state/omarchy/current/theme/colors.toml"
 const CONFIG_FILES = [
     hyprland.lua hyprland_autostart.lua hyprland_cursor.lua hyprland_input.lua hyprland_keybindings.lua
@@ -393,8 +397,10 @@ def bar-colors []: nothing -> record {
 
 def style-record [cfg: record]: nothing -> record {
     let font = font-load
+    let boost = opacity-boost $cfg
     {
-        rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: $cfg.window_opacity
+        rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: (opacity-lift $cfg.window_opacity $boost)
+        opacity_steam: (opacity-lift $OPACITY_STEAM $boost)
         font: $font.family, font_size: $font.ui_size
     } | merge (bar-colors)
 }
