@@ -64,6 +64,7 @@ function isEphemeralApp(appName) {
 
 // whether a shown toast's file moves to history when it closes, rather than being deleted
 function archivesOnClose(row) {
+  if (row && row.transient) return false
   return !(row && row.app === TOGGLES_APP && row.urgency !== URGENCY_CRITICAL)
 }
 
@@ -115,7 +116,10 @@ function snapshotOf(notification, timestamp, entryName, entryIcon) {
     execArgv: stringHint(n.hints, "lsck0-exec-argv"),
     urgency: n.urgency,
     expireTimeout: nonNegative(n.expireTimeout),
-    timestamp: timestamp
+    timestamp: timestamp,
+    // the spec's transient hint: shown, but never written to disk, so a restart brings it back only if its sender
+    // sends it again (failure-notify's login notices re-announce a state that may have cleared meanwhile)
+    transient: !!(n.hints && n.hints["transient"])
   }
 }
 
@@ -154,7 +158,8 @@ function historyEntry(value) {
     execArgv: e.execArgv || "",
     urgency: typeof e.urgency === "number" ? e.urgency : URGENCY_NORMAL,
     expireTimeout: 0,
-    timestamp: e.timestamp || 0
+    timestamp: e.timestamp || 0,
+    transient: !!e.transient
   }
 }
 

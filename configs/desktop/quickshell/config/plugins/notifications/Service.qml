@@ -519,6 +519,7 @@ Item {
   }
 
   function persistPopupFile(snapshot) {
+    if (snapshot.transient) return
     service.materializeImage(snapshot, function(resolved) { service.writeEntryFile(resolved, service.popupStateDir) })
   }
 

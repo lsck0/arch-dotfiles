@@ -6,7 +6,7 @@ ConditionPathExistsGlob=@DOTFILES@/FAILURES.*
 [Service]
 Type=oneshot
 ExecStartPre=/usr/bin/gdbus wait --session org.freedesktop.Notifications
-ExecStart=/usr/bin/sh -c 'cd @DOTFILES@ && exec notify-send -u critical -a dotfiles "Dotfiles run failed" "$$(tail -vn +1 FAILURES.*)"'
+ExecStart=/usr/bin/sh -c 'cd @DOTFILES@ && exec notify-send --transient -u critical -a dotfiles "Dotfiles run failed" "$$(tail -vn +1 FAILURES.*)"'
 TimeoutStartSec=1min
 
 [Install]

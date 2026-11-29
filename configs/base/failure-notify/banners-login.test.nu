@@ -34,5 +34,5 @@ let run = with-env {PATH: ($env.PATH | prepend ($dir | path join bin)), SENT: $s
 let args = if ($sent | path exists) { open --raw $sent | lines } else { [] }
 rm --recursive --force $dir
 assert equal $run.exit_code 0 $"the command failed: ($run.stderr)"
-let want = [-u critical -a dotfiles "Dotfiles install unfinished" "dotfiles install chain finished, but these modules wait on the network it could not reach:" "  core/cli: offline"]
+let want = [--transient -u critical -a dotfiles "Dotfiles install unfinished" "dotfiles install chain finished, but these modules wait on the network it could not reach:" "  core/cli: offline"]
 assert equal $args $want "notify-send's arguments"

@@ -93,6 +93,14 @@ TestCase {
     verify(NotificationLogic.archivesOnClose({ app: "notify-send", urgency: 1 }))
     verify(NotificationLogic.archivesOnClose({ app: "Telegram", urgency: 1 }))
     verify(NotificationLogic.archivesOnClose(null))
+    verify(!NotificationLogic.archivesOnClose({ app: "dotfiles", urgency: NotificationLogic.URGENCY_CRITICAL, transient: true }))
+  }
+
+  function test_transient_hint() {
+    verify(NotificationLogic.snapshotOf({ id: 1, hints: { transient: true } }, 5, "").transient)
+    verify(!NotificationLogic.snapshotOf({ id: 1, hints: {} }, 5, "").transient)
+    verify(!NotificationLogic.snapshotOf({ id: 1 }, 5, "").transient)
+    verify(NotificationLogic.historyEntry({ transient: true }).transient)
   }
 }
 '
