@@ -86,7 +86,9 @@ def lint-layout []: nothing -> list<string> {
             $top in $LAYOUT_DIRS or ($"($home)/($top)" in $dirs)
         }
         if not $ok { return $"configs/($f): outside the module layout, belongs under config/, services/, scripts/ or test/" }
-        if $top == "config" and ($f =~ $UNIT_EXT) { return $"configs/($f): a systemd unit, belongs under services/" }
+        # a D-Bus activation file shares the .service suffix and is config the session bus reads
+        let dbus = ($f | str ends-with ".service") and (open --raw ($configs | path join $f) | str starts-with "[D-BUS Service]")
+        if $top == "config" and ($f =~ $UNIT_EXT) and not $dbus { return $"configs/($f): a systemd unit, belongs under services/" }
         null
     } | compact | uniq
 }
@@ -305,6 +307,22 @@ def lint-exec-bits []: nothing -> list<string> {
     | each { $"($in): has a shebang but is not executable, chmod +x it" }
 }
 
+# `path self | path expand | path dirname --num-levels <n>` names the repo root or joins a path onto it: n must climb
+# exactly from the script to the checkout (or, with a join, land on a path that exists). A module one level deeper than
+# its neighbours (core/proton/vpn) gets a count copied from them wrong and fails only at runtime.
+def lint-self-depth []: nothing -> list<string> {
+    walk | where { nu-script $in } | where ($it | path basename) != "gate.test.nu" | each {|f|
+        code-lines $f | each {|l|
+            let hit = $l.line | parse --regex 'path self \| path expand \| path dirname --num-levels (?<n>\d+)(?<rest>.*)' | get --optional 0
+            if $hit == null { return null }
+            let dir = $f | path dirname --num-levels ($hit.n | into int)
+            let join = $hit.rest | parse --regex '^\s*\|\s*path join (?<p>[\w./ -]+?)\s*(?:\||$)' | get --optional 0.p
+            let ok = if $join == null { $dir == $REPO } else { $dir | path join ...($join | split row " ") | path exists }
+            if $ok { null } else { $"(rel $f):($l.n): --num-levels ($hit.n) climbs to (rel $dir), not the repo root" }
+        } | compact
+    } | flatten
+}
+
 # A link-commands script runs through its ~/.local/bin link, where a relative `use` and `path self` resolve against the
 # link's dir: it reaches its own files only after `path self | path expand`, which follows the link.
 export const LINKED_RELATIVE = [
@@ -484,7 +502,7 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
 export def gate-lint []: nothing -> record<findings: list<string>, notes: list<string>> {
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
-        {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-ascii } {|| lint-loaded }
+        {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth } {|| lint-ascii } {|| lint-loaded }
         {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]

@@ -51,12 +51,15 @@ def claude-steps [dir: path, probe: path]: nothing -> list<any> {
     ]
 }
 
-# Named by its commit: a bump orphans the old install, whose undo uninstalls it before the new one goes in.
-def gemini-step []: nothing -> record {
+# A link to the fetched checkout, so a commit bump reaches gemini with the fetch. Not `extensions install <url>`: gemini
+# 0.71.1 clones with GIT_CONFIG_SYSTEM set in its own safe env, which its bundled simple-git then refuses
+# ("Use of "GIT_CONFIG_SYSTEM" is not permitted"). An earlier git install is the orphaned `caveman gemini <commit>`
+# step, whose undo uninstalls it before the link goes in.
+def gemini-step [dir: path, probe: path]: nothing -> record {
     let ext = $nu.home-dir | path join .gemini extensions caveman
-    let ref = json-load ($ext | path join .gemini-extension-install.json) | get --optional ref
-    (exec $"caveman gemini ($COMMIT | str substring 0..11)" [gemini extensions install $URL --ref $COMMIT --consent]
-        --done=($ref == $COMMIT) --undo [gemini extensions uninstall caveman] --network)
+    let meta = json-load ($ext | path join .gemini-extension-install.json)
+    (exec "caveman gemini link" [gemini extensions link $dir --consent]
+        --done=($meta.type? == "link" and $meta.source? == $dir) --undo [gemini extensions uninstall caveman] --requires $probe)
 }
 
 export def link [cfg: record] {
@@ -71,7 +74,7 @@ export def link [cfg: record] {
             json-merge (xdg config caveman config.json) [(json-set [defaultMode] $cfg.default_mode)]
         })
         (if (has claude) { claude-steps $dir $probe })
-        (if (has gemini) { gemini-step })
+        (if (has gemini) { gemini-step $dir $probe })
         (if (has node) and (has hermes) {
             (exec "caveman hermes" [node ($dir | path join installer install.js) --only hermes --non-interactive]
                 --done=(same-file $probe $hermes) --requires $probe)

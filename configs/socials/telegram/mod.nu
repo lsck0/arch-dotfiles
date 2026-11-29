@@ -22,6 +22,8 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
     $text | save ($stage | path join colors.tdesktop-theme)
     ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
     let part = $"($dest).part"
+    # Telegram makes its data dir on first start: a fresh install themes it before then
+    mkdir ($dest | path dirname)
     do { cd $stage; ^bsdtar --format zip -cf $part colors.tdesktop-theme tiled.png }
     rm --recursive --force $stage
     # in place, not renamed over: Telegram's watcher follows the file it applied

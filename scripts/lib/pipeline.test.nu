@@ -345,6 +345,7 @@ def remote-pending-cases []: nothing -> nothing {
         ["wget" "ERROR 504: Gateway Time-out." "the remote answered 504, retried on the next apply"]
         ["dns" "fatal: unable to access 'https://x/': Could not resolve host: x" "the remote did not resolve, retried on the next apply"]
         ["docker timeout" "Get \"https://registry.example/v2/\": context deadline exceeded" "the remote timed out, retried on the next apply"]
+        ["docker client timeout" "Get \"https://registry.example/v2/\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)" "the remote timed out, retried on the next apply"]
         ["uv timeout" "error sending request for url (https://pypi.org/simple/jiter/) / cause: operation timed out" "the remote timed out, retried on the next apply"]
         ["git stalled" "fatal: unable to access 'https://x/': Operation too slow. Less than 1024 bytes/sec transferred the last 60 seconds" "the remote timed out, retried on the next apply"]
         ["gone" "Caused by: http status: 404" null]
