@@ -160,6 +160,7 @@ dolphin
 dotnet-runtime
 dotnet-sdk
 downgrade
+doxygen
 drawy
 drgn
 dua-cli

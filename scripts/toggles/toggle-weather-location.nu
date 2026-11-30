@@ -1,7 +1,11 @@
 #!/usr/bin/env -S nu --no-config-file
 # The one location every weather script shares: a manual pin, else geoclue, the timezone's coordinate, then ip geo.
+# An owner's pin is configs/secrets/keys/weather-location.coords (the repo is public, the pin is where Luca lives), so
+# it comes back on every machine; a login without unlocked secrets keeps its pin in the toggle's state file.
 
 use lib.nu [switch-run state-file notify]
+use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
+use ../lib/profile.nu [profile-has]
 use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [prefs-load]
 
 const AUTO_CACHE_MAX_AGE = 30min
@@ -17,9 +21,34 @@ const COORD_DECIMALS = 2
 # desktop/quickshell's weather_location_sources, through the shell's prefs.json; [] leaves only the manual pin
 const SOURCES_DEFAULT = [geoclue timezone ipgeo]
 
-def manual-file []: nothing -> path { state-file weather-location.coords }
+const SECRET = path self ../../configs/secrets/keys/weather-location.coords
+const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
-def manual-coords []: nothing -> any { try { open --raw (manual-file) | str trim | if ($in | is-empty) { null } else { $in } } }
+def owner-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
+
+# Unlocked, the pin is the secret; locked, git-crypt's blob is no pin, and an owner's locked secrets refuse a new one
+# rather than leave it in plain state.
+def manual-file []: nothing -> path {
+    if (owner-unlocked) { return $SECRET }
+    if (profile-has secrets) { error make {msg: "configs/secrets is locked: unlock it to pin the weather location"} }
+    state-file weather-location.coords
+}
+
+def file-coords [file: path]: nothing -> any {
+    if not ($file | path exists) or not (secret-is-plaintext $file) { return null }
+    open --raw $file | str trim | if ($in | is-empty) { null } else { $in }
+}
+
+# The state file first: an owner never writes it (manual-file), so it holds only a login's own pin, or a test's.
+def manual-coords []: nothing -> any {
+    file-coords (state-file weather-location.coords) | default (if (owner-unlocked) { file-coords $SECRET })
+}
+
+# Both homes go: a pin left in the state file would come back once the secret is gone.
+def manual-remove []: nothing -> nothing {
+    if (owner-unlocked) { rm --force $SECRET }
+    rm --force (state-file weather-location.coords)
+}
 
 def coords-format [lat: float, lon: float]: nothing -> string {
     $"($lat | into string --decimals $COORD_DECIMALS),($lon | into string --decimals $COORD_DECIMALS)"
@@ -98,7 +127,7 @@ def --wrapped "main set" [...coords: string] {
 }
 
 def "main clear" [] {
-    rm --force (manual-file)
+    manual-remove
     notify "Weather location" "Back to automatic"
 }
 
@@ -119,6 +148,6 @@ def main [action: string = "toggle", --json] {
             }
             $coords | save --force (manual-file)
         }
-        off: {|| rm --force (manual-file) }
+        off: {|| manual-remove }
     } $action --json=$json
 }
