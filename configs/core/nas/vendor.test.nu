@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# vendor.nu's choice of what to install: the newest zip by version, nothing without a reachable vendor dir, and an
-# install only when the NAS holds something newer than what is installed; a dir no install stamped is kept aside.
+# Installs only a newer zip than installed, nothing without a reachable vendor dir; an unstamped dir is kept aside.
 use std/assert
 use scripts/vendor.nu [NAS_VENDOR_STAMP nas-vendor-newer nas-vendor-newest nas-vendor-plan nas-vendor-set-aside]
 

@@ -30,8 +30,7 @@ def guards-stop [...units: string]: nothing -> nothing {
     if ($active | is-not-empty) { root-run guard-stop ...$active }
 }
 
-# The persona dispatcher's own decision (its portmaster-on), through the helper: back on behind a raised firewall,
-# off where the protonvpn netns tunnel's mark is read. A proton0 going down gets the same from the dispatcher itself.
+# The persona dispatcher's own portmaster decision, through the helper; proton0 going down gets it from the dispatcher.
 def portmaster-restore []: nothing -> nothing {
     try { root-run portmaster-restore } catch {|err| print -e $"portmaster left as it is: ($err.msg)" }
 }
@@ -143,6 +142,5 @@ def "main tor" [] { main set tor }
 def "main offline" [] { main set offline }
 # offline is no stop of the cycle: a press too many must not cut the machine off
 def "main toggle" [] { main set ($ROUTES | columns | where $it != offline | cycle-next (current)) }
-# Route: get [--json] prints the route, set <route> or the route's own name (direct, proton, tor, offline) switches
-# to it, toggle takes the next of direct, proton and tor, a bare call toggles.
+# Route: get [--json], set <route> or direct|proton|tor|offline, toggle (next of direct, proton, tor; bare call).
 def main [] { main toggle }

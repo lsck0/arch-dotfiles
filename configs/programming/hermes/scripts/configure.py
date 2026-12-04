@@ -1,6 +1,4 @@
-"""Set and remove the hermes settings, set the agent-guard hooks and the dotfiles' MCP servers (null drops one) the hermes
-module passes as a JSON file (argv[1]) in the profile at HERMES_HOME, in hermes' own venv: one interpreter instead of a hermes
-launch per key."""
+"""Apply the hermes module's JSON (argv[1]) to the profile at HERMES_HOME in one interpreter, not a launch per key."""
 
 import json
 import sys
@@ -32,8 +30,7 @@ for event, command in want["hooks"].items():
 if not hooks:
     config.pop("hooks")
 servers = config.get("mcp_servers") or {}
-# save_config keeps keys of an entry that is still on disk, so a spec that changed shape (an http server now behind
-# mcp-gate's stdio) would keep its old url beside the new command, and hermes picks the url: such entries go first
+# save_config keeps an on-disk entry's old keys (a stale url beats a new command), so changed specs are dropped first
 changed = [name for name, spec in want["mcp"].items() if spec is not None and name in servers and servers[name] != spec]
 if changed:
     for name in changed:

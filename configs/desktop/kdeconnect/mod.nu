@@ -1,5 +1,4 @@
-# The phone link: KDE Connect's daemon starts from its XDG autostart entry and on D-Bus activation, both only in a
-# graphical session; `phone` sends to it.
+# The phone link: KDE Connect's daemon runs only in a graphical session; `phone` sends to it.
 use module.nu *
 use ini.nu [ini-rows]
 
@@ -9,8 +8,7 @@ export const meta = {
     volatile: true
 }
 
-# the plugins plugins_off governs, each declared on or off: the ini merge keeps no record to undo a dropped key, so one
-# taken off the list is switched back on, and a plugin outside it keeps what the device config holds
+# each declared on or off: ini-merge cannot undo a dropped key, so one taken off plugins_off is switched back on
 const PLUGINS_GOVERNED = [
     kdeconnect_notifications kdeconnect_sendnotifications kdeconnect_sms kdeconnect_contacts kdeconnect_mousepad
     kdeconnect_remotekeyboard kdeconnect_runcommand kdeconnect_lockdevice kdeconnect_shareinputdevices

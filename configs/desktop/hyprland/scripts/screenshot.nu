@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Screenshots a region, the focused output or the active window into ~/pictures/screenshots and copies the png. A
-# success shows no toast, which the next screenshot would catch; a failure does. A cancel or a failed capture leaves
-# the clipboard as it was; slurp draws in the wallust palette.
+# A success shows no toast, which the next screenshot would catch; a failure does.
 
 use ../../../core/wallust/scripts/palette.nu [palette-load]
 use ../../quickshell/config/scripts/lib/shell.nu [action-notify]

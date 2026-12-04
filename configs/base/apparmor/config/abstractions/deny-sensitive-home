@@ -22,9 +22,8 @@
   deny @{HOME}/.*aws*{,/{,**}}            mrwkl,
   deny @{HOME}/.*cert*{,/{,**}}           mrwkl,
   deny @{HOME}/.claude/.credentials.json  mrwkl,
-  # the agents' tokens, keys and hook-bearing settings; base/xdg links gemini and copilot into the share dir,
-  # the HOME rule is for a machine where they are real
-  deny @{user_share_dirs}/{gemini,copilot}/{,**} mrwkl,
+  # base/xdg links gemini, copilot and hermes into the share dir; the HOME rule is for a machine where they are real
+  deny @{user_share_dirs}/{gemini,copilot,hermes}/{,**} mrwkl,
   deny @{HOME}/.{gemini,copilot,codex,hermes}/{,**} mrwkl,
   deny @{HOME}/.{docker,kube}/{,**}       mrwkl,
   deny @{HOME}/.netrc                     mrwkl,

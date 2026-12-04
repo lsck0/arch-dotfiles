@@ -1,6 +1,4 @@
-// pcscd only serves the active seat; this adds a wheel user's inactive seated sessions. polkit's local means a seat,
-// so a seatless session (an ssh login) keeps pcsc's default of no, except while the install chain is armed: its
-// service has no seat and unlocks the secrets with age over CCID. The chain's next file goes when it disarms.
+// pcscd serves only the active seat: add wheel's inactive seated sessions, seatless ones while STAGE_NEXT is armed
 var STAGE_NEXT = "/var/lib/dotfiles-stage/next";
 
 function stageArmed() {

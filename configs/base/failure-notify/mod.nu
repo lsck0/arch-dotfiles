@@ -8,8 +8,7 @@ export def system [cfg: record] {
         (file-copy scripts/lynis-audit.nu /usr/local/bin/lynis-audit --mode 755)
         (unit-file services/lynis-audit.service)
         (unit-timer lynis-audit.timer "Monthly lynis security audit" --calendar monthly --delay 1h
-            --ac-power 99-lynis-ac.rules --enable --now)
-        (udev-rules config/99-lynis-ac.rules)
+            --ac-power --enable --now)
     ]
 }
 

@@ -41,8 +41,8 @@ def round-or-null [precision: int]: any -> any {
     if $in != null { math round -p $precision }
 }
 
-def mem-total-kib []: nothing -> int {
-    open --raw /proc/meminfo | parse -r '(?m)^MemTotal:\s+(?<kb>\d+) kB' | get 0?.kb | default "0" | into int
+def meminfo-kib [key: string]: nothing -> int {
+    open --raw /proc/meminfo | parse -r ('(?m)^' + $key + ':\s+(?<kb>\d+) kB') | get 0?.kb | default "0" | into int
 }
 
 # user nice system idle iowait irq softirq steal; guest and guest_nice are already folded into user and nice.
@@ -62,8 +62,7 @@ def top-by-name []: table -> list {
         | sort-by pct -r | first $TOP_COUNT | update pct { math round -p 1 }
 }
 
-# The costliest part of a tick: one cat reads every stat (9ms, against 45 for nu's glob and an open per file); cat
-# skips a pid gone since the shell's glob, its exit code is ignored
+# One cat reads every stat (9ms vs 45 for nu's glob and open); it skips pids gone since the glob, exit code ignored.
 def proc-ticks []: nothing -> table {
     let self = $nu.pid | into string
     ^sh -c 'exec cat /proc/[0-9]*/stat 2>/dev/null' | complete | get stdout | parse -r $PROC_STAT
@@ -129,7 +128,7 @@ def hardware-detect []: nothing -> record {
         })
         cpu_temp: $cpu_temp
         gpu_temp: $gpu_temp
-        mem_total_kb: (mem-total-kib)
+        mem_total_kb: (meminfo-kib MemTotal)
     }
 }
 
@@ -192,7 +191,7 @@ def main [interval_s: number = 5, --top] {
         }
         let vram_used_mb = vram-mb used
         let vram_total_mb = vram-mb total
-        let mem_available_kb = open /proc/meminfo | lines | where $it starts-with MemAvailable: | first | split row -r '\s+' | get 1 | into int
+        let mem_available_kb = meminfo-kib MemAvailable
 
         $hw.static | merge {
             cpu: (if $total > 0 { ($total - $idle) * 100 / $total } else { 0 } | math round)

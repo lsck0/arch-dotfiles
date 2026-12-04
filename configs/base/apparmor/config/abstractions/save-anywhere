@@ -1,8 +1,6 @@
 # managed by arch-dotfiles/apparmor
 
-# An app whose file dialog saves or uploads the user's files (browsers, chat, mail, file sharing) reaches all of home,
-# mounted drives and the NAS. Hidden top-level paths (shell rc, ~/.config autostart, ~/.local/bin) stay closed, as do
-# the secrets and whatever runs later unconfined. l: Qt saves through an O_TMPFILE it links into place.
+# For apps whose file dialog saves or uploads user files. l: Qt saves through an O_TMPFILE it links into place.
 
   abi <abi/4.0>,
 

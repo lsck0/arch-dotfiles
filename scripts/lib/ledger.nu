@@ -15,9 +15,7 @@ export def ledger-file []: nothing -> path {
     state-dir | path join ledger
 }
 
-# The ledger's lines. ledger-set ends every write in a newline, so a last line without one was cut off: it is dropped,
-# not read as a shorter name, and warned once per run; the next ledger-set writes the file whole again. Bytes that are
-# no UTF-8 read as replacement characters, a line no kind matches.
+# The ledger's lines; a last line without a newline was cut off, so it is dropped (warned once), not read short.
 def ledger-lines []: nothing -> list<string> {
     let file = ledger-file
     if not ($file | path exists) { return [] }
@@ -42,8 +40,7 @@ export def ledger-set [kind: string, names: list<string>]: nothing -> nothing {
     $kept | append ($names | where $it != "" | each { $"($kind) ($in)" }) | uniq | sort | to text | save-atomic $file
 }
 
-# Recorded names installed but no longer declared (dropped), and installed names neither recorded nor declared
-# (by_hand); keep spares a name from both.
+# dropped: recorded, installed, undeclared; by_hand: installed, neither recorded nor declared; keep spares both.
 export def ledger-diff [owned: list<string>, declared: list<string>, installed: list<string>, keep: list<string> = []]: nothing -> record {
     {
         dropped: ($owned | where {|n| $n in $installed and $n not-in $declared and $n not-in $keep })
@@ -51,9 +48,7 @@ export def ledger-diff [owned: list<string>, declared: list<string>, installed: 
     }
 }
 
-# Removes, after a yes (yes skips it), what the ledger records under kind and no module declares any more. What was
-# installed by hand and is neither declared nor kept is only listed; --offer-by-hand asks for it too, even with yes.
-# remove gets the names.
+# Removes recorded, undeclared names of kind after a yes; --offer-by-hand also asks for by-hand ones, even with yes.
 export def ledger-remove [kind: string, declared: list<string>, installed: list<string>, keep: list<string>, yes: bool, remove: closure, --offer-by-hand]: nothing -> nothing {
     let diff = ledger-diff (ledger-get $kind) $declared $installed $keep
     let dropped = if ($diff.dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($kind) ($diff.dropped | str join ' ')?")) { $diff.dropped } else { [] }
@@ -69,9 +64,7 @@ export def ledger-remove [kind: string, declared: list<string>, installed: list<
     ledger-set $kind ($declared | where $it in $installed | append ($diff.dropped | where {|n| not $removed or $n not-in $removing }))
 }
 
-# Dropped units are disabled after a yes; by_hand lists units enabled outside dot. Declared: every unit name spelled
-# in the modules' dirs or scripts/, and every unit their records hold enabled, so a name built at eval (a user-hook's)
-# needs no literal spelling while a disabled module's units still drop.
+# Disables dropped units after a yes; declared also counts units records hold enabled, for names built at eval.
 export def ledger-units [repo: path, modules: table, scope: string]: nothing -> record {
     let paths = $modules.dir | append ($repo | path join scripts) | where ($it | path exists)
     let spelled = ^grep -rhoIE $UNIT_NAME --exclude=*.log -- ...$paths | lines
@@ -113,8 +106,7 @@ export def packages-convergence [declared: list<string>, keep: list<string>]: no
     {declared: ($resolved | length), explicit: ($explicit | length), remove: $extra, resolved: $resolved}
 }
 
-# Removes the packages of remove nothing needs once resolved are marked explicit (so -s never takes one along) and
-# remove as dependencies; the rest of remove stays as dependencies and is returned.
+# Removes what of remove is orphaned once marked as deps (resolved explicit, so -s keeps them); returns the rest.
 export def packages-orphans-remove [resolved: list<string>, remove: list<string>]: nothing -> list<string> {
     if ($resolved | is-not-empty) { ^pacman -D --asexplicit ...$resolved | ignore }
     ^pacman -D --asdeps ...$remove | ignore
@@ -123,8 +115,7 @@ export def packages-orphans-remove [resolved: list<string>, remove: list<string>
     $remove | where $it not-in $orphans
 }
 
-# Removes, after a yes (yes skips the question), recorded packages no module declares; what another package still
-# needs stays as a dependency.
+# Removes recorded packages no module declares after a yes; one another package needs stays as a dependency.
 export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothing {
     let resolved = packages-resolve $declared | sort
     if ($resolved | is-empty) { error make {msg: $"none of the ($declared | length) declared packages is installed, refusing"} }
@@ -138,8 +129,7 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     if ($by_hand | is-not-empty) { log-info $"installed by hand, not managed: ($by_hand | str join ' ')" }
 }
 
-# The names of recorded (LEDGER_AWAITED's lines) first asked for after [lsck0]'s database was built, so only its next
-# build can carry them; built null: no database, nothing to wait for.
+# The awaited names first asked for after [lsck0]'s database was built; built null means nothing waits.
 export def awaited-names [recorded: list<string>, built: any]: nothing -> list<string> {
     $recorded | parse "{name} {asked}" | where {|r| $built != null and $built < ($r.asked | into datetime) } | get name
 }

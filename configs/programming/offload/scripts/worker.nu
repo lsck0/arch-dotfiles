@@ -1,12 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# offload's worker on the target: one protocol for every client. The lab's builder reaches it as labworker through its
-# forced ssh command (`serve <device>`), the notebook and this desktop through `offload worker` (`local <device>`).
-# Verbs: offer, submit <json> with its sources on stdin (a header line, then the image archive if streamed, then a
-# complete pack of the commit), status <id>, get <id> (the result tar on stdout), cancel <id>, gc. A job is admitted
-# only while the desktop is idle (no game in gamemode, no obs output, on mains) and its device consents; it runs in a
-# transient unit of the caller's own user manager inside offload.slice, its oci toolchain in rootless podman with only
-# its checkout mounted. Self-contained: labworker runs the root-owned copy in /usr/local/lib/offload and reads nothing
-# of the repo.
+# offload's worker: one protocol for every client; self-contained, labworker runs the root-owned copy, not the repo
 
 export const VERBS = [offer submit status get cancel gc]
 const OCI_KINDS = [static-site oci-image arch-base]
@@ -56,6 +49,11 @@ const LIMITS = "/etc/offload/limits.nuon"
 const POWER = "/sys/class/power_supply"
 export const SLICE = "offload.slice"
 export const UNIT_PREFIX = "offload-"
+# a job id's stamp date digits: the worker's jobs YYYYMMDD, offload host start's runs MMDD
+export const JOB_DATE_DIGITS = 8
+export const RUN_DATE_DIGITS = 4
+# under offload-enforce.service's TimeoutStartSec, so a wedged stop is reported, not killed with the service
+const STOP_WAIT = 45sec
 export const NICE = 10
 const TASKS_MAX = 4096
 export const IO_WEIGHT = 10
@@ -73,6 +71,7 @@ export const EXIT_FILE = "exit"
 const CANCEL_FILE = "cancelled"
 export const LOG_FILE = "log"
 const PACK_FILE = "source.pack"
+const START_LOCK = "start.lock"
 const IMAGE_FILE = "image.tar"
 const ERROR_FILE = "error"
 const CACHE_TREE = "tree"
@@ -110,8 +109,7 @@ def unshare-copy [from: path, to: path]: nothing -> nothing {
     ^podman unshare cp --archive --reflink=auto -- $from $to
 }
 
-# The verb and its argument of an ssh original command, refused unless it is exactly one of VERBS with the argument
-# that verb takes: nothing, a job id, or (submit) the job's JSON.
+# The verb and argument of an ssh original command, refused unless exactly one of VERBS with the argument it takes.
 export def command-parse [original: string]: nothing -> record<verb: string, arg: string> {
     if ($original | str length --utf-8-bytes) > $ORIGINAL_MAX { fail "the command is too long" }
     let parsed = $original | parse --regex '(?s)^(?<verb>[a-z]+)(?: (?<arg>.*))?$' | get --optional 0
@@ -204,9 +202,7 @@ export def image-pin [ref: string]: nothing -> any {
     $ref | parse --regex $LOCAL_PIN | get --optional 0.id
 }
 
-# The submit header line {image?, pack, shallow?}: the byte counts of what follows it on stdin, the image archive
-# first, and the commit's parents the pack leaves out. A streamed image must be pinned by its id, the one pin a loaded
-# archive can be checked against.
+# The submit header {image?, pack, shallow?}: byte counts of what follows; a streamed image must be pinned by its id.
 export def header-validate [header: any, spec: record]: nothing -> record<image: int, pack: int, shallow: list<string>> {
     if not (is-record $header) { fail "the header is no JSON object" }
     let unknown = $header | columns | where $it not-in $HEADER_KEYS
@@ -226,8 +222,7 @@ export def header-validate [header: any, spec: record]: nothing -> record<image:
     {image: $image, pack: $pack, shallow: $shallow}
 }
 
-# The cache entries to evict, least recently used first, so the rest and an incoming entry of incoming bytes fit
-# max; keep (the entry being replaced) is never counted nor evicted.
+# The cache entries to evict, least recently used first, so the rest plus incoming bytes fit max; keep is never evicted.
 export def cache-evict [entries: list<record>, max: int, incoming: int, keep: any]: nothing -> list<string> {
     let rest = $entries | where key != $keep | sort-by used
     let total = $rest | reduce --fold $incoming {|e, acc| $acc + $e.bytes }
@@ -252,8 +247,7 @@ export def power-on-battery [supplies: list<record>]: nothing -> bool {
     $supplies | any {|s| $s.type? == "Battery" and $s.status? == "Discharging" }
 }
 
-# Why the desktop is not idle, from each login's gate state {gamemode, obs}, the logins whose gate is missing, and the
-# power; empty when it is. A missing gate is busy: the worker never runs past a gate that is down.
+# Why the desktop is not idle, empty when it is; a missing gate counts as busy, never run past a gate that is down.
 export def gate-reasons [sessions: list<any>, on_battery: bool, missing: int = 0]: nothing -> list<string> {
     let valid = $sessions | where {|s|
         (is-record $s) and ($s.gamemode? | describe) == "bool" and ($s.obs? | describe) == "bool"
@@ -267,8 +261,7 @@ export def gate-reasons [sessions: list<any>, on_battery: bool, missing: int = 0
     ] | compact
 }
 
-# allow, deny or ask for a device: a trusted one is allowed; else the answer the desktop gave, while it is fresh and,
-# with a nonce, the answer to that very request.
+# allow, deny or ask: trusted allows; else the desktop's answer while fresh and, with a nonce, for that very request.
 export def consent-decide [trusted: bool, answer: any, nonce: any, now: datetime]: nothing -> string {
     if $trusted { return "allow" }
     if not (is-record $answer) { return "ask" }
@@ -328,7 +321,7 @@ export def save-atomic [path: path]: string -> nothing {
 
 def uid []: nothing -> string { ^id -u | str trim }
 
-# The caller's user manager, also from an ssh session without pam (sshd's UsePAM is off): labworker lingers.
+# The caller's user manager; pam_systemd sets both for an ssh session, the uid's runtime dir stands in elsewhere.
 def manager-env []: nothing -> record {
     let runtime = $env.XDG_RUNTIME_DIR? | default $"/run/user/(uid)"
     {XDG_RUNTIME_DIR: $runtime, DBUS_SESSION_BUS_ADDRESS: $"unix:path=($runtime)/bus"}
@@ -341,9 +334,8 @@ def jobs-dir []: nothing -> path {
 
 export def unit-name [id: string]: nothing -> string { $"($UNIT_PREFIX)($id).service" }
 
-# The ids of the active units whose job id carries a stamp of this many digits before its time: the worker's
-# (YYYYMMDD) by default, offload's runs (MMDD) with 4.
-export def units-active [date_digits: int = 8]: nothing -> list<string> {
+# Active unit ids whose job id stamp has this many date digits: the worker's (YYYYMMDD) by default, offload's (MMDD) 4.
+export def units-active [date_digits: int = $JOB_DATE_DIGITS]: nothing -> list<string> {
     with-env (manager-env) {
         ^systemctl --user list-units $"($UNIT_PREFIX)*" --type=service --state=active,activating --plain --no-legend
     } | lines | each { split row " " | first | str replace --regex $'^($UNIT_PREFIX)' '' | str replace --regex '\.service$' '' }
@@ -405,10 +397,7 @@ def consent-await [device: string, nonce: string]: nothing -> any {
     null
 }
 
-# Null when the device may go on, else why not: a trusted device, a fresh answer, or the desktop asked now (a
-# notification with Allow once, Always allow this device, Deny) and its answer awaited, no answer a deny. The request
-# file carries the nonce in its name: the consent dir is shared by the offload group, so a guessable name could be
-# squatted by another member, and two jobs of one device would remove each other's request.
+# Null when the device may go on, else why not; a nonce in the request name, else another group member could squat it.
 def consent [device: string, verb: string, local: bool]: nothing -> any {
     if $local { return null }
     let denied = $"($device) was denied on this desktop"
@@ -475,11 +464,32 @@ export def job-state [dir: path, active: list<string>]: nothing -> record {
     {id: $id, state: $state, exit: (if $exit != null { $exit | into int }), reason: ($cancelled | default $error)}
 }
 
-# Marks the job cancelled with why and stops its unit; a finished job stays as it is.
-export def job-cancel [dir: path, reason: string]: nothing -> nothing {
-    if ($dir | path join $EXIT_FILE | path exists) { return }
+# Why the job was cancelled, null when it was not.
+export def job-cancelled [dir: path]: nothing -> any { text-read ($dir | path join $CANCEL_FILE) }
+
+# Stops the jobs' units, waiting at most STOP_WAIT for all of them; null when they stopped, else why not.
+export def units-stop [ids: list<string>]: nothing -> any {
+    if ($ids | is-empty) { return null }
+    let units = $ids | each { unit-name $in }
+    let wait_s = $STOP_WAIT / 1sec | into int
+    let stopped = with-env (manager-env) { do { ^timeout $wait_s systemctl --user stop ...$units } | complete }
+    if $stopped.exit_code == 0 { return null }
+    let why = $stopped.stderr | str trim | default --empty $"exit ($stopped.exit_code)"
+    $"($units | str join ' ') not stopped within ($STOP_WAIT): ($why)"
+}
+
+# Marks the job cancelled with why; a finished job stays as it is. False when it had finished already.
+def job-mark [dir: path, reason: string]: nothing -> bool {
+    if ($dir | path join $EXIT_FILE | path exists) { return false }
     $reason | save --force ($dir | path join $CANCEL_FILE)
-    with-env (manager-env) { do { ^systemctl --user stop (unit-name ($dir | path basename)) } | complete | ignore }
+    true
+}
+
+# Marks the job cancelled with why and stops its unit; a finished job stays as it is, a unit that does not stop fails.
+export def job-cancel [dir: path, reason: string]: nothing -> nothing {
+    if not (job-mark $dir $reason) { return }
+    let failed = units-stop [($dir | path basename)]
+    if $failed != null { fail $failed }
 }
 
 # The images this user's store holds: each id (sha256:...) and each registry/name@sha256 digest it is known by.
@@ -548,17 +558,11 @@ def verb-submit [device: string, local: bool, text: string]: nothing -> record {
         started: (date now), spec: $spec, shallow: $header.shallow
     }
     $job | to nuon | save ($dir | path join $JOB_FILE)
-    let log = $dir | path join $LOG_FILE
-    touch $log
-    let props = [
-        $"MemoryMax=($spec.memoryMiB)M" "MemorySwapMax=0" $"CPUQuota=($spec.cpus * 100 | math round)%"
-        $"IOWeight=($IO_WEIGHT)" $"Nice=($NICE)" $"RuntimeMaxSec=($spec.timeoutS + $RUNTIME_MARGIN_S)"
-        $"TasksMax=($TASKS_MAX)" $"StandardOutput=append:($log)" $"StandardError=append:($log)"
-    ]
-    with-env (manager-env) {
-        (^systemd-run --user --quiet --collect $"--unit=(unit-name $id)" $"--slice=($SLICE)"
-            $"--description=offload ($id)" $"--working-directory=($dir)" ...($props | each { $"--property=($in)" })
-            $nu.current-exe --no-config-file $SELF run $id)
+    touch ($dir | path join $LOG_FILE)
+    let started = do { ^flock --exclusive ($jobs | path join $START_LOCK) $nu.current-exe --no-config-file $SELF start $id } | complete
+    if $started.exit_code != 0 {
+        rm --recursive --force $dir
+        fail ($started.stderr | str trim)
     }
     metrics-update
     {id: $id}
@@ -583,8 +587,7 @@ def verb-cancel [device: string, local: bool, id: string]: nothing -> record {
     job-state (job-dir $id) (units-active)
 }
 
-# Removes this caller's finished oci jobs older than GC_AGE, the images the worker used but not for IMAGE_UNUSED, and
-# the least recently used cache entries past CACHE_TOTAL_MAX.
+# Removes this caller's finished oci jobs older than GC_AGE, unused images and cache entries past CACHE_TOTAL_MAX.
 def verb-gc [device: string, local: bool]: nothing -> record {
     let jobs = jobs-dir
     if not ($jobs | path exists) { return {removed: []} }
@@ -621,9 +624,7 @@ def dispatch [device: string, original: string, local: bool]: nothing -> nothing
     if $result.error? != null { exit 1 }
 }
 
-# A shallow checkout of exactly the commit from its pack: index-pack checks each object and fails on a thin pack's
-# absent delta bases; the commit itself and the parents the header names become the shallow boundary, and the walk of
-# the commit's objects then proves its whole tree is there. git's hashing makes the checked out commit the pinned one.
+# A shallow checkout of exactly the commit: index-pack rejects a thin pack, the object walk proves the tree is whole.
 def checkout [dir: path, commit: string, shallow: list<string>]: nothing -> path {
     let src = $dir | path join $SOURCE_DIR
     let pack = $dir | path join $PACK_FILE
@@ -653,8 +654,7 @@ def image-stamp [hex: string]: nothing -> nothing {
     "" | save --force (stamp-dir | path join $hex)
 }
 
-# The streamed archive's one image, its config hashed before podman sees it, then loaded, checked again by id and
-# stripped of the names it brought; a mismatch removes whatever it loaded.
+# Loads the streamed archive's one image, config hashed before podman sees it, checked by id; a mismatch removes it all.
 def image-load [archive: path, id: string]: nothing -> nothing {
     let manifest = try { ^tar --extract --to-stdout --file $archive -- manifest.json | from json } catch {
         fail "the image is no docker-archive (no manifest.json)"
@@ -676,8 +676,7 @@ def image-load [archive: path, id: string]: nothing -> nothing {
     image-stamp $hex
 }
 
-# The id the job runs by: a pinned id as it is (streamed or held, a localhost name never resolved), a registry digest
-# pulled if absent, then resolved.
+# The id the job runs by: a pinned id as it is (a localhost name never resolved), a registry digest pulled if absent.
 def image-resolve [ref: string]: nothing -> string {
     let pin = image-pin $ref
     if $pin != null {
@@ -739,14 +738,12 @@ def links-escape [root: path, path: path]: nothing -> bool {
     $got.stdout | lines | where $it != "" | any { not (target-inside $real $in) }
 }
 
-# Only before the job runs: the job can write the checkout's .git/config, and a git run on the tree after it would run
-# its core.fsmonitor on the host, outside the container.
+# Only before the job runs: the job can write .git/config, whose core.fsmonitor a later git run would run on the host.
 def tracked [src: path, path: string]: nothing -> bool {
     (^git --literal-pathspecs -C $src ls-files -- $path | str trim | is-not-empty)
 }
 
-# Restores the key's cached paths, none tracked, into the fresh checkout: only where nothing is yet, never through a
-# link out of the checkout, and dropped again when the restored tree carries a link out.
+# Restores the key's cached paths where nothing is yet, never through or carrying a link out of the checkout.
 def cache-restore [src: path, key: string, paths: list<string>]: nothing -> nothing {
     let entry = cache-root | path join $key
     if not ($entry | path exists) { return }
@@ -768,8 +765,7 @@ def cache-restore [src: path, key: string, paths: list<string>]: nothing -> noth
     "" | save --force ($entry | path join $CACHE_USED)
 }
 
-# Saves the paths, none tracked, after a job that exited 0: each inside the checkout, none with a link out, together
-# at most CACHE_KEY_MAX; older entries make room first. A path the job did not leave is left out.
+# Saves the paths after an exit 0: inside the checkout, no link out, at most CACHE_KEY_MAX; older entries make room.
 def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing {
     let kept = $paths | where {|p| (inside $src $p) != null }
     if ($kept | is-empty) { return }
@@ -790,8 +786,7 @@ def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing
     ^mv $fresh $entry
 }
 
-# path below root after symlinks, or null when it leaves root or does not exist; in podman's user namespace, where
-# the container's uids own their files
+# path below root after symlinks, null when it leaves root or is absent; checked in podman's user namespace
 def inside [root: path, path: string]: nothing -> any {
     let real = do { ^podman unshare realpath -e -- ($root | path join $path) } | complete
     if $real.exit_code != 0 { return null }
@@ -825,9 +820,7 @@ def podman-argv [job: record, src: path, image: string]: nothing -> list<string>
     ]
 }
 
-# The unit's command: checks the source out, loads or resolves the pinned image, restores the cache, runs the job's
-# argv in the image by its id, packs the output and the manifest into the result tar and, after an exit 0, saves the
-# cache; the checkout goes, the result stays until gc.
+# The unit's command: checkout, image, cache restore, run by image id, result tar, cache save on exit 0; result stays.
 def "main run" [id: string]: nothing -> nothing {
     let dir = job-dir $id
     let job = open ($dir | path join $JOB_FILE)
@@ -878,21 +871,51 @@ def "main run" [id: string]: nothing -> nothing {
     let members = [$MANIFEST] ++ (if $sha != null { [$ARTIFACT] } else { [] })
     ^tar --create --file ($dir | path join $RESULT) --directory $dir -- ...$members
     if ($src | path exists) { unshare-rm $src }
-    rm --force ($dir | path join $ARTIFACT)
+    rm --force ($dir | path join $ARTIFACT) ($dir | path join $IMAGE_FILE) ($dir | path join $PACK_FILE)
     $exit | into string | save --force ($dir | path join $EXIT_FILE)
     metrics-finished $job.kind $exit $started $ended $peak
     exit $exit
 }
 
-# Run by offload-enforce.path when a login's gate state changed: while the desktop is busy every running job of this
-# user's manager is cancelled; a client sees it cancelled and retries later.
+# Run by submit under the start lock: the running check and the unit's start are one step for concurrent submits.
+def "main start" [id: string]: nothing -> nothing {
+    if (units-active | length) >= $RUNNING_MAX {
+        print --stderr "refused: a job is running"
+        exit 1
+    }
+    let dir = job-dir $id
+    let spec = open ($dir | path join $JOB_FILE) | get spec
+    let log = $dir | path join $LOG_FILE
+    let props = [
+        $"MemoryMax=($spec.memoryMiB)M" "MemorySwapMax=0" $"CPUQuota=($spec.cpus * 100 | math round)%"
+        $"IOWeight=($IO_WEIGHT)" $"Nice=($NICE)" $"RuntimeMaxSec=($spec.timeoutS + $RUNTIME_MARGIN_S)"
+        $"TasksMax=($TASKS_MAX)" $"StandardOutput=append:($log)" $"StandardError=append:($log)"
+    ]
+    with-env (manager-env) {
+        (^systemd-run --user --quiet --collect $"--unit=(unit-name $id)" $"--slice=($SLICE)"
+            $"--description=offload ($id)" $"--working-directory=($dir)" ...($props | each { $"--property=($in)" })
+            $nu.current-exe --no-config-file $SELF run $id)
+    }
+}
+
+# Run by offload-enforce.path on a gate change: while the desktop is busy, cancels every running job of this manager,
+# the worker's and those offload host start ran; exit 1 when one was not marked or did not stop.
 def "main enforce" []: nothing -> nothing {
     let reasons = gate-now
     if ($reasons | is-empty) { return }
-    for id in (units-active) {
-        job-cancel (jobs-dir | path join $id) $"desktop busy: ($reasons | str join '; ')"
-    }
+    let ids = [...(units-active) ...(units-active $RUN_DATE_DIGITS)]
+    if ($ids | is-empty) { return }
+    let reason = $"desktop busy: ($reasons | str join '; ')"
+    let unmarked = $ids | each {|id|
+        try { job-mark (jobs-dir | path join $id) $reason | ignore } catch {|e| $"($id) not marked cancelled: ($e.msg)" }
+    } | compact
+    let failed = [...$unmarked (units-stop $ids)] | compact
+    for id in $ids { print --stderr $"offload: cancelled ($id): ($reason)" }
     metrics-update
+    if ($failed | is-not-empty) {
+        for f in $failed { print --stderr $"offload: ($f)" }
+        exit 1
+    }
 }
 
 # The forced command of a device's key: its original command is the request, nothing else of ssh's.
@@ -908,6 +931,6 @@ def "main local" [device: string, command: string]: nothing -> nothing {
 }
 
 def main []: nothing -> nothing {
-    print --stderr "usage: worker.nu serve <device> | local <device> <command> | run <id> | enforce"
+    print --stderr "usage: worker.nu serve <device> | local <device> <command> | start <id> | run <id> | enforce"
     exit 2
 }

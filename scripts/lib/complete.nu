@@ -1,9 +1,9 @@
 # Completion from dot's own command table, for zsh's _dot and the nushell externs.
 
 use log.nu [runs-dir]
-use platform.nu [PLATFORM_TARGET platform-load platform-cells platform-spec]
+use platform.nu [PLATFORM_TARGET platform-load platform-cells platform-spec platform-target]
 use modules.nu [modules-discover]
-use options.nu [options-schema]
+use options.nu [options-schema option-target-parse]
 use usage.nu [flag-find]
 export use usage.nu [command-table words-misuse]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-list]
@@ -49,8 +49,9 @@ export def option-keys [words: list<string>]: nothing -> list<record> {
 
 export def option-values [words: list<string>]: nothing -> list<record> {
     let word = $words | get --optional 0 | default ""
-    let spec = if ($word | str starts-with $"($PLATFORM_TARGET).") { platform-spec ($word | split row "." | skip 1) } else {
-        let target = $word | parse --regex '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$' | get --optional 0
+    let cell = platform-target $word
+    let spec = if $cell != null { platform-spec $cell } else {
+        let target = option-target-parse $word
         if $target == null { return [] }
         let m = complete-modules | where id == $target.mod | get --optional 0
         if $m == null { return [] }

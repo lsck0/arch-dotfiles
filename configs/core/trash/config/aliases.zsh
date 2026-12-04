@@ -1,3 +1,2 @@
-# a person's rm goes to the trash; an agent's (zshrc's agent-session) stays a plain rm: its build trees would fill
-# ~/.local/share/Trash, and trash-cli spins without end on a source deleted under it
+# an agent's rm stays plain: its build trees would fill the trash, and trash-cli spins on a source deleted under it
 agent-session || alias rm="trash -v"

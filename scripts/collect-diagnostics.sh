@@ -32,8 +32,7 @@ while (($#)); do
 done
 self=$(dirname "$(realpath "$0")")
 
-# as root through sudo, the dot state and checkout to report are the invoking user's, not root's
-# and so is the session: its bus, pipewire and Hyprland are reached through the user's runtime dir
+# through sudo, dot state, checkout and session (bus, pipewire, Hyprland) are the invoking user's, not root's
 as_user=()
 user_home=$HOME
 user_runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
@@ -55,7 +54,7 @@ elif [[ -n $stick ]]; then
     # the install stick's LSCK0 partition, beside the answer files' medium: the bundle travels with the stick
     dest=$stick
 elif [[ -f "$self/dot.nu" ]]; then
-    # never into the checkout (dot sync would commit it) nor straight into $HOME; made as the user, so sudo leaves no root-owned parent
+    # never into the checkout (dot sync commits it) nor $HOME; made as the user: sudo leaves no root-owned parent
     dest=${XDG_STATE_HOME:-$user_home/.local/state}/diagnostics
     "${as_user[@]}" mkdir -p "$dest"
 else
@@ -111,10 +110,7 @@ root_grab_into() {
     fi
 }
 mkdir -p "$out/files/root"
-# what a bundle meant to be handed out must not carry: install answers' passwords and the wifi psk on the kernel
-# command line (/proc/cmdline, dmesg and every boot's journal), url userinfo, and the gateway's mac (ip neigh),
-# all a rogue access point needs to pass as a home network. No match crosses a quote or eats a backslash, so a
-# redacted json journal line stays valid json
+# redacts cmdline passwords and psk, url userinfo, gateway macs; no match crosses a quote, so json stays valid
 redact=(-e 's/(lsck0\.[^[:space:]=]*(pass|psk|secret|token)[^[:space:]=]*=)(\\?"[^"]*"|[^[:space:]"\\]*)/\1<redacted>/gI'
     -e 's#(://)[^/@[:space:]"]+@#\1<redacted>@#g'
     -e 's/(lladdr )[^[:space:]"]+/\1<redacted>/g')

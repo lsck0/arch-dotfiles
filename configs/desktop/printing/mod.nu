@@ -1,6 +1,8 @@
 use module.nu *
 
 export const meta = {
+    # cups also arrives under wsl, as a dependency of hermes-agent, where windows owns the printers
+    native_only: [system]
     packages: {
         pacman: [cups cups-pdf cups-pk-helper ipp-usb print-manager sane sane-airscan simple-scan system-config-printer]
     }
@@ -27,8 +29,7 @@ const NSSWITCH = "/etc/nsswitch.conf"
 const NSSWITCH_HOSTS = "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] files myhostname dns"
 
 export def system [cfg: record] {
-    # cups also arrives under wsl, as a dependency of hermes-agent, where windows owns the printers
-    if not ($CUPSD | path exists) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if not ($CUPSD | path exists) { return [] }
     [
         (file-render scripts/printers-sync.nu $SYNC {PAGE_SIZE: $cfg.page_size} --mode 755)
         (unit-file services/printers-sync.service)
@@ -54,7 +55,7 @@ def queues-page-size [page_size: string]: nothing -> nothing {
     let names = cups-out lpstat -v | parse --regex '(?m)^device for (?<name>[^:]+): ' | get name
     for name in $names {
         let sizes = cups-out lpoptions -p $name -l | lines | where $it =~ '^PageSize/'
-        if ($sizes | is-empty) or ($sizes.0 | str contains $" *($page_size) ") { continue }
+        if ($sizes | is-empty) or ($sizes.0 =~ $"\\s\\*($page_size)\(\\s|$\)") { continue }
         if (^lpadmin -p $name -o $"PageSize=($page_size)" | complete).exit_code != 0 {
             log-warn $"printing: ($name) keeps its default paper, it takes no PageSize=($page_size)"
         }
@@ -65,7 +66,7 @@ def queues-page-size [page_size: string]: nothing -> nothing {
 export def queues [page_size: string]: nothing -> nothing {
     # cups.socket is enabled in base/systemd, but nothing starts it at boot
     ^systemctl start cups.socket
-    # the PDF queue is the first-install marker: once it exists, leave mdns discovery to the NM dispatcher on home connect
+    # the PDF queue marks first install: after it, mdns discovery is the NM dispatcher's, on home connect
     if (queue-pdf) { queues-page-size $page_size; return }
     ^lpadmin -p $PDF_QUEUE -v cups-pdf:/ -m CUPS-PDF_opt.ppd -E
     try { ^$SYNC } catch { log-warn "printing: some printers found over mdns got no queue, see above" }

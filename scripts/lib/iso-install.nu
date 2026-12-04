@@ -107,9 +107,7 @@ def answers-in [dir: path]: nothing -> list<path> {
         | where ($it | path basename) != $ANSWERS_EXAMPLE
 }
 
-# The stub's pick, LSCK0_ANSWERS with the text read from it (null when unreadable): {scan, answers}. Empty is no pick,
-# so the media are scanned; none is the user turning the media's files down, so they are not searched again; a file
-# is its answers, and one that does not parse stops the install rather than giving way to another file on the media.
+# The stub's pick: empty scans the media, none turns them down, a file that does not parse stops the install.
 export def answers-handed [handed: string, origin: string, text: any]: nothing -> record<scan: bool, answers: any> {
     if $handed == "" { return {scan: true, answers: null} }
     if $handed == $ANSWERS_NONE { return {scan: false, answers: null} }
@@ -172,8 +170,7 @@ def answers-env [spec: record, a: record]: nothing -> record {
     } | compact | into record
 }
 
-# Whether c meets a questions.nuon `when`; a field c lacks fails loudly, or holds with --lenient (a partial answer
-# file).
+# Whether c meets a questions.nuon `when`; a field c lacks fails, or holds with --lenient (a partial answer file).
 export def when-holds [when: any, c: record, --lenient]: nothing -> bool {
     $when | default {} | items {|field, want|
         if $field not-in $c {

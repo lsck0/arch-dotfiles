@@ -4,8 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// record.nu's transient unit: read on start and on every `toggles changed record.nu`, which record.nu sends on start
-// and the unit's ExecStopPost on any end, so nothing polls.
+// record.nu's transient unit, reread on `toggles changed record.nu` from its start and its ExecStopPost; nothing polls
 BarIndicator {
   id: root
 

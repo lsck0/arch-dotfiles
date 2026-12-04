@@ -1,5 +1,8 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now]
+
 const LAB_RELATIVE = "src/generated/lab.json"
 const LAB_SCHEMA = 1
 const SEEN = "6h"
@@ -48,8 +51,8 @@ export def source-load [lab: record]: nothing -> record {
             type: $g.guest.zone
             ip: $g.guest.ip
             enabled: $g.guest.enabled
-            # off until asked: lab.json's old enabled = onDemand, or a demand guest's idle window (null when always on)
-            onDemand: ($g.guest.enabled == onDemand or ($g.guest.idle? | default null) != null)
+            # off until asked: a demand guest's idle window (null when always on)
+            onDemand: (($g.guest.idle? | default null) != null)
             roles: ($g.guest.roles? | default [])
         }
     }
@@ -163,8 +166,7 @@ def by-server []: list<record> -> record {
     reduce --fold {} {|row, acc| $acc | upsert ($row.metric.server? | default "") $row.value }
 }
 
-# One row per server from the minecraft series, running first. Worst TPS is the slowest dimension, or the mean tick
-# where a server has no dimension series (vanilla); readings of mc-metrics count only while it answers.
+# One row per server, running first; worst TPS from the slowest dimension, else the mean tick (vanilla).
 export def minecraft-from [series: record]: nothing -> list<record> {
     let phases = $series.phase | reduce --fold {} {|row, acc|
         let server = $row.metric.server? | default ""
@@ -199,12 +201,13 @@ export def minecraft-from [series: record]: nothing -> list<record> {
 }
 
 def sample [src: record]: nothing -> record {
+    if $src.error? != null { return {ok: false, error: $src.error} }
     if ($src.by_ip | is-empty) or ($src.prometheus | is-empty) { return {ok: false, error: source} }
     # away without the tunnel every fetch would only run into its timeout
     if not ($HOME_NETWORK | path exists) and not ($WG_LINK | path exists) { return {ok: false, error: away} }
     let query = {|expr| fetch $src.prometheus /api/v1/query $expr | get -o data.result | default [] | each {|r| {metric: $r.metric, value: ($r.value.1 | into float)} } }
     let scalar = {|expr| do $query $expr | get 0?.value }
-    let now_s = (date now | into int) / 1_000_000_000
+    let now_s = epoch-now
     let seen = 'up{job="homelab-node-exporter"} and on(instance) max_over_time(up{job="homelab-node-exporter"}[' + $SEEN + ']) > 0'
     let services = do $query $seen | reduce --fold {} {|row, acc|
         let vm = vm-for ($row.metric.instance? | default "") $src
@@ -298,20 +301,28 @@ def sample [src: record]: nothing -> record {
     }
 }
 
+# A missing lab.json is the quiet `source`; one the widget cannot read is a fault, its error starting with lab.json.
+def source-open [lab_path: path]: nothing -> record {
+    if not ($lab_path | path exists) { return {error: source} }
+    let opened = try { {lab: (open $lab_path)} } catch {|error| {error: $"lab.json: ($error.msg)"} }
+    if $opened.error? != null { return $opened }
+    let lab = $opened.lab
+    if ($lab | describe) !~ '^record' { return {error: "lab.json: not a record"} }
+    if $lab.schema? != $LAB_SCHEMA { return {error: $"lab.json schema ($lab.schema? | default none), want ($LAB_SCHEMA)"} }
+    try { source-load $lab } catch {|error| {error: $"lab.json: ($error.msg)"} }
+}
+
 # --clients adds the access-log breakdown, which only the open panel shows
 def main [interval_s: int = 30, --clients] {
     let lab_path = $env.HOMELAB_DIR? | default ($nu.home-dir | path join projects homelab) | path join $LAB_RELATIVE
     mut modified: any = null
-    mut src = {by_ip: {}, prometheus: ""}
+    mut src: record = {error: source}
     mut breakdown = {}
     mut breakdown_at: any = null
     loop {
         let stamp = try { ls -l $lab_path | get 0.modified } catch { null }
         if $stamp == null or $stamp != $modified {
-            let lab = try { open $lab_path } catch { null }
-            $src = if ($lab | describe) =~ '^record' and $lab.schema? == $LAB_SCHEMA {
-                try { source-load $lab } catch { {by_ip: {}, prometheus: ""} }
-            } else { {by_ip: {}, prometheus: ""} }
+            $src = source-open $lab_path
             $modified = $stamp
         }
         let line = try { sample $src } catch {|error| {ok: false, error: $error.msg} }

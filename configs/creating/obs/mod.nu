@@ -79,19 +79,20 @@ export const options = {
 
 const HERE = path self .
 const WEBSOCKET_PORT = 4455
+const WEBSOCKET_PASSWORD_LENGTH = 32
 const CANVAS_FALLBACK = "1920x1080"
 const PORTAL_TOKEN = "RestoreToken"
 const SECRET_SCENES = "Streaming.json"
+const STREAMING_COLLECTION = "Streaming.json"
 const SECRET_SERVICE = "service.json"
 # scene item keys obs derives from pos, scale and bounds on load
 const ITEM_RELATIVE_KEYS = [pos_rel scale_rel scale_ref bounds_rel]
 const GLOBAL = {General: {AutomaticSearch: "true", SafeMode: "false", ConfirmOnExit: "true"}}
 # obs 31+ reads the selection here, else it opens an empty Untitled; FirstRun unset opens the setup wizard
 const USER_GENERAL = {General: {FirstRun: "true"}}
-const SELECT_STREAMING = {Profile: Streaming, ProfileDir: Streaming, SceneCollection: Streaming, SceneCollectionFile: Streaming.json}
+const SELECT_STREAMING = {Profile: Streaming, ProfileDir: Streaming, SceneCollection: Streaming, SceneCollectionFile: $STREAMING_COLLECTION}
 const SELECT_BARE = {Profile: Recording, ProfileDir: Recording, SceneCollection: Bare, SceneCollectionFile: Bare.json}
 # obs never shows chromium's local network access prompt, so an https overlay could not reach discord's rpc
-# no vulkan or webgpu flags: cef's gpu process crashed in radv with them
 const LAUNCH_FLAGS = "--disable-features=LocalNetworkAccessChecks"
 
 def vaapi-encodes [node: string, profile: string]: nothing -> bool {
@@ -209,8 +210,7 @@ def scene-mic [mic: oneof<string, nothing>]: record -> record {
     $in | update AuxAudioDevice1.settings.device_id $mic
 }
 
-# A shared seed (config/scenes/*.json, not a machine's copy) renders unmuted: a mute is live state, and one carried back
-# into the seed would make every machine without its own copy record silence.
+# A shared seed renders unmuted: a mute carried back into it would make machines without own copies record silence.
 def scene-unmute [dir: path]: record -> record {
     let scene = $in
     if $dir != ($HERE | path join config scenes) { return $scene }
@@ -310,7 +310,7 @@ export def link [cfg: record] {
     let has_stream = secret-is-plaintext $streaming
     let selection = if $has_stream { $SELECT_STREAMING } else { $SELECT_BARE }
     let secret_scene = if $has_stream {
-        (do $scene ($basic | path join scenes Streaming.json) (scene-render $cfg $streaming) "600")
+        (do $scene ($basic | path join scenes $STREAMING_COLLECTION) (scene-render $cfg $streaming) "600")
         | append (file-text ($basic | path join scenes $SECRET_SEED_MARKER) "")
     } else { [] }
     let scenes = $secret_scene ++ (repo-scenes | each {|seed|
@@ -361,27 +361,24 @@ def websocket-read [file: path]: nothing -> record {
     try { open $file | into record } catch { {} }
 }
 
-# The config is on, authenticated, on WEBSOCKET_PORT and has a password; obs running keeps it as it is, as obs
-# rewrites the file on exit.
+# The config matches WEBSOCKET_SETTINGS and has a password; a running obs counts as ok, it rewrites the file on exit.
 def websocket-ok [file: path]: nothing -> bool {
     if (process-running obs) { return true }
     let config = websocket-read $file
     ($config.server_password? | default "" | is-not-empty) and ($WEBSOCKET_SETTINGS | items {|k, v| ($config | get --optional $k) == $v } | all { $in })
 }
 
-# Brings the config to WEBSOCKET_SETTINGS, keeping its password (a new one only when it has none): also a config obs
-# wrote itself when it started before this module linked.
+# Brings the config to WEBSOCKET_SETTINGS, keeping its password; also fixes one obs wrote itself before this linked.
 export def websocket-init [file: path]: nothing -> nothing {
     mkdir ($file | path dirname)
     let config = websocket-read $file
-    let password = $config.server_password? | default "" | if ($in | is-empty) { random chars --length 32 } else { $in }
+    let password = $config.server_password? | default "" | if ($in | is-empty) { random chars --length $WEBSOCKET_PASSWORD_LENGTH } else { $in }
     touch $file
     chmod 600 $file
     $config | merge $WEBSOCKET_SETTINGS | upsert server_password $password | to json --indent 4 | save --force $file
 }
 
-# Skips a collection edited since link that obs has not loaded; the portal token is never stored.
-# A machine's copy equal to its render of the shared --seed is dropped, the restore falls back to the seed.
+# Skips a collection obs has not loaded; drops a machine copy equal to its --seed render; never stores the portal token.
 def scene-back [cfg: record, live: path, src: path, dest: path, --machine, --seed: path]: nothing -> nothing {
     if not ($live | path exists) { return }
     let applied = applied-file $live
@@ -423,7 +420,7 @@ export def backup [cfg: record]: nothing -> nothing {
     let basic = obs-dir | path join basic
     # only the Streaming collection and service.json are secrets: the rest backs up while they are locked or absent
     if (owner-unlocked) {
-        let streaming = $basic | path join scenes Streaming.json
+        let streaming = $basic | path join scenes $STREAMING_COLLECTION
         let streaming_secret = secret-path keys obs $SECRET_SCENES
         if ($streaming | path exists) { secret-seed-guard ($basic | path join scenes) $streaming_secret }
         scene-back $cfg $streaming $streaming_secret $streaming_secret

@@ -4,8 +4,7 @@ use ../../core/wallust/scripts/font.nu [font-load]
 
 export const meta = {reads: [core/wallust], packages: {pacman: [kitty]}}
 
-# kitty draws dim (SGR 2) text as the foreground at dim_opacity over the cell: its default, 0.4, is the lowest, raised
-# in these steps until dim text keeps the dim-text floor (color8's) on the background
+# kitty's dim_opacity default 0.4 is its lowest; raised in steps until dim text keeps color8's floor on the background
 const DIM_OPACITY_MIN = 0.4
 const DIM_OPACITY_STEP = 0.05
 

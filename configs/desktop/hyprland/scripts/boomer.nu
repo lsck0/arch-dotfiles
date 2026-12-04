@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# wayland-boomer over every monitor: one window, which hyprland_windowrules.lua places at the layout's top-left as it
-# opens; no_warps while it maps, else focusing it yanks the cursor
+# One window over every monitor; no_warps while it maps, else focusing it yanks the cursor.
 
 use ../../../../scripts/lib/platform.nu [monitors-live]
 

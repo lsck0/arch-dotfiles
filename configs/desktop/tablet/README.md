@@ -6,12 +6,16 @@ udev (`71-graphics-tablet.rules`) hides the kernel's nodes and starts `tablet-dr
 Why userspace:
 
 - It boots in a shrunken mode; a feature handshake on report 8 toggles modes (not idempotent, not readable), so the
-  driver always sends it and re-toggles when the reports have the wrong format.
+  driver always sends it and re-toggles when the reports have the wrong format. From power-on one handshake gives the
+  pen as report 9, a second gives big-endian report 6 (looks like a dead tablet), a third report 9 again. A USB reset
+  keeps the mode, so it does not help.
 - Two pen interfaces share one name; the dead one wins the plain name.
 - X only spans 16384..32767; the driver rescales it.
 - It rarely reports pen-lift: silence longer than `PROXIMITY_TIMEOUT_S` counts as lift.
 - Pressure can't tell hover from contact: pressure follows the tip switch.
 - The 14 buttons arrive only in vendor report 1, which no kernel driver decodes.
+- The express keys sit on a second, keyboard device: libinput makes extra keys on a USB tablet a pad, whose events only
+  reach an app that grabbed it.
 
 Buttons (report 1, interface 2, `01 80 <in range> 00 <mask4> <mask5> 00 00`, momentary bitmap):
 

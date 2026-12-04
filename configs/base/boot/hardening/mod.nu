@@ -22,8 +22,7 @@ export const options = {
     }
 }
 
-# relax_mitigations swaps these by key (cmdline-set replaces a token of the same key). Arch builds init_on_alloc on by
-# default, so off is spelled out; retbleed=stuff (call depth tracking) is the skylake-family's cheap, best-effort fix
+# Swapped in by key; Arch builds init_on_alloc on, so off is spelled out; retbleed=stuff is skylake's cheap fix
 const RELAXED = [init_on_alloc=0 init_on_free=0 iommu.strict=0 retbleed=stuff]
 
 # not set: lockdown (unsigned it87-dkms, bpf), debugfs=off (bpftrace), module.sig_enforce (dkms), iommu=pt
@@ -55,8 +54,7 @@ export def harden [...extra: string]: nothing -> nothing {
     if "retbleed=stuff" not-in $extra { cmdline-unset retbleed }
 }
 
-# The tokens harden sets: one per key, an extra over the default. Passing both makes cmdline-set move the token to the
-# end each run, a cmdline change that rebuilds the boot chain for nothing.
+# The tokens harden sets, one per key: default plus extra would reorder the cmdline, and rebuild boot, every run.
 export def harden-tokens [extra: list<string>]: nothing -> list<string> {
     let keys = $extra | each { key-of $in }
     ($TOKENS | where {|t| (key-of $t) not-in $keys }) ++ $extra

@@ -31,7 +31,7 @@ function integerOr(value, fallback) {
   return isNaN(parsed) ? fallback : parsed
 }
 
-// the shown state for a present payload {icon, message, value, max, progressText, duration}; a message wins over a value
+// shown state for a payload {icon, message, value, max, progressText, duration}; a message wins over a value
 function stateFor(payload) {
   var maxValue = Math.max(1, integerOr(payload.max, MAX_DEFAULT))
   var message = String(payload.message || "")

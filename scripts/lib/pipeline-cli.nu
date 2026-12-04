@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot plan, apply and status, which dot.nu hands straight to: this process parses only the pipeline, run and doctor,
-# not the whole CLI, since every call of a closure-taking command costs per command the process parsed. The signatures
-# are dot-cli.nu's, which carries their help and completion (dot.nu sends a --help there); misuse (a word the signature
-# does not take, an unknown module, flags that contradict) is turned away here, in dot's own form.
+# dot plan, apply and status apart from the whole CLI: closure calls cost per command parsed; help is in dot-cli.nu.
 
 const REPO = path self ../..
 use log.nu *
@@ -14,10 +11,10 @@ use ledger.nu [packages-convergence]
 use migrate.nu [migrations-pending]
 use preserve.nu [preserve-report]
 use doctor.nu [doctor-run doctor-checks]
-use run.nu [plan-print link-plan tee-log admin apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
+use state.nu [admin ADMIN_GROUP]
+use run.nu [plan-print log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
 
-# the message tags of dot plan's package reports: the other layer's, loaded in a job while it plans, and the planned
-# layer's, computed in a job beside the plan
+# the job message tags of dot plan's package reports: the other layer's and the planned layer's
 const PLAN_OTHER_TAG = 1
 const PLAN_OWN_TAG = 2
 
@@ -29,8 +26,7 @@ def after-short [after: list<string>, groups: table]: nothing -> list<string> {
     ($whole | each { $"($in.group)/*" }) ++ ($after | where $it not-in ($whole.ids | flatten))
 }
 
-# What dot plan reports of a layer's packages: the system layer's pacman packages no module declares, the user
-# layer's flatpak and nix ones (none checked while a module's packages hook failed).
+# What dot plan reports of a layer's undeclared packages: pacman for system, flatpak and nix for user.
 def packages-report [ctx: record]: nothing -> record {
     let declared = with-env {DOT_LAYER: $ctx.layer} { modules-packages $REPO $ctx.modules $ctx.platform }
     if $ctx.layer == "system" {
@@ -65,9 +61,7 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
     guarded plan --read-only {
         # read before pipeline-load switches DOT_LAYER: the pending list lives in the user's state
         let waiting = pending-read
-        # each layer loads once, and its package report (a packages hook child per layer, pacman, flatpak and nix
-        # queries) needs nothing the plan decides: the other layer loads and reports in one job, the planned layer's
-        # report runs in another beside the plan
+        # the package reports need nothing the plan decides, so both run in jobs beside it
         let other = if $system { "user" } else { "system" }
         job spawn {
             try { {report: (packages-report (pipeline-load $REPO $other))} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OTHER_TAG
@@ -79,7 +73,7 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         if $system {
             plan-print (pipeline-plan $planned_ctx system $mods $force) system $planned_ctx.modules $mods
         } else {
-            let planned = link-plan $planned_ctx $mods $force
+            let planned = pipeline-plan $planned_ctx link $mods $force
             plan-print $planned link $planned_ctx.modules $mods
         }
         let pending = migrations-pending $REPO $layer
@@ -119,10 +113,13 @@ def "main apply" [...mods: string, --user, --system, --packages, --force, --yes,
     user-locked
     let one = if $user and $system { "" } else if $user or ($mods | is-not-empty) { "user" } else if $system { "system" } else { "" }
     if $packages {
-        tee-log install ([apply --packages] ++ (flag user ($one == "user")) ++ (flag yes $yes) ++ (flag force $force))
+        log-tee-pipeline install ([apply --packages] ++ (flag user ($one == "user")) ++ (flag yes $yes) ++ (flag force $force))
         let pending = guarded apply {
             let status = install-run ($one == "user") $yes true
-            if $status != 0 { exit $status }
+            if $status != 0 {
+                run-journal
+                exit $status
+            }
             $env.DOT_SYSTEM_PENDING? == true
         }
         if $pending { $env.DOT_SYSTEM_PENDING = true }
@@ -132,14 +129,14 @@ def "main apply" [...mods: string, --user, --system, --packages, --force, --yes,
             guarded apply { link-run $mods $force --user-only | apply-finish $in }
         }
         "system" => {
-            tee-log config ([apply --system] ++ (flag force $force))
+            log-tee-pipeline config ([apply --system] ++ (flag force $force))
             guarded apply {
-                if not (admin) { error make {msg: "apply --system: the system layer is root's, and this login is not in wheel"} }
+                if not (admin) { error make {msg: $"apply --system: the system layer is root's, and this login is not in ($ADMIN_GROUP)"} }
                 apply-run true false $force | apply-finish $in
             }
         }
         _ => {
-            tee-log config ([apply] ++ (flag force $force))
+            log-tee-pipeline config ([apply] ++ (flag force $force))
             guarded apply { apply-run true true $force | apply-finish $in }
         }
     }
@@ -185,8 +182,7 @@ def "main status" [--brief, --json]: nothing -> nothing {
     }
 }
 
-# nushell parses the words against a command's signature before any command here runs, and answers a mistyped flag
-# with its parser's frame; this top-level check runs first and answers in dot's own form, as dot-cli.nu does
+# runs before nushell's signature parse, so a mistyped flag gets dot's own message, not the parser's frame
 let words = self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
 if ($words | is-not-empty) {
     let misuse = words-misuse (command-table) $words []

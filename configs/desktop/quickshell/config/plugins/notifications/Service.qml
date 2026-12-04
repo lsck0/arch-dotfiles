@@ -48,8 +48,7 @@ Item {
     reloadableId: "quickshell-notifications"
     property bool obsSession: false
     property int shareCount: 0
-    // a share outlives a reload but not a restart: a dead shell's claim on disk is released, and since Hyprland
-    // never re-announces a running share and nothing can query one, a share that spans a restart loses its DND
+    // a share outlives a reload, not a restart: Hyprland never re-announces a running share and none can be queried
     onLoaded: if (settings.dndByShare && shareCount === 0) service.shareSync(false) // qmllint disable unqualified
   }
 
@@ -185,12 +184,11 @@ Item {
     return NotificationLogic.replacementSnapshot(notification, originalId, timestamp, entryNameOf(notification), entryIconOf(notification))
   }
 
-  // recent ntfy and telegram alerts: {id, source, phrases, at}; ntfy alerts held for a telegram twin: {notification, until}
+  // recent alerts: {id, source, phrases, at}; ntfy alerts held for a telegram twin: {notification, until}
   property var recentAlerts: []
   property var heldAlerts: []
 
-  // telegram is the truth: its alert shows and closes an ntfy twin; an ntfy alert with a telegram twin is dropped, and
-  // while telegram runs it is held until the twin comes or ALERT_HOLD_MS passes
+  // telegram wins: it closes an ntfy twin; while telegram runs an ntfy alert waits up to ALERT_HOLD_MS for its twin
   function alertTwinDropped(notification) {
     const source = NotificationLogic.alertSource(notification.appName)
     if (!source) return false
@@ -733,8 +731,7 @@ Item {
 
   property var popupScreen: null
 
-  // a bar panel reaching into the toast column hides the toasts while it is open; their countdowns keep running, so
-  // only the criticals and the ones with time left come back when it closes
+  // a bar panel over the toast column hides toasts; countdowns run on, so only criticals and ones with time left return
   readonly property var popupBar: shell && popupScreen ? shell.barFor(popupScreen) : null
   // notification_position in mod.nu: the toast column's corner below the bar
   readonly property bool toastsLeft: Prefs.notificationPosition === "left"
@@ -798,8 +795,7 @@ Item {
     removePopupGroup(index)
   }
 
-  // mapped on every screen from the start: same-layer surfaces stack by map order, so an overlay opened later
-  // always lies above the toasts
+  // mapped on every screen from the start: same-layer surfaces stack by map order, so later overlays lie above
   Variants {
     model: Quickshell.screens
 
@@ -838,8 +834,7 @@ Item {
         anchors.rightMargin: Style.gapsOut
         anchors.leftMargin: Style.gapsOut
         width: service.toastWidth
-        // the full column, not contentHeight: a view as tall as its toasts skips the displaced move of one pushed
-        // past its bottom by a new toast, which then stays drawn under the new one
+        // full column, not contentHeight: a toast-tall view skips the displaced move past its bottom, toasts overlap
         height: parent.height - service.barClearance - Style.gapsOut
         interactive: false
         spacing: 0

@@ -3,8 +3,7 @@ import Quickshell.Hyprland
 import qs.Commons
 import qs.Ui
 
-// the active Hyprland submap as a chip, from the `submap` event and one `hyprctl submap` at load; its plain letter keys
-// come from one `hyprctl binds` per change
+// the active Hyprland submap as a chip, from the `submap` event; its letter keys from one `hyprctl binds` per change
 BarWidget {
   id: root
   moduleName: "submap"

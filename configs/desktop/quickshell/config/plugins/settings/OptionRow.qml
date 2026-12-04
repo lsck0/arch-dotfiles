@@ -46,8 +46,7 @@ Item {
   readonly property var page: listed.slice(pageStart, pageStart + Schema.choicePageSize)
     .map(function (c) { return { value: c, label: Schema.choiceLabel(row.option, c) } })
   readonly property var tags: {
-    // a pending row says so in a word: accent2Text is near warnText in half the palettes, so colour alone would read as
-    // the [relogin] warning beside it
+    // pending in a word: accent2Text is near warnText in half the palettes, colour alone reads as the [relogin] warning
     var out = [pending ? { text: "pending", color: Colors.accent2Text }
       : { text: option.source || "default", color: Colors.menu.text, faint: true }]
     if (option.apply && option.apply !== "live")

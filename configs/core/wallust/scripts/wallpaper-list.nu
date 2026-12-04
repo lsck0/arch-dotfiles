@@ -31,8 +31,7 @@ def images-in [dir: path]: nothing -> table {
     | each { {path: $in.name, mtime: ($in.modified | into int)} }
 }
 
-# ~/pictures/wallpapers (the user's own) shadows ~/sync/wallpapers (bought, private), which shadows wallpapers/, by
-# file name.
+# By file name, ~/pictures/wallpapers shadows ~/sync/wallpapers, which shadows wallpapers/.
 def wallpapers []: nothing -> table {
     images-in $PUBLIC_DIR | append (images-in (bought-dir)) | append (images-in (own-dir))
     | insert name { $in.path | path basename } | reverse | uniq-by name | reject name | sort-by path

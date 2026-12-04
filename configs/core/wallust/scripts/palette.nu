@@ -13,13 +13,14 @@ export const FOREGROUND_RATIO = 7.0
 export const ACCENT_SATURATION_MIN = 0.7
 export const ACCENT_VALUE_MIN = 0.62
 export const ACCENT2_RATIO = 3.0
-# the floor of every colour slot but the text ones (color4, color12, on a dark background color7 and color15), color8
-# included: it is also comment and dim text
+# the app themes' accent (gtk, ghidra, hermes, spotify): softer floors than the shell's
+export const ACCENT_APP_SATURATION_MIN = 0.45
+export const ACCENT_APP_VALUE_MIN = 0.55
+# the floor of every non-text slot, color8 included: it is also comment and dim text
 export const ACCENT_RATIO = 3.0
-# a derived palette (`condition-derived`): a slot's hue is in the picture when a tenth of the picture's chroma lies
-# within 30 degrees of it; spread evenly over the hues, that window would hold a sixth
-export const HUE_NEAR_DEG = 30.0
-export const HUE_PRESENT_SHARE = 0.1
+# `condition-derived`: a slot's hue is in the picture when a tenth of its chroma lies within 30 degrees
+const HUE_NEAR_DEG = 30.0
+const HUE_PRESENT_SHARE = 0.1
 export const URGENT_APART_MIN_DEG = 40.0
 export const BG_VALUE_MIN = 0.08
 export const BG_VALUE_MAX = 0.26
@@ -30,20 +31,16 @@ export const WHITE_TEXT_LUMINANCE_MAX = 0.18
 export const WALK_STEP = 0.12
 export const WALK_COUNT_MAX = 24
 export const SURFACE_SATURATION = 0.9
-# shade amounts off the background: chrome (menus, bars, elevated panes), hover or active controls, the current line or row
+# shade off the background: chrome (menus, bars, panes), hover or active controls, the current line or row
 export const SHADE_CHROME = 0.045
 export const SHADE_HOVER = 0.08
 export const SHADE_CURRENT = 0.11
 export const RADIUS_PX = 2
 export const BORDER_PX = 1
-# every translucent surface sits on the compositor's blur. A surface that fades only its background (the shell's bar,
-# panels, cards, toasts and tooltips, a terminal, the browser's chrome) takes the shell opacity of the theme's light flag
-# (`opacity-shell`): over the mean of each theme's blurred wallpaper text keeps TEXT_RATIO, dimmed text 3:1 and accent
-# text 4:1
+# over each theme's mean blurred wallpaper: text keeps TEXT_RATIO, dimmed text 3:1, accent text 4:1
 export const OPACITY_SHELL = 0.6
 export const OPACITY_SHELL_LIGHT = 0.74
-# an app that cannot fade its own background is faded whole by Hyprland, text and pictures included: the lowest at which
-# its dimmed text keeps 3:1 over a bright blurred wallpaper, which puts its fill within a few levels of the shell's
+# Hyprland fades an app whole, text included: the lowest keeping dimmed text 3:1 over a bright blurred wallpaper
 export const OPACITY_WINDOW = 0.65
 # the shell's hairline: every panel's edge, the foreground at this alpha
 export const EDGE_ALPHA = 0.22
@@ -55,8 +52,8 @@ const DIM_COUNT_MAX = 40
 const SELECTION_COUNT_MAX = 30
 const SELECTION_DARKEN = 0.92
 const SEMANTIC_HUES = {error: 0.0, warn: 0.11, ok: 0.33}
-const WHITE = [1.0 1.0 1.0]
-const BLACK = [0.0 0.0 0.0]
+export const WHITE = [1.0 1.0 1.0]
+export const BLACK = [0.0 0.0 0.0]
 
 const JS_CONSTANTS = {
     TEXT_RATIO: $TEXT_RATIO
@@ -172,6 +169,9 @@ export def vivify [min_s: float, min_v: float]: list<float> -> list<float> {
     hsv-apply $in {|h, s, v| [$h (max2 $min_s $s) (max2 $min_v $v)] }
 }
 
+# A color raised to the app themes' accent floors.
+export def accent-app []: list<float> -> list<float> { vivify $ACCENT_APP_SATURATION_MIN $ACCENT_APP_VALUE_MIN }
+
 # A surface color: value raised by amount, saturation damped.
 export def lift [amount: float]: list<float> -> list<float> {
     hsv-apply $in {|h, s, v| [$h ($s * $SURFACE_SATURATION) (min2 1.0 ($v + $amount))] }
@@ -187,8 +187,7 @@ export def mix [a: list<float>, b: list<float>, t: float]: nothing -> list<float
     [0 1 2] | each {|i| ($a | get $i) * (1 - $t) + ($b | get $i) * $t }
 }
 
-# The lowest t from `from` up in steps (the last clamped to 1) at which fg mixed into bg by t reaches ratio on `on`;
-# null when fg itself falls short.
+# The lowest t from `from` up in steps at which fg mixed into bg reaches ratio on `on`; null when fg falls short.
 export def blend-floor [bg: list<float>, fg: list<float>, on: list<float>, from: float, step: float, ratio: float]: nothing -> any {
     let steps = (1.0 - $from) / $step | math ceil
     0..$steps | each {|i| min2 1.0 ($from + $i * $step) } | where {|t| passes (mix $bg $fg $t) $on $ratio } | get --optional 0
@@ -259,8 +258,7 @@ export def hue-apart [a: list<float>, b: list<float>]: nothing -> float {
     min2 $d (360 - $d)
 }
 
-# Palette.js pickAccent2: of the candidates, the first farthest in hue from accent, preferring one readable on bg at
-# ratio, else the farthest made readable.
+# Palette.js pickAccent2: the candidate farthest in hue from accent, a readable one first, else made readable.
 export def accent2-pick [candidates: list<list<float>>, accent: list<float>, bg: list<float>, ratio: float]: nothing -> list<float> {
     let farthest = {|pool|
         $pool | reduce --fold {c: null, d: -1.0} {|c, best|
@@ -279,8 +277,7 @@ export def contrast-floors [light: bool]: nothing -> table<slot: string, ratio: 
     ($text | each { {slot: $in, ratio: $TEXT_RATIO} }) ++ ($accent | each { {slot: $in, ratio: $ACCENT_RATIO} })
 }
 
-# The share of a picture's chroma (pixels times saturation times value) within HUE_NEAR_DEG of the input's hue; 1 for
-# a picture without chroma, where no hue is foreign.
+# The share of a picture's chroma within HUE_NEAR_DEG of the input's hue; 1 for a picture without chroma.
 def hue-share [picture: table<rgb: list<float>, count: int>]: list<float> -> float {
     let rgb = $in
     let weighted = $picture | each {|p|
@@ -292,8 +289,7 @@ def hue-share [picture: table<rgb: list<float>, count: int>]: list<float> -> flo
     if (cmp $total 0) == 0 { 1.0 } else { (do $sum ($weighted | where near)) / $total }
 }
 
-# The slot (1..6) color4 trades places with: itself when the picture has its hue, else the one whose hue the picture
-# has most of, weighted by the slot's own chroma so a grey that happens to sit on the hue loses to a colour.
+# The slot color4 swaps with; weighted by the slot's chroma so a grey sitting on the picture's hue loses to a colour.
 def accent-slot [slots: list<list<float>>, picture: table<rgb: list<float>, count: int>]: nothing -> int {
     if (cmp ($slots.4 | hue-share $picture) $HUE_PRESENT_SHARE) >= 0 { return 4 }
     1..6 | reduce --fold {slot: 4, score: 0.0} {|i, best|
@@ -303,13 +299,7 @@ def accent-slot [slots: list<list<float>>, picture: table<rgb: list<float>, coun
     } | get slot
 }
 
-# A palette wallust derived from a wallpaper (colors.json's record), given the picture's colours with their pixel
-# counts, made to keep what a written theme keeps. color0 is the background itself, so a program painting "black"
-# cells paints none (a terminal draws a cell of another colour opaque over its translucent background). color8 is the
-# background walked toward white (black on a light one) until it reads as dim text: a grey of the background's hue.
-# color4 and color12, the accent every generator starts from (and vivifies, so a grey's stray hue turns bright), trade
-# places with the slot whose hue the picture has when wallust put a foreign one there. Every slot then reaches its
-# floor of `contrast-floors`. A theme is applied as written: its color0 and color8 are its author's choice.
+# A derived palette held to theme floors; color0 is bg since a terminal paints other-coloured cells opaque.
 export def condition-derived [picture: table<rgb: list<float>, count: int>]: record -> record {
     let wal = $in
     let bg = $wal.special.background | hex-to-rgb
@@ -350,8 +340,7 @@ def wal-slots-read [program: string]: nothing -> any {
     try { open $file | wal-slots } catch {|e| print --stderr $"($program): cannot read ($file): ($e.msg)"; null }
 }
 
-# A colors.json record (a theme's json too) as hex {bg fg c0..c15}, then light (1/0) and the conditioned bg; an error
-# when it lacks a #rrggbb slot.
+# A colors.json record (a theme's json too) as hex slots, light (1/0) and the conditioned bg; an error on a bad slot.
 export def palette-from-wal []: record -> record { palette-of-slots ($in | wal-slots) }
 
 def palette-of-slots [slots: list<string>]: nothing -> record {
@@ -360,8 +349,7 @@ def palette-of-slots [slots: list<string>]: nothing -> record {
     $PALETTE_SLOTS | zip ($slots ++ $derived) | into record
 }
 
-# The wal palette in effect as `palette-from-wal` gives it; null before the first theme, and null (said on stderr) when
-# colors.json is unreadable or lacks a #rrggbb slot.
+# The wal palette in effect as `palette-from-wal` gives it; null before the first theme or on a bad colors.json.
 export def palette-load []: nothing -> any {
     if not (wal-colors-file | path exists) { return null }
     let slots = wal-slots-read palette-load
@@ -369,14 +357,12 @@ export def palette-load []: nothing -> any {
     palette-of-slots $slots
 }
 
-# The opacity setting (core/wallust's opacity_boost) as a module that lists core/wallust in meta.deps or meta.reads
-# sees it; 0 without wallust.
+# core/wallust's opacity_boost, seen only by a module with core/wallust in meta.deps or meta.reads; 0 without it.
 export def opacity-boost [cfg: record]: nothing -> float {
     $cfg.deps?."core/wallust"?.opacity_boost? | default 0.0
 }
 
-# A translucent surface's floor raised by the opacity setting, at most opaque. Only ever raised: the floors are the
-# lowest opacities that keep their contrast.
+# A surface's floor raised by the opacity setting, at most opaque; never lowered, the floors are the contrast minimum.
 export def opacity-lift [base: float, boost: float]: nothing -> float {
     [1.0 ($base + $boost)] | math min | math round --precision 2
 }
@@ -386,8 +372,7 @@ export def opacity-shell [boost: float = 0.0]: nothing -> float {
     opacity-lift (if (palette-load | get --optional light) == "1" { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) $boost
 }
 
-# The wal palette as rgb {bg fg c0..c15}, or null (said on stderr, as program) when colors.json is unreadable or lacks
-# a #rrggbb slot.
+# The wal palette as rgb {bg fg c0..c15}, or null (said on stderr, as program) on a bad colors.json.
 export def palette-rgb [program: string]: nothing -> any {
     let slots = wal-slots-read $program
     if $slots == null { return null }
@@ -397,8 +382,7 @@ export def palette-rgb [program: string]: nothing -> any {
 export def style-json []: nothing -> string {
     {
         radius_px: $RADIUS_PX text_ratio: $TEXT_RATIO light_luminance: $LIGHT_LUMINANCE
-        white_text_luminance_max: $WHITE_TEXT_LUMINANCE_MAX opacity_shell: $OPACITY_SHELL
-        opacity_shell_light: $OPACITY_SHELL_LIGHT
+        white_text_luminance_max: $WHITE_TEXT_LUMINANCE_MAX
     } | to json --indent 2 | $"($in)\n"
 }
 
@@ -409,7 +393,7 @@ def js-constants []: nothing -> string {
 # Whether Palette.js's generated constants block is current; --write regenerates it.
 export def palette-js-sync [--write]: nothing -> bool {
     let text = open --raw $PALETTE_JS
-    # no generated block means the BEGIN/END markers were stripped: nothing to check or rewrite, so fail instead of passing
+    # markers stripped: fail, or the check passes with nothing compared
     if $text !~ $JS_BLOCK { error make {msg: $"palette.nu: ($PALETTE_JS) has no generated block, restore its BEGIN/END markers"} }
     let fresh = $text | str replace --regex $JS_BLOCK (js-constants)
     if $write and $fresh != $text { $fresh | save --force ($PALETTE_JS | path expand) }

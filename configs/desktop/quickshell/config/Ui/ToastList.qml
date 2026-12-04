@@ -1,8 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// A column of toasts (alerts, notification popups): a toast enters from the shell's one travel distance and leaves all
-// the way to the list's edge, the rest shifting at base; the list's own opacity fades like FadeBehavior.
+// a toast enters from the shell's travel distance and leaves to the list's edge; the rest shift at base
 ListView {
   id: root
 

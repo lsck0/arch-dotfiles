@@ -1,7 +1,7 @@
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 
-# after idle-guards: the guard hooks go in only once its agent-guard exists (a dep outside the platform's groups is dropped)
+# after idle-guards: guard hooks only once its agent-guard exists (a dep outside the platform's groups is dropped)
 export const meta = {
     deps: [desktop/idle-guards]
     packages: {pacman: [claude-code claude-desktop-extra]}
@@ -29,19 +29,19 @@ export const options = {
     }
 }
 
-# Credentials no agent tool reads (the Read, Grep and Glob tools; a module's own code and `secret-is-plaintext` in a
-# shell still do). Paths only where the value is the whole file: ~/.claude, ~/.hermes and ~/sync stay readable.
+# Credentials agent file tools never read; whole-file secrets only, so ~/.claude, ~/.hermes and ~/sync stay readable
 const SECRET_READS_REPO = ["configs/secrets/keys/**" ".git/git-crypt/**" ".git/modules/**/git-crypt/**"]
 const SECRET_READS_HOME = [
     ".ssh/id_*" ".gnupg/**" ".config/sops/age/**" ".config/gh/**" ".config/rclone/**" ".config/containers/auth.json"
     ".docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
     ".config/task/sync.taskrc" ".config/task/calendar.env" ".config/obs-studio/basic/profiles/*/service.json"
     ".netrc" ".pgpass" ".local/share/pgpass" ".claude/.credentials.json" ".hermes/.env" ".hermes/**/.env"
+    # base/xdg's link target of ~/.hermes
+    ".local/share/hermes/.env" ".local/share/hermes/**/.env"
 ]
 
 const ACCOUNT_KEYS = [oauthAccount userID hasCompletedOnboarding lastOnboardingVersion]
-# config/mods/wallust-look, Claude Desktop's look from the wallust palette: copied here, loaded by every session through
-# CLAUDE_CODE_PLUGIN_DIRS, its palette.json written by the theme verb
+# Claude Desktop's look from the wallust palette, loaded by every session through CLAUDE_CODE_PLUGIN_DIRS
 const LOOK_MOD = "config/mods/wallust-look"
 const LOOK_FILES = [.claude-plugin/plugin.json hooks/hooks.json hooks/register.ts hooks/make-colors.js hooks/make-colors.d.ts]
 
@@ -104,7 +104,7 @@ export def link [cfg: record] {
             (json-set [model] $cfg.model)
             (json-set [voice] {enabled: $cfg.voice, mode: hold})
             ...(if $cfg.remote_control {
-                # remote control needs feature flags, which the session-wide DO_NOT_TRACK and DISABLE_TELEMETRY switch off
+                # remote control needs the feature flags that DO_NOT_TRACK and DISABLE_TELEMETRY switch off
                 [(json-set [env DO_NOT_TRACK] "0") (json-delete [env DISABLE_TELEMETRY])]
             } else {
                 [(json-delete [env DO_NOT_TRACK]) (json-set [env DISABLE_TELEMETRY] "1")]
@@ -125,8 +125,7 @@ export def link [cfg: record] {
     ]
 }
 
-# Declared on every run with the value already there, the backup's only while restoring a login: keys declared only
-# while the credentials are missing are dropped, and so deleted, by the next run, which sees them present.
+# Declared every run (the backup's only on restore): keys declared only while missing get deleted by the next run.
 def account-merge [restore: bool, backup: path]: nothing -> any {
     let file = home .claude.json
     let current = try { open $file | select --optional ...$ACCOUNT_KEYS } catch { {} }
@@ -140,9 +139,7 @@ def account-merge [restore: bool, backup: path]: nothing -> any {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
-    # the ansi themes paint panels (diffs, user messages) in a palette slot meant as text: light-ansi in white, a mid-grey
-    # on light palettes (github-light's color7 is #6e7781), dark-ansi in bright black, a mid-grey under light text on
-    # dark ones (color8 #75777E): both take Claude's own rgb theme
+    # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
     let wal = xdg cache wal colors.json
     [
         (json-merge (home .claude settings.json) [(json-set [theme] (if $p.light == "1" { "light" } else { "dark" }))])

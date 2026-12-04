@@ -1,8 +1,6 @@
-# Whether this process can reach the internet: one HTTPS request as the user who would download, its answer kept for
-# the run. NetworkManager's connectivity is no answer: its check passes the fail-closed kill switch (fw-egress), which
-# lets out only tor, pacman's alpm user and systemd-resolved, so it says full while every user download is dropped.
+# One HTTPS probe as the downloading user, per run: fw-egress lets NetworkManager's check out but drops user downloads.
 
-use state.nu [state-dir save-atomic]
+use state.nu [state-dir save-atomic unit-active]
 use proc.nu [succeeds]
 
 # where most pinned downloads come from; DOT_NETWORK_PROBE_URL overrides it (a test's file:// or dead port)
@@ -15,16 +13,13 @@ export const OFFLINE_PENDING = $"offline, ($RETRIED)"
 # names over plain DNS, but not over 853: resolved's strict DNS-over-TLS cannot reach its servers
 export const DNS_TLS_BLOCKED = "DNS-over-TLS unreachable (port 853 blocked?)"
 export const DNS_TLS_PENDING = $"offline, ($DNS_TLS_BLOCKED), ($RETRIED)"
-# desktop/portmaster takes every lookup on port 53 (the link's own resolver's too) and turns resolved's DNS-over-TLS
-# off while it runs, so neither a link resolver nor the 853 evidence below can answer; its own upstream is
-# DNS-over-TLS as well, which a network dropping 853 blocks just the same
+# portmaster takes every port 53 lookup and turns resolved's DoT off; its own DoT upstream dies on a 853 drop too
 export const PORTMASTER_BLOCKED = "portmaster resolves no names (its DNS-over-TLS upstream blocked?)"
 export const PORTMASTER_PENDING = $"offline, ($PORTMASTER_BLOCKED), ($RETRIED)"
 const PORTMASTER_UNIT = "portmaster.service"
 # until the next boot; its ExecStopPost hands resolved its own DNS back
-const PORTMASTER_STOP = $"sudo systemctl stop ($PORTMASTER_UNIT)"
-# a captive portal window: plain DNS from the link's own resolver for base/networkmanager.portal_window_s, then strict
-# DNS-over-TLS again; core/toggles installs the helper, which takes its caller from pkexec
+export const PORTMASTER_STOP = $"sudo systemctl stop ($PORTMASTER_UNIT)"
+# a captive portal window of plain link DNS for portal_window_s; the helper takes its caller from pkexec
 const PORTAL_HELPER = "/usr/local/bin/toggle-root"
 const PORTAL_OPEN = $"pkexec ($PORTAL_HELPER) portal on"
 const DOT_PORT = 853
@@ -34,8 +29,7 @@ const DNS_PORT = 53
 const CONNECT_TIMEOUT_S = 3
 # bash's /dev/tcp: one tcp connect, no client of its own needed; $0 the address, $1 the port
 const CONNECT = 'exec 3<>"/dev/tcp/$0/$1"'
-# one DNS query over tcp ($2, printf escapes, length-prefixed), answered with QR set and RCODE 0 (NOERROR): the server
-# and its upstream answer, which a router whose uplink is down does not (SERVFAIL); flags are the reply's bytes 4 and 5
+# one length-prefixed tcp DNS query ($2) answered NOERROR with QR set: a router with its uplink down says SERVFAIL
 const LOOKUP = 'exec 3<>"/dev/tcp/$0/$1" && printf "$2" >&3 && r=$(head -c 6 <&3 | od -An -tx1 | tr -d " \n") && [ "${#r}" = 12 ] && [ $((0x${r:8:4} & 0x800f)) = $((0x8000)) ]'
 # header: id 1, RD, one question; question: type A, class IN
 const QUERY_HEADER = 0x[0001 0100 0001 0000 0000 0000]
@@ -45,10 +39,7 @@ const LOOPBACK = '^(?:127\.|::1$)'
 # curl's code for a name it could not resolve, and its text for a lookup cut by its own time bound (28)
 const CURL_UNRESOLVED = 6
 const CURL_RESOLVE_TIMEOUT = '(?i)resolving timed out'
-# a remote that answers 5xx or 429, a name that does not resolve, or a connection that times out: the remote's state,
-# not the module's; curl's and git's "returned error", rust's "http status", uv's "status code", wget's "ERROR <code>:",
-# go's "context deadline exceeded" and net/http's "Client.Timeout exceeded" (docker), uv's and curl's "timed out", go's "i/o timeout", curl's and git's
-# "operation too slow" (a stalled transfer cut by its low-speed bound, fetch.nu's GIT_STALL_LIMITS)
+# a remote's outage, rate limit, unresolved name or timeout or stall, as curl, git, rust, uv, wget, go, docker word it
 const REMOTE_STATUS = '(?:returned error:|http status:|status code:?|ERROR) (?<code>5\d\d|429)\b'
 const REMOTE_UNRESOLVED = '(?<code2>could not resolve host|temporary failure in name resolution)'
 const REMOTE_TIMEOUT = '(?<code3>context deadline exceeded|client\.timeout exceeded|operation timed out|connection timed out|i/o timeout|operation too slow)'
@@ -77,13 +68,12 @@ def answers [address: string]: nothing -> bool {
 
 # portmaster runs and a link routes: its interception, not a missing link, is what keeps names from resolving.
 def portmaster-filtering []: nothing -> bool {
-    (succeeds systemctl is-active --quiet $PORTMASTER_UNIT) and (do { ^ip -o route show default } | complete | get stdout | str trim | is-not-empty)
+    (unit-active $PORTMASTER_UNIT) and (do { ^ip -o route show default } | complete | get stdout | str trim | is-not-empty)
 }
 
 def server-bare []: string -> string { split row "#" | first | split row "%" | first }
 
-# The first DNS server resolved's global section names, without its #name or %interface, null unless that section
-# runs strict DNS-over-TLS. status: `resolvectl status`.
+# resolved's first global DNS server, bare, null unless that section runs strict DNS-over-TLS; status: resolvectl's.
 export def resolved-tls-server [status: string]: nothing -> any {
     let global = $status | lines | skip until { ($in | str trim) == "Global" } | skip 1 | take while { ($in | str trim) != "" }
         | parse --regex '^\s*(?<key>[^:]+?):\s+(?<value>.*)$'
@@ -96,19 +86,14 @@ export def resolved-tls-server [status: string]: nothing -> any {
     $server | server-bare
 }
 
-# The DNS servers resolved's link sections name (a link's own, from DHCP), bare, without loopback ones, each once.
-# status: `resolvectl status`.
+# The DNS servers resolved's link sections name, bare, loopback ones dropped, each once; status: resolvectl's.
 export def resolved-link-servers [status: string]: nothing -> list<string> {
     $status | lines | skip until { $in =~ '^Link \d+ ' }
         | parse --regex '^\s*(?:Current DNS Server|DNS Servers):\s+(?<value>.*)$' | get value
         | each { split row " " } | flatten | where $it != "" | each { server-bare } | where $it !~ $LOOPBACK | uniq
 }
 
-# Why a failed probe left this machine offline, as a pending text, when the name did not resolve: PORTMASTER_PENDING
-# while portmaster runs on a routed link (filtering: {|| bool}); DNS_TLS_PENDING when the resolver runs strict
-# DNS-over-TLS, its server takes no tcp on 853, and the network is up all the same: that server takes tcp on 443, or a
-# link's own DNS server answers a lookup over tcp; else OFFLINE_PENDING, which a kill switch or a dead link gets.
-# reach: {|address, port| bool}, a tcp connect; answers: {|address| bool}, a lookup there.
+# Why a failed probe left this machine offline, a pending text: portmaster, 853 dropped on a live network, else none.
 export def offline-pending [probe: record, status: string, reach: closure, answers: closure, filtering: closure]: nothing -> string {
     let unresolved = $probe.exit_code == $CURL_UNRESOLVED or ($probe.stderr =~ $CURL_RESOLVE_TIMEOUT)
     if not $unresolved { return $OFFLINE_PENDING }
@@ -120,19 +105,14 @@ export def offline-pending [probe: record, status: string, reach: closure, answe
     if ($evidence | par-each { do $in } | any { $in }) { $DNS_TLS_PENDING } else { $OFFLINE_PENDING }
 }
 
-# The way to names on a network that drops 853, for a banner or dot status: {why, command}; --portal adds the captive
-# portal window where its helper is installed, else command is null. Strict DNS-over-TLS stays the default; the window
-# lifts it on the foreign links only, and only until it ends (or a reboot).
-export def dns-tls-escape [--portal]: nothing -> record {
+# The way to names on a network that drops 853: {why, command}; --portal adds the captive portal window if installed.
+def dns-tls-escape [--portal]: nothing -> record {
     let why = $"($DNS_TLS_BLOCKED): allow tcp 853 out on this network"
     if not $portal or not ($PORTAL_HELPER | path exists) { return {why: $"($why).", command: null} }
     {why: $"($why), or use plain DNS on this link for a captive portal window and apply within it:", command: $PORTAL_OPEN}
 }
 
-# The way to names for pending lines (or one network-offline text) that say why no name resolves, for a banner or dot
-# status: {why, command}, command null where there is none to run; null when no line names a cause. portmaster comes
-# first: once it stops, resolved's own DNS-over-TLS may still be blocked, which the next run then names. --portal as for
-# dns-tls-escape.
+# {why, command} for pending lines naming why no name resolves, or null; portmaster first, a blocked 853 next run.
 export def offline-escape [lines: list<string>, --portal]: nothing -> any {
     if ($lines | any { str contains $PORTMASTER_BLOCKED }) {
         return {why: $"($PORTMASTER_BLOCKED): stop it until the next boot and apply:", command: $PORTMASTER_STOP}
@@ -153,19 +133,17 @@ def check [url: string]: nothing -> record {
     {online: false, pending: $pending}
 }
 
-# The pending text for a download's failure the remote caused (an outage, a rate limit, a block of this exit), null
-# for any other failure.
+# The pending text for a download failure the remote caused (outage, rate limit, block of this exit), else null.
 export def remote-pending [error: string]: nothing -> any {
     let found = $error | parse --regex $REMOTE_TRANSIENT | get --optional 0
     if $found == null { return null }
     let what = if ($found.code | is-not-empty) {
         $"answered ($found.code)"
     } else if ($found.code3 | is-not-empty) { "timed out" } else { "did not resolve" }
-    $"the remote ($what), retried on the next apply"
+    $"the remote ($what), ($RETRIED)"
 }
 
-# {online, pending}: pending the text a download waits with while offline, "" online. Asked once per run (DOT_RUN_ID)
-# and probe url; outside a run, every call asks.
+# {online, pending}, asked once per run (DOT_RUN_ID) and probe url; outside a run, every call asks.
 def network-check []: nothing -> record {
     let url = $env.DOT_NETWORK_PROBE_URL? | default $PROBE_URL
     let run = $env.DOT_RUN_ID? | default ""
@@ -183,8 +161,7 @@ def network-check []: nothing -> record {
 
 export def network-online []: nothing -> bool { (network-check).online }
 
-# What a download waits with while offline, null online: why, when the probe could tell (DNS_TLS_PENDING), else
-# OFFLINE_PENDING.
+# What a download waits with while offline, null online.
 export def network-offline []: nothing -> any {
     let checked = network-check
     if $checked.online { null } else { $checked.pending }

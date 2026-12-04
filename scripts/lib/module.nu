@@ -7,9 +7,8 @@ export use json.nu [json-set json-delete]
 export use secrets.nu [secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
 use state.nu [nu-bin LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
-# what a module may read of the engine's state: its records, the root's state paths, the install chain's secrets
-# banner, a step's pending exit code, a running process or unit, an existing group; and the text and file primitives
-export use state.nu [xdg env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
+# what a module may read of the engine's state, and the text and file primitives
+export use state.nu [xdg cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
 
 export const DECL_KEYS = [kind target source content mode generated inplace edits state now argv creates key done undo requires then network timeout]
@@ -22,11 +21,14 @@ const DESKTOP_ENTRY = "[Desktop Entry]"
 const AGENT_HOMES = {claude: ".claude", copilot: ".copilot", gemini: ".gemini", hermes: ".hermes"}
 # an app rewriting a watched path in bursts would retrigger its hook in a loop
 const HOOK_BRAKE = "StartLimitIntervalSec=1min\nStartLimitBurst=20\n"
-# a burst settles before the hook reads: changes during the wait join the running start, and the hook then sees the
-# last write. Audacity's exit save was about 20 changes in 7 s, which ran into the brake and failed the hook.
+# a burst settles before the hook reads, so it sees the last write instead of tripping the brake
 const HOOK_SETTLE = "ExecStartPre=/usr/bin/sleep 2\n"
 const MCP_GATE = path self ../mcp-gate.py
 const MCP_LOCK_KEY_LENGTH = 16
+const UDEV_RULES_DIR = "/etc/udev/rules.d"
+const AC_RULES_PRIORITY = "99"
+const AC_SUPPLY_MATCH = 'SUBSYSTEM=="power_supply", ATTR{type}=="Mains"'
+const AC_SYSTEMCTL = "/usr/bin/systemctl --no-block"
 
 def decl [kind: string, target: string, fields: record]: nothing -> record {
     {
@@ -35,8 +37,7 @@ def decl [kind: string, target: string, fields: record]: nothing -> record {
     } | merge $fields
 }
 
-# The X11 scale of the compositor this module reads (meta.reads): its xwayland_scale option, else what its monitors
-# imply (as its platform.lua derives it), else the form factor's.
+# The X11 scale of the compositor this module reads (meta.reads): option, else its monitors', else form factor's.
 export def xwayland-scale-for [cfg: record]: nothing -> int {
     let form_factor = $env.FORM_FACTOR? | default ""
     let compositor = $cfg.deps? | default {} | values | where {|d| "xwayland_scale" in ($d | columns) } | get --optional 0
@@ -74,9 +75,7 @@ export def file-copy [src: path, dest: path, --mode: string = $MODE_FILE, --in-p
     decl file $dest {source: (module-path $src), mode: $mode, inplace: $in_place, then: $then}
 }
 
-# A system verb's whole declaration while what decides it lies in path, which only root reads (a root-only password,
-# a dir of the package's own group): an unprivileged plan shows the module checked at apply and keeps what it recorded,
-# instead of planning its removal. Root reads every path, so as root it is the plan's error.
+# A system verb's declaration decided by a root-only path: an unprivileged plan keeps the record, root errors.
 export def root-decides [path: path]: nothing -> record {
     decl unreadable $path {}
 }
@@ -103,10 +102,9 @@ export def --wrapped udev-reload [...trigger: string, --and: string]: nothing ->
     [sh -c (["udevadm control --reload" $triggered $and] | compact | str join " && ")]
 }
 
-# Installs src into /etc/udev/rules.d under its own name, reloading and triggering through udev-reload; --then
-# replaces that reload, for one shared with another declaration.
+# Installs src into /etc/udev/rules.d, reloading and triggering via udev-reload; --then replaces that reload.
 export def --wrapped udev-rules [src: path, ...trigger: string, --then: list<string>]: nothing -> record {
-    file-copy $src $"/etc/udev/rules.d/($src | path basename)" --then ($then | default (udev-reload ...$trigger))
+    file-copy $src ($UDEV_RULES_DIR | path join ($src | path basename)) --then ($then | default (udev-reload ...$trigger))
 }
 
 # Installs src into /etc/polkit-1/rules.d as name (default its own), rendered with values when given (file-render).
@@ -139,9 +137,7 @@ export def skills-link [root: path]: nothing -> list<record> {
     } | flatten
 }
 
-# A step's body: replaces the live dir by a link to its synced copy in ~/sync while the live one is absent or empty
-# (--same: or identical to the copy). One holding other data stays with a note for a hand merge: dot never fills
-# ~/sync. who names the module in the note.
+# A step's body: links live to its ~/sync copy while live is absent, empty or (--same) identical; never fills ~/sync.
 export def sync-link [live: path, synced: path, who: string, --same]: nothing -> nothing {
     if ($live | path type) == symlink or not ($synced | path exists) { return }
     let empty = not ($live | path exists) or (ls $live | is-empty)
@@ -154,13 +150,12 @@ export def sync-link [live: path, synced: path, who: string, --same]: nothing ->
     ^ln -s $synced $live
 }
 
-# Links each script into ~/.local/bin under its stem.
-export def link-commands [...files: path]: nothing -> list<record> {
-    $files | each {|file| file-link $file ($nu.home-dir | path join $BIN_DIR ($file | path parse | get stem)) }
+# Links each script into ~/.local/bin under its stem, after prefix when a generic stem needs its tool's name.
+export def link-commands [...files: path, --prefix: string = ""]: nothing -> list<record> {
+    $files | each {|file| file-link $file ($nu.home-dir | path join $BIN_DIR $"($prefix)($file | path parse | get stem)") }
 }
 
-# The module's aliases and defs for its tools, config/aliases.nu and config/aliases.zsh as far as it has them, dropped
-# in as <name>.nu into nushell's user autoload dir and <name>.zsh into the conf.d core/zsh's zshrc sources.
+# The module's config/aliases.{nu,zsh}, dropped into nushell's user autoload dir and core/zsh's conf.d as <name>.
 export def shell-aliases [name: string]: nothing -> list<record> {
     [[src dir]; [config/aliases.nu (xdg config nushell autoload)] [config/aliases.zsh (xdg config zsh conf.d)]]
     | where { $in.src | path exists }
@@ -180,8 +175,7 @@ export def package-version [name: string]: nothing -> oneof<string, nothing> {
     $installed.stdout | str trim | split row " " | last | str replace --regex '^\d+:' '' | str replace --regex '-[^-]+$' ''
 }
 
-# Sets whole keys in a desktop entry's [Desktop Entry] group, for desktop-override's edit: a key the group has is
-# replaced in place, one it lacks goes right under the header, never into a [Desktop Action] group.
+# Sets whole keys in a desktop entry's [Desktop Entry] group, never in a [Desktop Action] group.
 export def desktop-set [values: record]: string -> string {
     let lines = $in | lines
     let start = ($lines | enumerate | where item == $DESKTOP_ENTRY | first).index + 1
@@ -193,8 +187,7 @@ export def desktop-set [values: record]: string -> string {
     | to text
 }
 
-# A spec with a `gate: {probe: "host:port", app}` runs through scripts/mcp-gate.py: the server while the app listens,
-# else a server with no tools that says to start it, so an agent session never shows it failed.
+# A spec with `gate: {probe, app}` runs through mcp-gate.py: a toolless stub while the app is down, never a failure.
 def mcp-gated [name: string]: any -> any {
     let spec = $in
     if $spec == null or $spec.gate? == null { return $spec }
@@ -220,11 +213,7 @@ def mcp-form [agent: string]: any -> any {
     }
 }
 
-# Registers MCP servers with every installed coding agent, name -> spec in Claude Code's form ({type: stdio, command,
-# args, env} or {type: http, url, headers}), optionally with a `gate` (mcp-gated); null drops the name. Claude Code
-# reads ~/.claude.json, Gemini ~/.gemini/settings.json and Copilot ~/.copilot/mcp-config.json, each in its own form.
-# Hermes rewrites its YAML config itself, so its form goes to ~/.hermes/mcp-servers.json, a dropped name kept as null,
-# and programming/hermes sets that into each profile. A server with a headersHelper reaches Claude Code only.
+# Registers MCP servers (name -> spec, null drops) with every agent; hermes gets a json, as it rewrites its own yaml.
 export def mcp-servers [servers: record]: nothing -> list<record> {
     let home = $nu.home-dir
     [
@@ -253,8 +242,7 @@ export def mcp-command [name: string, script: path, --env-vars: record = {}, --g
     (link-commands $script) ++ (mcp-servers {$name: (mcp-stdio $command [] $env_vars $gate)})
 }
 
-# An npm MCP server's dependencies: dir's package.json and lock copied into prefix and installed there by `npm ci`
-# (the exec <name>-install), again whenever the lock changes.
+# An npm MCP server's dependencies: dir's package.json and lock installed into prefix by `npm ci` on a lock change.
 export def mcp-npm [name: string, dir: path, prefix: path, --ignore-scripts]: nothing -> list<record> {
     let lock = $dir | path join package-lock.json
     let node_modules = $prefix | path join node_modules
@@ -270,12 +258,7 @@ export def mcp-npm [name: string, dir: path, prefix: path, --ignore-scripts]: no
 # $0 the venv, $1 the cutoff date, $2 the package, $3 the module, $4 the entry point, the rest uv venv's flags
 const MCP_VENV_BUILD = 'venv=$0 cutoff=$1 pkg=$2 module=$3 entry=$4 && shift 4 && rm -rf "$venv.new" && uv venv --quiet --relocatable "$@" "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$pkg" && "$venv.new/bin/python" -c "import $module" && test -x "$venv.new/bin/$entry" && rm -rf "$venv" && mv "$venv.new" "$venv"'
 
-# A PyPI MCP server: <pkg> (name==version) in a venv of its own under the data dir, its dependencies frozen at the
-# <frozen> date, built at apply time (the build ends importing <module>) and registered as the venv's <argv.0> entry
-# point, so an agent session starts the server itself, with no uv parent kept beside it. Built again once the venv's
-# python is gone: bin/python links to an interpreter a python upgrade removes. The build is a relocatable venv beside
-# the live one that replaces it only when whole, so a failed build leaves the registered command as it was. Nothing
-# without uv.
+# A PyPI MCP server in its own venv, deps frozen at <frozen>; a rebuild swaps in only when whole, a failed one keeps it.
 export def mcp-uvx [
     name: string, pkg: string, frozen: string, argv: list<string>, module: string
     --python: string, --env-vars: record = {}, --gate: record = {}
@@ -294,10 +277,7 @@ const MCP_COMPAT_FROZEN = "2026-11-20"
 # $0 the venv, $1 the cutoff date, the rest the pins
 const MCP_COMPAT_BUILD = 'venv=$0 cutoff=$1 && shift && rm -rf "$venv.new" && uv venv --quiet --relocatable --system-site-packages --python /usr/bin/python3 "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" && rm -rf "$venv" && mv "$venv.new" "$venv"'
 
-# Arch's python-mcp is 2.x, whose FastMCP rename broke the ghidra and semgrep servers, and misses extras like structlog:
-# a venv over the system site-packages holds these pip specs, frozen at MCP_COMPAT_FROZEN, and runs the system
-# script. Built beside the live venv and swapped in only when whole, as mcp-uvx does, so a failed build keeps the
-# server running. Returns {python, decl}: the venv's python and the exec declaration that builds it.
+# A venv over system site-packages with pins, for servers Arch's python-mcp 2.x broke; returns {python, decl}.
 export def mcp-compat [name: string, pins: list<string>]: nothing -> record {
     let py = ^python3 -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" | str trim
     let dir = xdg data mcp-compat $name
@@ -314,8 +294,7 @@ export def ini-merge [file: path, values: record, --missing-only, --then: list<s
     decl ini $file {edits: [{values: $values, missing_only: $missing_only}], then: $then}
 }
 
-# Installs a unit file into the layer's unit dir as name (default its own), rendered with values when given
-# (file-render), optionally enabled.
+# Installs a unit file into the layer's unit dir as name (default its own), rendered with values (file-render).
 export def unit-file [src: path, --name: string, --values: record, --enable, --now, --then: list<string> = []]: nothing -> list<record> {
     let name = $name | default ($src | path basename)
     let dest = unit-dir | path join $name
@@ -323,15 +302,31 @@ export def unit-file [src: path, --name: string, --values: record, --enable, --n
     [$file] ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
 }
 
-# A .timer written like unit-file installs one: --calendar adds Persistent=true, --every is OnUnitActiveSec,
-# --ac-power names the udev rules that stop it on battery and start it at the plug-in.
+# The udev rule stopping units on battery and starting them at the plug-in: <priority>-<name>-ac.rules, system only.
+export def ac-power-rules [name: string, ...units: string]: nothing -> record {
+    if not (layer-is-system) { error make {msg: $"ac-power-rules ($name): udev rules are system layer only"} }
+    let rule = {|online: int, verb: string| $"($AC_SUPPLY_MATCH), ATTR{online}==\"($online)\", RUN+=\"($AC_SYSTEMCTL) ($verb) ($units | str join ' ')\"" }
+    let text = [
+        $"# ($units | str join ' ') on mains only \(ConditionACPower\): stopped on battery, started again at the plug-in"
+        (do $rule 0 stop)
+        (do $rule 1 start)
+    ]
+    file-text ($UDEV_RULES_DIR | path join (ac-power-rules-name $name)) ($text | append "" | str join "\n") --then (udev-reload)
+}
+
+def ac-power-rules-name [name: string]: nothing -> string {
+    $"($AC_RULES_PRIORITY)-($name)-ac.rules"
+}
+
+# A .timer like unit-file: --calendar adds Persistent=true, --every is OnUnitActiveSec, --ac-power: off on battery.
 export def unit-timer [
     name: string, description: string, --calendar: string, --boot: string, --startup: string, --every: string
-    --delay: string, --accuracy: string, --ac-power: string, --enable, --now
+    --delay: string, --accuracy: string, --ac-power, --enable, --now
 ]: nothing -> list<record> {
-    let ac = if $ac_power == null { [] } else {
+    let stem = $name | str replace --regex '\.timer$' ''
+    let ac = if not $ac_power { [] } else {
         [
-            $"# mains only: ($ac_power) stops it on battery and starts it at the plug-in, where Persistent= catches up"
+            $"# mains only: (ac-power-rules-name $stem) stops it on battery and starts it at the plug-in, where Persistent= catches up"
             "ConditionACPower=true"
         ]
     }
@@ -342,7 +337,8 @@ export def unit-timer [
     let timer = $keys | where {|kv| $kv.1 != null } | each {|kv| $"($kv.0)=($kv.1)" }
     let text = ["[Unit]" $"Description=($description)" ...$ac "" "[Timer]" ...$timer "" "[Install]" "WantedBy=timers.target"]
     let file = file-text (unit-dir | path join $name) ($text | append "" | str join "\n")
-    [$file] ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
+    let rules = if $ac_power { [(ac-power-rules $stem $name)] } else { [] }
+    [$file] ++ $rules ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
 }
 
 # Whether the layer's systemd knows unit; a template instance (foo@bar.service) checks its template.
@@ -351,8 +347,7 @@ export def unit-installed [unit: string]: nothing -> bool {
     ^systemctl (layer-scope) list-unit-files --no-legend $name | complete | get stdout | str trim | is-not-empty
 }
 
-# A --then command restarting a unit, skipped while the unit is not installed yet (a fresh install); --reload reloads
-# one that supports it, --if-running leaves a stopped one stopped (systemd's try- verbs still fail on a missing unit).
+# A --then restarting a unit, skipped while not installed (try- verbs fail on a missing unit); --reload, --if-running.
 export def unit-restart [name: string, --reload, --if-running]: nothing -> list<string> {
     let scope = layer-scope
     let verb = $"(if $if_running { 'try-' })(if $reload { 'reload-or-' })restart"
@@ -395,8 +390,7 @@ def regex-escape []: string -> string {
     str replace --all --regex '([\\.+*?()|\[\]{}^$])' '\$1'
 }
 
-# desktop-override rewriting each Exec line that runs cmd: cmd becomes --command when given, run through `env` with
-# --env-vars, and --args go before the entry's own arguments.
+# desktop-override for each Exec line running cmd: swaps in --command, wraps --env-vars via `env`, prepends --args.
 export def desktop-exec [id: string, cmd: string, --command: string, --args: list<string> = [], --env-vars: record = {}]: nothing -> list<record> {
     let vars = $env_vars | items {|key, value| $"($key)=($value)" }
     let prefix = if ($vars | is-empty) { [] } else { [env ...$vars] }
@@ -405,15 +399,18 @@ export def desktop-exec [id: string, cmd: string, --command: string, --args: lis
     desktop-override $id { str replace --all --regex $pattern ($"Exec=($exec)" + '${1}') }
 }
 
-# An imperative command. Given any of --creates, --key, --done or --undo it is recorded: it is skipped once --done
-# holds, or once --creates exists and --key equals the key it last ran with (each where given), and when it is no
-# longer declared its --undo argv runs (from the state dir, so it outlives the module's dir). --requires: a path an
-# earlier action lands (a fetch, a download), checked when it would run, so without it this waits as pending;
-# --network: it downloads, so offline or on a remote's outage it waits as pending for the next apply; --timeout: its
-# bound when converge's STEP_TIMEOUT is too short for it; --then: run once it went through, as a file's.
+# An imperative command, recorded when given --creates, --key, --done or --undo.
 export def exec [
-    name: string, argv: list<string>, --creates: path, --key: string, --done, --undo: list<string> = [], --requires: path
-    --network, --timeout: duration, --then: list<string> = []
+    name: string
+    argv: list<string>
+    --creates: path # skipped once it exists and --key is unchanged
+    --key: string # reruns when it changes
+    --done # skipped while true
+    --undo: list<string> = [] # runs from the state dir once no longer declared
+    --requires: path # an earlier action's output; pending until it exists
+    --network # downloads: pending while offline or a remote is down
+    --timeout: duration # when converge's STEP_TIMEOUT is too short
+    --then: list<string> = [] # runs once it went through
 ]: nothing -> record {
     decl exec $name {
         argv: $argv, creates: $creates, key: $key, done: $done, undo: $undo, requires: $requires, network: $network
@@ -421,8 +418,7 @@ export def exec [
     }
 }
 
-# Runs one of the module's own exported commands at apply time, for logic that edits live state; --creates, --key,
-# --done, --undo, --requires, --network and --timeout as exec's.
+# Runs one of the module's own exported commands at apply time, for logic editing live state; flags as exec's.
 export def step [
     command: string, ...args: string, --creates: path, --key: string, --done, --undo: list<string> = [], --requires: path
     --network, --timeout: duration
@@ -433,8 +429,7 @@ export def step [
     }
 }
 
-# A --then argv running one of the module's own exported commands, so a reaction (a reload with its own checks) is
-# module code that runs only when a declaration changed; identical ones run once per module run.
+# A --then argv running one of the module's own exported commands; identical ones run once per module run.
 export def then-step [command: string, ...args: string]: nothing -> list<string> {
     let call = [$command ...($args | each { to nuon })] | str join " "
     [(nu-bin) --no-config-file -I $LIB_DIR -c $"use ($env.PWD | to nuon) [($command)]; ($call)"]
@@ -444,8 +439,7 @@ def --wrapped internal [...args: string]: nothing -> list<string> {
     [(nu-bin) --no-config-file ($env.DOTFILES | path join scripts lib internal.nu)] ++ $args
 }
 
-# Downloads url to dest checked against sha256; --extract an archive member or . for all; --in-place as file-text;
-# --timeout: a download too large for STEP_TIMEOUT on a slow mirror.
+# Downloads url to dest checked against sha256; --extract a member or . for all; --in-place as file-text.
 export def fetch-file [url: string, sha256: string, dest: path, --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration]: nothing -> list<record> {
     if (fetch-file-done $sha256 $dest) { return [] }
     let extract = if $extract == null { [] } else { [--extract $extract] }

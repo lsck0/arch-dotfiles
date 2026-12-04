@@ -3,8 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 
-// an overflowing list keeps its bar on screen at rest, not only while it scrolls. It sits in the gutter beside
-// the list, out of its faded layer and clear of the cursor row
+// stays on screen at rest, in the gutter outside the list's faded layer and clear of the cursor row
 ScrollBar {
   id: scrollBar
   required property ListView list

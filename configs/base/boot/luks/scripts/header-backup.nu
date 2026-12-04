@@ -4,18 +4,17 @@
 const REPO = path self ../../../../..
 use ($REPO | path join scripts lib usage.nu) [die]
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
+use luks-root.nu [luks-root-partition luks-header-name]
 
 const STAGE_KEY_FILE = "/etc/cryptsetup-keys.d/root.key"
 
 def main []: nothing -> nothing {
     let secrets = $REPO | path join configs secrets keys
     if not (secret-is-plaintext ($secrets | path join pgp/private.asc)) { die "secrets is locked, unlock it first" }
-    let root = ^findmnt -n -o SOURCE / | str trim | split row "[" | first
-    if not ($root | str starts-with /dev/mapper/) { die "/ is not on a LUKS mapping" }
-    let part = ^lsblk -lnso NAME,TYPE $root | lines | split column --regex '\s+' name type | where type == part
-    if ($part | is-empty) { die $"no partition under ($root)" }
-    let device = $"/dev/($part.0.name)"
-    let name = $"luks-headers/(open --raw /etc/hostname | str trim).img"
+    let part = luks-root-partition
+    if $part == null { die "/ is not on a LUKS partition" }
+    let device = $"/dev/($part)"
+    let name = luks-header-name
     let dest = $secrets | path join $name
     if not (^git -C $secrets check-attr filter -- $name | str trim | str ends-with ": filter: git-crypt") {
         die $"configs/secrets/.gitattributes does not git-crypt ($name)"

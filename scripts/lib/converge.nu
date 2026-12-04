@@ -1,7 +1,7 @@
 # Plan and apply for native modules; the per-verb records are the one record of what a module wrote.
 
 use log.nu *
-use state.nu [state-dir state-locked path-kind nu-bin save-atomic LIB_DIR SYSTEM_STATE EXIT_PENDING]
+use state.nu [state-dir state-locked path-kind nu-bin save-atomic clock-now bound-env LIB_DIR SYSTEM_STATE EXIT_PENDING]
 export use state.nu [recorded-hashes]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
 use json.nu [json-edits-apply json-keys-restore]
@@ -15,8 +15,11 @@ const UNREADABLE = "unreadable"
 const UNREADABLE_REASON = "unreadable as this user, checked at apply"
 # a step or exec past this is killed with its whole tree; a declaration's --timeout overrides it
 export const STEP_TIMEOUT = 20min
+const STEP_TIMEOUT_ENV = "DOT_STEP_TIMEOUT"
 # a --then is a restart or a reload
 const THEN_TIMEOUT = 5min
+# a sibling module's daemon-reload is over by then
+const SYSTEMCTL_RETRY_WAIT = 1sec
 
 # The record of what a module's verb owns: <state>/modules/<id>/<verb>.nuon.
 export def state-path [id: string, verb: string]: nothing -> path {
@@ -64,9 +67,7 @@ export def dir-hidden [dir: path]: nothing -> bool {
     succeeds test -e $dir -a ! -x $dir
 }
 
-# What is on disk now for each target (type, hash, link, mode; a target that cannot be looked at has UNREADABLE as type
-# and hash) and each unit's enablement state; known: an earlier observation whose paths and units are taken as they
-# are, only the rest looked at.
+# What is on disk now for each target (UNREADABLE when it cannot be looked at) and each unit's state; known: reused.
 export def observe [targets: list<string>, units: list<string>, scope: string, known: record = {paths: {}, units: {}}]: nothing -> record {
     let found = $targets | uniq | where $it not-in $known.paths | par-each --keep-order {|t| {target: $t, type: (path-kind $t)} }
     # root searches every directory; a user planning the system layer does not, and what it cannot see is not missing
@@ -112,8 +113,7 @@ def action [module: string, kind: string, target: string, reason: string, decl: 
     {module: $module, kind: $kind, target: $target, reason: $reason, decl: $decl, before: $before, after: $after}
 }
 
-# Folds merge decls on one file into one, else each would plan against the file on disk and the last wins.
-# A --then is one command, so a fold takes at most one distinct --then.
+# Folds merge decls on one file into one, else the last wins; a fold takes at most one distinct --then.
 def fold-merges [decls: list<record>]: nothing -> list<record> {
     let dup = $decls | where kind in [json ini] | group-by target | items {|t, g| if ($g | length) > 1 { $t } } | compact
     if ($dup | is-empty) { return $decls }
@@ -184,8 +184,7 @@ export def action-recorded [d: record]: nothing -> bool {
     $d.creates? != null or $d.key? != null or ($d.done? | default false) or ($d.undo? | default [] | is-not-empty)
 }
 
-# A recorded exec or step is done once --done holds, or once each of --creates and --key it gives holds; last: its
-# record from the previous apply.
+# A recorded exec or step is done once --done holds, or once each --creates and --key it gives holds.
 def action-done [d: record, last: any]: nothing -> bool {
     if ($d.done? | default false) { return true }
     let evidence = [
@@ -201,7 +200,6 @@ export def json-claims [id: string, items: list<record>]: nothing -> list<record
 }
 
 # Undos of orphaned actions, declarations against disk, then the other orphans (disables and unmasks first).
-# all_targets: every module's declared targets; claimed_keys: json-claims of every module, this one's skipped.
 export def plan-module [id: string, decls: list<record>, prev: list<record>, seen: record, recorded: record, repo: string, force: bool, all_targets: list<string> = [], claimed_keys: list<record> = []]: nothing -> list<record> {
     let hidden = $decls | where kind == unreadable
     if ($hidden | is-not-empty) {
@@ -243,7 +241,7 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 }
             }
             "json" => {
-                # known: the keys dot set with what they held before; none for a record from before they were tracked
+                # known: the keys dot set with what they held before
                 let last = prev-of $prev json $d.target
                 let known = $last.keys? | default []
                 let drop = $known | where path not-in $d.edits.path
@@ -355,8 +353,7 @@ def home-short []: path -> string {
     if ($file | str starts-with $"($home)/") { $"~/($file | path relative-to $home)" } else { $file }
 }
 
-# A command of an action, bounded by timeout, as {output, pending}: a failure carries its cause, a timeout says so.
-# --pending: an exit EXIT_PENDING waits for the next apply, its last line the reason (a remote not reachable yet).
+# A command of an action, bounded by timeout, as {output, pending}; --pending: EXIT_PENDING waits, last line why.
 def action-command [a: record, dir: path, what: string, argv: list<string>, timeout: duration, --pending]: nothing -> record {
     let out = do { cd $dir; command-stream $"($a.module) ($a.target)" $argv $timeout }
     if $out.timed_out { error make {msg: $"`($what)` timed out after ($timeout)"} }
@@ -370,20 +367,18 @@ def action-command [a: record, dir: path, what: string, argv: list<string>, time
 # nu -c ends on a failed external with its exit code alone: the step prints the error, its call and line, itself.
 def run-step [a: record, dir: path]: nothing -> record {
     let call = $"use ($dir | to nuon) [($a.target)]; try { ($a.target) ($a.decl.argv | each { to nuon } | str join ' ') } catch {|e| print -e $e.rendered; exit \($e.exit_code? | default 1\) }"
-    action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] ($a.decl.timeout? | default $STEP_TIMEOUT) --pending
+    action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] ($a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)) --pending
 }
 
 # a sibling module's daemon-reload running at the same moment fails a unit verb once
 def systemctl-retry [scope: string, ...args: string]: nothing -> nothing {
     if not (succeeds systemctl $"--($scope)" ...$args) {
-        sleep 1sec
+        sleep $SYSTEMCTL_RETRY_WAIT
         ^systemctl $"--($scope)" ...$args
     }
 }
 
-# Each distinct --then once per module run, after every action, for the actions that went through: a reload for
-# three changed files runs once. A failed one fails each of its actions, so a file keeps its old hash and a merge
-# its then_failed, and the next apply runs it again.
+# Each distinct --then once per module run, after every action; a failed one fails its actions so the next apply reruns.
 def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
     let hooked = $outcomes | where {|o| $o.ok and $o.pending? == null and ($o.decl.then? | default [] | is-not-empty) and $o.kind in [create update record merge exec] }
     let thens = $hooked | get decl.then | uniq
@@ -513,11 +508,11 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                     }
                 }
                 "forget" => { {} }
-                "exec" => (action-command $a $dir (argv-text $a.decl.argv) $a.decl.argv ($a.decl.timeout? | default $STEP_TIMEOUT))
+                "exec" => (action-command $a $dir (argv-text $a.decl.argv) $a.decl.argv ($a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)))
                 # from the state dir: the module's own dir may be gone; with its tool gone too there is nothing to undo
                 "undo" => {
                     if (which ($a.decl.undo | first) | is-empty) { {output: $"($a.decl.undo | first) is gone, nothing to undo"} } else {
-                        action-command $a (state-dir) (argv-text $a.decl.undo) $a.decl.undo $STEP_TIMEOUT
+                        action-command $a (state-dir) (argv-text $a.decl.undo) $a.decl.undo (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)
                     }
                 }
             }
@@ -544,8 +539,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     $outcomes ++ $unreadable
 }
 
-# A failed action keeps its previous output and clears the input hash, so it is planned again; a pending one (offline)
-# did not run, so it is no output either.
+# A failed action keeps its previous output and clears the input hash, so it is planned again; a pending one too.
 export def state-write [id: string, verb: string, input: string, actions: list<record>, outcomes: list<record>, prev: list<record>]: nothing -> nothing {
     let done = $outcomes | where {|o| $o.ok and $o.pending? == null } | each {|o| [(out-key $o.decl.kind $o.target) $o] } | into record
     let failed = $outcomes | where not ok | get target
@@ -582,7 +576,7 @@ export def state-write [id: string, verb: string, input: string, actions: list<r
     {
         input: (if ($failed | is-empty) { $input } else { "" })
         run: ($env.DOT_RUN_ID? | default "")
-        time: (date now | format date "%+")
+        time: (clock-now | format date "%+")
         outputs: ($owned ++ ($prev | where target in $failed and target not-in $owned.target))
     } | to nuon | save-atomic $file
 }

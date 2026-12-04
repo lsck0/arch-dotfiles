@@ -1,14 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for desktop-set (whole keys replaced or added in the [Desktop Entry] group only), decls-flatten (any
-# depth), unit-restart's argv per layer and flags, and the udev and polkit rule declarations (target, source or
-# rendered content, --then), mcp-uvx (the venv built before the registration, which names the venv's entry point),
-# mcp-compat (a failed build keeps the live venv), mcp-servers (only the installed agents' files), and
-# unit-timer's text (key order, Persistent with a calendar, the mains condition) and enabling, and xwayland-scale-for
-# (the compositor's option, else its monitors' main scale, else the form factor's), skill-dirs and skills-link, and
-# sync-link (linked only while the live dir is absent, empty or with --same identical; otherwise left with a note),
-# and group-members-remove (one gpasswd -d per member /etc/group lists, nothing for a group without members), and
-# user-hook's service (a burst settles before the hook runs; --no-brake has neither the wait nor the start limit).
-use module.nu [user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
+# Each declaration helper's output by table: rendered text, argv per layer and flags, and what it leaves alone.
+use module.nu [ac-power-rules user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
 use std/assert
 
 def hook-cases []: nothing -> nothing {
@@ -83,8 +75,6 @@ def main [] {
         [name decls wants];
         ["calendar" (unit-timer x.timer "X weekly" --calendar weekly --delay 1h)
             $"[Unit]\nDescription=X weekly\n\n[Timer]\nOnCalendar=weekly\nPersistent=true\nRandomizedDelaySec=1h\n($install)"]
-        ["on mains" (unit-timer x.timer "X" --calendar monthly --ac-power 99-x-ac.rules)
-            $"[Unit]\nDescription=X\n($ac)ConditionACPower=true\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n($install)"]
         ["monotonic" (unit-timer x.timer "X" --boot 2min --startup 1min --every 5min --accuracy 1min)
             $"[Unit]\nDescription=X\n\n[Timer]\nOnBootSec=2min\nOnStartupSec=1min\nOnUnitActiveSec=5min\nAccuracySec=1min\n($install)"]
     ]
@@ -93,6 +83,22 @@ def main [] {
         assert equal $got.content $c.wants $"unit-timer ($c.name): got ($got.content | to nuon), wants ($c.wants | to nuon)"
         assert equal $got.target (unit-dir | path join x.timer) $"unit-timer ($c.name): target ($got.target)"
     }
+    let mains = with-env {DOT_LAYER: system} { unit-timer x.timer "X" --calendar monthly --ac-power --enable --now }
+    let mains_timer = $"[Unit]\nDescription=X\n($ac)ConditionACPower=true\n\n[Timer]\nOnCalendar=monthly\nPersistent=true\n($install)"
+    assert equal $mains.0.content $mains_timer $"unit-timer on mains: got ($mains.0.content | to nuon)"
+    let mains_rule = [
+        '# x.timer on mains only (ConditionACPower): stopped on battery, started again at the plug-in'
+        'SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ATTR{online}=="0", RUN+="/usr/bin/systemctl --no-block stop x.timer"'
+        'SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ATTR{online}=="1", RUN+="/usr/bin/systemctl --no-block start x.timer"'
+        ''
+    ] | str join "\n"
+    assert equal ($mains | select kind target) [[kind target]; [file /etc/systemd/system/x.timer] [file /etc/udev/rules.d/99-x-ac.rules] [unit x.timer]] $"unit-timer --ac-power: ($mains | to nuon)"
+    assert equal ($mains.1 | select content then) {content: $mains_rule, then: $reload} $"unit-timer --ac-power rule: ($mains.1 | to nuon)"
+    let units = with-env {DOT_LAYER: system} { ac-power-rules y a.service b.timer }
+    assert equal $units.target /etc/udev/rules.d/99-y-ac.rules $"ac-power-rules target: ($units.target)"
+    assert ($units.content | str contains 'RUN+="/usr/bin/systemctl --no-block stop a.service b.timer"') $"ac-power-rules units:\n($units.content)"
+    let user = try { with-env {DOT_LAYER: user} { unit-timer x.timer "X" --calendar monthly --ac-power }; false } catch { true }
+    assert $user "unit-timer --ac-power refuses the user layer: udev rules are root's"
     let enabled = with-env {DOT_LAYER: system} { unit-timer x.timer "X" --calendar daily --enable --now }
     assert equal ($enabled | select kind target) [[kind target]; [file /etc/systemd/system/x.timer] [unit x.timer]] $"unit-timer enabled: ($enabled | to nuon)"
     assert equal ($enabled.1 | select state now) {state: enabled, now: true} $"unit-timer enabled: ($enabled.1 | to nuon)"

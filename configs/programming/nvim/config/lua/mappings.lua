@@ -110,7 +110,7 @@ vim.keymap.set(
     { desc = "Find files (dotfiles)" }
 )
 vim.keymap.set("n", "<leader>ff", tb("find_files"), { desc = "Find files" })
--- fw has been live grep since 2025; fg is the conventional key beside it
+-- fw is muscle memory, fg the conventional key
 for _, lhs in ipairs({ "<leader>fg", "<leader>fw" }) do
     vim.keymap.set("n", lhs, tb("live_grep"), { desc = "Live grep" })
 end

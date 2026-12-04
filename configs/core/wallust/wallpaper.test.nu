@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# What a switch applies: a picked theme is that theme, a picked wallpaper derives its palette also when a theme names
-# the file, and a rerun without a pick keeps what is recorded. A pick leads the last ones of its kind. magick's
-# histogram reads as the picture's colours. A derived palette runs wallust on the installed settings, each palette
-# option rendered.
+# A picked wallpaper derives its palette even when a theme names it; a rerun without a pick keeps what is recorded.
 
 use scripts/wallpaper.nu [pick-resolve palette-kept recent-add picture-parse derive]
 use state.nu [text-render]

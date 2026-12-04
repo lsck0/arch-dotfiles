@@ -1,13 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
-# The default route's gateway mac joins the trusted list: no lockdown there, but none of home's homelab wiring (home
-# is home_gateways and the secrets' list). Unlocked, the list is configs/secrets/keys/trusted-gateways (the repo is
-# public, and a mac is all a rogue access point needs); a login without secrets has the trusted_gateways option, an
-# owner's locked secrets refuse a new mac. The system apply of base/networkmanager that follows re-decides the link.
+# Trusts the default route's gateway mac (no lockdown, no homelab wiring); a secret: a mac is all a rogue AP needs.
 
 use lib.nu [DOT switch-run trusted-links option-value failure-raise]
 use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use ../lib/profile.nu [profile-has]
-use ../lib/state.nu [EXIT_PENDING file-lines]
+use ../lib/state.nu [EXIT_PENDING file-lines save-atomic]
 
 const SECRET = path self ../../configs/secrets/keys/trusted-gateways
 const WITNESS = path self ../.. | path join $OWNER_WITNESS
@@ -41,8 +38,7 @@ def secret-listed []: nothing -> list<string> {
 
 def listed []: nothing -> list<string> { (secret-listed) ++ (option-listed) | uniq }
 
-# A pending system part is no failure: the option is written, the network follows on the next system apply, which
-# the toast says in place of the switch's own line (switch-run's {said}).
+# A pending system part is no failure: the network follows on the next system apply, as the toast ({said}) says.
 def settled [run: record]: nothing -> any {
     if $run.exit_code == $EXIT_PENDING {
         {said: "Saved; the network changes with the next dot apply --system"}
@@ -56,10 +52,8 @@ def store [gateways: list<string>]: nothing -> any {
     if not (secret-is-plaintext $WITNESS) {
         return (settled (^nu --no-config-file $DOT set --machine $OPTION ($gateways | to nuon) | complete))
     }
-    # emptied, never deleted: root keeps its last copy of a secret it is not sent, as for a locked one; renamed into
-    # place, so a concurrent system apply packs the old list or the new one, never half of it
-    $gateways | each { $"($in)\n" } | str join | save --force $"($SECRET).new"
-    mv --force $"($SECRET).new" $SECRET
+    # emptied, never deleted (root keeps a secret it is not sent); renamed in, so a concurrent apply never packs half
+    $gateways | each { $"($in)\n" } | str join | save-atomic $SECRET --mode 600
     if (option-listed | is-not-empty) {
         settled (^nu --no-config-file $DOT set --machine $OPTION "[]" | complete)
     } else {

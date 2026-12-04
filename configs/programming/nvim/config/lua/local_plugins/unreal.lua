@@ -52,8 +52,7 @@ local function mtime(path)
     return stat and stat.mtime.sec or 0
 end
 
--- the generated and vendored trees hold no build inputs, so the walk skips them instead of collecting
--- hundreds of thousands of entries under them and discarding the hits afterwards
+-- generated and vendored trees hold no build inputs, and walking them costs hundreds of thousands of entries
 local STALE_SKIP = {
     Intermediate = true,
     Saved = true,

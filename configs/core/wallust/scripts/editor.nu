@@ -1,12 +1,11 @@
-# The syntax, diagnostic, diff and surface roles every editor theme shares (nvim, zed, emacs, delta), derived from the
-# wal palette on the background the editor draws: one hue per role, each readable there.
+# The syntax, diagnostic, diff and surface roles every editor theme shares (nvim, zed, emacs, delta).
 
 use palette.nu [
-    SHADE_CHROME SHADE_CURRENT SHADE_HOVER TEXT_RATIO contrast dim-toward is-light mix passes readable-on rgb-to-hex
-    hue-apart semantic shade
+    BLACK FOREGROUND_RATIO SHADE_CHROME SHADE_CURRENT SHADE_HOVER TEXT_RATIO WHITE contrast dim-toward is-light mix passes
+    readable-on rgb-to-hex hue-apart semantic shade
 ]
 
-export const COMMENT_RATIO = 4.0
+const COMMENT_RATIO = 4.0
 const COMMENT_RATIO_MAX = 5.5
 const PUNCTUATION_RATIO_MAX = 6.0
 const GUTTER_RATIO = 3.0
@@ -23,8 +22,6 @@ const TINT_PARAMETER = 0.35
 const TINT_PROPERTY = 0.3
 const MIX_CONSTANT = 0.45
 const SYNTAX_APART_MIN_DEG = 18.0
-const BLACK = [0.0 0.0 0.0]
-const WHITE = [1.0 1.0 1.0]
 
 # color mixed into bg at most by t, less until fg stays readable on it.
 def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: float]: nothing -> list<float> {
@@ -43,8 +40,7 @@ def text-on [fill: list<float>, bg: list<float>]: nothing -> list<float> {
     if (contrast $BLACK $fill) > (contrast $WHITE $fill) { $BLACK } else { $WHITE }
 }
 
-# Each role's first candidate whose hue is SYNTAX_APART_MIN_DEG from every role picked before it, else its first; in
-# role order, so a palette with two near hues (rose-pine's pine and foam) still gives each role its own.
+# Each role's first candidate SYNTAX_APART_MIN_DEG from earlier roles, so near hues (rose-pine) still differ.
 def syntax-pick [candidates: record, bg: list<float>]: nothing -> record {
     $candidates | items {|role, slots| {role: $role, slots: ($slots | each { readable-on $bg })} }
         | reduce --fold {} {|row, picked|
@@ -58,7 +54,7 @@ export def editor-roles [bg: list<float>]: record -> record {
     let p = $in
     let text = {|c| $c | readable-on $bg }
     let gutter = {|c| $c | readable-on $bg --ratio $GUTTER_RATIO }
-    let fg = $p.fg | readable-on $bg --ratio 7.0
+    let fg = $p.fg | readable-on $bg --ratio $FOREGROUND_RATIO
     let search = $p.c3 | readable-on $bg --ratio $GUTTER_RATIO
     let syntax = syntax-pick {
         function: [$p.c4 $p.c12 $p.c6]

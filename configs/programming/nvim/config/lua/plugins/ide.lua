@@ -50,8 +50,7 @@ return {
         "folke/persistence.nvim",
         event = "BufReadPre",
         opts = {},
-        -- the tree and terminals stay out of a session: a restore would bring the tree back as a file buffer and rerun
-        -- a terminal's command (perf record, claude); the tree opens anew after the load
+        -- tree and terminals stay out: a restore would load the tree as a file buffer and rerun terminal commands
         config = function(_, opts)
             require("persistence").setup(opts)
             local group = vim.api.nvim_create_augroup("persistence-windows", { clear = true })

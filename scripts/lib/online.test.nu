@@ -1,9 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# A failed probe says why only when it can tell: a name that did not resolve, resolved running strict DNS-over-TLS, its
-# server taking no tcp on 853 while the network is up (that server's 443, or a link's own DNS server answering a lookup).
-# portmaster running on a routed link takes every lookup, so an unresolved name there is its doing (VM runs l2, l3).
-# Every other failure, and any machine whose probe went through, stays plain offline or online, never a false
-# DNS-over-TLS or portmaster claim.
+# A failed probe blames DNS-over-TLS or portmaster only when it can tell (VM runs l2, l3), never falsely.
 use online.nu [resolved-tls-server resolved-link-servers offline-pending offline-escape pending-is-network remote-pending OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert
 
@@ -93,8 +89,7 @@ def pending-cases []: nothing -> nothing {
     assert equal (offline-pending $CONNECT_TIMEOUT $PLAIN $none $silent $filtering) $OFFLINE_PENDING "portmaster up, names resolved: not its doing"
     let asked = {|| error make {msg: "asked portmaster"} }
     assert equal (offline-pending $REFUSED $PLAIN $none $silent $asked) $OFFLINE_PENDING "portmaster asked for a failure that was no lookup"
-    # the connects are the probe's cost offline: none unless the lookup failed under strict dot, and no lookup once 853
-    # took the connect
+    # the probe's offline cost: no connect unless the lookup failed under strict dot, no lookup once 853 took one
     let refused = {|address, port| error make {msg: "connected"} }
     let looked = {|address| error make {msg: "looked up"} }
     assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked $unfiltered) $OFFLINE_PENDING "a connect asked for a failure that was no lookup"

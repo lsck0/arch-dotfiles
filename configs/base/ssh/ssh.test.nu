@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Host keys pinned from the secrets: each pinned key lands in the host key dir as a 600 copy with its 644 public half,
-# rekeyed only when one changed; with none pinned the apply names the backup command, but only when unlocked.
+# Pinned keys land as 600 copies with their 644 public half, rekeyed only on change; none pinned names the backup.
 
 use std/assert
 use mod.nu [host-keys-install]

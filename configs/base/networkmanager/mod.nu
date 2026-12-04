@@ -1,7 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
-use scripts/lib/dispatch.nu [out route-gateway]
-use scripts/home-network.nu [TIER_NONE dhcp-server gateway-mac gateways-parse link-tier]
+use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE out route-gateway]
+use scripts/home-network.nu [TIER_NONE dhcp-server gateway-mac gateways-parse link-tier links-save]
 
 export const meta = {
     packages: {native: [ethtool modemmanager networkmanager wpa_supplicant]}
@@ -86,8 +86,6 @@ export const options = {
 
 const NM = "/etc/NetworkManager"
 const DISPATCHERS = "/etc/NetworkManager/dispatcher.d"
-const TRUSTED_NETWORK = "/run/trusted-network"
-const LOCKDOWN_MARKER = "/run/persona-lockdown"
 const MAC = '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
 # home-network.nu's home-gateways line: the gateway's mac, then its address and the dhcp server identifier
 const HOME_LINE = '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(\s+(\d{1,3}\.){3}\d{1,3}\s+(\d{1,3}\.){3}\d{1,3})?$'
@@ -99,9 +97,7 @@ const ONLINE_TIMEOUT_S = 60
 const HOMELAB_UNREACHABLE_METRIC = 4000
 const ARPHRD_ETHER = "1"
 const WIFI_OFF_MARK = "/var/lib/NetworkManager/dotfiles-wifi-off"
-const VPN_IFACE = "proton0"
-# NM's blocking hook before a link activates. A link to the script would not find its lib/, and only the tunnel has
-# work here, so no other link's activation waits on nu
+# NM's blocking pre-up hook: a symlink would not find lib/, and only the tunnel's activation waits on nu
 const PRE_UP = "#!/bin/sh
 [ \"$1\" = @IFACE@ ] || exit 0
 exec @SCRIPT@ \"$@\"
@@ -113,8 +109,7 @@ def ethernet-up []: nothing -> bool {
         | any {|n| (file-trim ($n | path join carrier) "0") == "1" }
 }
 
-# A vm's nic is its host's virtual one, on the host's network wherever the host goes: its mac, the one the vm was given,
-# tells no foreign network anything, so it stays, and the install's home answer can hold (VM run S-A).
+# A vm's nic is its host's virtual one: its given mac tells a foreign network nothing, so home_wired holds there.
 export def detect [cfg: record]: nothing -> record {
     let desktop = $env.FORM_FACTOR? == "desktop"
     {home_wired: ($desktop or $env.FORM_FACTOR? == "vm"), wifi_radio: (not ($desktop and (ethernet-up)))}
@@ -190,8 +185,6 @@ def lines-of [file: path, shape: string]: nothing -> list<string> {
     file-lines $file | where $it =~ $shape | each { gateway-line }
 }
 
-def lines-save [file: path]: list<string> -> nothing { each { $"($in)\n" } | str join | save --force $file }
-
 # Copies the secrets' list name into dest; a line of another shape (or none, --nonempty) fails and keeps the last copy.
 def secret-import [name: string, shape: string, dest: path, what: string, --nonempty]: nothing -> nothing {
     let secret = system-secret $name
@@ -201,13 +194,10 @@ def secret-import [name: string, shape: string, dest: path, what: string, --none
     if ($lines | any {|l| not ($l =~ $shape or $l =~ '^(#.*)?$') }) or ($nonempty and ($good | is-empty)) {
         error make {msg: $"networkmanager: ($name) is not ($what) per line, keeping ($dest)"}
     }
-    $good | each { gateway-line } | lines-save $dest
+    links-save $dest ($good | each { gateway-line })
 }
 
-# home-gateways = the secrets' lines (kept while locked) + the install answer (.local) + home_gateways;
-# trusted-gateways = the secrets' trusted list (kept while locked) + trusted_gateways (comma-joined: a step takes
-# strings), home's own counted by 70-home-network. The owner's macs live in secrets: the repo is public, and a mac is
-# all a rogue access point needs to pass as trusted
+# Merges secrets (kept while locked), .local and options into home- and trusted-gateways; macs stay out of the repo.
 export def home [home_wired: string, trusted: string, ...gateways: string]: nothing -> nothing {
     let secret_gateways = $"($NM)/home-gateways.secret"
     let secret_trusted = $"($NM)/trusted-gateways.secret"
@@ -217,13 +207,13 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     secret-import trusted-gateways $MAC $secret_trusted "one mac address"
     let wifi = system-secret wifi
     if ($wifi | path exists) {
-        open --raw $wifi | lines | each { split row "\t" | first } | where $it != "" | lines-save $secret_ssids
+        links-save $secret_ssids (open --raw $wifi | lines | each { split row "\t" | first } | where $it != "")
     }
     let local = lines-of $"($NM)/home-gateways.local" $HOME_LINE
     let want = (lines-of $secret_gateways $HOME_LINE) ++ $local ++ ($gateways | each { gateway-line }) | uniq
-    $want | lines-save $"($NM)/home-gateways"
+    links-save $"($NM)/home-gateways" $want
     let trusted_want = (lines-of $secret_trusted $MAC) ++ ($trusted | split row "," | where $it != "" | str lowercase) | uniq
-    $trusted_want | lines-save $"($NM)/trusted-gateways"
+    links-save $"($NM)/trusted-gateways" $trusted_want
 
     let ssids = file-lines $secret_ssids
     let profiles = ^nmcli -g UUID,TYPE connection show | lines | parse "{uuid}:{type}"
@@ -241,8 +231,7 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     let connected = ^nmcli -g DEVICE,STATE device | lines | parse "{dev}:{state}" | where state == connected | get dev
     let home_gateways = gateways-parse $want
     for dev in $connected { trusted-wifi-mac $dev $home_gateways $trusted_want $ssids }
-    # 90 only lifts a lockdown on a link that just became trusted; 70 alone only refills the sets. Any other 90 up
-    # restarts tor and portmaster, undoing an open portal or a stop by hand.
+    # 90 only on a newly trusted link: any other 90 up restarts tor and portmaster, undoing an open portal
     for link in $connected {
         ^$"($DISPATCHERS)/70-home-network" $link up
         # its routes and split dns follow a changed script now, not at the link's next lease
@@ -264,6 +253,8 @@ def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssid
         gateway: $gateway
         dhcp_server: (dhcp-server (out nmcli -t -f DHCP4.OPTION device show $dev))
     }
+    # no arp reply says nothing about the network: keep the mac it has
+    if $seen.mac == "" { return }
     let trusted = (link-tier $home $trusted_macs $seen) != $TIER_NONE
     let permanent = (^nmcli -g 802-11-wireless.cloned-mac-address connection show $uuid | str trim) == "permanent"
     let ssid = ^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim

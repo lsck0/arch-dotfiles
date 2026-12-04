@@ -6,8 +6,7 @@ return {
             {
                 "windwp/nvim-autopairs",
                 opts = {
-                    -- Enter is blink's: autopairs' own <CR> map raced blink's per buffer and won in some,
-                    -- so Enter made a newline under an open menu; blink falls back to autopairs below
+                    -- autopairs' <CR> map races blink's per buffer; blink falls back to autopairs below
                     map_cr = false,
                     -- a pair is part of the insert: one u undoes the whole insert, not the text after the last pair
                     break_undo = false,

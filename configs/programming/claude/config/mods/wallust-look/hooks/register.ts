@@ -2,9 +2,7 @@ import type { Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
-// The palette programming/claude's theme verb writes beside this mod on every theme switch (wal's colors.json), read
-// at each session start and again whenever it changes, so a switch reaches open sessions too. A missing palette
-// leaves the app's own look.
+// written by programming/claude's theme verb, re-read when it changes; a missing palette leaves the app's own look
 const PALETTE = 'palette.json'
 // how often an open session looks at the palette's mtime: one stat, a theme switch shows within this
 const PALETTE_POLL_MS = 3000
@@ -33,8 +31,7 @@ const contrast = (a: string, b: string): number => {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
-// A text colour walked toward black (light palette) or white (dark) until it reaches ratio on every surface given,
-// so a theme whose own foreground is weak still gets readable text instead of Desktop refusing the whole look.
+// walked toward black or white until it reaches ratio on every surface, else Desktop refuses the whole look
 const readable = (color: string, surfaces: string[], ratio: number, light: boolean): string => {
   const end = light ? '#000000' : '#ffffff'
   for (let t = 0; t <= 1.0001; t += 0.02) {
@@ -44,8 +41,7 @@ const readable = (color: string, surfaces: string[], ratio: number, light: boole
   return end
 }
 
-// Surfaces step from the background toward the text, a few percent each, so cards read as the same paper; the text
-// levels meet the design system's floors on every surface. One mode only: the palette is either light or dark.
+// One mode only: the palette is either light or dark.
 type Palette = {
   special: { background: string; foreground: string }
   colors: Record<'color1' | 'color2' | 'color3' | 'color4' | 'color5', string>
@@ -77,8 +73,7 @@ export function look(palette: Palette): {
     },
     git: { added: c.color2, removed: c.color1, modified: c.color3 },
   }
-  // a bright palette amber fills comment highlights too strongly for the text over them: its fill steps toward the
-  // surface until Desktop paints the look
+  // a bright amber overfills comment highlights: its fill steps toward the surface until Desktop paints the look
   const shades = light ? [undefined, 300, 200, 100] : [undefined, 700, 800, 900]
   let made = { theme: undefined as unknown as ThemeSetArgs['colors'], problems: [] as string[] }
   for (const fillShade of shades) {
@@ -96,8 +91,7 @@ export function look(palette: Palette): {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const path = `${$.plugin.root}/${PALETTE}`
-    // the look for the palette as it is now; a palette Desktop refuses to paint is a real failure: said once per
-    // version, the look in place stays
+    // a palette Desktop refuses to paint is logged once per version and the look in place stays
     const paint = async (): Promise<void> => {
       try {
         const { args, problems } = look(JSON.parse(await $.fs.read(path)) as Palette)
@@ -116,7 +110,7 @@ export const register: Register = on => {
       }
     }
     let seen = await mtime()
-    await paint()
+    if (seen !== 0) await paint()
     $.clock.every(PALETTE_POLL_MS, async () => {
       const now = await mtime()
       if (now === seen) return

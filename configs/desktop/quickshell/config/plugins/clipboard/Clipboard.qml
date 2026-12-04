@@ -40,7 +40,7 @@ Item {
   readonly property string imagesDir: Paths.runtime + "/clipboard-images"
   readonly property int historyLimit: 500
   readonly property int displayLimit: 50
-  readonly property string configPath: Paths.home + "/.config/quickshell/clipboard.json"
+  readonly property string configPath: Paths.shellDir + "/clipboard.json"
   readonly property int msPerHour: 3600000
   // fallback only; link always writes clipboard.json from clipboard_history_max_age_h in mod.nu
   readonly property int maxAgeHoursDefault: 12
@@ -172,11 +172,11 @@ Item {
     var who = (sig.signer || "") + (sig.fpr ? "\n" + sig.fpr : "")
     switch (sig.state) {
       case "good": return "GOOD SIGNATURE\n" + who
-      case "untrusted": return "SIGNED BY AN UNCERTIFIED KEY, the name may be anyone's\n" + who
-      case "bad": return "BAD SIGNATURE, the message was altered or the signature is forged\n" + who
-      case "expired": return "EXPIRED SIGNATURE OR KEY\n" + who
-      case "revoked": return "SIGNED BY A REVOKED KEY\n" + who
-      case "unverified": return "UNVERIFIED SIGNATURE, missing key or unsupported algorithm\n" + who
+      case "untrusted": return "UNCERTIFIED KEY\n" + who
+      case "bad": return "BAD SIGNATURE\n" + who
+      case "expired": return "EXPIRED\n" + who
+      case "revoked": return "REVOKED KEY\n" + who
+      case "unverified": return "UNVERIFIED SIGNATURE\n" + who
       default: return "NOT SIGNED"
     }
   }
@@ -200,8 +200,7 @@ Item {
     root.expireHistory()
   }
 
-  // drops entries past the age limit and arms the timer for the next one, so a copied secret leaves the list and
-  // its tmpfs file without anyone opening the panel
+  // timer-driven, so a copied secret leaves the list and its tmpfs file without the panel ever opening
   function expireHistory() {
     const now = Date.now()
     const kept = ClipboardHistory.expireEntries(root.history, now, root.maxAgeMs)
@@ -382,7 +381,7 @@ Item {
       root.close()
       root.copyText(data.armored + "\n")
       root.forgetTextHash(Qt.md5(plain))
-      Quickshell.execDetached(["notify-send", "--app-name=clipboard", "Encrypted and signed", "The armored message is on the clipboard"])
+      Util.actionNotify("", "Encrypted and signed", "The armored message is on the clipboard")
     }
     onFailed: function (error) { if (root.gpgCurrent()) { root.gpgHidden = false; root.gpgError = "gpg encrypt: " + error } }
   }
@@ -411,7 +410,7 @@ Item {
     running: gpgEncryptProc.running || gpgDecryptProc.running
     onTriggered: {
       root.gpgHidden = true
-      Quickshell.execDetached(["notify-send", "--app-name=clipboard", "Waiting for gpg", "pinentry or a key touch; the clipboard window comes back after"])
+      Util.actionNotify("", "Waiting for gpg", "pinentry or a key touch; the clipboard window comes back after")
     }
   }
 
@@ -460,7 +459,8 @@ Item {
 
   Process {
     id: initProc
-    command: ["pkill", "-f", "wl-paste .*--watch .*/quickshell/plugins/clipboard/capture\\.nu"]
+    // only this tree's watchers: a test shell from another tree must not reap the live ones
+    command: ["pkill", "-f", "wl-paste .*--watch " + (root.pluginDir + "/capture.nu").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")]
     onExited: {
       currentProc.running = true
       textWatchProc.running = true

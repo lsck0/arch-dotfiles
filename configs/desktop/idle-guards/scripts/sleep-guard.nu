@@ -31,8 +31,7 @@ export def mic-recording []: list<record> -> bool {
     }
 }
 
-# Holds the inhibitor while `wanted` says so, asked again on every line of `events`; with a recheck also on that
-# interval while held, so nothing wakes up without a hold.
+# Holds the inhibitor while `wanted` says so, asked on each `events` line and, only while held, every `recheck`.
 def guard [who: string, why: string, events: closure, wanted: closure, --recheck: duration] {
     job spawn {
         do $events | each { job send 0 } | ignore
@@ -53,15 +52,13 @@ def guard [who: string, why: string, events: closure, wanted: closure, --recheck
     error make {msg: $"($who) guard: its event stream ended"}
 }
 
-# video apps inhibit idle themselves; every change re-reads all players, so one paused player cannot release another's hold
+# every change re-reads all players, so one paused player cannot release another's hold
 def "main media" [] {
     (guard media "media playing" { ^playerctl --all-players --follow status e> /dev/null | lines }
         { ^playerctl --all-players status | complete | get stdout | lines | any { $in == Playing } })
 }
 
-# a voice call has no player, and Chromium's suspend blocker asks org.freedesktop.PowerManagement, which nothing here
-# provides, so the capture stands for the call; OBS holds its microphone while open. pactl prints nothing on connect,
-# so the leading line starts the first check
+# the capture stands for a call (Chromium asks PowerManagement, unserved here); pactl is silent on connect: prepend
 def "main mic" [] {
     (guard mic "microphone recording" { ^pactl subscribe | lines | where {|line| $line | str contains $SOURCE_EVENT } | prepend "" }
         { ^pactl -f json list sources | complete | get stdout | try { from json } catch { [] } | mic-recording })

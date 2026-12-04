@@ -8,7 +8,7 @@ export const meta = {
     packages: {pacman: [cava imagemagick libqalculate pipewire-audio python-gobject qrencode qt6-shadertools quickshell udisks2 websocat wtype zenity]}
 }
 
-# what the bar options' entries name: plugins/bar/widgets/<name>.qml, BarSection aside (bar.test.nu)
+# what the bar options' entries name: plugins/bar/widgets/<name>.qml, BarSection aside (desktop.test.nu)
 export const BAR_WIDGETS = [
     Agents AppMenu AudioIO Clock Discord Display Drives Exit Fluxer Homelab Indicators KeyboardLayout Media Network
     Notifications Obs Phone Separator Submap System Tray Weather Workspaces
@@ -86,24 +86,34 @@ export const options = {
         apply: live
         scope: user
     }
+    electricity_price_per_kwh: {type: float, default: 0.35, doc: "Euro per kWh, for the power and energy cost in the system panel", label: "Electricity price", group: bar, min: 0.0, max: 5.0, step: 0.01, apply: live, scope: user}
     agent_usage_limits: {type: bool, default: true, doc: "Rate-limit bars in the agents widget; each refresh sends a one-token request on your Claude plan", label: "Agent limits", group: bar, apply: live, scope: user}
 }
 
-const CONFIG_DIR = ".config/quickshell"
-const SKIP = [mod.nu AGENTS.md .qmllint.ini .gitignore dotfiles-settings.desktop theme.json]
+const CONFIG_NAME = "quickshell"
+# pomodoro.json's keys and the options behind them, as pomodoro.nu's OPTION_NAMES
+const POMODORO_OPTIONS = {focus: pomodoro_focus_min, break: pomodoro_break_min, long: pomodoro_long_break_min, cycles: pomodoro_cycles}
+const SKIP = [.qmllint.ini .gitignore dotfiles-settings.desktop theme.json]
 const SKIP_PATTERN = '(__pycache__|\.log$|\.qsb$|\.test\.(nu|sh)$)'
 const UNIT = "quickshell.service"
+# the helpers a keybind, a skill or a terminal runs by name, under this prefix; the shell calls the rest by path
+const COMMAND_PREFIX = "qs-"
 # files that define types: hot reload fails on one the running shell never loaded ("<Name> is not a type")
 const TYPE_EXTENSIONS = [qml js]
 const TYPE_FILES = [qmldir]
 
+# The tree's home, ~/.config/quickshell unless XDG_CONFIG_HOME moves it.
+def shell-path [...parts: string]: nothing -> path { xdg config $CONFIG_NAME ...$parts }
+
+# the lengths plus their option bounds, so the pomodoro steppers never step past what dot set accepts
 def pomodoro-config [cfg: record]: nothing -> record {
-    let config = {focus: $cfg.pomodoro_focus_min, break: $cfg.pomodoro_break_min, long: $cfg.pomodoro_long_break_min, cycles: $cfg.pomodoro_cycles}
-    file-text ($nu.home-dir | path join $CONFIG_DIR pomodoro.json) $"($config | to json --raw)\n" --generated
+    let config = $POMODORO_OPTIONS | update cells {|option| $cfg | get $option }
+    let bounds = $POMODORO_OPTIONS | update cells {|option| $options | get $option | select min max }
+    file-text (shell-path pomodoro.json) $"($config | insert bounds $bounds | to json --raw)\n" --generated
 }
 
 def clipboard-config [cfg: record]: nothing -> record {
-    file-text ($nu.home-dir | path join $CONFIG_DIR clipboard.json) $"({max_age_h: $cfg.clipboard_history_max_age_h} | to json --raw)\n" --generated
+    file-text (shell-path clipboard.json) $"({max_age_h: $cfg.clipboard_history_max_age_h} | to json --raw)\n" --generated
 }
 
 def bar-config [cfg: record]: nothing -> record {
@@ -111,12 +121,12 @@ def bar-config [cfg: record]: nothing -> record {
         bar: {left: $cfg.bar_left, center: $cfg.bar_center, right: $cfg.bar_right}
         barSecondary: {left: $cfg.bar_secondary_left, center: $cfg.bar_secondary_center, right: $cfg.bar_secondary_right}
     }
-    file-text ($nu.home-dir | path join $CONFIG_DIR bar.json) $"($config | to json --raw)\n" --generated
+    file-text (shell-path bar.json) $"($config | to json --raw)\n" --generated
 }
 
 def notify-config [cfg: record]: nothing -> record {
     let config = {low_s: $cfg.notification_low_s, normal_s: $cfg.notification_normal_s, max_s: $cfg.notification_max_s, history: $cfg.notification_history_max}
-    file-text ($nu.home-dir | path join $CONFIG_DIR notify.json) $"($config | to json --raw)\n" --generated
+    file-text (shell-path notify.json) $"($config | to json --raw)\n" --generated
 }
 
 # the shell's other options in one file: QML reads it through the Prefs singleton, the nu helpers open it
@@ -138,8 +148,9 @@ def prefs-config [cfg: record]: nothing -> record {
         barSpectrum: $cfg.bar_spectrum
         trayDefault: $cfg.tray_default
         agentLimits: $cfg.agent_usage_limits
+        electricityPricePerKwh: $cfg.electricity_price_per_kwh
     }
-    file-text ($nu.home-dir | path join $CONFIG_DIR prefs.json) $"($config | to json --raw)\n" --generated
+    file-text (shell-path prefs.json) $"($config | to json --raw)\n" --generated
 }
 
 # the fx section in theme.json's key order; the repo copy holds the knobs that are no option
@@ -154,7 +165,7 @@ def theme-config [cfg: record]: nothing -> record {
         matrixRain: $cfg.fx_matrix_rain
         opacityBoost: (opacity-boost $cfg)
     }
-    file-text ($nu.home-dir | path join $CONFIG_DIR theme.json) $"($theme | update fx $fx | to json --indent 2)\n" --in-place
+    file-text (shell-path theme.json) $"($theme | update fx $fx | to json --indent 2)\n" --in-place
 }
 
 # Whether a copy defines QML types the running shell would have to load anew.
@@ -167,38 +178,35 @@ def library-js [src: path]: nothing -> bool {
     ($src | path parse | get extension) == "js" and (open --raw $src | lines | first 5 | any { str trim | $in == ".pragma library" })
 }
 
+# the generated json beside the tree, written by link and on a live option change
+def generated [cfg: record]: nothing -> list {
+    [(pomodoro-config $cfg) (clipboard-config $cfg) (bar-config $cfg) (notify-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
+}
+
 export def link [cfg: record] {
-    let dir = $nu.home-dir | path join $CONFIG_DIR
+    let dir = shell-path
     let files = ls --long ...(glob --no-dir config/**/*) | update name { path relative-to ($env.PWD | path join config) }
         | where {|f| ($f.name | path basename) not-in $SKIP and $f.name !~ $SKIP_PATTERN }
     let restart = then-step shell-restart
     [
-        # in place: quickshell's file watcher follows the inode, so a replaced copy can go unseen and never reload; a
-        # type file new to the tree fails that reload, and a changed library script is never imported again, so both
-        # restart the shell instead
+        # in place: quickshell's watcher follows the inode; a new type file or changed library script needs a restart
         ($files | each {|f|
             let dest = $dir | path join $f.name
             let src = "config" | path join $f.name
             let then = if ((type-file $f.name) and not ($dest | path exists)) or (library-js $src) { $restart } else { [] }
             file-copy $src $dest --in-place --then $then --mode (if ($f.mode | str substring 2..2) == "x" { "755" } else { "644" })
         })
-        (link-commands ...(glob 'config/scripts/*.{nu,sh}' | where $it !~ $SKIP_PATTERN))
+        (link-commands --prefix $COMMAND_PREFIX config/scripts/capture.nu config/scripts/media-key.nu config/scripts/monitor-brightness.nu config/scripts/reminder.nu config/scripts/wallpaper-picker.nu)
         # not enabled: hyprland_autostart.lua starts it
         (unit-file services/quickshell.service)
         (unit-file services/quickshell-reminders-rearm.service --enable)
-        (pomodoro-config $cfg)
-        (clipboard-config $cfg)
-        (bar-config $cfg)
-        (notify-config $cfg)
-        (prefs-config $cfg)
-        (theme-config $cfg)
+        ...(generated $cfg)
         # the settings window outside hyprland (settings-only.qml), listed in Plasma's launcher only
         (file-render config/dotfiles-settings.desktop (xdg data applications dotfiles-settings.desktop) {HOME: $nu.home-dir})
     ]
 }
 
-# Restarts a running shell after a type file new to it or a changed library script landed. A dot run the shell
-# started itself (the settings window's apply) sits in its cgroup and would die with it: that run only says so.
+# Restarts the shell after a new type file or library script; a run in its cgroup (settings apply) only reports
 export def shell-restart []: nothing -> nothing {
     if (open --raw /proc/self/cgroup | str contains $"/($UNIT)") {
         log-note $"quickshell: new QML files or changed library scripts, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
@@ -209,5 +217,5 @@ export def shell-restart []: nothing -> nothing {
 }
 
 export def apply [cfg: record] {
-    [(pomodoro-config $cfg) (clipboard-config $cfg) (bar-config $cfg) (notify-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
+    generated $cfg
 }

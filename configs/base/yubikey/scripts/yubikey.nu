@@ -24,8 +24,7 @@ const PCSC_REFUSED = "PC/SC not available"
 const GITHUB_OVER_SSH = "url.git@github.com:lsck0/.insteadOf=https://github.com/lsck0/"
 const SECRETS_PULL = [submodule update --init configs/secrets]
 
-# Clears the install chain's "still locked" login banner once secrets unlock, best effort without a prompt:
-# otherwise base/yubikey's system verb clears it on the next system apply.
+# Clears the install chain's "still locked" login banner, best effort; else the next system apply does.
 def secrets-issue-try-clear []: nothing -> nothing {
     if ($SECRETS_ISSUE | path exists) { do { ^sudo -n rm -f $SECRETS_ISSUE } | complete | ignore }
 }
@@ -38,8 +37,7 @@ def unwanted []: nothing -> bool {
 
 def heading [text: string]: nothing -> nothing { print $"\n== ($text)" }
 
-# ykman reads the serial over FIDO HID without pcscd. pcscd refuses a session without a seat (the install chain's
-# service, ssh), ykman then warns on stderr and only the PIV applet age unlocks with is out of reach (ccid false).
+# ykman reads the serial over FIDO HID; pcscd refuses a seatless session (ssh, install chain), so ccid can be false.
 def card []: nothing -> record<present: bool, serial: string, ccid: bool> {
     let info = if (which ykman | is-empty) { {exit_code: 1} } else { do { ^ykman info } | complete }
     # a Security Key series key shows no serial: nothing to unlock with, so the gpg fallback
@@ -77,8 +75,7 @@ def with-touch [argv: list<string>]: nothing -> bool {
 def stub-decrypt [key_file: path]: nothing -> bool {
     let probe = do { ^ssh-keygen -y -P "" -f $key_file } | complete
     if $probe.exit_code == 0 { return true }
-    # a stub enrolled by init carries a passphrase; any other failure (the sk/fido provider, a bad read) must not loop
-    # on a passphrase prompt
+    # any failure but a passphrase (the sk/fido provider, a bad read) must not loop on a passphrase prompt
     if not ($probe.stderr | str contains "passphrase") { return false }
     if ($env.DOTFILES_UNATTENDED? | is-not-empty) or not (is-terminal --stdin) { return false }
     print ">>> the YubiKey's ssh stub is passphrase-protected, type its passphrase"
@@ -92,8 +89,7 @@ def key-file-shred [key: path]: nothing -> nothing {
     if ($key | path exists) { ^shred -u $key }
 }
 
-# An empty 600 file for a raw key on the session's tmpfs, which a logout or reboot clears if a run is cut off;
-# /tmp where there is no session (root on the ISO).
+# An empty 600 file for a raw key on the session's tmpfs, which a logout clears if a run is cut off; else /tmp.
 def key-file-create []: nothing -> path {
     mktemp --tmpdir-path ($env.XDG_RUNTIME_DIR? | default --empty /tmp)
 }
@@ -289,8 +285,7 @@ export def yubikey-unlock [--identity: path]: nothing -> nothing {
         print $"yubikey: ($sn) is not enrolled \(dot secrets init\), skipping"
         return
     }
-    # a dot apply without a terminal (an agent's, the settings panel's): nobody sees the touch cue, and the wait would
-    # hold the run for TOUCH_WAIT
+    # without a terminal nobody sees the touch cue, and the wait would hold the run for TOUCH_WAIT
     if ($env.DOTFILES_UNATTENDED? | is-not-empty) {
         print "yubikey: no terminal for the touch cue, secrets stay locked: dot secrets unlock"
         return

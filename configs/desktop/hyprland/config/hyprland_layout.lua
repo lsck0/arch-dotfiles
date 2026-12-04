@@ -39,9 +39,7 @@ local function direction_toward(from, to)
     return dy < 0 and "u" or "d"
 end
 
--- a tabbed home's window joins the tab group of the first window of its workspace's other tabbed homes, or starts
--- one with it. Rules cannot: group invade only reaches the group under focus, and a silent home opens unfocused. The
--- move needs the workspace shown and focuses the window, so every monitor's workspace and then the focus go back.
+-- not a rule: group invade reaches only the focused group; the move shows and focuses, so workspaces and focus go back
 hl.on("window.open", function(window)
     local tag = tabs_tag_of(window)
     if not tag then

@@ -1,7 +1,5 @@
 #!/usr/bin/nu --no-config-file
-# root half of scripts/toggles via pkexec: 49-toggles.rules grants only the verbs listed there, and this checks every
-# argument again. main takes no flag and is not --wrapped: nu evaluates a --flag=(expr) argument of a script before
-# main runs wherever the signature accepts that flag, here as root (toggle-root.test.nu)
+# root half of scripts/toggles via pkexec; main takes no flag, not --wrapped: nu evals --flag=(expr) before main as root
 
 const PERSONA_LOCKDOWN = "/run/persona-lockdown"
 const WG_INTERFACE = "wg0"
@@ -53,9 +51,7 @@ def caller-uid []: nothing -> string {
     $uid
 }
 
-# The stamp 49-toggles.rules reads: while it is younger than the window, a lowering verb passes unasked. Written only
-# when it had run out before this process (pkexec, then this script) started, so only a call that was authenticated
-# starts a window, and one the stamp let through never extends it.
+# Stamps 49-toggles.rules' lowering window: only an authenticated call starts one, a call it passed never extends it.
 def approval-record []: nothing -> nothing {
     let uid = $env.PKEXEC_UID? | default ""
     if $uid !~ '^[0-9]+$' { return }
@@ -74,8 +70,7 @@ def anonsocks-slice []: nothing -> string {
     $"user.slice/user-($uid).slice/user@($uid).service/anonsocks.slice"
 }
 
-# The guard of a slice that still runs something stays: a process confined there must not drop or weaken its own.
-# cgroup.events counts the slice's unit cgroups too, its own cgroup.procs is always empty.
+# Keeps the guard of a running slice; cgroup.events, as the slice's own cgroup.procs is always empty.
 def anonsocks-guard-release [what: string]: nothing -> nothing {
     let events = [$CGROUP_ROOT (anonsocks-slice) cgroup.events] | path join
     if ($events | path exists) and "populated 0" not-in (open --raw $events | lines) {
@@ -141,8 +136,7 @@ table inet ($NFT_TABLE) {
 " | ^nft -f -
 }
 
-# Whether a listing of an `out` chain holds the cap for these numbers and no other rule; nft prints a range of one
-# port as the port and adds its default burst.
+# Whether an `out` listing holds exactly this cap; nft prints a one-port range as the port and adds its default burst.
 export def anonsocks-rate-cap-loaded [listing: string, port: int, last: int, rate: int]: nothing -> bool {
     let rules = $listing | lines | str trim | where { $in !~ $NFT_LISTING_FRAME } | str replace --regex ' burst \d+ packets' ""
     let dport = if $last == $port { $port } else { $"($port)-($last)" }
@@ -210,8 +204,7 @@ def anonsocks [args: list<string>]: nothing -> nothing {
     }
 }
 
-# The dispatcher's own decision, as on every link event: on behind a raised firewall, but not over a proton tunnel,
-# beside the netns tunnel where its mark is read, or on a foreign link with no tor to route into.
+# Lets the persona dispatcher decide portmaster, as on every link event.
 def portmaster-decide []: nothing -> nothing {
     if ($PERSONA_DISPATCHER | path exists) {
         ^$PERSONA_DISPATCHER "" portmaster

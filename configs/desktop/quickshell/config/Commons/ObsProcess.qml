@@ -10,8 +10,7 @@ Singleton {
   property bool probed: false
   property bool connected: false
   property bool outputActive: false
-  // what is on screen may be on the stream (the desktop widgets censor themselves); fails closed while obs runs unreachable
-  // and before the first probe answers
+  // what is on screen may be on the stream; fails closed while obs runs unreachable and before the first probe
   readonly property bool live: outputActive || ((running || !probed) && !connected)
   readonly property bool listening: listenState.state === "on"
   readonly property string listenScript: listenState.path

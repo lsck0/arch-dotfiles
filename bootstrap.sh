@@ -17,8 +17,7 @@ if [[ -d /run/archiso ]]; then
     (($(df --output=size -BM /run/archiso/cowspace | tail -1 | tr -dc 0-9) >= COW_MIN_MIB)) ||
         mount -o "remount,size=${COW_MIN_MIB}M" /run/archiso/cowspace
     systemctl start pacman-init.service
-    # the lsck0 iso's [lsck0] is Required, so with the lab down every sync with it fails: these syncs go without it
-    # and the live pacman.conf stays as it is, for dot internal bootstrap to decide whether the install goes on
+    # the iso's [lsck0] is Required, so a down lab fails every sync: these go without it, pacman.conf left as is
     conf=/etc/pacman.conf
     server=$(awk '/^\[/ { s = ($0 == "[lsck0]") } s && /^Server *=/ { sub(/^Server *= */, ""); print; exit }' "$conf")
     if [[ -n "$server" ]] && ! curl -fs -m 5 -r 0-0 -o /dev/null "${server//\$arch/$(uname -m)}/lsck0.db"; then
@@ -27,8 +26,7 @@ if [[ -d /run/archiso ]]; then
         awk '/^\[/ { s = ($0 == "[lsck0]") } !s' /etc/pacman.conf > "$conf"
     fi
     pacman --config "$conf" -Sy --noconfirm --needed archlinux-keyring
-    # nushell, git and curl link the repos' current libssl, but an older iso's openssl meets their unversioned
-    # dependency: openssl comes along, and openssl-3 keeps the old soname for the iso's own users (pacman's libcurl)
+    # an older iso's openssl is too old for the repos' libssl; openssl-3 keeps the old soname for pacman's libcurl
     pacman --config "$conf" -S --noconfirm --needed glibc openssl openssl-3 curl nushell git git-lfs gnupg
     [[ "$conf" == /etc/pacman.conf ]] || rm -f "$conf"
 else

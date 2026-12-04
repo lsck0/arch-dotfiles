@@ -1,16 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
-# Third-party sources are pinned (l-dotfiles-add-package, Supply chain). A source that floats fails, outside EXCEPTIONS:
-# the floating sources this lint tracks (the skill lists only those it cannot see) and lines pinned another way.
-# A pin's age is its upstream date, read offline from where it is written down: a *_FROZEN, EXCLUDE_NEWER or
-# _exclude_newer cutoff, a uv.lock's upload times, or an ISO date in a comment on the pin's own line or in the comment
-# lines directly above it (`# v1.0.3, 2026-09-11`). A pin older than MAX_AGE, a pin with no date and an exception that
-# matches nothing any more are warnings on stderr, which dot test lint shows as notes; they never fail.
+# Third-party sources are pinned outside EXCEPTIONS; an old, undated or stale pin only warns, as a note in lint.
 use std/assert
 
 const REPO = path self ../..
 const MAX_AGE = 90day
-# one walk of configs: module code, the browser policies and the lock that records dates (package-lock.json,
-# lazy-lock.json and constraints.txt record none)
+# module code, browser policies and uv.lock (package-lock.json, lazy-lock.json and constraints.txt record no dates)
 const SOURCES = [
     "configs/**/{*.nu,*.sh,policies.json,policy.json,uv.lock}" "mirror/pkgbuilds/*/PKGBUILD" "scripts/lib/run.nu"
     "scripts/lib/module.nu"
@@ -36,7 +30,6 @@ const FLOATING = [
 ]
 const EXCEPTIONS = [
     [file rule why];
-    [configs/programming/kubernetes/mod.nu npx "kubernetes-mcp-server, no lockfile yet"]
     [configs/programming/caveman/mod.nu npx "the skills cli, no lockfile yet"]
     [configs/programming/vscode/mod.nu extension "the vim extension, latest"]
     [configs/desktop/firefox/config/policies.json latest "store extensions, latest"]
@@ -78,8 +71,7 @@ def floating-find [text: string]: nothing -> table<n: int, rule: string> {
     } | flatten
 }
 
-# The pins text holds, each with its date or null: a cutoff line, a line with a commit or sha256 that carries its own
-# date, and each run of adjacent such lines without one, dated by the comment lines above the run.
+# A cutoff line, a pin carrying its own date, and each run of undated pins dated by the comments above it.
 def pins-find [text: string]: nothing -> table<n: int, date: any> {
     let lines = $text | lines
     let cutoffs = $lines | enumerate | where $it.item =~ $CUTOFF | each {|l|

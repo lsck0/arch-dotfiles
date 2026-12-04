@@ -1,0 +1,2 @@
+# Numbered past 80-net-setup-link.rules in the image, so $name is the interface's final name
+ACTION=="add", SUBSYSTEM=="net", ENV{DEVTYPE}=="wlan", TAG+="systemd", ENV{SYSTEMD_WANTS}+="initrd-wifi@$name.service"

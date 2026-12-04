@@ -1,0 +1,136 @@
+-- nvim.test.nu's tier B, run by the started config (-c luafile): its start, every parser, every theme and theme-push,
+-- each a {case, ok, want, got} row in the results file $DOT_TEST_INPUT names
+local input = vim.json.decode(table.concat(vim.fn.readfile(vim.env.DOT_TEST_INPUT), "\n"))
+local rows = {}
+
+local function report(case, ok, want, got)
+    table.insert(rows, {
+        case = case,
+        ok = ok,
+        want = want == nil and vim.NIL or want,
+        got = got == nil and vim.NIL or got,
+    })
+end
+
+local function expect(case, want, got)
+    report(case, vim.deep_equal(want, got), want, got)
+end
+
+-- every callback scheduled so far runs before the sentinel; one that never comes is a failure, never a pass
+local function drain(case)
+    local done = false
+    vim.schedule(function()
+        done = true
+    end)
+    expect(
+        case .. ": drained",
+        true,
+        vim.wait(input.drain_ms, function()
+            return done
+        end)
+    )
+end
+
+local function notes_take()
+    local notes = _G.dot_test.notes
+    _G.dot_test.notes = {}
+    return notes
+end
+
+local function messages_take()
+    local output = vim.api.nvim_exec2("messages", { output = true }).output
+    vim.cmd("messages clear")
+    return output
+end
+
+local function phase_end(case)
+    drain(case)
+    expect(case .. ": no warning or error notified", {}, notes_take())
+    expect(case .. ": no message", "", messages_take())
+end
+
+local function finish()
+    vim.fn.writefile({ vim.json.encode(rows) }, input.results)
+    vim.cmd("qa!")
+end
+
+local function checks_run()
+    -- start: headless has no UI to enter, which lazy waits for to load its VeryLazy plugins
+    vim.api.nvim_exec_autocmds("UIEnter", { modeline = false })
+    expect(
+        "start: VeryLazy fired",
+        true,
+        vim.wait(input.drain_ms, function()
+            return _G.dot_test.very_lazy
+        end)
+    )
+    local lazy_plugins = require("lazy.core.config").plugins
+    local lazy_plugin = require("lazy.core.plugin")
+    local failed = {}
+    for name, plugin in pairs(lazy_plugins) do
+        if lazy_plugin.has_errors(plugin) then
+            table.insert(failed, name)
+        end
+    end
+    table.sort(failed)
+    expect("start: no plugin failed", {}, failed)
+    report("start: plugins loaded", require("lazy").stats().count > 0, "> 0", require("lazy").stats().count)
+    expect("start: the marker's colorscheme", input.marker_scheme, _G.dot_test.colorscheme)
+    for _, fixture in ipairs(input.fixtures) do
+        vim.cmd.edit(vim.fn.fnameescape(fixture.path))
+    end
+    phase_end("start")
+    for _, fixture in ipairs(input.fixtures) do
+        if fixture.highlight then
+            local buf = vim.fn.bufnr(fixture.path)
+            local case = "highlight " .. vim.fs.basename(fixture.path) .. " (" .. vim.bo[buf].filetype .. ")"
+            expect(case, true, vim.treesitter.highlighter.active[buf] ~= nil)
+        end
+    end
+
+    -- parsers
+    for _, lang in ipairs(require("lib.treesitter_parsers")) do
+        local ok, err = vim.treesitter.language.add(lang)
+        report("parser " .. lang, ok == true, true, ok and true or tostring(err))
+    end
+    phase_end("parsers")
+
+    -- themes
+    -- as a theme switch does: the theme's palette as the wal colors, then the apply theme-push asks for
+    for _, theme in ipairs(input.themes) do
+        vim.fn.writefile(vim.fn.readfile(theme.colors), input.wal_colors)
+        _G.dot_test.colorscheme = nil
+        require("theme").apply(theme.name)
+        drain("theme " .. theme.name)
+        expect("theme " .. theme.name .. ": no warning", {}, notes_take())
+        expect("theme " .. theme.name .. ": its colorscheme", theme.scheme, _G.dot_test.colorscheme)
+    end
+    expect("themes: no message", "", messages_take())
+end
+
+-- theme-push from outside, over this session's own server socket in the sandbox runtime dir; nvim answers it only
+-- from its main loop, so the push runs after this script returned and the session quits once it is judged
+local function push_start()
+    vim.fn.writefile({ input.push.theme }, input.push.marker)
+    _G.dot_test.colorscheme = nil
+    local timer = vim.defer_fn(function()
+        report("theme-push: exits within " .. input.push.wait_ms .. " ms", false, "exited", "running")
+        finish()
+    end, input.push.wait_ms)
+    vim.system(input.push.command, { cwd = input.push.cwd, text = true }, function(pushed)
+        vim.schedule(function()
+            timer:stop()
+            expect("theme-push: exits", { code = 0, stderr = "" }, { code = pushed.code, stderr = pushed.stderr })
+            expect("theme-push: applies over " .. vim.v.servername, input.push.scheme, _G.dot_test.colorscheme)
+            phase_end("theme-push")
+            finish()
+        end)
+    end)
+end
+
+local ok, err = xpcall(checks_run, debug.traceback)
+if not ok then
+    report("session: runs", false, "no error", err)
+    finish()
+end
+push_start()

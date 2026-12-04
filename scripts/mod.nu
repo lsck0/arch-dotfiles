@@ -1,5 +1,4 @@
-# Links every scripts/*.nu but mod.nu and tests, and each *.sh without a .nu twin, into ~/.local/bin, out of root's
-# secure_path.
+# Links scripts/*.nu (not mod.nu, tests) and *.sh without a .nu twin into ~/.local/bin, out of root's secure_path.
 
 use module.nu *
 

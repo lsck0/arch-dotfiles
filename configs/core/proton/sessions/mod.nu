@@ -9,8 +9,7 @@ const PASS_DESKTOP = "proton-pass.desktop"
 export def link [cfg: record] {
     if not (owner-unlocked) { return [] }
     [
-        # pass picks its cookie store from the desktop (basic under hyprland, kwallet under plasma): pinned to the one
-        # a reinstall can carry without a keyring
+        # pass's cookie store follows the desktop (kwallet under plasma): pinned to one a reinstall carries keyless
         (desktop-exec $PASS_DESKTOP proton-pass --args [--password-store=basic])
         (link-commands scripts/proton-sessions-restore.nu)
         # reenable: a changed WantedBy leaves the old target's wants link behind

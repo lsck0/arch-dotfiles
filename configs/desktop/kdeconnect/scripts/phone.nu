@@ -3,8 +3,7 @@
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [notify]
 
-# Files, links and text to the paired phone over KDE Connect. What the phone sends lands on its own: files in
-# the download dir, links in the browser, text on the clipboard.
+# Files, links and text to the paired phone over KDE Connect; what the phone sends lands on its own.
 
 const APP = "phone"
 const URI_LIST = "text/uri-list"

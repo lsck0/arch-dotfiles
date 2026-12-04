@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# System-wide dictation (SUPER+ALT+v): the first press records the default microphone, the second transcribes it with
-# whisper.cpp (programming/nvim's pinned model, language detected) and types the text into the focused window.
+# SUPER+ALT+v: the first press records the default microphone, the second transcribes it with whisper.cpp and types it.
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [unit-active xdg]
@@ -13,6 +12,8 @@ const GLYPH = "\u{f036c}"
 # whisper takes 16 kHz mono
 const RATE_HZ = "16000"
 const RECORD_MAX_SEC = "600"
+# a header-only wav: nothing was recorded
+const WAV_HEADER = 44b
 
 def notify [title: string, body: string = ""]: nothing -> nothing {
     ^notify-send -a dictation -u low -h $TAG -h $"string:lsck0-glyph:($GLYPH)" -- $title $body | complete | ignore
@@ -36,9 +37,12 @@ def finish []: nothing -> nothing {
     let model = xdg data whisper-cpp (open $MODEL_PIN | get file)
     if not ($model | path exists) { return (notify "Dictation failed" $"no whisper model at ($model)") }
     if not ((wav) | path exists) { return (notify "Dictation failed" "nothing was recorded") }
+    # a per-run name: a press during transcription must not see the wav as capped and transcribe it twice
+    let take = $env.XDG_RUNTIME_DIR | path join $"dictation-($nu.pid).wav"
+    mv --force (wav) $take
     notify "Dictation" "transcribing"
-    let run = ^whisper-cli -m $model -f (wav) -l auto -nt -np | complete
-    rm --force (wav)
+    let run = ^whisper-cli -m $model -f $take -l auto -nt -np | complete
+    rm --force $take
     if $run.exit_code != 0 {
         let reason = $run.stderr | lines | str trim | where $it != "" | last 1 | str join
         return (notify "Dictation failed" $"whisper-cli exited ($run.exit_code): ($reason)")
@@ -53,6 +57,6 @@ def finish []: nothing -> nothing {
 
 def main []: nothing -> nothing {
     # past RuntimeMaxSec the unit stopped on its own and the wav is finished: type it, never record over it
-    let capped = ((wav) | path exists) and (ls (wav) | get 0.size) > 44b
+    let capped = ((wav) | path exists) and (ls (wav) | get 0.size) > $WAV_HEADER
     if (recording) or $capped { finish } else { start }
 }

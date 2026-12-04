@@ -1,9 +1,7 @@
 export _JAVA_AWT_WM_NONREPARENTING=1
 export GTK_IM_MODULE=simple
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
-# aquamarine opens only the firmware's display gpu when every connected output hangs off it, so an unused igpu stays
-# closed. A notebook (an internal panel) keeps a second gpu with ports open: a dock or cable plugged in after login
-# lands there, and aquamarine sees only the gpus it opened at start. cardN since it splits on ':'
+# aquamarine sees only gpus opened at start: a notebook's 2nd gpu with ports stays open; cardN since it splits on ':'
 boot_connected=""
 other_connected=""
 other_ports=""

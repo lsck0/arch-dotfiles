@@ -2,8 +2,7 @@ $pdf_mode        = 1;   # pdflatex
 $postscript_mode = 0;
 $dvi_mode        = 0;
 
-# pdf mode runs pdflatex, unless the file loads a package only lualatex and xelatex can run: then lualatex, so a
-# fontspec document builds from vimtex or a plain latexmk without a TeX program line
+# lualatex when the file loads fontspec, unicode-math or polyglossia, so it builds without a TeX program line
 $pdflatex = "internal pdf_or_lua %O %S";
 sub pdf_or_lua {
     my $source = $_[-1];

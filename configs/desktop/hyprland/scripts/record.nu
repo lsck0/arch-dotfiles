@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Starts a screen recording into ~/videos/recordings, or stops the running one, which saves it. gpu-screen-recorder
-# (creating/apps) runs as a transient user unit, stopped with SIGINT so it finalizes the file; the portal picks what is
-# recorded and remembers the choice. The bar's recording indicator reads the unit on each `toggles changed record.nu`.
+# The recorder runs as a transient user unit, stopped with SIGINT so it finalizes the file.
 
 use ../../quickshell/config/scripts/lib/shell.nu [SHELL_CONFIG action-notify shell-call]
 
@@ -46,8 +44,7 @@ def main []: nothing -> nothing {
     if (recording-active) { recording-stop; return }
     if (which $RECORDER | is-empty) { notify $"($RECORDER) is not installed \(creating/apps\)"; return }
     let file = recording-file
-    # ExecStopPost pings the bar however the recorder ends (stopped, crashed, portal dialog cancelled); "-" keeps a shell
-    # that is down from failing the unit. A cancelled portal dialog is no failure worth the failure notifier.
+    # "-": a shell that is down never fails the unit; OnFailure= empty: a cancelled portal dialog is no failure
     let ping = "-" + (bar-ping | str join ' ')
     let started = (^systemd-run --user --collect --unit $UNIT --slice $SLICE --description $file
         -p KillSignal=SIGINT -p OnFailure= -p SuccessExitStatus=SIGINT -p $"ExecStopPost=($ping)"

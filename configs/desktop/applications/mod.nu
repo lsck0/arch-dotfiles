@@ -130,20 +130,17 @@ export def link [cfg: record] {
         (desktop-override wayvr.desktop {
             desktop-set {Terminal: false} | str replace --regex '(?m)^Exec=wayvr$' $"Exec=($bin)/desktop-run --notify -- wayvr"
         })
-        # its import's file input sends a *.json filter with an empty name, which the portal refuses ("invalid filter: name
-        # is empty") and the button does nothing: gtk's own chooser takes it
+        # the portal refuses its import's *.json filter, which has an empty name: gtk's own chooser takes it
         (desktop-override "Proton Authenticator.desktop" {
             str replace --regex '(?m)^Exec=env ' 'Exec=env GTK_USE_PORTAL=0 '
         })
         (step filezilla-seed $filezilla --creates $filezilla)
         # its own title bar draws a frame and shadow inside the tile
         (ini-merge (xdg config onlyoffice DesktopEditors.conf) {General: {titlebar: "system"}})
-        # qt5 under xwayland sees scale 1 (force_zero_scaling) and ignores GDK_SCALE, so its ui scale is forced to the
-        # xwayland one
+        # qt5 under xwayland sees scale 1 (force_zero_scaling) and ignores GDK_SCALE: its ui scale is forced
         (onlyoffice-scale-step (xwayland-scale-for $cfg))
         (wine-dpi-step (xwayland-scale-for $cfg))
-        # wine's menu builder registers every prefix's file handlers as this user's defaults (.crt, .reg, .vbs, .chm went
-        # to notepad in a deleted scratch prefix); prefixes here are throwaway or launched by their own script
+        # wine's menu builder makes every prefix's file handlers this user's defaults; prefixes here are throwaway
         (file-text (xdg config environment.d wine.conf) "WINEDLLOVERRIDES=winemenubuilder.exe=d\n")
     ]
 }

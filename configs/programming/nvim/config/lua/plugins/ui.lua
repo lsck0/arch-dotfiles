@@ -10,8 +10,7 @@ local LATEX_IMAGES = [[
 -- the density pdfs (documents and math) rasterize at; snacks reads a png's size as pixels / dpi * 96 * terminal scale
 local PDF_DPI = 192
 
--- Pads a formula to whole cells: snacks rounds width and height up to cells apart and the terminal stretches the image
--- into that box, so a formula 1.2 rows tall came out 2 rows tall.
+-- Pads a formula to whole cells: snacks rounds each side up and the terminal stretches the image into that box.
 local function math_args()
     local term = Snacks.image.terminal.size()
     local plain = { "-density", PDF_DPI, "{src}[{page}]", "-trim" }
@@ -162,8 +161,7 @@ return {
         priority = 1000,
         opts = {
             bigfile = { enabled = true },
-            -- the start page of a bare `nvim`: snacks' keys, then this directory's recent files and the projects; the
-            -- session key says when there is none (lib.session), a project opens as <leader>fp opens it
+            -- the start page of a bare `nvim`; the session key reports when there is none (lib.session)
             dashboard = {
                 enabled = true,
                 preset = {
@@ -247,8 +245,7 @@ return {
                         },
                     },
                 },
-                -- display math ($$...$$, environments) renders through tectonic or pdflatex; LATEX_IMAGES leaves
-                -- inline math as source
+                -- LATEX_IMAGES leaves inline math as source; display math renders through tectonic or pdflatex
                 math = { enabled = true, latex = { font_size = "normalsize" } },
             },
             notifier = { enabled = true },
@@ -258,8 +255,7 @@ return {
         },
         config = function(_, opts)
             require("snacks").setup(opts)
-            -- snacks' latex images minus inline_formula: an inline image fills whole cells, so a one-letter formula
-            -- stretches to the row height. Set, not an after/queries file: the first non-extending file in rtp wins.
+            -- no inline_formula: an inline image stretches to row height; set, not after/queries: the first in rtp wins
             vim.treesitter.query.set("latex", "images", LATEX_IMAGES)
             local inline = require("snacks.image.inline")
             local conceal = inline.conceal

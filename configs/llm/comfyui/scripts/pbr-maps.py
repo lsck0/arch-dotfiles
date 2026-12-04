@@ -22,7 +22,7 @@ def seamless_axis(img: np.ndarray, axis: int) -> np.ndarray:
     """Blends the image with itself shifted half a tile along one axis: its edges then meet, its middle is untouched."""
     size = img.shape[axis]
     shifted = np.roll(img, size // 2, axis=axis)
-    # 1 everywhere but a band at each edge, easing to 0 at the edge itself: the ghosting a blend leaves stays in the band
+    # 1 but in a band easing to 0 at each edge, so the blend's ghosting stays in the band
     edge = np.minimum(np.arange(size) + 0.5, size - np.arange(size) - 0.5) / (size * SEAM_BAND)
     t = np.clip(edge, 0.0, 1.0)
     weight = t * t * (3.0 - 2.0 * t)

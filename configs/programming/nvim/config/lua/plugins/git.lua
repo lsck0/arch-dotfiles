@@ -54,8 +54,7 @@ return {
         },
     },
 
-    -- also the merge tool: during a merge or rebase DiffviewOpen shows each conflicted file 3-way; [x ]x jump between
-    -- conflicts, <leader>co / ct / cb / ca take ours / theirs / base / all, dx deletes the conflict region
+    -- also the merge tool: during a merge or rebase DiffviewOpen shows each conflicted file 3-way
     {
         "sindrets/diffview.nvim",
         cmd = { "DiffviewOpen", "DiffviewFileHistory", "DiffviewClose" },

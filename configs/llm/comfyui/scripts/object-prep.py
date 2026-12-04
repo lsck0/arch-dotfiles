@@ -38,8 +38,7 @@ def main() -> None:
     green = a[..., 1] - np.maximum(a[..., 0], a[..., 2])
     corner_green = corners[:, 1] - np.maximum(corners[:, 0], corners[:, 2])
     if corner_green.min() > GREEN_DOMINANCE:
-        # a green screen: whatever is at least half as green as the screen is screen, its gradient and shadows
-        # included; a light object's green reflection stays well below that
+        # SCREEN_SHARE of the screen's green dominance catches its gradient and shadows, not a light object's green reflection
         mask = green < np.median(corner_green) * SCREEN_SHARE
     elif (corners.max(axis=0) - corners.min(axis=0)).max() > CORNER_SPREAD:
         img.save(out)
@@ -60,7 +59,7 @@ def main() -> None:
         return
     # green-screen spill: where green outweighs red and blue on a green background, cap it at their larger value
     if corner_green.min() > GREEN_DOMINANCE:
-        rgb = np.asarray(img, dtype=np.int16).copy()
+        rgb = a.copy()
         cap = np.maximum(rgb[..., 0], rgb[..., 2])
         rgb[..., 1] = np.minimum(rgb[..., 1], cap)
         img = Image.fromarray(rgb.astype(np.uint8))

@@ -69,7 +69,6 @@ export const options = {
     }
 }
 
-const CONFIG_DIR = ".config/qutebrowser"
 const LISTS = [adblock-cache.dat blocked-hosts]
 const FETCH_QUIT_MS = "60000"
 const FETCH_TIMEOUT = "90"
@@ -108,7 +107,7 @@ def lists-ready [max_age_days: int]: nothing -> bool {
 }
 
 export def link [cfg: record] {
-    let dir = $nu.home-dir | path join $CONFIG_DIR
+    let dir = xdg config qutebrowser
     [
         (file-render config/config.py ($dir | path join config.py) {
             TABS_POSITION: $cfg.tabs_position, TABS_SHOW: $cfg.tabs_show, STATUSBAR_SHOW: $cfg.statusbar_show
@@ -123,9 +122,7 @@ export def link [cfg: record] {
     ]
 }
 
-# Fetches the adblock lists in a windowless instance, never beside a running one: the quit would reach it over ipc.
-# qutebrowser signals no finished update, so the rewritten lists are the signal: a TERM to timeout, which hands it on,
-# ends the instance then instead of at its quit timer, a minute later. A failed download leaves the timer to end it.
+# Fetches adblock lists windowless, never beside a running one (its quit goes over ipc); ends once both lists rewrite.
 export def lists-fetch [max_age_days: string] {
     if (process-running qutebrowser) { return }
     let before = lists-modified
@@ -166,7 +163,7 @@ def accent2-from [p: record, knobs: record, accent: list<float>, bg: list<float>
     if ($pool | is-empty) { $FALLBACK.accent2 | hex-to-rgb } else { accent2-pick $pool $accent $bg $ACCENT2_RATIO }
 }
 
-# the bar's roles from the wal palette (Commons/Palette.js conditionPalette), every one used as text raised to its textContrast
+# the bar's roles from the wal palette (Commons/Palette.js conditionPalette), each raised to its textContrast
 def startpage-colors []: nothing -> record {
     let p = palette-rgb "qutebrowser startpage"
     if $p == null { return ($FALLBACK | rename --block { str uppercase }) }
@@ -229,7 +226,7 @@ export def theme [cfg: record, wallpaper: string] {
     # config.py reads both, and the chrome roles change with every palette, so the reload hangs off them
     let reload = then-step config-source
     let chrome = chrome-colors
-    let dest = $nu.home-dir | path join $CONFIG_DIR startpage.html
+    let dest = xdg config qutebrowser startpage.html
     let font = font-load
     let startpage = file-render config/startpage.html $dest ({
         CACHE: (xdg cache)

@@ -257,8 +257,7 @@ a:hover {
     text-decoration-color: var(--cp-accent) !important;
 }
 
-/* not the scroll container's Container and Body: the game page scrolls in one, and a fill there covers its hero art,
-   which steam paints at z-index -1000 */
+/* not the scroll Container and Body: a fill there covers the hero art steam paints at z-index -1000 */
 ._3Sb2o_mQ30IDRh0C72QUUu,
 ._17uEBe5Ri8TMsnfELvs8-N,
 ._3x1HklzyDs4TEjACrRO2tB {

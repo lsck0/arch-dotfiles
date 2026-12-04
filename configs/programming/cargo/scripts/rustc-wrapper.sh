@@ -1,6 +1,5 @@
 #!/bin/sh
-# sccache fails every compile when its redis is down: fall back to plain rustc then.
-# The reachability probe is cached for a few seconds, so a build does not pay it once per crate.
+# sccache fails every compile when its redis is down: plain rustc then; the probe is cached so not paid per crate
 host=@HOST@
 port=@PORT@
 cache="${XDG_RUNTIME_DIR:-/tmp}/sccache-probe-$host-$port"

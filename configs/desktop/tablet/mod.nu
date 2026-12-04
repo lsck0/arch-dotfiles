@@ -1,16 +1,16 @@
 use module.nu *
 
-export const meta = {packages: {native: [python-evdev]}}
+export const meta = {packages: {native: [python-evdev]}, native_only: [system]}
 
 const VENDOR_ID = "08f2"
 const PRODUCT_ID = "6811"
 
 export def system [cfg: record] {
-    if (which udevadm | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if (which udevadm | is-empty) { return [] }
     let plugged = glob /sys/bus/usb/devices/*/idProduct | any {|product_file|
         let dir = $product_file | path dirname
         let vendor = file-trim ($dir | path join idVendor)
-        (open --raw $product_file | str trim) == $PRODUCT_ID and $vendor == $VENDOR_ID
+        (file-trim $product_file) == $PRODUCT_ID and $vendor == $VENDOR_ID
     }
     # a tablet already plugged in gets no add event
     let nudge = if $plugged { "systemctl restart tablet-driver.service" }

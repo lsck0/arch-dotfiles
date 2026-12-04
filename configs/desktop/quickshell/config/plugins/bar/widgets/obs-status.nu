@@ -7,12 +7,10 @@ const EVENTS_REPOLL = [StreamState RecordState VirtualcamState ReplayBufferState
 const EVENT_EXIT = "ExitStarted"
 const MUTE_SOURCES = {Mic: "Mic/Aux", Desktop: "Desktop Audio", Game: "Game Audio"}
 const APP_CAPTURE_KIND = "pipewire_audio_application_capture"
-# a recording started on the VirtualCam profile would follow its 720p30 output: toggleRecord moves to this one first
-# and the stop of that recording moves back, so the camera keeps its capped output
+# a recording on the VirtualCam profile would take its capped 720p30 output, so it moves here and back
 const PROFILE_RECORDING = "Recording"
 const PROFILE_VIRTUALCAM = "VirtualCam"
-# the profile to return to once the recording stops; a file, since a keybind's one-shot run starts it and the bar's
-# run sees it stop
+# the profile to restore; a file, as a keybind's one-shot run starts the recording and the bar's run sees it stop
 const RESTORE_RELATIVE = "quickshell/obs-profile-restore"
 const EVENT_RECORD = "RecordStateChanged"
 const OUTPUT_STOPPED = "OBS_WEBSOCKET_OUTPUT_STOPPED"
@@ -103,8 +101,7 @@ export def socket-identify [socket: int, password: string]: nothing -> nothing {
         $identify | insert authentication ($secret + $auth.challenge | sha256-base64)
     }
     socket-send $socket {op: $OP_IDENTIFY, d: $identify}
-    # obs closes the socket on a failed authentication instead of answering: past the hello that is a fault, not
-    # obs being away
+    # obs closes the socket on a failed auth instead of answering: past the hello that is a fault, not obs away
     let reply = try { socket-recv } catch {|e|
         error make {msg: (if $e.msg == $ERROR_CLOSED { "obs-websocket closed the connection at identify (wrong password?)" } else { $e.msg })}
     }
@@ -210,8 +207,7 @@ def restore-path []: nothing -> path {
     $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join $RESTORE_RELATIVE
 }
 
-# Before a recording starts on the VirtualCam profile, switches to Recording and records VirtualCam to return to; obs
-# refuses a profile change while any output runs, so then it stays and the snapshot carries it as the error.
+# Moves a VirtualCam recording to Recording first; obs refuses while an output runs, the snapshot carries that error.
 def recording-profile [socket: int]: nothing -> nothing {
     let record = request $socket GetRecordStatus | default {}
     if $record.outputActive? == true { return }
@@ -226,8 +222,7 @@ def recording-profile [socket: int]: nothing -> nothing {
     $PROFILE_VIRTUALCAM | save -f $path
 }
 
-# Returns to the profile recording-profile left once no recording runs; a refused change keeps the file for the next
-# stop.
+# Returns to the profile recording-profile left once no recording runs; a refused change keeps the file.
 def profile-restore [socket: int]: nothing -> nothing {
     let path = restore-path
     let profile = try { open --raw $path | str trim } catch { return }

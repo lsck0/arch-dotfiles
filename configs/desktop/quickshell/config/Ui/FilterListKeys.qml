@@ -1,8 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// the keys an overlay list with a typed filter shares: cursor steps and jumps, ENTER, and editing the filter. handle()
-// returns false for any other key, so the plugin checks its own keys first.
+// handle() returns false for any key not its own, so the plugin checks its own keys first
 QtObject {
   id: root
 

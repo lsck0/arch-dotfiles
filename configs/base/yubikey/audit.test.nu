@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# secret-class takes the first glob that matches, so CLASSES is ordered: a narrower glob after the wider one that
-# covers it would never be reached, and its credential would age unaudited. And declared-findings: a meta.secrets
-# entry keys/ lacks under any host is a fail (root is handed only what exists), an UNBACKED one a note.
+# CLASSES first match wins, so a narrower glob behind a wider one would leave its credential unaudited.
 use scripts/audit.nu [CLASSES secret-class declared-findings]
 use std/assert
 

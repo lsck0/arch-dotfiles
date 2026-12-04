@@ -1,8 +1,7 @@
-# Why something failed, as data and as one line. A caught nushell error, or a command's exit code and output, becomes
-# a cause: the command line, its exit code or that it is not installed and the package bringing it, the last stderr
-# lines, where it ran. HINTS names the fix of each known failure class; FAILURES lines render, parse and group from it.
+# Why something failed, as data and as one line; HINTS names each known failure class's fix for FAILURES lines.
 
-use state.nu [xdg]
+use state.nu [cache-dir]
+use online.nu [PORTMASTER_STOP]
 
 const REPO = path self ../..
 const STDERR_LINES = 3
@@ -29,16 +28,14 @@ const ERROR_AT = '\[(?<file>[^\]\s]+):(?<line>\d+):(?<col>\d+)\]'
 const ERROR_MESSAGE = '^\s*(?:x|\x{d7}) (?<message>.*)$'
 # a message wrapped at the renderer's width goes on in gutter lines without a line number
 const ERROR_MESSAGE_MORE = '^\s*[|\x{2502}] (?<more>.*)$'
-# the plain renderer's `-- and the fancy one's box drawing, which a run at a terminal gets: its output is teed into a
-# log with colour forced (run.nu log-tee: sync.log and its kind; root's run files under /var/lib/dotfiles/runs)
+# the plain renderer's `-- and the fancy one's box drawing, which a teed terminal run keeps (run.nu log-tee)
 const ERROR_LABEL = '(?:`--|\x{2570}\x{2500}\x{2500}) (?<label>.*)$'
 const ERROR_GUTTER = '[|\x{2502}]'
 const NOT_FOUND = 'Command `(?<name>[^`]+)` not found'
 const EXITED = 'exited with code (?<code>-?\d+)'
 # setsid's word for an argv[0] that is not on PATH
 const EXEC_MISSING = 'failed to execute (?<name>\S+): No such file or directory'
-# the same line in any language (German puts the name first): the words move, the
-# prefix and setsid's exit code for ENOENT do not
+# the same line in any language: the words move, the prefix and setsid's ENOENT exit code do not
 const EXEC_FAILED = '^setsid: (?<said>.*): [^:]+$'
 const EXIT_EXEC_MISSING = 127
 # a call on its source line: words and quoted strings up to a pipe, a closing bracket, a statement's end or a comment
@@ -53,16 +50,15 @@ export const SYSTEM_FIX = "dot apply --system"
 # gets a fail-closed machine on an untrusted network online
 export const ONLINE_ESCAPE = "dot set --machine base/networkmanager.untrusted_policy firewall-only && dot apply --system"
 
-# The known failure classes, first match wins: pattern over a cause's text, label naming a group of them, each the
-# placeholder a group's fix shows for <1>, fix with <1> the pattern's first capture.
+# Known failure classes, first match wins; a fix's <1> is the pattern's first capture, each its stand-in for a group.
 export const HINTS = [
     [class pattern label each fix];
     [missing '(\S+) not installed (\([^)]*\))' "not installed" "" $PACKAGES_FIX]
     # a bound as nushell renders a duration, its parts space-separated (1hr 30min)
     [timeout 'timed out after (\d[\w.]*(?: \d[\w.]*)*)' "timed out" "<bound>" "hung past its bound (<1>): dot log --trace shows the last output; a step that needs longer takes --timeout"]
     [refused 'returned error: (403|429)' "mirror refused" "" "the mirror refuses this address (<1>, a rate ban): wait, then dot apply --packages"]
-    [dns '(?i)could not resolve(?: host)?|temporary failure in name resolution|name or service not known' "no DNS" "" $"no DNS, maybe the kill switch \(fw-egress\) or portmaster \(`systemctl is-active portmaster`; sudo systemctl stop portmaster.service\); to get online: ($ONLINE_ESCAPE)"]
-    [not-found 'target not found: (\S+)' "pacman targets not found" "<package>" "no repo has <1>: the mirror adds a new name with its nightly build, else drop it from its module's packages"]
+    [dns '(?i)could not resolve(?: host)?|temporary failure in name resolution|name or service not known' "no DNS" "" $"no DNS, maybe the kill switch \(fw-egress\) or portmaster \(`systemctl is-active portmaster`; ($PORTMASTER_STOP)\); to get online: ($ONLINE_ESCAPE)"]
+    [not-found 'target not found: (\S+)' "pacman targets not found" "<package>" "no repo has <1>: the mirror adds a new name with its weekly build (Sunday), else drop it from its module's packages"]
     [unsatisfied "unable to satisfy dependency '([^']+)'" "unsatisfiable dependencies" "<dependency>" "no repo has <1>: pin or drop the package needing it (l-dotfiles-add-package)"]
     [locked '\\0GITCRYPT|GITCRYPT|(?i)secrets? (?:are |is |stay |still )?locked' "secrets locked" "" "dot secrets unlock (YubiKey)"]
     [apparmor '(?i)apparmor="?denied' "apparmor denials" "" "journalctl -k -b -g 'apparmor=\"DENIED\"', then l-dotfiles-apparmor-profile"]
@@ -97,8 +93,7 @@ def message-unwrap [rows: list<string>]: nothing -> any {
     [($first.item | parse --regex $ERROR_MESSAGE | get 0.message)] ++ $more | each { str trim } | str join " "
 }
 
-# What a rendered nushell error says: the call on the line it points at, the command not found, the exit code, the
-# file:line, its message, and whether error make raised it. Colour and either renderer's gutter are taken as they come.
+# A rendered nushell error: call, missing command, exit code, file:line, message, whether error make raised it.
 def rendered-parse [colored: string]: nothing -> record {
     let rendered = $colored | ansi strip
     let rows = $rendered | lines
@@ -121,7 +116,7 @@ def rendered-parse [colored: string]: nothing -> record {
 
 # The answers command-package keeps, each as "<command> <package>", emptied once a files database is newer than it.
 def owners-cache [sync_dir: path]: nothing -> path {
-    let cache = if (is-admin) { "/var/cache/dotfiles" } else { xdg cache dotfiles } | path join $OWNERS_CACHE
+    let cache = cache-dir $OWNERS_CACHE
     let refreshed = ls ...(glob ($sync_dir | path join $FILES_DB_GLOB)) | get modified | math max
     if not ($cache | path exists) or (ls $cache | get 0.modified) < $refreshed {
         mkdir ($cache | path dirname)
@@ -130,9 +125,7 @@ def owners-cache [sync_dir: path]: nothing -> path {
     $cache
 }
 
-# The repo package that brings a command, asked of pacman's files database once per refresh of it (a query reads every
-# files database, about a second; owners-cache keeps each answer, none as OWNER_NONE); null when no package has it,
-# FILES_DB_MISSING (never kept) when the sync dir holds no files database to ask.
+# The repo package bringing a command, asked once per files db refresh (a query costs a second); null when none has it.
 export def command-package [name: string]: nothing -> any {
     let sync_dir = $env.DOT_PACMAN_SYNC_DIR? | default $PACMAN_SYNC_DIR
     if (glob ($sync_dir | path join $FILES_DB_GLOB) | is-empty) { return $FILES_DB_MISSING }
@@ -164,8 +157,7 @@ def cause-make [message: string, command: any, name: any, exit_code: any, stderr
     }
 }
 
-# message: the error's own when there is one (the rendered one is wrapped at 80 columns), else the rendered or the
-# fallback.
+# message: the error's own when there is one (the rendered one wraps at 80 columns), else the rendered or fallback.
 def from-rendered [found: record, message: any, fallback: string, command: any, exit_code: any, stderr: list<string>]: nothing -> record {
     # an error make's text may quote a cause already: it is the message, never parsed again
     let external = not $found.made and ($found.missing != null or $found.exit_code != null or $exit_code != null)
@@ -183,8 +175,7 @@ export def cause-from-error [err: record]: nothing -> record {
     from-rendered (rendered-parse ($err.rendered? | default "")) $err.msg $err.msg null $err.exit_code? []
 }
 
-# The argv[0] setsid could not find, null when it ran: named by its English line, else (another LC_MESSAGES) the
-# command's first word when setsid's own line carries it and the exit code is the one for a missing file.
+# The argv[0] setsid could not find, null when it ran; outside English, the first word setsid's line names on exit 127.
 def exec-missing [command: string, exit_code: int, output: string]: nothing -> any {
     let named = $output | parse --regex $EXEC_MISSING | get --optional 0.name
     if $named != null or $exit_code != $EXIT_EXEC_MISSING { return $named }
@@ -193,8 +184,7 @@ def exec-missing [command: string, exit_code: int, output: string]: nothing -> a
     if $said != null and $first != "" and $first in ($said | split row --regex '\s+') { $first }
 }
 
-# The cause of a command that exited non-zero with this output (stdout and stderr): a nushell error in it (a step)
-# names the call inside, else the command itself; the stderr lines are the last before any error block.
+# The cause of a command's non-zero exit: a nushell error in its output names the call inside, else the command.
 export def cause-from-output [command: string, exit_code: int, output: string]: nothing -> record {
     let rows = $output | lines
     let head = $rows | enumerate | where item =~ $ERROR_HEAD | get --optional 0
@@ -209,8 +199,7 @@ export def cause-from-output [command: string, exit_code: int, output: string]: 
     cause-make $"($command) exited ($exit_code)" $command $missing $exit_code (if $missing == null { $stderr } else { [] }) null
 }
 
-# One line: "<name> not installed (<package>)", "`<command>` exited <code>: <stderr>" or the message, then (at
-# <file:line>) when known.
+# One line: "<name> not installed (<package>)", "`<cmd>` exited <code>: <stderr>" or the message, then (at <where>).
 export def cause-text [cause: record]: nothing -> string {
     let where = if $cause.at == null { "" } else { $" \(at ($cause.at)\)" }
     let stderr = if ($cause.stderr | is-empty) { "" } else { $": ($cause.stderr | str join ' / ')" }
@@ -247,8 +236,7 @@ def fix-suffix [fix: any]: nothing -> string {
     if $fix == null { "" } else { $"($FIX_SEP)($fix)" }
 }
 
-# "<subject>[ <where>]: <cause>[; fix: <fix>]" from a cause's text, the fix from HINTS unless --fix gives one. A
-# module's where is "<verb>/<step>".
+# "<subject>[ <where>]: <cause>[; fix: <fix>]", the fix from HINTS unless --fix; a module's where is <verb>/<step>.
 export def failure-line [subject: string, where: any, text: string, --fix: string]: nothing -> string {
     let fix = $fix | default (cause-hint $text | get --optional fix)
     let head = if ($where | is-empty) { $subject } else { $"($subject) ($where)" }
@@ -279,8 +267,7 @@ export def names-shown [names: list<string>, count_max: int]: nothing -> string 
     $"($names | first $count_max | str join ' ')($more)"
 }
 
-# FAILURES lines, one per cause: those of one failure class (or of one identical text) fold into one line naming
-# their count and subjects, in the order each first failed; the system layer's own line, a wrapper, goes last.
+# FAILURES lines folded per failure class or identical text, in first-failed order; the system layer's wrapper last.
 export def failures-group [lines: list<string>]: nothing -> list<string> {
     let parsed = $lines | where ($it | str trim) != "" | uniq | enumerate | each {|l|
         let p = failure-parse $l.item

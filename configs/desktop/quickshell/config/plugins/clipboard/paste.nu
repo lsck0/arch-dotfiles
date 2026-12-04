@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Pastes the clipboard into the window that has focus once the clipboard panel closed: ctrl+shift+v in a terminal,
-# ctrl+v anywhere else.
+# Pastes into the focused window once the clipboard panel closed: ctrl+shift+v in a terminal, ctrl+v elsewhere.
 
 # the panel's layer gives the keyboard back to the window under it after it unmaps
 const FOCUS_SETTLE = 150ms

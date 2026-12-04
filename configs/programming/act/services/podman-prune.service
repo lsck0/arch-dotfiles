@@ -6,7 +6,6 @@ ConditionACPower=true
 Type=oneshot
 Nice=19
 IOSchedulingClass=idle
-# dangling layers at once; a tagged image only when no container (a stopped distrobox counts) uses it and it was built
-# over @AGE_DAYS@ days ago. Never containers or volumes
+# tagged images only when no container uses them (a stopped distrobox counts) and built over @AGE_DAYS@ days ago
 ExecStart=/usr/bin/podman image prune --force
 ExecStart=/usr/bin/podman image prune --all --force --filter until=@AGE_HOURS@h

@@ -24,8 +24,7 @@ export def system [cfg: record] {
         # vendored from edu4rdshl/tor-router: no package upgrade can restore its fail-open unit
         (file-render scripts/tor-router.nu $ROUTER {WG_HOSTS: (wg-hosts $cfg.deps."base/ssh")} --mode 755
             --then [sh -c $"! systemctl is-active -q tor-router.service || ($ROUTER) start"])
-        # no Requires=tor.service, so a tor restart cannot tear the table down; once in place the persona dispatcher
-        # switches a foreign link to tor, so a fresh install off home goes onto tor without waiting for a link event
+        # no Requires=tor.service: a tor restart must not tear the table down; the poke puts a fresh install onto tor
         (unit-file services/tor-router.service --then [sh -c $"[ ! -x ($PERSONA) ] || exec ($PERSONA) '' tor-arrived"])
     ]
 }

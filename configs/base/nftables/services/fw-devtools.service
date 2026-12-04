@@ -7,8 +7,8 @@ Wants=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c '{ cat /etc/nftables.d/fw-devtools.nft; if grep -q . /var/lib/dotfiles/owners 2>/dev/null; then while read -r l; do [ -z "$$l" ] || { u=$$(id -u "$$l") && echo "add element inet fw_devtools owner_uid { $$u }"; }; done < /var/lib/dotfiles/owners; else getent passwd | while IFS=: read -r _ _ u _; do [ "$$u" -lt 1000 ] || [ "$$u" -ge 60000 ] || echo "add element inet fw_devtools owner_uid { $$u }"; done; fi; } | /usr/sbin/nft -f -'
-ExecReload=/bin/sh -c '{ cat /etc/nftables.d/fw-devtools.nft; if grep -q . /var/lib/dotfiles/owners 2>/dev/null; then while read -r l; do [ -z "$$l" ] || { u=$$(id -u "$$l") && echo "add element inet fw_devtools owner_uid { $$u }"; }; done < /var/lib/dotfiles/owners; else getent passwd | while IFS=: read -r _ _ u _; do [ "$$u" -lt 1000 ] || [ "$$u" -ge 60000 ] || echo "add element inet fw_devtools owner_uid { $$u }"; done; fi; } | /usr/sbin/nft -f -'
+ExecStart=/usr/local/bin/fw-devtools-load
+ExecReload=/usr/local/bin/fw-devtools-load
 ExecStop=/usr/sbin/nft destroy table inet fw_devtools
 
 [Install]

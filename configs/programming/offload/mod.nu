@@ -3,10 +3,7 @@ use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET]
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
-# the target's address and knock are base/ssh's (wake_host, the desktop wake-pc wakes); the ports offload forward
-# offers are the llm services' own sockets and its initramfs unlock port base/boot/remote-unlock's tinysshd drop-in,
-# each read where it is declared. The target's sshd drop-in for the lab's builder goes in after base/ssh's own.
-# Volatile: labworker's uid, there once sysusers made it, names its manager's drop-in.
+# volatile: labworker's uid, known only once sysusers made it, names its manager's drop-in
 export const meta = {
     deps: [base/ssh]
     inputs: [
@@ -111,11 +108,10 @@ export def link [cfg: record] {
     ]
 }
 
-# The group's directories also carry an acl per member: a login started before the group existed lacks it until its
-# manager restarts, which a lingering user's logout never does
+# plus a per-member acl: a lingering login started before the group existed lacks the group until its manager restarts
 const GROUP_DIRS = [/run/offload/gate /run/offload/answers /var/lib/offload/trust]
 
-def group-acls [group: string]: nothing -> string {
+def group-acls []: nothing -> string {
     group-members wheel | each {|user| $GROUP_DIRS | each {|dir| $"a+ ($dir) - - - - u:($user):rwx\n" } } | flatten
     | str join
 }
@@ -131,20 +127,12 @@ def subids-done []: nothing -> bool {
     }
 }
 
-# sshd without pam refuses a locked account ("!" in shadow, sysusers' default) even to a key: "*" has no password
-# and is not locked
-def unlocked [user: string]: nothing -> bool {
-    try { open --raw /etc/shadow | lines | any { $in | str starts-with $"($user):*:" } } catch { false }
-}
-
 def uid-of [user: string]: nothing -> any {
     let got = do { ^id -u $user } | complete
     if $got.exit_code == 0 { $got.stdout | str trim }
 }
 
-# The lab's builder as a device of its own: the locked-down labworker user, its one key forced onto the worker's
-# entry from the builder's address only, its sshd surface shut, its sub-ids for rootless podman, its manager lingering
-# and hardened. Declared only once the lab published the key.
+# The lab's builder as its own locked-down device, labworker; declared only once the lab published its key.
 def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
     let entry = $"/usr/bin/nu --no-config-file ($WORKER) serve ($LAB_DEVICE)"
     let key = $"restrict,from=\"($builder.ip)\",command=\"($entry)\" ($builder.key)\n"
@@ -154,9 +142,8 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
     [
         (file-text $LAB_SYSUSERS $"u ($LABWORKER) - \"offload lab worker\" ($LAB_HOME) /usr/bin/sh\n" --then $setup)
         (file-copy config/labworker.tmpfiles $LAB_TMPFILES --then $setup)
+        # sshd's UsePAM is on (openssh's 99-archlinux.conf), so the key logs in to sysusers' locked ("!") account
         (file-text $LAB_AUTHORIZED $key)
-        (exec "offload labworker unlock" [usermod --password "*" $LABWORKER] --done=(unlocked $LABWORKER)
-            --requires $LAB_HOME)
         (step sshd-dropin --key (open --raw config/labworker-sshd.conf | hash sha256)
             --undo [sh -c $"rm -f ($LAB_SSHD) && systemctl try-reload-or-restart sshd.service"])
         (exec $"offload labworker subids ($LAB_SUBIDS)"
@@ -175,8 +162,7 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
     ]
 }
 
-# The target's worker: the shared state, the caps, the worker's entry, every user's offload.slice and enforcement
-# units; with the homelab's builder key also its labworker.
+# The target's worker: shared state, caps, the worker's entry, per-user slice and enforcement; labworker with a lab key.
 export def system [cfg: record] {
     if $env.OFFLOAD? != $OFFLOAD_ROLE_TARGET { return [] }
     let memory = $cfg.memory_cap_mib | default (memory-half)
@@ -186,7 +172,7 @@ export def system [cfg: record] {
     let setup = [sh -c $"systemd-sysusers && systemd-tmpfiles --create ($TMPFILES)(if $lab { $' ($LAB_TMPFILES)' } else { '' })"]
     [
         (group-admins offload)
-        (file-text $TMPFILES ((open --raw config/offload.tmpfiles) + (group-acls offload)) --then $setup)
+        (file-text $TMPFILES ((open --raw config/offload.tmpfiles) + (group-acls)) --then $setup)
         (file-text /etc/offload/limits.nuon ({memoryMiB: $memory, cpus: $cpus} | to nuon))
         (file-copy scripts/worker.nu $WORKER)
         (file-render services/offload.slice ($USER_UNITS | path join offload.slice) {MEMORY: $memory, CPU_QUOTA: ($cpus * 100)})

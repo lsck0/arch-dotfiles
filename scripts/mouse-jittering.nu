@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const SCRIPTS = path self | path expand | path dirname
-use ($SCRIPTS | path join toggles lib.nu) [unit-active]
+use ($SCRIPTS | path join lib state.nu) [unit-active]
 
 const STEP_DELAY = 40ms
 const STEPS = 12

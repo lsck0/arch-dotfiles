@@ -14,7 +14,7 @@ def login-works [host: string]: nothing -> bool {
 }
 
 def main []: nothing -> nothing {
-    let pgpass = $env.PGPASSFILE? | default ($nu.home-dir | path join .local share pgpass)
+    let pgpass = $env.PGPASSFILE? | default (xdg data pgpass)
     let prefix = $"($HOST):($PORT):*:($env.USER):"
     load-env {
         PGHOST: $HOST, PGPORT: ($PORT | into string), PGUSER: $env.USER, PGDATABASE: $env.USER, PGSSLMODE: disable

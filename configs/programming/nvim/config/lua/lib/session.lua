@@ -1,5 +1,4 @@
--- The cwd's persistence session, restored with a word when there is none or it fails: persistence.load returns
--- silently then and sources under silent!.
+-- persistence.load fails silently (sources under silent!), so a missing or failed restore is reported here
 
 local M = {}
 

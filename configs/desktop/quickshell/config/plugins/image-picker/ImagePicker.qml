@@ -46,11 +46,7 @@ Item {
   // the slices' slant, on a tile's height
   readonly property real recentSkew: skewOffset * recentTileHeight / sliceHeight
 
-  // The lottery (Ctrl+R wallpaper, Ctrl+T theme): the result is drawn first, then the carousel spins to it over
-  // lotterySpinMs, slowing all the way, at least lotteryStepsMin images far and whole laps further when the draw is
-  // nearer, at most lotteryStepsMax: a draw further off starts that close to it, so a long list costs no more frames
-  // or thumbnails than a short one; landed, the stroke blinks and the chime rings lotteryDings times, and
-  // lotteryBeatMs later the pick is applied as Enter does.
+  // lottery (Ctrl+R, Ctrl+T): drawn first, the spin starts near a far draw, so a long list costs no more thumbnails
   readonly property int lotterySpinMs: 2000
   readonly property int lotteryStepsMin: 24
   readonly property int lotteryStepsMax: 48
@@ -368,9 +364,13 @@ Item {
     // what streamFlush already showed, so the exit does not load the same rows twice
     property string loadedBuffer: ""
 
-    onExited: {
+    onExited: function (exitCode) {
       streamFlush.stop()
       if (activeSerial === root.requestSerial && streamBuffer !== loadedBuffer) root.loadRows(streamBuffer)
+      if (activeSerial === root.requestSerial && (exitCode !== 0 || streamBuffer === "")) {
+        const reason = String(loadImagesErr.text || "").trim().split("\n").pop()
+        Util.actionNotify("", root.modeNames[root.mode] || "Image picker", reason || (exitCode !== 0 ? "list.nu exited with " + exitCode : "no images"))
+      }
       if (activeSerial === root.requestSerial && root.lotteryPending) {
         root.lotteryPending = false
         root.lotteryDraw()
@@ -382,6 +382,8 @@ Item {
       queuedSerial = 0
       if (serial > 0 && serial === root.requestSerial) root.startImageScan(serial)
     }
+
+    stderr: StdioCollector { id: loadImagesErr; waitForEnd: true }
 
     stdout: SplitParser {
       onRead: function(line) {

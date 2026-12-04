@@ -29,8 +29,7 @@ export def link [cfg: record] {
     let user = xdg config raddbg default.raddbg_user
     let font = $cfg.raddbg_font_px * (xwayland-scale-for $cfg) | math round | into string
     [
-        # once per scale, so a size picked in the app afterwards stays; only once raddbg wrote the file, so a machine
-        # where it never ran has nothing pending
+        # once per scale, so a size picked in the app stays; only after raddbg wrote its file, so nothing waits on it
         (if (which raddbg | is-not-empty) and ($user | path exists) { step raddbg-font $font --creates $user --key $font })
         (if (which tracy-profiler | is-not-empty) {
             ini-merge (xdg config tracy tracy.ini) {achievements: {enabled: 0, asked: 1}} --missing-only

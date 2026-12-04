@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
 # The one location every weather script shares: a manual pin, else geoclue, the timezone's coordinate, then ip geo.
-# An owner's pin is configs/secrets/keys/weather-location.coords (the repo is public, the pin is where Luca lives), so
-# it comes back on every machine; a login without unlocked secrets keeps its pin in the toggle's state file.
 
 use lib.nu [switch-run state-file notify]
 use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
@@ -26,8 +24,7 @@ const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
 def owner-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
 
-# Unlocked, the pin is the secret; locked, git-crypt's blob is no pin, and an owner's locked secrets refuse a new one
-# rather than leave it in plain state.
+# Unlocked, the pin is a secret (where Luca lives); locked, a new one is refused rather than left in plain state.
 def manual-file []: nothing -> path {
     if (owner-unlocked) { return $SECRET }
     if (profile-has secrets) { error make {msg: "configs/secrets is locked: unlock it to pin the weather location"} }
@@ -135,8 +132,7 @@ def "main resolve" [] { resolve }
 def "main coords" [] { resolve | split row " " | get 1? | default "" }
 def "main source" [] { resolve | split row " " | get 0 }
 
-# Weather location (manual): get [--json] prints the state, on, off or toggle switches it, a bare call toggles;
-# set <lat> <lon> pins a place, clear unpins, resolve, coords and source report it.
+# Weather location (manual): get [--json], on, off, toggle (bare call), set <lat> <lon>, clear, resolve, coords, source
 def main [action: string = "toggle", --json] {
     switch-run {
         label: "Weather location (manual)"

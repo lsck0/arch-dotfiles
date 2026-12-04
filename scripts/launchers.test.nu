@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The pass-through launchers hand a command line on: every argument must arrive as typed, with nothing in it evaluated
-# on the way (a nu `def --wrapped main` runs a --flag=(expr) value and requotes others). What each one execs is a stub
-# printing its arguments; one named by an absolute path is swapped for the stub in a copy of the launcher.
+# Every argument arrives as typed: a nu `def --wrapped main` would run a --flag=(expr) value and requote others.
 
 use std/assert
 
@@ -17,8 +15,7 @@ const STUBS = {
 const COMMAND = "/usr/bin/printf"
 const COMMAND_FORMAT = '%s\n'
 
-# Arguments nothing may evaluate or requote; the root helpers' tests share them, and each one naming marker creates it
-# when evaluated.
+# Arguments nothing may evaluate or requote, shared with the root helpers' tests; each creates marker if evaluated.
 export def hostile [marker: path]: nothing -> list<string> {
     [
         $"--x=\(touch ($marker)\)" $"--x=$\(touch ($marker)\)" $"--x=a\(touch ($marker)\)" $"--x \(touch ($marker)\)"

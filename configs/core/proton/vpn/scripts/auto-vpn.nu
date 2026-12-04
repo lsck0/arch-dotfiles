@@ -34,7 +34,10 @@ def decide [state: record]: nothing -> record {
     if ($links | is-empty) or (user-tor) { return ($state | update retry_at null) }
     let trusted_links = if ($TRUSTED_NETWORK | path exists) { open --raw $TRUSTED_NETWORK | lines } else { [] }
     if ($links | all { $in.type not-in $MOBILE_TYPES and $in.dev in $trusted_links }) {
-        if $state.last != $LAST_TRUSTED and (vpn-on) { try { ^$TOGGLE direct } }
+        if $state.last != $LAST_TRUSTED and (vpn-on) and not (try { ^$TOGGLE direct; true } catch { false }) {
+            print --stderr "auto-vpn: switching to direct on a trusted network failed, retrying"
+            return ($state | merge {retry_at: ((date now) + $RETRY_FIRST)})
+        }
         return ($state | merge {last: $LAST_TRUSTED, retry_at: null})
     }
     let net = $links.path | str join " "

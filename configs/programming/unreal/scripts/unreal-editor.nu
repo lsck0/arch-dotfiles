@@ -2,9 +2,8 @@
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [xdg]
+use ($REPO | path join configs programming unreal scripts mcp-port.nu) [MCP_PORT]
 
-# not 8765 (dot test's beacon) nor 8000 (vllm's socket)
-const MCP_PORT = 8766
 const EDITOR = "Engine/Binaries/Linux/UnrealEditor"
 const ALL_TOOLSETS = "Engine/Plugins/Experimental/Toolsets/AllToolsets/AllToolsets.uplugin"
 # both pull in the GameFeatures runtime, which logs load errors in every project without its asset manager rule

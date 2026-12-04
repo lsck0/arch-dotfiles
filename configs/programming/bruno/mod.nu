@@ -7,8 +7,7 @@ def preferences []: nothing -> record {
     let file = xdg config bruno preferences.json
     let current = try { open $file } catch { {} }
     let installed = package-version bruno-bin
-    # declared on every run with the value already there: a key declared only while missing is dropped, and so
-    # deleted, by the next run, which sees it present
+    # declared every run: a key declared only while missing is dropped, and so deleted, by the next run
     let seen = $current.preferences?.onboarding?.lastSeenVersion? | default $installed
     let seen = if $seen == null { [] } else { [(json-set [preferences onboarding lastSeenVersion] $seen)] }
     json-merge $file ([

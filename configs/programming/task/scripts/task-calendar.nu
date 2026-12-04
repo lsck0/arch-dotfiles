@@ -26,8 +26,7 @@ def start-date [event: record]: nothing -> string {
     try { $event.start | into datetime | date to-timezone local | format date "%F" } catch { $event.start | str substring 0..9 }
 }
 
-# Whether an event shows on `date`: an all-day one on every day it covers (its end exclusive), a timed one on its start
-# day, and on today also while it still runs from an earlier day (a past-midnight party, a trip).
+# Whether an event shows on `date`: all-day ones on each covered day, timed ones on their start day or still running.
 def event-on-day [event: record, date: string, today: string]: nothing -> bool {
     if $event.all_day? == true {
         let start = $event.start | str substring 0..9
@@ -39,8 +38,7 @@ def event-on-day [event: record, date: string, today: string]: nothing -> bool {
     $start == $date or $running
 }
 
-# One list over `days`, each event on the first day it shows on, tagged with that day; a day's events come from its
-# fetched view, else from `fallback` (the cache), so a view that failed keeps the last good answer for its day.
+# Events over `days`, each on its first day; a day whose view failed takes its events from `fallback` (the cache).
 def days-events [days: list<record>, views: list<record>, fallback: list<record>]: nothing -> list<record> {
     let today = date now | format date "%F"
     $days | each {|day|
@@ -51,8 +49,7 @@ def days-events [days: list<record>, views: list<record>, fallback: list<record>
     } | flatten | uniq-by source summary start
 }
 
-# One list over the VIEWS' days, each event tagged with its day. `stale` is set when today's events are not the feed's
-# fresh answer (the lab unreachable or calendar-sync stopped), `as_of` then says how old they are.
+# Events over the VIEWS' days; `stale` and `as_of` are set when today's come from the cache, not a fresh feed answer.
 def "main events" [] {
     let feed = env-file-load $ENV_FILE | get --optional CALENDAR_FEED
     if $feed == null { print '{"events":[]}'; return }

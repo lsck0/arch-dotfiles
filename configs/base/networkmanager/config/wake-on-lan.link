@@ -1,5 +1,4 @@
-# 99-default.link plus WakeOnLan for wired links: udev sets it on every add, NM leaves it (20-wake-on-lan.conf).
-# 90 runs after the 80-container/vm links and before 99-default, which a matching file replaces.
+# 99-default.link plus WakeOnLan: 90 sorts after the 80-container/vm links and replaces 99-default where it matches.
 [Match]
 Type=ether
 

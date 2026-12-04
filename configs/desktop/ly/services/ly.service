@@ -1,5 +1,4 @@
-# ly's own ly@.service on tty1, as a plain unit: systemd refuses to alias a template instance, and bootvine hands the
-# console to display-manager.service only, so behind ly@tty1 it pulled tty12 back in front of ly until its timeout
+# ly@tty1 as a plain unit: systemd cannot alias a template instance, and bootvine hands tty1 to display-manager only
 [Unit]
 Description=TUI display manager
 After=systemd-user-sessions.service plymouth-quit-wait.service getty@tty1.service

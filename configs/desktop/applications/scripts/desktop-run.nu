@@ -44,8 +44,7 @@ def open-when-up [url: string]: nothing -> nothing {
     } | ignore
 }
 
-# Runs a launcher entry's command: a pick appended, sudo unless in --group, a failure held in a terminal, or notified
-# with --notify.
+# Runs a launcher entry's command: a pick appended, sudo unless in --group, a failure held or notified (--notify).
 def main [
     ...command: any  # any: nu parses a bare true or 3 as a bool or number, a string type would reject it
     --file, --files, --dir
@@ -82,8 +81,7 @@ def main [
     if $notify and not (is-terminal --stdin) {
         let started = date now
         let tailfile = mktemp --tmpdir "desktop-run-XXXXXX"
-        # stderr goes on to the journal line by line; its last lines are saved, since a failing command's error drops the
-        # pipeline's value
+        # the last stderr lines are saved: a failing command's error drops the pipeline's value
         let exit_code = try {
             run-external ...$command e>| lines | each {|line| print --stderr $line; $line }
             | last $NOTIFY_LINES | save --force $tailfile

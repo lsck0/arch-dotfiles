@@ -1,5 +1,5 @@
 use module.nu *
-use ../../core/wallust/scripts/palette.nu [palette-rgb condition-bg vivify shade selection-pair readable-on is-light rgb-to-hex RADIUS_PX SHADE_CHROME]
+use ../../core/wallust/scripts/palette.nu [palette-rgb condition-bg accent-app shade selection-pair readable-on is-light rgb-to-hex RADIUS_PX SHADE_CHROME]
 
 export const meta = {packages: {pacman: [themix-gui-git themix-plugin-base16-git xorg-server-xvfb]}}
 
@@ -9,6 +9,11 @@ const COLORS = "wal/colors-oomox"
 # themix-multi-export can hang forever on an oomox gtk-loop bug sigterm cannot reap
 const THEMIX_TIMEOUT = [timeout -k 5 20]
 export const INTERFACE = "org.gnome.desktop.interface"
+const SHADE_TXT = 0.02
+const SHADE_BTN = 0.075
+const SHADE_HDR_BTN = 0.03
+const CARET_SIZE = 0.04
+const SPACING_PX = 3
 
 export def link [cfg: record] {
     [
@@ -22,28 +27,27 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null { return [] }
     let bg = $p.bg | condition-bg
     let fg = $p.fg
-    let accent = $p.c4 | vivify 0.45 0.55
+    let accent = $p.c4 | accent-app
     let selection = $accent | selection-pair $fg
     let hex = {|c| $c | rgb-to-hex }
     let on = {|c| $fg | readable-on $c | rgb-to-hex }
     let menu = $bg | shade $SHADE_CHROME
-    let txt = $bg | shade 0.02
-    let btn = $bg | shade 0.075
-    let hdr_btn = $bg | shade 0.03
+    let txt = $bg | shade $SHADE_TXT
+    let btn = $bg | shade $SHADE_BTN
+    let hdr_btn = $bg | shade $SHADE_HDR_BTN
     let caret = do $on $txt
     let values = {
         NAME: wal, BG: (do $hex $bg), FG: (do $on $bg), MENU_BG: (do $hex $menu), MENU_FG: (do $on $menu)
         SEL_BG: (do $hex $selection.0), SEL_FG: (do $hex $selection.1), TXT_BG: (do $hex $txt), TXT_FG: (do $on $txt)
         BTN_BG: (do $hex $btn), BTN_FG: (do $on $btn), HDR_BTN_BG: (do $hex $hdr_btn), HDR_BTN_FG: (do $on $hdr_btn)
-        CARET1_FG: $caret, CARET2_FG: $caret, CARET_SIZE: 0.04
-        GTK3_GENERATE_DARK: (if ($bg | is-light) { "False" } else { "True" }), ROUNDNESS: $RADIUS_PX, SPACING: 3, GRADIENT: "0.0"
+        CARET1_FG: $caret, CARET2_FG: $caret, CARET_SIZE: $CARET_SIZE
+        GTK3_GENERATE_DARK: (if ($bg | is-light) { "False" } else { "True" }), ROUNDNESS: $RADIUS_PX, SPACING: $SPACING_PX, GRADIENT: "0.0"
     }
     let text = $values | items {|k, v| $"($k)=($v)" } | str join "\n"
     [(file-text (xdg cache $COLORS) $"($text)\n" --generated --then (then-step themix-export))]
 }
 
-# Exports the gtk themes from the wallust colors, always under Xvfb: themix cannot init gtk headless, and on the
-# session's display it maps a window for a moment (a flash in a corner on every theme switch)
+# Exports the gtk themes from the wallust colors under Xvfb: on the session's display themix flashes a window.
 export def themix-export []: nothing -> nothing {
     # xvfb-run sleeps a fixed 3s for Xvfb to come up; it is listening in well under one
     let argv = $THEMIX_TIMEOUT ++ [xvfb-run -a -w 1 -e /dev/stderr themix-multi-export]

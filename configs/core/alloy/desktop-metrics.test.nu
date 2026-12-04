@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# desktop-metrics' offload rows from worker states: running summed over users, each kind's newest finished job across
-# users, malformed states and entries dropped; every name the rows carry has its HELP.
+# Offload rows summed and picked across users, malformed states dropped, and every name has its HELP.
 
 use scripts/desktop-metrics.nu [crashes-desktop offload-metrics]
 use std/assert
@@ -12,8 +11,7 @@ def value [rows: list<record>, name: string, labels: record = {}]: nothing -> an
     $rows | where name == $name and labels == $labels | get --optional 0.value
 }
 
-# the crash metric keeps the desktop's own programs: a dev build and an agent's process (desktop session scope, Claude
-# Code shell, scratch command) do not page; the two agent cases are the real false alarms of 2026-11-28
+# a dev build and an agent's process do not page; the two agent cases are the real false alarms of 2026-11-28
 def crash-cases []: nothing -> nothing {
     let at = "1795800000000000"
     let dump = {|exe, cmdline, cgroup| {

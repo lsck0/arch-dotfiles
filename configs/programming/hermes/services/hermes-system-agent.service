@@ -4,14 +4,11 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-# tmux forks its server; the session ends when hermes exits, the server with it, and systemd starts a fresh one that
-# continues the profile's last session. The unit carries the session's wayland and hyprland environment, so the agent
-# drives the desktop as Luca does.
+# hermes exiting ends the tmux server; the restart continues the profile's last session
 Type=forking
-# Luca's tmux.conf: his prefix and keys, and the wallust colours core/tmux re-sources into every server on a theme switch
+# default tmux.conf: Luca's keys, and the colours core/tmux re-sources into every server on a theme switch
 ExecStart=/usr/bin/tmux -L system-agent new-session -d -s agent -x 160 -y 48 -c %h "%h/.local/bin/hermes-system-agent"
-# voice mode is per session in hermes, not config: switched on once the prompt is up (at most a minute). A prompt that
-# never comes is logged, not failed: a failed start would kill the pane a dialog is waiting in and restart it forever
+# voice is per session, not config; a missing prompt only logs: failing would kill a pane a dialog waits in, forever
 ExecStartPost=/bin/sh -c 'for i in $(seq 60); do /usr/bin/tmux -L system-agent capture-pane -p -t agent 2>/dev/null | grep -q "^ system [^ ]" && exec /usr/bin/tmux -L system-agent send-keys -t agent "/voice on" Enter; sleep 1; done; echo "<4>no hermes prompt after 60 s, voice stays off: a dialog blocks the pane (tmux -L system-agent attach)"'
 ExecStop=/usr/bin/tmux -L system-agent kill-server
 Restart=always

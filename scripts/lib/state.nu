@@ -4,6 +4,7 @@ use proc.nu [succeeds]
 
 export const SYSTEM_REPO = "/var/lib/dotfiles/repo"
 export const SYSTEM_STATE = "/var/lib/dotfiles"
+export const SYSTEM_CACHE = "/var/cache/dotfiles"
 export const LIB_DIR = path self .
 # root runs nu only by absolute path, never what a user's PATH resolves
 export const NU_ROOT = "/usr/bin/nu"
@@ -15,15 +16,16 @@ export const EXIT_PENDING = 3
 export const INSTALL_PASS_FILE = $SYSTEM_STATE | path join install-pass
 # the login banner of an install chain whose config stage failed; the next clean full dot apply removes it
 export const CONFIG_ISSUE = "/etc/issue.d/dotfiles-config.issue"
-# the login banner of an install chain that ended with modules waiting on the network; the first run that leaves none
-# waiting on it removes it
+# the login banner of an install chain left waiting on the network; the first run with none waiting removes it
 export const PENDING_ISSUE = "/etc/issue.d/dotfiles-pending.issue"
-# the login banner of an install chain that reached config with secrets still locked; base/yubikey removes it once they unlock
+# the login banner of a chain that reached config with secrets locked; base/yubikey removes it once they unlock
 export const SECRETS_ISSUE = "/etc/issue.d/dotfiles-secrets.issue"
-# the Description= of a user-hook's path and service unit (module.nu user-hook) before "<name> hook"; doctor finds hooks by them
+# the Description= of a user-hook's path and service unit before "<name> hook"; doctor finds hooks by them
 export const HOOK_WATCH_PREFIX = "watch for the"
 export const HOOK_RUN_PREFIX = "run the"
 const LOCKED_SCRIPT = path self locked.nu
+# membership in it makes a login an admin: sudo, pkexec and the system layer are its
+export const ADMIN_GROUP = "wheel"
 
 # A path under an XDG base dir (config, data, cache, state, runtime), honoring XDG_*_HOME and XDG_RUNTIME_DIR.
 export def xdg [kind: string, ...parts: string]: nothing -> path {
@@ -38,7 +40,19 @@ export def xdg [kind: string, ...parts: string]: nothing -> path {
     $base | path join ...$parts
 }
 
-# A KEY=value file as a record; one pair of surrounding double quotes is dropped, a later key wins, a missing file is {}.
+# The time dot records (run ids, module records, preserved stamps); DOT_NOW pins it, as sim.test.nu does.
+export def clock-now []: nothing -> datetime {
+    let pinned = $env.DOT_NOW? | default ""
+    if $pinned == "" { date now } else { $pinned | into datetime }
+}
+
+# A bound the env var name overrides with a duration (sim.test.nu's short ones), else fallback.
+export def bound-env [name: string, fallback: duration]: nothing -> duration {
+    let set = $env | get --optional $name | default ""
+    if $set == "" { $fallback } else { $set | into duration }
+}
+
+# A KEY=value file as a record; one pair of surrounding quotes is dropped, a later key wins, a missing file is {}.
 export def env-file-load [file: path]: nothing -> record {
     if not ($file | path exists) { return {} }
     open --raw $file | lines | parse --regex '^(?<key>[A-Za-z_][A-Za-z0-9_]*)=(?<value>.*)$'
@@ -62,9 +76,7 @@ export def text-render [values: record]: string -> string {
     | reduce --fold $template {|pair, text| $text | str replace --all $"@($pair.key)@" ($pair.value | into string) }
 }
 
-# A consistent copy of a live SQLite database at copy. .backup into an old copy bumps its counter, so an unchanged
-# database would differ on every run: it goes into a fresh file renamed over the copy, and a failed one leaves the
-# last good copy, not none.
+# A consistent copy of a live SQLite db; .backup into a fresh file, as into an old copy it bumps a counter every run.
 export def sqlite-snapshot [db: path, copy: path]: nothing -> nothing {
     let next = $"($copy).new"
     mkdir ($copy | path dirname)
@@ -89,13 +101,24 @@ export def unit-active [unit: string, --user]: nothing -> bool {
     succeeds systemctl ...$scope is-active --quiet $unit
 }
 
+# Whether the running layer is root's: root itself, or a user planning the system layer.
+def layer-system []: nothing -> bool {
+    (is-admin) or ($env.DOT_LAYER? == "system")
+}
+
 # The running layer's state dir; the system layer's is root's even when a user plans it.
 export def state-dir []: nothing -> path {
-    if (is-admin) or ($env.DOT_LAYER? == "system") {
-        $SYSTEM_STATE
-    } else {
-        xdg state dotfiles
-    }
+    if (layer-system) { $SYSTEM_STATE } else { xdg state dotfiles }
+}
+
+# A path under the running layer's cache dir, root's for the system layer as with state-dir.
+export def cache-dir [...parts: string]: nothing -> path {
+    if (layer-system) { $SYSTEM_CACHE } else { xdg cache dotfiles } | path join ...$parts
+}
+
+# Whether this login is in the admin group, so it may reach root.
+export def admin []: nothing -> bool {
+    $ADMIN_GROUP in (^id -nG | complete | get stdout | str trim | split row " ")
 }
 
 export def nu-bin []: nothing -> string {
@@ -108,8 +131,7 @@ export def state-locked [lock: path, op: string, args: record]: nothing -> any {
     $args | to json --raw | ^flock $lock (nu-bin) --no-config-file --stdin -I $LIB_DIR $LOCKED_SCRIPT $op
 }
 
-# Saves through a temp of this process and a rename, so no reader sees half a file; a link stays a link. --mode: the
-# file's mode, set on the temp before a byte is in it.
+# Saves through a temp and a rename, so no reader sees half a file; --mode is set before a byte is written.
 export def save-atomic [file: path, --mode: string]: string -> nothing {
     let text = $in
     let file = if (path-kind $file) == "symlink" { ^readlink -f $file | str trim } else { $file }
@@ -132,8 +154,7 @@ export def tmp-dir-run [body: closure, --parent: path]: nothing -> any {
     $result
 }
 
-# Puts next in dest's place by one atomic rename (renameat2 RENAME_EXCHANGE): a power cut leaves the old one or the
-# new one, never none. Both sit on one filesystem.
+# Puts next in dest's place by one renameat2 RENAME_EXCHANGE, never neither; both sit on one filesystem.
 export def path-swap [next: path, dest: path]: nothing -> nothing {
     if (path-kind $dest) == "" { mv $next $dest; return }
     ^mv --exchange --no-target-directory $next $dest
@@ -145,8 +166,7 @@ export def path-kind [path: path]: nothing -> string {
     try { $path | path type | default "" } catch { "" }
 }
 
-# Every output of every record of the running layer, or only of the module ids given. A record a prior crash or hand
-# edit left unparseable counts as empty, not a reason to fail every module's plan.
+# Every output of the running layer's records, or of ids; an unparseable record counts as empty.
 export def recorded-outputs [ids?: list<string>]: nothing -> list<record> {
     let dir = state-dir | path join modules
     let files = if $ids == null { glob ($dir | path join **/*.nuon) } else { $ids | each {|id| glob ($dir | path join $id *.nuon) } | flatten }

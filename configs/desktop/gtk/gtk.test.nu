@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# gtk4.css renders with every placeholder filled: prettier once split @RADIUS_PX@px into @RADIUS_PX @px, which
-# file-render never matches, and the window radius stayed unset.
+# Every placeholder filled: prettier once split @RADIUS_PX@px into @RADIUS_PX @px and the window radius stayed unset.
 use module.nu [file-render]
 
 const HERE = path self .

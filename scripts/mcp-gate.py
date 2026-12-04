@@ -8,8 +8,9 @@ owner its environment.
 
 At start it probes the app's port. Up: a command is exec'd in place (a stdio server), a url is relayed (stdio to
 streamable http, each request on its own thread so a long tool call holds up nothing behind it; a session the app
-dropped, as on its restart, is opened again with the client's own handshake). Down: it answers the handshake itself with no tools and an instruction to start the app, so an agent
-session shows no failed server; reconnecting the server (/mcp) after starting the app picks the bridge up.
+dropped, as on its restart, is opened again with the client's own handshake). Down: it answers the handshake itself
+with no tools and an instruction to start the app, so an agent session shows no failed server; reconnecting the
+server (/mcp) after starting the app picks the bridge up.
 """
 
 import argparse

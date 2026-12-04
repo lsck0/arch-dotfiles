@@ -4,8 +4,9 @@ After=docker.service
 
 [Service]
 Type=oneshot
-# no -a: until= is the build date, so -a would drop every image pulled for later that upstream built over
-# @AGE_DAYS@ days ago
+# the timer prunes a running daemon only: through docker.socket it would start an idle one
+ExecCondition=/usr/bin/systemctl is-active --quiet docker.service
+# no -a: until= is the build date, so -a would drop fresh pulls upstream built over @AGE_DAYS@ days ago
 ExecStart=/usr/bin/docker image prune -f --filter until=@AGE_HOURS@h
 ExecStart=/usr/bin/docker builder prune -af --filter until=@AGE_HOURS@h
 

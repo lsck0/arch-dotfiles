@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# What sandbox-build hides from a build is also denied to the AppArmor file-tool profiles, and every home path those
-# deny outright is hidden from a build: the two lists cannot drift apart.
+# What sandbox-build hides and what the file-tool profiles deny cannot drift apart.
 
 const HERE = path self .
 const SENSITIVE_HOME_FILE = $HERE | path join config sensitive-home.txt

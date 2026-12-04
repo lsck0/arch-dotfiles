@@ -14,10 +14,8 @@ ConditionVirtualization=!wsl
 What=@SHARE@
 Where=/mnt/homelab
 Type=cifs
-# seal encrypts each write into one contiguous buffer: the default 4 MiB wsize needs order-9 pages, which fail under
-# memory pressure; 1 MiB keeps them small
+# seal encrypts each write into one contiguous buffer: 4 MiB wsize needs order-9 pages that fail under memory pressure
 Options=credentials=/etc/samba/homelab.cred,seal,uid=0,gid=wheel,vers=3.1.1,_netdev,nofail,file_mode=0660,dir_mode=0770,soft,echo_interval=10,wsize=1048576,noserverino
 TimeoutSec=5s
-# a stop while the server is unreachable (left home, wg down) aborts the requests still in flight instead of waiting
-# them out past the timeout
+# a stop with the server unreachable (left home, wg down) aborts in-flight requests instead of waiting them out
 ForceUnmount=yes

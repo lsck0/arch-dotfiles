@@ -4,7 +4,12 @@ const REPORT = "/var/log/lynis-report.dat"
 const WARNINGS_SHOWN = 5
 
 def main []: nothing -> nothing {
-    ^lynis audit system --cronjob --quiet | ignore
+    # a failed run leaves the previous report in place, which must not be logged as this run's
+    let run = ^lynis audit system --cronjob --quiet | complete
+    if $run.exit_code != 0 {
+        print --stderr --no-newline $run.stderr
+        exit $run.exit_code
+    }
     let report = open --raw $REPORT | lines
     let index = $report | where ($it | str starts-with "hardening_index=") | str replace "hardening_index=" ""
         | get --optional 0 | default unknown

@@ -1,15 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
-# The exit of each dot apply branch: its run sets DOT_SYSTEM_PENDING inside the guarded closure (or the --packages pass
-# before it), and apply-finish, called in that closure, turns it into exit 3; a failure is exit 1 first. What
-# failures-publish leaves of earlier FAILURES lines after a partial, a full and a clean run. The log tee keeps the
-# command's exit code and session; a sync leaves root out only when every unprivileged reading says converged; a root
-# entry's report becomes each step's code and FAILURES lines. Root's last report vouches only when its config step ended
-# 0 and nothing else ended otherwise, an install pending only on packages the mirror's next build brings included; an
-# unprivileged system plan names what is left for root, but not a secreted module's undoing of what it no longer
-# declares. A pending module or packages note that waits on the mirror alone is no reason to enter root. A root copy from before
-# `apply --run` is replaced through the argv it knows and then entered again; a dismissed pkexec prompt is no failure.
+# Every apply branch's exit code, FAILURES after each kind of run, when to enter root, and old root copies' argv.
 use state.nu [EXIT_PENDING EXIT_ABORTED]
-use system.nu [ENTRY entry-takes-run]
+use system.nu [ENTRY entry-run-form]
 use run.nu [failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined]
 use std/assert
 
@@ -18,6 +10,8 @@ const SHA = "0123456789abcdef0123456789abcdef01234567"
 const RUN = "20261115T101010-abcd"
 # the last generation whose entry knows no `apply --run`: what every machine installed before it still holds as root
 const ENTRY_OLD_COMMIT = "d832fe855c3e5a2403d8483194ac9a762ebb315d"
+# the last generation whose entry takes `apply --run <id>`, before the run id became a positional
+const ENTRY_FLAG_COMMIT = "881f247d86ad04a89d3b6e6516b05ee88dbb50b3"
 const PKEXEC_DISMISSED = 126
 
 const EXIT_FAILED = 1
@@ -218,26 +212,31 @@ def plan-cases []: nothing -> nothing {
     assert equal ($plain | length) 6 $"plan, not secreted: ($plain | to nuon)"
 }
 
-# A stand-in root copy: its entry logs each call it accepts into <copy>/calls. The old one takes no --run and, as its
-# `apply` does, replaces the copy (here: itself) before the stage; FIXTURE_KEEP leaves it, FIXTURE_EXIT is its code.
-def copy-fixture [copy: path, old: bool]: nothing -> nothing {
+# Logs each accepted call into <copy>/calls; older forms replace the copy before the stage unless FIXTURE_KEEP.
+def copy-fixture [copy: path, form: string]: nothing -> nothing {
     let lib = $copy | path join ($ENTRY | path dirname)
     mkdir $lib
     let head = "#!/usr/bin/env -S nu --no-config-file\nconst COPY = path self ../..\ndef main [] {}\n"
-    let new = $head + 'def "main apply" [sha: string, stage: string, --run: string = "", --unattended, --force, --yes] {
-    $"new ($stage) run=($run) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
-    exit ($env.FIXTURE_NEW_EXIT? | default 0 | into int)
-}
-'
-    let old_entry = $head + 'def "main apply" [sha: string, stage: string, --unattended, --force, --yes] {
-    if $stage not-in [install config] { error make {msg: $"apply: ($stage) is neither install nor config"} }
-    $"old ($stage) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
-    if ($env.FIXTURE_KEEP? | is-empty) { open --raw ($COPY | path join new.nu) | save --force --raw ($COPY | path join ' + $ENTRY + ')}
+    let replace = '    if ($env.FIXTURE_KEEP? | is-empty) { open --raw ($COPY | path join new.nu) | save --force --raw ($COPY | path join ' + $ENTRY + ')}
     exit ($env.FIXTURE_EXIT? | default 0 | into int)
 }
 '
-    $new | save --force ($copy | path join new.nu)
-    (if $old { $old_entry } else { $new }) | save --force ($copy | path join $ENTRY)
+    let entries = {
+        positional: ($head + 'def "main apply" [sha: string, stage: string, run?: string, --unattended, --force, --yes] {
+    $"new ($stage) run=($run | default "") unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
+    exit ($env.FIXTURE_NEW_EXIT? | default 0 | into int)
+}
+')
+        flag: ($head + 'def "main apply" [sha: string, stage: string, --run: string = "", --unattended, --force, --yes] {
+    $"flag ($stage) run=($run) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
+' + $replace)
+        none: ($head + 'def "main apply" [sha: string, stage: string, --unattended, --force, --yes] {
+    if $stage not-in [install config] { error make {msg: $"apply: ($stage) is neither install nor config"} }
+    $"old ($stage) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
+' + $replace)
+    }
+    $entries.positional | save --force ($copy | path join new.nu)
+    $entries | get $form | save --force ($copy | path join $ENTRY)
     ^chmod 755 ($copy | path join $ENTRY)
     rm --force ($copy | path join calls)
 }
@@ -251,50 +250,73 @@ def bridge-cases []: nothing -> nothing {
     let flags = [--unattended=false --yes]
     let calls = {|| try { open --raw ($copy | path join calls) | lines } catch { [] } }
 
-    # what this guards against: nu rejects the unknown flag before the old entry's body, so nothing is ever unpacked
-    copy-fixture $copy true
-    let direct = ^env ($copy | path join $ENTRY) apply $SHA install --run $RUN ...$flags | complete
-    assert ($direct.exit_code != 0 and (do $calls) == []) $"bridge: the old fixture took --run: ($direct | to nuon)"
+    # what this guards against: each form rejects the others' run argv before its body, so nothing is ever unpacked
+    let rejected = [
+        [form argv];
+        [none [--run $RUN]]
+        [none [$RUN]]
+        [flag [$RUN]]
+        [positional [--run $RUN]]
+    ]
+    for r in $rejected {
+        copy-fixture $copy $r.form
+        let direct = ^env ($copy | path join $ENTRY) apply $SHA install ...$r.argv ...$flags | complete
+        assert ($direct.exit_code != 0 and (do $calls) == []) $"bridge: the ($r.form) fixture took ($r.argv | str join ' '): ($direct | to nuon)"
+    }
 
+    let old_install = "old install unattended=false yes=true"
+    let new_sync = $"new sync run=($RUN) unattended=false yes=true"
     let cases = [
-        [name old stage runner vars code wants replaced];
-        ["a sync into an old copy" true sync env {} 0 ["old install unattended=false yes=true" $"new sync run=($RUN) unattended=false yes=true"] true]
-        ["an apply into an old copy" true config env {} 0 ["old config unattended=false yes=true" $"new config run=($RUN) unattended=false yes=true"] true]
-        ["a failed bridge stage still enters" true sync env {FIXTURE_EXIT: 1} 0 ["old install unattended=false yes=true" $"new sync run=($RUN) unattended=false yes=true"] true]
-        ["an aborted bridge is the result" true sync env {FIXTURE_EXIT: $EXIT_ABORTED} $EXIT_ABORTED ["old install unattended=false yes=true"] true]
-        ["an interrupted bridge is the result" true sync env {FIXTURE_EXIT: 130} 130 ["old install unattended=false yes=true"] true]
-        ["a bridge that unpacked nothing fails" true sync env {FIXTURE_KEEP: 1} 1 ["old install unattended=false yes=true"] false]
-        ["a dismissed prompt at the bridge" true sync $decline {} $PKEXEC_DISMISSED [] false]
-        ["a current copy is entered once" false sync env {} 0 [$"new sync run=($RUN) unattended=false yes=true"] true]
-        ["a current copy's own code" false config env {FIXTURE_NEW_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"new config run=($RUN) unattended=false yes=true"] true]
+        [name form stage run runner vars code wants after];
+        ["a sync into an old copy" none sync $RUN env {} 0 [$old_install $new_sync] positional]
+        ["an apply into an old copy" none config $RUN env {} 0 ["old config unattended=false yes=true" $"new config run=($RUN) unattended=false yes=true"] positional]
+        ["a failed bridge stage still enters" none sync $RUN env {FIXTURE_EXIT: 1} 0 [$old_install $new_sync] positional]
+        ["an aborted bridge is the result" none sync $RUN env {FIXTURE_EXIT: $EXIT_ABORTED} $EXIT_ABORTED [$old_install] positional]
+        ["an interrupted bridge is the result" none sync $RUN env {FIXTURE_EXIT: 130} 130 [$old_install] positional]
+        ["a bridge that unpacked nothing fails" none sync $RUN env {FIXTURE_KEEP: 1} 1 [$old_install] none]
+        ["a dismissed prompt at the bridge" none sync $RUN $decline {} $PKEXEC_DISMISSED [] none]
+        ["a --run copy is entered once with it" flag sync $RUN env {} 0 [$"flag sync run=($RUN) unattended=false yes=true"] positional]
+        ["a --run copy's own code" flag config $RUN env {FIXTURE_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"flag config run=($RUN) unattended=false yes=true"] positional]
+        ["a --run copy without a run id" flag sync "" env {} 0 ["flag sync run= unattended=false yes=true"] positional]
+        ["a current copy is entered once" positional sync $RUN env {} 0 [$new_sync] positional]
+        ["a current copy's own code" positional config $RUN env {FIXTURE_NEW_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"new config run=($RUN) unattended=false yes=true"] positional]
+        ["a current copy without a run id" positional sync "" env {} 0 ["new sync run= unattended=false yes=true"] positional]
     ]
     for c in $cases {
-        copy-fixture $copy $c.old
-        let code = with-env ($c.vars | merge {DOT_RUN_FILE: "", DOT_NO_JOURNAL: 1}) { entry-enter $c.runner $copy $SHA $c.stage $RUN $flags 0x[00] }
+        copy-fixture $copy $c.form
+        let code = with-env ($c.vars | merge {DOT_RUN_FILE: "", DOT_NO_JOURNAL: 1}) { entry-enter $c.runner $copy $SHA $c.stage $c.run $flags 0x[00] }
         assert equal $code $c.code $"bridge ($c.name): exit ($code)"
         assert equal (do $calls) $c.wants $"bridge ($c.name): the entries called"
-        assert equal (entry-takes-run $copy) $c.replaced $"bridge ($c.name): the copy afterwards"
+        assert equal (entry-run-form $copy) $c.after $"bridge ($c.name): the copy afterwards"
     }
     rm --recursive --force $dir
 }
 
-# The entry every machine holds as root until its first run of this protocol, from git: it rejects the new argv before
-# its body and takes the bridge's as far as its root check; its imports come with it. Skipped where the object store
-# lacks that commit.
+# Each real past entry rejects the next form's argv before its body and takes its own; one git lacks is skipped.
 def bridge-real-entry []: nothing -> nothing {
-    let has = with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO cat-file -e $"($ENTRY_OLD_COMMIT):($ENTRY)" | complete }
-    if $has.exit_code != 0 or (is-admin) { return }
-    let dir = mktemp --directory --tmpdir dot-run-old-entry-XXXXXX
-    with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO archive $ENTRY_OLD_COMMIT ($ENTRY | path dirname) ":(glob)configs/**/*.nu" ":(glob)platforms/*.nu" | ^tar -x -C $dir -f - }
-    let entry = $dir | path join $ENTRY
-    let current = ^$nu.current-exe --no-config-file $entry apply $SHA sync --run $RUN --unattended=false | complete
-    let bridged = ^$nu.current-exe --no-config-file $entry apply $SHA install --unattended=false --yes | complete
-    let takes = entry-takes-run $dir
-    rm --recursive --force $dir
-    assert (not $takes) "old entry: read as taking --run"
-    assert ($current.exit_code != 0 and ($current.stderr | str contains "--run")) $"old entry: took this protocol's argv: ($current.stderr)"
-    assert ($bridged.stderr | str contains "run as root") $"old entry: the bridge's argv did not reach its body: ($bridged.stderr)"
-    assert (entry-takes-run $REPO) "this checkout's entry is not read as taking --run: the bridge would run on every entry"
+    if (is-admin) { return }
+    let cases = [
+        [name commit form rejected taken];
+        ["no run id" $ENTRY_OLD_COMMIT none [apply $SHA sync --run $RUN --unattended=false] [apply $SHA install --unattended=false --yes]]
+        ["--run" $ENTRY_FLAG_COMMIT flag [apply $SHA sync $RUN --unattended=false] [apply $SHA sync --run $RUN --unattended=false --yes]]
+    ]
+    for c in $cases {
+        let has = with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO cat-file -e $"($c.commit):($ENTRY)" | complete }
+        if $has.exit_code != 0 { continue }
+        let dir = mktemp --directory --tmpdir dot-run-old-entry-XXXXXX
+        with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO archive $c.commit ($ENTRY | path dirname) ":(glob)configs/**/*.nu" ":(glob)platforms/*.nu" | ^tar -x -C $dir -f - }
+        let entry = $dir | path join $ENTRY
+        let rejected = ^$nu.current-exe --no-config-file $entry ...$c.rejected | complete
+        let taken = ^$nu.current-exe --no-config-file $entry ...$c.taken | complete
+        let form = entry-run-form $dir
+        rm --recursive --force $dir
+        assert equal $form $c.form $"($c.name) entry: read as ($form)"
+        assert ($rejected.exit_code != 0 and not ($rejected.stderr | str contains "run as root")) $"($c.name) entry: took the next form's argv: ($rejected.stderr)"
+        assert ($taken.stderr | str contains "run as root") $"($c.name) entry: its own argv did not reach its body: ($taken.stderr)"
+    }
+    let current = ^$nu.current-exe --no-config-file ($REPO | path join $ENTRY) apply $SHA sync $RUN --unattended=false | complete
+    assert ($current.stderr | str contains "run as root") $"this checkout's entry: the positional argv did not reach its body: ($current.stderr)"
+    assert equal (entry-run-form $REPO) positional "this checkout's entry is not read as positional: the bridge would run on every entry"
 }
 
 def declined-cases []: nothing -> nothing {

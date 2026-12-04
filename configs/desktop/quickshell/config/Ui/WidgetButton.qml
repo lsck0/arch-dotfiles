@@ -13,7 +13,6 @@ Item {
   property bool active: false
   property real horizontalMargin: 8.5
   property real fixedWidth: -1
-  property bool keepSpace: false
   property bool concealed: false
   property bool interactive: true
   property bool useActiveColor: true
@@ -38,7 +37,7 @@ Item {
 
   readonly property real scaledHorizontalMargin: Style.spaceReal(horizontalMargin)
 
-  visible: hasVisualContent || keepSpace
+  visible: hasVisualContent
   opacity: !hasVisualContent || concealed ? 0 : 1
   implicitWidth: fixedWidth > 0 ? fixedWidth : Math.max(Style.bar.statusSlot, label.implicitWidth + scaledHorizontalMargin * 2)
   implicitHeight: Style.bar.sizeHorizontal

@@ -1,21 +1,18 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
 # NM dispatcher: on a home link the homelab subnets route out the lan from their own table, ahead of a full-tunnel vpn
 
-use lib/dispatch.nu [attempt file-lines lab-env lab-nets link-physical out route-gateway]
+use lib/dispatch.nu [HOME_NETWORK WG_IFACE attempt file-lines lab-env lab-nets link-physical out route-gateway]
 
 const NM_CONF = "/etc/NetworkManager/NetworkManager.conf"
 const NM = "org.freedesktop.NetworkManager"
 const NM_PATH = "/org/freedesktop/NetworkManager"
-const HOME_NETWORK = "/run/home-network"
 const TABLE = "178"
 # below wg-quick's suppress_prefixlength 0 rule (32764) and NM wireguard's
 const PRIORITY = "30000"
-const WG_IFACE = "wg0"
 const MIRROR_UPDATE = "/usr/local/bin/mirrorlist-update"
 const MIRROR_LINE = "/etc/pacman.d/homelab-mirror"
 
-# A weekly sort while away drops the homelab mirror; back on a home link or wg0 it goes first again. Queued, not
-# waited on: a running sort holds the mirrorlist lock longer than NM's dispatcher timeout.
+# Queued, not waited on: a running sort holds the mirrorlist lock longer than NM's dispatcher timeout.
 def mirror-place [line: string]: nothing -> nothing {
     if not ($MIRROR_UPDATE | path exists) or not ($MIRROR_LINE | path exists) { return }
     attempt systemd-run --no-block --quiet --collect $MIRROR_UPDATE homelab $line
@@ -55,8 +52,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     }
     let home = file-lines $HOME_NETWORK
     if $iface not-in $home {
-        # the dns override below is runtime only (nmcli device modify) and outlives the link's home status, e.g. a
-        # network trusted as home and then moved to trusted_gateways: a reapply puts the profile's own dns back
+        # the runtime dns override below outlives the link's home status; a reapply puts the profile's dns back
         let dns = out nmcli -g IP4.DNS device show $iface | lines | where $it != ""
         if $dns == [$lab.HOMELAB_DNS] { out nmcli device reapply $iface | ignore }
         # away with no tunnel the lab mirror only stalls pacman; an empty line drops it until home or wg0 is back

@@ -1,6 +1,4 @@
-# The compositor's config-only reload, shared by the module's reload verb, the plugin loader and the power saver
-# toggle. A reload drops the `hyprctl eval` state (lid.nu's panel off, the shader), which the toggles replay; the shader
-# goes last, a config write or scale re-render after it drops it.
+# A reload drops `hyprctl eval` state (lid.nu's panel off, the shader); the shader replays last, a later write drops it.
 
 const TOGGLES = path self ../../../../scripts/toggles
 

@@ -1,6 +1,4 @@
-# The Proton apps' sign-ins, carried across a reinstall of the same machine: per app one tar of the session files
-# under its state dir plus the Secret Service items it keeps beside them. Restored only where nothing of the app's
-# session is live, so a newer sign-in is never replaced.
+# Proton sign-ins across a reinstall: per app a tar of session files and Secret Service items, never over a live one.
 
 use ../../../../../scripts/lib/secrets.nu [secret-is-plaintext]
 use ../../../../../scripts/lib/state.nu [sqlite-snapshot xdg]
@@ -41,8 +39,7 @@ def app-dir [app: record]: nothing -> any {
     if $app.dir == null { null } else { xdg $app.dir.0 $app.dir.1 }
 }
 
-# A running Secret Service with its default collection unlocked; never starts one, which outside a login would make
-# a keyring the login password does not open.
+# A running, unlocked Secret Service; never starts one: outside a login that makes a keyring the password cannot open.
 def keyring-ready []: nothing -> bool {
     let owned = try {
         busctl-json call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s $BUS | first
@@ -99,8 +96,7 @@ def session-live [app: record]: nothing -> bool {
     $file_live or ($app.items != null and (keyring-items-exist $app.items))
 }
 
-# Writes the app's session into archive; false when nothing of it is live. The archive is byte-stable for an
-# unchanged session, so an idle app commits nothing.
+# Writes the app's session into archive, byte-stable when unchanged; false when nothing of it is live.
 export def session-backup [app: record, archive: path]: nothing -> bool {
     let dir = app-dir $app
     let files = if $dir == null { [] } else { $app.files | where {|f| $dir | path join $f | path exists } }
@@ -119,8 +115,7 @@ export def session-backup [app: record, archive: path]: nothing -> bool {
     true
 }
 
-# Restores one app from archive: none (no archive), locked (git-crypt still locked), waiting (its items need an
-# unlocked keyring), live (a session is already here, kept) or restored.
+# Restores one app from archive: none, locked (git-crypt), waiting (keyring locked), live (kept) or restored.
 export def session-restore [app: record, archive: path]: nothing -> string {
     if not ($archive | path exists) { return none }
     if not (secret-is-plaintext $archive) { return locked }
@@ -161,8 +156,7 @@ export def sessions-backup [archives: path]: nothing -> table {
     }
 }
 
-# Marks the restore done once every app is restored, live or without an archive; a locked or waiting one keeps the
-# login unit armed.
+# Marks the restore done once every app is restored, live or without archive; locked or waiting keeps the unit armed.
 export def sessions-settle [statuses: table]: nothing -> nothing {
     if ($statuses | any {|s| $s.status in [locked waiting] }) { return }
     mkdir (xdg state $MARKER | path dirname)

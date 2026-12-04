@@ -15,8 +15,7 @@ BarWidget {
   property var zoneOffsets: []
   property real travelHours: 0
 
-  // the next three days' calendar events (task-calendar's views), as the desktop agenda lists them; a later day's row
-  // names its weekday in front of its time
+  // the next three days' calendar events, as the desktop agenda lists them; a later day's row names its weekday
   readonly property int upcomingMax: 8
   readonly property var upcomingEvents: CalendarState.events
   // the open panel counts as a viewer of the calendar, which then fetches at its full rate

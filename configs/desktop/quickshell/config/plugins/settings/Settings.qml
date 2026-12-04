@@ -196,7 +196,7 @@ Item {
 
   function update() { root.runSystem(Object.assign({ kind: "action" }, Schema.systemActions[0]), "") }
 
-  // Ctrl+Shift+U runs a full sync; arm on the first press and run on the second, so one stray keystroke never starts one
+  // Ctrl+Shift+U runs a full sync only on a second press, so one stray keystroke never starts one
   function armOrUpdate() {
     if (root.updateArmed) {
       root.updateArmed = false
@@ -546,8 +546,7 @@ Item {
     root.say(parts.concat(done.notes).join("; "), done.failed > 0)
   }
 
-  // one toggle process at a time: a press while one runs waits its turn, marked busy; the running one's own press is
-  // ignored, its script would only report it still switching
+  // one toggle process at a time: others wait marked busy; a repeat press on the running one is ignored
   property ProcessQueue toggleQueue: ProcessQueue {
     onRunItem: function (name) {
       toggleProc.name = name
@@ -623,7 +622,7 @@ Item {
     id: systemApplyProc
     command: [root.dot, "apply"].concat(root.systemFull ? [] : ["--system"])
     onExited: function (exitCode) {
-      // 3: what could run did, the rest waits (a module on its packages, or the prompt was dismissed); the notes say which
+      // 3: what could run did, the rest waits (a module on its packages, or a dismissed prompt); the notes say which
       var pending = exitCode === root.exitSystemPending
       var what = root.systemFull ? "machine" : "system part"
       if (exitCode === 0) {
@@ -653,6 +652,7 @@ Item {
   JsonProcess {
     id: dotStatusProc
     command: [root.dot, "status", "--json"]
+    onFailed: function (error) { root.say("dot status: " + error, true) }
     onParsed: function (data) {
       if (Schema.equal(data, root.dotStatus)) return
       // the first answer adds the System section, which would shift the cursor onto the section above it
@@ -689,6 +689,7 @@ Item {
   JsonProcess {
     id: statusProc
     command: [Paths.toggle("status.nu"), "--options"]
+    onFailed: function (error) { root.say("toggle status: " + error, true) }
     onParsed: function (data) {
       // still busy: the one running and the ones waiting
       var busy = {}

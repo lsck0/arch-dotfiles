@@ -1,5 +1,4 @@
--- LLVM IR (.ll): nvim's own filetype and the treesitter llvm parser; :make runs the verifier, :Llc and :Opt show the
--- lowered assembly or an optimized module in a scratch split
+-- LLVM IR (.ll): :make runs the verifier; :Llc and :Opt show lowered assembly or an optimized module in a split
 vim.bo.commentstring = "; %s"
 vim.bo.comments = ":;"
 vim.bo.makeprg = "opt -passes=verify -disable-output %"

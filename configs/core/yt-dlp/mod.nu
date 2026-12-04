@@ -37,8 +37,7 @@ export const options = {
 
 const SHIM = "/usr/local/bin/yt-dlp"
 
-# Whether yt-dlp is held to the namespace: the option, and the namespace's config or its shim present. desktop/mpv
-# turns its own ytdl off by this as well.
+# Whether yt-dlp is held to the namespace: the option, and its config or shim present; desktop/mpv reads it too.
 export def vpn-routed [cfg: record]: nothing -> bool {
     $cfg.vpn_only and ([(secret-path keys protonvpn-netns.conf) $SHIM] | any { path exists })
 }

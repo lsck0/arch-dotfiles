@@ -1,11 +1,15 @@
-# What the action scripts share: the live shell's config dir, its notification, a bounded IPC call, an atomic
-# write for the state files the shell watches, the JSON lines a helper streams to it and the epoch arithmetic of the
-# wall-clock timers.
-# A caller in another module imports the checkout copy by its relative path (hyprland's record.nu, screenshot.nu); one
-# here imports it with `const HERE = path self | path expand | path dirname`, so the ~/.local/bin links reach it.
+# Import through `path self | path expand | path dirname` so ~/.local/bin links reach it; other modules by repo path.
 
-export const SHELL_CONFIG = ($nu.home-dir | path join .config quickshell)
+# the installed shell dir this file sits in, wherever XDG_CONFIG_HOME put it
+export const SHELL_CONFIG = path self ../..
 const IPC_TIMEOUT = "3s"
+const DOTFILES_DEFAULT = "projects/arch-dotfiles"
+const PERCENT_MAX = 100
+
+# The dotfiles checkout: $DOTFILES (the session sets it), else the default clone under home; Paths.dotfiles in QML.
+export def dotfiles-repo []: nothing -> path {
+    $env.DOTFILES? | default ($nu.home-dir | path join $DOTFILES_DEFAULT)
+}
 
 # The options link writes for the shell (prefs-config in mod.nu); {} when missing, so each key keeps its default.
 export def prefs-load []: nothing -> record {
@@ -15,12 +19,18 @@ export def prefs-load []: nothing -> record {
 # The sounds option: false silences the alert and pomodoro chimes.
 export def sounds-on []: nothing -> bool { (prefs-load | get --optional sounds) != false }
 
+# The laptop panel's level; -c backlight, since without one brightnessctl falls back to the first led (numlock).
+export def backlight-percent []: nothing -> int {
+    let max = ^brightnessctl -c backlight -m max | into int
+    if $max > 0 { (^brightnessctl -c backlight -m get | into int) * $PERCENT_MAX // $max } else { 0 }
+}
+
 # Sent as the app the shell shows through dnd (NotificationLogic.js ACTION_APP); a shown one still goes to history.
-# --urgency normal for the one that should be noticed (a timer's end), which stays up longer than a low confirmation.
 export def action-notify [
-    glyph: string, title: string, body: string = "", --urgency: string = "low"
+    glyph: string, title: string, body: string = "", --urgency: string = "low" # normal stays up longer, for a timer's end
+    --app: string = "quickshell-action"
 ]: nothing -> nothing {
-    ^notify-send -a quickshell-action -u $urgency -h $"string:lsck0-glyph:($glyph)" -- $title $body
+    ^notify-send -a $app -u $urgency -h $"string:lsck0-glyph:($glyph)" -- $title $body
 }
 
 # Bounded, so a shell that is down or hung never blocks the caller; a caller with a tighter budget passes --timeout.

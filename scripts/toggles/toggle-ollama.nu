@@ -1,8 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 use lib.nu [switch-run root-run unit-active unit-exists]
 
-# Ollama: get [--json] prints the state, on, off or toggle switches it, a bare call toggles. Socket-activated: the
-# socket is the switch, or the next request starts it again.
+# Ollama: get [--json], on, off, toggle (bare call); the socket switches too, or the next request starts it again.
 def main [action: string = "toggle", --json] {
     switch-run {
         label: Ollama

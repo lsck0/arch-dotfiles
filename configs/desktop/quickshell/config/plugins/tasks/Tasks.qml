@@ -215,8 +215,7 @@ Item {
     return true
   }
 
-  // dates complete against taskwarrior's named dates, recur: against its periods; a relative value matches none and
-  // stays as typed
+  // due/scheduled complete against named dates, recur: against periods; a relative value stays as typed
   function completeValue(start, keyword, partial) {
     var pool = keyword.length === 1 ? root.known("tags")
       : keyword === "priority:" || keyword === "prio:" ? root.priorities

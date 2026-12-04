@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# secret-is-plaintext decides every rollout that reads keys/: only a file that exists and lacks git-crypt's header
-# counts. secret-seed-guard's three branches: a marker (secret-seed-mark's) passes, live state the repo never seeded
-# fails, and a clean start sets the marker. secret-path names keys/ or state/ only. secrets-keys-chmod closes keys/ and
-# its private files, dotfiles included.
+# Only an existing file without git-crypt's header is plaintext; live state the repo never seeded fails the seed guard.
 use secrets.nu [secret-is-plaintext secret-path secret-seed-guard secret-seed-mark secrets-keys-chmod]
 use std/assert
 

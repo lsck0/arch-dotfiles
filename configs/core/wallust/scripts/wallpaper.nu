@@ -2,7 +2,7 @@ use font.nu [font-save]
 use palette.nu [condition-derived hex-to-rgb]
 use wallpaper-list.nu [wallpaper-resolve]
 use ../../../../scripts/lib/proc.nu [notify]
-use ../../../../scripts/lib/state.nu [file-trim save-atomic xdg]
+use ../../../../scripts/lib/state.nu [file-trim save-atomic tmp-dir-run xdg]
 use ../../../../scripts/toggles/lib.nu [shell-call]
 
 const INTERNAL = path self ../../../../scripts/lib/internal.nu
@@ -11,15 +11,14 @@ const PICK = path self wallpaper-pick.nu
 const THEMES = path self ../../../../themes
 const COLORS_TEMPLATE = path self ../config/templates/wal/colors.json
 const WAL = "wal"
-# what is in effect: a theme's name, or DERIVED for a palette taken from the wallpaper; named for nvim, its first reader
+# a theme's name, or DERIVED for the wallpaper's palette; named for nvim, its first reader
 const RECORD = "nvim_theme"
 const DERIVED = "pywal"
 # wallpaper, palette (a RECORD value), nonce; renamed to TAKEN before applying, so a newer request is a new file
 const REQUEST = "theme.request"
 const TAKEN = "theme.taken"
 const UNIT = "dot-theme.service"
-# the last picks, newest first, RECENT_KEPT themes by name and as many wallpapers by path: the picker's side column shows
-# three of each beside the one in effect
+# the last picks, newest first: RECENT_KEPT themes by name and as many wallpapers by path
 const RECENT = "theme-recent.json"
 const RECENT_KEPT = 4
 
@@ -63,8 +62,7 @@ def recent-record [file: string, palette: string]: nothing -> nothing {
     recent-add $recent $file $palette | to json | save-atomic $path
 }
 
-# The palette a wallpaper keeps when nothing new was picked: the recorded one; without a usable record (a fresh home,
-# a theme since removed) the theme naming the file, else derived.
+# The palette a wallpaper keeps without a new pick: the recorded one, else the theme naming the file, else derived.
 export def palette-kept [recorded: string, wallpaper: string, themes: table]: nothing -> string {
     if $recorded == $DERIVED or $recorded in $themes.name { return $recorded }
     $themes | where wallpaper == ($wallpaper | path basename) | get name.0? | default $DERIVED
@@ -73,8 +71,7 @@ export def palette-kept [recorded: string, wallpaper: string, themes: table]: no
 # The theme in effect by name, "pywal" for a derived palette.
 export def theme-get []: nothing -> string { palette-kept (recorded) (wallpaper-get) (themes) }
 
-# What wallust derives from a wallpaper, as colors.json's record: the installed settings (the palette option rendered)
-# with that one template, rendered into dir, so nothing live is written before the palette is conditioned.
+# What wallust derives from a wallpaper, rendered into dir so nothing live is written before conditioning.
 export def derive [file: path, dir: path]: nothing -> record {
     let out = $dir | path join raw.json
     mkdir ($dir | path join templates)
@@ -91,8 +88,7 @@ export def picture-parse []: string -> table<rgb: list<float>, count: int> {
     | each { {rgb: ($in.hex | hex-to-rgb), count: ($in.count | into int)} }
 }
 
-# The picture's colours for `condition-derived`: its first frame at 64x64, quantized to 16. Empty when magick cannot
-# read the file, which leaves the accent as derived.
+# The picture's colours for `condition-derived`, first frame at 64x64 in 16; empty when magick cannot read it.
 def picture-colors [file: path]: nothing -> table<rgb: list<float>, count: int> {
     let read = do {
         ^magick -define jpeg:size=128x128 $"($file)[0]" -resize "64x64!" -depth 8 -colors 16 -format "%c" histogram:info:-
@@ -102,15 +98,11 @@ def picture-colors [file: path]: nothing -> table<rgb: list<float>, count: int> 
 
 # The wallpaper's derived palette, conditioned, applied the way a theme is.
 def derived-apply [file: path]: nothing -> nothing {
-    let dir = mktemp --directory
-    let failed = try {
+    tmp-dir-run {|dir|
         let scheme = $dir | path join derived.json
         derive $file $dir | condition-derived (picture-colors $file) | to json | save $scheme
         ^wallust cs -s --wallpaper $file $scheme
-        null
-    } catch {|e| $e.msg }
-    rm --recursive $dir
-    if $failed != null { error make {msg: $failed} }
+    }
 }
 
 # False when a newer request arrived. A theme's font applies only when the wallpaper or the palette changes.
@@ -165,8 +157,7 @@ export def wallpaper-list []: nothing -> list<string> {
     ^$LIST ...(if $screen == null { [] } else { [--screen $"($screen.0)x($screen.1)"] }) | lines
 }
 
-# Newest request wins, one switch at a time; before the unit exists (first apply) it runs inline. A pick is recorded
-# among the last ones, a rerun of what is in effect is not.
+# Newest request wins, one switch at a time; before the unit exists (first apply) it runs inline.
 def request [wallpaper: string, palette: string, sync: bool, --pick]: nothing -> nothing {
     let file = if ($wallpaper | str contains "/") { $wallpaper } else {
         wallpaper-resolve $wallpaper | default { error make {msg: $"no wallpaper named ($wallpaper)"} }

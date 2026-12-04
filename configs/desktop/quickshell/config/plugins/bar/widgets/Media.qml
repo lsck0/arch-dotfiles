@@ -79,8 +79,7 @@ BarWidget {
   // any player playing keeps the widget up, so a paused player pinned while another plays stays shown
   readonly property bool active: playing || players.some(p => p.playbackState === MprisPlaybackState.Playing)
 
-  // set, not bound: a binding on active would drop to false for the one evaluation before the linger starts, hiding
-  // the widget and closing its panel on every pause
+  // set, not bound: a binding drops active for one evaluation before the linger, closing the panel on every pause
   property bool recentlyActive: false
   onActiveChanged: if (active) recentlyActive = true; else lingerTimer.restart()
 
@@ -99,7 +98,7 @@ BarWidget {
   readonly property bool spectrumLive: Prefs.barSpectrum && visible && Cava.available && playing
     && !(root.bar && root.bar.quiet)
 
-  // cava captures devices and sink monitors, not a stream: the player's loopback sink (desktop/pipewire), else all output
+  // cava captures devices and sink monitors, not a stream: the player's loopback sink, else all output
   readonly property var spectrumSink: volumeStream ? Audio.targetsOf(volumeStream).find(t => Audio.isLoopbackSink(t)) : null
   readonly property string spectrumSource: spectrumSink ? spectrumSink.name + ".monitor" : ""
   onSpectrumSourceChanged: Cava.source = spectrumSource
@@ -157,9 +156,7 @@ BarWidget {
     }
   }
 
-  // the position the seek bar and clock read, only while the panel shows: MPRIS sends no updates while a track runs, so
-  // it is sampled each frame while the player plays, and set once on opening and on every jump, pause, track or player
-  // change
+  // read only while the panel shows: MPRIS sends no updates during a track, so it is sampled each frame while playing
   property real position: 0
   readonly property real length: player && player.lengthSupported && player.length > 0 ? player.length : 0
 
@@ -196,8 +193,7 @@ BarWidget {
       sourceComponent: CavaRef {}
     }
 
-    // a sample only when the bar would move half a pixel or the clock a second, so the fill glides without a rebind
-    // every frame
+    // a sample only when the bar moves half a pixel or the clock a second, so the fill glides, no rebind per frame
     FrameAnimation {
       running: panel.visible && root.playing && root.player.positionSupported && !seek.dragging
       onTriggered: {
@@ -275,8 +271,7 @@ BarWidget {
             id: art
             anchors.fill: parent
             source: MediaState.artSource
-            // twice the frame: a 16:9 video thumbnail is cropped to the square, and decoded at the frame's width its
-            // height would fall short and be scaled up, soft beside a square album cover
+            // twice the frame: a 16:9 thumbnail cropped to the square would otherwise be scaled up and soft
             sourceSize.width: Math.ceil(artFrame.width * 2 * Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
@@ -466,8 +461,7 @@ BarWidget {
     property real targetHeight: 0
     readonly property int cellHeight: Math.max(2, Math.floor((targetHeight - (rows - 1)) / rows))
     readonly property int cellWidth: Math.max(2, Math.floor((targetWidth - spacing * (Cava.barCount - 1)) / Cava.barCount))
-    // BarGauge's segments: one accent (the cover's while it plays), unlit cells a faint track, the head lighter; the
-    // held peak in accent2
+    // BarGauge's segments: the cover's accent while it plays, a faint unlit track, a lighter head, the peak in accent2
     readonly property color litColor: MediaState.accent
     readonly property color headColor: Qt.lighter(litColor, 1.35)
     readonly property color capColor: Colors.accent2

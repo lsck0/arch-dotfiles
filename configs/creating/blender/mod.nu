@@ -12,8 +12,7 @@ const MCP_URL = "https://projects.blender.org/lab/blender_mcp.git"
 const MCP_COMMIT = "2cea8d566dde07fbac28a61d698909d69724e853"
 const MCP_PORT = "9876"
 const MCP_HOST = "127.0.0.1"
-# apparmor's blender-mcp profile keeps the venv read-only, so python cannot write __pycache__ at runtime, and execs
-# only a uv-managed python: without --managed-python uv falls back to /usr/bin's when none is installed yet
+# apparmor keeps the venv read-only (no runtime __pycache__) and execs only a uv-managed python, never /usr/bin's
 const INSTALL_FLAGS = ["--compile-bytecode" "--managed-python"]
 const HERE = path self .
 const CONSTRAINTS = $HERE | path join config constraints.txt
@@ -40,8 +39,7 @@ def user-version []: nothing -> string {
     package-version blender | default "" | split row "." | first 2 | str join "."
 }
 
-# the add-on tree is fixed by MCP_COMMIT (what fetch-git lands); the prefs script writes MCP_HOST and MCP_PORT into
-# blender's prefs, so those four and the user dir's version are the whole input
+# the prefs script writes MCP_HOST and MCP_PORT, so these four and the user dir's version are the whole input
 def addon-pin []: nothing -> string {
     $"($MCP_COMMIT) (open --raw $PREFS_SCRIPT | hash sha256) ($MCP_HOST):($MCP_PORT) (user-version)"
 }

@@ -18,7 +18,7 @@ esac
 if [ "$(ip netns identify 2> /dev/null)" = "$NS" ]; then
     exec "$@"
 fi
-# the namespace's PATH is the system one: resolve here, where the caller's ~/.local/bin counts, and fail as a shell would
+# the netns PATH is the system one: resolve here, where ~/.local/bin counts, and fail as a shell would
 cmd=$(command -v "$1") || {
     echo "vpn: $1: command not found" >&2
     exit 127

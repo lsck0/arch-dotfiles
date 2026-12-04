@@ -1,7 +1,5 @@
 #!/usr/bin/nu --no-config-file
-# pkexec target: the VM test's pasta and passt as the caller with group vmnet, whose DoT to quad9 alone skips
-# portmaster (it blocks the guest's DoT as a secure-dns bypass). polkit runs it unprompted for an admin at the machine,
-# so it takes only checked values and builds the command with the root copy's vm.nu, never a command of the caller's.
+# pkexec target polkit runs unprompted: checked values only, command from the root copy's vm.nu, never the caller's
 
 use /var/lib/dotfiles/repo/scripts/lib/vm.nu [vm-network-command]
 

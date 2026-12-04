@@ -1,9 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# The install pass's resolution against a fake pacman -Sp: a repo of name -> dependencies, answering as pacman does
-# (every unknown target and nothing else, else every unsatisfied dependency with who needs it). A name the mirror lacks
-# waits only while no build could carry it yet; one root entry's exit follows its steps; and no argument of the entry is
-# evaluated as code before its commands run.
-use system-apply.nu [sync-errors-parse packages-resolve mirror-awaited stages-exit secrets-refused]
+# Against a fake pacman -Sp; no argument of root's entry is evaluated as code, no command takes a value-taking flag.
+use system-apply.nu [sync-errors-parse packages-resolve mirror-awaited stages-exit secrets-refused adduser-wrapper]
 use state.nu [EXIT_ABORTED EXIT_PENDING]
 use modules.nu [modules-packages]
 use std/assert
@@ -131,13 +128,13 @@ def exit-cases []: nothing -> nothing {
     for c in $cases { assert equal (stages-exit $c.codes) $c.wants $"exit of ($c.codes | to nuon)" }
 }
 
-# nu builds the call of a script's main from its argv: a --wrapped main gets `--flag=(expr)` evaluated before its body,
-# which for root's entry would run a caller's expression as root. Every command of the entry, with an expression in
-# each argument shape, must leave the marker unwritten (the commands themselves stop at repo-guard here).
+# A --wrapped main evaluates `--flag=(expr)` before its body, here as root; each command must leave no marker.
 def argv-cases []: nothing -> nothing {
     let entry = $env.FILE_PWD | path join system-apply.nu
     let wrapped = open --raw $entry | lines | where $it =~ '^\s*(export )?def .*--wrapped.*\bmain\b'
     assert ($wrapped | is-empty) $"system-apply.nu has a --wrapped main: ($wrapped | to nuon)"
+    let valued = open --raw $entry | lines | where $it =~ '^\s*def "main[^"]*" \[.*--[a-z-]+(\(-[a-z]\))?\s*:'
+    assert ($valued | is-empty) $"system-apply.nu has a command with a value-taking flag: ($valued | to nuon)"
     let dir = mktemp --directory --tmpdir system-apply-argv-XXXXXX
     let marker = $dir | path join evaluated
     let expr = $"\(touch ($marker); true\)"
@@ -148,13 +145,17 @@ def argv-cases []: nothing -> nothing {
         [apply $sha config $"--unattended=($expr)" $"--yes=($expr)"]
         [apply $sha config --run $expr]
         [apply $sha config $"--run=($expr)"]
+        [apply $sha config $expr]
+        [apply $sha config $expr $"--yes=($expr)"]
         [apply $expr $expr]
         [install $"--unattended=($expr)" $"--yes=($expr)"]
         [config $"--unattended=($expr)" $"--force=($expr)"]
-        [packages $"--yes=($expr)" $"--plan=($expr)"]
+        [packages $"--yes=($expr)" $"--unattended=($expr)"]
         [module $expr]
         [migrate $"--baseline=($expr)"]
         [adduser $expr $"--profile=($expr)"]
+        [adduser $expr $expr]
+        [adduser $expr --profile $expr]
     ]
     for call in $calls {
         let run = ^$nu.current-exe --no-config-file $entry ...$call | complete
@@ -181,11 +182,41 @@ def secrets-cases []: nothing -> nothing {
     assert equal (secrets-refused [{name: token, type: file}] []) [token] "secrets: with nothing declared a file is kept"
 }
 
+# The installed adduser-dotfiles, as root (a stand-in id) with a stand-in nu that prints the argv it was given.
+def wrapper-cases []: nothing -> nothing {
+    let dir = mktemp --directory --tmpdir system-apply-wrapper-XXXXXX
+    let bin = $dir | path join bin
+    mkdir $bin
+    "#!/bin/sh\necho 0\n" | save ($bin | path join id)
+    "#!/bin/sh\nprintf '%s\\n' \"$@\"\n" | save ($dir | path join nu)
+    let wrapper = $dir | path join adduser-dotfiles
+    adduser-wrapper ($dir | path join nu) /entry.nu | save $wrapper
+    ^chmod 755 ($bin | path join id) ($dir | path join nu) $wrapper
+    let head = [--no-config-file /entry.nu adduser]
+    let cases = [
+        [argv wants];
+        [[bob] [bob]]
+        [[bob luca] [bob luca]]
+        [[bob --profile luca] [bob luca]]
+        [[bob --profile=luca] [bob luca]]
+        [[bob "--profile=(touch x)"] [bob "(touch x)"]]
+        [[bob --profile] [bob --profile]]
+        [[bob --profile luca extra] [bob --profile luca extra]]
+        [[bob --profile=luca extra] [bob --profile=luca extra]]
+    ]
+    let got = $cases | each {|c| with-env {PATH: ($env.PATH | prepend $bin)} { ^$wrapper ...$c.argv | lines } }
+    rm --recursive --force $dir
+    for c in ($cases | zip $got) {
+        assert equal $c.1 ($head ++ $c.0.wants) $"wrapper: adduser-dotfiles ($c.0.argv | str join ' ')"
+    }
+}
+
 def main [] {
     secrets-cases
     awaited-cases
     exit-cases
     argv-cases
+    wrapper-cases
     parse-cases
     resolve-cases
     extra-cases

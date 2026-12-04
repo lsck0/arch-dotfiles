@@ -51,13 +51,11 @@ export def link [cfg: record] {
     ]
 }
 
-# The theme's monospace family ahead of 50-dotfiles.conf's list: each alias prepends before the generic name, so the
-# earlier file's family ends up first.
+# The theme's monospace family ahead of 50-dotfiles.conf's list: alias prepends, so the earlier file's family wins.
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let escape = {|family| $family | str replace --all "&" "&amp;" | str replace --all "<" "&lt;" }
-    # sans-serif follows the ui font, so a page or app asking for the generic family matches the rest of the desktop;
-    # strong, since fontconfig scores a monospace ui font's genericfamily above a weak alias (CJK still falls back next)
+    # strong: fontconfig scores a monospace ui font's genericfamily above a weak alias
     let conf = [
         '<?xml version="1.0"?>'
         '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'

@@ -1,5 +1,5 @@
 use module.nu *
-use ../spotify/mod.nu [spicetify-colors]
+use ../spotify/mod.nu [spicetify-palette]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255]
 use ../../core/wallust/scripts/font.nu [font-load]
 
@@ -96,13 +96,13 @@ export def link [cfg: record] {
     let plugin_states = $data | path join plugins.json
     let enabled = try { open $plugin_states } catch { {} }
     let disabled = $managed | where {|name| ($enabled | get --optional $name) != true }
-    # betterdiscord reads plugins.json only at startup and rewrites it from memory, so a running client keeps them off
+    # betterdiscord reads plugins.json only at startup and rewrites it from memory: a running client keeps them off
     if ($disabled | is-not-empty) and (process-running Discord) {
         log-note $"discord: restart Discord or enable in BetterDiscord settings: ($disabled | str join ', ')"
     }
     let bootstrapping = process-running updater_bootstr
     [
-        # devtools stay on to debug the self-authored BetterDiscord plugin in plugins/; the self-XSS risk is accepted on this own machine
+        # on to debug the self-authored plugin in plugins/; the self-XSS risk is accepted on this own machine
         (json-merge ($config | path join settings.json) ({} | insert $DEVTOOLS_KEY $cfg.devtools | merge $SETTINGS))
         (file-copy config/discordo.toml (xdg config discordo config.toml))
         # never beside a running bootstrap: they share one download dir
@@ -138,7 +138,7 @@ export def link [cfg: record] {
 }
 
 export def theme [cfg: record, wallpaper: string] {
-    let palette = spicetify-colors | default [] | reduce --fold {} {|c, acc| $acc | insert $c.key $c.hex }
+    let palette = spicetify-palette | default {}
     let font = font-load
     let colours = $THEME_SLOTS | items {|var, key| {var: $var, hex: ($palette | get --optional $key)} }
         | where hex != null | each {|c| {var: $c.var, value: ($c.hex | hex-rgb255 | str join ", ")} }

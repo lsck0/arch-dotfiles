@@ -1,9 +1,4 @@
--- Dictation: <M-v> turns continuous dictation on or off. While on, the default microphone streams into an energy
--- detector that cuts the speech at its pauses; each piece goes to a whisper-server kept loaded for the session and
--- its text lands at the cursor. Each new piece is transcribed again together with the one before, and the earlier
--- wording is corrected in place when the fuller context changes it; a piece that leaves that window is final.
--- <M-V> does the same and has the local ollama rewrite each final piece into the buffer's language ("x squared over
--- two" in a tex buffer becomes \frac{x^2}{2}); without ollama the transcript stays.
+-- <M-v> toggles continuous dictation at the cursor; <M-V> also has ollama rewrite each final piece for the buffer
 local M = {}
 
 -- programming/nvim's mod.nu fetches the model this pin names into the XDG data dir
@@ -11,10 +6,9 @@ local MODEL_PIN = vim.fn.stdpath("config") .. "/whisper-model.json"
 -- whisper's language code, or auto to detect it per piece
 local LANGUAGE = require("lib.dot_options").dictation_language
 local OLLAMA_URL = "http://127.0.0.1:11434"
--- llm/ollama's 8b, LONG_CONTEXT in ollama-ensure-models.nu: at a 4k context it takes 5 GB of vram and answers in
--- under a second, where the 30b moe took 15 GB; greedy decoding keeps the same speech giving the same latex
-local OLLAMA_MODEL = "qwen3-abliterated-64k"
-local OLLAMA_OPTIONS = { num_ctx = 4096, temperature = 0 }
+-- must match SHORT_CONTEXT in llm/ollama's ollama-ensure-models.nu; temperature 0: same speech, same latex
+local OLLAMA_MODEL = "qwen3-abliterated-8k"
+local OLLAMA_OPTIONS = { temperature = 0 }
 -- the socket answers at once and starts ollama on demand, so only the connect is short
 local OLLAMA_CONNECT_TIMEOUT_S = "1"
 local OLLAMA_TIMEOUT_S = "120"
@@ -26,8 +20,7 @@ local SIGTERM = 15
 -- 30 ms frames of s16 mono
 local FRAME_SAMPLES = 480
 local FRAME_BYTES = FRAME_SAMPLES * 2
--- the median frame of the first half second is the noise floor, so a word or a starting stream's zeros in it do not
--- move it; speech is a frame NOISE_FACTOR times louder, and at least MIN_LEVEL
+-- noise floor: the median frame of the first half second, so a word or a stream's leading zeros do not move it
 local CALIBRATION_FRAMES = 17
 local NOISE_FACTOR = 3
 local MIN_LEVEL = 400
@@ -40,8 +33,7 @@ local MAX_PIECE_FRAMES = 667
 local WINDOW = 2
 -- the longest a stop waits for the last pieces before it drops them
 local STOP_TIMEOUT_MS = 30000
--- in rewrite mode, a pause this long with nothing queued finalizes the open pieces, so the last one is rewritten
--- without waiting for more speech
+-- rewrite mode: a pause this long with nothing queued finalizes the open pieces, so the last one is rewritten
 local REWRITE_IDLE_MS = 1500
 local PROMPT_TAIL_CHARS = 400
 local SERVER_POLL_MS = 250
@@ -224,8 +216,7 @@ local GREEK = vim.split(
     " "
 )
 
--- Whisper capitalizes a sentence's first word, which the rewrite reads as \Omega; a Greek letter stays lowercase
--- unless "capital" comes right before it.
+-- Whisper capitalizes a sentence's first word, which the rewrite reads as \Omega; only "capital" keeps it upper.
 local function greek_lower(speech)
     local out = speech
     for _, name in ipairs(GREEK) do
@@ -371,8 +362,7 @@ local function word_key(w)
     return ((w or ""):lower():gsub("%p", ""))
 end
 
--- The window's new text, split where the older piece ends: near its old word count, preferring the cut after the
--- word the older piece ended on and after a sentence end. Whisper gives no timestamps per piece here.
+-- Splits the window's new text where the older piece ended; whisper gives no per-piece timestamps here.
 local function split_words(text, old)
     local all, prior = words(text), words(old)
     local n = #prior
@@ -463,8 +453,7 @@ local function append_piece(s, text, pcm)
     return piece
 end
 
--- A piece leaves the window: its words become context for the next requests. In rewrite mode it is held: a formula
--- spoken with a pause in it spans pieces, so the rewrite takes everything held at once (flush_rewrite).
+-- Rewrite mode holds final pieces: a formula spoken with a pause spans pieces, so flush_rewrite takes them all.
 local function finalize(s, piece)
     s.final_tail = (s.final_tail .. " " .. piece.text):sub(-PROMPT_TAIL_CHARS)
     if not s.rewrite or piece.text == "" then
@@ -534,7 +523,7 @@ local function transcribe_piece(s, pcm, done)
         "file=@-;filename=piece.wav",
         "-F",
         "response_format=text",
-        "-F",
+        "--form-string",
         "prompt=" .. vim.trim(WHISPER_PROMPT .. " " .. s.final_tail),
         ("http://127.0.0.1:%d/inference"):format(s.port),
     }, { stdin = wav_bytes((prev and prev.pcm or "") .. pcm), text = true }, function(r)

@@ -3,7 +3,7 @@
 use log.nu *
 use state.nu [xdg tmp-dir-run]
 use cli.nu [root-runner]
-use system.nu [bootstrap-const FINGERPRINT_VALUE]
+use system.nu [bootstrap-const signature-signer FINGERPRINT_VALUE]
 use homelab.nu [LSCK0_SERVER_PLACEHOLDER lsck0-section]
 use ../../platforms/homelab.nu [HOMELAB]
 
@@ -78,15 +78,10 @@ def profile-write [profile: path, mirror: any]: nothing -> nothing {
     }
 }
 
-# Fails unless sig is a good signature of iso by the lab's iso signer, checked against archrepo.asc alone in a throwaway
-# home.
+# Fails unless sig is a good signature of iso by the lab's iso signer, checked against archrepo.asc alone.
 export def iso-signer-verify [iso: path, sig: path]: nothing -> nothing {
-    let status = tmp-dir-run {|gnupg|
-        ^gpg --homedir $gnupg --batch --quiet --import ($REPO | path join $LSCK0_KEY)
-        do { ^gpg --homedir $gnupg --batch --status-fd 1 --verify $sig $iso } | complete
-    }
-    let signer = $status.stdout | lines | parse --regex '^\[GNUPG:\] VALIDSIG .* (?<primary>[0-9A-F]{40})$' | get --optional 0.primary
-    if $status.exit_code != 0 or $signer != $HOMELAB.mirror.isoSigner {
+    let signer = signature-signer ($REPO | path join $LSCK0_KEY) [gpg --batch --status-fd 1 --verify $sig $iso]
+    if $signer != $HOMELAB.mirror.isoSigner {
         error make {msg: $"iso: ($iso | path basename) is not signed by ($HOMELAB.mirror.isoSigner)"}
     }
 }

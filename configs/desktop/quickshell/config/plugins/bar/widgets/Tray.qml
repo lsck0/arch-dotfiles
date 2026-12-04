@@ -24,10 +24,7 @@ BarWidget {
   readonly property var pinnedItems: bucket("pinned")
   readonly property var drawerItems: bucket("drawer")
   readonly property var allItems: bucket("all")
-  // unpinned icons past the cap and hidden ones fold into one "+N" slot that opens the manage popup; with none folded
-  // it is a plain manage button shown while the pointer is over the tray, so an icon can always be hidden or brought
-  // back however few there are. The slot is the tray's outer (left) edge and the right bar section is anchored right,
-  // so the tray grows into the free bar space and nothing already drawn moves when it appears.
+  // unpinned icons past the cap and hidden ones fold into a "+N" manage slot on the tray's outer edge, so nothing moves
   readonly property int drawerShownCountMax: 6
   readonly property var drawerShown: drawerItems.slice(0, drawerShownCountMax)
   readonly property int hiddenCount: allItems.length - pinnedItems.length - drawerItems.length
@@ -110,8 +107,7 @@ BarWidget {
     trayMenuOpen = true
   }
 
-  // An icon's menu asked from the manage popup: the popup goes first, then the menu docks to the tray on the bar. Opened
-  // over it instead, the menu's focus grab would clear the popup's, whose close() closes the menu with it.
+  // the manage popup closes before the menu opens: the menu's focus grab would clear the popup's, closing both
   function menuFromManager(item) {
     managePopupOpen = false
     Qt.callLater(function() { root.openTrayMenu(item, root, { x: root.width / 2, y: root.height }) })
@@ -122,10 +118,9 @@ BarWidget {
     return name.slice(-9) === "-symbolic"
   }
 
-  // An app's own activate only raises its window, which hyprland marks urgent on another workspace (focus_on_activate
-  // is off); the click asked for it, so its window is focused through the toplevel, which switches there.
-  // Electron names its item <app>_status_icon_<n>; the window's app id may carry a reverse-dns prefix.
+  // activate only raises, which hyprland marks urgent elsewhere (focus_on_activate off): focus via the toplevel
   function focusApp(item) {
+    // Electron names its item <app>_status_icon_<n>; the window's app id may carry a reverse-dns prefix
     const keys = [String(item.id || "").replace(/_status_icon_\d+$/, ""), String(item.title || "")]
       .map(k => k.toLowerCase()).filter(k => k !== "")
     if (keys.length === 0) return
@@ -216,8 +211,7 @@ BarWidget {
         height: Style.bar.sizeHorizontal
         clip: true
 
-        // a fixed height with each item centred: the manage button is taller than an icon, and a Row grown to fit it
-        // would re-centre and lift every icon whenever it shows
+        // fixed height, items centred: a Row grown to the taller manage button would lift every icon whenever it shows
         Row {
           height: parent.height
           spacing: root.trayItemGap
@@ -301,7 +295,7 @@ BarWidget {
           readonly property bool isPinned: root.placeOf(itemId) === "pinned"
           readonly property bool isHidden: root.placeOf(itemId) === "hidden"
 
-          // the icon and name act as its tray icon does: left opens the app, middle its secondary action, right its menu
+          // the icon and name act as its tray icon does: left app, middle secondary action, right menu
           MouseArea {
             id: rowOpen
             anchors.left: parent.left

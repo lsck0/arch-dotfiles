@@ -1,6 +1,6 @@
 use module.nu *
 use ../../base/bootvine/mod.nu [CONSOLE_PALETTE palette-channels]
-use ../../base/pam/mod.nu [HUMAN_UIDS]
+use ../../base/pam/mod.nu [human-logins]
 
 # core/locale's language picks the greeter's
 export const meta = {packages: {pacman: [ly]}, reads: [core/locale]}
@@ -26,7 +26,6 @@ const SESSIONS = $ETC | path join sessions
 const SAVE = $ETC | path join save.txt
 const LANG_DIR = $ETC | path join lang
 const LANG_FALLBACK = "en"
-const NO_LOGIN = '(nologin|false)$'
 # ly puts one space between key hints; no-break spaces widen the gap, the ini parser trims plain ones
 const HINT_GAP = "\u{a0}\u{a0}\u{a0}"
 const HINT_KEYS = '^(shutdown|restart|sleep|hibernate|toggle_password|brightness_down|brightness_up) = '
@@ -38,8 +37,7 @@ def lang-stock [lang: any]: nothing -> path {
         | where { path exists } | get --optional 0 | default ($LANG_DIR | path join $"($LANG_FALLBACK).ini")
 }
 
-# The stock lang with F4's hint renamed to reboot-to-firmware (added where a translation lacks it), so a ly update
-# keeps the rest in step.
+# The stock lang with F4's hint as reboot-to-firmware, so a ly update keeps the rest in step.
 def lang-render [stock: path]: nothing -> string {
     let lines = open --raw $stock | lines
     let lines = if ($lines | any { str starts-with "hibernate = " }) { $lines } else { $lines | append "hibernate = " }
@@ -77,9 +75,7 @@ export def save-defaults [session: string]: nothing -> nothing {
         | get --optional 0.index | default 0 | $in + 1
     let rows = if ($SAVE | path exists) { open --raw $SAVE | lines } else { ["1"] }
     let known = $rows | skip 1 | each { split row ":" | first }
-    let users = open /etc/passwd | lines | split column ":" name x uid gid gecos home shell
-        | where {|u| ($u.uid | into int) in $HUMAN_UIDS and $u.shell !~ $NO_LOGIN } | get name
-    let added = ["root"] ++ $users | where $it not-in $known | each { $"($in):($index)" }
+    let added = ["root"] ++ (human-logins) | where $it not-in $known | each { $"($in):($index)" }
     $rows ++ $added | to text | save --force $SAVE
     ^chmod 644 $SAVE
 }

@@ -95,8 +95,7 @@ let agent_session = $AGENT_MARKERS | any {|name| $env | get --optional $name | i
 # an agent's rm deletes: its build trees would fill the trash, a person's rm keeps going there
 if $agent_session { $env.config.rm.always_trash = false }
 
-# Root for this shell's defs and aliases, only at a person's terminal: an agent or a process without one is refused
-# instead of raising a YubiKey request nobody sees. Lint keeps every rc escalation behind it.
+# Root for rc defs and aliases only at a person's terminal, never a YubiKey request nobody sees; lint enforces its use.
 def --wrapped sudo-at-terminal [...rest] {
     if $agent_session or not (is-terminal --stdin) or not (is-terminal --stderr) {
         error make --unspanned {msg: $"($rest | get --optional 0 | default sudo): needs root, run it at your own terminal"}
@@ -119,8 +118,7 @@ source $STARSHIP
 source $ZOXIDE
 source $WAL
 
-# config.nu also loads for `nu -l -c`, whose stdout a caller reads; as zshrc, not in every tmux or herdr pane or nvim
-# terminal
+# config.nu also loads for `nu -l -c`, whose stdout a caller reads; as zshrc, not in tmux, herdr or nvim terminals
 let nested = [TMUX HERDR_ENV NVIM] | any {|name| $name in $env }
 let fetch = $nu.is-interactive and (is-terminal --stdout) and ("TERM" in $env) and $env.TERM != "dumb" and not $nested
 if $fetch and (which @FASTFETCH@ | is-not-empty) {

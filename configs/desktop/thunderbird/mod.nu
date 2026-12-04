@@ -1,5 +1,5 @@
 use module.nu *
-use ../firefox/mod.nu [HEADLESS_TIMEOUT mozilla-profiles mozilla-chrome-font]
+use ../firefox/mod.nu [mozilla-profile-create mozilla-profiles mozilla-chrome-font]
 
 export const meta = {
     packages: {pacman: [thunderbird]}
@@ -22,13 +22,7 @@ export def link [cfg: record] {
     }
 }
 
-export def profile-create [] {
-    # it never exits on its own: the timeout ends it, and the profile it wrote is the result
-    let run = ^timeout $HEADLESS_TIMEOUT thunderbird --headless | complete
-    if not (profiles-ini | path exists) {
-        error make {msg: $"thunderbird --headless wrote no profile: ($run.stderr | str trim | lines | last 3 | str join ' ')"}
-    }
-}
+export def profile-create [] { mozilla-profile-create thunderbird (profiles-ini) }
 
 # user.js's ui.systemUsesDarkTheme tracks the palette: content under a light wallust theme is not told it is dark
 export def theme [cfg: record, wallpaper: string] {

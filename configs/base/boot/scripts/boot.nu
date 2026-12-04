@@ -12,15 +12,13 @@ export const UKI_DIR = $"($ESP)/EFI/Linux"
 const HOOK_DIRS = [/etc/initcpio/install /usr/lib/initcpio/install]
 const SDBOOT_EFI = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
 export const SDBOOT_ESP_FILES = [$"($ESP)/EFI/systemd/systemd-bootx64.efi" $"($ESP)/EFI/BOOT/BOOTX64.EFI"]
-# What the boot chain is built from, the barrier's watch (base/boot/systemd-boot): mkinitcpio's own inputs, the
-# initramfs inputs other modules write (/etc/hostname through systemd-boot's hostname.conf), and sbctl's keys
-# (signing starts once they exist).
+# The barrier's watch: mkinitcpio's inputs, initramfs inputs other modules write, sbctl's keys (signing starts then)
 export const BOOT_WATCH = [
     $MKINITCPIO /etc/mkinitcpio.conf.d $PRESETS $CMDLINE /etc/crypttab.initramfs
     /etc/modprobe.d /etc/vconsole.conf /etc/hostname
     /etc/bootvine.toml /etc/mkinitcpio-systemd-tool /etc/tinyssh
     /etc/systemd/system/initrd-tinysshd.service.d /etc/systemd/system/initrd-network.service.d
-    /etc/systemd/system/initrd-wifi.service
+    /etc/systemd/system/initrd-wifi@.service
     /var/lib/sbctl
 ]
 
@@ -102,8 +100,7 @@ def sbctl-sign [...files: path]: nothing -> nothing {
     for f in ($files | where ($it | path type) == file) { sbctl-quiet sign -s $f }
 }
 
-# What sbctl verify reports unsigned, but the plain kernels: a type #1 entry on the unverified esp could boot one with
-# any cmdline, so they stay unsigned.
+# What sbctl verify reports unsigned, but plain kernels: signed, a type #1 esp entry could boot one with any cmdline.
 export def sbctl-unsigned []: nothing -> list<path> {
     ^sbctl verify | lines | parse --regex '^[^/]*(?<path>/.*) is not signed$' | get path
     | where {|p| not ($p | str starts-with $"($ESP)/vmlinuz-") }
@@ -118,8 +115,7 @@ export def hooks-sweep []: nothing -> nothing {
     hooks-write $kept
 }
 
-# The boot barrier, run by the engine once after a system run that changed what BOOT_WATCH covers: one uki rebuild,
-# then every boot file signed.
+# The boot barrier: one uki rebuild, then every boot file signed.
 export def boot-commit []: nothing -> nothing {
     if (which mkinitcpio | is-empty) { return }
     hooks-sweep

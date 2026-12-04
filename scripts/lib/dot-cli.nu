@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot's whole command line, which scripts/dot.nu hands every command but plan, apply and status to: their signatures
-# here carry the help and completion, pipeline-cli.nu runs them.
+# dot's command line; plan, apply and status only declare their help and completion here, pipeline-cli.nu runs them.
 
 const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
@@ -8,8 +7,8 @@ use ($LIB | path join log.nu) *
 use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out self-argv]
 use ($LIB | path join usage.nu) [die command-table words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
-use ($LIB | path join state.nu) [state-dir SYSTEM_STATE]
-use ($LIB | path join platform.nu) [PLATFORM_TARGET platform-env]
+use ($LIB | path join state.nu) [state-dir SYSTEM_STATE admin]
+use ($LIB | path join platform.nu) [PLATFORM_TARGET platform-env platform-target]
 use ($LIB | path join modules.nu) [modules-packages modules-eval modules-known VERB_WORK_TIMEOUT]
 use ($LIB | path join pipeline.nu) [pipeline-load pipeline-plan pipeline-apply module-get]
 use ($LIB | path join preserve.nu) [tty-confirm]
@@ -21,9 +20,9 @@ use ($REPO | path join configs base yubikey scripts yubikey.nu) [yubikey-init yu
 use ($REPO | path join configs base yubikey scripts audit.nu) [audit-run audit-rotated audit-drilled]
 use ($REPO | path join configs core wallust scripts wallpaper.nu) [theme-set wallpaper-random wallpaper-pick]
 use ($LIB | path join sync.nu) [sync-commit sync-can-sign sync-pull]
-use ($LIB | path join run.nu) [failures-publish finish config-banner-clear pending-banner-clear admin system-allowed system-skipped pending-exit user-locked unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI]
+use ($LIB | path join run.nu) [failures-publish finish config-banner-clear pending-banner-clear system-allowed system-skipped pending-exit user-locked unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI]
 use ($LIB | path join system.nu) [RUN_ID]
-use ($LIB | path join set.nu) [options-list option-target option-target-check option-write option-apply platform-target platform-list platform-write platform-apply]
+use ($LIB | path join set.nu) [options-list option-target option-target-check option-write option-apply platform-list platform-write platform-apply]
 
 const USAGE = "dot: this machine as code. `dot sync` brings it to what the repo prescribes and records it
 
@@ -57,8 +56,7 @@ const COMMAND_TYPO_MAX = 2
 # --wrapped: they take any words
 const COMMANDS_OPEN = [internal]
 
-# plan, apply and status run in pipeline-cli.nu, a process that parses only what they need; dot.nu sends them there
-# itself, this is the way for a caller of dot-cli.nu
+# plan, apply and status run in pipeline-cli.nu; dot.nu sends them there itself, this is for a caller of dot-cli.nu
 def pipeline-cli [...args: string]: nothing -> nothing {
     exec $nu.current-exe --no-config-file $PIPELINE_CLI ...$args
 }
@@ -222,8 +220,7 @@ def "main module restore" [mod: string@module-ids]: nothing -> nothing {
     }
 }
 
-# options: all of them (a module's enable only where it is off), a module's, one; a value sets it, --default resets it;
-# platform lists the machine's platform keys, platform.<key> (platform.facts.<fact>) is one of them
+# options: all, a module's, one; a value sets it, --default resets it; platform[.<key>] the machine's platform keys
 def "main set" [
     target?: string@option-keys
     ...value: any@option-values  # nuon or json, validated, stored, applied as the option says
@@ -236,8 +233,7 @@ def "main set" [
     let write = $target != null and ($default or ($value | is-not-empty))
     # re-execs this command under the run lock, which inherits the environment: nothing below may change it before
     if $write { user-locked }
-    # --no-system defers the system part (the settings window applies it once per batch); storing a value in root's file
-    # is no system part, so only a DOT_SYSTEM=skip from the caller's environment (an agent's) keeps the store out of root
+    # --no-system defers only the system apply; root's file still stores the value unless the caller set DOT_SYSTEM=skip
     $env.DOT_SET_ROOT_STORE = if $env.DOT_SYSTEM? == "skip" { "no" } else { "yes" }
     if $no_system { $env.DOT_SYSTEM = "skip" }
     guarded set --read-only=(not $write) {
@@ -453,7 +449,7 @@ def "main test bench" [
 
 const VM_NAME = "archlinux-test"
 
-# end-to-end vm test from the lsck0 iso, hours a run; --master tests github master; logs in $XDG_CACHE_HOME/vm-test/<name>/logs/<scenario>
+# end-to-end vm test from the lsck0 iso, hours a run; logs in $XDG_CACHE_HOME/vm-test/<name>/logs/<scenario>
 def "main test run" [
     --iso: path          # the iso to boot; none: the latest lsck0 release, verified
     --platform: string   # the guest's platform over the scenario's
@@ -506,8 +502,7 @@ def --wrapped "main internal" [...args: string]: nothing -> nothing {
     exec $nu.current-exe --no-config-file $INTERNAL ...$args
 }
 
-# nushell parses the words against a command's signature before any command here runs, and answers a mistyped flag
-# with its parser's frame; this top-level check runs first and answers in dot's own form
+# answers a mistyped word in dot's own form before nushell's parser answers it with its own frame
 let words = self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
 if ($words | is-not-empty) and $words.0 not-in $COMMANDS_OPEN {
     let table = command-table

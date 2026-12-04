@@ -17,8 +17,7 @@ end
 -- steam's library and store art turn to noise over the wallpaper at the shared opacity (OPACITY_STEAM in mod.nu)
 hl.window_rule({ match = { class = "^steam$" }, opacity = style.opacity_steam })
 
--- a link opened from another app takes you to the browser's workspace; misc.focus_on_activate stays off so no other
--- window pulls focus by asking
+-- a link opened from another app follows to the browser; misc.focus_on_activate stays off so no other window asks
 hl.window_rule({ match = { class = "^(firefox|chromium)$" }, focus_on_activate = true })
 
 hl.window_rule({ match = { initial_title = "^Discord Popout$" }, opacity = 1 })
@@ -49,9 +48,7 @@ hl.window_rule({ match = { class = "^notes-scratch$" }, float = true, center = t
 
 hl.window_rule({ match = { class = "^omarchy-share-picker$" }, float = true, center = true, size = "1150 750" })
 
--- boomer's frozen screenshot spans every monitor. Its first frame comes up where and as large as a new float does,
--- before any move reaches it, which flashed a shifted picture: it maps invisible, is placed at the layout's top-left,
--- and shows once that has landed (no static position fits every layout)
+-- boomer's first frame maps where a new float does, a shifted flash: it maps hidden, moves to top-left, then shows
 local BOOMER_SHOW_MS = 60
 
 hl.window_rule({ match = { title = "^wayland-boomer$" }, float = true, no_anim = true, opacity = 0 })
@@ -96,8 +93,7 @@ for _, match in ipairs({ { class = "^steam$" }, { title = "^gnyame$" }, { class 
 end
 -- steam's main window tiles, its dialogs float
 hl.window_rule({ match = { title = "^Steam$" }, float = false })
--- steam draws each menu into an untitled window far larger than the menu, transparent around it: a border, shadow,
--- blur and the steam opacity rule turned that canvas into a dark slab over whatever lies under the menu
+-- steam menus are untitled windows far larger than the menu: border, shadow, blur and opacity make a dark slab
 hl.window_rule({
     match = { class = "^steam$", title = "^$" },
     no_blur = true,
@@ -139,13 +135,11 @@ hl.layer_rule({
     blur = true,
     blur_popups = true,
     ignore_alpha = 0.3,
-    -- every shell surface takes the cached wallpaper blur, whatever is open behind it: one glass, and the backdrop the
-    -- opacities are computed for
+    -- the cached wallpaper blur whatever is behind: one glass, the backdrop the opacities are computed for
     xray = true,
 })
 
--- the scrim under an overlay card dims and blurs the live screen; it lies under the card's own surface
--- the scrim has no glow halos: a low threshold blurs it from the first frame of its fade to the last, not from halfway
+-- the scrim lies under the card; no glow halos, so a low ignore_alpha blurs its whole fade, not from halfway
 hl.layer_rule({
     name = "quickshell-scrim",
     match = { namespace = "^quickshell-scrim$" },

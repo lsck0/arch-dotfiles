@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Failure causes: a failing external and a missing binary through apply-module's exec and step and a caught error, the
-# hint table per class, FAILURES grouping and order, and the two failures of a reinstall before and after.
+# Every failure names its cause and hint, also through a crash, a tty's rendering and a reinstall's two failures.
 use cause.nu [command-package FILES_DB_MISSING cause-from-error cause-from-output cause-text cause-hint failure-line failure-parse failures-group failure-is-system PACKAGES_FIX ONLINE_ESCAPE]
 use converge.nu [apply-module]
 use pipeline.nu [module-failure]
@@ -62,8 +61,7 @@ def step-cases [dir: path]: nothing -> nothing {
     assert equal $made.error "the module says why" $"step error make: ($made.error | to nuon)"
 }
 
-# the nvim prefetch of a VM run: its last progress line had no newline, so the error block began mid-line, and the
-# message wrapped at 80 columns
+# a VM run's nvim prefetch: no newline after its progress, so the error began mid-line and wrapped at 80 columns
 def wrapped-cases []: nothing -> nothing {
     let output = [
         "Downloading websocat 99.1%"
@@ -92,9 +90,7 @@ def caught-cases [dir: path]: nothing -> nothing {
     wants "caught exit" (do $run code) ["`sh -c 'exit 7'`" "exited 7" "caught.nu:5"]
 }
 
-# dot apply at a terminal tees its output into a log with colour forced (run.nu log-tee: sync.log, root's run files
-# under /var/lib/dotfiles/runs): its errors render as for a tty, in colour and box drawing, and still name their cause.
-# script gives the probe that rendering.
+# A teed apply forces colour, so its errors render as for a tty, box drawing too, and still name their cause.
 def tty-cases [dir: path]: nothing -> nothing {
     let file = $dir | path join tty.nu
     $"export def code [] {\n    ^sh -c 'exit 7'\n    print unreachable\n}\nexport def absent [] {\n    ^($ABSENT) -d 1050:\n}\n" | save --force $file
@@ -187,8 +183,7 @@ def group-cases []: nothing -> nothing {
     for s in $systems { assert equal (failure-is-system $s.0) $s.1 $"failure-is-system ($s.0)" }
 }
 
-# A crash in a guarded run: crash.json, the run's PANIC record and dot log --trace name the same cause. The record is
-# strict JSON (no raw escape of the rendered error), and the command's next run that goes through retires it.
+# crash.json, PANIC and dot log --trace name one cause in strict JSON; the next run that goes through retires it.
 def crash-cases [dir: path]: nothing -> nothing {
     let state = $dir | path join state
     let file = $dir | path join crashing.nu
@@ -257,8 +252,7 @@ def files-db-seed [dir: path]: nothing -> path {
     mkdir $sync $package
     "%NAME%\nusbutils\n\n%VERSION%\n018-1\n" | save ($package | path join desc)
     "%FILES%\nusr/\nusr/bin/\nusr/bin/lsusb\n" | save ($package | path join files)
-    # pacman reads the repos its config names, and refuses an unsigned database of one that wants a signature (lsck0):
-    # each gets the package, the others answer
+    # pacman refuses an unsigned database of a repo wanting a signature (lsck0), so each gets the package
     for repo in (^pacman-conf --repo-list | lines) {
         ^tar --create --gzip --file ($sync | path join $"($repo).files") --directory ($package | path dirname) ($package | path basename)
     }

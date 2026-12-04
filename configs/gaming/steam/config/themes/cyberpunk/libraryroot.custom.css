@@ -81,8 +81,7 @@
     color: var(--cp-fg) !important;
 }
 
-/* bars fill through --color-progress-bar-foreground; a fill on every div under a *ProgressBar* class also covered
-   the download line's text and the bar's track */
+/* bars fill via --color-progress-bar-foreground; filling every *ProgressBar* div would cover the text and track */
 [class*="chievement"] [class*="Fill"],
 [class*="chievement"] [class*="fill"] {
     background-color: var(--cp-accent) !important;

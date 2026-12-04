@@ -1,15 +1,14 @@
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 
-# after idle-guards: the guard hooks go in only once its agent-guard exists; as an input the guard appearing re-plans them
+# after idle-guards: hooks go in once its agent-guard exists; as an input, the guard appearing re-plans them
 export const meta = {
     deps: [desktop/idle-guards]
     packages: {pacman: [gemini-cli]}
     inputs: [$AGENT_GUARD_INPUT]
 }
 
-# gemini runs a hook as `bash -c <command>`, which execs the guard, so the guard's parent is gemini itself. A tool
-# approved at a permission prompt resumes the turn with no new prompt, so AfterTool re-arms it (BeforeTool is rtk's).
+# a tool approved at a prompt resumes the turn without BeforeAgent, so AfterTool re-arms (BeforeTool is rtk's)
 const GUARD_EVENTS = {BeforeAgent: turn-start, AfterTool: turn-start, AfterAgent: turn-end, Notification: turn-end, SessionEnd: turn-end}
 
 # Each guard event's hook groups: the ones others put there, then the guard's while it exists.

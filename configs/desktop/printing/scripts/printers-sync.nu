@@ -42,8 +42,7 @@ def main []: nothing -> nothing {
             if ($existing | str contains $key) { continue }
             let name = queue-name $found.instance
             if ($name | is-empty) { continue }
-            # lpstat -p also answers for cups' temporary destination of the same name, so only a permanent queue counts;
-            # cups keeps the ipp:// URI it resolved the dnssd one to, whose .local host avahi may rename later
+            # permanent queues only (lpstat -p also lists cups' temporary one); avahi may rename the resolved host
             let queue = $existing | parse --regex $"\(?m\)^device for ($name): \(?<uri>\\S+\)$" | get --optional 0
             if $queue != null {
                 let answer = device-uuid $queue.uri

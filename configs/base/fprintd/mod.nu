@@ -6,13 +6,19 @@ const VALIDITY_UNITS = [python3-validity.service open-fprintd-resume.service ope
 
 # lsusb -d filters: the sensors python-validity supports; other Validity ids are libfprint's own.
 const VALIDITY_USB_FILTERS = [138a:0090 138a:0097 138a:009d 06cb:009a]
+const UDEV_RULES_DIR = "/etc/udev/rules.d"
 
-# The vendor:product ids of the python-validity sensors present; without one its fprintd mask leaves a real sensor
-# without a driver.
+# The python-validity sensor ids present; masking fprintd without one would leave a real sensor without a driver.
 export def validity-sensor-ids []: nothing -> list<string> {
     if (which lsusb | is-empty) { return [] }
     $VALIDITY_USB_FILTERS | each {|filter| ^lsusb -d $filter | complete | get stdout | lines }
     | flatten | parse --regex 'ID (?<id>[0-9a-f]{4}:[0-9a-f]{4})' | get id | uniq
+}
+
+def validity-udev-matches []: nothing -> string {
+    $VALIDITY_USB_FILTERS | split column ":" vendor product
+    | each { $'ATTRS{idVendor}=="($in.vendor)", ATTRS{idProduct}=="($in.product)", GOTO="python_validity_match"' }
+    | str join "\n"
 }
 
 export def system [cfg: record] {
@@ -28,7 +34,8 @@ export def system [cfg: record] {
     [
         (dropin python3-validity.service services/override.conf --then (unit-restart python3-validity.service --if-running))
         (dropin open-fprintd-resume.service services/open-fprintd-resume.conf)
-        (udev-rules config/60-python-validity.rules)
+        (file-render config/60-python-validity.rules $"($UDEV_RULES_DIR)/60-python-validity.rules"
+            {MATCHES: (validity-udev-matches)} --then (udev-reload))
         ($VALIDITY_UNITS | each { unit-enable $in })
         (unit-mask fprintd.service --now)
     ]

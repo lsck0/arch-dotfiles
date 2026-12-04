@@ -1,7 +1,7 @@
 # preserved/, the ~/sync write guard and the one tty question.
 
 use log.nu *
-use state.nu [state-dir path-kind]
+use state.nu [state-dir path-kind clock-now]
 
 const STAMP = '\.(\d{14})(\.\d+)?$'
 const STAMP_FORMAT = "%Y%m%d%H%M%S"
@@ -11,9 +11,7 @@ export def preserve-dir []: nothing -> path {
     state-dir | path join preserved
 }
 
-# Refuses a write under ~/sync (any login's, root's layer writes too): a file made there before syncthing delivers the
-# real one collides with it. --link: the write replaces path itself, so a link there pointing into ~/sync is no write
-# into it.
+# Refuses a write under ~/sync: it would collide with syncthing's copy; --link: replacing a link into it is no write.
 export def sync-guard [path: path, --link]: nothing -> nothing {
     let sync_dir = (^realpath -m ($nu.home-dir | path join sync))
     let target = if $link { ^realpath -m ($path | path dirname) | path join ($path | path basename) } else { ^realpath -m $path }
@@ -22,11 +20,10 @@ export def sync-guard [path: path, --link]: nothing -> nothing {
     }
 }
 
-# Kept under preserved/, never beside the original where a scanning dir would load it.
-# --copy keeps path in place, for a target written in place (a bind mount or hardlink keeps its inode).
+# Kept under preserved/, never beside the original where a scanning dir loads it; --copy keeps path's inode.
 export def preserve-aside [path: path, --copy]: nothing -> any {
     if (path-kind $path) == "" { return null }
-    let base = $"(preserve-dir)(^realpath -ms $path).(date now | format date $STAMP_FORMAT)"
+    let base = $"(preserve-dir)(^realpath -ms $path).(clock-now | format date $STAMP_FORMAT)"
     mut dest = $base
     mut n = 0
     while (path-kind $dest) != "" {
@@ -56,11 +53,15 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
 # The preserved copies of path still under preserved/, oldest first.
 export def preserve-copies [path: path]: nothing -> list<string> {
     let base = $"(preserve-dir)(^realpath -ms $path)"
-    glob $"($base).*" --no-dir | where ($it | str substring ($base | str length).. | $in =~ $"^($STAMP)") | sort
+    let dir = $base | path dirname
+    if not ($dir | path exists) { return [] }
+    # listed, never globbed: a path with [ ] * ? { would match nothing
+    ls --all --full-paths $dir | where type != dir | get name
+    | where ($it | str starts-with $"($base).") and ($it | str substring ($base | str length).. | $in =~ $"^($STAMP)") | sort
 }
 
 # Every preserved copy with its stamp, read from the name since mv keeps the original mtime.
-export def preserve-entries []: nothing -> table<stamp: string, path: string> {
+def preserve-entries []: nothing -> table<stamp: string, path: string> {
     if not (preserve-dir | path exists) { return [] }
     ^find (preserve-dir) -mindepth 1 -regextype posix-extended -regex '.*\.[0-9]{14}(\.[0-9]+)?' -prune -print
     | lines | each {|path| {stamp: ($path | parse --regex $STAMP | get 0.capture0), path: $path} } | sort-by stamp path
@@ -76,7 +77,7 @@ export def preserve-report []: nothing -> string {
 }
 
 export def preserve-prune [days: int]: nothing -> nothing {
-    let cutoff = (date now) - ($days * 1day) | format date $STAMP_FORMAT
+    let cutoff = (clock-now) - ($days * 1day) | format date $STAMP_FORMAT
     let old = preserve-entries | where stamp < $cutoff
     if ($old | is-empty) { log-info $"nothing in (preserve-dir) is older than ($days) days"; return }
     log-warn $"preserved more than ($days) days ago, to delete:\n  ($old.path | str join "\n  ")"

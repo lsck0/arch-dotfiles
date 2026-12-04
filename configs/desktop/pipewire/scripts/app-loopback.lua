@@ -41,8 +41,7 @@ clients_om = ObjectManager({
 
 -- The loopback key of a stream, nil for one that keeps its route: its own target, a notification, a filter or loopback.
 function stream_key(props)
-    -- obs's monitoring is the listen path itself, which the muted loopbacks must not silence; its browser sources'
-    -- own playback is meant for the streamer's ears the same way
+    -- obs's monitoring and its browser sources' own playback are for the streamer's ears: never muted with loopbacks
     local binary = props["application.process.binary"]
     if
         props["node.link-group"]
@@ -128,19 +127,24 @@ function link_contains(output_id, input_id)
     }) ~= nil
 end
 
-function retry(fn, retries)
-    if retries < RETRY_COUNT_MAX then
-        Core.timeout_add(RETRY_MS, function()
-            fn(retries + 1)
-            return false
-        end)
+function retry(fn, retries, label)
+    if retries >= RETRY_COUNT_MAX then
+        Log.warning("gave up " .. label .. " after " .. RETRY_COUNT_MAX .. " retries")
+        return
     end
+    Core.timeout_add(RETRY_MS, function()
+        fn(retries + 1)
+        return false
+    end)
 end
 
 -- A node's Props as { levels = per channel volume times the master volume, mute = bool }.
 function level_get(node, fn)
     node:enum_params("Props", function(it, err)
         if err then
+            Log.warning(
+                "reading the Props of " .. (node.properties["node.name"] or "?") .. " failed: " .. tostring(err)
+            )
             return
         end
         for p in it:iterate() do
@@ -202,9 +206,7 @@ function mute_set(node, mute)
     node:set_param("Props", Pod.Object({ "Spa:Pod:Object:Param:Props", "Props", mute = mute }))
 end
 
--- "<key> <epoch> <loopback level> <own level>..." per app key and node name. Not media.name: a player like Spotify
--- sets it to the track title, so the stop->start reclaim would miss and leave the .out (the system volume) at full.
--- The owns list holds one level per concurrent stream of the key.
+-- "<key> <epoch> <loopback level> <own level>..." per key and node name; not media.name, a player sets it per track.
 function own_mark(props, key)
     return STATE_OWN .. key .. "." .. (props["node.name"] or "")
 end
@@ -282,7 +284,7 @@ function level_reclaim(stream_id, sink_id, out_id, retries)
     if not link_contains(stream_id, sink_id) then
         retry(function(r)
             level_reclaim(stream_id, sink_id, out_id, r)
-        end, retries)
+        end, retries, "reclaiming the level of " .. stream.properties["node.name"])
         return
     end
     -- each stream of that name takes one own level; the loopback gets the level the stop recorded, the same for all
@@ -313,7 +315,7 @@ function stream_attach(id, retries, reclaim)
     if not (sink and out and metadata) then
         retry(function(r)
             stream_attach(id, r, reclaim)
-        end, retries)
+        end, retries, "attaching " .. (stream.properties["node.name"] or key) .. " to " .. PREFIX .. key)
         return
     end
     local serial = sink.properties["object.serial"]
@@ -331,9 +333,7 @@ function stream_attach(id, retries, reclaim)
     end
 end
 
--- A recording stream never captures from an app's loopback: wireplumber saved one as the target of an alsa client's mic
--- (python's, audacity's), which then recorded that app's silent loopback monitor instead of the microphone. Dropping
--- the target relinks it to the default source and wireplumber saves it without one.
+-- A recording stream never captures from an app's loopback: wireplumber can save one as an alsa mic client's target.
 function input_unloop(id)
     local metadata = metadata_om:lookup()
     if not metadata then
@@ -439,8 +439,7 @@ if release then
         Core.sync(release_all)
     end)
     Core.timeout_add(RELEASE_TIMEOUT_MS, function()
-        -- a node whose Props cannot be read leaves pending above 0, so done()'s save never fires; persist what
-        -- was recorded before quitting, or every level this stop recorded is lost and the next start cannot reclaim
+        -- an unreadable node keeps pending above 0, so done() never saves; save here or the next start cannot reclaim
         state:save(known)
         Core.quit()
         return false

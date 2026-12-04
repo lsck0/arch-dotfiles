@@ -2,7 +2,8 @@
 
 Root only. UKIs, secure boot, LUKS unlock. Full install chain: `l-dotfiles-install`.
 
-- Only archinstall's layout: UEFI, FAT ESP at `/boot`, root on a btrfs subvol (`esp-supported` refuses others).
+- Only archinstall's layout: UEFI and a FAT ESP at `/boot` (`esp-supported`); a root subvol must be on the cmdline
+  (`systemd-boot` install).
   linux-lts is the fallback kernel.
 - One UKI per kernel preset, cmdline only from `/etc/kernel/cmdline` (edit with `cmdline-set`/`cmdline-unset` in
   `scripts/boot.nu`); systemd-boot finds it in `EFI/Linux`, sbctl signs it.

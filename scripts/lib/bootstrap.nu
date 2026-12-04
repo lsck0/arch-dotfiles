@@ -4,7 +4,7 @@ use log.nu *
 use state.nu [SYSTEM_REPO LIB_DIR path-kind file-trim nu-bin text-render]
 use system.nu [system-pack system-unpack]
 use platform.nu [platform-groups-all platform-files PLATFORM_NAME_FILE PLATFORM_LOCAL_FILES]
-use profile.nu [profile-owner-add]
+use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant]
 use stage.nu [
     STAGE_KEY_FILE STAGE_ESP_MARKER STAGE_ESP_RUNNING STAGE_ESP_STOPPED STAGE_RESUME STAGE_SUDOERS_DROPIN STAGE_NEXT STAGE_REPORT
     STAGE_LUKS_DEVICE STAGE_UNIT STAGE_MKINITCPIO_DROPIN report-beacon-send stage-sudoers
@@ -48,25 +48,20 @@ const SUBVOLS = [
     ["@libvirt" "/var/lib/libvirt/images"] ["@ollama" "/var/lib/ollama"] ["@docker" "/var/lib/docker"]
 ]
 const LUKS_FORMAT = [--type luks2 --cipher aes-xts-plain64 --key-size 512 --sector-size 4096 --pbkdf argon2id]
-# argon2id's memory cost: cryptsetup's LUKS2 default at most, else a quarter of MemAvailable, so luksFormat on a small
-# machine leaves room for the live iso (its tmpfs holds RAM) instead of being OOM-killed
+# argon2id memory: LUKS2's default, at most a quarter of MemAvailable, or luksFormat beside the live tmpfs is OOM-killed
 const LUKS_PBKDF_MEMORY_MAX_KIB = 1048576
 const LUKS_PBKDF_MEMORY_SHARE = 4
-# the nominal size of the smallest machine the install is tested on, less what firmware and kernel reserve before
-# MemTotal counts it
+# the smallest tested machine's nominal size, less what firmware and kernel reserve before MemTotal counts it
 const RAM_MIN_MIB = 2048
 const RAM_RESERVED_PERCENT = 10
 const MEMINFO = "/proc/meminfo"
 const LUKS_OPEN = [--allow-discards --perf-no_read_workqueue --perf-no_write_workqueue --persistent]
-# kernel-modules-hook from the start: the install stage moves the kernel to the snapshot's, which would otherwise delete
-# the running kernel's modules before the reboot (no modprobe, no nft, so no firewall, until then)
+# kernel-modules-hook from the start, else the install stage's kernel move deletes running modules (no nft) till reboot
 const PACSTRAP = [base linux linux-firmware kernel-modules-hook mkinitcpio btrfs-progs cryptsetup binutils networkmanager sudo git git-lfs zsh zram-generator libfido2 nushell]
 const HOOKS = [base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck]
-# the initrd's systemd reads /etc/hostname, which mkinitcpio's systemd hook leaves out: without it every boot until the
-# root mounts runs as the fallback hostname, archlinux
+# the initrd's systemd reads /etc/hostname, which mkinitcpio's systemd hook leaves out (it boots as archlinux)
 const HOSTNAME_DROPIN = "/etc/mkinitcpio.conf.d/hostname.conf"
-# base/boot/luks's sd-encrypt module list, in place before the first build: without it every build before that module's
-# first apply in the install stage warns about qat_6xxx's missing firmware
+# base/boot/luks's sd-encrypt module list before the first build, else each build warns about qat_6xxx's firmware
 const LUKS_CRYPTO_DROPIN = "/etc/mkinitcpio.conf.d/luks-crypto-modules.conf"
 const CMDLINE_TAIL = "rw zswap.enabled=0 nmi_watchdog=0 slab_nomerge init_on_alloc=1 init_on_free=1 randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1"
 # openssh rides along, so ssh-sk-helper matches the libfido2 and openssl this -Sy brings
@@ -80,9 +75,9 @@ const NETWORK_TIMEOUT_S = 10
 const NETWORK_TRIES = 3
 const NETWORK_BACKOFF = 3sec
 const PING_TIMEOUT_S = 2
+const MIRROR_PROBE_TIMEOUT_S = 2
 const PLATFORM_NEW = "custom"
 const SERVER = "server"
-const PROFILE_CUSTOM = "custom"
 const SBCTL_MODULE = "base/boot/sbctl"
 const ZRAM_MODULE = "base/zram"
 const LOGIN_SHELL = "/usr/bin/zsh"
@@ -245,8 +240,7 @@ def default-route []: nothing -> record {
     ^ip -j -4 route show default | from json | get --optional 0 | default {}
 }
 
-# The default route's gateway as base/networkmanager's home-gateways line: its mac, address and the dhcp server
-# networkd's lease names; the mac alone (trusted, not home) without a lease.
+# The default route's gateway as a home-gateways line: mac, address and dhcp server; the mac alone without a lease.
 def home-gateway-line []: nothing -> any {
     let route = default-route
     if ($route.gateway? | is-empty) or ($route.dev? | is-empty) { return null }
@@ -353,9 +347,7 @@ def user-setup [c: record]: nothing -> nothing {
     }
     let profile = $home | path join .config dotfiles profile.nuon
     if ($c.profile_file | is-not-empty) and not ($profile | path exists) { ^install -Dm644 $c.profile_file $profile }
-    if ($c.profile_file | is-not-empty) and ("secrets" in (open $c.profile_file | get --optional capabilities | default [])) {
-        profile-owner-add $c.username $root
-    }
+    profile-owner-grant $c.username (profile-file-capabilities $c.profile_file) $root
     if ($c.ssh_key | is-not-empty) {
         let keys = $home | path join .ssh authorized_keys
         mkdir ($keys | path dirname)
@@ -408,9 +400,7 @@ def wifi-sae-only []: nothing -> list<string> {
     } | flatten | uniq
 }
 
-# The [802-1x] block for an enterprise iwd network, with mandatory server validation (domain-suffix-match plus the
-# network's own CA, copied into the target as NM_CERTS/<name>.pem, or the system CA store): without it the supplicant
-# hands the user's credentials to any AP broadcasting the SSID.
+# The [802-1x] block for an iwd enterprise network, server validation mandatory so no rogue AP gets the credentials.
 def wifi-eap-section [text: string, name: string]: nothing -> list<string> {
     let method = iwd-get $text Security EAP-Method | str lowercase
     let outer = iwd-get $text Security EAP-Identity
@@ -515,8 +505,7 @@ def target-system [c: record, root_uuid: string]: nothing -> nothing {
     zram-config-render $c | save --force (do $t /etc/systemd/zram-generator.conf)
 }
 
-# base/zram's zram-generator.conf with its option defaults under the machine's options, so the install's first boots
-# swap to zram before its system verb renders the same file.
+# base/zram's zram-generator.conf, so the first boots swap to zram before its system verb renders the same file.
 export def zram-config-render [c: record]: nothing -> string {
     let dir = $c.repo | path join configs $ZRAM_MODULE
     let read = '$options | items {|key, spec| [$key $spec.default] } | into record | to nuon'
@@ -591,10 +580,10 @@ def platform-items [e: record, c: record]: nothing -> list<string> {
 # The profiles/<picked> name and its capabilities; custom has none and copies no file.
 export def bootstrap-profile-resolve [repo: path, e: record, picked: string]: nothing -> record {
     if $picked == $PROFILE_CUSTOM { return {profile: $PROFILE_CUSTOM, profile_file: "", capabilities: []} }
-    let names = glob ($repo | path join profiles *.nuon) | each { path parse | get stem } | sort
+    let names = profile-names $repo
     if $picked not-in $names { die (text-fill $e.invalid {value: $picked, choices: ($names ++ $e.options.value)}) }
-    let file = $repo | path join profiles $"($picked).nuon"
-    {profile: $picked, profile_file: $file, capabilities: (open $file | get --optional capabilities | default [])}
+    let file = profile-file $repo $picked
+    {profile: $picked, profile_file: $file, capabilities: (profile-file-capabilities $file)}
 }
 
 # The picked platform; custom with BOOTSTRAP_SERVER=1 becomes server, both generic (no platforms/ file).
@@ -700,9 +689,8 @@ def answer-password [m: record, e: record, c: record]: nothing -> string {
 def answer-profile [e: record, c: record]: nothing -> record {
     let given = env-or $e.env
     let picked = if ($given | is-not-empty) { $given } else if (assume) { $e.default } else {
-        let named = glob ($c.repo | path join profiles *.nuon) | sort | each {|f|
-            let p = open $f
-            let stem = $f | path parse | get stem
+        let named = profile-names $c.repo | each {|stem|
+            let p = open (profile-file $c.repo $stem)
             [$stem (text-fill $e.file_label {name: ($p.name? | default $stem), capabilities: ($p.capabilities? | default [] | str join ", ")})]
         } | flatten
         let items = $named ++ (options-items $e $c)
@@ -742,9 +730,7 @@ export def answer-groups [e: record, c: record]: nothing -> list<string> {
     $groups
 }
 
-# The live iso's pacman.conf as pacstrap syncs with it. Its [lsck0] is Required, so with the lab down every sync would
-# fail: off the lab the section goes, a homelab machine's install needs it and dies. reachable probes the lab, only
-# when the section is there.
+# The live pacman.conf: its Required [lsck0] fails every sync with the lab down, so it goes; a homelab one dies.
 export def pacman-conf-lsck0 [conf: string, homelab: bool, reachable: closure]: nothing -> string {
     if not ($conf | str contains $"\n($LSCK0_SECTION)") or (do $reachable) { return $conf }
     if $homelab { die "the homelab mirror (mirror.lsck0.dev) does not answer: this machine's install needs its [lsck0] repo; retry once the lab is up" }
@@ -752,8 +738,7 @@ export def pacman-conf-lsck0 [conf: string, homelab: bool, reachable: closure]: 
     $conf | lsck0-drop
 }
 
-# The live pacman.conf with the installed system's ParallelDownloads (an iso ships 5), so pacstrap downloads as wide as
-# the install stage will.
+# The live pacman.conf with the installed system's ParallelDownloads (an iso ships 5), for pacstrap.
 export def pacman-conf-parallel [conf: string, repo: path]: nothing -> string {
     let line = open --raw ($repo | path join $PACMAN_CONF_REPO) | lines | where $it =~ '^ParallelDownloads\s*=' | first
     if ($conf =~ $PARALLEL_DOWNLOADS) { $conf | str replace --regex $PARALLEL_DOWNLOADS $line } else { $conf | str replace --regex '(?m)^\[options\]$' $"[options]\n($line)" }
@@ -910,8 +895,7 @@ def question-stop [m: record, back: bool]: nothing -> string {
     try { dlg --title $s.title --no-tags --default-item ($items | first) --menu $s.text "0" (tui-width) "0" ...$items } catch { "quit" }
 }
 
-# Asks each question in order, running the steps between. An Esc in a dialog (the aborted error) offers back, again or
-# quit: back returns to the last question asked, with every answer so far prefilled, and walks on from there.
+# Asks each question in order, running the steps between; an Esc offers back (answers kept), again or quit.
 export def questions-walk [q: record, c: record]: nothing -> record {
     let m = $q.messages
     mut walk = $q
@@ -954,9 +938,7 @@ def question-defaults [q: record]: nothing -> record {
     | each {|e| [$e.id $e.default] } | into record
 }
 
-# For the review re-walk: each id'd question's current answer becomes its default, so a second pass prefills what was
-# chosen and the user only changes what they want. Profile and platform prefill their name, which answer-* resolves
-# again.
+# For the review re-walk: each id'd question's current answer becomes its default; profile and platform by name.
 export def questions-with-current [q: record, c: record]: nothing -> record {
     let qs = $q.questions | each {|e|
         let current = if $e.id? == null { null } else { $c | get --optional $e.id }
@@ -1031,8 +1013,7 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         return
     }
 
-    # review gate: nothing is written before this, so the user reviews every answer and changes any, as often as they
-    # like, before install. A change re-walks with the current answers prefilled, so dependent steps recompute.
+    # review gate: nothing is written before this; a change re-walks with the current answers prefilled
     if (tui) and not (assume) {
         loop {
             let summary = summary-render $q $c
@@ -1115,7 +1096,7 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         }
         let ucode = if (open --raw /proc/cpuinfo | str contains GenuineIntel) { "intel-ucode" } else { "amd-ucode" }
         let base = $HOMELAB_MIRROR | split row '$' | first
-        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (^curl -fs -m $PING_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE | complete).exit_code == 0 {
+        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (^curl -fs -m $MIRROR_PROBE_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE | complete).exit_code == 0 {
             $"Server = ($HOMELAB_MIRROR)\n(open --raw $MIRRORLIST)" | save --force $MIRRORLIST
         }
         if ($PACMAN_CONF | path exists) {

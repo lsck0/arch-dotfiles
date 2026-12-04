@@ -4,7 +4,8 @@ const SELF = path self
 const PACMAN_DIR = "/etc/pacman.d"
 export const MIRRORLIST = $"($PACMAN_DIR)/mirrorlist"
 export const HOMELAB_FILE = $"($PACMAN_DIR)/homelab-mirror"
-const COUNTRIES_FILE = $"($PACMAN_DIR)/mirror-countries"
+# bootstrap writes it after ranking on the install iso
+export const COUNTRIES_FILE = $"($PACMAN_DIR)/mirror-countries"
 const COUNTRIES = "Germany,France,Switzerland,Austria,Poland,Denmark,Netherlands"
 const MIRRORS_MAX = 30
 const MIRRORS_MIN = 10
@@ -41,8 +42,7 @@ def answers [line: string]: nothing -> bool {
     (^curl -fs -m $PROBE_TIMEOUT_S -r 0-0 -o /dev/null $probe | complete).exit_code == 0
 }
 
-# The lab mirror is plain http and an RFC1918 address: it counts only on a home link or through wg0, never because some
-# host on a foreign network answers at its address.
+# Plain-http RFC1918 lab mirror: only on a home link or wg0, never because a foreign network's host answers there.
 def homelab-reachable [line: string]: nothing -> bool {
     let home = ($HOME_NETWORK | path exists) and (open --raw $HOME_NETWORK | str trim) != ""
     ($home or ($WG_LINK | path exists)) and (answers $line)
@@ -94,7 +94,6 @@ def main [mode: string, line: string = ""]: nothing -> nothing {
         print --stderr $"mirrorlist-update: only ($count) servers, keeping the current list"
         exit 1
     }
-    # the homelab line is plain http, exempt from rank's filter as it is kept only on the home LAN or wireguard;
     # re-probed, so a network change since it was placed (away, wg0 down) does not leave pacman waiting on it
     let kept = $homelab != "" and $homelab in (open --raw $MIRRORLIST | lines) and (homelab-reachable $homelab)
     let first = if $kept { [$HOMELAB_COMMENT $homelab ""] } else { [] }

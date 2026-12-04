@@ -8,8 +8,7 @@ use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT]
 export const meta = {
     deps: [programming/caveman programming/rtk desktop/idle-guards desktop/hyprland llm/vllm llm/ollama]
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
-    # the guard appears after planning on a fresh install; as an input it re-plans the hooks. The MCP servers every
-    # module's mcp-servers merged: one written after this module ran reaches hermes on its next apply
+    # inputs re-plan the hooks when the guard appears after planning, and pick up servers merged after this module ran
     inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json]
 }
 
@@ -39,7 +38,6 @@ const VLLM_KEYS = [model_aliases.vllm providers.vllm]
 const OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 const OLLAMA_KEYS = [model_aliases.ollama providers.ollama]
 const ORCHESTRATOR_SETTINGS = {compression.threshold_tokens: 500000}
-const ANTHROPIC_KEY_SECRET = "configs/secrets/keys/hermes-anthropic.env"
 const REQUIRED_EXTRAS = [anthropic audio-io stt-whisper piper]
 # rewritten by every hermes-agent package update, which may need a venv sync
 const HERMES_LOCK = "/opt/hermes-agent/uv.lock"
@@ -60,19 +58,16 @@ def settings [cfg: record]: nothing -> record {
         delegation.model: $cfg.delegation_model
         # the tui has no hold-to-talk, only a start/stop toggle key
         voice.record_key: "ctrl+space"
-        # the "Help improve Hermes?" dialog answered no; unanswered it blocks every profile's first prompt.
-        # offer_version is OFFER_VERSION in hermes_cli/observability/shared_metrics_consent.py: bump with it, or it asks again
+        # unanswered, the consent dialog blocks the first prompt; offer_version must match hermes' OFFER_VERSION
         telemetry.shared_metrics.enabled: false
         telemetry.shared_metrics.send: false
         telemetry.shared_metrics.offer_version: 2
-        # none: the Nous free tier needs a login Luca does not keep, and a fallback that cannot answer only adds a
-        # failed hop; the local vllm and ollama aliases stay a /model switch away
+        # none: the Nous free tier needs a login Luca does not keep, so a fallback only adds a failed hop
         fallback_providers: []
     }
 }
 
-# voice in both directions: the local whisper for speech in, piper's local voice reading every answer aloud; ctrl+space
-# toggles recording (the SUPER+ALT+a bind sends it to the tmux pane), barge-in stops it when Luca talks over it
+# Local whisper in, piper reading every answer aloud; ctrl+space (sent by SUPER+ALT+a) toggles recording.
 def system-settings [cfg: record]: nothing -> record {
     {
         voice.auto_tts: true
@@ -89,8 +84,7 @@ def homes []: nothing -> record {
     {default: $default, orchestrator: ($default | path join $ORCHESTRATOR), system: ($default | path join $SYSTEM)}
 }
 
-# A profile cloned from ~/.hermes with the skills, settings and key. Its command goes through the hermes on PATH:
-# hermes' own `profile alias` bakes in the venv path of the install it ran under, which the next hermes update removes.
+# A profile cloned from ~/.hermes; its own wrapper, since `profile alias` bakes in a venv path the next update removes.
 def profile [
     name: string, description: string, settings: record, remove: list<string>, mcp: record, skills: list<path>
 ]: nothing -> list<record> {
@@ -108,7 +102,7 @@ def profile [
 def system-agent [settings: record, voice: record, remove: list<string>, mcp: record, skills: list<path>]: nothing -> list<record> {
     [
         (profile system "System agent: always on, drives the desktop, talks." ($settings | merge $voice) $remove $mcp $skills)
-        (file-link scripts/system-agent.sh ($nu.home-dir | path join .local bin hermes-system-agent))
+        (link-commands scripts/hermes-system-agent.sh)
         (unit-file $"services/($SYSTEM_UNIT)" --enable --now)
         (file-copy config/hypr-system-agent.lua ($nu.home-dir | path join .config hypr dropins system_agent.lua) --then (then-step hypr-reload))
     ]
@@ -120,9 +114,7 @@ def extras-key []: nothing -> string {
     [$lock ...$REQUIRED_EXTRAS] | str join " "
 }
 
-# uv sync is a no-op once installed, but pm refuses to get there on a packaged install: once ~/.hermes/tools/facts.json
-# exists (its first sync writes it), it counts the package's system-store tools as not installed. So it runs only when
-# the last sync receipt lacks an extra or predates the package's uv.lock.
+# Syncs the extras only when the receipt lacks one or predates uv.lock: pm mistakes packaged tools for missing ones.
 export def required-extras []: nothing -> nothing {
     # before the first sync it prints prose, which `from json` reads as a string
     let parsed = try { ^hermes pm status | from json } catch { {} }
@@ -133,10 +125,9 @@ export def required-extras []: nothing -> nothing {
     ^hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)
 }
 
-# merges the anthropic key secret into each home's own .env, never clobbering a key it does not own; locked secrets
-# keep the live file instead of dropping it
+# merges the key into each home's .env, keeping keys it does not own; locked secrets keep the live file
 def anthropic-key [home: path]: nothing -> list<record> {
-    let secret = $env.DOTFILES | path join $ANTHROPIC_KEY_SECRET
+    let secret = secret-path keys hermes-anthropic.env
     let file = $home | path join .env
     if not (secret-is-plaintext $secret) {
         return (if ($file | path exists) { [(file-text $file (open --raw $file) --mode 600)] } else { [] })
@@ -151,8 +142,7 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
     let have = try { open ($home | path join config.yaml) } catch { {} }
     # through a mode-600 file, not argv: the mcp specs carry the gated servers' bearer headers
     let input = $home | path join .dot-configure.json
-    # a module that stops declaring a server takes its name out of mcp-servers.json instead of nulling it: a name the
-    # last input set that is gone now but still configured is dropped, a server added by hand never
+    # a server dropped from mcp-servers.json is removed only if the last input set it; hand-added ones stay
     let gone = try { open $input | get mcp | columns } catch { [] }
         | where $it not-in ($mcp | columns) and $it in ($have.mcp_servers? | default {} | columns)
     let mcp = $gone | each {|name| {$name: null} } | into record | merge $mcp
@@ -213,7 +203,7 @@ def skin []: nothing -> any {
     if $p == null { return null }
     let bg = $p.bg | condition-bg
     let raw_fg = $p.fg
-    let accent = $p.c4 | vivify 0.45 0.55
+    let accent = $p.c4 | accent-app
     let alt = $p.c5 | vivify 0.35 0.55
     let cool = $p.c6 | vivify 0.35 0.55
     let status = $bg | shade $SHADE_CHROME

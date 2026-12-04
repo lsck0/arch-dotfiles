@@ -30,8 +30,7 @@ BarWidget {
   hoverFill: true
   hoverCursor: Qt.ArrowCursor
 
-  // the network toggles' status records (scripts/toggles/status.nu), by name; a toggle without one is unknown ("")
-  // and claims nothing. A failed refresh keeps the last records, marked stale on the bar by their age.
+  // the network toggles' status records by name; a failed refresh keeps the last ones, marked stale by their age
   property var toggles: ({})
   property real togglesUpdatedMs: 0
   property string togglesError: ""
@@ -203,9 +202,7 @@ BarWidget {
     connectProc.stdinEnabled = false
   }
 
-  // a toggle started here that has not reported back (ToggleEvents) yet: dimmed but still readable (it is busy, not
-  // disabled), and a press on it ignored rather than flipping it the same way twice; one that dies without reporting
-  // is freed after busyMaxMs
+  // started here, not reported back yet: dimmed, presses ignored so it never flips twice; freed after busyMaxMs
   property var busyToggles: ({})
   readonly property int busyMaxMs: 5 * 60 * 1000
   function toggleBusy(name) { return busyToggles[name] === true }
@@ -310,8 +307,7 @@ BarWidget {
     }
   }
 
-  // Wi-Fi turned on with the panel open: scan now and once more when the radio is up (the first rescan can come too
-  // early); nothing else refreshes the list while the panel stays open
+  // Wi-Fi turned on with the panel open: scan now and again once the radio is up, the first rescan can be too early
   onWifiOnChanged: if (wifiOn && panel.visible) {
     refreshWifiList(true)
     wifiSettleScan.restart()
@@ -482,7 +478,7 @@ BarWidget {
 
               function activate() {
                 if (wifiNet.modelData.active) return
-                // open, or saved: the profile's own secret; a wrong one fails into connectError, then this row's field shows
+                // open or saved: the profile's own secret; a wrong one fails into connectError, then the field shows
                 if (!wifiNet.modelData.secure || (wifiNet.modelData.known && !netRow.pendingConnect && !netRow.connectFailed)) {
                   root.connectTo(wifiNet.modelData.ssid, "")
                   return
@@ -744,8 +740,7 @@ BarWidget {
         text: "ROUTE" + (failed ? " :: ERR" : "")
         foreground: failed ? Colors.urgentText : Colors.accentText
       }
-      // the homelab chip sits beside the routes, toggled on its own: wg0 is a full tunnel (AllowedIPs 0.0.0.0/0) through
-      // the router, which reaches the lab, the house lan and the internet, so while it is up the internet goes out home
+      // the homelab chip toggles alone: wg0 is a full tunnel (AllowedIPs 0.0.0.0/0), so the internet goes out home
       Row {
         width: content.width
         spacing: Style.spacing.xs

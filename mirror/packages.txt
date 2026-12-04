@@ -307,6 +307,7 @@ imagemagick
 impacket
 inkscape
 innoextract
+inotify-tools
 intel-media-driver
 intel-ucode
 inter-font
@@ -628,9 +629,6 @@ python-scikit-learn
 python-scipy
 python-secretstorage
 python-sympy
-python-tree-sitter-html
-python-tree-sitter-javascript
-python-tree-sitter-json
 python-validity-git
 qbe
 qbittorrent

@@ -1,11 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# bootstrap-profile-resolve and bootstrap-platform-resolve against a throwaway repo: custom resolves to no file, a
-# named pick reads its capabilities or its platform's groups, and an unknown pick or server-on-wsl dies. The groups
-# answer unattended and its checklist's width, the install chain's ESP marker, the live pacman.conf's [lsck0] with the
-# lab up and down and its ParallelDownloads, the installed zram-generator.conf rendered from base/zram's defaults
-# under the machine's options, the hostname rule and its message, the secure boot default by Setup Mode, and the LUKS
-# memory cost and RAM floor from /proc/meminfo. The question walk against a scripted dialog: an Esc offers back, back
-# re-asks the previous question prefilled, and a refused answer stays in its box.
+# The install questions resolved and rendered against a throwaway repo, and walked against a scripted dialog.
 use bootstrap.nu [
     bootstrap-profile-resolve bootstrap-platform-resolve answer-groups stage-marker-state pacman-conf-lsck0 pacman-conf-parallel
     timezone-known zram-config-render TUI_WIDTH answer-valid answer-invalid-text question-default questions-with-current
@@ -66,8 +60,7 @@ def platform-cases [repo: path]: nothing -> nothing {
     }
 }
 
-# Unattended, the groups are the question's preset (fonts, absent from this repo, dropped) unless BOOTSTRAP_GROUPS
-# names them; a server keeps its platform's, and an unknown group dies.
+# Unattended, the groups are the preset (fonts, absent here, dropped) unless BOOTSTRAP_GROUPS names them.
 def groups-cases [repo: path]: nothing -> nothing {
     let e = open $QUESTIONS | get questions | where $it.id? == groups | first
     let c = {repo: $repo, server: false, groups: []}
@@ -162,8 +155,7 @@ def zram-cases []: nothing -> nothing {
     }
 }
 
-# One RFC 1123 label: 63 characters pass, 64 and a dash at either end do not, nor another platform's name; the refusal
-# names the rule.
+# One RFC 1123 label: 63 characters pass, 64 and a dash at either end do not, nor another platform's name.
 def hostname-cases []: nothing -> nothing {
     let q = open $QUESTIONS
     let e = $q.questions | where $it.id? == hostname | first
@@ -215,8 +207,7 @@ def memory-cases []: nothing -> nothing {
     assert ($short != null and ($short | str contains "2048")) $"ram: 1 GB must name the minimum: ($short)"
 }
 
-# A dialog on PATH that answers from replies, one "<exit code> <stdout>" line per call, and logs each argv, its
-# arguments split by unit separators, the calls by record separators.
+# Replies are "<exit code> <stdout>" lines; the log splits arguments by unit separators, calls by record separators.
 def dialog-fake [dir: path, replies: list<string>]: nothing -> nothing {
     mkdir ($dir | path join bin)
     $replies | to text | save ($dir | path join replies)

@@ -9,7 +9,7 @@ Singleton {
   // beside, not under, a dir of its own: a watch whose parent is missing at start never sees the file appear
   readonly property string pomoPath: Paths.runtimeDir + "/quickshell-pomodoro.json"
   readonly property string reminderIndexPath: Paths.runtimeDir + "/quickshell-reminders/index.json"
-  readonly property string pomoConfigPath: Paths.home + "/.config/quickshell/pomodoro.json"
+  readonly property string pomoConfigPath: Paths.shellDir + "/pomodoro.json"
 
   readonly property string pomoScript: Paths.script("pomodoro.nu")
 
@@ -123,8 +123,7 @@ Singleton {
     return soonest
   }
 
-  // Reminders show their countdown on the desktop and in the tasks panel too, not only in the overlay. The switch to
-  // second ticks looks one minute tick ahead, since nowSec only moves when this timer fires.
+  // the switch to second ticks looks one minute tick ahead, since nowSec only moves when this timer fires
   Timer {
     interval: root.overlayOpen || root.pomoTicking || root.soonestReminderS - 60 < root.secondsShownBelowS ? 1000 : 60000
     running: root.overlayOpen || root.pomoTicking || root.reminderList.length > 0

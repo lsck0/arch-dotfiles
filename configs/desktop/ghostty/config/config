@@ -9,8 +9,7 @@ confirm-close-surface = false
 quit-after-last-window-closed = false
 
 background-opacity-cells = false
-# ghostty asks the compositor for its blur itself (ext-background-effect-v1); left off, Hyprland blurs every
-# translucent window but this one
+# ghostty asks for its own blur (ext-background-effect-v1); left off, Hyprland blurs every window but this one
 background-blur = true
 
 cursor-style = @CURSOR_STYLE@

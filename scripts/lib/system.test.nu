@@ -1,14 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# A packed and unpacked checkout keeps configs/secrets root-only, and its digest matches the checkout's; a module root
-# never runs a hook of ships only its .nu files, so the copy stays current when its state changes after the pack; one
-# with a root verb in any of its .nu files ships whole, as does one whose detect a root-run module reads. An archive
-# whose entry does not parse never replaces the copy; the digest of the secrets handed to root is the one root derives
-# from what it unpacked. The secrets root may be handed are what the modules' meta.secrets and the platform's wireguard
-# configs name, relative to configs/secrets/keys/ ({host} this machine's name), and nothing that leaves keys/ by an
-# absolute path or a `..`. Of the paths that differ from root's copy, root acts on all but a user-only module's files and
-# .nu files nothing root runs imports; a module root keeps a record of counts as root-run after its system verb is gone.
-# bootstrap.sh and the signing key it names, which adduser verifies a new login's checkout with, ride in the copy and
-# count for root even when the key sits in a user-only module.
+# What root's copy carries and acts on: secrets root-only and handed only from keys/, the digest derived alike.
 use system.nu [system-pack system-unpack system-files root-acts-on system-archive system-secrets system-secrets-digest entry-parses secrets-digest bootstrap-const SECRETS_PREFIX SECRETS_DIGEST ENTRY]
 use std/assert
 

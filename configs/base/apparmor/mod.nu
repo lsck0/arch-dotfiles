@@ -7,14 +7,14 @@ export const meta = {packages: {native: [apparmor apparmor.d]}, volatile: true, 
 const PARSER_CONF = "/etc/apparmor/parser.conf"
 const SYSCTL = "/etc/sysctl.d/99-apparmor.conf"
 const EARLY_POLICY = "/etc/apparmor/earlypolicy"
+const APPARMOR_ENABLED = "/sys/module/apparmor/parameters/enabled"
 const PARSER_LINES = [write-cache $"cache-loc ($EARLY_POLICY)/" Optimize=compress-fast]
 # the kernel's CONFIG_LSM default with apparmor before bpf
 const LSM = "lsm=landlock,lockdown,yama,integrity,apparmor,bpf"
 const USER_DIRS = "../xdg/config/user-dirs.dirs"
 # under the xdg-user-dirs.d chain that tunables/global includes, so every profile sees it before its abstractions
 export const TUNABLES = "tunables/xdg-user-dirs.d/apparmor.d.d/dotfiles"
-# apparmor.d profiles whose /{{,usr/}...} attachment apparmor 4.1.8 loads but never attaches, so they ran unconfined:
-# installed as own profiles with a plain /usr attachment (usr is merged)
+# apparmor.d profiles whose /{{,usr/}...} attachment apparmor 4.1.8 never attaches, reinstalled with a plain /usr one
 export const OVERRIDES = {
     # chromium's px into it found no profile: "profile transition not found" on every native messaging start
     browserpass: "/usr/bin/browserpass"
@@ -45,8 +45,7 @@ def modes []: nothing -> record {
     | reduce --fold {} {|r, acc| $acc | upsert $r.name ($r.flags | split row "," | first) }
 }
 
-# apparmor.d assumes capitalized xdg dirs, ours are lowercase; @{DOTFILES} is the repo checkout the rules name,
-# the same literal for every user, so the system layer reads no user facts.
+# Lowercase xdg dirs for apparmor.d; @{DOTFILES} is one literal for every user, so the system layer reads no user facts.
 export def tunables []: nothing -> string {
     open --raw $USER_DIRS | lines | parse --regex '^(?<var>XDG_[A-Z]+_DIR)="\$HOME/(?<dir>.*)"$'
     | each { $'@{($in.var)}+="($in.dir)"' }
@@ -63,8 +62,7 @@ export def override-text [name: string, source: path]: nothing -> string {
     $"($MARKER)\n($text | str replace --regex $line $'profile ($name) ($OVERRIDES | get $name)')"
 }
 
-# --generated: repo or apparmor.d text in the mode of profiles.conf and manual.conf, which aa also writes in place
-# when it sets a mode; a drift check would keep that copy and its old body after the source changes
+# --generated: aa rewrites the mode in place, so a drift check would keep a stale body after the source changes.
 def own-profile [name: string, text: string, mode: any]: nothing -> record {
     file-text ($ETC | path join $"($name)($OWN_SUFFIX)") ($text | text-mode ($mode | default enforce)) --generated
 }
@@ -118,11 +116,10 @@ export def build []: nothing -> nothing {
     for name in (modes | items {|name, mode| if $mode == enforce and $name not-in $own { $name }} | compact) {
         if not ($ETC | path join $"($name).apparmor.d" | path exists) { rm --force ($ETC | path join disable $name) }
     }
-    # raised after the own profiles' cleanup, so a failed build still leaves those in place; the profiles keep their
-    # last build. Before the first boot with the LSM on (a fresh install) it is pending, run again on the next apply.
+    # raised after the own profiles' cleanup, so a failed build still leaves those in place
     if $built != null and $built.exit_code != 0 {
         let why = $"($built.stdout)\n($built.stderr)" | str trim | lines | last 5 | str join "\n"
-        if (file-trim /sys/module/apparmor/parameters/enabled) != "Y" {
+        if (file-trim $APPARMOR_ENABLED) != "Y" {
             print $why
             print "apparmor: aa-install failed while apparmor is not active in this kernel yet, retried on the next apply"
             exit $EXIT_PENDING
@@ -131,10 +128,7 @@ export def build []: nothing -> nothing {
     }
 }
 
-# Whether name's profile should be loaded in its mode. aa-install builds only for installed programs (no --all), so for
-# an absent one the apparmor package's own stub stays, without <name>.apparmor.d beside it and unconfined by design.
-# Only that case is skipped: an own profile always counts, and so does a stub whose program is installed, so a failed
-# build never leaves an app unconfined unreported.
+# Whether name's profile must load in its mode: false only for the stock unconfined stub of an absent program.
 export def profile-built [name: string, etc: path = $ETC, --own: list<string> = []]: nothing -> bool {
     let stub = $etc | path join $name
     if $name in $own or not ($stub | path exists) or ($etc | path join $"($name).apparmor.d" | path exists) {
@@ -152,20 +146,25 @@ export def modes-wrong [modes: record, built: list<string>, loaded: record]: not
 }
 
 export def load []: nothing -> nothing {
-    if (file-trim /sys/module/apparmor/parameters/enabled) != "Y" {
+    if (file-trim $APPARMOR_ENABLED) != "Y" {
         print "apparmor: not active in this kernel yet, the profiles load on the next boot"
         return
     }
     if (^systemctl reload-or-restart apparmor.service | complete).exit_code != 0 {
         print "note: apparmor: reload failed, see journalctl -u apparmor"
     }
-    let deployed = (try { ^aa-install --list | lines } catch { [] }) | append (own)
-        | each { path basename | str replace --regex '\.apparmor\.d$' "" }
+    let own = own
+    let modes = modes
+    let listed = if (which aa-install | is-empty) { [] } else {
+        let list = ^aa-install --list | complete
+        if $list.exit_code != 0 { error make {msg: $"apparmor: aa-install --list failed:\n($list.stderr | str trim)"} }
+        $list.stdout | lines
+    }
+    let deployed = $listed | append $own | each { path basename | str replace --regex '\.apparmor\.d$' "" }
     let loaded = open --raw /sys/kernel/security/apparmor/profiles | lines
         | parse --regex '^(?<name>\S+) \((?<mode>[^)]*)\)' | reduce --fold {} {|p, acc| $acc | upsert $p.name $p.mode }
-    let own = own
-    let built = modes | columns | where {|n| $n in $deployed and (profile-built $n --own $own) }
-    let wrong = modes-wrong (modes) $built $loaded
+    let built = $modes | columns | where {|n| $n in $deployed and (profile-built $n --own $own) }
+    let wrong = modes-wrong $modes $built $loaded
     if ($wrong | is-not-empty) {
         let lines = $wrong | each { $"apparmor: ($in.name) is ($in.have | default 'not loaded'), expected ($in.want)" }
         error make {msg: ($lines | str join "\n")}

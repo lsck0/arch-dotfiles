@@ -65,8 +65,7 @@ function loadRecent(rows) {
   })
 }
 
-// The recent tiles left to right, each with its slot: per kind the newest `shown` picks other than the one in effect
-// (current: [wallpaper, theme]), wallpapers before themes.
+// recent tiles with slots: per kind the newest `shown` picks but current's [wallpaper, theme], wallpapers first
 function recentTiles(recent, current, shown) {
   function last(kind, inEffect) {
     return recent.filter(function(entry) { return entry.kind === kind && entry.pick !== inEffect }).slice(0, shown)

@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# homelab-render on a fixture lab.json (the values, deterministic whatever the zones' order, refusals), homelab-stale
-# and homelab-write against a throwaway repo, homelab-lab-path and homelab-lab-load with and without a checkout, and
-# the committed platforms/homelab.nu's iso signer matching archrepo.asc and the docs that pin it.
+# Rendering is deterministic whatever the zones' order, and the iso signer matches archrepo.asc and the docs pinning it.
 use homelab.nu [homelab-render homelab-stale homelab-write homelab-lab-path homelab-lab-load homelab-subnet-glob HOMELAB_FILE]
 use ../../platforms/homelab.nu [HOMELAB]
 use std/assert

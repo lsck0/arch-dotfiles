@@ -4,7 +4,11 @@ use state.nu [SYSTEM_STATE xdg]
 
 const PROFILE_KEYS = [capabilities name email gpg_fingerprint]
 export const PROFILE_CAPABILITIES = [secrets]
-export const PROFILE_OWNERS_FILE = $SYSTEM_STATE | path join owners
+# the capability that makes a login an owner
+const PROFILE_OWNER_CAPABILITY = "secrets"
+# the answer for no profile: no file under profiles/, no capability
+export const PROFILE_CUSTOM = "custom"
+const PROFILE_OWNERS_FILE = $SYSTEM_STATE | path join owners
 
 # The profile (PROFILE_FILE first) with its option values; unknown keys or capabilities and root are errors.
 export def profile-load []: nothing -> record {
@@ -36,10 +40,9 @@ export def profile-has [capability: string]: nothing -> bool {
     $capability in (profile-load).capabilities
 }
 
-# Whether an owner (a login with the secrets capability) uses this machine: the system layer reads no profile, so it
-# asks the owners record bootstrap and system-apply keep, also when a user plans it.
+# Whether an owner uses this machine; the system layer reads no profile, so it asks the owners file instead.
 export def profile-owner []: nothing -> bool {
-    if not (is-admin) and $env.DOT_LAYER? != "system" { return (profile-has secrets) }
+    if not (is-admin) and $env.DOT_LAYER? != "system" { return (profile-has $PROFILE_OWNER_CAPABILITY) }
     (try { open --raw $PROFILE_OWNERS_FILE } catch { "" } | str trim) != ""
 }
 
@@ -49,4 +52,24 @@ export def profile-owner-add [login: string, root: string = ""]: nothing -> noth
     mkdir ($owners | path dirname)
     let have = if ($owners | path exists) { open --raw $owners | lines } else { [] }
     if $login not-in $have { $"($login)\n" | save --append $owners }
+}
+
+# The names of the repo's profiles (profiles/*.nuon), sorted; custom is none of them.
+export def profile-names [repo: path]: nothing -> list<string> {
+    glob ($repo | path join profiles *.nuon) | each { path parse | get stem } | sort
+}
+
+# The file of the repo's profile name, "" for custom.
+export def profile-file [repo: path, name: string]: nothing -> string {
+    if $name == $PROFILE_CUSTOM { "" } else { $repo | path join profiles $"($name).nuon" }
+}
+
+# The capabilities a profile file grants; "" (custom) grants none.
+export def profile-file-capabilities [file: string]: nothing -> list<string> {
+    if $file == "" { [] } else { open $file | get --optional capabilities | default [] }
+}
+
+# Records login as an owner (under root) where its profile's capabilities make it one.
+export def profile-owner-grant [login: string, capabilities: list<string>, root: string = ""]: nothing -> nothing {
+    if $PROFILE_OWNER_CAPABILITY in $capabilities { profile-owner-add $login $root }
 }

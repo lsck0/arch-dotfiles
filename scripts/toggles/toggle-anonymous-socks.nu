@@ -2,8 +2,7 @@
 use lib.nu [switch-run]
 use ../../configs/base/tor/scripts/anonymous-socks.nu *
 
-# Anonymous SOCKS: get [--json] prints the state, on, off or toggle switches it, a bare call toggles;
-# check, newnym, proxylist and proxyconf work on the pool.
+# Anonymous SOCKS: get [--json], on, off, toggle (bare call); check, newnym, proxylist, proxyconf, proxyconf-path, slice work on the pool.
 def main [action: string = "toggle", --json] {
     switch-run {
         label: "Anonymous SOCKS"
@@ -25,3 +24,9 @@ def "main proxylist" [] { anonymous-socks-proxylist | print -n }
 
 # the whole proxychains config of the live pool
 def "main proxyconf" [] { anonymous-socks-proxyconf | print -n }
+
+# where up writes that config, which anonymous-socks-proxychains reads
+def "main proxyconf-path" [] { anonymous-socks-proxyconf-path | print }
+
+# the slice anonymous-socks-proxychains puts its scope in
+def "main slice" [] { print $SLICE }

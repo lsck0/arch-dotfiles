@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Generation through the local ComfyUI's API, no editor needed: a tileable PBR texture set, an image, or a 3D mesh.
-# Results land under ~/pictures/comfyui; --json prints the paths for scripts and the Blender panel.
+# Textures, images and meshes through the local ComfyUI's API, no editor; results under ~/pictures/comfyui.
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [xdg]
@@ -16,9 +15,7 @@ const TIMEOUT = 20min
 const FLUX = "flux1-schnell-fp8.safetensors"
 const HUNYUAN = "hunyuan_3d_v2.1.safetensors"
 const TEXTURE_STYLE = "seamless tileable texture, flat top-down view, even diffuse lighting, no shadows, no perspective, highly detailed surface"
-# Hunyuan3D reads a cast shadow or a floor as geometry, so the reference is a cutout; object-prep.py keys it out by the
-# background's colour, on chroma green since no drawn object has it (on white or grey, flux's light grey for "mid-grey",
-# a white or cream object vanished)
+# Hunyuan3D reads shadow and floor as geometry; chroma green, as on white or grey a light object is keyed out too
 const OBJECT_STYLE = "single isolated object, centered, whole object in frame, on a solid flat pure chroma key green screen background, no shadow, no floor, no ground plane, even studio lighting"
 
 def python []: nothing -> path { xdg data comfyui venv bin python }
@@ -152,7 +149,9 @@ def "main 3d" [
     ^(python) ($HERE | path join object-prep.py) $image ($input | path join $staged)
     status "mesh: Hunyuan3D 2.1"
     let label = if $given { $image | path parse | get stem | slug $in } else { slug $text }
-    let mesh = run-graph (hunyuan-graph $staged $"3d/($label)") | where ($it | str ends-with ".glb") | first
+    let mesh = try {
+        run-graph (hunyuan-graph $staged $"3d/($label)") | where ($it | str ends-with ".glb") | first
+    } catch {|e| rm --force ($input | path join $staged); error make $e }
     rm --force ($input | path join $staged)
     if $open { ^uwsm-app -- blender --python-expr $"import bpy; bpy.ops.wm.read_homefile\(use_empty=True\); bpy.ops.import_scene.gltf\(filepath=r'($mesh)'\)" }
     emit {mesh: $mesh, reference: $image} $json

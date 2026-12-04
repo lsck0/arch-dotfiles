@@ -28,15 +28,12 @@ const BLENDS = {
     active_row_bg: 0.06, selection_bg: 0.11, surface_dim: 0.0, surface0: 0.08, surface1: 0.14, overlay0: 0.22
     overlay1: 0.34, subtext0: 0.65
 }
-# herdr draws text in these: overlay0 the secondary lines (a row's branch and agent, unfocused rows, tab names),
-# overlay1 the selected row's number, subtext0 unfocused agent names. A blend short of its floor on selection_bg, the
-# surface nearest the foreground that text sits on, is raised toward the foreground in TEXT_STEP until it reaches it.
+# herdr draws text in these; floors hold on selection_bg, the text surface nearest the foreground
 export const TEXT_FLOORS = {overlay0: $ACCENT_RATIO, overlay1: $TEXT_RATIO, subtext0: $TEXT_RATIO}
 const TEXT_STEP = 0.02
 const RELOAD = path self scripts/herdr-reload.nu
 
-# The first blend of fg into bg from t up that reaches ratio on surface; when fg itself falls short, fg walked toward
-# white or black.
+# The first blend of fg into bg from t up that reaches ratio on surface, else fg walked toward white or black.
 def text-blend [bg: list<float>, fg: list<float>, surface: list<float>, t: float, ratio: float]: nothing -> list<float> {
     let found = blend-floor $bg $fg $surface $t $TEXT_STEP $ratio
     if $found == null { $fg | readable-on $surface --ratio $ratio } else { mix $bg $fg $found }

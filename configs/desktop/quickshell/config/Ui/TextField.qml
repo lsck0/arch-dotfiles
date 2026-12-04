@@ -7,7 +7,7 @@ TextField {
 
   property color foreground: Colors.foreground
   property color accent: Colors.accent
-  property color selectionTint: Style.selectionFillFor(foreground, accent)
+  readonly property color selectionTint: Style.selectionFillFor(foreground, accent)
   property bool password: false
   property real horizontalPadding: Style.spacing.controlPaddingX
   property real verticalPadding: Style.spacing.inputPaddingY

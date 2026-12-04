@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The persona a link event leaves: persona-dispatcher.nu run on a copy whose /run, /etc and /sys paths point into a
-# scratch dir, with systemctl, sysctl, nmcli, resolvectl, ip, nft and systemd-run stubbed to log their argv. Per
-# untrusted_policy and whether the link is trusted, the units started and stopped; a missing or unknown policy file is
-# lockdown-tor, fail closed.
+# The units each event starts and stops per untrusted_policy and trust; a missing or unknown policy is lockdown-tor.
 
 use std/assert
 

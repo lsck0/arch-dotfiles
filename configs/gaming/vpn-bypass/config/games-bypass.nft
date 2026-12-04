@@ -16,6 +16,6 @@ table inet games_bypass {
     # the reroute after the mark keeps the source address picked for the vpn, so give it the physical link's own
     chain postrouting {
         type nat hook postrouting priority srcnat; policy accept;
-        meta mark $game_mark oifname != { "lo", "proton0" } masquerade
+        meta mark $game_mark oifname != { "lo", "@VPN_IFACE@" } masquerade
     }
 }

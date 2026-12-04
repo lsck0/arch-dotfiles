@@ -4,7 +4,7 @@ local WAL = (vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/"
 local MARKER = WAL .. "nvim_theme"
 local STYLE_JSON = (vim.env.XDG_CONFIG_HOME or (vim.env.HOME .. "/.config")) .. "/dotfiles/style.json"
 
--- every themes/*.json by name (theme.test.nu); wal draws a theme no colorscheme ports from its palette
+-- every themes/*.json by name (nvim.test.nu); wal draws a theme no colorscheme ports from its palette
 local COLORSCHEMES = {
     ["alucard"] = "wal",
     ["atuel"] = "wal",
@@ -82,8 +82,7 @@ local COLORSCHEMES = {
     ["zenbones"] = "zenbones",
     ["zenbones-light"] = "zenbones",
 }
--- A variant the colorscheme reads from its config at load; every theme of that colorscheme sets its own, as the
--- plugin keeps the last one.
+-- the plugin keeps the last variant set, so every theme of that colorscheme sets its own
 local EVERFOREST_BACKGROUND = {
     ["everforest-dark"] = "medium",
     ["everforest-dark-soft"] = "soft",
@@ -141,12 +140,9 @@ local NEOVIDE_KEEP = { Normal = true, NormalNC = true }
 -- the sidebar tree is a split like the editor: its window takes Normal's bg, which neovide draws as the same glass
 local SIDEBAR_NORMAL = { NeoTreeNormal = "Normal", NeoTreeNormalNC = "NormalNC", NeoTreeEndOfBuffer = "EndOfBuffer" }
 local CLEAR_FG_BG = { "BufferCurrent", "BufferOffset", "BufferVisible", "StatusLine" }
--- Floats keep the colorscheme's opaque bg (ghostty fills a cell bg opaque), so code over a busy wallpaper stays
--- readable in them. A frame or picker group a colorscheme gives only a fg (ayu's FloatBorder, gruvbox's
--- TelescopeNormal) takes NormalFloat's bg; one it leaves undefined keeps the plugin's own link.
+-- fg-only frame and picker groups (ayu's FloatBorder, gruvbox's TelescopeNormal) take NormalFloat's opaque bg
 local FLOAT_FILL = { "FloatBorder", "FloatTitle", "FloatFooter", "TelescopeNormal", "TelescopeBorder" }
--- snacks paints a notification with Normal and gives its frame only a fg, and defines those groups at the first
--- notification, so they are set here: the body as NormalFloat, the frame in snacks' level colours on it.
+-- snacks defines these at the first notification with Normal and a fg-only frame, so they are set here
 local NOTIFIER_LEVEL_FG = {
     Error = "DiagnosticError",
     Warn = "DiagnosticWarn",
@@ -181,9 +177,7 @@ end
 
 local style = json_read(STYLE_JSON) or {}
 
--- Links followed by hand: with link = false nvim resolves through the current window's winhighlight, so a start on
--- the snacks dashboard (NormalFloat:SnacksDashboardNormal) read the dashboard's bg for NormalFloat. The bound is
--- nvim's own link depth, against a cycle.
+-- links by hand: with link = false nvim resolves through the current window's winhighlight (the dashboard's bg)
 local LINK_DEPTH_MAX = 100
 local function hl_get(name)
     local hl = vim.api.nvim_get_hl(0, { name = name })
@@ -236,8 +230,7 @@ local function background_clear(hl, name)
     vim.api.nvim_set_hl(0, name, hl)
 end
 
--- After every ColorScheme handler. In neovide a cleared Normal bg falls back to near-black, so Normal keeps its bg there
--- and neovide_normal_opacity makes it, and every cell cleared to it, transparent.
+-- After every ColorScheme handler; in neovide a cleared Normal bg is near-black, so neovide_normal_opacity fades it
 local function transparency_apply()
     for _, name in ipairs(CLEAR_BG) do
         if not (vim.g.neovide and NEOVIDE_KEEP[name]) then
@@ -301,7 +294,16 @@ vim.api.nvim_create_autocmd("User", {
 function M.apply(name)
     name = name and name ~= "" and name or DEFAULT
     current = name
-    local colorscheme = COLORSCHEMES[name] or FALLBACK
+    local colorscheme = COLORSCHEMES[name]
+    if not colorscheme then
+        colorscheme = FALLBACK
+        vim.schedule(function()
+            vim.notify(
+                "theme: '" .. name .. "' has no colorscheme entry, falling back to " .. FALLBACK,
+                vim.log.levels.WARN
+            )
+        end)
+    end
     if EVERFOREST_BACKGROUND[name] then
         vim.g.everforest_background = EVERFOREST_BACKGROUND[name]
     end

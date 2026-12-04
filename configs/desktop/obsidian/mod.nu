@@ -38,8 +38,7 @@ export def link [cfg: record] {
     let plugin = $vault | path join .obsidian plugins $REST_ID
     let settings = $plugin | path join data.json
     let vaults = json-read $config | get --optional vaults | default {}
-    # declared on every run with the value already there: a key declared only while missing is dropped, and so
-    # deleted, by the next run, which sees it present
+    # declared every run: a key declared only while missing is deleted by the next run, which sees it present
     let registered = $vaults | transpose id entry | where entry.path? == $vault | get --optional 0
     let vault_id = $registered.id? | default ($vault | hash sha256 | str substring 0..<$VAULT_ID_LENGTH)
     let vault_entry = $registered.entry? | default {path: $vault, ts: (date now | into int | $in // 1_000_000), open: ($vaults | is-empty)}

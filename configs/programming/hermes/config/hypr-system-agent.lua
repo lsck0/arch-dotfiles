@@ -1,6 +1,4 @@
--- programming/hermes' system agent in hyprland, a drop-in (desktop/hyprland loads ~/.config/hypr/dropins/*.lua): a
--- dropdown attached to its tmux session on its own special workspace; hiding it closes the window and only detaches,
--- the agent keeps working
+-- programming/hermes' system agent: a dropdown on its own special workspace, attached to its tmux session
 local mod = "SUPER"
 -- a GTK application id needs a dot: ghostty ignores --class=system-agent and opens a plain tiled window
 local terminal =
@@ -16,8 +14,7 @@ hl.window_rule({
 })
 
 -- code:49 is the key under Esc on every layout: the grave keysym is ^ on a German one and never fires
--- Hiding closes the window, which only detaches tmux: a window left on the hidden special workspace got focus back
--- whenever a quickshell panel closed, and that pulled the workspace into view.
+-- hiding closes the window (tmux only detaches): a hidden one regains focus when a quickshell panel closes
 hl.bind(mod .. " + code:49", function()
     local window = hl.get_windows({ class = "dev.lsck0.system-agent" })[1]
     -- no toggle here: the empty special workspace it showed closed at once, and the window then opened hidden

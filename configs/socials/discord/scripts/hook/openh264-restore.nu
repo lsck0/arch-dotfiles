@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# discord's host points the voice engine at one openh264 build, but its web client keeps another and deletes the
-# host's as unused on every start: put the host's back, from cisco's binary pinned here
+# discord's web client deletes the host's openh264 build as unused on every start: restore it from cisco's pinned binary
 
 use ../../../../../scripts/lib/state.nu [xdg]
 use core.nu [desktop-core]

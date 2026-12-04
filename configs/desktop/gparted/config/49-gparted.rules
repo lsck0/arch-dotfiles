@@ -1,5 +1,4 @@
-// gparted is root driven by the session, and any process of it can type into that window: an admin at the machine
-// authenticates once per few minutes (kept), never unprompted; a remote (ssh) or inactive session gets polkit's default
+// any session process can type into root's gparted window: keep auth only for a local active admin, never skip it
 polkit.addRule(function (action, subject) {
     var isGparted = action.id === "org.gnome.gparted" || action.id === "@ACTION@";
     if (isGparted && subject.local && subject.active && subject.isInGroup("wheel")) {

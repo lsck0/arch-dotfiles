@@ -6,8 +6,7 @@ alias ls = eza
 alias lt = eza -lah --tree
 def ljournal [...args] { lazyjournal -T (date now | format date "%:z") ...$args }
 
-# z and zi come from the zoxide init config.nu sources only when it exists; an alias cannot sit under an if, so the
-# same parse-time check picks whether this module is used
+# z and zi exist only when config.nu sources zoxide's init; an alias cannot sit under an if, so a const picks the use
 module zoxide-aliases {
     export alias cd = z
     export alias cdi = zi

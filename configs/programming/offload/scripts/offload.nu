@@ -1,17 +1,13 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
-# Runs work on the offload target (the desktop) from a client (the notebook): the repo's HEAD plus its working changes
-# travel as a git ref into a bare repo per client there, the command runs in a transient user unit under a sleep
-# inhibitor and streams its output back; a disconnect only detaches. On the target the same verbs act locally.
-# `offload host <verb>` is the target's half: a client calls it over ssh with fixed, quoted arguments and passes
-# anything user-given (the command, paths) as nuon on stdin, so nothing reaches the remote shell unquoted.
+# offload: runs work on the target from a client; user-given input goes as nuon on stdin, never through the remote shell
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 use ($REPO | path join scripts lib state.nu) [xdg file-trim]
 use ($REPO | path join scripts lib usage.nu) [die]
 use ($REPO | path join configs programming offload scripts worker.nu) [
-    admit job-cancel metrics-update metrics-finished path-inside-valid peak-mib units-active unit-name
-    SLICE NICE IO_WEIGHT JOB_FILE JOB_ID LOG_FILE EXIT_FILE KIND_RUN KIND_AGENT
+    admit job-cancel job-cancelled metrics-update metrics-finished path-inside-valid peak-mib units-active unit-name
+    SLICE NICE IO_WEIGHT JOB_FILE JOB_ID LOG_FILE EXIT_FILE KIND_RUN KIND_AGENT RUN_DATE_DIGITS
 ]
 use ($REPO | path join configs programming offload scripts consent.nu) [trust-list trust-revoke]
 use ($REPO | path join configs base ssh scripts wake.nu) [host-reach host-wake knock-open]
@@ -34,8 +30,6 @@ const HERDR_POLL_INTERVAL = 100ms
 # the worker's protocol entry, installed by the system verb on the target
 const WORKER = "/usr/local/lib/offload/worker.nu"
 const REF_PREFIX = "refs/offload"
-# a job id's stamp, MMDD before the time: units-active tells offload's runs from the worker's jobs by it
-const STAMP_DATE_DIGITS = 4
 # finished jobs kept on the target with their logs and refs; older ones go when a new one starts
 const JOBS_KEPT = 50
 const KINDS = [$KIND_RUN $KIND_AGENT]
@@ -150,8 +144,7 @@ def repo-top []: nothing -> path {
     $top.stdout | str trim
 }
 
-# HEAD plus the working tree as one commit on top of it, through a scratch index: HEAD, the index and the worktree
-# stay as they are. Tracked and staged files always, untracked files (ignored ones never) only with all.
+# HEAD plus the working tree as one commit, through a scratch index; untracked files only with all, ignored never.
 def snapshot-create [top: path, all: bool]: nothing -> string {
     let dir = mktemp --directory --tmpdir offload-XXXXXX
     let index = ^git -C $top rev-parse --path-format=absolute --git-path index | str trim
@@ -187,8 +180,7 @@ def master-alive [config: record]: nothing -> bool {
     (do { ^ssh ...(ssh-base $config) -O check $config.host } | complete).exit_code == 0
 }
 
-# Reachable, or woken through the homelab router's wol-pc (base/ssh's wake.nu) and waited for; the first ssh after
-# this opens the shared connection inside the knock window, every later one rides it.
+# Reachable, or woken via the router's wol-pc; the first ssh after this opens the shared connection in the knock window.
 def connect [config: record]: nothing -> nothing {
     if $config.role == $OFFLOAD_ROLE_TARGET or (master-alive $config) or (knock-open $config $PROBE_TRIES) { return }
     print --stderr $"offload: waking ($config.host) ..."
@@ -220,8 +212,7 @@ def host-exec [config: record, verb: string, args: list<string>, --tty]: nothing
     exec ($argv | first) ...($argv | skip 1)
 }
 
-# The url and environment git pushes and fetches to the target's bare repo with: a path on the target itself, ssh
-# over the shared connection from a client.
+# The url and env git uses for the target's bare repo: a local path on the target, else ssh over the shared connection.
 def git-remote [config: record, bare: string]: nothing -> record<url: string, env: record> {
     if not ($bare =~ $TARGET_PATH) { die $"the target reported the repo path '($bare)'" }
     if $config.role == $OFFLOAD_ROLE_TARGET { return {url: $bare, env: {}} }
@@ -273,21 +264,24 @@ def unit-main-pid [job: string]: nothing -> int {
 def jobs-list []: nothing -> table {
     let dir = offload-dir jobs
     if not ($dir | path exists) { return [] }
-    let active = units-active $STAMP_DATE_DIGITS
+    let active = units-active $RUN_DATE_DIGITS
     # the worker keeps its oci jobs in the same dir; only its own gc removes them
     ls $dir | where type == dir | get name | where { $in | path join $JOB_FILE | path exists } | each {|d|
         let job = open ($d | path join $JOB_FILE)
         if $job.kind? not-in $KINDS { return null }
         let exit = file-trim ($d | path join $EXIT_FILE) null
-        let state = if $job.kind == $KIND_AGENT { $KIND_AGENT } else if $job.job in $active { "running" } else if $exit == null {
-            "stopped"
-        } else { $"exit ($exit)" }
-        {job: $job.job, client: $job.client, repo: $job.slug, state: $state, started: $job.started, worktree: $job.worktree}
+        let cancelled = job-cancelled $d
+        let state = if $job.kind == $KIND_AGENT { $KIND_AGENT } else if $job.job in $active { "running" } else if $exit != null {
+            $"exit ($exit)"
+        } else if $cancelled != null { "cancelled" } else { "stopped" }
+        {
+            job: $job.job, client: $job.client, repo: $job.slug, state: $state, reason: $cancelled, started: $job.started
+            worktree: $job.worktree
+        }
     } | sort-by started
 }
 
-# A fresh worktree, or the existing one forced to the commit with its untracked files gone (ignored build output
-# stays, so builds stay incremental). keep_dirty leaves a worktree with changes alone: an agent's work in progress.
+# The worktree forced to commit, untracked files gone, ignored build output kept; keep_dirty leaves a changed one alone.
 def worktree-checkout [bare: path, worktree: path, commit: string, keep_dirty: bool]: nothing -> any {
     if not ($worktree | path exists) {
         ^git --git-dir $bare worktree prune
@@ -303,7 +297,7 @@ def worktree-checkout [bare: path, worktree: path, commit: string, keep_dirty: b
 }
 
 def jobs-prune []: nothing -> nothing {
-    let active = units-active $STAMP_DATE_DIGITS
+    let active = units-active $RUN_DATE_DIGITS
     let done = jobs-list | where job not-in $active
     if ($done | length) <= $JOBS_KEPT { return }
     $done | first (($done | length) - $JOBS_KEPT) | each {|j|
@@ -393,7 +387,8 @@ def "main host attach" [job: string]: nothing -> nothing {
     if $pid > 0 { ^tail --lines=+1 --follow $"--pid=($pid)" $log } else { ^cat $log }
     let code = file-trim ($dir | path join $EXIT_FILE) null
     if $code == null {
-        print --stderr $"offload: ($job) was stopped"
+        let cancelled = job-cancelled $dir
+        print --stderr (if $cancelled == null { $"offload: ($job) was stopped" } else { $"offload: ($job) was cancelled: ($cancelled)" })
         exit 1
     }
     print --stderr $"offload: ($job) exited ($code)"
@@ -408,9 +403,7 @@ def "main host stop" [job: string]: nothing -> nothing {
     print (null | to nuon)
 }
 
-# The job's worktree as it is now, committed on top of its HEAD as the job's result ref. A run's worktree is shared
-# by the repo's runs, so its HEAD must still be the job's commit; an agent's worktree keeps its work across sessions
-# and its own commits.
+# The job's worktree committed on its HEAD as the result ref; a run's shared worktree must still be at the job's commit.
 def "main host snapshot" [job: string]: nothing -> nothing {
     let record = job-record $job
     let head = ^git -C $record.worktree rev-parse HEAD | str trim
@@ -464,8 +457,7 @@ def "main ls" []: nothing -> nothing {
     print (host-call $config ls [] | reject worktree)
 }
 
-# Without paths: the job's worktree as a result ref fetched into this repo. With paths: those files and dirs of the
-# worktree unpacked over this repo's.
+# Without paths: the job's worktree as a result ref here. With paths: those files and dirs unpacked over this repo.
 def "main fetch" [job: string, ...paths: string]: nothing -> nothing {
     let config = config-load
     let job = job-arg $job
@@ -485,8 +477,7 @@ def "main fetch" [job: string, ...paths: string]: nothing -> nothing {
     print --stderr $"offload: fetched ($result.ref): git diff HEAD ($result.ref)"
 }
 
-# An agent session in a herdr workspace on the target, in a worktree of its own per repo; detach with herdr's own
-# key, reattach with offload agent again (a worktree with changes is reopened as it is).
+# An agent session in a herdr workspace on the target, a worktree per repo; detach with herdr's key, rerun to reattach.
 def "main agent" [--untracked]: nothing -> nothing {
     let config = config-load
     let started = job-send $config $KIND_AGENT $untracked []
@@ -506,8 +497,7 @@ def "main forward" [service: string, --port: int]: nothing -> nothing {
     exec ssh ...(ssh-base $config) -N -L $spec $config.host
 }
 
-# The peer's state without waking it: on a client the target's reach and its running jobs, on the target the jobs and
-# the clients they came from.
+# The peer's state without waking it: on a client the target's reach and jobs, on the target the jobs and their clients.
 def "main status" []: nothing -> nothing {
     let config = config-load
     let jobs = if $config.role == $OFFLOAD_ROLE_TARGET { jobs-list } else {
@@ -527,8 +517,7 @@ def "main status" []: nothing -> nothing {
     }
 }
 
-# The worker's protocol (offer, submit, status, get, cancel, gc) as this user, for a script here or a client over
-# ssh: the same entry and job spec the lab's builder uses through its forced command.
+# The worker's protocol as this user: the same entry and job spec the lab's builder uses through its forced command.
 def "main worker" [device: string, command: string]: nothing -> nothing {
     if not ($WORKER | path exists) { die $"no ($WORKER): the worker runs on the offload target" }
     exec $nu.current-exe --no-config-file $WORKER local $device $command
@@ -544,8 +533,7 @@ def "main trust revoke" [device: string]: nothing -> nothing {
     try { trust-revoke $device } catch {|e| die --misuse $e.msg }
 }
 
-# Runs a command on the target in the repo's current state (HEAD plus tracked changes; --untracked adds untracked
-# files): output streams here, ctrl-c or a lost connection only detaches. --detach starts it and returns.
+# Runs a command on the target in the repo's state; --untracked adds untracked files, --detach starts it and returns.
 # untyped: a typed rest makes nu parse `true` or `null` as values and refuse them
 def --wrapped main [...argv]: nothing -> nothing {
     if ($argv | get --optional 0 | into string) in ["-h" "--help"] {

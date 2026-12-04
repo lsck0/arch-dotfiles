@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Migrations: a layer's first run on a machine baselines every one without running it, later ones run once and are
-# recorded, a failing one stays pending, and each layer sees only its own. Baselining a machine that is not fresh
-# would skip changes it still needs, so a layer once initialised never baselines again.
+# Baselining a machine that is not fresh would skip changes it still needs, so an initialised layer never baselines.
 use migrate.nu [migrations-run migrations-pending]
 use ledger.nu [ledger-get ledger-set]
 use std/assert

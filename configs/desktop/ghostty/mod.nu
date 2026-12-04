@@ -14,8 +14,7 @@ export const options = {
 
 const SERVICE = "app-com.mitchellh.ghostty.service"
 const RELOAD = path self scripts/ghostty-reload.sh
-# ghostty draws faint (SGR 2) text as the foreground at faint-opacity over the cell: its default, 0.5, is the lowest,
-# raised in these steps until faint text keeps the dim-text floor (color8's) on the background
+# faint (SGR 2) text is the foreground at faint-opacity: raised from the default until it keeps color8's dim floor
 const FAINT_OPACITY_MIN = 0.5
 const FAINT_OPACITY_STEP = 0.05
 

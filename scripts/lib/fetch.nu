@@ -1,17 +1,15 @@
 # Pinned downloads: files by sha256, git trees by commit.
 
-use state.nu [state-dir path-kind xdg file-trim tmp-dir-run path-swap]
+use state.nu [state-dir cache-dir path-kind file-trim tmp-dir-run path-swap]
 use online.nu [remote-pending]
 
 # git has no retry of its own: a remote's 5xx or 429 gets these waits before the fetch fails (curl retries files itself)
 const GIT_RETRY_WAITS = [5sec 20sec]
-# a dead connection never errors on its own (VM run b2r: a 3 min link drop hung git lfs pull for 2 h): git's own http
-# (a fetch, a partial clone's lazy blob fetch) gives up under 1 kB/s for a minute, as curl's downloads below do, and
-# git-lfs's client after 30 s without a read or write, its default pinned. As -c, they reach git-lfs and its own gits.
+# a dead connection never errors: git http gives up under 1 kB/s for 60 s, git-lfs after 30 s idle; -c reaches lfs
 export const GIT_STALL_LIMITS = [-c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 -c lfs.activitytimeout=30]
 
 def fetch-cache []: nothing -> path {
-    if (is-admin) { "/var/cache/dotfiles/fetch" } else { xdg cache dotfiles fetch }
+    cache-dir fetch
 }
 
 def stamp [dest: path]: nothing -> path {
@@ -27,8 +25,7 @@ export def fetch-file-cached [sha256: string]: nothing -> bool {
     fetch-cache | path join $sha256 | path exists
 }
 
-# Done once HEAD is the commit and every submodule is checked out at its recorded commit: the submodule update runs
-# after the checkout, so an interrupted one shows as - (missing), + (other commit) or U (conflict).
+# Done once HEAD is the commit and every submodule is at its recorded one: an interrupted update shows -, + or U.
 export def fetch-git-done [commit: string, dir: path]: nothing -> bool {
     if (^git -C $dir rev-parse HEAD | complete | get stdout | str trim) != $commit { return false }
     let subs = ^git -C $dir submodule status --recursive | complete
@@ -46,8 +43,7 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
     let cached = fetch-cache | path join $sha256
     if not ($cached | path exists) {
         mkdir ($cached | path dirname)
-        # --retry-all-errors: mirrors drop mid-transfer outside curl's default set; -C - resumes
-        # --speed-limit/--speed-time: a stalled mirror never errors on its own, so under 1 kB/s for a minute is one
+        # mirrors drop mid-transfer outside curl's default retry set; a stall never errors, so 1 kB/s for 60 s is one
         let got = (^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60
             -C - -o $"($cached).part" $url | complete)
         if $got.exit_code != 0 { error make {msg: $"download of ($url) failed: ($got.stderr | str trim | lines | last)"} }

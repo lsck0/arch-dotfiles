@@ -35,6 +35,11 @@ const LINK_PROBE_TIMEOUT_S = 2
 const GLOB_META = '[*?\[{]'
 # a hung theme verb is killed after this; the run goes on
 export const THEME_VERB_TIMEOUT = 60sec
+# how long pipeline-apply waits for a job's result before it checks the timeouts again
+const APPLY_POLL = 1sec
+const CANCEL_PREFIX = "dot-cancel-"
+# a killed module's marker dir outlives its run: one this old belongs to no live job
+const CANCEL_STALE = 1day
 # a module's run result before it ran anything
 const RESULT_NONE = {ok: true, pending: null, log: "", outcomes: [], error: null}
 # a planned row of a module outside the graph: one gone from the repo, or one whose mod.nu does not parse
@@ -43,8 +48,7 @@ const ROW_OUTSIDE = {
     input: "", prev: [], actions: [], error: null
 }
 
-# A line before a phase that can take seconds, so a run at a terminal is not silent for long: on stderr in log-info's
-# shape, recorded at DEBUG only, so it stays out of the journal and dot log. Callers pass fixed text and counts.
+# A stderr line before a slow phase, recorded at DEBUG only so it stays out of the journal and dot log.
 export def pipeline-progress [message: string]: nothing -> nothing {
     let level = $env.DOT_LOG? | default INFO | str uppercase
     # DEBUG and TRACE print it through log-debug, WARN and above print nothing
@@ -52,10 +56,7 @@ export def pipeline-progress [message: string]: nothing -> nothing {
     log-debug $message {kind: progress}
 }
 
-# Whether a module's input shows it converged: it equals the layer's record, or the caller saw this same input while
-# the layer held this same converged record (converged: {input, root}, null without). The second is for a user planning
-# the system layer: root's inputs hash root's paths and secrets, never the user's; any root run that recorded the module
-# since (another checkout, dot apply --system, a reset) changes the record and so ends the skip.
+# Whether input equals the record, or converged {input, root} while root has not rerun it; a user can't hash root input.
 export def input-converged [input: string, recorded: string, converged: any]: nothing -> bool {
     $input == $recorded or ($recorded != "" and $converged == {input: $input, root: $recorded})
 }
@@ -64,11 +65,7 @@ def eval-env [ctx: record]: nothing -> record {
     platform-env $ctx.platform | merge {DOT_LAYER: $ctx.layer, DOTFILES: $ctx.repo}
 }
 
-# Each module's detected option values; only modules of the platform's groups probe (one outside them never runs, and
-# its probe may need what the machine lacks), and the system layer only those root runs a hook of. only: the modules a
-# run touches, which probe with what their cfg.deps carries (meta.deps, meta.reads); null probes every module. The
-# probes run in DETECT_CHILDREN children side by side: parsing the mod.nu files is most of the cost, and one child
-# parses them one after another.
+# Each selected module's detected option values, in DETECT_CHILDREN parallel children; only: these and their deps.
 def detect [ctx: record, modules: table, only: any]: nothing -> record {
     let root = if $ctx.layer == "system" { modules-root-run $modules } else { null }
     let wanted = if $only == null { null } else {
@@ -104,9 +101,7 @@ def --env app-dirs-load [repo: path]: nothing -> nothing {
     | load-env
 }
 
-# The run context for a layer: repo, platform, profile and every discovered module with its resolved options.
-# --progress: a line first, for a run someone waits on. --only: the modules the caller plans or applies; only they and
-# what they read probe their detect, every other module's detected options stay unset.
+# The run context for a layer; --only limits detect to those modules and what they read, the rest stay unset.
 export def --env pipeline-load [repo: path, layer: string, --progress, --only: list<string>]: nothing -> record {
     if $progress { pipeline-progress $"($layer) layer: reading modules" }
     $env.DOT_LAYER = $layer
@@ -146,14 +141,17 @@ export def flatpak-installed []: nothing -> list<string> {
     $listed.stdout | lines | str trim | where $it != ""
 }
 
-export def nix-installed []: nothing -> list<string> {
-    ^nix ...$NIX_FLAGS profile list --json | from json | get elements | columns
+def nix-elements []: nothing -> record {
+    ^nix ...$NIX_FLAGS profile list --json | from json | get elements
 }
 
-# The installed nix packages that came from a nixpkgs commit other than pin: a pin bump moves them, as a fresh install
-# would take them from the new commit.
+export def nix-installed []: nothing -> list<string> {
+    nix-elements | columns
+}
+
+# The installed nix packages from a nixpkgs commit other than pin.
 export def nix-stale [pin: string]: nothing -> list<string> {
-    ^nix ...$NIX_FLAGS profile list --json | from json | get elements | transpose name element
+    nix-elements | transpose name element
         | where {|e| let url = $e.element.originalUrl? | default ""; ($url | str starts-with "github:NixOS/nixpkgs/") and $url != $pin }
         | get name
 }
@@ -166,8 +164,7 @@ def packages-declared [ctx: record, mods: table]: nothing -> table {
     }
 }
 
-# The names of one user kind not installed: all of them when its tool is absent or its listing fails (a nix-daemon
-# down), so only the modules declaring them wait and the plan goes on.
+# The names of one user kind not installed; all when its listing fails (nix-daemon down), so the plan goes on.
 def user-kind-absent [kind: string, names: list<string>, installed: closure]: nothing -> list<string> {
     if ($names | is-empty) { return [] }
     if (which $kind | is-empty) { return $names }
@@ -178,8 +175,7 @@ def user-kind-absent [kind: string, names: list<string>, installed: closure]: no
     if $listed == null { $names } else { $names | where $it not-in $listed }
 }
 
-# What of the declared names is not installed: pacman -T, a group counting when any member is; a kind whose tool is
-# absent or whose listing fails misses every name.
+# What of the declared names is not installed: pacman -T, a group counting when any member is.
 export def packages-absent [declared: table]: nothing -> record {
     let names = {|kind| $declared | get $kind | flatten | uniq }
     let pacman = do $names pacman
@@ -219,8 +215,7 @@ export def packages-gate [declared: table, absent: record]: nothing -> record {
     | uniq | group-by id | items {|id, rows| [$id $"packages missing: ($rows.name | str join ' '); ($PACKAGES_HINT)"] } | into record
 }
 
-# Why a ready module is held back, null when it may run: its own packages, or a dependency that failed or is pending.
-# Only meta.deps hold a module back; a group's order alone does not.
+# Why a ready module is held back, null when it may run; only meta.deps hold it back, a group's order does not.
 export def module-held [m: record, done: record]: nothing -> any {
     if $m.pending? != null { return $m.pending }
     let blocked = $m.deps? | default [] | where {|d| ($done | get --optional $d) not-in [null ok] }
@@ -235,15 +230,16 @@ def waits-on [why: string]: nothing -> list<string> {
     $why | str substring ($WAITS_ON | str length).. | split row ", " | each { split row " " | first }
 }
 
-# The pending lines of this layer's last runs: a full run replaces them, a partial one only its own modules' and the
-# holds of modules it did not plan whose every dependency named now ran ok. keep: modules a full run never plans (root's
-# early phase, run by the install stage), whose lines a full run leaves as they are.
+# The module id of a pending line, "<id>: <why>" as pending-save writes it.
+export def pending-id [line: string]: nothing -> string { $line | split row ": " | first }
+
+# The layer's pending lines after a run; keep: modules a full run never plans (root's early phase), lines kept.
 export def pending-lines [earlier: list<string>, planned: list<string>, results: table, full: bool, keep: list<string> = []]: nothing -> list<string> {
     let ran_ok = $results | where {|r| $r.ok and $r.pending? == null } | get id
-    let kept = if $full { $earlier | where {|l| let id = $l | split row ": " | first; $id in $keep and $id not-in $planned } } else {
+    let kept = if $full { $earlier | where {|l| let id = pending-id $l; $id in $keep and $id not-in $planned } } else {
         $earlier | where {|l|
             let parts = $l | split row ": "
-            let id = $parts | first
+            let id = pending-id $l
             let named = waits-on ($parts | skip 1 | str join ": ")
             $id not-in $planned and (($named | is-empty) or ($named | any { $in not-in $ran_ok }))
         }
@@ -261,13 +257,12 @@ export def pending-save [planned: list<string>, results: table, --full, --keep: 
 # The pending lines both layers' last runs left, the user's first.
 export def pending-recorded []: nothing -> list<string> {
     [(with-env {DOT_LAYER: user} { state-dir }) $SYSTEM_STATE] | uniq
-    | each {|dir| file-lines ($dir | path join $PENDING_FILE) } | flatten | where ($it | str trim) != "" | uniq
+    | each {|dir| file-lines ($dir | path join $PENDING_FILE) } | flatten | uniq
 }
 
-# Of pending lines, {offline: the lines waiting on the network (pending-is-network), waiting: the ids waiting on one of
-# them, however many holds away}.
+# Of pending lines, {offline: those waiting on the network, waiting: ids held by them, however many holds away}.
 export def pending-network [lines: list<string>]: nothing -> record {
-    let rows = $lines | each {|l| let parts = $l | split row ": "; {id: $parts.0, why: ($parts | skip 1 | str join ": "), line: $l} }
+    let rows = $lines | each {|l| let parts = $l | split row ": "; {id: (pending-id $l), why: ($parts | skip 1 | str join ": "), line: $l} }
     let offline = $rows | where { pending-is-network $in.why }
     mut held = $offline.id
     mut waiting = []
@@ -288,8 +283,7 @@ def stamps [dirs: list<string>]: nothing -> record {
     $dirs | each {|d| [$d ($found | get --optional $d | default [] | get --optional entry | default [] | sort | str join "\n")] } | into record
 }
 
-# Whether each link source exists, all in one bounded probe; one that runs out of time (a dead mount) probes each,
-# where a timeout counts as gone.
+# Whether each link source exists, in one bounded probe; on a timeout (a dead mount) each alone, timeout is gone.
 export def links-alive [sources: list<string>]: nothing -> record {
     if ($sources | is-empty) { return {} }
     let batch = do { ^timeout $LINK_PROBE_TIMEOUT_S sh -c $LINK_PROBE probe ...$sources } | complete
@@ -300,8 +294,7 @@ export def links-alive [sources: list<string>]: nothing -> record {
     $sources | zip $alive | into record
 }
 
-# The lib's stamp narrowed to the files a module's evaluation loads: EVAL_LIB and what the modules' mod.nu files reach,
-# transitively. An edit to any other lib file (bench.nu, the cli) leaves every module's input as it was.
+# The lib's stamp narrowed to what module evaluation loads, so an edit to bench.nu or the cli re-runs no module.
 export def lib-stamp [stamp: string, dirs: list<string>]: nothing -> string {
     let seeds = $EVAL_LIB | each {|f| $LIB_DIR | path join $f }
     let mods = $dirs | each { path join mod.nu } | where ($it | path exists)
@@ -401,8 +394,7 @@ def files-stamp [dir: path]: nothing -> string {
     glob ($dir | path join "**" "*") --no-dir | sort | each {|f| $"($f | path relative-to $dir) (open --raw $f | hash sha256)" } | str join "\n" | hash sha256
 }
 
-# root's secrets arrive in a fresh dir each run: their content, not their path, decides whether a module re-runs
-# root gets the secrets as DOTFILES_SECRETS, the user layer git's index of the checkout's keys/ (60M, too much to hash)
+# root hashes DOTFILES_SECRETS' content (a fresh dir each run), the user git's index of keys/ (60M, too much to hash)
 export def secrets-stamp [repo: path]: nothing -> string {
     let dir = $env.DOTFILES_SECRETS? | default ""
     if $dir != "" and ($dir | path exists) { return (files-stamp $dir) }
@@ -423,8 +415,7 @@ export def secrets-stamp [repo: path]: nothing -> string {
     [$index.stdout] ++ $edits | str join "\n" | hash sha256
 }
 
-# Modules the repo no longer has that left outputs in verb's state, for a run over every module. A group dir that is
-# gone too (the secrets submodule not checked out) is left alone.
+# Modules gone from the repo with outputs in verb's state; a gone group dir (secrets not checked out) is left alone.
 export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
     let root = state-dir | path join modules
     if not ($root | path exists) { return [] }
@@ -435,8 +426,7 @@ export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
     }
 }
 
-# A gone module's row: its recorded outputs planned against no declarations, as unlink does. Targets another module
-# records or plans are forgotten, not removed; of a json file merged into, only the keys no other module sets go back.
+# A gone module's row as unlink plans it; targets or json keys another module holds are forgotten, not removed.
 def module-gone-row [ctx: record, id: string, verb: string, force: bool, claimed: list<string>, claimed_keys: list<record>]: nothing -> record {
     let prev = (state-read $id $verb).outputs
     let seen = observe-outputs $prev $ctx.layer
@@ -450,11 +440,7 @@ def package-versions [names: list<string>]: nothing -> record {
     ^pacman -Q ...$names | complete | get stdout | lines | parse "{name} {version}" | each {|p| [$p.name $p.version] } | into record
 }
 
-# Unchanged modules are skipped unevaluated; a disabled one plans its removals, as does one gone from the repo. A link
-# or system verb whose module's packages are not installed is planned pending (--packages-unchecked: the install
-# pass's base/pacman, run before them). --revert-all plans the disabled and gone modules' removals even for a list of ids
-# (the theme pass of a full apply, which names only the linked modules). --converged: id -> {input, root}, see
-# input-converged. --progress: a line before the checks and before the evaluation.
+# Plans verb for ids (all when empty), skipping unchanged modules; --revert-all reverts disabled and gone ones anyway.
 export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: bool, args: list = [], --packages-unchecked, --revert-all, --converged: record, --progress]: nothing -> table {
     for id in $ids { module-get $ctx $id | ignore }
     let converged = $converged | default {}
@@ -619,8 +605,7 @@ def module-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
     $result | insert id $m.id | insert notes $notes | insert ms (since-ms $start)
 }
 
-# A failed module's FAILURES line: its first failed declaration as <verb>/<kind> <target>, else the verb's eval (a
-# module that did not evaluate) or run (one cut short, a timeout).
+# A failed module's FAILURES line: its first failed declaration as <verb>/<kind> <target>, else <verb>/eval or run.
 export def module-failure [result: record, verb: string, unevaluated: bool]: nothing -> string {
     let failed = $result.outcomes | where not ok | get --optional 0
     let step = if $failed != null { $"($failed.kind) ($failed.target | str replace $nu.home-dir '~')" } else if $unevaluated { "eval" } else { "run" }
@@ -635,8 +620,16 @@ def waiting-release [waiting: record, dependents: record, ids: list<string>]: no
     $freed | uniq --count | reduce --fold $waiting {|c, acc| $acc | update $c.value { $in - $c.count } }
 }
 
-# --timeout: a module still running is killed and counts as failed. A held module (module-held) is not run: its result
-# is ok with pending set, and done records it as pending for whatever depends on it.
+# Removes the marker dirs killed modules left behind, CANCEL_STALE after their last marker.
+def cancel-stale-remove []: nothing -> nothing {
+    let pattern = $env.TMPDIR? | default /tmp | path join $"($CANCEL_PREFIX)*"
+    glob $pattern --no-file --no-symlink | each {|dir|
+        # another run may remove it first; another user's is not ours to remove
+        try { if (date now) - (ls --directory $dir | get 0.modified) > $CANCEL_STALE { rm --recursive --force $dir } }
+    } | ignore
+}
+
+# Applies planned rows as parallel jobs; --timeout kills a module still running, which counts as failed.
 export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int, args: list = [], --timeout: duration]: nothing -> table {
     mut done = {}
     mut running = {}
@@ -647,7 +640,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
     let dependents = $pending | each {|m| $m.after | each {|a| {after: $a, id: $m.id} } } | flatten | group-by after
     mut waiting = $pending | each {|m| [$m.id ($m.after | length)] } | into record
     # a timed-out module's marker: apply-module stops at its next action and the job sends nothing
-    let cancel_dir = if $timeout == null { "" } else { mktemp --directory --tmpdir dot-cancel-XXXXXX }
+    let cancel_dir = if $timeout == null { "" } else { cancel-stale-remove; mktemp --directory --tmpdir $"($CANCEL_PREFIX)XXXXXX" }
     mut killed = false
     while ($pending | is-not-empty) or ($running | is-not-empty) {
         let finished = $done
@@ -682,12 +675,10 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
             continue
         }
         let serial_wait = $ready | where serial | is-not-empty
-        # a serial module rewrites a whole shared file (~/.claude.json) without the lock, so it runs alone: while one is
-        # running, start nothing, or a concurrent locked json-merge and its unlocked rewrite clobber each other
+        # a serial module rewrites a shared file (~/.claude.json) unlocked, so nothing else runs beside it
         let running_rows = $planned | where id in ($running | columns)
         let running_serial = $running_rows | any {|m| $m.serial? | default false }
-        # a lock names what its holders cannot share (rustup's downloads and settings): one holder at a time, beside
-        # everything else, where serial would idle the whole pool for it
+        # a lock (rustup's) admits one holder at a time beside everything else, where serial would idle the pool
         let held = $running_rows | each { $in.lock? } | compact
         let lockers = $ready | where {|m| not $m.serial and $m.lock? != null and $m.lock not-in $held } | uniq-by lock | get id
         let free = $ready | where {|m| not $m.serial and ($m.lock? == null or $m.id in $lockers) }
@@ -720,7 +711,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
                 log-warn $"($late): ($verb) still running after ($timeout), killed" {module: $late}
                 result-bare $late {ok: false, error: $"timed out after ($timeout)", ms: ($timeout / 1ms)}
             } else {
-                try { job recv --timeout 1sec } catch { null }
+                try { job recv --timeout $APPLY_POLL } catch { null }
             }
         }
         # a late send from a module already given up on, or from an earlier call's killed job
@@ -753,9 +744,7 @@ def watch-hash [paths: list<string>]: nothing -> string {
     | each {|f| $"($f) (try { open --raw $f | hash sha256 } catch { "unreadable" })" } | str join "\n" | hash sha256
 }
 
-# Each enabled module's barrier (meta.barrier: {run: <its export>, watch: [paths]}), once after a layer's apply when
-# its watched paths changed since it last ran, its last run failed or force. The record keeps the hash after the run,
-# so what the barrier writes itself is no change, and when it last went through.
+# Runs each barrier whose watched paths changed, last failed or force; the hash taken after it ignores its own writes.
 export def barriers-run [ctx: record, force: bool]: nothing -> list<record> {
     $ctx.modules | where {|m| $m.cfg.enable and not $m.broken and $m.meta.barrier? != null } | each {|m|
         let file = state-path $m.id barrier

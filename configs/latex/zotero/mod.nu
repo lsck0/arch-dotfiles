@@ -56,8 +56,7 @@ export def link [cfg: record] {
         ($profiles | each {|dir|
             [(file-render config/user.js ($dir | path join user.js) $prefs) (fetch-file $BBT_URL $BBT_SHA256 ($dir | path join $xpi))]
         })
-        # the auto-export runs only on a library change, so an unchanged library never gets its file
-        # better bibtex answers the export; its download may still be pending (offline), then the export waits too
+        # the auto-export runs only on a library change, so an unchanged library would never get its file
         (if ($profiles | is-not-empty) and not ($bib | path exists) {
             step library-export $bib --requires ($profiles | first | path join $xpi)
         })
@@ -91,6 +90,7 @@ export def library-export [bib: path]: nothing -> nothing {
         mkdir ($bib | path dirname)
         try { http get --raw $BBT_EXPORT | save --force $bib; null } catch {|e| $e.msg }
     } else { "zotero's better bibtex did not answer; dot apply latex/zotero again once zotero starts" }
-    if $started != null { ^kill $started }
+    # timeout already ended zotero when the export ran past EXPORT_TIMEOUT
+    if $started != null and (ps | where pid == $started | is-not-empty) { ^kill $started }
     if $export != null { error make {msg: $export} }
 }

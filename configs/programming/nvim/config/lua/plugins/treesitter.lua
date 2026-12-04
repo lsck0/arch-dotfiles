@@ -18,14 +18,12 @@ return {
                 pattern = "TSUpdate",
                 callback = function()
                     local parsers = require("nvim-treesitter.parsers")
-                    -- nyangine's plugin owns the grammar's path; its own TSUpdate hook fires while this module is still
-                    -- loading and is lost, so the parser installed for nya would fail every update
+                    -- nyangine's own TSUpdate hook fires while this module loads and is lost, so nya would fail updates
                     local has_nya, nya = pcall(require, "nyangine.treesitter")
                     if has_nya then
                         parsers.nya = { install_info = { path = nya.grammar_directory(), queries = "queries" } }
                     end
-                    -- kulala.nvim registers kulala_http only while installing it; once installed the updater
-                    -- would fail on it ("Parser not available"), so its config lives here too
+                    -- kulala registers kulala_http only while installing it; the updater then fails on it
                     local kulala = vim.fs.joinpath(vim.fn.stdpath("data"), "lazy", "kulala.nvim", "lua", "tree-sitter")
                     if vim.uv.fs_stat(kulala) then
                         parsers.kulala_http = {

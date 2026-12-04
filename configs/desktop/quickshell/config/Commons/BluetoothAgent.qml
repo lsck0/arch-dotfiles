@@ -4,9 +4,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 
-// the shell's one BlueZ pairing agent (scripts/bluetooth-agent.py), shared by every bar's network panel. request is
-// the open question bluez asked ({id, type, device, name, passkey}) or null; respond answers it. A request that
-// arrives with no network panel open opens the main bar's.
+// the shell's one BlueZ pairing agent (scripts/bluetooth-agent.py); a request with no panel open opens the main bar's
 Singleton {
   id: root
 

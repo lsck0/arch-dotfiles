@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# amdgpu syncs the pipes of outputs with the same timing; powering them off together left one tied to a master already
-# off ("syncd with disabled master pipe"), and that screen stayed dark on wake. One output at a time, the first
-# listed off last and on first.
+# amdgpu syncs same-timing outputs; switched together one stays dark on wake. One at a time, first off last, on first.
 
 const OUTPUT_SETTLE = 200ms
 const IPC_TIMEOUT = "3s"

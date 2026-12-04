@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The banner of a chain stopped before config names the failure, that it is disarmed, the way online (a root edit where
-# the platform's options are root's, which dot set refuses) and the resume, within a tty's lines; the install stage's
-# next step follows the install pass file, not dot's exit code. A chain that ends with modules waiting on the network
-# says so, and why, where DNS-over-TLS was blocked or portmaster resolved no names.
+# A stopped chain's banner names the failure, the way online and the resume within a tty's lines.
 use stage.nu [install-banner config-banner pending-banner stage-argv stage-next stage-sudoers STAGE_RESUME]
 use online.nu [OFFLINE_PENDING DNS_TLS_PENDING DNS_TLS_BLOCKED PORTMASTER_PENDING PORTMASTER_BLOCKED]
 use std/assert

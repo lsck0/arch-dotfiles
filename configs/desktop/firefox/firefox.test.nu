@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Every theme through pywalfox's own derivation (its dark and light templates, from the slots pywalfox-slots writes):
-# text holds 4.5:1 on the frame, the toolbar and popups, and the url bar, the highlight 3:1 against its text; the
-# extensions_off picks match policies.json's force_installed ids.
+# Every theme through pywalfox's derivation: text holds 4.5:1, the highlight 3:1; extensions_off match force_installed.
 
 use mod.nu [FORCED_EXTENSIONS pywalfox-slots pywalfox-brighten PYWALFOX_POPUP PYWALFOX_FIELD PYWALFOX_FRAME_LIGHT]
 use ../../core/wallust/scripts/palette.nu [hex-to-rgb contrast]

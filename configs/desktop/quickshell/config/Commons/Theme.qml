@@ -14,8 +14,7 @@ QtObject {
   // no text in the shell is set smaller: below it the glyphs lose their counters on a 1.0 scale panel
   readonly property int fontSizeMin: 11
   readonly property int fontSizeMax: 32
-  // every theme.json knob by its key: [section, default, min, max, integer]. A missing or invalid key takes the
-  // default, so a deleted key reverts
+  // every theme.json knob: [section, default, min, max, integer]; a missing or invalid key takes the default
   readonly property var knobs: ({
     "backgroundValueMin": ["palette", Palette.BG_VALUE_MIN, 0, 1],
     "backgroundValueMax": ["palette", Palette.BG_VALUE_MAX, 0, 1],

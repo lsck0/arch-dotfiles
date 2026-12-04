@@ -156,8 +156,7 @@ QtObject {
   }
   readonly property TranslucencyTokens translucency: TranslucencyTokens {}
 
-  // one set for the whole shell, all 0 under the power saver or with fx_motion off. Scroll positions and swapped
-  // results do not animate
+  // one set for the whole shell, all 0 under the power saver or with fx_motion off
   component MotionTokens: QtObject {
     readonly property bool enabled: !Power.saver && Prefs.motion
     // hover and press fills, focus rings, list selection, knob size
@@ -239,8 +238,10 @@ QtObject {
           const json = JSON.parse(text || "{}")
           const parts = String(json.css || "").match(/-?\d+(?:\.\d+)?/g) || []
           const n = parts.length > 0 ? Number(parts[0]) : Number(json.int)
+          // no number (hyprctl silent outside Hyprland, e.g. settings-only under Plasma) keeps the default quietly
           if (isFinite(n) && n >= 0) root.gapsOut = Math.max(0, Math.round(n / 2))
         } catch (e) {
+          console.warn("Style: gaps_out parse failed:", e)
         }
       }
     }

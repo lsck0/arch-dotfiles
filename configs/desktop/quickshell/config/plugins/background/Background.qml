@@ -27,8 +27,7 @@ Item {
   property int revealStartedVersion: -1
   property real revealProgress: 1
 
-  // the change: a feathered slanted wedge opens from the centre over the new image, which settles from a slight
-  // zoom while the old one dims; motion off makes it instant
+  // a feathered slanted wedge opens over the new image while the old dims; motion off makes it instant
   readonly property int duration: Style.motion.ambient
   readonly property int easing: Easing.InOutCubic
   // the palette follows when the wedge is half open
@@ -282,8 +281,7 @@ Item {
         }
       }
 
-      // two hairlines on the wedge's half-open edge with a gradient halo instead of a blurred layer; they come in as
-      // the wedge opens and are gone when it covers the screen
+      // hairlines with a gradient halo instead of a blurred layer, gone once the wedge covers the screen
       Item {
         width: wedge.diagonal
         height: wedge.diagonal

@@ -85,8 +85,7 @@ const CAPITALIZED = [Desktop Documents Downloads Music Pictures Projects Public 
 const USER_DIRS = path self config/user-dirs.dirs
 const PLASMA_MENU = "/etc/xdg/menus/plasma-applications.menu"
 
-# A dir user-dirs.dirs names (DOCUMENTS, VIDEOS, ...), read from the repo: xdg-user-dir answers $HOME until this
-# module's copy lands, and a fresh install's first run plans every module before it applies any.
+# A dir user-dirs.dirs names (DOCUMENTS, ...), from the repo: xdg-user-dir answers $HOME until this module applies.
 export def user-dir [name: string]: nothing -> path {
     let pattern = '^XDG_' + $name + '_DIR="\$HOME/(?<dir>.*)"$'
     let dir = open --raw $USER_DIRS | lines | parse --regex $pattern | get --optional 0.dir
@@ -94,8 +93,7 @@ export def user-dir [name: string]: nothing -> path {
     $nu.home-dir | path join $dir
 }
 
-# program: the file whose presence means the tool is here; a link waits for it, so $HOME holds no link to a dir only
-# home-dirs would make for a tool nobody installed. meta.inputs lists the column, so an install re-plans this module
+# program: the file that shows the tool is installed; its link waits for it, and meta.inputs re-plans on an install
 const RECLAIM = [
     [name target mode program];
     # the install stage runs npm (obs, mason) before the session's environment.d exists; app-dirs.conf covers it after
@@ -104,8 +102,7 @@ const RECLAIM = [
     [.ansible .local/share/ansible move /usr/bin/ansible]
     # DOTNET_CLI_HOME moves the sdk's dir, but the runtime's X509 store hardcodes ~/.dotnet/corefx
     [.dotnet .local/share/dotnet link /usr/bin/dotnet]
-    # these honour CARGO_HOME, RUSTUP_HOME, ELAN_HOME, GHCUP_USE_XDG_DIRS and OPAMROOT, but the install stage runs them
-    # before environment.d exists (as .npm), so a link covers every context instead of an app-dirs.conf line
+    # these honour their *_HOME vars, but the install stage runs them before environment.d exists, so a link instead
     [.cargo .local/share/cargo link /usr/bin/cargo] [.rustup .local/share/rustup link /usr/bin/rustup]
     [.elan .local/share/elan link /usr/bin/elan] [.ghcup .local/share/ghcup link /usr/bin/ghcup]
     [.opam .local/share/opam link /usr/bin/opam]
@@ -123,6 +120,8 @@ const RECLAIM = [
     [.librewolf .local/share/librewolf link /usr/bin/proton-pass] [.mozilla .local/share/mozilla link /usr/bin/firefox]
     [.zen .local/share/zen link /usr/bin/zen-browser]
     [.minecraft .local/share/minecraft link /usr/bin/minecraft-launcher]
+    # the launcher script hardcodes its SCRIPT_HOME_DIR
+    [.d2launcher .config/d2launcher link ~/.local/share/d2launcher/d2launcher]
     [.xlcore .local/share/xlcore link /usr/bin/xivlauncher-core] [.wine .local/share/wine link /usr/bin/wine]
     [.ZAP .local/share/ZAP link /usr/bin/zaproxy]
     # gtk reads ~/.themes and nss writes ~/.pki for whichever app links them
@@ -143,6 +142,8 @@ const RECLAIM = [
     [.gemini .local/share/gemini link /usr/bin/gemini] [.copilot .local/share/copilot link /usr/bin/copilot]
     # copilot's skills dir, which the skills cli fills (programming/caveman)
     [.agents .local/share/agents link /usr/bin/copilot]
+    # honours HERMES_HOME, but programming/hermes runs it in the install stage before environment.d exists, so a link
+    [.hermes .local/share/hermes link /usr/bin/hermes]
     [.caido-mcp .local/share/caido-mcp link /usr/bin/caido-mcp-server]
     [.lmmsrc.xml .config/lmms/lmmsrc.xml link-file /usr/bin/lmms]
     [.viminfo .local/state/vim/viminfo link-file /usr/bin/vim]
@@ -163,8 +164,7 @@ def home [...parts: string]: nothing -> path {
     $nu.home-dir | path join ...$parts
 }
 
-# The places panel's marks; gtk: also a gtk-3.0 sidebar bookmark, which for gtk's built-in xdg dirs is only their label:
-# it names those by their (lowercase) directory otherwise. Desktop is no built-in there, so a bookmark would double it
+# The places panel's marks; gtk: a sidebar bookmark, which only relabels gtk's built-in dirs (Desktop is none of them).
 def places [nas: bool, projects: bool]: nothing -> list<record> {
     let h = $"file://($nu.home-dir)"
     let rows = [
@@ -237,9 +237,7 @@ export def link [cfg: record] {
             # the portal reads its routing only at start
             (file-copy config/hyprland-portals.conf ($portals | path join hyprland-portals.conf)
                 --then (unit-restart xdg-desktop-portal.service --if-running))
-            # kde's open-with dialog and every kservice menu read $XDG_MENU_PREFIX applications.menu, which uwsm
-            # names after the compositor; plasma's file is the one with categories, and ksycoca rebuilds when the dir
-            # changes
+            # kde's open-with reads $XDG_MENU_PREFIX applications.menu, which uwsm names after the compositor
             (if ($PLASMA_MENU | path exists) { files-into ($config | path join menus) config/hyprland-applications.menu })
         ]})
         # a user kde-portals.conf replaces plasma's whole file, so it repeats plasma's lines
@@ -275,8 +273,7 @@ def reclaim-wanted [r: record]: nothing -> bool {
     $r.program | path expand | path exists
 }
 
-# The dir a link reclaim needs in place: a link to nothing fails every mkdir through it, a tool's own and that of a
-# file a module writes there.
+# The dir a link reclaim needs in place: a link to nothing fails every mkdir through it.
 def reclaim-parent [r: record]: nothing -> any {
     if not (reclaim-wanted $r) { return null }
     let target = reclaim-target $r

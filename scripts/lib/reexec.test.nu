@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The state lock dot.nu takes before it hands an apply on: the argv it is given runs under the flock with DOT_LOCK
-# naming it, and a run that already holds the lock goes on without a re-exec.
+# The apply runs under the flock with DOT_LOCK naming it; a run already holding the lock goes on without a re-exec.
 use std/assert
 
 # A shell that prints DOT_LOCK and whether the lock is free to a third process.

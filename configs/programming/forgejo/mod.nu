@@ -2,8 +2,6 @@ use module.nu *
 
 export const meta = {packages: {pacman: [tea]}}
 
-const SECRET = "configs/secrets/keys/forgejo.env"
-
 # locked secrets keep the live file instead of dropping it
 def kept [target: path]: nothing -> any {
     if ($target | path exists) { open --raw $target } else { null }
@@ -11,7 +9,7 @@ def kept [target: path]: nothing -> any {
 
 export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
-    let secret = $env.DOTFILES | path join $SECRET
+    let secret = secret-path keys forgejo.env
     let store = xdg config git forgejo-credentials
     let inc = xdg config git forgejo.inc
     let tea = xdg config tea config.yml
@@ -55,7 +53,7 @@ def keys-local []: nothing -> list<string> {
 
 # Adds the owner's ssh public keys to the Forgejo account; away from the LAN and wireguard it exits pending.
 export def keys-register []: nothing -> nothing {
-    let secret = $env.DOTFILES | path join $SECRET
+    let secret = secret-path keys forgejo.env
     if not (secret-is-plaintext $secret) { return }
     let f = env-file-load $secret
     let api = $"($f.FORGEJO_URL)/api/v1/user/keys"

@@ -1,7 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for the nushell pitfalls lint (what each pattern flags, and the lines it must leave alone) and the
-# fail-closed lint, and a platform's options file resolved over its modules.
-use gate.nu [patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors]
+# Each pattern flags its cases and leaves the lines it must leave alone; simulation knobs stay out of the engine.
+use gate.nu [patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs]
 use std/assert
 
 const REPO = path self ../..
@@ -85,7 +84,7 @@ def linked-relative-check [] {
         assert equal $got $c.wants $"linked, ($c.name): got lines ($got | to nuon), wants ($c.wants | to nuon)"
     }
     let linked = linked-scripts | each { path relative-to $REPO }
-    for f in [configs/base/apparmor/scripts/aa.nu configs/desktop/quickshell/config/scripts/alert.nu scripts/dot.nu] {
+    for f in [configs/base/apparmor/scripts/aa.nu configs/desktop/quickshell/config/scripts/capture.nu scripts/dot.nu] {
         assert ($f in $linked) $"linked scripts miss ($f)"
     }
     for f in [scripts/mod.nu scripts/extract.test.nu configs/base/apparmor/mod.nu] {
@@ -128,7 +127,23 @@ def platform-options-check [] {
     }
 }
 
+# A simulation knob in engine code is a finding, in a test or a doc none; the knob spelled out of the lint's sight here.
+def sim-knobs-check [] {
+    let knob = ["DOT" SIM HANG] | str join "_"
+    let repo = mktemp --directory --tmpdir dot-gate-sim-XXXXXX
+    ^git -C $repo init --quiet
+    mkdir ($repo | path join scripts lib)
+    $"let x = $env.($knob)\n" | save ($repo | path join scripts lib engine.nu)
+    $"let x = $env.($knob)\n" | save ($repo | path join scripts lib engine.test.nu)
+    $"set ($knob) in a test\n" | save ($repo | path join AGENTS.md)
+    let got = lint-sim-knobs $repo | each { split row ":" | first 2 | str join ":" }
+    rm --recursive --force $repo
+    assert equal $got ["scripts/lib/engine.nu:1"] $"sim knobs: ($got | to nuon)"
+    assert equal (lint-sim-knobs) [] "sim knobs: the repo's engine branches on one"
+}
+
 def main [] {
+    sim-knobs-check
     platform-options-check
     test-warnings-check
     pitfalls-check

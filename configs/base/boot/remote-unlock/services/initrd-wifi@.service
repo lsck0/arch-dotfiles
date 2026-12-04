@@ -1,0 +1,26 @@
+# Started per wireless interface by initrd-wifi.rules, which the image carries as 90-initrd-wifi.rules
+[Unit]
+Description=Initrd WiFi on %I for remote unlock
+ConditionPathExists=/etc/initrd-release
+DefaultDependencies=no
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device systemd-udevd.service
+Before=cryptsetup-pre.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/wpa_supplicant -i %I -c /etc/wpa_supplicant/initrd.conf
+
+[X-SystemdTool]
+
+InitrdCall=add_module iwlmvm?
+InitrdCall=add_module iwldvm?
+InitrdCall=add_module iwlmld?
+# mac80211 requests its ciphers at runtime (ccmp, gcmp, bip); base/boot/luks's CRYPTO_MODULES leaves them out
+InitrdCall=map add_module ccm? gcm? cmac?
+
+InitrdPath=/etc/wpa_supplicant/initrd.conf source=/etc/mkinitcpio-systemd-tool/config/initrd-wifi.conf
+InitrdPath=/etc/udev/rules.d/90-initrd-wifi.rules source=/etc/mkinitcpio-systemd-tool/config/initrd-wifi.rules
+
+InitrdPath=/usr/lib/firmware/regulatory.db optional=yes
+InitrdPath=/usr/lib/firmware/regulatory.db.p7s optional=yes

@@ -5,15 +5,17 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 - `config/shell.qml`: one `Bar` per screen, loads `plugins/Plugins.js` (summon ids), owns the `shell` and
   `discord` IPC targets; every other target lives in the plugin or `Commons/` singleton it drives.
 - `plugins/<feature>/`, `Commons/` (singletons: palette, style, audio, tasks, timers, calendar, notes), `Ui/` (shared
-  widgets), `scripts/` (helpers the plugins call; `scripts/lib/shell.nu` holds their action notification, bounded
-  IPC call, atomic state write, JSON progress lines and timer epochs; `Util.actionNotify` is the QML side of the
-  notification), `services/` (`AppLibrary`, `AppSearch`), `shaders/` (baked by `restart.nu prepare`), `sounds/`.
+  widgets), `scripts/` (helpers the plugins call by path; only those a keybind, skill or terminal runs are on PATH,
+  as `qs-<name>` (`link-commands --prefix` in `mod.nu`); `scripts/lib/shell.nu` holds their action notification,
+  bounded IPC call, atomic state write, JSON progress lines, timer epochs and the checkout (`dotfiles-repo`);
+  `Util.actionNotify` is the QML side of the notification), `services/` (`AppLibrary`, `AppSearch`), `shaders/`
+  (baked by `restart.nu prepare`), `sounds/`. The QML test harness is `../test/qml-test.nu`, outside the installed tree.
 - IPC: `quickshell ipc -p ~/.config/quickshell show` lists every target; panels open with
   `quickshell ipc call shell summon <id> <json>` (`{}` without a payload; the argument is required) or
   `quickshell ipc call bar open <panel>`.
 - Settings window (`plugins/settings/`): a UI over `dot set --json` and `dot status --json`; MACHINE (the platform
   file's keys, `fixed` ones read only), quick toggles (led by an open block: the keybind list, wallpaper and theme
-  pickers, found by search too), system, then every module's options. `schema.test.nu` covers `Schema.js`.
+  pickers, found by search too), system, then every module's options. `desktop.test.nu` covers `Schema.js`.
 - Bar tray: pinned icons, then the drawer; unpinned icons past its cap and hidden ones fold into one `+N` slot that
   opens the manage popup, so a hidden icon can always come back.
 - Options in `mod.nu` reach the shell as generated json beside the tree (`bar.json` the bar layout, `notify.json`,

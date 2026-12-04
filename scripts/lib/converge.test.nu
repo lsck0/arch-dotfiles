@@ -1,7 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for plan-module, state-write and the ledger diff: pure records in, actions and state records out.
-use converge.nu [plan-module json-claims state-write state-read recorded-hashes ask-batch apply-module observe]
-use state.nu [state-dir]
+# Pure records in, actions and state records out; a restored original and a truncated record are in sim.test.nu.
+use converge.nu [plan-module json-claims state-write state-read ask-batch apply-module observe]
 use module.nu [file-text json-merge json-set exec step unit-enable root-decides]
 use ledger.nu [ledger-diff ledger-remove ledger-get ledger-set]
 use std/assert
@@ -87,33 +86,6 @@ def orphan-cases []: nothing -> nothing {
         let a = plan-module $ID [] [($unit | update state $c.0)] {paths: {}, units: {dot-test.service: $c.1}} {} $REPO false | first
         assert equal $a.kind $c.2 $"orphan unit ($c.0), ($c.1) now: planned ($a.kind), wants ($c.2)"
     }
-}
-
-# A removed file whose preserved original goes back: the original lands even when the file was its dir's only one,
-# and a dir left empty with no original to restore is pruned.
-def restore-cases [work: path]: nothing -> nothing {
-    let want = sha $CONTENT
-    let target = $work | path join restore nested file
-    let aside = $work | path join aside-original
-    mkdir ($target | path dirname)
-    $CONTENT | save --force $target
-    "original\n" | save --force $aside
-    let seen = {paths: {$target: {target: $target, type: file, hash: $want, link: null, mode: "644"}}, units: {}}
-    let prev = [{kind: file, target: $target, hash: $want, source: null, aside: $aside}]
-    let removed = plan-module $ID [] $prev $seen {} $REPO false | first
-    assert equal $removed.kind "remove" $"restore: planned ($removed.kind), wants remove"
-    let done = apply-module [$removed] ($work | path join restore-module) user | first
-    assert $done.ok $"restore: remove failed: ($done.error)"
-    assert equal (open --raw $target) "original\n" "restore: the original did not come back into its emptied dir"
-
-    let lone = $work | path join prune nested file
-    mkdir ($lone | path dirname)
-    $CONTENT | save --force $lone
-    let seen = {paths: {$lone: {target: $lone, type: file, hash: $want, link: null, mode: "644"}}, units: {}}
-    let removed = plan-module $ID [] [{kind: file, target: $lone, hash: $want, source: null}] $seen {} $REPO false | first
-    let done = apply-module [$removed] ($work | path join restore-module) user | first
-    assert $done.ok $"prune: remove failed: ($done.error)"
-    assert not (($lone | path dirname) | path exists) "prune: a dir left empty was kept"
 }
 
 def fold-cases [work: path]: nothing -> nothing {
@@ -244,8 +216,7 @@ def then-once-cases [work: path]: nothing -> nothing {
     assert ($failed | all { not $in.ok }) "a failed shared --then left some of its actions ok, so they would not retry"
 }
 
-# A merge records what each key held before dot set it; a key no longer declared, or the whole merge retired, goes
-# back to that, but a hand edit since stays, and a record from before keys were tracked is never undone.
+# A retired key goes back to what it held before dot set it, but a hand edit stays and a pre-tracking record is kept.
 def merge-keys-cases [work: path]: nothing -> nothing {
     let file = $work | path join keys.json
     {a: 1, c: 5} | to json | save --force $file
@@ -272,19 +243,6 @@ def merge-keys-cases [work: path]: nothing -> nothing {
     {a: 1, b: 2} | to json | save --force $file
     let legacy = plan-module $ID [] [{kind: json, target: $file, hash: null, at: null}] (observe [$file] [] user) {} $REPO false | first
     assert equal $legacy.kind "forget" $"a record from before keys were tracked planned ($legacy.kind), wants forget"
-}
-
-# A module's record left truncated by a crashed write mid-save must not take down every module's plan: state-read and
-# recorded-hashes treat it as an absent record rather than raising.
-def corrupted-state-cases []: nothing -> nothing {
-    let file = state-dir | path join modules $ID "link.nuon"
-    mkdir ($file | path dirname)
-    "{input: \"abc" | save --force $file
-    let read = state-read $ID link
-    assert equal $read {input: "", run: "", time: "", outputs: []} $"state-read of a truncated record: ($read | to nuon), wants empty"
-    let hashes = recorded-hashes
-    assert equal $hashes {} $"recorded-hashes with a truncated record: ($hashes | to nuon), wants {}"
-    rm --force $file
 }
 
 def ledger-diff-cases []: nothing -> nothing {
@@ -349,8 +307,7 @@ def ask-batch-cases []: nothing -> nothing {
     assert equal (ask-batch [] {|ps| ^false } $each_path) {} "ask-batch: no paths answers something"
 }
 
-# A target under a directory this user cannot search is not missing: the plan says unreadable for a declaration and
-# for an orphan, where a target under a directory that is not there is a create.
+# Under an unsearchable directory a target is unreadable, not missing; under an absent one it is a create.
 def hidden-cases [work: path]: nothing -> nothing {
     let closed = $work | path join closed
     mkdir ($closed | path join sub)
@@ -366,8 +323,7 @@ def hidden-cases [work: path]: nothing -> nothing {
     assert equal $orphan.kind unreadable $"orphan under a closed directory: ($orphan.kind) ($orphan.reason)"
 }
 
-# A module whose declarations root alone can read plans its path unreadable and leaves what it recorded, never its
-# removal; as root it is the plan's error.
+# Declarations root alone can read plan unreadable and keep the record, never a removal; as root it is an error.
 def root-decides-cases []: nothing -> nothing {
     let prev = [{kind: file, target: $TARGET, hash: (sha $CONTENT), source: null}]
     let planned = plan-module $ID [(root-decides $REPO) (file-text $TARGET $CONTENT_OTHER)] $prev (seen-file (sha $CONTENT)) {} $REPO false
@@ -400,7 +356,6 @@ def main [] {
         with-env {XDG_STATE_HOME: ($work | path join state), DOT_LAYER: user, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} {
             file-cases
             orphan-cases
-            restore-cases $work
             fold-cases $work
             then-failed-cases $work
             state-write-cases $work
@@ -410,7 +365,6 @@ def main [] {
             hidden-cases $work
             root-decides-cases
             unmask-cases $work
-            corrupted-state-cases
             with-env {DOTFILES_UNATTENDED: "1", DOT_TEST_REMOVED: ($work | path join removed)} {
                 ledger-diff-cases
                 ledger-remove-cases

@@ -1,6 +1,6 @@
 # The font as a theme input: $XDG_CACHE_HOME/wal/font.json, rendered by each module's theme verb.
 
-use ../../../../scripts/lib/state.nu [xdg]
+use ../../../../scripts/lib/state.nu [save-atomic xdg]
 
 const FILE = "wal/font.json"
 const FONT_DEFAULT = {family: "Kode Mono", size: 13, ui_size: 11}
@@ -17,13 +17,17 @@ def installed []: nothing -> list<string> {
     ^fc-list : family | lines | split row "," | str trim | compact --empty | uniq
 }
 
-# family, size and ui_size as set, plus mono (the fixed-pitch family) and scale (ui_size over gtk's base size)
-export def font-load []: nothing -> record {
-    let set = try { open (font-file) } catch { {} }
-    let font = $FONT_DEFAULT | merge ($set | select --optional family size ui_size | compact)
+def font-resolve []: record -> record {
+    let set = $in | select --optional family size ui_size | compact
+    let font = $FONT_DEFAULT | merge $set
     let partner = $MONO_PARTNERS | get --optional $font.family
     let mono = if $partner != null and $partner in (installed) { $partner } else { $font.family }
     $font | insert mono $mono | insert scale ($font.ui_size / $UI_SIZE_BASE | math round --precision 2)
+}
+
+# family, size and ui_size as set, plus mono (the fixed-pitch family) and scale (ui_size over gtk's base size)
+export def font-load []: nothing -> record {
+    try { open (font-file) } catch { {} } | font-resolve
 }
 
 # Written resolved (mono, scale) so readers without fc-list (nvim) take it as is.
@@ -31,6 +35,5 @@ export def font-save [changes: record]: nothing -> nothing {
     let file = font-file
     let set = try { open $file } catch { {} } | select --optional family size ui_size | compact
     mkdir ($file | path dirname)
-    $set | merge $changes | save --force $file
-    font-load | to json | save --force $file
+    $set | merge $changes | font-resolve | to json | save-atomic $file
 }

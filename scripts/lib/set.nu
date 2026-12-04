@@ -1,19 +1,16 @@
-# dot set: read, store and apply module options and the machine's platform keys; their schemas are options.nu and
-# platform.nu.
+# dot set: read, store and apply module options and platform keys; their schemas are options.nu and platform.nu.
 
 const REPO = path self ../..
 use log.nu *
-use state.nu [SYSTEM_REPO save-atomic]
+use state.nu [SYSTEM_REPO save-atomic admin]
 use system.nu [ENTRY]
 use cli.nu [root-runner]
-use options.nu [OPTION_ENABLE ROOT_OPTIONS_DIR options-schema option-value-errors options-nuon-set enable-raised]
-use platform.nu [PLATFORM_TARGET platform-load platform-spec platform-rows platform-errors platform-value-errors]
+use options.nu [OPTION_ENABLE ROOT_OPTIONS_DIR options-schema option-target-parse option-store-check options-file-set]
+use platform.nu [PLATFORM_TARGET platform-load platform-spec platform-rows platform-target platform-update]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply]
-use run.nu [link-run unlink-run admin system-part pending-exit pending-add]
+use run.nu [link-run unlink-run system-part pending-exit pending-add]
 use modules.nu [modules-discover]
 use usage.nu [die]
-
-const OPTION_TARGET = '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$'
 
 def toggle-script [name: string]: nothing -> path {
     $REPO | path join scripts toggles $"toggle-($name).nu"
@@ -24,8 +21,7 @@ def option-runtime [spec: record]: nothing -> any {
     try { ^(toggle-script $spec.toggle) get | str trim } catch { null }
 }
 
-# --json marks fixed (read only) what dot set refuses here: a machine option where the options file is root's, and the
-# enable of a module the machine leaves off.
+# --json marks fixed what dot set refuses here: options in root's file, the enable of a module the machine leaves off.
 export def options-list [mod: any, json: bool]: nothing -> any {
     let ctx = pipeline-load $REPO user
     let mods = $ctx.modules | where {|m| $mod == null or $m.id == $mod }
@@ -54,8 +50,7 @@ export def options-list [mod: any, json: bool]: nothing -> any {
     | flatten | where {|r| $mod != null or $r.option != $OPTION_ENABLE or not $r.value }
 }
 
-# Exits 2 on a target that names no module, or no option of its module. Called before a run is opened, so a typo is
-# misuse and never the last run.
+# Exits 2 on a target naming no module or option; called before a run opens, so a typo is never the last run.
 export def option-target-check [target: string]: nothing -> nothing {
     if $target == $PLATFORM_TARGET { return }
     let cell = platform-target $target
@@ -65,7 +60,7 @@ export def option-target-check [target: string]: nothing -> nothing {
     }
     let modules = modules-discover $REPO []
     if $target in $modules.id { return }
-    let parts = $target | parse --regex $OPTION_TARGET | get --optional 0
+    let parts = option-target-parse $target
     let id = $parts.mod? | default $target
     let m = $modules | where id == $id | get --optional 0
     if $m == null { die --misuse $"no module ($id); dot plan --modules lists them" }
@@ -76,30 +71,21 @@ export def option-target-check [target: string]: nothing -> nothing {
 
 # A checked target that is no module id, as its module and option.
 export def option-target [target: string]: nothing -> record {
-    $target | parse --regex $OPTION_TARGET | first
+    option-target-parse $target
 }
 
-# Stores value at mod.key in the machine's or the profile's options file; --default removes the entry instead, so the
-# layer below applies, where a given null is stored for a nullable option.
+# Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
 export def option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
     let ctx = pipeline-load $REPO user
     let m = module-get $ctx $mod
-    let spec = options-schema $m | get --optional $key
-    if $spec == null { error make {msg: $"($mod) has no option ($key); dot set ($mod) lists them"} }
-    let bad = if $default { [] } else { option-value-errors $mod $key $spec $value "dot set" }
-    if ($bad | is-not-empty) { error make {msg: ($bad | str join "\n")} }
-    if $spec.scope == "machine" and not $machine { error make {msg: $"($mod).($key) is a machine option, set it with dot set --machine ($mod).($key) <value>"} }
     let file = if $machine { $ctx.platform.options_file } else { $ctx.profile.options_file }
+    let below = if $machine { $m.selected } else { enable-machine $ctx $m }
+    let spec = option-store-check $m $key $value $default $below {name: (if $machine { "platform" } else { "profile" }), file: $file}
+    if $spec.scope == "machine" and not $machine { error make {msg: $"($mod).($key) is a machine option, set it with dot set --machine ($mod).($key) <value>"} }
     let writable = file-writable $file
     if not $writable and not ($machine and (root-settable $file)) { error make {msg: (root-unsettable $file)} }
-    let below = if $machine { $m.selected } else { enable-machine $ctx $m }
-    if $key == $OPTION_ENABLE and $value == true and not $default and not $below {
-        error make {msg: (enable-raised $mod {name: (if $machine { "platform" } else { "profile" }), file: $file})}
-    }
     if $writable {
-        let text = if ($file | path exists) { open --raw $file } else { "{}\n" }
-        let updated = $text | options-nuon-set [$mod $key] $value --remove=$default
-        if $updated != $text { $updated | save-atomic $file }
+        options-file-set $file [$mod $key] $value --remove=$default
     } else {
         root-set $"($mod).($key)" $value $default
     }
@@ -162,9 +148,7 @@ def file-writable [file: any]: nothing -> bool {
     $file != null and not ($file | str starts-with "/etc/")
 }
 
-# Root's own file under ROOT_OPTIONS_DIR that an admin sets through root's set entry (a prompt), where this process can
-# reach root at all; never where the caller's environment held DOT_SYSTEM=skip (dot.nu's DOT_SET_ROOT_STORE), so an
-# agent's dot set stays out of root, while --no-system only defers the system part.
+# Root's own file an admin sets through root's set entry; never under DOT_SYSTEM=skip, so an agent stays out of root.
 def root-settable [file: any]: nothing -> bool {
     ($file != null and ($file | str starts-with $ROOT_OPTIONS_DIR) and (root-store-allowed) and (admin)
         and (root-entry-sets) and (root-runner) != null)
@@ -201,15 +185,7 @@ def root-set [target: string, value: any, default: bool]: nothing -> nothing {
     }
 }
 
-# The cell path below the platform file a target names, null for a target that is no platform key.
-export def platform-target [target: string]: nothing -> any {
-    let prefix = $"($PLATFORM_TARGET)."
-    if not ($target | str starts-with $prefix) { return null }
-    $target | str substring ($prefix | str length).. | split row "."
-}
-
-# The platform keys: key, value and source; --json adds each one's spec and the file, for the settings window. Every
-# key is fixed (read only) where the file is root's.
+# The platform keys: key, value and source; --json adds spec and file; every key is fixed where the file is root's.
 export def platform-list [json: bool]: nothing -> any {
     let platform = platform-load $REPO
     let writable = file-writable $platform.file
@@ -222,30 +198,21 @@ export def platform-list [json: bool]: nothing -> any {
     {name: $PLATFORM_TARGET, label: $label, file: $platform.file, writable: $writable, options: $rows}
 }
 
-# Stores value (null: unset) at the platform key cell in the machine's platform file: validated like the whole file,
-# only the key's own lines rewritten.
+# Stores value (null: unset) at the platform key cell, validated like the whole file, only the key's lines rewritten.
 export def platform-write [cell: list<string>, value: any]: nothing -> record {
     let target = $cell | prepend $PLATFORM_TARGET | str join "."
-    let spec = platform-spec $cell
-    if $spec.fixed { error make {msg: $"($target) names the platform, it is set at install"} }
     let file = (platform-load $REPO).file
     let writable = file-writable $file
     if not $writable and not (root-settable $file) { error make {msg: (root-unsettable $file)} }
-    let bad = if $value == null { [] } else { platform-value-errors $REPO $cell $value "dot set" }
-    if ($bad | is-not-empty) { error make {msg: ($bad | str join "\n")} }
-    let text = open --raw $file
-    let updated = $text | options-nuon-set $cell $value --remove=($value == null)
-    let errors = platform-errors $REPO ($updated | from nuon) $file
-    if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
-    if $updated != $text {
-        if $writable { $updated | save-atomic $file } else { root-set $target $value ($value == null) }
+    let update = platform-update $REPO $file $cell $value
+    if $update.updated != $update.text {
+        if $writable { $update.updated | save-atomic $file } else { root-set $target $value ($value == null) }
     }
     let row = platform-rows $REPO (platform-load $REPO) | where key == ($cell | str join ".") | first
-    {spec: $spec, value: $row.value, source: $row.source, changed: ($updated != $text)}
+    {spec: $update.spec, value: $row.value, source: $row.source, changed: ($update.updated != $update.text)}
 }
 
-# A stored platform key's apply: a changed apply key waits for the next dot apply (pending, exit 3), a packages key for
-# the next dot apply --packages; a live one is read where it is used.
+# A stored platform key's apply: an apply key pends until dot apply, a packages key until dot apply --packages.
 export def --env platform-apply [target: string, set: record]: nothing -> nothing {
     if $set.changed {
         match $set.spec.apply {

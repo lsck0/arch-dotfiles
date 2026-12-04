@@ -45,10 +45,10 @@ asked: focus it, then `$DOTFILES/configs/desktop/hyprland/scripts/window-close.n
 
 ## Media, sound, screen
 
-- `media-key play-pause|next|previous|stop|volume-up|volume-down|volume-mute|mic-mute|brightness-up|brightness-down`:
+- `qs-media-key play-pause|next|previous|stop|volume-up|volume-down|volume-mute|mic-mute|brightness-up|brightness-down`:
   as his keys, with the OSD. `playerctl -l` lists players.
 - Exact values: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4` (or `5%+`), `wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle`,
-  the mic is `@DEFAULT_AUDIO_SOURCE@`; `monitor-brightness get <output>`, `monitor-brightness set <output> <percent>`.
+  the mic is `@DEFAULT_AUDIO_SOURCE@`; `qs-monitor-brightness get <output>`, `qs-monitor-brightness set <output> <percent>`.
 - Theme: `dot theme <theme|wallpaper|random>` recolours everything at once; dark and light:
   `$DOTFILES/scripts/toggles/toggle-theme-mode.nu toggle`. Remember the current one first to put it back
   (`l-dotfiles-theming`, Test).
@@ -71,11 +71,11 @@ as a subcommand (route `direct|proton|tor|offline`, firewall `permissive|default
 
 ## Tasks, reminders, notes
 
-- Task: `capture task <words>` (taskwarrior syntax: `project:`, `due:`, `scheduled:`, `priority:H`, `+tag`); query with
+- Task: `qs-capture task <words>` (taskwarrior syntax: `project:`, `due:`, `scheduled:`, `priority:H`, `+tag`); query with
   `task next`.
-- Reminder: `capture remind <90|10m|2h|1h30m|15:00> <message>`; `reminder list --json`, `reminder cancel <unit>`. They
+- Reminder: `qs-capture remind <90|10m|2h|1h30m|15:00> <message>`; `qs-reminder list --json`, `qs-reminder cancel <unit>`. They
   survive suspend and reboot. A fired card: `call alert dismiss` or `call alert snooze <minutes>` (the newest).
-- Note: `capture note <words>` appends to `~/sync/notes/inbox.md`.
+- Note: `qs-capture note <words>` appends to `~/sync/notes/inbox.md`.
 - His agenda's calendar: `task-calendar events`.
 
 ## Typing and acting inside a window

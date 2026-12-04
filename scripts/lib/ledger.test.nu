@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Package resolution: no declared names resolve to no packages, never to everything pacman -Q lists, and a convergence
-# with nothing resolved offers nothing for removal. A corrupt ledger reads what it still holds: a cut-off last line and
-# bytes that are no UTF-8 are skipped, and the next ledger-set writes it whole. ledger-units declares a unit spelled in a
-# module dir or scripts/ and one only a module's record holds enabled, root modules included, against a stub systemctl.
+# No declared names resolve to no packages, never all of pacman -Q; a corrupt ledger keeps what it still holds.
 use ledger.nu [packages-resolve packages-convergence ledger-get ledger-set ledger-file ledger-units]
 use std/assert
 

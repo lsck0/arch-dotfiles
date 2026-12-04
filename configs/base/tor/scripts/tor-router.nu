@@ -11,18 +11,15 @@ const HOME_NETWORK = "/run/home-network"
 const TRUSTED_NETWORK = "/run/trusted-network"
 const HOMELAB_ENV = "/etc/NetworkManager/homelab.env"
 const WG_IFACE = "wg0"
-# base/ssh's router and desktop addresses, rendered in by the module: a full tunnel routes the house lan through
-# table 51820, so the main table names none of them
+# base/ssh's router and desktop: a full tunnel routes the house lan through table 51820, so the main table lacks them
 const WG_HOSTS = "@WG_HOSTS@"
 const RULESET = r#'add table inet @TABLE@
 delete table inet @TABLE@
 table inet @TABLE@ {
-	# the lan stays direct only out a trusted link, the homelab only out a home one (and wg0), so a foreign same-subnet
-	# lan goes via tor
+	# lan direct only out a trusted link, homelab only out a home one or wg0; a foreign same-subnet lan goes via tor
 	set trusted_links { type ifname; }
 	set lan4 { type ipv4_addr; flags interval; auto-merge; }
-	# the homelab's subnets and dns, the house's hosts, and what the main table routes out wg0: its tunnel subnet and a
-	# split tunnel's lans; never a full tunnel's default
+	# homelab subnets and dns, house hosts, wg0's routed prefixes; never a full tunnel's default
 	set wg4 { type ipv4_addr; flags interval; auto-merge; }
 	set lab_dns { type ipv4_addr; @LAB_DNS@ }
 	# 127.192.0.0/10 is torrc's VirtualAddrNetworkIPv4 and must reach the TransPort
@@ -83,15 +80,13 @@ def homelab []: nothing -> record {
     {dns: ($vars.HOMELAB_DNS? | default ""), nets: ($vars.HOMELAB_NETS? | default "" | split row " " | where $it != "")}
 }
 
-# The prefixes the main table routes out link, never a full tunnel's default or its two /1 halves; a missing link has
-# none.
+# The prefixes the main table routes out link, never a full tunnel's default or its two /1 halves.
 def routes [link: string, ...filter: string]: nothing -> list<string> {
     ^ip -4 route show dev $link ...$filter | complete | get stdout | lines | each { split row " " | first }
     | where $it != default and not ($it =~ '/[01]$')
 }
 
-# Refills the lan bypass for the current trusted links (the homelab's subnets only with a home one among them) and
-# wg0's; flushed first, so a failed fill only keeps the lan on tor.
+# Refills the lan bypass for the trusted links and wg0; flushed first, so a failed fill only keeps the lan on tor.
 def home-fill []: nothing -> nothing {
     let ifaces = file-lines $TRUSTED_NETWORK
     let lab = homelab

@@ -4,6 +4,7 @@ use ../../../../scripts/lib/modules.nu [modules-discover]
 use ../../../../scripts/lib/proc.nu [notify]
 use ../../../../scripts/lib/secrets.nu [secret-is-plaintext secrets-wanted]
 use ../../../../scripts/lib/state.nu [xdg]
+use ../../boot/luks/scripts/luks-root.nu [luks-header-name]
 
 const REPO = path self ../../../..
 const PLATFORMS = path self ../../../../platforms
@@ -34,6 +35,7 @@ export const CLASSES = [
     [pgp/vorrh-private.asc identity] [age.txt identity] [age-recovery-key.txt identity] ["syncthing/*/key.pem" identity]
     ["*.pub*" -] ["*/public.asc" -] ["pgp/*-public.asc" -] ["syncthing/*" -] ["initramfs-ssh/*" -] ["ssh-host/*" -]
     ["luks-headers/*" -] [rotation.txt -] [home-gateways -] [trusted-gateways -] [diablo2/cd-keys -]
+    [weather-location.coords -]
     ["claude/*" -] ["caido/*" -] ["modrinth/*" -] ["obs/*" -] ["proton/*" -]
     # the lab rotates it in its sops; this is a copy
     [wazuh-enrollment-password -]
@@ -79,8 +81,7 @@ def secret-hosts []: nothing -> list<string> {
     | where {|p| $p.hostname? != null and $p.facts?.homelab? == true } | get hostname | sort
 }
 
-# What the modules' meta.secrets name (declared: {module, entry}, {host} filled in with every host) that held lacks:
-# root is handed only what exists, so a renamed file silently never arrives. A fail each, or one note per UNBACKED glob.
+# Declared secrets that held lacks: root gets only what exists, so a renamed file silently never arrives.
 export def declared-findings [declared: list<record>, hosts: list<string>, held: list<string>]: nothing -> list<record> {
     let missing = $declared | each {|d|
         if ($d.entry | str contains $HOST) { $hosts | each {|h| $d.entry | str replace --all $HOST $h } } else { [$d.entry] }
@@ -120,7 +121,6 @@ def credentials [paths: list<string>]: nothing -> list<record> {
 }
 
 def recovery []: nothing -> list<record> {
-    let host = sys host | get hostname
     let file = $OWNER_DIR | path join recipients.txt
     let recipients = if ($file | path exists) {
         open --raw $file | lines | where ($it | str starts-with age1) | length
@@ -140,8 +140,8 @@ def recovery []: nothing -> list<record> {
             let sealed = $"sealed to ($stanzas) of ($recipients) recipients.txt keys"
             finding fail $"secrets.key.age is ($sealed), reseal: dot secrets seal"
         })
-        (if $luks and not ($SECRETS | path join $"luks-headers/($host).img" | path exists) {
-            finding fail $"no configs/secrets/keys/luks-headers/($host).img, run configs/base/boot/luks/scripts/header-backup.nu"
+        (if $luks and not ($SECRETS | path join (luks-header-name) | path exists) {
+            finding fail $"no configs/secrets/keys/(luks-header-name), run configs/base/boot/luks/scripts/header-backup.nu"
         })
         (if $drilled == "" {
             finding note $"recovery drill never recorded: ($DRILL_HOW)"

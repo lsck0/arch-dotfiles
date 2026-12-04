@@ -1,7 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file -I @DOTFILES@/configs/base/ssh/scripts
-# Wakes the desktop through the homelab router, asks its initramfs for the disk passphrase when it stops there, then
-# ssh-es in through the knock.
-use wake.nu [host-wake]
+# Wakes the desktop through the homelab router, unlocks its disk when asked, then ssh-es in through the knock.
+use wake.nu [host-wake knock-open]
 
 const ROUTER = "@ROUTER@"
 const ROUTER_TUNNEL = "@ROUTER_TUNNEL@"
@@ -16,6 +15,6 @@ def main []: nothing -> nothing {
         host: $PC, port: ($PORT | into int), knock: $KNOCK, router: $ROUTER
         router_tunnel: (if $ROUTER_TUNNEL == "" { null } else { $ROUTER_TUNNEL }), unlock_port: ($UNLOCK_PORT | into int)
     }
-    host-wake $config --unlock-interactive
+    if not (knock-open $config 1) { host-wake $config --unlock-interactive }
     exec sshk $PC
 }

@@ -1,7 +1,7 @@
 # The health checks of `dot status`.
 
 use proc.nu [succeeds]
-use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
+use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
 use ledger.nu [ledger-get awaited-names LEDGER_AWAITED LSCK0_DB]
 use platform.nu [platform-load]
 use profile.nu [profile-has]
@@ -22,6 +22,8 @@ const BOOT_BARRIER = "modules/base/boot/systemd-boot/barrier.nuon"
 const REPO = path self ../..
 const PROFILES_CONF = path self ../../configs/base/apparmor/config/profiles.conf
 const LUKS_TOKENS = [TPM2 FIDO2]
+# a sha256sum line: 64 hex digits, two separator chars, the path
+const SHA256SUM_PATH_AT = 66
 const LUKS_ROOT = 'rd\.luks\.(?:name|uuid)=(?<uuid>[0-9a-fA-F-]+)'
 const LUKS_TOKEN_MISSING = 'No valid (?<token>TPM2|FIDO2) token data found'
 # systemd's lines for a user-hook oneshot ending, as module.nu's user-hook describes it
@@ -88,7 +90,7 @@ def config-pending []: nothing -> list<record> {
     if $both.error? != null { return [(report FAIL config $"cannot compare the root copy with the checkout: ($both.error)")] }
     let a = $both.a
     let b = $both.b
-    let paths = ($a | where $it not-in $b) ++ ($b | where $it not-in $a) | each { str substring 66.. } | uniq
+    let paths = ($a | where $it not-in $b) ++ ($b | where $it not-in $a) | each { str substring $SHA256SUM_PATH_AT.. } | uniq
     # only what root acts on makes an apply due; a user-only module's file rides along with the next root entry
     let acted = try { root-acts-on $REPO (system-recorded) $paths | length } catch { $paths | length }
     let digest = file-trim ($SYSTEM_REPO | path join $SECRETS_DIGEST)
@@ -133,9 +135,7 @@ def invariants []: nothing -> list<record> {
     } | compact
 }
 
-# Modules the last run of either layer left waiting on their packages, the network or a dependency (pending or failed):
-# pending, no failure of their own. lines: pending-recorded's.
-# A run that found why no name resolves (portmaster, DNS-over-TLS blocked) adds the way through it.
+# Modules the last run left waiting (packages, network, a dependency), plus the way through when no name resolves.
 export def pending-reports [lines: list<string>]: nothing -> list<record> {
     if ($lines | is-empty) { return [(report ok pending "no module waits on its packages, the network or a dependency")] }
     let way = offline-escape $lines --portal
@@ -184,9 +184,7 @@ def snapshot []: nothing -> list<record> {
     [(report (if $stale { "FAIL" } else { "ok" }) snapshot $"lsck0 snapshot ($pin) from ($day), ($age) days old(if $stale { ': dot sync' })")]
 }
 
-# missing: declared names not installed; recorded: root's "name first-asked" lines of names [lsck0] lacked; built: its
-# database's time. A name asked for after the mirror's last build only waits for the next one (system-apply.nu
-# mirror-awaited), so it is a note; any other missing name is a pending or failed install.
+# A missing name asked for after the mirror's last build only awaits its next one, so a note; others are pending.
 export def packages-reports [missing: list<string>, recorded: list<string>, built: any]: nothing -> list<record> {
     if ($missing | is-empty) { return [(report ok packages "every declared package installed")] }
     let awaited = awaited-names $recorded $built | where $it in $missing
@@ -197,16 +195,14 @@ export def packages-reports [missing: list<string>, recorded: list<string>, buil
     ] | compact
 }
 
-# rows: the packages whose installed version sorts above the repo's ({name, repo, version, installed}). -Su never
-# replaces those (a beta or git build above its release), so they stay behind every fix the repo ships.
+# rows: packages installed above the repo's version, which -Su never replaces, so they miss every fix the repo ships.
 export def stuck-reports [rows: list<record>]: nothing -> list<record> {
     if ($rows | is-empty) { return [(report ok stuck "no installed package sorts above its repo's version")] }
     let shown = $rows | each { $"($in.name) ($in.installed) > ($in.repo) ($in.version)" }
     [(report note stuck $"installed above the repo, -Su never replaces them: (names-shown $shown $SHOWN_MAX); sudo pacman -S <name>")]
 }
 
-# listing: `pacman -Sl`; the installed packages no repo carries at their installed version (a repo that has it, an own
-# build beside an older one in extra, lists it unmarked), each with every repo's version.
+# listing: `pacman -Sl`; installed packages no repo carries at their version (a repo that does lists it unmarked).
 export def stuck-candidates [listing: string]: nothing -> list<record> {
     let rows = $listing | lines
     let matching = $rows | where $it =~ ' \[installed\]$' | each { split row " " | get 1 }
@@ -255,7 +251,7 @@ def packages [ctx: any]: nothing -> list<record> {
 def firewall []: nothing -> list<record> {
     if (which nft | is-empty) or (platform-load $REPO).form_factor == "wsl" { return [] }
     let egress_enabled = succeeds systemctl -q is-enabled fw-egress.service
-    let egress_down = $egress_enabled and not (succeeds systemctl -q is-active fw-egress.service)
+    let egress_down = $egress_enabled and not (unit-active fw-egress.service)
     if not (succeeds systemctl -q is-active fw-lockdown.service fw-inbound.service) {
         [(report FAIL firewall "no inbound table loaded, fw-lockdown and fw-inbound are both inactive")]
     } else if $egress_down {
@@ -280,8 +276,7 @@ def units []: nothing -> list<record> {
     }
 }
 
-# A user-hook whose last run failed: its unit's failed state ends with the boot, the journal's record does not, so a
-# hook that failed headless during the install stays reported until a run succeeds.
+# A user-hook whose last run failed, by journal: its unit's failed state ends with the boot, the journal's does not.
 def hooks []: nothing -> list<record> {
     let dir = xdg config systemd user
     let names = glob ($dir | path join "*.path") | where { open --raw $in | str contains $"Description=($HOOK_WATCH_PREFIX) " }
@@ -296,8 +291,7 @@ def hooks []: nothing -> list<record> {
     [(report FAIL hooks $"last run failed: (names-shown $failed $SHOWN_MAX); journalctl --user -u <unit>, then systemctl --user start <unit>")]
 }
 
-# cmdline: the kernel's; missing: the token kinds this boot's systemd-cryptsetup found no token data for. A LUKS root
-# whose rd.luks.options asks for no token unlocks by passphrase alone: a note with the enrol command.
+# A LUKS root whose rd.luks.options asks for no token unlocks by passphrase alone: a note with the enrol command.
 export def luks-reports [cmdline: string, missing: list<string>]: nothing -> list<record> {
     let root = $cmdline | parse --regex $LUKS_ROOT | get --optional 0.uuid
     let options = $cmdline | parse --regex 'rd\.luks\.options=(?<o>\S+)' | get --optional 0.o | default "" | split row ","
@@ -353,8 +347,7 @@ def preserved []: nothing -> list<record> {
     }
 }
 
-# the health checks, in order; one closure each so this list is their single source. system: the loaded system layer
-# or null.
+# the health checks, in order, their single source; system: the loaded system layer or null
 def checks [system: any]: nothing -> list<closure> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}
@@ -367,9 +360,7 @@ def checks-run [system: any = null]: nothing -> list<record> {
     checks $system | par-each --keep-order {|c| do $c } | flatten
 }
 
-# Every check's records, unprinted, in check order; pending work reads FAIL here, as every reader of the level expects,
-# and carries pending: true, so a reader that tells work waiting from a fault (core/alloy's metrics) still can.
-# --system-ctx: the system layer, when the caller loaded it already.
+# Every check's records in order; pending work reads FAIL, as readers expect, with pending: true to tell it apart.
 export def doctor-checks [--system-ctx: record]: nothing -> list<record> {
     checks-run $system_ctx | each {|r|
         {level: (if $r.level == $TODO { "FAIL" } else { $r.level }), check: $r.check, text: $r.text, pending: ($r.level == $TODO)}

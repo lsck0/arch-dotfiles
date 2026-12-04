@@ -15,8 +15,7 @@ Singleton {
       console.warn("discord: rejected command", cmd)
       return false
     }
-    // FileView skips a setText equal to its last one, even after the plugin consumed the file: the stamp keeps each
-    // command distinct
+    // FileView skips a setText equal to its last one, even once consumed: the stamp keeps each command distinct
     commandFile.setText(JSON.stringify({ cmd: cmd, at: Date.now() }) + "\n")
     return true
   }

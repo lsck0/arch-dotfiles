@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot's entry, which parses nothing but itself: nushell parses a whole script and all it uses before main runs, a
-# third of a second for the whole CLI. plan, apply and status go straight to pipeline-cli.nu, which parses only the
-# pipeline; every other command, and their --help, to the whole CLI in scripts/lib/dot-cli.nu. An apply takes run.lock
-# here, before pipeline-cli.nu parses: re-execing under the flock there would pay that parse twice.
+# Parses only itself (the whole CLI costs 0.3 s); apply takes run.lock here, else pipeline-cli.nu would parse twice.
 
 const LIB = path self | path expand | path dirname --num-levels 2 | path join scripts lib
 const CLI = $LIB | path join dot-cli.nu

@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# every platform's autostart entry for fluxer opens the DevTools port fluxer-voice.nu reads (that launch bypasses the
-# desktop file). fluxer-voice.nu reads the port only from a listener of its own uid: a free port is none, one this
-# test opens is own.
+# Every autostart opens the DevTools port fluxer-voice.nu reads, which it takes only from a listener of its own uid.
 
 use std/assert
 use scripts/fluxer-voice.nu [DEVTOOLS_PORT listener-owner]

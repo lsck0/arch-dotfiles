@@ -13,8 +13,7 @@ end
 if lazy_missing then
     local lazyrepo = "https://github.com/folke/lazy.nvim.git"
     local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
-    -- at its lazy-lock.json pin: lazy records its own commit there on the first start, so the newest stable would
-    -- move the pin on every fresh install
+    -- at its lazy-lock.json pin: lazy records its own commit there on first start, so newest stable moves the pin
     if vim.v.shell_error == 0 then
         local ok, lock = pcall(function()
             return vim.json.decode(table.concat(vim.fn.readfile(vim.fn.stdpath("config") .. "/lazy-lock.json"), "\n"))

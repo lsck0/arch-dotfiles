@@ -1,7 +1,5 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
-# Removable and hot-pluggable drives for the bar's drives widget, and the udisks2 actions on them.
-# `list` prints one JSON line: the drives, each with its volumes. `mount`, `unmount` and `eject` act through
-# udisksctl (polkit lets the active session do it) and print udisks' reason alone on stderr when it refuses.
+# The drives widget's lsblk list and udisksctl actions; a refusal prints only udisks' reason on stderr.
 
 const LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,SIZE,LABEL,FSTYPE,MOUNTPOINTS,FSUSED,FSSIZE,MODEL,VENDOR,TRAN,RO"
 const DRIVE_TYPES = [disk rom]
@@ -21,8 +19,7 @@ def nodes-flatten [node: record]: nothing -> list<record> {
     [$node] | append ($node.children? | default [] | each {|child| nodes-flatten $child } | flatten)
 }
 
-# every node of a tree under a drive that carries a filesystem, outermost first; a LUKS container with its mapping
-# open is replaced by what is inside it
+# every filesystem node under a drive, outermost first; an open LUKS container is replaced by its contents
 def volumes-from [node: record]: nothing -> list<record> {
     let children = $node.children? | default []
     let inner = $children | each {|child| volumes-from $child } | flatten

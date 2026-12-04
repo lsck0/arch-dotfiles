@@ -1,4 +1,3 @@
-# ComfyUI v0.44.2's requirements.txt, torch from the ROCm index; uv.lock pins every wheel by hash.
 # Bump: copy the new tag's requirements.txt here, move exclude-newer to the tag's date, then `uv lock`.
 [project]
 name = "comfyui-env"

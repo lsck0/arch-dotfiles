@@ -1,21 +1,17 @@
 #!/usr/bin/env -S nu --no-config-file
 
-const RESCAN_SETTLE = 1.5sec
+const HERE = path self | path expand | path dirname
+use ($HERE | path join network-wifi-profiles.nu) [wifi-profiles]
 
-# The ssids NM has a profile for: those connect with the saved secret, no password asked.
-def known-ssids []: nothing -> list<string> {
-    ^nmcli -t -f TYPE,UUID connection show | lines | where $it starts-with "802-11-wireless:"
-    | each { split row ":" | last }
-    # unescaped (-g escapes ':' and '\'), and only the newline trimmed: an ssid may start or end with a space
-    | each {|uuid| ^nmcli --escape no -g 802-11-wireless.ssid connection show uuid $uuid | str trim --right --char "\n" }
-}
+const RESCAN_SETTLE = 1.5sec
 
 def main [mode?: string] {
     if $mode == rescan {
         ^nmcli dev wifi rescan | complete
         sleep $RESCAN_SETTLE
     }
-    let known = known-ssids
+    # a profile's ssid connects with the saved secret, no password asked
+    let known = wifi-profiles | get ssid
     # ssid last and unescaped, so colons in it stay part of it
     ^nmcli -t -e no -f ACTIVE,SIGNAL,SECURITY,SSID dev wifi list
         | lines

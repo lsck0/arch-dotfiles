@@ -25,15 +25,12 @@ export def secrets-wanted []: nothing -> bool {
     (is-admin) or (profile-has secrets)
 }
 
-# The full owner gate: the secrets profile is selected AND the owner's YubiKey has unlocked it. Personal config and
-# credentials roll out only when both hold; the profile alone leaves a generic desktop.
+# The full owner gate: the secrets profile is selected AND the owner's YubiKey has unlocked it.
 export def owner-unlocked []: nothing -> bool {
     (profile-has secrets) and (secret-is-plaintext ($env.DOTFILES | path join $OWNER_WITNESS))
 }
 
-# The owner gate of a system verb, which reads no profile: an owner login is recorded and the secrets are unlocked.
-# Root sees that in the secrets it was handed (a locked one is never streamed), a user planning the system layer in
-# the checkout's witness.
+# The owner gate of a system verb, which reads no profile: root from the secrets handed in, a user from the witness.
 export def owner-system-unlocked []: nothing -> bool {
     if not (profile-owner) { return false }
     let handed = $env.DOTFILES_SECRETS? | default ""
@@ -66,8 +63,7 @@ export def secret-seed-mark [dir: path]: nothing -> nothing {
     touch ($dir | path join $SECRET_SEED_MARKER)
 }
 
-# Before a backup: live state at witness that the repo never seeded into dir would overwrite the repo's, so fail;
-# without live state dir is marked.
+# Before a backup: fails when unseeded live state at witness would overwrite the repo's; without live state marks dir.
 export def secret-seed-guard [dir: path, witness: path]: nothing -> nothing {
     let marker = $dir | path join $SECRET_SEED_MARKER
     if ($marker | path exists) { return }

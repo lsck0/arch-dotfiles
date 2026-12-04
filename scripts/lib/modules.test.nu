@@ -1,9 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The packages a module's hook can want under every profile and option, which mirror/packages.txt is built from, and
-# the run order's levels: group dependencies, a meta.deps edge to one specific module of another group, and a cycle.
-# A discover cache that is missing, empty, cut off or of the wrong shape is a miss, never a crash; each checkout
-# keeps its own, and a miss prunes those of removed checkouts. Root runs the hooks of system and packages modules, and
-# a detect only where one of them reads its module.
+# Packages under every profile and option, run order levels and cycles, and a bad discover cache only ever a miss.
 use modules.nu [module-packages-every packages-every-context modules-graph modules-discover modules-root-run names-read]
 use std/assert
 
@@ -37,9 +33,7 @@ def packages-every-check [] {
     assert equal $as_owner $as_nobody $"packages every: ($as_owner | to nuon) as the owner, ($as_nobody | to nuon) as nobody"
 }
 
-# Group dependencies (dependencies.txt, implicit base) set each module's level; a meta.deps edge reaches one module
-# of another group without pulling its siblings along; root modules (group "") wait on every grouped module; a
-# meta.deps cycle is caught. A group named unordered is no wait: only its meta.deps order a reaching module.
+# A meta.deps edge waits on one module, not its siblings; root modules wait on all; a group named unordered is no wait.
 def graph-cases [] {
     let repo = mktemp --directory --tmpdir dot-modules-test-XXXXXX
     mkdir ($repo | path join configs base) ($repo | path join configs mid) ($repo | path join configs top) ($repo | path join configs side)

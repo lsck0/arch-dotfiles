@@ -1,5 +1,5 @@
 use ../lib/log.nu [log-err]
-use ../lib/state.nu [xdg file-trim file-lines]
+use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
 # the shell's own bounded ipc call, shared with its action scripts and the wallpaper switch
@@ -8,7 +8,6 @@ export use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [shell-c
 export const TOGGLES_DIR = path self .
 export const DOT = path self ../dot.nu
 const ROOT_HELPER = "/usr/local/bin/toggle-root"
-const ADMIN_GROUP = "wheel"
 const IPC_TIMEOUT_S = 3
 const TRUSTED_NETWORK = "/run/trusted-network"
 const LOCK_BUSY_EXIT = 75
@@ -35,12 +34,7 @@ export def state-clear [name: string, --volatile]: nothing -> nothing {
     rm --force (state-file $name --volatile=$volatile)
 }
 
-def user-is-admin []: nothing -> bool {
-    $ADMIN_GROUP in (^id -nG | complete | get stdout | str trim | split row " ")
-}
-
-# Raises a completed external's last stderr line when it failed, which the failure toast shows: nushell's own error
-# for a failed external names no cause.
+# Raises a completed external's last stderr line on failure: nushell's own error for a failed external names no cause.
 export def failure-raise [what: string]: record -> nothing {
     let run = $in
     if $run.exit_code != 0 {
@@ -59,7 +53,7 @@ def raise-failed [what: string]: record -> nothing {
 
 # Runs the root helper through pkexec; a non-admin is turned away before its password dialog.
 export def root-run [...args: string]: nothing -> nothing {
-    if not (user-is-admin) {
+    if not (admin) {
         error make {msg: $"refused, this user is not in group ($ADMIN_GROUP): switch it from an admin login"}
     }
     let run = ^pkexec $ROOT_HELPER ...$args | complete
@@ -71,9 +65,7 @@ export def root-run [...args: string]: nothing -> nothing {
     $run | raise-failed $"toggle-root ($args | str join ' ')"
 }
 
-# Runs the calling script again with `args` under its lock, for an n-state toggle (switch-run has its own). The kernel
-# drops the lock with the process. A press while a switch runs, or waits on its authentication, is reported and
-# dropped with exit 75, never queued behind it.
+# Reruns the calling script with `args` under a flock, for an n-state toggle; a press meanwhile exits 75, never queued.
 export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
     let lock = state-file $"($env.CURRENT_FILE | path basename).flock" --volatile
     let code = try {
@@ -106,8 +98,7 @@ export def trusted-links []: nothing -> list<string> {
 # Saved hyprland state is tagged with it, so a restarted compositor never replays the last one's.
 export def hyprland-instance []: nothing -> string { $env.HYPRLAND_INSTANCE_SIGNATURE? | default "" }
 
-# Also pings the bar, which refreshes every reader of toggle state, so nothing polls.
-# TOGGLES_QUIET=1 (a combined toggle running its parts) keeps the ping and a failure, not the part's own success toast.
+# Also pings the bar, so nothing polls; TOGGLES_QUIET=1 (a combined toggle's parts) drops only the success toast.
 export def notify [summary: string, body: string, --critical]: nothing -> nothing {
     shell-call toggles changed ($env.PROCESS_PATH | path basename) | complete | ignore
     if not $critical and $env.TOGGLES_QUIET? == "1" { return }
@@ -162,10 +153,7 @@ def lock-take [lock: path]: nothing -> bool {
     (^mkdir $lock | complete).exit_code == 0
 }
 
-# get/on/off/toggle for a switch; any other action exits 2, a failure exits 1 with its cause in the toast, except a
-# `get` that cannot read the state, which reports `error` under the switch's own label. One flip runs at a time: a
-# press while one runs is reported, not run again; `on`/`off` in that state already do nothing. An on/off closure may
-# return {said: <body>} to replace the "Turned on/off" toast (a change saved but not yet in effect).
+# get/on/off/toggle for a switch, one flip at a time; an on/off closure may return {said: <body>} to replace the toast.
 export def switch-run [switch: record, action: string, --json]: nothing -> any {
     let available_get = {|| if "available" in $switch { do $switch.available } else { true } }
     let state_get = {|available| if $available and (do $switch.is-on) { "on" } else { "off" } }
@@ -218,8 +206,7 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
     }
 }
 
-# A system service switched by start and stop. sockets are the ones that activate it: they go with it, or the next
-# client starts it again, and one listening counts as on.
+# A system service switched by start and stop, with its activating sockets, or the next client starts it again.
 export def service-switch [label: string, unit: string, ...sockets: string]: nothing -> record {
     let units = [$unit ...$sockets]
     {
@@ -228,14 +215,13 @@ export def service-switch [label: string, unit: string, ...sockets: string]: not
         is-on: {|| $units | any {|u| unit-active $u } }
         on: {|| ^systemctl --no-ask-password start ...$units | complete | raise-failed $"systemctl start ($unit)" }
         off: {||
-            let ask = if (user-is-admin) { [] } else { [--no-ask-password] }
+            let ask = if (admin) { [] } else { [--no-ask-password] }
             ^systemctl ...$ask stop ...$units | complete | raise-failed $"systemctl stop ($unit)"
         }
     }
 }
 
-# nmcli's answer to a query; a failed one (NetworkManager down) raises its last stderr line, so a probe built on it
-# reports `error` rather than a radio off or missing.
+# nmcli's answer; a failure (NetworkManager down) raises, so a probe reports `error`, not a radio off or missing.
 export def --wrapped nmcli-read [...args: string]: nothing -> string {
     let run = ^nmcli ...$args | complete
     $run | failure-raise nmcli

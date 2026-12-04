@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for picking the install's answer file: the second stage's reading of the stub's pick, and the stub's
-# broken-file marking, dedupe, menu timeout, source staging and dialog exits.
+# The second stage reads the stub's pick; the stub marks broken files, dedupes, times out and stages its source.
 const STUB = path self ../../mirror/iso/airootfs/usr/local/bin/lsck0-install
 use iso-install.nu [answers-handed]
 use $STUB [answers-check answers-dedupe answers-menu-items answers-menu-timeout answers-stage-plan answers-source-staged dlg-kind]

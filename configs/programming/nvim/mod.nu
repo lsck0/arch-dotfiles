@@ -10,8 +10,7 @@ const PREFETCH = [--cmd "lua vim.g.dot_prefetch = true"]
 export const meta = {
     packages: {
         pacman: [
-            ggml-vulkan lua54 luarocks namcap neovide neovim python-pynvim python-tree-sitter-html
-            python-tree-sitter-javascript python-tree-sitter-json tree-sitter-cli whisper-cpp
+            ggml-vulkan inotify-tools lua54 luarocks namcap neovide neovim python-pynvim tree-sitter-cli whisper-cpp
         ]
     }
 }
@@ -40,12 +39,13 @@ const TREESITTER_TIMEOUT_MS = 600000
 const PREFETCH_TIMEOUT = 45min
 const INSTALL_PASSES = 2
 const THEME_MARKER = "wal/nvim_theme"
+# a hung nvim (stopped job, blocking prompt) must not hold up the theme switch
+const THEME_PUSH_TIMEOUT = 5sec
 # colors/wal.lua reads it
 const THEME_ROLES = "wal/nvim-roles.json"
 # options.lua reads it: font.json exists only once a font was set, the default is font.nu's
 const THEME_FONT = "wal/nvim-font.json"
-# the speech model of local_plugins/dictate.lua and desktop/dictation, pinned in one file all three read (committed
-# 2024-10-29); huggingface serves it by commit, its lfs oid is the sha256
+# shared with desktop/dictation; huggingface serves it by commit, its lfs oid is the sha256
 const WHISPER_MODEL_PIN = path self config/whisper-model.json
 # lazy skips a plugin whose cond is false (a probe or prefetch makes the terminal ones true): its pin is never cloned
 const COND_LUA = '
@@ -82,9 +82,12 @@ def plugins-enabled []: nothing -> list<string> {
     ^env ...$QUIET_GIT nvim --headless --cmd "lua vim.g.dot_probe = true" -c $"lua ($COND_LUA)" -c "qa" | lines
 }
 
-def plugins-stale []: nothing -> list<string> {
+export def plugins-stale []: nothing -> list<string> {
+    let pins = open config/lazy-lock.json
+    # without lazy the probe loads no plugin spec, so none would count as enabled
+    if not (xdg data nvim lazy lazy.nvim .git | path exists) { return ($pins | columns) }
     let enabled = plugins-enabled
-    open config/lazy-lock.json | items {|name, pin|
+    $pins | items {|name, pin|
         if $name not-in $enabled { return null }
         let git = xdg data nvim lazy $name .git
         if not ($git | path exists) or (head-commit $git) != $pin.commit { $name }
@@ -111,10 +114,18 @@ for name, kind in vim.fs.dir(data .. "/mason/packages") do
 end
 '
 
+def config-linked []: nothing -> bool {
+    (xdg config nvim | path expand) == ($env.PWD | path join config | path expand)
+}
+
 # before the first apply links the config there is no lib to read: nothing counts as missing yet
 def tools-missing []: nothing -> table<kind: string, name: string> {
+    if not (config-linked) { return [] }
     let run = ^nvim --headless --cmd "lua vim.g.dot_probe = true" -c $"lua ($MISSING_LUA)" -c "qa" | complete
-    if $run.exit_code != 0 { return [] }
+    # nvim exits 0 on a lua error and only prints it (E5108)
+    if $run.exit_code != 0 or ($run.stderr | str trim | is-not-empty) {
+        error make {msg: $"the mason and parser probe failed \(exit ($run.exit_code)\): ($run.stderr | str trim)"}
+    }
     $run.stdout | lines | parse "{kind} {name}"
 }
 
@@ -133,7 +144,7 @@ export def link [cfg: record] {
     let restore = if (plugins-stale | is-not-empty) { ["+Lazy! restore"] } else { install-commands (tools-missing) }
     let config = xdg config nvim
     # before the first link the probes read no config, so only the step itself can tell what is missing
-    let linked = ($config | path expand) == ($env.PWD | path join config | path expand)
+    let linked = config-linked
     let picked = $cfg | select spell_languages dictation_language
     let defaults = {spell_languages: $options.spell_languages.default, dictation_language: $options.dictation_language.default}
     let model = open $WHISPER_MODEL_PIN
@@ -151,9 +162,7 @@ export def link [cfg: record] {
     ]
 }
 
-# One headless nvim run of these commands. Its progress ("Compiling parser", mason's downloads) goes to stderr, which
-# dot would print as warnings, so it is kept back: nvim exits 0 even when a fetch failed, and the pin and tool checks
-# after each run are what report a failure, with mason's own reason.
+# One headless nvim run, stderr kept back: nvim exits 0 on a failed fetch, so the pin and tool checks report it.
 def nvim-run [commands: list<string>]: nothing -> nothing {
     ^env ...$QUIET_GIT nvim --headless ...$PREFETCH ...$commands "+qa" | complete | ignore
 }
@@ -167,8 +176,7 @@ export def prefetch [...restore: string]: nothing -> nothing {
     if ($stale | is-not-empty) {
         error make {msg: $"($stale | length) plugins are not at their lazy-lock.json pin after the restore: ($stale | str join ' ')"}
     }
-    # a session that just cloned mason and treesitter has not loaded them: their installs run in a fresh one; a second
-    # pass takes what a flaky download dropped in the first
+    # a fresh session per pass: one that just cloned mason and treesitter has not loaded them
     for _ in 1..$INSTALL_PASSES {
         let pending = tools-missing
         if ($pending | is-empty) { break }
@@ -206,14 +214,14 @@ export def theme-push []: nothing -> nothing {
     if not ($name | path exists) { return }
     let expr = $"luaeval\('require\(\"theme\"\).apply\(\"(open --raw $name | str trim)\"\)'\)"
     for server in (glob (xdg runtime "nvim.*")) {
-        try { ^timeout 5 nvim --server $server --remote-expr $expr o+e>| ignore }
+        try { ^timeout ($THEME_PUSH_TIMEOUT / 1sec) nvim --server $server --remote-expr $expr o+e>| ignore }
     }
 }
 
 # moves the plugin pins (lazy-lock.json in the repo, committed by the sync) and the mason tools and parsers
 export def update [cfg: record]: nothing -> nothing {
     # its progress stays back like nvim-run's; the pin and tool checks after it report a failure, with nvim's last lines
-    let run = (^nvim --headless "+Lazy! sync" +MasonUpdate +MasonToolsUpdateSync
+    let run = (^env ...$QUIET_GIT nvim --headless ...$PREFETCH "+Lazy! sync" +MasonUpdate +MasonToolsUpdateSync
         $"+lua require\('nvim-treesitter'\).update\(\):wait\(($TREESITTER_TIMEOUT_MS)\)" +qa) | complete
     let stale = plugins-stale
     let missing = tools-missing | where kind != unlisted

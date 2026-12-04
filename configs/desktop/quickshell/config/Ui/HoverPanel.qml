@@ -32,8 +32,7 @@ PanelWindow {
   property real maxBodyHeight: screenBodyHeight
   readonly property real maxHeight: Math.min(maxBodyHeight, screenBodyHeight) + chromeHeight
 
-  // the tallest body child's implicit height: a child filling or anchored to the bottom of the body would otherwise
-  // size the body after itself
+  // tallest body child's implicit height: a child filling or anchored to its bottom would size the body after itself
   readonly property real bodyHeight: {
     var height = 0
     for (const child of inner.contentItem.children) if (child.visible) height = Math.max(height, child.implicitHeight)
@@ -168,8 +167,7 @@ PanelWindow {
     return forward ? top + item.height > inner.contentY + inner.height : top < inner.contentY
   }
 
-  // j/k walk the focus chain while the next control is in view; past the view's edge, on a wrap or with nothing to
-  // focus they scroll the body a step, so rows between and after the controls stay readable
+  // j/k past the view's edge, on a wrap or with nothing to focus scroll a step, so rows between controls stay readable
   function moveVertical(forward) {
     var from = keys.Window.activeFocusItem || keys
     var next = from.nextItemInFocusChain(forward)

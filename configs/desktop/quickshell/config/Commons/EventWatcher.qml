@@ -1,8 +1,7 @@
 import QtQuick
 import Quickshell.Io
 
-// A long-running monitor command (nmcli monitor, udisksctl monitor, gdbus monitor) whose every line asks for one
-// fired(), coalesced over debounceMs; an exit starts it again after restartMs. setpriv ends it with the shell.
+// a monitor command whose every line asks for one debounced fired(); restarts on exit, setpriv ends it with the shell
 QtObject {
   id: root
 

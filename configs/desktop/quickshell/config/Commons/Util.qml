@@ -21,8 +21,7 @@ QtObject {
     return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
   }
 
-  // a list, also one that crossed a var signal or property: QML hands that over as a sequence, for which
-  // Array.isArray is false
+  // a list that crossed a var signal or property arrives as a sequence, for which Array.isArray is false
   function isList(value) {
     return Array.isArray(value)
       || (value !== null && typeof value === "object" && typeof value.length === "number" && typeof value.map === "function")
@@ -110,6 +109,11 @@ QtObject {
   readonly property string timeFormat: Qt.locale().timeFormat(Locale.ShortFormat)
   readonly property string dayFormat: Qt.locale().dateFormat(Locale.ShortFormat).replace(/\W*y+\W*/, "")
 
+  // percent stops of level() for a cpu, gpu or memory load, the same on every widget
+  readonly property var loadThresholds: [60, 80, 92]
+  // percent at or below which a laptop's or phone's battery reads low
+  readonly property int batteryLowPercent: 15
+
   function level(value, thresholds) {
     var stops = Colors.rampStops
     if (value >= thresholds[2]) return Colors.ramp(stops[3])
@@ -134,7 +138,7 @@ QtObject {
     return Quickshell.iconPath(value, true)
   }
 
-  // a low toast as the app the shell shows through dnd (NotificationLogic.js ACTION_APP); shell.nu's action-notify in nu
+  // a low toast as the app the shell shows through dnd (NotificationLogic.js ACTION_APP); nu: action-notify
   function actionNotify(glyph, title, body) {
     Quickshell.execDetached(["notify-send", "-a", "quickshell-action", "-u", "low"]
       .concat(glyph ? ["-h", "string:lsck0-glyph:" + glyph] : [], ["--", title, body]))

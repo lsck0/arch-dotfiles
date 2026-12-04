@@ -1,14 +1,10 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
-# The Wazuh agent on a machine the lab lists as a desktop, while the lab runs a manager: journal, file integrity on
-# /etc and /boot, rootcheck, the CIS Arch policy and the inventory go to the manager, which alerts. Enrolls by the
-# lab's password (secrets keys/<HOMELAB.wazuh.secret>) under the hostname; anywhere else the module declares nothing.
 # wazuh-agent is the own pkgbuild at the manager's version: an agent never runs newer than its manager
 export const meta = {secrets: [wazuh-enrollment-password]}
 
-# only where an owner logs in: the lab enrolls its owner's desktops alone, and the package comes from [lsck0] only,
-# which a machine off the lab leaves out while it does not answer
+# Only where an owner logs in: the lab enrolls owners' desktops alone, and the package is on [lsck0] only.
 export def packages [cfg: record]: nothing -> record {
     {native: (if (profile-owner) { [wazuh-agent] } else { [] })}
 }
@@ -32,7 +28,7 @@ export def system [cfg: record] {
     if $password == null { return [] }
     let host = sys host | get hostname
     # services/agent.conf hands both to the wazuh group before every start; a change restarts a running agent
-    let restart = [systemctl try-restart $UNIT]
+    let restart = unit-restart $UNIT --if-running
     [
         (file-text $pass (open --raw $password | str trim) --mode "640" --then $restart)
         (file-render config/ossec.conf $conf {

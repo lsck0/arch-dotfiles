@@ -1,7 +1,7 @@
 # Module discovery, ordering and evaluation, each batch in one child nu.
 
 use log.nu *
-use state.nu [LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic]
+use state.nu [LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic bound-env]
 use usage.nu [die]
 use platform.nu [platform-env]
 
@@ -28,13 +28,13 @@ const META_DEFAULT = {deps: [], packages: {pacman: [], native: [], flatpak: {}, 
 export const EVAL_LIB = [module.nu cause.nu]
 # a verb or hook evaluated in a child nu is killed past this; a whole layer's batch takes seconds
 const EVAL_TIMEOUT = 2min
+const EVAL_TIMEOUT_ENV = "DOT_EVAL_TIMEOUT"
 # the verbs that do their work while evaluated (update, backup, restore) instead of declaring it
 export const VERB_WORK_TIMEOUT = 30min
 # a config home no login has: profile-load under it reads no profile and no options but PROFILE_FILE
 const PROFILE_HOME_NONE = "/nonexistent"
 
-# The second word of a dependencies.txt line whose group is reached (code, options) but not waited on as a whole: the
-# modules that need one of its modules first say so in meta.deps.
+# The second word of a dependencies.txt line whose group is reached but not waited on; modules use meta.deps.
 export const DEPENDENCY_UNORDERED = "unordered"
 
 # The words of each non-comment line of a dependencies.txt, none for a missing file.
@@ -48,8 +48,7 @@ export def names-read [file: path, --ordered]: nothing -> list<string> {
     dependency-lines $file | where {|words| not $ordered or ($words | get --optional 1) != $DEPENDENCY_UNORDERED } | each { first }
 }
 
-# The mod.nu and dependencies.txt files under configs/, absolute. git's index and untracked list in a checkout and its
-# secrets submodule, which skip ignored trees (qmk_firmware's 40k files); a walk where either has no git (the root copy).
+# The mod.nu and dependencies.txt files under configs/, absolute: git's lists skip ignored trees, else a walk.
 def modules-markers [repo: path]: nothing -> list<string> {
     let configs = $repo | path join configs
     let dirs = [$repo ($configs | path join $SECRETS_GROUP)] | where ($it | path exists)
@@ -130,15 +129,13 @@ def modules-scan [repo: path, markers: list<path>]: nothing -> table {
     }
 }
 
-# The file an import in file names, absolute, as nu finds it: next to the importing file (`use scripts/x.nu`, always
-# for ./ and ../), else in lib, the -I dir every engine child gets (`use module.nu`).
+# The file an import in file names, absolute, as nu finds it: next to file (always for ./ and ../), else in lib.
 def import-resolve [file: string, import: string, lib: path]: nothing -> string {
     let near = $file | path dirname | path join $import | path expand
     if ($near | path exists) or ($import | str starts-with ".") { $near } else { $lib | path join $import | path expand }
 }
 
-# The imports of the .nu files at paths (files, or dirs searched whole), one grep for all: file -> the absolute .nu
-# paths it imports, a missing one included. lib: the -I dir a bare import falls back to.
+# The imports of the .nu files at paths, one grep for all: file -> imported absolute .nu paths, missing ones too.
 export def imports-map [paths: list<string>, lib: path = $LIB_DIR]: nothing -> record {
     if ($paths | is-empty) { return {} }
     let found = ^grep -rHE --include=*.nu $IMPORT_GREP ...$paths | complete
@@ -150,8 +147,7 @@ export def imports-map [paths: list<string>, lib: path = $LIB_DIR]: nothing -> r
     | group-by file | items {|file, rows| [$file ($rows.import | uniq)] } | into record
 }
 
-# The .nu files the given files import, followed transitively: their consts (HOMELAB, a helper's default) feed the
-# cached options and meta, and the lib files among them are what a module's evaluation loads.
+# The .nu files the given files import, transitively: their consts feed the cached options and meta.
 export def imports-walk [files: list<string>]: nothing -> list<string> {
     mut seen = $files
     mut todo = $files
@@ -164,16 +160,14 @@ export def imports-walk [files: list<string>]: nothing -> list<string> {
     $seen | skip ($files | length)
 }
 
-# One cache per checkout, so a worktree and the main checkout do not rescan on every switch; the caller's own, never
-# root's: a user plans the system layer too.
+# One cache per checkout, so worktree switches do not rescan; the caller's own, never root's.
 def discover-cache [repo: path]: nothing -> path {
     let dir = if (is-admin) { $SYSTEM_STATE } else { xdg cache dotfiles }
     let id = $repo | path expand | hash sha256 | str substring 0..<$DISCOVER_ID_LENGTH
     $dir | path join $"($DISCOVER_PREFIX)-($id).nuon"
 }
 
-# Removes the caches whose checkout is gone (a removed worktree) and any without a readable repo (a cut-off write, the
-# single cache of older versions); a miss pays this, a hit never reads the others.
+# Removes the caches whose checkout is gone or whose repo is unreadable (a cut-off write); only a miss pays this.
 def discover-caches-prune [dir: path]: nothing -> nothing {
     for cache in (glob ($dir | path join $"($DISCOVER_PREFIX)*.nuon")) {
         let repo = try { open $cache | get repo } catch { null }
@@ -181,8 +175,7 @@ def discover-caches-prune [dir: path]: nothing -> nothing {
     }
 }
 
-# Every module in the repo, cached on the stat of the markers and what they import; selected says whether this
-# platform runs it.
+# Every module in the repo, cached on the stat of the markers and their imports; selected: this platform runs it.
 export def modules-discover [repo: path, groups: list<string>]: nothing -> table {
     let configs = $repo | path join configs
     let found = modules-markers $repo
@@ -213,8 +206,7 @@ export def modules-known [repo: path, ids: list<string>]: nothing -> nothing {
     if ($unknown | is-not-empty) { die --misuse $"no module ($unknown | str join ', '); dot plan --modules lists them" }
 }
 
-# The modules root runs a hook of: each with a system verb or a packages hook (a broken one counted, unknown), and of
-# the others those with a detect a root-run module reads through meta.deps or meta.reads. Root probes no other detect.
+# The modules root runs a hook of: system verb or packages hook, or a detect read by a root-run module's deps.
 export def modules-root-run [modules: table]: nothing -> list<string> {
     let running = $modules | where {|m| $m.broken or "system" in $m.native or "packages" in $m.native }
     let read = $running | each {|m| $m.meta.deps ++ ($m.meta.reads? | default []) } | flatten | uniq
@@ -222,9 +214,7 @@ export def modules-root-run [modules: table]: nothing -> list<string> {
     $running.id ++ $detecting | uniq
 }
 
-# The modules in run order, each with after (what it waits for) and level; ties break by sorted id. Dependency
-# edges are reasoned at group granularity (a module waits on a dependency group as a whole, plus its own meta.deps)
-# so the Kahn sort below never walks the full module x edge product, only the small group and meta.deps graphs.
+# The modules in run order, with after and level; ties by sorted id; Kahn sort over group edges plus meta.deps.
 export def modules-graph [repo: path, modules: table]: nothing -> table {
     let ids = $modules.id
     let groups = $modules.group | uniq | where $it != ""
@@ -312,10 +302,7 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
     $order
 }
 
-# --private runs under umask 077, for a backup writing into configs/secrets/. --timeout bounds the child (EVAL_TIMEOUT
-# by default); a batch past it is evaluated again module by module, so the one that hangs fails alone. The modules of
-# a batch evaluate in parallel (declarations only, no effects), results in input order: a theme switch on a laptop
-# spent half its time here one module after another.
+# Evaluates verb per module in parallel; a batch past --timeout reruns one by one; --private: umask 077 for secrets.
 export def modules-eval [modules: table, verb: string, cfgs: record, args: list, --private, --timeout: duration]: nothing -> table {
     if ($modules | is-empty) { return [] }
     # meta.native_only: the verbs a module declares nothing from on WSL, never evaluated there
@@ -324,7 +311,7 @@ export def modules-eval [modules: table, verb: string, cfgs: record, args: list,
         let by_id = $evaluated | each {|r| [$r.id $r] } | into record
         return ($modules | each {|m| $by_id | get --optional $m.id | default {id: $m.id, ok: true, decls: [], error: null} })
     }
-    let timeout = $timeout | default $EVAL_TIMEOUT
+    let timeout = $timeout | default (bound-env $EVAL_TIMEOUT_ENV $EVAL_TIMEOUT)
     let calls = $modules | enumerate | each {|m|
         let cfg = $cfgs | get $m.item.id | to nuon
         $"{id: ($m.item.id | to nuon), run: {|| cd ($m.item.dir | to nuon); with-env {DOTFILES_MODULE: ($m.item.id | to nuon)} { m($m.index) ($verb) ($cfg) ($args | each { to nuon } | str join ' ') } }}"
@@ -356,8 +343,7 @@ export def modules-eval [modules: table, verb: string, cfgs: record, args: list,
     $result
 }
 
-# Each module's packages, its packages hook merged in, native ones dropped on WSL; ok is false when the hook failed and
-# the module declares its meta alone.
+# Each module's packages, its hook merged, native ones dropped on WSL; ok false: the hook failed, meta alone.
 export def modules-packages-each [modules: table, platform: record]: nothing -> table {
     let wsl = $platform.form_factor == "wsl"
     let computing = $modules | where {|m| "packages" in $m.native }
@@ -393,9 +379,7 @@ export def modules-packages [repo: path, modules: table, platform: record]: noth
     }
 }
 
-# What a packages hook is evaluated under to learn every package it can want, whoever runs it on whichever machine:
-# each repo profile and none, as the env profile-load reads (a config home that does not exist hides the caller's own
-# profile and options), and each value a platform's options file sets.
+# The envs a packages hook is evaluated under to learn every package: each profile and none, each option value.
 export def packages-every-context [repo: path]: nothing -> record {
     let profiles = glob ($repo | path join profiles *.nuon) | sort | append "" | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
     let values = glob ($repo | path join platforms *.options.nuon) | sort | each {|f|
@@ -404,8 +388,7 @@ export def packages-every-context [repo: path]: nothing -> record {
     {profiles: $profiles, values: $values}
 }
 
-# Every package a module can declare: meta's pacman and native, flatpak and nix for apps of theirs, and what its
-# packages hook returns under each profile of every and each option value from defaults, choices, bools and platforms.
+# Every package a module can declare: meta, flatpak and nix managers, and its hook under every profile and option.
 export def module-packages-every [m: record, every: record]: nothing -> list<string> {
     let own = $m.meta.packages.pacman ++ $m.meta.packages.native ++ (package-managers $m.meta.packages)
     if "packages" not-in $m.native { return $own }

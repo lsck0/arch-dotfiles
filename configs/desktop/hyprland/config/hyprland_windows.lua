@@ -8,9 +8,7 @@ local function with_alpha(c, a)
     return (c:gsub("rgb%((%x+)%)", "rgba(%1" .. a .. ")"))
 end
 
--- the shell's motion (configs/desktop/quickshell/config/Commons/Style.qml, motion): enter curve for every enter and move, exit
--- curve for every exit; speeds are deciseconds, fast 90 = 0.9, base 160 = 1.6, exit 120 = 1.2, slow 240 = 2.4. Windows
--- travel farther than a panel and take slow. Shell layers animate themselves (no_anim in hyprland_windowrules.lua)
+-- the shell's motion (quickshell Commons/Style.qml) in deciseconds; windows travel farther than a panel and take slow
 hl.curve("enter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1 } } })
 hl.curve("exit", { type = "bezier", points = { { 0.3, 0 }, { 0.8, 0.15 } } })
 
@@ -51,8 +49,7 @@ hl.config({
     decoration = {
         rounding = style.rounding,
         blur = {
-            -- on for either switch: blur off with blur_menus on keeps the shell, popups and menus blurred and
-            -- turns it off per window (hyprland_windowrules.lua)
+            -- blur off with blur_menus on keeps it for shell, popups and menus, off per window in windowrules
             enabled = platform.look.blur or platform.look.blur_menus,
             size = 6,
             passes = 3,

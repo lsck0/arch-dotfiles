@@ -1,13 +1,11 @@
 #!/usr/bin/env -S nu --no-config-file
-# Tools that read a pywal file or key by convention, with no reference to it anywhere in the repo: only this list keeps
-# the template that writes it from looking unused.
+# Tools reading a pywal file by convention, unreferenced in the repo: this list keeps its template from looking unused.
 
 const REPO = path self ../../..
 const TEMPLATES = path self config/templates/wal
 const WALLUST = path self config/wallust.toml
 
-# reader: who reads it; present: a repo file and a string in it that says the reader is set up; file: what it reads
-# from ~/.cache/wal; none today
+# reader: who; present: a repo file and a string in it saying it is set up; file: what it reads from ~/.cache/wal
 const READERS = []
 
 # key: a key the reader requires in that file, checked in its template

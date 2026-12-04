@@ -1,6 +1,4 @@
-// preloaded into godot-mcp's node (NODE_OPTIONS): a listen() without a host binds every interface, so one without a
-// host binds loopback instead. the bridge already pins its websocket (6505) and proxy http (6506) there, but the
-// map_project visualizer (http and websocket from 6510 up, live script edits, no auth) and its port probe do not
+// hostless listen() binds loopback: map_project's visualizer (6510+, live script edits, no auth) would bind all
 'use strict';
 const net = require('node:net');
 

@@ -7,6 +7,7 @@ use system.nu [ENTRY]
 use profile.nu [profile-has]
 use cause.nu [failures-group names-shown ONLINE_ESCAPE SYSTEM_FIX]
 use platform.nu [platform-load]
+use options.nu [ROOT_OPTIONS_DIR]
 use run.nu [log-tee-argv]
 use proc.nu [succeeds]
 use online.nu [network-offline offline-escape]
@@ -54,23 +55,20 @@ const INSTALL_FAILURES_SHOWN = 5
 const WAITING_SHOWN = 8
 const FAILURES_INSTALL = "FAILURES.install"
 const FAILURES_CONFIG = "FAILURES.config"
-# where dot set writes no options file: a custom or server platform's options are root's, under /etc/dotfiles
-const OPTIONS_ROOT_DIR = "/etc/"
 const ONLINE_POLICY = '"base/networkmanager": {untrusted_policy: firewall-only}'
 const CRYPTSETUP_NO_KEY = 2
+const REPORT_BEACON_TIMEOUT_S = 10
 # a watcher's url (dot test, BOOTSTRAP_REPORT): the stages beacon to it, the chain's end reports to it
 export const STAGE_REPORT = $STAGE_STATE_DIR | path join report
 # the vm's virtio channel to the watcher, past any guest firewall (tor lockdown); stage-report.nu sends its logs there
 export const REPORT_CHANNEL = "/dev/virtio-ports/lsck0.report"
 # as root, from the root copy: sh -c's $1 the copy, $2 the user, $3 the checkout, $4 set when the chain stopped
 const REPORT_RUN = 'nu --no-config-file "$1/scripts/lib/stage-report.nu" "$2" "$3" ${4:+--stopped}; '
-# as root: no stage left to run, no unit to start one, sudo asking for the password again; the attempts go with it, so
-# a resume (stage-rearm) starts counting from zero
+# as root: no stage, no unit, no passwordless sudo; the attempts go too, so a resume (stage-rearm) counts from zero
 const STOP_DISARM = $"rm -f ($STAGE_NEXT) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); echo install > ($STAGE_STOPPED); systemctl disable dotfiles-stage.service; rm -f ($STAGE_SUDOERS_DROPIN); "
 # as root: the ESP marker of a chain disarmed for good, the disk key gone too
 const STOP_MARK = $"echo ($STAGE_ESP_STOPPED) > ($STAGE_ESP_MARKER); "
-# as root: sh -c's $1 the sudoers rule, $2 the drop-in, $3 the next stage's file, $4 the stopped marker, $5 its banner,
-# $6 the ESP marker, $7 its running text
+# as root: sh -c's $1 sudoers rule, $2 drop-in, $3 next file, $4 stopped marker, $5 banner, $6 ESP marker, $7 its text
 const STAGE_REARM = 'set -e; printf "%s" "$1" > "$2.new"; chmod 440 "$2.new"; visudo -cqf "$2.new"; mv -f "$2.new" "$2"; echo install > "$3"; rm -f "$4" "$5"; echo "$7" > "$6"; systemctl enable dotfiles-stage.service'
 
 def note [message: string]: nothing -> nothing {
@@ -86,7 +84,7 @@ def banner-write [file: path, text: string]: nothing -> nothing {
 
 # A beacon to the watcher at url, and over the vm's channel when there is one; --sudo when the channel is root's.
 export def report-beacon-send [url: string, tag: string, --sudo]: nothing -> nothing {
-    ^curl -s -m 10 $"($url)/beacon/($tag)" | complete | ignore
+    ^curl -s -m $REPORT_BEACON_TIMEOUT_S $"($url)/beacon/($tag)" | complete | ignore
     if not ($REPORT_CHANNEL | path exists) { return }
     let line = $"beacon ($tag)\n"
     if $sudo { $line | ^sudo tee $REPORT_CHANNEL | complete | ignore } else { $line | ^tee $REPORT_CHANNEL | complete | ignore }
@@ -130,9 +128,7 @@ def disarm-retried []: nothing -> bool {
     false
 }
 
-# What follows a stage: config once an install pass went through (a partial one too, however dot exited), else the
-# install again after a reboot, or the stop once INSTALL_ATTEMPTS_MAX passes did not; config ends the chain.
-# attempts counts the install passes run so far, this one included.
+# What follows a stage: config once any install pass went through, else install again, or the stop past the max.
 export def stage-next [stage: string, status: int, passed: bool, attempts: int]: nothing -> record {
     let ok = $status in [0 $EXIT_PENDING]
     if $stage == "config" { return {ok: $ok, next: ""} }
@@ -140,25 +136,21 @@ export def stage-next [stage: string, status: int, passed: bool, attempts: int]:
     {ok: $ok, next: (if $attempts >= $INSTALL_ATTEMPTS_MAX { $STAGE_STOP } else { "install" })}
 }
 
-# The command a stage runs, dot its first words. Only config is bounded: a hung one would keep the passwordless sudo
-# for good, a timeout fails it like any error; install stays unbounded, a package download on a slow line may take hours.
+# A stage's command: only config is bounded, a hung one keeps the passwordless sudo; install's downloads may take hours.
 export def stage-argv [stage: string, dot: list<string>]: nothing -> list<string> {
     if $stage == "install" { return [...$dot apply --packages] }
     [timeout $"--kill-after=($CONFIG_KILL_AFTER)" $CONFIG_TIMEOUT ...$dot apply]
 }
 
-# How the banner gets a fail-closed machine online: ONLINE_ESCAPE where dot set may write the platform's options, else
-# a root edit of them, which dot set refuses.
+# How the banner gets a fail-closed machine online: ONLINE_ESCAPE where dot set may write the options, else a root edit.
 def online-escape [options_file: any]: nothing -> record {
-    if $options_file == null or not ($options_file | str starts-with $OPTIONS_ROOT_DIR) {
+    if $options_file == null or not ($options_file | str starts-with $ROOT_OPTIONS_DIR) {
         return {how: "Log in and get online with:", command: $ONLINE_ESCAPE}
     }
     {how: $"Log in, set ($ONLINE_POLICY) in root's options and apply:", command: $"sudoedit ($options_file) && ($SYSTEM_FIX)"}
 }
 
-# The banner's way online, two lines: offline lines that name why no name resolves (portmaster, strict DNS-over-TLS
-# blocked) have their own, else online-escape's. --portal: a dot apply follows within the captive portal window, which
-# no chain's reboot would.
+# The banner's way online; --portal: a dot apply follows within the captive portal window, which no reboot would.
 def online-lines [options_file: any, offline: list<string>, --portal]: nothing -> list<string> {
     let way = offline-escape $offline --portal=$portal
     if $way != null {
@@ -169,8 +161,6 @@ def online-lines [options_file: any, offline: list<string>, --portal]: nothing -
 }
 
 # The login banner of a chain stopped before config: what failed, that it is disarmed, how to get online and resume.
-# options_file is the platform's, which decides how it gets online; offline: network-offline's text at the stop, ""
-# online.
 export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --offline: string = ""]: nothing -> string {
     let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let disarmed = if $key_kept {
@@ -189,9 +179,7 @@ export def install-banner [attempts: int, failures: list<string>, --key-kept, --
     ] | str join "\n"
 }
 
-# The login banner of a chain that ran to its end with a failed config stage: it is disarmed like a clean one, so only
-# this says some modules were not applied.
-# status is the stage command's exit code: with no failures recorded, dot itself did not get to run or record them.
+# The login banner of a finished chain whose config failed: disarmed like a clean one, only this says so.
 export def config-banner [failures: list<string>, status: int]: nothing -> string {
     let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     [
@@ -204,9 +192,7 @@ export def config-banner [failures: list<string>, status: int]: nothing -> strin
     ] | str join "\n"
 }
 
-# The login banner of a chain that ended with modules waiting on the network, a run's pending state and not a failure,
-# so nothing else would say the install is unfinished: which wait, why, the way online and the one command after.
-# network: pending-network's record; options_file as for install-banner.
+# The login banner of a chain whose modules wait on the network: pending is no failure, so nothing else says it.
 export def pending-banner [network: record, --options-file: string]: nothing -> string {
     let shown = $network.offline | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let more = ($network.offline | length) - ($shown | length)
@@ -221,10 +207,7 @@ export def pending-banner [network: record, --options-file: string]: nothing -> 
     ] | str join "\n"
 }
 
-# A chain stopped before config disarms what leaves the machine open: the stage key slot and keyfile (the disk
-# unlocks by itself), the passwordless sudoers drop-in, and the unit with its next stage. The trade-off: a reboot no
-# longer retries on its own; a person at the console resumes with STAGE_RESUME, sudo asking once and each boot of the
-# rest of the chain asking for the disk passphrase, since the key is not armed again.
+# Disarms what leaves a stopped chain open (disk key, passwordless sudo, unit); only STAGE_RESUME retries it.
 def install-stop [repo: path, attempts: int]: nothing -> nothing {
     let failures = file-lines ($repo | path join $FAILURES_INSTALL)
     let key_kept = not (disarm-retried)
@@ -233,20 +216,18 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
     # asked now, not per pass: the stop is where a person reads why
     let offline = network-offline | default ""
     banner-write $ISSUE (install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --offline=$offline)
-    # a stopped chain uploads its logs too, the banner among them, and the report sends the verdict; the root copy
-    # exists once the install ran as root
+    # the report runs from the root copy, which exists only once the install ran as root
     let report = if ($STAGE_REPORT | path exists) and ($SYSTEM_REPO | path join scripts lib stage-report.nu | path exists) { $REPORT_RUN } else {
         report-beacon chain-fail
         ""
     }
-    # one root shell: sudo stops being passwordless within it, and the report sees the disarmed chain
     # a kept disk key still unlocks the disk: the marker keeps calling the chain running, never safely stopped
     let mark = if $key_kept { "" } else { $STOP_MARK }
+    # one root shell: sudo stops being passwordless within it, and the report sees the disarmed chain
     ^sudo sh -c $"($STOP_DISARM)($mark)($report)" sh $SYSTEM_REPO $env.USER $repo stopped | complete | ignore
 }
 
-# A stopped chain resumed at the console: sudo asks once, then the drop-in, the unit and the install stage are back.
-# The disk key is not, so each boot left in the chain asks for the passphrase.
+# A stopped chain resumed at the console: drop-in, unit and install stage back, but no disk key, so each boot asks.
 def stage-rearm []: nothing -> nothing {
     if not (is-terminal --stdin) { error make {msg: $"the install chain stopped and is disarmed; resume it at the console: ($STAGE_RESUME)"} }
     ^sudo sh -c $STAGE_REARM sh (stage-sudoers $env.USER) $STAGE_SUDOERS_DROPIN $STAGE_NEXT $STAGE_STOPPED $ISSUE $STAGE_ESP_MARKER $STAGE_ESP_RUNNING
@@ -301,8 +282,7 @@ export def stage-run [repo: path]: nothing -> nothing {
         1
     } else {
         let cmd = stage-argv $stage [nu --no-config-file ($repo | path join scripts dot.nu)]
-        # teed here, not by dot's own terminal check: the banner and the report point at <stage>.log, which must exist
-        # however the console, timeout's process group or an early exit left dot's stdout
+        # teed here, not by dot: the banner and the report point at <stage>.log, which must exist however dot exits
         let logged = log-tee-argv ($repo | path join $"($stage).log") $cmd
         try { "" | run-external ...$logged; 0 } catch {|e| $e.exit_code? | default 1 }
     }

@@ -9,8 +9,7 @@ const LISTEN_KEY = "dot.obs-listen"
 const STREAM_TRACK = "1"
 const MONITOR_NONE = "OBS_MONITORING_TYPE_NONE"
 const MONITOR_AND_OUTPUT = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
-# a "<name> For Me" copy of an alert widget plays to this desktop's own output, not into the stream mix: shown while
-# listen is off (the stream inputs do not monitor then), hidden while on, so an alert is heard once either way
+# a "<name> For Me" alert copy plays only here: shown while listen is off, hidden while on, so it is heard once
 const FOR_ME_SUFFIX = " For Me"
 
 def obs-connect []: nothing -> int {

@@ -33,8 +33,7 @@ Item {
   property var customQuotes: []
   property var quote: Quotes.forDate(new Date(), customQuotes)
 
-  // the wallpaper Background shows, and whether it is on its way to another. A wallpaper may carry a quote of its own
-  // (wallpapers/quotes.json, read from the repo so an edit shows at once), which then stands in for the daily one.
+  // a wallpaper's own quote (wallpapers/quotes.json, read from the repo so edits show at once) beats the daily one
   property string wallpaper: ""
   property bool wallpaperChanging: false
   property var wallpaperQuotes: ({})
@@ -57,8 +56,7 @@ Item {
   onQuotesPathChanged: if (quotesPath === "") customQuotes = []
   onCustomQuotesChanged: quote = Quotes.forDate(new Date(), customQuotes)
 
-  // the quote changes at midnight; a minute's poll is fine for a daily one and, unlike a timer aimed at midnight,
-  // holds across a suspend
+  // a minute's poll, unlike a timer aimed at midnight, holds across a suspend
   Timer {
     interval: 60000
     running: true
@@ -78,8 +76,7 @@ Item {
       readonly property var bar: root.shellHost ? root.shellHost.barFor(modelData) : null
       readonly property bool panelOverWidgets: panelOver(widgetColumn)
       readonly property bool panelOverQuote: panelOver(quoteCard)
-      // toasts stack down the same top-right corner but draw above (overlay layer): the widgets stay, as hiding them on
-      // every notification was more disruptive than the overlap
+      // toasts draw above in the same corner (overlay layer); the widgets stay, hiding them per toast disrupts more
       readonly property bool widgetsHidden: panelOverWidgets
 
       // the bar's open panel drops from the top, so it covers an item it overlaps sideways and reaches down to
@@ -110,9 +107,7 @@ Item {
         window: panel
       }
 
-      // no card: the quote is set on the wallpaper itself, bottom right, in the shell's own face. It sits on the
-      // wallpaper, not on the theme, so it is light text, outlined and in a wide dark halo, readable on any wallpaper.
-      // It gives way to a bar panel, to the agenda column growing down into it, and to a wallpaper change.
+      // on the wallpaper, not the theme: light outlined text in a wide dark halo stays readable on any wallpaper
       Column {
         id: quoteCard
         readonly property int measure: Math.min(root.quoteWidth, panel.width - root.quoteMargin * 2)
@@ -397,7 +392,7 @@ Item {
   component Card: GlassCard {
     id: card
     property string heading: ""
-    // while streaming or recording, or by the desktop_blur option: the body blurs past reading, the heading stays, so the card still shows it is there
+    // streaming, recording or desktop_blur: the body blurs past reading, the heading stays so the card still shows
     property bool censored: false
     default property alias body: bodyCol.data
     readonly property alias headingItem: headingText

@@ -1,7 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
 # Clipboard OpenPGP: entry on stdin, one JSON object out; plaintext never in argv, a file or the clipboard.
 
-def emit [record: record]: nothing -> nothing { print ($record | to json --raw) }
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../../scripts/lib/shell.nu) [json-emit]
 
 def status-of [stderr: string]: nothing -> list<string> {
     $stderr | lines | where { $in starts-with "[GNUPG:] " }
@@ -73,20 +74,20 @@ def "main keys" []: nothing -> nothing {
     let keys = keys-of "--list-keys" | where { $in.caps =~ E }
         | each {|k| {fpr: $k.fpr, uid: $k.uid, own: ($k.fpr in $own), valid: ($k.validity in [f u])} }
         | sort-by --reverse own | uniq-by fpr
-    emit {keys: $keys, signer: (signer)}
+    json-emit {keys: $keys, signer: (signer)}
 }
 
 # --trust-unverified: the user confirmed an uncertified recipient in the window.
 def "main encrypt" [...recipients: string, --trust-unverified]: string -> nothing {
     let text = $in
     let me = signer
-    if $me == null { return (emit {ok: false, error: "no secret key to sign with"}) }
-    if ($recipients | is-empty) { return (emit {ok: false, error: "no recipient picked"}) }
+    if $me == null { return (json-emit {ok: false, error: "no secret key to sign with"}) }
+    if ($recipients | is-empty) { return (json-emit {ok: false, error: "no recipient picked"}) }
     let to = $recipients | append $me | uniq | each { [--recipient $in] } | flatten
     let trust = if $trust_unverified { [--trust-model always] } else { [] }
     let run = $"($text)\n" | do { ^gpg --batch ...$trust --armor --local-user $me --sign --encrypt ...$to } | complete
-    if $run.exit_code != 0 { return (emit {ok: false, error: (failure-of $run.stderr)}) }
-    emit {ok: true, armored: ($run.stdout | str trim --right --char "\n")}
+    if $run.exit_code != 0 { return (json-emit {ok: false, error: (failure-of $run.stderr)}) }
+    json-emit {ok: true, armored: ($run.stdout | str trim --right --char "\n")}
 }
 
 # Plaintext only with DECRYPTION_OKAY and no failure line: gpg streams a tampered message first.
@@ -96,16 +97,16 @@ def "main decrypt" []: string -> nothing {
     let sig = signature $status
     if (status-has $status 'BEGIN_DECRYPTION') {
         if (status-has $status '(DECRYPTION_FAILED|BADMDC)') or not (status-has $status 'DECRYPTION_OKAY') {
-            return (emit {ok: false, error: "decryption failed: no key for it, or the message was altered or cut short"})
+            return (json-emit {ok: false, error: "decryption failed: no key for it, or the message was altered or cut short"})
         }
     } else if $sig.state == "none" {
-        return (emit {ok: false, error: "no OpenPGP message in this entry"})
+        return (json-emit {ok: false, error: "no OpenPGP message in this entry"})
     }
     if $run.exit_code != 0 and $sig.state in [none good untrusted] {
-        return (emit {ok: false, error: (failure-of $run.stderr)})
+        return (json-emit {ok: false, error: (failure-of $run.stderr)})
     }
     if ($run.stdout | describe) == binary {
-        return (emit {ok: false, error: "decrypted plaintext is binary, not text"})
+        return (json-emit {ok: false, error: "decrypted plaintext is binary, not text"})
     }
-    emit {ok: true, plaintext: $run.stdout, signature: $sig}
+    json-emit {ok: true, plaintext: $run.stdout, signature: $sig}
 }

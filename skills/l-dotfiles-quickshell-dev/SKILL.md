@@ -49,8 +49,9 @@ Geometry is logical, the PNG physical (scale 1.67 on luca-pc).
 - Non-window types: a copy of the tree with a test `shell.qml` wrapping them in `Component {}`, run with
   `QT_QPA_PLATFORM=offscreen`, a private `XDG_RUNTIME_DIR` and `dbus-run-session` in a `systemd-run --user` unit with
   `-p OnFailure=` (keeps the failure notifier quiet). Window types fail there with "No PanelWindow backend loaded".
-- A scripted harness: copy `plugins/bar/widgets/media.test.nu` (offscreen shell copy, stubbed PanelWindows, fake D-Bus
-  services on a private bus, an `IpcHandler` the test drives).
+- A scripted harness: copy `configs/desktop/quickshell/test/media-driver.py`, run by its `desktop.test.nu` (offscreen shell copy, stubbed
+  PanelWindows, fake D-Bus services on a private bus, an `IpcHandler` the test drives); the same test loads every bar
+  widget offscreen and runs the JS units (`test/qml-cases.nu`).
 
 ## Pitfalls
 

@@ -1,6 +1,6 @@
 # Lines to stderr at DOT_LOG's level, every record as json in <runs>/<id>.jsonl.
 
-use state.nu [state-dir SYSTEM_STATE]
+use state.nu [state-dir clock-now SYSTEM_STATE]
 
 const LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 const LEVEL_DEFAULT = "INFO"
@@ -62,9 +62,7 @@ export def procs-kill [marks: list<string>, signal: string = "KILL"]: nothing ->
     if ($pids | is-not-empty) { ^kill $"-($signal)" ...$pids | complete | ignore }
 }
 
-# Runs body (which reports failure in its value, a complete) with a mark of its own in the environment: past timeout
-# every process carrying it gets TERM, KILL after BOUND_GRACE. A setsid'd child keeps the mark, so a whole tree dies,
-# and a pipe it held closes. timed_out: the deadline came first, value is then null.
+# Runs body with a mark in its environment; past timeout every process carrying it, setsid'd ones too, gets TERM.
 export def bounded [timeout: duration, body: closure]: nothing -> record {
     let mark = $"DOT_BOUND_(random chars --length $BOUND_MARK_LENGTH)"
     # a directory of its own (700): nobody else can make the marker appear
@@ -86,8 +84,7 @@ export def bounded [timeout: duration, body: closure]: nothing -> record {
     {value: $run.value, timed_out: false}
 }
 
-# setsid and no stdin: under dot's pty a background command touching the tty is stopped for good. Past timeout its
-# whole tree is killed: timed_out, exit_code null.
+# setsid and no stdin: a background command touching dot's pty is stopped for good. Past timeout its tree is killed.
 export def command-stream [tag: string, argv: list, timeout: duration]: nothing -> record {
     let log = mktemp --tmpdir
     let run = bounded $timeout {
@@ -133,11 +130,15 @@ export def run-last-changed []: nothing -> any {
     $runs.files | where $it not-in $runs.read_only | last
 }
 
-# A run file's records. A line that does not parse as one (a run cut off mid-write, a full disk) is skipped with a
-# warning, so one bad line never hides the rest of the run.
+# A run file's records: an unparsable line is skipped with a warning, a file pruned since it was listed has none.
 export def run-records [file: path]: nothing -> list<record> {
-    let lines = open --raw $file | into binary | decode utf-8 | lines | where ($it | str trim) != ""
-    let records = $lines | each {|l| try { let r = $l | from json; if $r.level? != null and $r.msg? != null { $r } } catch { null } } | compact
+    let raw = try { open --raw $file } catch {|err| if ($file | path exists) { $err.raw } else { return [] } }
+    # a newline first: decode reads a leading ff fe or fe ff as a byte order mark and the whole file as utf-16
+    let lines = $raw | into binary | bytes add 0x[0a] | decode utf-8 | lines | where ($it | str trim) != ""
+    # a json list answers a column with a list, never null: only a record is one
+    let records = $lines | each {|l|
+        try { let r = $l | from json; if ($r | describe | str starts-with record) and $r.level? != null and $r.msg? != null { $r } } catch { null }
+    } | compact
     let bad = ($lines | length) - ($records | length)
     if $bad > 0 { log-warn $"($file): ($bad) unreadable lines skipped" }
     $records
@@ -145,7 +146,7 @@ export def run-records [file: path]: nothing -> list<record> {
 
 # Opens a run file and prunes old ones, keeping RUNS_KEEP changing and RUNS_READ_ONLY_KEEP read-only runs.
 export def --env run-begin [name: string, --read-only]: nothing -> nothing {
-    $env.DOT_RUN_ID = $"(date now | format date '%Y%m%dT%H%M%S')-(random chars --length 4 | str lowercase)"
+    $env.DOT_RUN_ID = $"(clock-now | format date '%Y%m%dT%H%M%S')-(random chars --length 4 | str lowercase)"
     $env.DOT_RUN_FILE = runs-dir | path join $"($env.DOT_RUN_ID).jsonl"
     $env.DOT_SPAN = ""
     mkdir (runs-dir)

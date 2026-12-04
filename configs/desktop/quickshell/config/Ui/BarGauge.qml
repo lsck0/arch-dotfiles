@@ -14,7 +14,7 @@ Row {
   // a held peak above the level lights its own segment; below 0 there is none
   property real hold: -1
   readonly property real headLift: 0.35
-  // toward the foreground, so the lead and hold segments stand out on light themes too (Qt.lighter washes them out there)
+  // toward the foreground: Qt.lighter washes the lead and hold segments out on light themes
   readonly property color headColor: Qt.tint(color, Util.alpha(Colors.foreground, headLift))
 
   spacing: gap

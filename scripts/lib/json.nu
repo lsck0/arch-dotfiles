@@ -24,8 +24,7 @@ def json-slot [doc: any, path: list<string>]: nothing -> record {
     {value: ($parent | get ($path | last))}
 }
 
-# Each path the edits touch, with what it held before dot first set it and what dot sets. known: the record's keys,
-# whose before-values stand.
+# Each edited path with what it held before dot first set it and what dot sets; known keys keep their before-values.
 export def json-keys [current: any, edits: list<record>, known: list<record>]: nothing -> list<record> {
     $edits | each {|e|
         let kept = $known | where path == $e.path | get --optional 0

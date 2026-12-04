@@ -29,8 +29,7 @@ def repository-from-entry [entry: path]: nothing -> oneof<record, nothing> {
     if ($entry | path basename) == .git { {dir: ($entry | path dirname), kind: checkout} } else { {dir: $entry, kind: bare} }
 }
 
-# Every repository at most depth levels below dir (a bare one one level more), sorted: a checkout, a bare repository,
-# or a linked worktree.
+# Every checkout, bare repository or linked worktree at most depth levels below dir (a bare one a level more), sorted.
 export def repository-find-under [dir: path, depth: int]: nothing -> table<dir: path, kind: string> {
     let pruned = $SEARCH_PRUNED | each { [-name $in -o] } | flatten
     (^find $dir -maxdepth ($depth + 2) -type d "(" ...$pruned -path "*/.git/*" ")" -prune

@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# offload's idle gate, the login's half (offload-gate.service): gamemode's ClientCount on the session bus and obs's
-# stream and record outputs over obs-websocket (the bar's obs-status.nu client) into /run/offload/gate/<uid>.json,
-# which every user's worker reads; the worker reads the power itself. Written on each change only, so the change
-# triggers offload-enforce.path in each manager.
+# offload idle gate, login half: written on change only, since each write triggers offload-enforce.path in every manager
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join configs desktop quickshell config plugins bar widgets obs-status.nu) [config-read socket-open socket-identify request]

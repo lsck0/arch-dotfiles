@@ -1,11 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// A row of a panel's live list (Wi-Fi networks, Bluetooth devices): a caption glyph, a name the network or device
-// picked (never markup), a trailing status. The selected one (connected, active) is marked like an on PanelRow: its
-// fill and a bar on the left edge; its glyph glows.
-// Children go into a row at the right edge (a forget button), the status left of them; a right click is
-// secondaryActivated.
+// a row of a panel's live list; the name is a network's or device's own pick, so never markup
 Rectangle {
   id: root
 

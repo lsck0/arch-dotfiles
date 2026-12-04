@@ -7,13 +7,11 @@ import qs.Ui
 BarIndicator {
   id: root
 
-  // streams are rejected before their properties are read: the tracker below binds the reader streams, and reading
-  // theirs here would loop devices back into readers
+  // rejected before their properties are read: the tracker binds reader streams, reading theirs here would loop
   readonly property var videoSources: Audio.nodes.filter(n => !n.isStream
     && (n.type & PwNodeType.VideoSource) === PwNodeType.VideoSource)
 
-  // xdg-desktop-portal-hyprland's screencast node; to Pipewire it is a Video/Source like a camera. Since 1.5 the
-  // node is named after the portal and the per-session xdph-streaming-<n> is its media.name
+  // xdph's screencast node, a Video/Source to Pipewire; since 1.5 named after the portal, media.name xdph-streaming-<n>
   readonly property string screencastPrefix: "xdph-streaming-"
   readonly property string screencastNode: "xdg-desktop-portal-hyprland"
   function isScreencast(n) {

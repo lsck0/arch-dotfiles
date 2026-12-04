@@ -1,8 +1,7 @@
 import QtQuick
 import Quickshell.Io
 
-// One toggle script's state, as its `get` prints it: read on start and again whenever ToggleEvents reports the script
-// changed. A reader needed only while a panel is open sets active and reads nothing while inactive.
+// one toggle script's `get` state, re-read on each ToggleEvents change; an inactive reader reads nothing
 QtObject {
   id: root
 

@@ -121,8 +121,7 @@ return {
 
     {
         "dijeferson/gpg.nvim",
-        -- every event its autocmds take on *.gpg (the plaintext lockdown before a read, a rename, a write), so it is
-        -- loaded before any of them acts on such a file
+        -- every event its *.gpg autocmds take, so it loads before any of them acts on such a file
         event = {
             "BufReadPre *.gpg",
             "FileReadPre *.gpg",

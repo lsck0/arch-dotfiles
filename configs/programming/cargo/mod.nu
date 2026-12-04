@@ -28,6 +28,8 @@ const REDIS_TLS_PORT = "6380"
 const AFL_SOURCES = "/usr/share/cargo-afl/AFLplusplus"
 const AFL_RUNTIME = "afl-compiler-rt.o"
 const SHORT_HASH_LEN = 7
+# what rustup toolchain list prints, exit 0, with no toolchain installed
+const RUSTUP_NONE = "no installed toolchains"
 
 export def link [cfg: record] {
     [(cargo-config $cfg) (afl-runtimes)]
@@ -58,20 +60,33 @@ def cargo-config [cfg: record] {
     ]
 }
 
-# cargo afl's runtime is built per rustc version, under afl.rs/rustc-<release>-<short hash>/afl.rs-<version>: one
-# build for every installed rustup toolchain, so a rust-toolchain.toml bump only needs an apply. AFL++ builds with the
-# system llvm: one newer than the shipped AFL++ supports skips them all until a cargo-afl release brings a newer one.
+# cargo afl's runtime per rustup toolchain; none while the system llvm is newer than the shipped AFL++ supports.
+# Nothing yet (offline install, no toolchain) or an unreadable part skips the runtime: the cargo config still links.
 def afl-runtimes []: nothing -> list<record> {
     if not ($AFL_SOURCES | path exists) or (which rustup llvm-config | length) < 2 { return [] }
+    let toolchains = ^rustup toolchain list --quiet | lines | where $it != "" and $it != $RUSTUP_NONE
+    if ($toolchains | is-empty) { return [] }
     let llvm_max = open --raw ($AFL_SOURCES | path join GNUmakefile.llvm)
-        | parse --regex 'LLVM_TOO_NEW_DEFAULT := (?<major>\d+)' | get 0.major | into int
-    if (^llvm-config --version | split row "." | first | into int) > $llvm_max { return [] }
-    let version = ^cargo afl --version | str trim | split row " " | last
-    ^rustup toolchain list | lines | each { split row " " | first } | where $it != "" | each {|toolchain|
-        let meta = ^rustc $"+($toolchain)" -vV | lines | parse "{key}: {value}" | transpose --header-row --as-record
+        | parse --regex 'LLVM_TOO_NEW_DEFAULT := (?<major>\d+)' | get 0?.major
+    if $llvm_max == null {
+        log-warn $"cargo: no LLVM_TOO_NEW_DEFAULT in ($AFL_SOURCES)/GNUmakefile.llvm, afl runtimes skipped"
+        return []
+    }
+    if (^llvm-config --version | split row "." | first | into int) > ($llvm_max | into int) { return [] }
+    let version = try { ^cargo afl --version | str trim | split row " " | last } catch {|e|
+        log-warn $"cargo: cargo afl --version failed, afl runtimes skipped: ($e.msg)"
+    }
+    if $version == null { return [] }
+    $toolchains | each {|toolchain|
+        let meta = try {
+            ^rustc $"+($toolchain)" -vV | lines | parse "{key}: {value}" | transpose --header-row --as-record
+        } catch {|e|
+            log-warn $"cargo: rustc +($toolchain) -vV failed, its afl runtime skipped: ($e.msg)"
+        }
+        if $meta == null { return null }
         let hash = $meta."commit-hash"? | default "" | str substring 0..<($SHORT_HASH_LEN)
         let rustc = [$"rustc-($meta.release)" $hash] | where $it != "" | str join "-"
         let runtime = xdg data afl.rs $rustc $"afl.rs-($version)" afl-llvm $AFL_RUNTIME
         exec $"afl-runtime ($toolchain)" [cargo $"+($toolchain)" afl config --build] --creates $runtime --timeout 30min
-    }
+    } | compact
 }

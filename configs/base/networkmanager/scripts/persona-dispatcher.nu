@@ -1,22 +1,18 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
-# decided over every physical link on each event: a link stays locked down until 70-home-network decided it trusted
-# (home or a trusted network); only the homelab's share follows home itself
+# NM dispatcher: every link stays locked down until 70-home-network decided it trusted; the nas follows home only
 
-use lib/dispatch.nu [file-lines lab-env lab-nets link-physical ok out untrusted-policy]
+use lib/dispatch.nu [
+    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE file-lines lab-env lab-nets link-physical ok out
+    untrusted-policy
+]
 
 const SELF = path self
-const HOME_NETWORK = "/run/home-network"
-const TRUSTED_NETWORK = "/run/trusted-network"
-const MARKER = "/run/persona-lockdown"
 const TOR_MARKER = "/run/persona-tor"
-const TOR_ROUTER = "/usr/local/bin/tor-router"
 # what tor-router routes into; without it fw-egress still holds, open only to pacman's escape
 const TOR = "/usr/bin/tor"
 const VM_GUEST = "/etc/NetworkManager/vm-guest"
 # the install chain's unit: while it exists the chain downloads directly; its last step removes it and reboots
 const STAGE_UNIT = "/etc/systemd/system/dotfiles-stage.service"
-const VPN_IFACE = "proton0"
-const WG_IFACE = "wg0"
 # protonvpn-netns' tunnel: its link lives in the namespace, its udp socket in ours with the fwmark
 const NETNS = "protonvpn"
 const NETNS_IFACE = "wg-protonvpn"
@@ -75,10 +71,7 @@ def tor-off []: nothing -> nothing {
     ok systemctl stop --no-block tor-router.service | ignore
 }
 
-# Never over a live proton tunnel: its connmark restore clobbers the wg fwmark. The netns tunnel's mark is read only
-# by fw-egress on a foreign link and by tor-router, so portmaster stops beside it there and comes back on a trusted
-# link. Kept off on a foreign link under lockdown-tor without tor: its own resolver (root) cannot pass fw-egress,
-# while resolved's strict DoT, back once it stops, is the escape route's way to look up pacman's mirrors.
+# Off under proton or a read netns mark (connmark clobbers wg's fwmark), and locked without tor (fw-egress blocks it).
 def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
     let locked = $policy == lockdown-tor and (foreign $policy)
     let mark_read = $locked or (ok systemctl is-active -q tor-router.service)
@@ -191,8 +184,8 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
     # off treats every network as trusted; a down decides over the links still up, 70-home-network dropped the gone one
     let foreign = foreign $policy
     if not $foreign {
-        if ($MARKER | path exists) {
-            rm --force $MARKER
+        if ($LOCKDOWN_MARKER | path exists) {
+            rm --force $LOCKDOWN_MARKER
             # the conflict drops lockdown before the load, so a failed load would leave no table at all
             if not (ok systemctl start fw-inbound.service) { ok systemctl start fw-lockdown.service | ignore }
             # a trusted link that came up beside a foreign one got ipv6 off; the foreign one's down lifts it here
@@ -203,9 +196,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
         if $action == up {
             ipv6-set $iface true
             ok nmcli connection modify $uuid ipv6.method auto | ignore
-            # portmaster's global drop-in is gone whenever it stops (a vpn up, a portal, by hand); pin the link so
-            # the strict-dot default never strands lab names on the home resolver, nor a trusted lan's names on its
-            # own, neither serving dot on 853
+            # portmaster's drop-in goes when it stops; strict dot would strand lab and lan names (no dot on 853)
             let tls = if (ok systemctl is-active -q portmaster.service) { "no" } else { "opportunistic" }
             ok resolvectl dnsovertls $iface $tls | ignore
         }
@@ -224,8 +215,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
             if $untrusted { ok nmcli connection modify $uuid ipv6.method auto | ignore }
         }
     }
-    # the nas answers only on home's lan or through wg0; a trusted network is neither. Decided on an up: a down at home
-    # (sleep, a carrier blip) has no route left, its cifs umount would hang into the unit's timeout and leave it failed
+    # only on an up: a down at home has no route left, and the cifs umount would hang into the unit's timeout
     let away = (file-lines $HOME_NETWORK | is-empty) and not ($"/sys/class/net/($WG_IFACE)" | path exists)
     if $action == up and $away {
         ok systemctl stop --no-block mnt-homelab.mount | ignore
@@ -234,8 +224,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
     portmaster-on $policy
 }
 
-# Tor just became usable (installed, tor-router in place): the links' tor decision again, the rest untouched. An open
-# portal keeps it off, its end decides.
+# Tor just became usable: redo only the tor decision; an open portal keeps it off until its end decides.
 def tor-arrived [policy: string]: nothing -> nothing {
     let portals = out systemctl list-units --type timer --state active --plain --no-legend $"($PORTAL_UNIT)-*.timer"
     if ($portals | str trim) != "" or not (foreign $policy) { return }
@@ -253,7 +242,7 @@ def main [iface: string = "", action: string = "", ...domains: string]: nothing 
     if $action == portmaster { return (portmaster-on $policy) }
     if $action not-in [up down portal dhcp4-change dhcp6-change] or not ($iface =~ $IFNAME) { return }
     # an unplugged link's node is gone by its down, which under lockdown still re-decides over the links left
-    let unplugged = $action == down and ($MARKER | path exists)
+    let unplugged = $action == down and ($LOCKDOWN_MARKER | path exists)
     if not (link-physical $iface) and not $unplugged { return }
     if $action in [dhcp4-change dhcp6-change] {
         # NM pushes the link's resolved config again with every lease; an open portal keeps its own

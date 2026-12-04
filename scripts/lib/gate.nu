@@ -30,8 +30,7 @@ const PALETTE_TIMEOUT_S = 20
 # nushell's string forms, backtick included: a # inside one starts no comment
 const NU_QUOTED = r#''[^']*'|"(?:[^"\\]|\\.)*"|`[^`]*`'#
 const FAIL_CLOSED_CONST = '(?m)^\s*(?:export )?const (?<name>[A-Z][A-Z0-9_]*) = ["'']?(?<value>/?[\w./+-]+)["'']?\s*$'
-# A fail-closed unit, the binary whose absence must never switch it off (that fails open), and the escape route that
-# lets the machine fetch the binary while the unit holds: a repo file each and the pattern it must keep.
+# A fail-closed unit, the binary whose absence must never switch it off, and the escape route that fetches it.
 export const FAIL_CLOSED = [
     [unit gate file escape];
     [fw-egress.service tor configs/base/pacman/config/pacman.conf '(?m)^DownloadUser\s*=\s*alpm\s*$']
@@ -60,10 +59,7 @@ def walk []: nothing -> list<path> {
     | each {|f| $REPO | path join $f } | where {|p| ($p | path type) == "file" }
 }
 
-# What a module dir (or a dir of sibling modules, like base/boot) holds at its top: the module's own files, its tests,
-# and four folders: config/ (what dot installs), services/ (systemd units and drop-ins), scripts/ (what runs: linked
-# commands, helpers, shared code), test/
-# .herdr-create and .tms-create: tms and herdr read them from the module dir itself, which socials/desktop bookmarks
+# What a module dir (or a dir of sibling modules) holds at its top; tms and herdr read their create files from it.
 const LAYOUT_FILES = [mod.nu AGENTS.md README.md dependencies.txt .gitignore .herdr-create .tms-create]
 const LAYOUT_DIRS = [config services scripts test]
 const UNIT_EXT = '\.(service|timer|socket|path|target|mount|automount|slice)$'
@@ -98,7 +94,7 @@ def lint-modules []: nothing -> list<string> {
     let groups = ls $configs | where type == dir | get name | path basename
     let deps = $groups | where {|g| $configs | path join $g dependencies.txt | path exists } | each {|g| [$g (names-read ($configs | path join $g dependencies.txt))] } | into record
     let bad_deps = $deps | items {|g, ds| $ds | where $it not-in $groups | each { $"configs/($g)/dependencies.txt: '($in)' is not a group" } } | flatten
-    let bad_marks = glob $"($configs)/**/dependencies.txt" --exclude [secrets/**] | each {|df|
+    let bad_marks = glob $"($configs)/**/dependencies.txt" --exclude [$"($SECRETS_GROUP)/**"] | each {|df|
         dependency-lines $df | where {|w| ($w | length) > 2 or (($w | length) == 2 and $w.1 != $DEPENDENCY_UNORDERED) }
         | each {|w| $"(rel $df): '($w | str join ' ')', wants a name, then at most ($DEPENDENCY_UNORDERED)" }
     } | flatten
@@ -108,7 +104,7 @@ def lint-modules []: nothing -> list<string> {
     } | flatten
     # a group's `use` of another group or meta dep on one of its modules must be declared; a plain path read is not
     let reach_skip = [base $SECRETS_GROUP]
-    let undeclared = glob $"($configs)/*/**/*.nu" --exclude [secrets/**] | each {|f|
+    let undeclared = glob $"($configs)/*/**/*.nu" --exclude [$"($SECRETS_GROUP)/**"] | each {|f|
         let grp = $f | path relative-to $configs | path split | first
         let dir = $f | path dirname
         let text = open --raw $f
@@ -207,8 +203,7 @@ def lint-sync []: nothing -> list<string> {
     } | flatten
 }
 
-# Every shell's functions and aliases also run in agents' shells (Claude Code sources a snapshot of them), so their
-# root goes through sudo-at-terminal, which refuses an agent or a process without a terminal.
+# Rc functions run in agents' shells too, so their root goes through sudo-at-terminal, which refuses an agent.
 const RC_FILES = [configs/core/zsh/config/zshrc configs/core/zsh/config/zshenv configs/core/nushell/config/config.nu configs/core/nushell/config/env.nu]
 const RC_DROPINS = "configs/**/{aliases.nu,*.zsh}"
 const RC_ESCALATE = r#'(^|[\s;&|({="'^])(sudo|pkexec|run0|doas|su)(\s|$)'#
@@ -266,8 +261,7 @@ export const NU_PITFALLS = [
 
 const SHEBANG_BYTES_MAX = 256
 
-# A file's first line when it starts with #!, else empty. Only that line is decoded, so a multi-byte character the
-# read cuts in two further on cannot hide it.
+# A file's first #! line, else empty; only that line is decoded, so a multi-byte char cut later cannot hide it.
 export def shebang [head: binary]: nothing -> string {
     if ($head | bytes at 0..1) != 0x[2321] { return "" }
     let end = $head | bytes index-of 0x[0a]
@@ -284,8 +278,7 @@ def nu-script [path: path]: nothing -> bool {
     $ext == "nu" or ($ext == "" and (file-shebang $path) =~ '^#!.*\bnu\b')
 }
 
-# The code lines of a script's text that match a row of patterns ({pattern, why}), by line; the whole text is matched
-# first, so a clean file costs one match a pattern.
+# The code lines of text matching a pattern row; the whole text is matched first, so a clean file costs one match.
 export def patterns-find [text: string, patterns: table<pattern: string, why: string>]: nothing -> table<n: int, why: string> {
     let hits = $patterns | where {|p| $text =~ $"\(?m\)($p.pattern)" }
     if ($hits | is-empty) { return [] }
@@ -298,8 +291,7 @@ def lint-patterns [files: list<path>, patterns: table]: nothing -> list<string> 
     $files | each {|f| patterns-find (open --raw $f) $patterns | each {|h| $"(rel $f):($h.n): ($h.why)" } } | flatten
 }
 
-# A script with a shebang is run directly (link-commands, unit Exec=), so it needs its executable bit in git. The
-# working tree's bit is what a commit records, and untracked scripts count too, so a new one is caught before it lands.
+# A shebang script runs directly, so it needs its executable bit in git; untracked ones count too.
 def lint-exec-bits []: nothing -> list<string> {
     ^git -C $REPO ls-files --cached --others --exclude-standard | lines | uniq
     | where {|f| let p = $REPO | path join $f; ($p | path type) == file and (open --raw $p | into binary | bytes at 0..1) == 0x[2321] }
@@ -307,9 +299,17 @@ def lint-exec-bits []: nothing -> list<string> {
     | each { $"($in): has a shebang but is not executable, chmod +x it" }
 }
 
-# `path self | path expand | path dirname --num-levels <n>` names the repo root or joins a path onto it: n must climb
-# exactly from the script to the checkout (or, with a join, land on a path that exists). A module one level deeper than
-# its neighbours (core/proton/vpn) gets a count copied from them wrong and fails only at runtime.
+# sim.test.nu's own knobs: the engine never branches on one; the class keeps this line from matching itself
+const SIM_KNOB = 'DOT_SI[M]_'
+const SIM_KNOB_ALLOWED = [':!*.test.nu' ':!*.test.sh' ':!*.md']
+
+# A simulation knob only in tests and docs, so the code a simulation drives is the code that ships.
+export def lint-sim-knobs [repo: path = $REPO]: nothing -> list<string> {
+    ^git -C $repo grep --untracked -I -n -P $SIM_KNOB -- . ...$SIM_KNOB_ALLOWED $":!($SUBMODULE)" | complete | get stdout | lines
+    | each { $"($in | split row ':' | first 2 | str join ':'): a simulation knob outside a test, the engine must not branch on it" }
+}
+
+# `path self | path expand | path dirname --num-levels <n>` must climb exactly to the repo root (or an existing join).
 def lint-self-depth []: nothing -> list<string> {
     walk | where { nu-script $in } | where ($it | path basename) != "gate.test.nu" | each {|f|
         code-lines $f | each {|l|
@@ -323,8 +323,7 @@ def lint-self-depth []: nothing -> list<string> {
     } | flatten
 }
 
-# A link-commands script runs through its ~/.local/bin link, where a relative `use` and `path self` resolve against the
-# link's dir: it reaches its own files only after `path self | path expand`, which follows the link.
+# A linked script's relative `use` and `path self` resolve against its ~/.local/bin link until `path expand`.
 export const LINKED_RELATIVE = [
     [pattern why];
     [`^\s*(?:export )?(?:use|source|source-env|overlay use) ['"]?(?:\.|[^\s$('"]*\.nu\b)` "a relative use resolves against the ~/.local/bin link; join it to `path self | path expand | path dirname`"]
@@ -332,8 +331,7 @@ export const LINKED_RELATIVE = [
     ['\bpath self *\| *path dirname\b' "`path self | path dirname` is the ~/.local/bin link's dir; put `path expand` before it"]
 ]
 
-# Every file a mod.nu passes to link-commands: the literal names and globs on the call, and the globs of the lets it
-# spreads (scripts/mod.nu). A mod.nu and a test are never linked.
+# Every file a mod.nu passes to link-commands, globs of the lets it spreads included; never mod.nu or a test.
 export def linked-scripts []: nothing -> list<path> {
     mod-files | each {|f|
         let dir = $f | path dirname
@@ -349,11 +347,10 @@ export def linked-scripts []: nothing -> list<path> {
     } | flatten | where {|p| ($p | path exists) and ($p | path basename) != "mod.nu" and not ($p =~ '\.test\.(nu|sh)$') } | uniq | sort
 }
 
-# ASCII only, except where the bytes are content: a keyboard legend, prompt glyphs, KDE's own rc text, accent tables,
-# a feed's placeholder, real names.
+# ASCII only, except where the bytes are content: keyboard legend, prompt glyphs, KDE rc text, accents, names.
 const ASCII_ALLOW = [
     '^configs/base/keyboard/sofle_choc/keymap\.c$' '\.age$' '^configs/core/herdr/scripts/herdr-open\.nu$'
-    '^configs/socials/desktop/\.herdr-create$' '^configs/core/starship/config/starship\.toml$' '^configs/desktop/plasma/.*rc$'
+    '^configs/core/starship/config/starship\.toml$' '^configs/desktop/plasma/.*rc$'
     '^configs/programming/nvim/config/snippets/tex\.lua$' '^configs/programming/trmnl-claude/config/template-.*\.html$'
     '^wallpapers/CREDITS\.md$'
 ]
@@ -370,9 +367,7 @@ def order-check [ctx: record, verb: string, flags: string]: nothing -> list<stri
     }
 }
 
-# Why an options file's values do not resolve over modules, selected by its platform's groups, as dot does on that
-# machine: a dropped module or option, a type, choice, pattern or bound, an enable the platform cannot turn on. The
-# modules' own spec errors are left to their load.
+# Why an options file's values do not resolve over its platform's modules; their own spec errors are left to load.
 export def platform-options-errors [modules: table, file: string, options: record]: nothing -> list<string> {
     options-resolve $modules {options_file: $file, options: $options} null | get errors | where ($it | str starts-with $"($file): ")
 }
@@ -408,8 +403,7 @@ def fail-closed-scope [lines: list<string>, index: int]: nothing -> list<string>
     $scope
 }
 
-# Lines switching the unit off (by name, or through a const naming it) under a condition on the gate binary, with the
-# lets and consts that condition reads resolved.
+# Lines switching the unit off under a condition on the gate binary, with the lets and consts it reads resolved.
 def fail-closed-gated [file: record, unit: string, gate: string]: nothing -> list<string> {
     let lines = $file.text | lines | each { fail-closed-code $in }
     let code = $lines | str join "\n"
@@ -433,8 +427,7 @@ def fail-closed-gated [file: record, unit: string, gate: string]: nothing -> lis
     } | compact
 }
 
-# Each fail-closed unit's escape route is in place, and no nushell file ({file, text}) switches the unit off for lacking
-# its gate binary.
+# Each fail-closed unit keeps its escape route, and no nushell file switches it off for lacking its gate binary.
 export def fail-closed-find [repo: path, files: table<file: string, text: string>]: nothing -> list<string> {
     let lost = $FAIL_CLOSED | each {|e|
         let path = $repo | path join $e.file
@@ -453,7 +446,6 @@ def lint-fail-closed []: nothing -> list<string> {
     fail-closed-find $REPO ($files | each {|f| {file: (rel $f), text: (open --raw $f)} })
 }
 
-# The lints that need the modules loaded, one load per layer: both layers' run order and the platforms' options files.
 # The system layer loads first and in its own scope, so the user layer's app dirs stay out of it.
 export def gate-loaded [repo: path]: nothing -> list<string> {
     let system = do { order-check (pipeline-load $repo system) system " --system" }
@@ -477,8 +469,7 @@ export def test-warnings [stderr: string]: nothing -> list<string> {
     $stderr | lines | where $it =~ ': warn: ' | str trim
 }
 
-# Each test works in a temp dir of its own, so they run side by side; the cache dir is one of the run's own, so no
-# test reads or writes the user's (command-package's answers, the discover cache).
+# Each test gets its own temp dir and the run's own cache dir, so tests run side by side and never touch the user's.
 def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>> {
     let cache = mktemp --directory --tmpdir dot-test-cache-XXXXXX
     let runs = glob $"($REPO)/{configs,themes,scripts,skills}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
@@ -497,13 +488,12 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
     {findings: ($runs | get --optional finding | compact), notes: ($runs | get --optional notes | compact | flatten)}
 }
 
-# Every lint finding, one line each; empty when the repo passes. The lints only read, so they run side by side; the
-# unit tests run after them, and the warnings of those that pass are the notes.
+# Every lint finding, one line each, empty when the repo passes; notes are the warnings of passing tests.
 export def gate-lint []: nothing -> record<findings: list<string>, notes: list<string>> {
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
         {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth } {|| lint-ascii } {|| lint-loaded }
-        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports }
+        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
     let tests = unit-tests
@@ -539,8 +529,7 @@ def nu-check [files: list<string>]: nothing -> list<string> {
     } | flatten | sort
 }
 
-# qmllint 6.12 fails the import of a module that only re-exports its submodules (Quickshell.Hyprland's own qmltypes is
-# an empty Module {}): an overlay ahead of the system path gives each such module its first submodule's types.
+# qmllint 6.12 fails a module that only re-exports submodules: the overlay gives it its first submodule's types.
 def qml-reexport-overlay [root: path]: nothing -> nothing {
     glob ($QML_DIR | path join Quickshell * qmldir) | each {|qmldir|
         let dir = $qmldir | path dirname
@@ -575,13 +564,12 @@ def --wrapped tool [...cmd: string]: nothing -> record {
     do { cd $REPO; ^($cmd | first) ...($cmd | skip 1) } | complete
 }
 
-# Fixes first when apply; findings fail, a missing optional tool only warns.
-
-# A file module code renders: its @key@ placeholders would be split by a formatter (prettier turns @bg@ into @bg @,
-# which then never renders), so formatters leave it as written.
+# A rendered template: a formatter would split its @key@ placeholders (prettier: @bg@ to @bg @), so formatters skip it.
 def template [file: string]: nothing -> bool {
     (open --raw ($REPO | path join $file)) =~ '@[A-Za-z_]+@'
 }
+
+# Fixes first when apply; findings fail, a missing optional tool only warns.
 export def gate-tools [apply: bool]: nothing -> record {
     let paths = walk
     let pick = {|exts| $paths | where { ($in | path parse | get extension) in $exts } | each { rel $in } | sort }

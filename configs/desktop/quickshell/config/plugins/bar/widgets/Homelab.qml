@@ -37,7 +37,6 @@ BarWidget {
   readonly property bool memKnown: (Number(lab.host.memTotalGb) || 0) > 0
   readonly property real memFraction: memKnown ? (Number(lab.host.memUsedGb) || 0) / Number(lab.host.memTotalGb) : 0
   // the host's gauges take the System widget's load ramp, so a busy lab reads like a busy desktop
-  readonly property var loadThresholds: [60, 80, 92]
   readonly property bool nasKnown: (Number(lab.storage.nasTotalGb) || 0) > 0
   // the NAS gauge fills by used share like every other gauge; its value stays the free size the label names
   readonly property real nasUsedFraction: nasKnown
@@ -70,9 +69,10 @@ BarWidget {
   visible: !root.absent
   implicitWidth: root.absent ? 0 : trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
-  // the closed panel only feeds the bar's problem count; away (no home link, no wg0) the helper answers without the
-  // network, so a short poll brings the widget back soon after a home link or the vpn comes up
+  // the closed panel feeds only the bar's problem count; away, a short poll catches a home link or the vpn coming up
   readonly property bool away: root.error === "away"
+  // a lab.json the helper cannot read (a schema bump, a parse fault) shows as an error; only a missing one hides
+  readonly property bool labFault: root.error.startsWith("lab.json")
   // away, the vpn's state decides whether the widget shows, so it is read then and not only with the panel open
   onAwayChanged: if (away) vpnProc.run()
   readonly property int awayIntervalS: 30
@@ -97,8 +97,7 @@ BarWidget {
       root.received = true
       root.ok = s.ok === true
       root.error = s.error || ""
-      // hide on a missing checkout, and away unless the vpn is there to connect (the panel offers it); keep polling:
-      // the widget returns once lab.json reappears or a home link or wg0 comes up
+      // hide on a missing checkout, and away unless the vpn can connect; polling goes on so the widget comes back
       root.absent = root.error === "source" || (root.away && !root.vpnOffered)
       if (!root.ok) return
       // the closed panel's poll carries no clients: the last ones stay for the next open
@@ -353,7 +352,7 @@ BarWidget {
         visible: !root.ok
         label: "Status"
         value: !root.received ? "Connecting" : root.error === "source" ? "No homelab checkout"
-          : root.vpnUp ? "VPN up, lab unreachable" : "Unreachable"
+          : root.labFault ? root.error : root.vpnUp ? "VPN up, lab unreachable" : "Unreachable"
         alert: root.received
       }
       LinkStat {
@@ -365,7 +364,7 @@ BarWidget {
       PanelRow {
         id: vpnRow
         width: parent.width
-        visible: root.received && !root.ok && root.error !== "source" && root.vpnOffered
+        visible: root.received && !root.ok && root.error !== "source" && !root.labFault && root.vpnOffered
         glyph: "\u{f0582}"   // md-vpn
         label: "Connect homelab VPN"
         onActivated: {
@@ -414,7 +413,7 @@ BarWidget {
           value: root.num(root.lab.host.cpuPct, "%")
           note: root.num(root.lab.host.tempC, "\u00b0C")
           fraction: (Number(root.lab.host.cpuPct) || 0) / 100
-          tint: Util.level(Number(root.lab.host.cpuPct) || 0, root.loadThresholds)
+          tint: Util.level(Number(root.lab.host.cpuPct) || 0, Util.loadThresholds)
           url: root.lab.links.proxmox
         }
         GaugeRow {
@@ -422,7 +421,7 @@ BarWidget {
           value: root.memKnown ? Math.round(root.memFraction * 100) + "%" : "--"
           note: root.sizeOf(root.lab.host.memUsedGb, root.lab.host.memTotalGb)
           fraction: root.memFraction
-          tint: Util.level(root.memFraction * 100, root.loadThresholds)
+          tint: Util.level(root.memFraction * 100, Util.loadThresholds)
           url: root.lab.links.proxmox
         }
 

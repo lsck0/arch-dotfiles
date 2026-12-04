@@ -5,8 +5,7 @@ const MANIFEST_TYPE = "application/vnd.docker.distribution.manifest.v2+json"
 const MODEL_LAYER_TYPE = "application/vnd.ollama.image.model"
 const OLLAMA_URL = "http://127.0.0.1:11434"
 # a pin is the sha256sum of `curl -H 'Accept: <MANIFEST_TYPE>' <REGISTRY>/<namespace>/<name>/manifests/<tag>`
-# abliterated (uncensored) builds; the 30b moe spills what the gpu lacks into ram and stays fast
-# SMALL's layer is the MODEL_LAYER_TYPE digest of its pinned manifest, the base its context variants are built from
+# SMALL's layer: the MODEL_LAYER_TYPE digest of its pinned manifest, the base of its context variants
 export const SMALL = {
     model: "huihui_ai/qwen3-abliterated:8b"
     # pinned 2026-10-30
@@ -15,16 +14,13 @@ export const SMALL = {
 }
 # pinned 2026-10-30
 export const LARGE = {model: "huihui_ai/qwen3-abliterated:30b-a3b", pin: "45838c4ad5680e5f653edbc60079f29a7ab370d0a5e46a67317945c65e80bd9f"}
-# embeddings (rag, semantic search: 4096 dims, 32k context, multilingual) and code (fill-in-the-middle, agentic tool use;
-# the same 30b-a3b moe shape as LARGE)
 # pinned 2026-11-05
 export const EMBEDDING = {model: "qwen3-embedding:8b", pin: "64b933495768fbd3b87c20583d379728a07471e0c66733a9df87cd1901b3c44b"}
 # pinned 2026-11-05
 export const CODING = {model: "qwen3-coder:30b", pin: "06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca"}
 export const LONG_CONTEXT = "qwen3-abliterated-64k"
 export const LONG_CONTEXT_TOKENS = 65536
-# a small context for many short parallel requests: ollama gives every parallel slot the full num_ctx, and the openai
-# endpoint ignores a per-request num_ctx
+# every parallel slot gets the full num_ctx, and the openai endpoint ignores a per-request one
 export const SHORT_CONTEXT = "qwen3-abliterated-8k"
 const SHORT_CONTEXT_TOKENS = 8192
 # SMALL with its context fixed, under their own names; SMALL itself is removed once they exist
@@ -54,8 +50,7 @@ def model-pull-pinned [entry: record]: nothing -> nothing {
     pull-pinned $entry {|model| model-digest $model } {|e| manifest-get-pinned $e | ignore }
 }
 
-# Pulls entry unless digest (a model's local digest) already is its pin; manifest raises on a registry that serves
-# another manifest than the pin, before anything is pulled. A pull that lands another digest is removed again.
+# Pulls entry unless its local digest is the pin; manifest raises first on a foreign manifest, a wrong pull is removed.
 export def pull-pinned [entry: record, digest: closure, manifest: closure]: nothing -> nothing {
     if (do $digest $entry.model) == $entry.pin { return }
     do $manifest $entry
@@ -66,8 +61,7 @@ export def pull-pinned [entry: record, digest: closure, manifest: closure]: noth
     }
 }
 
-# ollama show prints one `<name> <value>` line per parameter and the base as a `FROM <blob dir>/sha256-<hex>` line,
-# and fails for a missing model
+# Whether the variant exists with its num_ctx and is built FROM base.
 def variant-is-current [variant: record, base: string]: nothing -> bool {
     let parameters = do { ^ollama show $variant.name --parameters } | complete
     if $parameters.exit_code != 0 { return false }
@@ -76,7 +70,7 @@ def variant-is-current [variant: record, base: string]: nothing -> bool {
     $from_base and ($parameters.stdout | lines | any { ($in | str trim | split row --regex '\s+') == $expected })
 }
 
-# a model pulled by hand or left by an older pin set is gone on the next run: the pins are the whole set
+# Removes every model no pin keeps, hand-pulled ones too.
 def models-prune []: nothing -> nothing {
     for model in (models-stale (http get $"($OLLAMA_URL)/api/tags" | get models | get name)) {
         print $"ollama: removing unpinned ($model)"
@@ -102,14 +96,15 @@ def context-variants-ensure []: nothing -> nothing {
     for variant in $missing {
         let modelfile = mktemp --tmpdir
         $"FROM ($SMALL.model)\nPARAMETER num_ctx ($variant.tokens)\n" | save --force $modelfile
-        ^ollama create $variant.name -f $modelfile
+        try { ^ollama create $variant.name -f $modelfile } catch {|e| rm --force $modelfile; error make $e }
         rm $modelfile
     }
     ^ollama rm $SMALL.model
 }
 
-# --keep-unpinned: llm/ollama's prune_unpinned is off, models pulled by hand stay
-def main [--keep-unpinned]: nothing -> nothing {
+def main [
+    --keep-unpinned  # keep models no pin names (llm/ollama's prune_unpinned off)
+]: nothing -> nothing {
     if (which ollama | is-empty) { return }
     for _ in 1..$START_TRIES {
         if (do { ^ollama list } | complete).exit_code == 0 { break }

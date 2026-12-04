@@ -36,8 +36,9 @@ const HOOK_INSTALL = $"/usr/lib/initcpio/install/($HOOK)"
 # tinyssh's secret key is the 32-byte seed, then the public key
 const ED25519_SEED_BYTES = 32
 const ED25519_SK_BYTES = 64
-const WIFI_UNIT = "initrd-wifi.service"
+const WIFI_UNIT = "initrd-wifi@.service"
 const WIFI_CONF = $"($TOOL_DIR)/config/initrd-wifi.conf"
+const WIFI_RULES = $"($TOOL_DIR)/config/initrd-wifi.rules"
 const NEEDNET = "rd.neednet=1"
 
 export def packages [cfg: record]: nothing -> record {
@@ -48,7 +49,7 @@ export def system [cfg: record] {
     if not $cfg.ssh_unlock {
         # the package may be gone first; its leftovers (wifi psks, authorized_keys, rd.neednet) still go
         if not (teardown-needed [$HOOK_INSTALL $WIFI_CONF $AUTHORIZED_KEYS] $CMDLINE) { return [] }
-        return ($UNITS | append $WIFI_UNIT | each { unit-disable $in } | append (step teardown))
+        return ($UNITS | each { unit-disable $in } | append (step teardown))
     }
     if (which tinysshd | is-empty) or not ($HOOK_INSTALL | path exists) { return [] }
     [
@@ -72,12 +73,13 @@ export def teardown-needed [files: list<path>, cmdline: path]: nothing -> bool {
 }
 
 def wifi [enabled: bool]: nothing -> list {
-    if not $enabled { return [(unit-disable $WIFI_UNIT) (step wifi-teardown)] }
+    if not $enabled { return [(step wifi-teardown)] }
+    if not (($WIFI_CONF | path exists) or (system-secret wifi | path exists)) { return [(step wifi-conf)] }
     [
         (step wifi-conf)
-        (if ($WIFI_CONF | path exists) or (system-secret wifi | path exists) {
-            unit-file $"services/($WIFI_UNIT)" --enable
-        } else { unit-disable $WIFI_UNIT })
+        (file-copy config/initrd-wifi.rules $WIFI_RULES)
+        (unit-file $"services/($WIFI_UNIT)")
+        (dropin initrd-network.service services/initrd-network-wifi.conf)
     ]
 }
 

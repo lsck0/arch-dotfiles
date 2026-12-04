@@ -1,1 +1,1 @@
-core                              # wallust (telegram), palette.nu, font.nu (discord, spotify), herdr-open.nu (desktop)
+core                              # wallust (telegram), palette.nu, font.nu (discord, spotify)

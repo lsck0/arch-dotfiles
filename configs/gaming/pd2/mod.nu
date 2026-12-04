@@ -6,8 +6,7 @@ use scripts/pd2-pin.nu [S14_URL]
 # the update verb lives with the pin: a def named update here would shadow nushell's in the files imported above
 export use scripts/pd2-pin.nu [update]
 
-# S14 from PD2's client host (no plugy), S3 synced with plugy; S3 saves can't move to S14. The launchers render
-# d2launcher's gamescope.sh, an input: this module's own files and imports do not cover it.
+# The launchers render d2launcher's gamescope.sh, an input this module's own files and imports do not cover.
 export const meta = {deps: [gaming/d2launcher], inputs: [configs/gaming/d2launcher/config/gamescope.sh]}
 
 const PD2_MARKER = "ProjectDiablo.dll"

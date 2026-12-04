@@ -118,22 +118,7 @@ def hidiocsfeature(length: int) -> int:
 
 
 def unlock(node: str) -> bool:
-    """Send the handshake that takes the pad out of its shrunken sleep mode.
-
-    This is a *toggle*, not an unlock, which is easy to get wrong because
-    every command is accepted every time. From the power-on state the first
-    handshake gives the pen on interface 1 as report id 9, which is the only
-    format this driver speaks. A second one does not re-confirm that: it
-    advances to another mode where interface 1 sends a big-endian report id 6
-    instead, which looks exactly like a dead tablet while every layer reports
-    healthy. A third brings report 9 back.
-
-    A USB reset does not help -- it reattaches the device with its mode
-    intact, so resetting before the handshake guarantees a flip on every
-    restart rather than preventing one. The only reliable approach is to look
-    at what the pen actually sends and toggle again if it is wrong, which
-    run() does.
-    """
+    """Toggle the pen between report 9 and 6; run() re-sends it when the pen speaks the wrong report, see README.md."""
     try:
         fd = os.open(node, os.O_RDWR)
     except OSError as exc:
@@ -193,13 +178,7 @@ def make_uinput(calib: dict):
 
 
 def make_keys_uinput():
-    """Second virtual device for the 12 pad express keys.
-
-    They are deliberately kept off the tablet device: libinput would classify
-    extra keys on a BUS_USB tablet as a tablet *pad*, whose events only reach
-    an application that has grabbed the pad. As a plain keyboard the keys go
-    through the compositor's normal keybinding path instead.
-    """
+    """A keyboard apart from the tablet: extra keys on a USB tablet make libinput see a pad, see README.md."""
     from evdev import ecodes as e
 
     return uinput_create({e.EV_KEY: [getattr(e, name) for name in EXPRESS_KEY_NAMES]}, f"{DEVICE_NAME} Keys")
@@ -212,13 +191,7 @@ def scale(value: int, lo: int, hi: int) -> int:
 
 
 def pressure_for(tip_down: bool, raw: int) -> int:
-    """Republish pressure as a function of the tip switch.
-
-    The raw value is useless on its own here: hovering reports a constant 29
-    and a light touch can report 11, so no threshold can separate them. The
-    tip switch can, so it decides, and the raw value only shapes how hard the
-    contact is within the contact range.
-    """
+    """The tip switch decides contact: raw pressure reads 29 on hover and 11 on a light touch."""
     if not tip_down:
         return 0
     raw = max(0, min(raw, PRESSURE_MAX))

@@ -15,5 +15,7 @@ hl.config({
     render = {
         -- 2 not 1: a maximized app (unreal editor) flickers flipping scanout against its child windows
         direct_scanout = 2,
+        -- fullscreen mpv switched the monitor to hdr: reset and bad colours
+        cm_auto_hdr = 0,
     },
 })

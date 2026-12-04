@@ -22,8 +22,10 @@ Signatures are in `scripts/lib/module.nu`; read its doc comment above a helper b
   [--and <cmd>]`, also the `--then` of any other file udev reads), `polkit-rules <src> [--name] [--values {KEY: v}]`.
 - Units (sources in `services/`): `unit-file <src> [--name] [--values {KEY: v}] [--enable --now]`
   (`unit-file services/foo.service --enable --now`), `unit-timer <name> <description> [--calendar]
-  [--boot] [--startup] [--every] [--delay] [--accuracy] [--ac-power <udev rules>] [--enable --now]` (a calendar adds
-  `Persistent=true`), `unit-enable|unit-disable|unit-mask <name> [--now]`, `unit-switch <name> <bool> [--now]`,
+  [--boot] [--startup] [--every] [--delay] [--accuracy] [--ac-power] [--enable --now]` (a calendar adds
+  `Persistent=true`; `--ac-power` adds `ConditionACPower` and emits `99-<timer>-ac.rules` stopping it on battery,
+  system layer only), `ac-power-rules <name> ...<units>` (that rule for any units, `99-<name>-ac.rules`),
+  `unit-enable|unit-disable|unit-mask <name> [--now]`, `unit-switch <name> <bool> [--now]`,
   `unit-restart <name> [--reload] [--if-running]` (the one `--then` for a unit; skips a unit not installed yet),
   `dropin <unit> <src> [--name] [--values]` (`dropin x.service services/foo.conf`, installed as `foo.conf` unless
   `--name`), `user-hook <name> <script> --watch [paths] [--permanent] [--no-brake]`.

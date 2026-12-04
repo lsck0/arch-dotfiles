@@ -19,7 +19,9 @@ export const SYSTEM_SECRETS_DIGEST = $SYSTEM_STATE | path join secrets-digest
 export const SYSTEM_STAGES = $SYSTEM_STATE | path join stages.nuon
 export const RUN_ID = '^\d{8}T\d{6}-[a-z0-9]{4}$'
 const PARSE_CHECK_LIMIT = 50
-# in the signature of an `apply` that takes the asking run's id; an entry without it rejects the flag before its body
+# in the signature of an `apply` that takes the asking run's id as its third positional, the current form
+const ENTRY_RUN_POSITIONAL = "stage: string, run?: string"
+# in the signature of an `apply` from before it, which takes the id as `--run <id>` and rejects a third positional
 const ENTRY_RUN_FLAG = "--run: string"
 
 # The value of a NAME=value line in bootstrap.sh, the one source of the url and signing key.
@@ -29,8 +31,25 @@ export def bootstrap-const [repo: path, name: string, value: string = '\S+']: no
     $found.0
 }
 
-# What adduser verifies a new login's checkout with, read by root outside any module it runs: bootstrap.sh and the
-# signing key it names.
+# The primary fingerprint the verify argv's gpg status lines report on a keyring of key alone, run as login as; "" when it fails.
+export def signature-signer [key: path, verify: list<string>, --as: string]: nothing -> string {
+    tmp-dir-run {|gnupg|
+        if $as != null { ^chown $as $gnupg }
+        let prefix = (if $as == null { [] } else { [runuser -u $as --] }) ++ [env $"GNUPGHOME=($gnupg)"]
+        let status = try {
+            run-external ...[...$prefix gpg --batch --quiet --import $key]
+            run-external ...$prefix ...$verify | complete
+        } catch {|e| {error: $e} }
+        # the import started gpg-agent and scdaemon (which holds the card reader) with a socket dir under /run/user/<uid>/gnupg
+        run-external ...[...$prefix gpgconf --kill all] | complete | ignore
+        run-external ...[...$prefix gpgconf --remove-socketdir] | complete | ignore
+        if ($status | get --optional error) != null { error make $status.error }
+        if $status.exit_code != 0 { return "" }
+        $"($status.stdout)\n($status.stderr)" | lines | parse --regex '^\[GNUPG:\] VALIDSIG .* (?<primary>[0-9A-F]{40})$' | get --optional 0.primary | default ""
+    }
+}
+
+# What adduser verifies a new login's checkout with, read by root outside any module: bootstrap.sh and its key.
 def trust-files [checkout: path]: nothing -> list<string> {
     if not ($checkout | path join $BOOTSTRAP | path exists) { return [] }
     [$BOOTSTRAP (bootstrap-const $checkout SIGNING_KEY_FILE)]
@@ -49,14 +68,12 @@ def private-files [checkout: path, which: string]: nothing -> list<string> {
     | each { $"($SECRETS_PREFIX)($in)" }
 }
 
-# One sha256 over the secrets group's files, which the root copy keeps root-only, so the user compares without
-# reading them.
+# One sha256 over the secrets group's files, which the root copy keeps root-only, so the user compares unread.
 export def secrets-digest [dir: path, files: list<string>]: nothing -> string {
     $files | sort | each {|f| $"(open --raw ($dir | path join $f) | hash sha256)  ($f)" } | str join "\n" | hash sha256
 }
 
-# Each module dir under configs/ (relative, the secrets group's included) and whether root runs any of its hooks, or,
-# for the ids in also, counts as if it did.
+# Each module dir under configs/ and whether root runs any of its hooks; the ids in also count as if it did.
 def module-dirs-root [checkout: path, also: list<string> = []]: nothing -> record {
     let base = $checkout | path expand
     let modules = modules-discover $base [] | where group != ""
@@ -74,8 +91,7 @@ def module-dir [f: string, modules: record]: nothing -> any {
     null
 }
 
-# Whether root runs f of its own accord: anything outside a module under configs/ (the root module scripts/ included,
-# whole), and every file of a module root runs a hook of.
+# Whether root runs f: anything outside a module under configs/ (scripts/ whole), and every file of a root-run module.
 def root-runs [f: string, modules: record]: nothing -> bool {
     let dir = module-dir $f $modules
     $dir == null or ($modules | get $dir)
@@ -86,8 +102,7 @@ def root-reads [f: string, modules: record]: nothing -> bool {
     ($f | str ends-with ".nu") or (root-runs $f $modules)
 }
 
-# The .nu files (relative) that what root runs imports, followed transitively, as nu resolves a use or source. One
-# grep over the root copy's paths.
+# The .nu files (relative) that what root runs imports, followed transitively as nu resolves a use or source.
 def imports-reached [checkout: path, modules: record]: nothing -> list<string> {
     let prefix = $"($checkout)/"
     let dirs = $SYSTEM_PATHS | each {|p| $checkout | path join $p } | where ($it | path exists)
@@ -102,19 +117,17 @@ def imports-reached [checkout: path, modules: record]: nothing -> list<string> {
     $seen | where ($it | str starts-with $prefix) | each { str replace $prefix "" }
 }
 
-# Of the paths (relative) that differ between the checkout and root's copy, those root's next entry acts on: what
-# root runs (root-runs; recorded: the ids root holds a system record of, so a module whose system verb is gone still
-# counts), the trust files and the .nu files that imports. The rest, a user-only module's files, root reads only
-# through discovery, whose outcome (the system plan, packages, secrets) the user side reads from the checkout; it rides
-# along with the next entry something else makes due.
+# Of the paths differing from root's copy, those its next entry acts on: what root runs, trust files, their imports.
 export def root-acts-on [checkout: path, recorded: list<string>, paths: list<string>]: nothing -> list<string> {
     # what lies outside SYSTEM_PATHS is never in the copy
     let paths = $paths | where {|f| ($f | path split | first) in $SYSTEM_PATHS }
     if ($paths | is-empty) { return [] }
     let base = $checkout | path expand
+    # recorded: a module whose system verb is gone still counts
     let modules = module-dirs-root $base $recorded
     let trust = trust-files $base
     let run = $paths | where {|f| $f in $trust or (root-runs $f $modules) }
+    # a user-only module's other files ride along with the next entry something else makes due
     let rest = $paths | where {|f| $f not-in $run and ($f | str ends-with ".nu") }
     if ($rest | is-empty) { return $run }
     let reached = imports-reached $base $modules
@@ -127,11 +140,9 @@ export def system-recorded []: nothing -> list<string> {
     glob ($dir | path join "**" system.nuon) | each { path dirname | path relative-to $dir }
 }
 
-# Every file the root copy holds, by git's view: --cached the tracked, --others the untracked, which includes the
-# git-ignored local platform, since root must load the platform the user layer does. The non-.nu files of a module
-# root never runs stay out but for the trust files, so the app state backup and update write after the pack leaves the
-# copy current.
+# Every file the root copy holds, by git's view; --others adds the git-ignored local platform, which root must load.
 export def system-files [checkout: path, which: string]: nothing -> list<string> {
+    # non-.nu files of a module root never runs stay out, so app state written after the pack leaves the copy current
     let modules = module-dirs-root $checkout
     let trust = trust-files $checkout
     let local = if $which == "--others" { $PLATFORM_REPO_LOCAL } else { [] }
@@ -141,8 +152,7 @@ export def system-files [checkout: path, which: string]: nothing -> list<string>
     | where {|f| $f in $trust or (root-reads $f $modules) }
 }
 
-# The secrets the system layer may read, relative to configs/secrets/keys/: each module's meta.secrets ({host} this
-# machine's name) and the platform's wireguard configs. Never outside keys/.
+# The secrets the system layer may read: each meta.secrets and the wireguard configs, never outside keys/.
 export def system-secrets [repo: path, wireguard: any]: nothing -> list<string> {
     let host = sys host | get hostname
     let declared = modules-discover $repo [] | each { $in.meta.secrets? | default [] } | flatten | str replace --all "{host}" $host
@@ -176,16 +186,16 @@ export def system-pack [checkout: path, copy: path = $SYSTEM_REPO]: nothing -> b
     }
 }
 
-# Whether repo's entry parses with this nu, its imports included; nothing of it runs. A root copy whose entry does not
-# parse could never unpack its own replacement.
+# Whether repo's entry parses, nothing run; a root copy whose entry does not parse could never unpack its replacement.
 export def entry-parses [repo: path]: nothing -> bool {
     let run = ^(nu-bin) --no-config-file --ide-check $PARSE_CHECK_LIMIT ($repo | path join $ENTRY) | complete
     $run.exit_code == 0 and not ($run.stdout | lines | any {|l| (try { $l | from json | get --optional severity } catch { null }) == "Error" })
 }
 
-# Whether repo's entry takes `apply ... --run <id>`, read from its text: the root copy is world-readable.
-export def entry-takes-run [repo: path]: nothing -> bool {
-    try { open --raw ($repo | path join $ENTRY) | str contains $ENTRY_RUN_FLAG } catch { false }
+# How repo's entry takes the run id of `apply`: positional, flag, or none; read from its text, the copy is world-readable.
+export def entry-run-form [repo: path]: nothing -> string {
+    let text = try { open --raw ($repo | path join $ENTRY) } catch { "" }
+    if ($text | str contains $ENTRY_RUN_POSITIONAL) { "positional" } else if ($text | str contains $ENTRY_RUN_FLAG) { "flag" } else { "none" }
 }
 
 # Extracts the tar beside copy and swaps it in only when complete, so a run never sees a half-written copy.

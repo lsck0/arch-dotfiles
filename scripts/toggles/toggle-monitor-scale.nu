@@ -29,8 +29,7 @@ def mode-of [monitor: record]: nothing -> string {
     $"($monitor.width)x($monitor.height)@($monitor.refreshRate | into string --decimals $REFRESH_DECIMALS)"
 }
 
-# A mode as hl.monitor takes it, `<w>x<h>@<hz>` with the refresh rate's trailing zeros dropped, from either an
-# availableModes entry (`3840x2160@144.00Hz`) or a saved mode.
+# A mode as hl.monitor takes it, `<w>x<h>@<hz>` without trailing zeros, from an availableModes entry or a saved mode.
 export def mode-normalize [mode: string]: nothing -> string {
     let parsed = $mode | parse --regex '^(?<w>\d+)x(?<h>\d+)@(?<hz>\d+(\.\d+)?)(Hz)?$' | get --optional 0
     if $parsed == null { error make {msg: $"mode ($mode) is not <width>x<height>@<hz>"} }
@@ -80,8 +79,7 @@ def monitor-entry [monitor: record]: nothing -> record {
     {output: $monitor.name, mode: (mode-of $monitor), position: $"($monitor.x)x($monitor.y)", scale: $monitor.scale}
 }
 
-# Merges each change ({output, ...fields}) into that output's saved hl.monitor; an unsaved output starts from its
-# live mode, position and scale.
+# Merges each change ({output, ...fields}) into that output's saved hl.monitor; an unsaved one starts from live.
 export def monitors-merge [saved: list<record>, live: list<record>, changes: list<record>]: nothing -> list<record> {
     $changes | reduce --fold $saved {|change, acc|
         let entry = $acc | where output == $change.output | get --optional 0
@@ -95,8 +93,7 @@ def persisted-update [changes: list<record>]: nothing -> nothing {
     ^nu --no-config-file $DOT set --machine $"($HYPRLAND).monitors" ($updated | to json --raw)
 }
 
-# In the order they were saved, as they ran live: a later expression for an output replaces the fields of an earlier
-# one, so a scale saved before a mirror would otherwise undo it.
+# In saved order, as they ran live: else a scale saved before a mirror would undo it.
 def reapply []: nothing -> nothing {
     let saved = [layout scale] | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
         | sort-by {|file| ls --directory $file | get 0.modified }
@@ -227,8 +224,5 @@ def "main toggle" [] {
 }
 
 def "main reapply" [] { reapply }
-# Monitor scale: get [monitor] [--json] prints the scale, list the monitors, set <scale> [monitor] saves and applies
-# one, live <scale> [monitor] applies it unsaved, toggle takes the next scale, a bare call prints the scale.
-# mode <monitor> <w>x<h>@<hz> and position <monitor> left-of|right-of|above|below <other> save and apply too;
-# layout <monitor> extend|off|mirror [source] lasts until the session ends.
+# Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout (this session); bare: get
 def main [] { main get }

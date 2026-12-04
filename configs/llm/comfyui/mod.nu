@@ -5,13 +5,12 @@ export const meta = {deps: [base/essentials], packages: {pacman: [uv]}}
 const COMFYUI_URL = "https://github.com/comfyanonymous/ComfyUI"
 # v0.44.2, 2026-11-06; pyproject.toml carries this tag's requirements.txt, bump both together
 const COMFYUI_COMMIT = "e6515b16ed360b01bd6548bffaca193f88f181fb"
-# the torch rocm wheels hold one model at a time beside the desktop on a 16 GB card; smaller cards stay without
+# 12 GiB holds one model at a time beside the desktop; smaller cards stay without
 const VRAM_MIN = 12GiB
 const HF = "https://huggingface.co"
-# each file pinned by repo commit and its lfs sha256 (https://huggingface.co/api/models/<repo>/tree/<commit>); placed
-# where the bundled workflow templates look for it (Templates, "Flux Schnell" and "Hunyuan3D 2.1")
+# sha256 is the lfs one (huggingface.co/api/models/<repo>/tree/<commit>); dir is where the bundled templates look
 const MODELS = [
-    # text to image, Apache-2.0, 2026-10-28; the fp8 single-file checkpoint carries clip, t5 and the vae
+    # text to image, Apache-2.0, 2026-10-28; the fp8 checkpoint carries clip, t5 and the vae
     {repo: "Comfy-Org/Flux-1-Schnell", commit: d31e04067066d92c55ece2b01748dcc337725d7a, file: flux1-schnell-fp8.safetensors
         dir: checkpoints, sha256: ead426278b49030e9da5df862994f25ce94ab2ee4df38b556ddddb3db093bf72}
     # image to 3d mesh (glb), 2026-10-28; tencent-hunyuan-community license, which excludes the EU, UK and South Korea
@@ -60,7 +59,6 @@ export def link [cfg: record] {
         ])
         (unit-file services/comfyui-proxy.service --values $values)
         (unit-file services/comfyui.socket --enable --now)
-        # texture, image and 3d generation from a shell, an agent or the Blender panel (creating/blender)
         (link-commands scripts/comfy-gen.nu)
     ]
 }
@@ -78,8 +76,7 @@ export def venv []: nothing -> nothing {
     }
 }
 
-# Each pinned model once: curl resumes a partial .part, and only a file matching its sha256 takes the real name; one
-# already in place is hashed instead of fetched again.
+# Each pinned model once: curl resumes a .part, which takes the real name only once its sha256 matches.
 export def models []: nothing -> nothing {
     let dir = root | path join models
     for m in $MODELS {
@@ -89,7 +86,8 @@ export def models []: nothing -> nothing {
         # named by the pin, so a partial download of an earlier pin is never resumed into this one
         let part = $"($dest).($m.sha256).part"
         let url = $"($HF)/($m.repo)/resolve/($m.commit)/($m.file)"
-        ^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -C - -o $part $url
+        # not fetch-file: its cache would hold a second copy of each multi-GB checkpoint; a stall never errors
+        ^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60 -C - -o $part $url
         let got = ^sha256sum $part | split row " " | first
         if $got != $m.sha256 {
             rm --force $part

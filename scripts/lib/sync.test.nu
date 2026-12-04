@@ -1,11 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# What the secrets checkout's backup commit refuses: a changed file outside git-crypt's keys/, the plaintext state/ and
-# a module dir would be stored unencrypted, and so would a staged file under keys/ that git-crypt did not encrypt. And
-# sync-pull's signature gate: origin's head is merged only when the key bootstrap.sh pins signed it; a head nobody
-# signed, one another key signed, and one whose signer is the key in the pinned file but not the pinned fingerprint
-# are refused with the checkout left where it was. Root runs what a pull brings in, so this is the check that decides
-# it, for the secrets checkout too: it moves only onto a revision a signed generation names. A generation whose
-# signature is not given (a declined passphrase prompt) commits nothing and leaves the tree staged, no failure.
+# Root runs what a pull brings, so a head or secrets revision moves only onto one a pinned key's generation signed.
 use sync.nu [secrets-stray secrets-changed secrets-staged-clear secrets-push secrets-fast-forward sync-pull generation-commit]
 use std/assert
 
@@ -86,8 +80,7 @@ def signature-cases [work: path, owner: string, other: string]: nothing -> nothi
         assert equal (head $checkout) $signed $"($c.name): the checkout moved"
     }
 
-    # the pinned file now holds the other key, the pinned fingerprint still names the owner: a good signature of the
-    # wrong key
+    # the pinned file holds the other key, the pinned fingerprint the owner's: a good signature of the wrong key
     ^gpg --batch --armor --export $other | save --force ($checkout | path join $KEY_FILE)
     let message = refused $checkout
     assert ($message | str contains $"is not signed by ($owner)") $"another key in the pinned file: ($message | to nuon)"
@@ -127,8 +120,7 @@ def push-refused [checkout: path, secrets: path]: nothing -> string {
     try { secrets-push $checkout $secrets; "" } catch {|e| $e.msg }
 }
 
-# Machine a syncs, then machine b: b adopts a's secrets commit because a's signed generation names it. A commit that
-# only reached the secrets origin, and one an unsigned generation names, are never adopted.
+# b adopts a's secrets commit only because a's signed generation names it, never an unsigned or unnamed one.
 def secrets-cases [work: path, owner: string]: nothing -> nothing {
     let made = origin-create $work dotfiles $owner
     let secrets_origin = $work | path join secrets.git
@@ -177,8 +169,7 @@ def secrets-cases [work: path, owner: string]: nothing -> nothing {
     assert (not (contains $b $unnamed)) "a secrets commit no signed generation names was adopted"
 }
 
-# A new file that is already staged counts as changed, a deletion does not; of the staged files under keys/ only the
-# ones without git-crypt's header are reported.
+# A staged new file counts as changed, a deletion does not; under keys/ only files without git-crypt's header report.
 def backup-cases [work: path]: nothing -> nothing {
     let repo = $work | path join backup
     ^git init --quiet --initial-branch master $repo

@@ -14,13 +14,12 @@ const systemActions = [
   { name: "apply system", detail: "dot apply --system", args: ["apply", "--system"], terminal: true },
   { name: "packages", detail: "dot apply --packages", args: ["apply", "--packages"], terminal: true }
 ]
-// what the window opens of the shell itself, under the keys that open it too (hyprland_keybindings.lua); words are
-// what a newcomer may search for it by
+// shell panels the window opens, under their keys (hyprland_keybindings.lua); words: what a newcomer searches by
 const launchers = [
   { name: "keybinds", detail: "SUPER+F1", words: ["keybindings", "shortcuts", "hotkeys", "keys", "help"],
     ipc: ["appsearch", "openWith", "? "] },
-  { name: "wallpaper", detail: "SUPER+CTRL+W", words: ["wallpapers", "background"], bin: ["wallpaper-picker"] },
-  { name: "theme", detail: "SUPER+SHIFT+W", words: ["themes", "colors", "palette"], bin: ["wallpaper-picker", "--themes"] }
+  { name: "wallpaper", detail: "SUPER+CTRL+W", words: ["wallpapers", "background"], bin: ["qs-wallpaper-picker"] },
+  { name: "theme", detail: "SUPER+SHIFT+W", words: ["themes", "colors", "palette"], bin: ["qs-wallpaper-picker", "--themes"] }
 ]
 const driftChoices = ["adopt", "reset"]
 const segmentedMax = 4
@@ -30,8 +29,7 @@ const applyOrder = ["live", "packages", "relink", "apply", "relogin", "reboot"]
 const filesizeUnits = { "": 1, b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1048576, gib: 1073741824, tib: 1099511627776 }
 // a search phrase also searched as what the options call it: a newcomer's word the labels and docs never use
 const synonyms = { "caps lock": "nocaps", "timeout": "idle", "startup": "autostart", "printer": "printing" }
-// a field's share of a term's score: labels and keys whole, the module less, docs less again, enum values and toggle
-// states least, so a hit in the label leads
+// a field's share of a term's score: labels and keys whole, module less, docs less, enum values and states least
 const weights = { name: 1, context: 0.6, prose: 0.5, value: 0.25 }
 // scattered letters may skip at most this many per letter after the first, so "dpi" fits no "desktop_quotes_file"
 const fuzzyGaps = 3
@@ -70,9 +68,7 @@ function moduleLabel(module) { return module.label || module.name }
 
 function segmented(option) { return option.type === "enum" && (option.choices || []).length <= segmentedMax }
 
-// how well one query term fits a text, -1 when not at all: the whole text beats a substring, which beats scattered
-// letters, at a word start more, earlier more; scattered (fuzzy) letters, only where fuzzy is set, stay inside one word
-// and start at its first letter (so "light" never fits "playwright"), scoring less the wider they spread
+// a term's fit, -1 for none; fuzzy letters stay in one word from its first letter, so "light" never fits "playwright"
 function termScore(term, text, fuzzy) {
   var hay = String(text === undefined || text === null ? "" : text).toLowerCase()
   if (hay === term) return 4000
@@ -97,8 +93,7 @@ function termScore(term, text, fuzzy) {
   return best
 }
 
-// a search's fields by kind, each [text, weight, fuzzy]: names (labels, keys, ids) fuzzily, the rest only as a substring,
-// since scattered letters fit nearly any sentence
+// fields by kind as [text, weight, fuzzy]: only names fuzzily, since scattered letters fit nearly any sentence
 function fields(names, context, prose, values) {
   var out = []
   var add = function (list, weight, fuzzy) { (list || []).forEach(function (t) { out.push([t, weight, fuzzy]) }) }
@@ -119,8 +114,7 @@ function variants(needle) {
   return out
 }
 
-// every whitespace-separated term of needle fits some field, needle or one of its synonym variants: the summed best
-// weighted scores, -1 for no match; fuzzy false keeps scattered letters out
+// summed best weighted scores when every term fits a field (needle or a synonym variant), else -1
 function matchScore(needle, list, fuzzy) {
   var forms = variants(String(needle).toLowerCase().trim())
   var total = -1
@@ -152,8 +146,6 @@ function optionScore(needle, module, option, fuzzy) {
   return matchScore(needle, fields([option.label, option.key, option.group], [module.name, module.label], [option.doc], valueWords(option)), fuzzy)
 }
 
-function optionMatches(needle, module, option, fuzzy) { return optionScore(needle, module, option, fuzzy) >= 0 }
-
 // a multi-state toggle's states are searchable ("dark" finds the theme mode), a switch's off and on are not
 function toggleMatches(needle, toggle, fuzzy) {
   var states = toggleIsSwitch(toggle) ? [] : toggle.states || []
@@ -171,8 +163,7 @@ function launchEntries(needle, fuzzy) {
   return hits.length > 0 ? [{ kind: "header", id: "#" + togglesId + "/open", text: "open" }].concat(hits) : []
 }
 
-// QUICK TOGGLES: the open rows first, where a newcomer browsing sees them; the plain toggles then get a header of
-// their own, else they would read as part of "open"
+// QUICK TOGGLES: open rows first; plain toggles get their own header, else they read as part of "open"
 function togglesSection(toggles, needle, fuzzy) { return togglesJoined(launchEntries(needle, fuzzy), toggleEntries(toggles, needle, fuzzy)) }
 
 function togglesJoined(open, rows) {
@@ -183,9 +174,7 @@ function togglesJoined(open, rows) {
 
 function machineLabelled(machine) { return Object.assign({}, machine, { label: machineLabel }) }
 
-// one query's matches, scored once for both sections() and rows(): scattered letters count only while nothing fits
-// the needle as a word or substring ("dpi" lists Wine dpi alone), so the strict pass decides and is kept when it hits.
-// The section count scores the machine as it is, its rows under the MACHINE label.
+// scored once for sections() and rows(); fuzzy letters count only when no word or substring fits ("dpi": Wine dpi)
 function search(modules, toggles, query, status, machine) {
   var needle = query.trim().toLowerCase()
   if (!needle) return { needle: "", fuzzy: true }
@@ -229,9 +218,7 @@ function sectionLabel(module) {
   return group ? module.name.slice(group.length + 1) : module.name
 }
 
-// a section with nothing to list is left out: System until dot status answers, a module without options; a search
-// keeps every section and only zeroes the counts, so the list keeps its indices while the query changes.
-// found: search() over the same arguments, which Settings.qml shares with rows(); left out, it is scored here
+// empty sections drop; a search only zeroes counts, so indices hold; found: search()'s result, else scored here
 function sections(modules, toggles, query, status, machine, found) {
   found = found || search(modules, toggles, query, status, machine)
   var needle = found.needle
@@ -499,8 +486,7 @@ function fromText(option, text) {
   return String(text)
 }
 
-// a list option's new entry from its text, by the element type: a number for list<int> and list<float>; undefined when
-// the text is no such entry
+// a list option's new entry from its text by element type (a number for list<int|float>), undefined when invalid
 function listEntry(option, text) {
   var entry = String(text).trim()
   var element = (String(option.nuType || "").match(/^list<(\w+)>/) || [])[1]
@@ -522,8 +508,7 @@ function toggleArgument(option, value) {
   return String(value)
 }
 
-// a multi-select's value with choice switched, in the value's own order with a new one last; a sequence's with choice
-// appended; an enum's is the choice
+// a multi's value with choice switched (own order, new last), a sequence's with it appended, an enum's the choice
 function choicePicked(option, value, choice) {
   if (option.type === "sequence") return (value || []).concat([choice])
   if (option.type !== "multi") return choice

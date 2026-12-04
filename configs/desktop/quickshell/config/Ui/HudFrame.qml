@@ -13,7 +13,7 @@ Item {
   property bool shown: true
   property color color: Colors.accent
   property int len: Style.fx.bracketLen
-  property int thick: Style.fx.bracketWidth
+  readonly property int thick: Style.fx.bracketWidth
   property real strength: 0.9
   property real margin: 0
   property real inset: 0

@@ -14,7 +14,7 @@ use secrets.nu [secret-is-plaintext secrets-wanted OWNER_WITNESS]
 use preserve.nu [preserve-prune]
 use migrate.nu [migrations-run]
 use fetch.nu [fetch-file-run fetch-git-run]
-use state.nu [EXIT_PENDING]
+use state.nu [EXIT_PENDING tmp-dir-run]
 use proc.nu [notify]
 use bootstrap.nu [bootstrap-run]
 use stage.nu [stage-run]
@@ -128,8 +128,7 @@ def features-render [ctx: record]: nothing -> string {
     section-replace $modules $OPTIONS_BEGIN $OPTIONS_END (options-table $ctx)
 }
 
-# regenerate platforms/homelab.nu (from a present homelab checkout), mirror/packages.txt and FEATURES.md's module and
-# options tables; --check fails when one is stale (for the homelab file, only against a present checkout)
+# regenerate platforms/homelab.nu, mirror/packages.txt and FEATURES.md's tables; --check fails when one is stale
 def "main gen" [--check]: nothing -> nothing {
     guarded gen --background {
         let lab = homelab-lab-path
@@ -180,8 +179,7 @@ def "main migrate" [--baseline]: nothing -> nothing {
     }
 }
 
-# this login's preserved copies older than <days>, after a yes. Root's need no pruner: they are the /etc files the
-# install took over and the rare --force overwrite, a few hundred kB written once, which dot status notes
+# this login's preserved copies older than <days>, after a yes; root's are few and written once, so need no pruner
 def "main prune" [days: int]: nothing -> nothing {
     guarded prune { preserve-prune $days }
 }
@@ -262,20 +260,20 @@ def "main backup" [--roundtrip]: nothing -> nothing {
             for m in ($mods | where {|m| not (do $secret $m) }) {
                 backup-native $m | ignore
                 let before = module-hash $m.dir
-                let home = mktemp --directory
-                # its failures stay in the scratch home, out of the checkout's FAILURES.config
-                let env_home = {
-                    HOME: $home, XDG_CONFIG_HOME: $"($home)/.config", XDG_DATA_HOME: $"($home)/.local/share", XDG_STATE_HOME: $"($home)/.local/state"
-                    XDG_CACHE_HOME: $"($home)/.cache", FAILURES_FILE: $"($home)/failures"
+                let trip = tmp-dir-run {|home|
+                    # its failures stay in the scratch home, out of the checkout's FAILURES.config
+                    let env_home = {
+                        HOME: $home, XDG_CONFIG_HOME: $"($home)/.config", XDG_DATA_HOME: $"($home)/.local/share", XDG_STATE_HOME: $"($home)/.local/state"
+                        XDG_CACHE_HOME: $"($home)/.cache", FAILURES_FILE: $"($home)/failures"
+                    }
+                    let restored = with-env $env_home {
+                        let step = if "restore" in $m.native { [module restore $m.id] } else { [apply --user $m.id] }
+                        # pending (a download offline) is no part of the backed-up state
+                        (^nu --no-config-file $DOT ...$step | complete).exit_code in [0 $EXIT_PENDING]
+                    }
+                    {restored: $restored, again: (with-env $env_home { backup-native $m })}
                 }
-                let restored = with-env $env_home {
-                    let step = if "restore" in $m.native { [module restore $m.id] } else { [apply --user $m.id] }
-                    # pending (a download offline) is no part of the backed-up state
-                    (^nu --no-config-file $DOT ...$step | complete).exit_code in [0 $EXIT_PENDING]
-                }
-                let again = with-env $env_home { backup-native $m }
-                rm --recursive --force $home
-                if not ($restored and $again.ok and (module-hash $m.dir) == $before) { error make {msg: $"backup: ($m.id) round trip changed the module or failed"} }
+                if not ($trip.restored and $trip.again.ok and (module-hash $m.dir) == $before) { error make {msg: $"backup: ($m.id) round trip changed the module or failed"} }
                 log-info $"backup: ($m.id) round trip ok"
             }
         }

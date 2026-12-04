@@ -31,7 +31,6 @@ export const options = {
 }
 
 const DIR = path self config
-const CONFIG = ".config"
 const APPLETSRC = "plasma-org.kde.plasma.desktop-appletsrc"
 const TEMPLATES = [$APPLETSRC plasmarc kscreenlockerrc]
 const OUTPUTS = "kwinoutputconfig.json"
@@ -41,8 +40,6 @@ const THEMED = [$KDEGLOBALS "color-schemes/pywal.colors"]
 const CONFIG_DIRS = [KDE kdedefaults plasma-workspace]
 const KICKOFF_FAVORITES = "favoritesPortedToKAstats=true"
 const KICKOFF_FAVORITES_UNPORTED = "favoritesPortedToKAstats=false"
-const KACTIVITIES_DB = ".local/share/kactivitymanagerd/resources/database"
-const DOLPHIN_STATE = ".local/state/dolphinstaterc"
 const DOLPHIN_VIEW = "dolphin/view_properties/global/.directory"
 const DOLPHIN_DOCK = "dolphin/dock-state"
 const WAL_WALLPAPER = "wal/wallpaper"
@@ -71,10 +68,6 @@ const VOLATILE_KEYS = [
     [kded6rc PlasmaBrowserIntegration shownCount]
     [plasmashellrc Updates performed]
 ]
-
-def config-path [name: string]: nothing -> path {
-    $nu.home-dir | path join $CONFIG $name
-}
 
 def kcminput-cursor [name: string, size: int]: string -> string {
     str replace --regex '(?m)^cursorTheme=.*$' $"cursorTheme=($name)" | str replace --regex '(?m)^cursorSize=.*$' $"cursorSize=($size)"
@@ -115,16 +108,13 @@ def ini-seed [src: path, dest: path]: nothing -> record {
     ini-merge $dest (ini-values (open --raw $src)) --missing-only
 }
 
-# Plasma runs each shell update script once and records it in [Updates] performed, a key the backup strips as churn.
-# The repo's layout is already updated, so a fresh account starts with every installed script recorded, else its first
-# login rewrites plasmashellrc and leaves it changed since its apply.
+# Every shell update script marked performed: the layout is already updated, else first login rewrites plasmashellrc.
 def shell-updates-done []: nothing -> record {
     let scripts = glob ($SHELL_UPDATES | path join "*.js") | sort
     if ($scripts | is-empty) { {} } else { {Updates: {performed: ($scripts | str join ",")}} }
 }
 
-# The weather widget's place, the owner's location from secrets' state (a placeholder in the public files); without
-# it blanks: the widget then opens unset and asks for a place.
+# The weather widget's place from secrets' state; blank without it, so the widget opens unset and asks for one.
 def weather-values []: nothing -> record {
     let weather = secret-path state plasma weather.nuon
     let place = if (owner-unlocked) and ($weather | path exists) { open $weather } else { {display: "", info: ""} }
@@ -135,32 +125,30 @@ export def link [cfg: record] {
     let values = {HOME: $nu.home-dir, DOTFILES: $env.DOTFILES}
     let applet_values = $values | merge (weather-values)
     # kickoff ports its favorites into the activity database only while this is false; a fresh account has none yet
-    let fresh = not ($nu.home-dir | path join $KACTIVITIES_DB | path exists)
+    let fresh = not (xdg data kactivitymanagerd resources database | path exists)
     # rendered in too, else every apply would take back what theme set
     let wallpaper = wallpaper-current
     let lang = $cfg.deps?."core/locale"?.lang?
-    let applets = file-render (host-seed $DIR $APPLETSRC) (config-path $APPLETSRC) $applet_values
+    let applets = file-render (host-seed $DIR $APPLETSRC) (xdg config $APPLETSRC) $applet_values
         | update content { if $fresh { str replace $KICKOFF_FAVORITES $KICKOFF_FAVORITES_UNPORTED } else { $in } }
         | update content {|d| if $wallpaper == "" { $d.content } else { $d.content | ini-apply (wallpaper-values $d.content $wallpaper) false } }
     let dirs = $CONFIG_DIRS | each {|d| glob ($DIR | path join $d "**/*") --no-dir } | flatten
-        | each {|f| file-copy $f (config-path ($f | path relative-to $DIR)) }
+        | each {|f| file-copy $f (xdg config ($f | path relative-to $DIR)) }
     [
         (files-into (xdg data applications) ...(glob ($DIR | path join applications "*.desktop")))
         # only seeded: dolphin rewrites its view properties on every view change
         (ini-seed ($DIR | path join $DOLPHIN_VIEW) (xdg data $DOLPHIN_VIEW))
-        # no kiosk key hides dolphin's dock short of shell_access=false, which also stops it running any executable;
-        # only seeded: the blob also holds the window's dock sizes, which dolphin rewrites on every close
-        (ini-merge ($nu.home-dir | path join $DOLPHIN_STATE) {State: {State: (open --raw ($DIR | path join $DOLPHIN_DOCK) | str trim)}} --missing-only)
-        (rc-files | where $it not-in [$SHELLRC $KCMINPUTRC] | each {|f| file-copy ($DIR | path join $f) (config-path $f) })
-        (file-text (config-path $KCMINPUTRC) (open --raw ($DIR | path join $KCMINPUTRC) | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?)))
-        (file-text (config-path $SHELLRC) (open --raw ($DIR | path join $SHELLRC) | ini-apply (shell-updates-done) true))
-        # kconf_update's record of the migrations it ran: the repo's configs are already migrated, so a fresh account
-        # does not run them again (plasma6.0-remove-old-shortcuts would drop shortcuts the repo keeps)
-        (ini-seed ($DIR | path join $KCONF_SEED) (config-path $KCONF_UPDATERC))
-        (if $cfg.locale and $lang != null { file-render ($DIR | path join $LOCALERC) (config-path $LOCALERC) {LANG: $lang} })
+        # only seeded: dolphin rewrites its dock sizes on close; kiosk hides it only via shell_access=false (no exec)
+        (ini-merge (xdg state dolphinstaterc) {State: {State: (open --raw ($DIR | path join $DOLPHIN_DOCK) | str trim)}} --missing-only)
+        (rc-files | where $it not-in [$SHELLRC $KCMINPUTRC] | each {|f| file-copy ($DIR | path join $f) (xdg config $f) })
+        (file-text (xdg config $KCMINPUTRC) (open --raw ($DIR | path join $KCMINPUTRC) | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?)))
+        (file-text (xdg config $SHELLRC) (open --raw ($DIR | path join $SHELLRC) | ini-apply (shell-updates-done) true))
+        # kconf_update's done record: rerunning plasma6.0-remove-old-shortcuts would drop shortcuts the repo keeps
+        (ini-seed ($DIR | path join $KCONF_SEED) (xdg config $KCONF_UPDATERC))
+        (if $cfg.locale and $lang != null { file-render ($DIR | path join $LOCALERC) (xdg config $LOCALERC) {LANG: $lang} })
         $applets
-        ($TEMPLATES | where $it != $APPLETSRC | each {|f| file-render ($DIR | path join $f) (config-path $f) $values })
-        (if $cfg.kwin_outputs == true { file-copy ($DIR | path join $OUTPUTS) (config-path $OUTPUTS) })
+        ($TEMPLATES | where $it != $APPLETSRC | each {|f| file-render ($DIR | path join $f) (xdg config $f) $values })
+        (if $cfg.kwin_outputs == true { file-copy ($DIR | path join $OUTPUTS) (xdg config $OUTPUTS) })
         $dirs
         (modernclock)
     ]
@@ -248,7 +236,7 @@ export def palette-notify []: nothing -> nothing {
 }
 
 def wallpaper-set [wallpaper: string]: nothing -> list<record> {
-    let applets = config-path $APPLETSRC
+    let applets = xdg config $APPLETSRC
     if $wallpaper == "" or not ($applets | path exists) { return [] }
     [(ini-merge $applets (wallpaper-values (open --raw $applets) $wallpaper) --then (then-step wallpaper-apply $wallpaper))]
 }
@@ -272,7 +260,7 @@ export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     let colors = if $p == null { null } else { kde-colors $p }
     let themed = $THEMED | each {|f|
-        let dest = if $f == $KDEGLOBALS { config-path $f } else { xdg data $f }
+        let dest = if $f == $KDEGLOBALS { xdg config $f } else { xdg data $f }
         if $colors == null { return (file-copy ($DIR | path join $f) $dest) }
         let colors = if $f == $KDEGLOBALS {
             let icons = if $p.light == "1" { $ICON_THEMES.light } else { $ICON_THEMES.dark }
@@ -312,8 +300,7 @@ def strip-volatile []: nothing -> nothing {
     }
 }
 
-# The seed as the union of every machine's done migrations, sorted: kconf_update's ctime and mtime are this machine's
-# file times, and each machine's done lists differ, so a plain copy would flip on every machine's sync.
+# The seed as every machine's done migrations, sorted: a plain copy of per-machine file times flips on every sync.
 def kconf-back [live: path, seed: path]: nothing -> nothing {
     let have = ini-values (open --raw $seed)
     let now = ini-values (open --raw $live)
@@ -334,30 +321,30 @@ def kconf-back [live: path, seed: path]: nothing -> nothing {
 export def backup [cfg: record]: nothing -> nothing {
     let files = rc-files | append (if $cfg.kwin_outputs == true { [$OUTPUTS] } else { [] })
     for f in $files {
-        if (config-path $f | path exists) { cp --force (config-path $f) ($DIR | path join $f) }
+        if (xdg config $f | path exists) { cp --force (xdg config $f) ($DIR | path join $f) }
     }
     let kcminput = $DIR | path join $KCMINPUTRC
     open --raw $kcminput | kcminput-cursor $STOCK $CURSOR_SIZE_PX | save --force $kcminput
-    if (config-path $KCONF_UPDATERC | path exists) { kconf-back (config-path $KCONF_UPDATERC) ($DIR | path join $KCONF_SEED) }
-    let globals = config-path $KDEGLOBALS
+    if (xdg config $KCONF_UPDATERC | path exists) { kconf-back (xdg config $KCONF_UPDATERC) ($DIR | path join $KCONF_SEED) }
+    let globals = xdg config $KDEGLOBALS
     if ($globals | path exists) {
         kdeglobals-back (open --raw $globals) (open --raw ($DIR | path join $KDEGLOBALS)) | save --force ($DIR | path join $KDEGLOBALS)
     }
     for f in $TEMPLATES {
-        if not (config-path $f | path exists) { continue }
+        if not (xdg config $f | path exists) { continue }
         let dest = if $f == $APPLETSRC { host-file $DIR $f } else { $DIR | path join $f }
         mkdir ($dest | path dirname)
-        open --raw (config-path $f) | str replace --all $env.DOTFILES "@DOTFILES@" | str replace --all $nu.home-dir "@HOME@"
+        open --raw (xdg config $f) | str replace --all $env.DOTFILES "@DOTFILES@" | str replace --all $nu.home-dir "@HOME@"
         | str replace --all --regex '(?m)^placeDisplayName=.*$' "placeDisplayName=@WEATHER_PLACE@"
         | str replace --all --regex '(?m)^placeInfo=.*$' "placeInfo=@WEATHER_INFO@"
         | str replace $KICKOFF_FAVORITES_UNPORTED $KICKOFF_FAVORITES | save --force $dest
     }
     for d in $CONFIG_DIRS {
-        if not (config-path $d | path exists) { continue }
+        if not (xdg config $d | path exists) { continue }
         # copied beside, then swapped in: a failed cp leaves the last good copy, not none
         let next = $DIR | path join $"($d).new"
         rm --recursive --force $next
-        cp --recursive (config-path $d) $next
+        cp --recursive (xdg config $d) $next
         rm --recursive --force ($DIR | path join $d)
         mv $next ($DIR | path join $d)
     }

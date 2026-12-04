@@ -192,8 +192,7 @@ autocmd("BufReadPost", {
     end,
 })
 
--- a NUL in the first block is binary, as git and grep decide it; UTF-8 and latin1 text has none. The buffer is read,
--- not the file: gpg and sops buffers hold the decrypted text.
+-- the buffer, not the file: gpg and sops buffers hold the decrypted text
 local BINARY_PROBE_BYTES = 8192
 local function buffer_has_nul(buf)
     local bytes = 0

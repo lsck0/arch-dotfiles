@@ -24,12 +24,12 @@ const HOMED_LINE = 'pam_systemd_home[.]so'
 const SYSTEM_POLICY = "dev.lsck0.dotfiles.system.policy"
 const POLKIT_ACTIONS = "/usr/share/polkit-1/actions"
 const FPRINT_LINE = "auth       sufficient pam_fprintd.so"
-# sudo sets PAM_TTY to its terminal or to "": without one, no factor is tried, so a process with no terminal (an
-# agent's tool shell) can neither raise a key or finger request nobody sees nor pipe a password in. Any pty passes: a
-# process that allocates one (script, a multiplexer pane) is not held back here
+# PAM_TTY is "" without a terminal: no factor, so an agent's shell cannot raise an unseen touch or pipe a password
 const TTY_LINE = "auth       requisite  pam_succeed_if.so quiet_success tty =~ ?*"
-# the uids of human logins; desktop/ly reads its users from the same range
-export const HUMAN_UIDS = 1000..59999
+# the uids of human logins
+const HUMAN_UIDS = 1000..59999
+const PASSWD = "/etc/passwd"
+const NO_LOGIN_SHELL = '(nologin|false)$'
 const SYSTEM_AUTH_INCLUDE = '^auth\s.*include.*system-auth'
 const AUTH_ANY = '^-?auth\s'
 
@@ -53,23 +53,35 @@ export def system [cfg: record] {
     let line = u2f-line $cfg.fido_origin
     let u2f = $U2F_MODULE | path exists
     let homed = (^systemctl is-enabled systemd-homed.service | complete | get stdout | str trim) == "enabled"
+    let fprint = has-fprint
     [
         $policy
         # copies, pam follows no symlinks
         (file-copy config/quickshell-lock /etc/pam.d/quickshell-lock)
         (file-render config/quickshell-lock-u2f /etc/pam.d/quickshell-lock-u2f {ORIGIN: $cfg.fido_origin})
         # the lock screen offers the finger only where this service exists
-        (if (has-fprint) { file-copy config/quickshell-lock-fprint /etc/pam.d/quickshell-lock-fprint })
+        (if $fprint { file-copy config/quickshell-lock-fprint /etc/pam.d/quickshell-lock-fprint })
         (file-copy config/faillock.conf /etc/security/faillock.conf)
-        (step sudo-stack ($u2f | into string) $line)
+        (step sudo-stack ($u2f | into string) $line ($fprint | into string))
         (step system-auth-homed ($homed | into string))
         # pkexec takes the same factors as sudo: the key, then an enrolled finger, then the password
         (if $u2f and ($POLKIT_VENDOR | path exists) {
             let with_u2f = auth-insert (open --raw $POLKIT_VENDOR | lines) $line
-            let lines = if (has-fprint) { auth-insert $with_u2f $FPRINT_LINE } else { $with_u2f }
+            let lines = if $fprint { auth-insert $with_u2f $FPRINT_LINE } else { $with_u2f }
             file-text /etc/pam.d/polkit-1 ($lines | to text)
         })
     ]
+}
+
+# The names of the human logins in passwd text: a uid in HUMAN_UIDS and a shell that logs in.
+export def passwd-human-logins [passwd: string]: nothing -> list<string> {
+    $passwd | lines | where $it != "" | split column ":" name x uid gid gecos home shell
+    | where {|u| ($u.uid | into int) in $HUMAN_UIDS and $u.shell !~ $NO_LOGIN_SHELL } | get name
+}
+
+# The human logins of this machine; desktop/ly seeds its greeter from the same list.
+export def human-logins []: nothing -> list<string> {
+    passwd-human-logins (open --raw $PASSWD)
 }
 
 # Whether pam_fprintd can take a finger: a validity sensor, or a login with one enrolled.
@@ -77,12 +89,10 @@ def has-fprint []: nothing -> bool {
     if not ($FPRINT_MODULE | path exists) { return false }
     if (unit-installed python3-validity.service) and (validity-sensor-ids | is-not-empty) { return true }
     if (which fprintd-list | is-empty) { return false }
-    open --raw /etc/passwd | lines | parse "{name}:{x}:{uid}:{rest}" | where ($it.uid | into int) in $HUMAN_UIDS
-    | any {|u| ^fprintd-list $u.name | complete | get stdout | str contains "Fingerprints for user" }
+    human-logins | any {|name| ^fprintd-list $name | complete | get stdout | str contains "Fingerprints for user" }
 }
 
-# Without homed, every login, sudo and polkit check asks D-Bus for it and the bus logs "Activation request for
-# 'org.freedesktop.home1' failed": its lines go. Enabling homed puts the stock file back from the backup.
+# Drops homed's lines while homed is off (each a failing home1 activation); enabling homed restores the backup.
 export def system-auth-homed [homed: string]: nothing -> nothing {
     let backup = $"($SYSTEM_AUTH).pre-homed.bak"
     if $homed == "true" {
@@ -102,8 +112,7 @@ export def system-auth-homed [homed: string]: nothing -> nothing {
     $after | to text | save --force $SYSTEM_AUTH
 }
 
-# system-auth without homed's lines. A jump (success=n) over one would land on another line once it is gone, which
-# could skip the password, so a stack with such a jump stays as it is.
+# system-auth without homed's lines, unchanged when a success=n jump crosses one: it could then skip the password.
 export def system-auth-lines [before: list<string>]: nothing -> list<string> {
     let rules = $before | enumerate | where {|l| $l.item =~ '^-?[a-z]+\s' } | each {|l|
         let jump = $l.item | parse --regex 'success=(?<n>\d+)' | get --optional 0.n
@@ -117,17 +126,16 @@ export def system-auth-lines [before: list<string>]: nothing -> list<string> {
 }
 
 # The terminal gate first, then the yubikey line, so a changed one also drops the fprintd line, reinserted under it.
-export def sudo-stack [u2f: string, line: string]: nothing -> nothing {
+export def sudo-stack [u2f: string, line: string, fprint: string]: nothing -> nothing {
     if not ($SUDO | path exists) { return }
     let before = open --raw $SUDO | lines
-    let after = sudo-lines $before ($u2f == "true") $line (has-fprint)
+    let after = sudo-lines $before ($u2f == "true") $line ($fprint == "true")
     if $after == $before or not ($after | any { $in =~ system-auth }) { return }
     if not ($"($SUDO).pre-auth.bak" | path exists) { ^cp -a $SUDO $"($SUDO).pre-auth.bak" }
     $after | to text | save --force $SUDO
 }
 
-# sudo's stack with the factors in: the terminal gate, the u2f line, the fprintd line where a finger can be taken, then
-# the stock system-auth include (the password).
+# sudo's stack: terminal gate, u2f line, fprintd line where a finger can be taken, then the system-auth include.
 export def sudo-lines [before: list<string>, u2f: bool, line: string, fprint: bool]: nothing -> list<string> {
     let with_u2f = if not $u2f or $line in $before { $before } else {
         auth-insert ($before | where not ($it =~ 'pam_(u2f|fprintd)[.]so')) $line

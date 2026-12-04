@@ -23,8 +23,7 @@ export const options = {
 const NVIDIA_TURING = 0x1e00
 const NVIDIA_MAXWELL = 0x1340
 const NVIDIA_KEPLER = 0x0fc0
-# device ids rise with the generation except these Fermi and Tesla blocks above the Kepler cutoff (GF110/GF119/GT218,
-# GF117, GF114/GF116): no packaged branch drives them, nouveau does; nvidia_driver overrides a wrong guess
+# Fermi/Tesla ids above the Kepler cutoff: no packaged branch drives them; nvidia_driver overrides a wrong guess
 const NVIDIA_PRE_KEPLER = [[from to]; [0x1040 0x10ff] [0x1140 0x117f] [0x1200 0x127f]]
 const NVIDIA_PACKAGES = {
     open: [nvidia-open-dkms nvidia-utils lib32-nvidia-utils]

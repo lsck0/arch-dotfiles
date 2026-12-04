@@ -53,10 +53,8 @@ def clone [root: path, line: string]: nothing -> list<record> {
         # the empty helper first drops gh's, which logs in as another account
         [-c credential.helper= -c $"credential.helper=(credential-helper $token)"]
     }
-    # another run may have cloned it since this plan was made. The clone lands beside dest and moves in whole: one cut
-    # off mid-checkout would otherwise stand as dest and satisfy --creates
-    # submodules come after the clone and may fail: one on a host this machine holds no key for (the publication on
-    # gitlab.gwdg.de, from the notebook) leaves its directory empty instead of failing the whole clone
+    # clones beside dest and moves in whole: a cut-off checkout at dest would satisfy --creates
+    # a submodule on a host without a key here (gitlab.gwdg.de from the notebook) stays empty, not fatal
     let git = [env GIT_TERMINAL_PROMPT=0 git ...$auth]
     let into = ([
         'test -e "$0/.git" && exit 0; url=$1; shift; rm -rf "$0.partial" && "$@" clone --quiet "$url" "$0.partial" || exit 1'
@@ -88,7 +86,7 @@ export def link [cfg: record] {
         return []
     }
     let root = $nu.home-dir | path join $PROJECTS
-    let repositories = $env.DOTFILES | path join $REPOSITORIES
+    let repositories = secret-path state repositories
     let lines = if (secret-is-plaintext $repositories) {
         open --raw $repositories | lines | each { split row "#" | first | str trim } | where $it != ""
     } else { [] }

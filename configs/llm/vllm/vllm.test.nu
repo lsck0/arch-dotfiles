@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# prefix-root-owned on a missing dir, a dir the test user owns and a root-owned tree; on a ROCm machine, system's
-# prefix-own and keyed venv steps.
+# prefix-root-owned on missing, own and root-owned dirs; on a ROCm machine, system's prefix-own and keyed venv steps.
 
 use std/assert
 use mod.nu [prefix-root-owned system]

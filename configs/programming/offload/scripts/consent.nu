@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# offload's consent, the login's half: `ask` (offload-consent.service, started by its path unit on a new request in
-# /run/offload/consent) shows each pending request as a notification with Allow once, Always allow this device and
-# Deny, and answers in /run/offload/answers; no answer within the request's wait is a deny. "Always" is a trust
-# record in /var/lib/offload/trust, which the bar lists and revokes through `offload trust`.
+# offload consent, login half: each pending request as a notification; no answer within its wait is a deny
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join configs programming offload scripts worker.nu) [TRUST_DIR DEVICE CONSENT_WAIT state-at save-atomic]

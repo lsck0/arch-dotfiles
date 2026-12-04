@@ -3,11 +3,10 @@ use ../../../platforms/homelab.nu [HOMELAB]
 use homelab.nu [LSCK0_SERVER_PLACEHOLDER lsck0-reachable lsck0-drop]
 
 const FILESDB_TIMER = "pacman-filesdb-refresh.timer"
-# pacman-contrib's: the install pass runs this verb before and after installing it, the input re-plans it the second time
+# pacman-contrib's: as an input it re-plans this verb once the install pass has put it in
 const FILESDB_TIMER_FILE = $"/usr/lib/systemd/system/($FILESDB_TIMER)"
 
-# early: its system verb sets up pacman.conf and the mirror's key before the install pass, and runs again after it;
-# volatile: off the lab [lsck0] is kept only while the mirror answers, so every run probes it again
+# early: pacman.conf and the mirror key precede the install pass; volatile: every run probes [lsck0] again
 export const meta = {phase: early, packages: {pacman: [downgrade pacman-contrib yay]}, inputs: [$FILESDB_TIMER_FILE], volatile: true}
 
 export const options = {
@@ -28,8 +27,7 @@ export def system [cfg: record] {
     let suffix = if $snapshot == "" { "" } else { $"/($snapshot)" }
     let server = $HOMELAB.mirror.lsck0 | str replace --regex '/\$arch$' $"($suffix)/$$arch"
     let conf = open --raw config/pacman.conf | str replace $LSCK0_SERVER_PLACEHOLDER $server
-    # off the lab (no homelab fact) an unreachable [lsck0] would fail every sync: the machine goes on without it and
-    # takes it back once it answers; the owner's machines keep it, an outage there is a failure to see
+    # off the lab an unreachable [lsck0] fails every sync, so it waits out; on the lab an outage must show
     let conf = if (platform-has homelab) or (lsck0-reachable) { $conf } else {
         print "note: pacman: the homelab mirror does not answer, [lsck0] left out until it does"
         $conf | lsck0-drop

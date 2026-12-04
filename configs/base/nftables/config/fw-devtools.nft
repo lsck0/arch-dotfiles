@@ -1,6 +1,5 @@
 #!/usr/sbin/nft -f
-# Chrome DevTools ports on loopback: CDP has no auth, so whoever connects drives the logged-in client. Only the desktop
-# owners reach them; every other uid (service users, a second login) gets a reset. Always loaded, whatever the network.
+# CDP has no auth, whoever connects drives the logged-in client: only desktop owners reach these loopback ports
 
 add table inet fw_devtools
 delete table inet fw_devtools

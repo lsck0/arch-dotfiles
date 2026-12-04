@@ -1,5 +1,4 @@
-// The settings window alone, for a session without this shell (Plasma): the "Dotfiles Settings" launcher entry runs
-// `quickshell -p ~/.config/quickshell/settings-only.qml`. It opens on start and quits when closed.
+// the settings window alone, for a session without this shell (Plasma); opens on start, quits when closed
 import QtQuick
 import Quickshell
 import "plugins/settings"

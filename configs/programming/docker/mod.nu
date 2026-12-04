@@ -19,7 +19,9 @@ export def system [cfg: record] {
         # forwarding policy lives in inet fw: docker's own FORWARD drop would also cut libvirt and lxc bridges
         (file-copy config/daemon.json /etc/docker/daemon.json --then (unit-restart docker.service --if-running))
         (unit-enable docker.socket)
+        # at each daemon start, and weekly for one that stays up (a server's runs for months)
         (unit-file services/docker-prune.service --values $age --enable)
+        (unit-timer docker-prune.timer "Prune docker images and build cache weekly" --calendar weekly --delay 1h --enable --now)
     ]
 }
 

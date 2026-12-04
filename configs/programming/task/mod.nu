@@ -70,8 +70,7 @@ def calendar-text []: nothing -> string {
 export def link [cfg: record] {
     let sync = sync-text $cfg
     let calendar = calendar-text
-    # taskrc includes ~/.config/bugwarrior/uda.taskrc and refuses a missing include; programming/bugwarrior owns its
-    # content, so an empty unmanaged one stands in where that module is off, never wrote it or removed it
+    # taskrc refuses a missing include: an empty unmanaged uda.taskrc stands in while programming/bugwarrior is off
     [
         (file-render config/taskrc (xdg config task taskrc) {DATE_FORMAT: $cfg.date_format, WEEK_START: $cfg.week_start})
         (files-into (xdg config task) config/wal.theme)

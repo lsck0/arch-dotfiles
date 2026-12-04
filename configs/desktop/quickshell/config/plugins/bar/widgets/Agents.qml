@@ -25,7 +25,8 @@ BarWidget {
   readonly property int worstPct: Math.max(sessionPct, weekPct)
   readonly property int worstPctShown: Math.min(100, worstPct)
   readonly property string worstWhich: hasSession && sessionPct >= weekPct ? "S" : "W"
-  readonly property bool tight: worstPct >= 80
+  readonly property int tightPct: 80
+  readonly property bool tight: worstPct >= tightPct
   readonly property bool hasUsage: usage.t_total !== undefined && usage.t_total !== ""
   readonly property var models: [
     { name: usage.m1_name, tokens: usage.m1_tokens, cost: usage.m1_cost },
@@ -153,14 +154,14 @@ BarWidget {
           value: root.sessionPct + "%"
           note: root.sessionResetText ? "resets " + root.sessionResetText : ""
           fraction: Math.min(1, root.sessionPct / 100)
-          tint: root.sessionPct >= 80 ? Colors.urgent : Colors.accent
+          tint: root.sessionPct >= root.tightPct ? Colors.urgent : Colors.accent
         }
         MetricRow {
           valueBeside: true
           label: "7D"
           value: root.weekPct + "%"
           fraction: Math.min(1, root.weekPct / 100)
-          tint: root.weekPct >= 80 ? Colors.urgent : Colors.accent
+          tint: root.weekPct >= root.tightPct ? Colors.urgent : Colors.accent
         }
 
         PanelSeparator {}

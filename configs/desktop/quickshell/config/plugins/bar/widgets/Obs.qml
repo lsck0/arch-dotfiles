@@ -206,9 +206,14 @@ BarWidget {
     stdout: SplitParser {
       onRead: function(line) {
         if (!line) return
+        let payload
         try {
-          root.apply(JSON.parse(line))
-        } catch (e) {}
+          payload = JSON.parse(line)
+        } catch (e) {
+          console.warn("obs-status: unparsable line:", line, e)
+          return
+        }
+        root.apply(payload)
       }
     }
 

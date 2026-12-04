@@ -14,8 +14,7 @@ const ENFORCED = [
 ]
 # profiles their own package ships and loads, not apparmor.d: a local/ drop-in extends them, their mode stays the package's
 const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor]
-# rules other modules rely on: the discord voice plugin claims its command file by renaming it to .reading,
-# herdr-open runs a .herdr-create its allow list names
+# rules others rely on: discord's voice plugin renames its command file to .reading, herdr-open runs a .herdr-create
 const REQUIRED_RULES = {
     local/discord: ["owner @{run}/user/@{uid}/quickshell-discord-cmd{,.reading} rw,"]
     abstractions/deny-exec-later: ["deny @{HOME}/**/.herdr-create wl," "deny @{user_state_dirs}/herdr/{,**} wl,"]
@@ -98,8 +97,7 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
         hook-text $name | save $file
     } | ignore
     let overrides = $OVERRIDES | columns
-    # parsed under the installed name: the bare one has a disable/ link wherever a stock stub exists
-    # every file written before any parse starts: written from the parallel parse, some came out mangled
+    # installed names, as the bare one has a disable/ link beside a stock stub; all written before any parse, or mangled
     let files = $own ++ $overrides | each {|n|
         let file = $work | path join $"($n)($OWN_SUFFIX)"
         if $n in $overrides { override-text $n $source | save $file } else { cp $"config/profiles/($n)" $file }
@@ -108,8 +106,7 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
     let profiles = $files | par-each --keep-order --threads $PARSE_THREADS {|f|
         if not (parse-ok $f.file $work $etc) { $"profile ($f.name) does not compile" }
     } | compact
-    # an own profile above already pulled in its local from $work; apparmor.d deploys one that replaces a stock
-    # profile as <name>.apparmor.d
+    # an own profile already pulled in its local; apparmor.d deploys one replacing a stock profile as <name>.apparmor.d
     let locals = basenames config/local | where $it not-in ($own ++ $overrides) | par-each --keep-order --threads $PARSE_THREADS {|n|
         let target = [$"($n).apparmor.d" $n] | each {|f| $etc | path join $f }
             | where ($it | path exists) and ($it | path expand | path type) == file | get --optional 0
@@ -130,9 +127,7 @@ def required-check []: nothing -> list<string> {
     } | flatten
 }
 
-# what the core rc files source or autoload later: zshrc and tmux.conf name it, config.nu sources from $nu.cache-dir
-# (nushell) and the wal dir beside it; deny-exec-later or file-tool closes each dir under its tunable against write and
-# link
+# what core rc files source later (zshrc, tmux.conf, config.nu's cache and wal dirs), closed against write and link
 def sourced-check []: nothing -> list<string> {
     let rc = {|file| open --raw ($CORE | path join $file) }
     let zshrc = do $rc zsh/config/zshrc
@@ -170,8 +165,7 @@ def repo-path-check []: nothing -> list<string> {
 # load's check: a stock stub aa-install left (program absent) is not a wrong mode, a built profile in the wrong one is
 def built-check []: nothing -> list<string> {
     let etc = mktemp --directory
-    # absent program: stock stub only, skipped; built: a .apparmor.d beside the stub; an own profile (own-x, no such
-    # program) with a stock stub and a stub whose program is installed (nu) still count
+    # skipped: a stub whose program is absent; still counted: a built .apparmor.d, own-x's stub, an installed program's
     'profile chromium-absent-x /x flags=(unconfined) {}' | save $"($etc)/chromium-absent-x"
     'profile signal-desktop /x flags=(unconfined) {}' | save $"($etc)/signal-desktop"
     'profile signal-desktop /x {}' | save $"($etc)/signal-desktop.apparmor.d"

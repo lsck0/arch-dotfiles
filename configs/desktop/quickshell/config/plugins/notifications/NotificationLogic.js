@@ -18,8 +18,7 @@ function stripImageTags(text) {
 }
 
 // sanitizeBody's text as StyledText
-// one line break per paragraph: a blank line spends one of the card's few body lines on nothing, and the elided
-// preview then ends after the first paragraph, as in a chat message with an empty line in it
+// one line break per paragraph: a blank line wastes one of the card's few body lines and ends the elided preview
 function styledBody(sanitized) {
   return joinHyphens(String(sanitized || "").trim().replace(/[ \t]*(?:\r\n|\r|\n)\s*/g, "<br/>"))
 }
@@ -45,11 +44,9 @@ function summaryStartsWithGlyph(summary) {
 var ACTION_APP = "quickshell-action"
 // alert.nu's fallback when the alert card cannot be summoned: kept in history, through dnd like the card itself
 var ALERT_APP = "alert"
-// scripts/toggles/lib.nu's toasts: a failure passes dnd and stays in history, a success is dropped under dnd and
-// leaves no history entry once shown (the bar shows the state)
+// toggles/lib.nu's toasts: a failure passes dnd into history; a success is dropped under dnd, unlogged once shown
 var TOGGLES_APP = "toggles"
-// whose critical toasts pass dnd: a bare notify-send, the two above, and the machine's own failure alarms (a killed
-// unit, a failed unit, a failed dot run)
+// whose critical toasts pass dnd: bare notify-send, the two above, the machine's failure alarms (units, dot runs)
 var DND_CRITICAL_APPS = ["notify-send", ALERT_APP, TOGGLES_APP, "oomd", "systemd", "dotfiles"]
 
 function shouldBypassDnd(notification) {
@@ -117,8 +114,7 @@ function snapshotOf(notification, timestamp, entryName, entryIcon) {
     urgency: n.urgency,
     expireTimeout: nonNegative(n.expireTimeout),
     timestamp: timestamp,
-    // the spec's transient hint: shown, but never written to disk, so a restart brings it back only if its sender
-    // sends it again (failure-notify's login notices re-announce a state that may have cleared meanwhile)
+    // transient hint: never written to disk, so a restart shows it only if its sender sends it again
     transient: !!(n.hints && n.hints["transient"])
   }
 }

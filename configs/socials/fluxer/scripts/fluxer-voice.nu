@@ -1,27 +1,19 @@
 #!/usr/bin/env -S nu --no-config-file
-# Fluxer's voice call as desktop/quickshell's Fluxer widget reads it: one DevTools connection to the running client
-# (DEVTOOLS_PORT, which mod.nu's launcher opens), a page script subscribed to its media engine that pushes each change
-# through a CDP binding, written to STATE in the Discord plugin's shape. Exits when Fluxer is not running or closes;
-# fluxer-voice.service starts it again.
+# Fluxer's voice call for the quickshell widget, pushed by a page script over CDP, in the Discord plugin's shape.
 
 export const DEVTOOLS_PORT = 9234
 const BINDING = "qsFluxerVoice"
 const STATE_FILE = "quickshell-fluxer-voice.json"
 # a websocket frame holds a whole snapshot, avatars urls and all
 const FRAME_BYTES = 4194304
-# Fluxer not running is the normal idle state, not a failure: a clean exit keeps failure-notify quiet, Restart=always
-# still brings the helper back
+# Fluxer down is the idle state: a clean exit keeps failure-notify quiet, Restart=always still brings the helper back
 const EXIT_NO_CLIENT = 0
-# CDP has no auth and any uid may bind the port while Fluxer is down: only a listener of this uid is Fluxer, and only a
-# debugger url on that port is followed. base/nftables' fw-devtools guards the other direction.
+# any uid may bind the port while Fluxer is down: only this uid's listener and a debugger url on it are followed
 const DEBUGGER_PREFIX = $"ws://127.0.0.1:($DEVTOOLS_PORT)/"
 # a foreign listener is logged once while it holds the port, not on every restart
 const FOREIGN_MARK = "fluxer-voice-foreign"
 
-# Runs in Fluxer's page, once per document. Its engine facade (window._mediaEngineFacade) holds the call and fires
-# subscribe on every change; names come from its channel and guild stores, avatars from its avatar url helper, looked up
-# by the module ids of this release first and by shape after an update moved them. A snapshot goes out only when it
-# changed, and every HEARTBEAT ms while in a call so the widget's stale check (50 s) holds.
+# Stores by this release's module ids, then by shape after an update; HEARTBEAT beats the widget's 50 s stale check.
 const PAGE_SCRIPT = '
 (() => {
   if (window.__qsFluxerVoice) { window.__qsFluxerVoice.publish(true); return; }
@@ -138,8 +130,7 @@ def main [] {
     let url = $page.webSocketDebuggerUrl? | default ""
     if not ($url | str starts-with $DEBUGGER_PREFIX) { refuse $mark $"its debugger url ($url | to nuon) is not on ($DEBUGGER_PREFIX)" }
     rm --force $mark
-    # the binding survives reloads; the script added for new documents comes back with each one, the evaluate covers
-    # the document already open
+    # the binding survives reloads; the new-document script covers later documents, the evaluate the open one
     let init = [
         {id: 1, method: "Runtime.addBinding", params: {name: $BINDING}}
         {id: 2, method: "Page.addScriptToEvaluateOnNewDocument", params: {source: $PAGE_SCRIPT}}

@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# End of a watched install chain: probes, dot status, backup roundtrip, logs uploaded, then the verdict beacon. Over
-# http to the watcher and, when the vm has one, the virtio channel, which no guest firewall stands in front of.
+# End of a watched install chain: probes, dot status, backup roundtrip, logs to the watcher, then the verdict beacon.
 
 use stage.nu [STAGE_STATE_DIR STAGE_STOPPED STAGE_REPORT STAGE_LUKS_DEVICE REPORT_CHANNEL report-beacon-send]
 use invariants.nu [invariants-load]
@@ -10,12 +9,11 @@ use ../../platforms/homelab.nu [HOMELAB]
 
 const OUT = "/tmp/dotfiles-report"
 const REPORT_ARCHIVE = $OUT + ".tgz"
-# who decides whether the guest gets out: tor's bootstrap, the router table, portmaster's verdicts, the resolver, the
-# persona dispatcher that switches between them
+const REPORT_UPLOAD_TIMEOUT_S = 120
+# who decides whether the guest gets out: tor, the router table, portmaster, the resolver, the persona dispatcher
 const NETWORK_UNITS = [tor tor-router portmaster portmaster-bypass fw-egress systemd-resolved NetworkManager-dispatcher]
 
-# --stopped: the chain stopped before config, so the verdict is chain-fail however the report itself went; the probes
-# run after install-stop's disarm, so they prove it, and chain_stopped is yes only beside its marker
+# --stopped: the chain stopped before config, so the verdict is chain-fail however the report itself went
 def main [user: string, checkout: path, --stopped]: nothing -> nothing {
     let url = open --raw $STAGE_REPORT | str trim
     let ok = try { report $user $checkout $url $stopped; true } catch {|e| print --stderr $"stage-report: ($e.msg)"; false }
@@ -80,5 +78,5 @@ def report [user: string, checkout: path, url: string, stopped: bool]: nothing -
         cp $f $dest
     }
     ^tar -czf $REPORT_ARCHIVE -C $OUT .
-    ^curl -s -m 120 -T $REPORT_ARCHIVE $"($url)/logs.tgz" | complete | ignore
+    ^curl -s -m $REPORT_UPLOAD_TIMEOUT_S -T $REPORT_ARCHIVE $"($url)/logs.tgz" | complete | ignore
 }

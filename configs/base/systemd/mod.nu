@@ -87,8 +87,7 @@ export def system [cfg: record] {
             unit-enable thermald.service
         })
         ($MASKED | where {|u| unit-installed $u } | each {|u| unit-mask $u })
-        # while wine's is the only binfmt rule nothing execs .exe directly, and its automount held sysinit.target ~1 s;
-        # another rule (qemu/binfmt) needs the unit at boot, and the orphaned mask is lifted
+        # wine's rule alone needs no unit, whose automount holds sysinit.target ~1 s; any other rule unmasks it
         (if (unit-installed systemd-binfmt.service) and (binfmt-rules | where $it != wine.conf | is-empty) {
             unit-mask systemd-binfmt.service
         })

@@ -11,24 +11,26 @@ const BACKGROUND_KEY = "windowBg"
 # the theme pass of an apply runs only the modules its link pass planned
 export def link [cfg: record] { [] }
 
-# A .tdesktop-theme is a zip of the palette and the chat background: a tiled.png repeats, so one plain tile paints the
-# background in the palette's colour.
+# Zips the palette and a plain tiled.png, which repeats to paint the chat background in the palette's colour.
 export def theme-build [rendered: path, dest: path]: nothing -> nothing {
     let text = open --raw $rendered
     let color = $text | lines | parse --regex '^(?<k>\w+): (?<c>#[0-9A-Fa-f]{6});' | where k == $BACKGROUND_KEY
         | get --optional 0.c
     if $color == null { error make {msg: $"telegram: ($rendered) has no plain ($BACKGROUND_KEY) colour"} }
     let stage = mktemp --directory
-    $text | save ($stage | path join colors.tdesktop-theme)
-    ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
     let part = $"($dest).part"
-    # Telegram makes its data dir on first start: a fresh install themes it before then
-    mkdir ($dest | path dirname)
-    do { cd $stage; ^bsdtar --format zip -cf $part colors.tdesktop-theme tiled.png }
-    rm --recursive --force $stage
-    # in place, not renamed over: Telegram's watcher follows the file it applied
-    open --raw $part | save --force $dest
-    rm $part
+    let failure = try {
+        $text | save ($stage | path join colors.tdesktop-theme)
+        ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
+        # Telegram makes its data dir on first start: a fresh install themes it before then
+        mkdir ($dest | path dirname)
+        do { cd $stage; ^bsdtar --format zip -cf $part colors.tdesktop-theme tiled.png }
+        # in place, not renamed over: Telegram's watcher follows the file it applied
+        open --raw $part | save --force $dest
+        null
+    } catch {|e| $e }
+    rm --recursive --force $stage $part
+    if $failure != null { error make $failure.raw }
 }
 
 export def theme [cfg: record, wallpaper: string] {

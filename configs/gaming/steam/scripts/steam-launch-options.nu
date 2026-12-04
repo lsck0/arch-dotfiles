@@ -24,7 +24,7 @@ const BACKUP_SUFFIX = ".dotfiles-bak"
 const TOKEN = '"(?<s>(?:[^"\\]|\\.)*)"|(?<b>[{}])'
 const SELF = path self
 
-def steam-root []: nothing -> path {
+export def steam-root []: nothing -> path {
     $env.STEAM_ROOT? | default ($nu.home-dir | path join .local share Steam)
 }
 
@@ -63,6 +63,11 @@ def vdf-dump [pairs: list, level: int = 0]: nothing -> string {
     } | str join
 }
 
+# Plain text as a quoted vdf value holds it: parsed values keep their escapes, so a plain one is escaped once.
+def vdf-escape []: string -> string {
+    str replace --all '\' '\\' | str replace --all '"' '\"'
+}
+
 # Steam's keys compare case-insensitively.
 def vdf-get [pairs: list, key: string]: nothing -> any {
     $pairs | where ($it.k | str lowercase) == ($key | str lowercase) | get --optional 0.v
@@ -98,8 +103,7 @@ def wanted-default []: nothing -> string {
     if ($file | path exists) { open --raw $file } else { $LAUNCH_OPTIONS_DEFAULT }
 }
 
-# This script, the wanted options, the logins' localconfig.vdf files and the installed games: a new game or login
-# changes it.
+# Changes with this script, the wanted options, a new login or a newly installed game.
 export def launch-options-fingerprint [wanted: string]: nothing -> string {
     let configs = glob (steam-root | path join userdata "*" config localconfig.vdf) | sort
     [(open --raw $SELF | hash sha256) $wanted ...$configs ...(appids-installed | sort)] | str join "\n" | hash sha256
@@ -132,14 +136,14 @@ def app-manifest-game [manifest: path]: nothing -> any {
     $id
 }
 
-# A game's options are ours while empty, one of ours, one filled before or the wanted default: one the player typed
-# stays.
+# A game's options are ours while empty, ours, filled before or the wanted default; one the player typed stays.
 def apps-fill [installed: list<string>, default: string, filled: list<string>]: list -> list {
     each {|app|
         if $app.k not-in $installed or ($app.v | describe) == string { return $app }
         let existing = vdf-get $app.v LaunchOptions
-        let wanted = $LAUNCH_OPTIONS_APPS | get --optional $app.k | default $default
-        let ours = $existing == null or ($existing | str trim) == "" or $existing in ($LAUNCH_OPTIONS_OURS ++ $filled | append $default)
+        let wanted = $LAUNCH_OPTIONS_APPS | get --optional $app.k | default $default | vdf-escape
+        let ours_all = $LAUNCH_OPTIONS_OURS ++ $filled | append $default | each { vdf-escape }
+        let ours = $existing == null or ($existing | str trim) == "" or $existing in $ours_all
         if not $ours or $existing == $wanted { return $app }
         let options = if ($app.v | any { ($in.k | str lowercase) == "launchoptions" }) {
             $app.v | each { if ($in.k | str lowercase) == "launchoptions" { $in | update v $wanted } else { $in } }

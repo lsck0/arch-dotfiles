@@ -16,7 +16,7 @@ Singleton {
   readonly property int retryMs: 5 * 60 * 1000
   property var all: []
   property real nowMs: Date.now()
-  // local date the events in `all` were fetched for; a rollover past it re-fetches so day labels and all-day events follow the new day
+  // the date `all` was fetched for; a rollover past it re-fetches so day labels and all-day events follow
   property string fetchedDate: ""
   property bool fetchFailed: false
   // today's events are a cached or outdated answer (lab unreachable, calendar-sync stopped); the agenda says so
@@ -35,7 +35,7 @@ Singleton {
     const todayKey = dateKey(now)
     for (let i = 0; i < root.all.length; i++) {
       let e = root.all[i]
-      // never time-drop an all-day event: its date-only start parses as UTC midnight and would vanish mid-day (and west of UTC)
+      // never time-drop an all-day event: its date-only start parses as UTC midnight and would vanish mid-day
       let end = e.all_day ? NaN : Date.parse(e.end || e.start || "")
       if (!isNaN(end) && end <= root.nowMs) continue
       if (rolledOver && e.all_day && String(e.end || "") <= todayKey) continue
@@ -47,7 +47,7 @@ Singleton {
     return out
   }
 
-  // a source's colour in the agenda's marker column, none of the task markers' (urgent, warn, accent); one the map lacks stays dim
+  // a source's marker colour, none of the task markers' (urgent, warn, accent); one the map lacks stays dim
   readonly property var sourceColors: ({ uni: Colors.okText, work: Colors.foreground, proton: Colors.accent2Text })
 
   // the source label's initial (University, Work, Private), so the row says where it comes from without a legend

@@ -4,8 +4,8 @@ local M = {}
 local DEFAULT_DEPTH = 10
 local DEFAULT_DIRS = { { path = vim.fs.normalize("~/projects"), depth = DEFAULT_DEPTH } }
 
--- vendored repos are not projects; mirrors FD_EXCLUDES in scripts/hms.nu
-local EXCLUDE = { "elpa", "node_modules", ".cargo", "vendor", "target" }
+-- vendored repos are not projects; mirrors SEARCH_PRUNED in scripts/lib/repository.nu
+local EXCLUDE = { ".cache", ".cargo", ".direnv", ".venv", "elpa", "node_modules", "target", "vendor" }
 
 ---@return { path: string, depth: integer }[] dirs, string[] bookmarks
 local function tms_config()

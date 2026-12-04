@@ -2,12 +2,13 @@
 
 use ../../../../scripts/lib/state.nu [unit-active xdg]
 
+# each overridable as ANONYMOUS_SOCKS_<KEY>, in the env or in ~/.config/anonymous-socks/config
 const DEFAULTS = {
     PORT: 9061, RATE: 0, TOR_BIN: tor, POOL_SIZE: 10, CONTROL_PORT: 9161, MAX_CIRCUIT_DIRTINESS: 600, PERSONA: 1
     PERSONA_OS: windows, TOR_CHECK_URL: "https://check.torproject.org/api/ip"
 }
 const TOR_UNIT = "anonymous-socks-tor.service"
-const SLICE = "anonsocks.slice"
+export const SLICE = "anonsocks.slice"
 const ISOLATION = "IsolateSOCKSAuth IsolateDestAddr IsolateDestPort"
 const TOGGLE_ROOT = "/usr/local/bin/toggle-root"
 const PERSONA_TTL = {windows: 128, macos: 64, ios: 64, linux: 64, android: 64}
@@ -55,8 +56,7 @@ def is-up [s: record]: nothing -> bool {
     }
 }
 
-# Refuses a non-admin before pkexec reaches polkit, so the bar never shows a password prompt; for an admin at the
-# machine none of these verbs asks (49-toggles.rules).
+# Refuses a non-admin before pkexec reaches polkit, so the bar never shows a password prompt.
 def root-netfilter [...args: string]: nothing -> nothing {
     if not (^id -nG | complete | get stdout | str trim | split row " " | any { $in == wheel }) { error make {msg: "the netfilter guard needs an admin"} }
     ^pkexec $TOGGLE_ROOT anonsocks ...$args
@@ -102,6 +102,9 @@ export def anonymous-socks-check []: nothing -> nothing {
     if not (check-all (settings)) { error make {msg: "anonymous-socks: check failed"} }
 }
 
+# Where up writes the pool's proxychains config.
+export def anonymous-socks-proxyconf-path []: nothing -> path { (settings).PC_CONF }
+
 export def anonymous-socks-proxylist []: nothing -> string {
     ["[ProxyList]"] ++ (pool-ports (settings) | each { $"socks5 127.0.0.1 ($in)" }) | to text
 }
@@ -116,8 +119,7 @@ export def anonymous-socks-proxyconf []: nothing -> string {
     ] | str join "\n" | $"($in)\n(anonymous-socks-proxylist)"
 }
 
-# Stops the slice before the guard goes, so nothing in it continues unguarded; toggle-root keeps the guard of a slice
-# that still runs something.
+# Stops the slice before the guard goes, so nothing in it continues unguarded.
 export def anonymous-socks-down []: nothing -> nothing {
     let s = settings
     do { ^systemctl --user stop $SLICE } | complete | ignore

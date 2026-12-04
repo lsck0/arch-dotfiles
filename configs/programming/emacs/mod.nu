@@ -40,8 +40,7 @@ export def link [cfg: record] {
 
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
-    # the x11 build sizes frame text from xwayland's 96 dpi, and GDK_SCALE reaches only its gtk widgets; fold the
-    # xwayland scale in so it matches the other x11 apps
+    # the x11 build sizes text from xwayland's 96 dpi and GDK_SCALE reaches only its gtk widgets: fold the scale in
     let size = ($font.size * (xwayland-scale-for $cfg) | math round)
     let reload = if (process-running emacs) { step theme-reload }
     let font_el = file-text (xdg cache $FONT) $"($LEXICAL)\n\(setq doom-font \(font-spec :family ($font.mono | to json) :size ($size).0\)\)\n" --generated

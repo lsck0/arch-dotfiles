@@ -1,9 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-# hyprlock if lock_screen=hyprlock, then quickshell, then hyprlock (a second try in that case); a locker not holding the compositor's lock is no lock
+# hyprlock if preferred, then quickshell, then hyprlock; a locker not holding the compositor's lock is no lock
 
 const DPMS = path self dpms.nu
-# As before_sleep_cmd the whole run has to fit logind's InhibitDelayMaxSec (15 s, base/systemd logind.conf), else the
-# machine suspends unlocked: at worst three grant waits, the quickshell call and the gpg flush, about 6 s.
+# As before_sleep_cmd the run must fit logind's InhibitDelayMaxSec (15 s) or it suspends unlocked; worst case about 6 s.
 const LOCK_POLL_TRIES = 10
 const LOCK_POLL_INTERVAL = 100ms
 const IPC_TIMEOUT = "1s"

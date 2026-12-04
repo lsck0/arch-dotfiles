@@ -1,6 +1,6 @@
 ---
 name: l-dotfiles-toggles
-description: "Adding or changing a switch in scripts/toggles/toggle-<name>.nu: lib.nu (switch-run, service-switch, exclusive-run), its root half in toggle-root and 49-toggles.rules, quickshell and menu wiring, toggles.test.nu. Load when adding or changing a toggle. Flipping one for Luca: l-dotfiles-desktop-control."
+description: "Adding or changing a switch in scripts/toggles/toggle-<name>.nu: lib.nu (switch-run, service-switch, exclusive-run), its root half in toggle-root and 49-toggles.rules, quickshell and menu wiring, their test world (quickshell/test/toggles-world.nu). Load when adding or changing a toggle. Flipping one for Luca: l-dotfiles-desktop-control."
 ---
 
 # toggles
@@ -67,5 +67,6 @@ dot test lint
 ```
 
 Flipping a real toggle changes Luca's live machine; a security-weighted one only after his yes (list:
-`l-dotfiles-desktop-control`). `scripts/toggles/toggles.test.nu` walks the network, focus and power state
-machines against stubs in a bwrap sandbox and runs in `dot test lint`; a new state or transition gets a step there.
+`l-dotfiles-desktop-control`). `configs/desktop/quickshell/test/toggles-world.nu` walks the network, focus and power
+state machines against stubs in bwrap sandboxes, run by `configs/desktop/quickshell/desktop.test.nu` in
+`dot test lint`; a new state or transition gets a step there.

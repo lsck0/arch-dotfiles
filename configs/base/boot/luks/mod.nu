@@ -1,5 +1,6 @@
 use module.nu *
 use ../scripts/boot.nu [backup-once cmdline-set hooks-read hooks-write hooks-insert MKINITCPIO]
+use scripts/luks-root.nu [luks-root-partition]
 
 export const meta = {packages: {native: [cryptsetup]}, volatile: true}
 
@@ -20,14 +21,7 @@ export def system [cfg: record] {
     [(file-copy config/crypto-modules.conf $CRYPTO_CONF) (step configure)]
 }
 
-def root-backing []: nothing -> any {
-    let src = ^findmnt -n -o SOURCE / | str trim | split row "[" | first
-    if not ($src | str starts-with /dev/mapper/) { return null }
-    ^lsblk -J -lso NAME,TYPE $src | from json | get blockdevices | where type == part | get --optional 0.name
-}
-
-# The partitions no kept crypttab line opens, by its luks-<uuid> name or by its device in the second field: a volume
-# listed under another name, e.g. archinstall's keyfile entry, would get a second, passphrase-only unit.
+# Partitions no kept crypttab line opens, by luks-<uuid> name or device: archinstall's entry must not get a second unit.
 export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
     let fields = $kept | str trim | where { $in != "" and not ($in | str starts-with "#") }
         | each { split row --regex '\s+' }
@@ -47,7 +41,9 @@ def crypttab-write [root: any]: nothing -> nothing {
         let disk = ^lsblk -dno PKNAME $"/dev/($p.name)" | str trim
         (^lsblk -dno RM,HOTPLUG $"/dev/($disk)" | str replace --all " " "" | str trim) == "00"
     } | each {|p| $"luks-($p.uuid)\tUUID=($p.uuid)\tnone\t($ENTRY_OPTIONS)" }
-    $kept | append $MARKER | append $entries | to text | save --force $CRYPTTAB
+    let text = $kept | append $MARKER | append $entries | to text
+    if $text == $current { return }
+    $text | save --force $CRYPTTAB
     print $"luks: crypttab configured, ($entries | length) non-root LUKS volume\(s\)"
 }
 
@@ -67,8 +63,7 @@ def hook-place []: nothing -> nothing {
     hooks-write (hooks-insert $hooks $hook filesystems)
 }
 
-# Sets the root's unlock options on the cmdline. The TPM2 enrol note and the header backup reminder print only when
-# the luksDump differs from the last apply's, so once per keyslot change.
+# Sets the root's unlock options on the cmdline; the TPM2 enrol note and header reminder print once per keyslot change.
 def root-unlock [part: string]: nothing -> nothing {
     # the json metadata: with systemd's token plugin the text dump prints every token after the first on stderr
     let header = ^cryptsetup luksDump --dump-json-metadata $"/dev/($part)"
@@ -84,14 +79,12 @@ def root-unlock [part: string]: nothing -> nothing {
     }
 }
 
-# The root's rd.luks.options from its LUKS2 tokens (luksDump's json metadata), and the notes an apply prints for it,
-# in order.
+# The root's rd.luks.options from its LUKS2 tokens, and the notes an apply prints for it, in order.
 export def unlock-plan [tokens: list<record>, part: string, header_changed: bool]: nothing -> record<cmdline: string, notes: list<string>> {
     let types = $tokens | get --optional type | default []
     # with tpm2-measure-pcr, fido2-device=auto and no enrolled token fail the unlock without asking the passphrase
     let fido = "systemd-fido2" in $types
-    # tries=0 asks again after a wrong passphrase: the default 3, one spent on the token, drops to an emergency shell
-    # whose root is locked, so a typo at the prompt left the machine unbootable until "exit"
+    # tries=0: the default 3, one spent on the token, drops a typo into an emergency shell whose root is locked
     # tpm2-device=auto without a tpm2 token logs "No valid TPM2 token data found" on every boot
     let tpm2 = "systemd-tpm2" in $types
     let devices = [(if $tpm2 { 'tpm2-device=auto' }) (if $fido { 'fido2-device=auto' })] | compact
@@ -115,7 +108,7 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
 }
 
 export def configure []: nothing -> nothing {
-    let root = root-backing
+    let root = luks-root-partition
     crypttab-write $root
     if ($MKINITCPIO | path exists) { hook-place }
     if $root != null { root-unlock $root }

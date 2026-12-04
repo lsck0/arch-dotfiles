@@ -1,0 +1,9 @@
+{
+  "name": "kubernetes-mcp-local",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Repo-pinned local install of kubernetes-mcp-server for the agents' kubernetes MCP server (arch-dotfiles/configs/programming/kubernetes).",
+  "dependencies": {
+    "kubernetes-mcp-server": "0.1.2"
+  }
+}

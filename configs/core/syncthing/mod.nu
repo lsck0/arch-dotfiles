@@ -28,7 +28,6 @@ export def packages [cfg: record]: nothing -> record {
 }
 
 const IDENTITY = [[file mode]; [config.xml 600] [cert.pem 644] [key.pem 600]]
-const GUI_SECRET = "configs/secrets/keys/syncthing/gui-password"
 const API_WAIT_S = 30
 const GUI_TRIES = 3
 const PASSWORD_SHAPE = '^[A-Za-z0-9+/=._~-]+$'
@@ -38,9 +37,17 @@ const DAY_S = 24 * 60 * 60
 const NAS_NAME = '(^|-)nas$'
 # upstream's default; the stored configs carry 20
 const RECONNECT_INTERVAL_S = 60
+# the gui's own login form: 2xx only for the stored user and password, 403 otherwise
+const GUI_LOGIN_PATH = "rest/noauth/auth/password"
+const GUI_LOGIN_OK = 200..299
+const GUI_LOGIN_TIMEOUT = 5sec
 
 def secret-dir []: nothing -> path {
     secret-path keys syncthing (sys host | get hostname)
+}
+
+def gui-secret []: nothing -> path {
+    secret-path keys syncthing gui-password
 }
 
 def st [...args: string]: nothing -> string {
@@ -82,7 +89,7 @@ export def identity-install []: nothing -> nothing {
 
 # The file the gui password comes from: the secret when readable, else one generated on this machine.
 def gui-password-file []: nothing -> path {
-    let secret = $env.DOTFILES | path join $GUI_SECRET
+    let secret = gui-secret
     if (secret-is-plaintext $secret) { $secret } else { xdg state syncthing gui-password }
 }
 
@@ -95,11 +102,21 @@ def gui-version []: nothing -> string {
 
 def gui-password []: nothing -> string {
     let file = gui-password-file
-    if $file != ($env.DOTFILES | path join $GUI_SECRET) and (not ($file | path exists) or (open --raw $file | str trim | is-empty)) {
+    if $file != (gui-secret) and (not ($file | path exists) or (open --raw $file | str trim | is-empty)) {
         ^bash -c 'umask 077 && head -c 24 /dev/urandom | base64 > "$1"' gui $file
-        log-warn $"syncthing: no ($GUI_SECRET), generated the gui password into ($file)"
+        log-warn $"syncthing: no (gui-secret), generated the gui password into ($file)"
     }
     open --raw $file | str trim
+}
+
+# Logs in through the gui: a stored hash alone does not show that a rotated password reached it.
+def gui-login-accepted [user: string, password: string]: nothing -> bool {
+    let url = $"http://(st config gui raw-address get)/($GUI_LOGIN_PATH)"
+    let login = {username: $user, password: $password}
+    let response = try {
+        http post --full --allow-errors --max-time $GUI_LOGIN_TIMEOUT --content-type application/json $url $login
+    } catch { null }
+    $response != null and $response.status in $GUI_LOGIN_OK
 }
 
 # Locks the gui, from which any local login could read the api key; the password goes over stdin.
@@ -113,7 +130,7 @@ def gui-login [user: string, password: string]: nothing -> nothing {
         api-wait
         sleep 1sec
         api-wait
-        (st config gui user get) == $user and (st config gui password get | is-not-empty)
+        gui-login-accepted $user $password
     }
     if not $set { error make {msg: "syncthing: the gui login did not stick, the gui is open to every local user"} }
 }
@@ -168,8 +185,7 @@ export def link [cfg: record] {
     ]
 }
 
-# Carries a pairing made in the gui back: config.xml only when its devices, addresses or folders changed, since
-# syncthing rewrites the file on its own, and the identity only where secrets has none yet.
+# Carries a gui pairing back: config.xml only on a pairing change (syncthing rewrites it itself), a new identity only.
 export def backup [cfg: record]: nothing -> nothing {
     if not (owner-unlocked) or not (platform-has homelab) { return }
     let state = xdg state syncthing

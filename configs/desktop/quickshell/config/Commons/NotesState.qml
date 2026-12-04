@@ -3,9 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The notes file behind the tasks overlay and the desktop card: one buffer, saved a moment after typing stops. A disk
-// change while the buffer has unsaved edits is a conflict, kept unsaved until ctrl+s overwrites the file or ctrl+r
-// takes the disk text. A conflict still open when the editor lets go (flush) goes to a dated copy beside the file.
+// a disk change over unsaved edits is a conflict, kept until ctrl+s or ctrl+r; flush saves it to a dated copy
 Singleton {
   id: root
 
@@ -18,6 +16,8 @@ Singleton {
   property bool edited: false
   // the disk text the buffer was last taken from or saved as
   property string base: ""
+  // the disk text before the pending write, restored when it fails
+  property string baseBeforeWrite: ""
   readonly property bool conflict: edited && disk !== base
 
   function edit(value) {
@@ -41,6 +41,7 @@ Singleton {
 
   function write() {
     saveTimer.stop()
+    root.baseBeforeWrite = root.disk
     root.disk = root.text
     root.base = root.text
     root.edited = false
@@ -54,8 +55,6 @@ Singleton {
     var copy = Paths.notes.replace(/\.md$/, "") + ".conflict-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss") + ".md"
     aside.path = copy
     aside.setText(root.text)
-    root.takeDisk()
-    Util.actionNotify(root.glyph, "Notes changed on disk", "your edits are in " + copy.replace(Paths.home, "~"))
   }
 
   Component.onDestruction: root.flush()
@@ -94,6 +93,13 @@ Singleton {
     path: Paths.notes
     onLoaded: root.loadDisk(String(text() || ""))
     onLoadFailed: root.loadDisk("")
+    onSaveFailed: error => {
+      root.disk = root.baseBeforeWrite
+      root.base = root.baseBeforeWrite
+      root.edited = true
+      console.warn("NotesState: saving " + path + " failed:", FileViewError.toString(error))
+      Util.actionNotify(root.glyph, "Notes not saved", "writing " + path.replace(Paths.home, "~") + " failed")
+    }
   }
 
   FileView {
@@ -101,6 +107,14 @@ Singleton {
     preload: false
     blockWrites: true
     printErrors: false
+    onSaved: {
+      root.takeDisk()
+      Util.actionNotify(root.glyph, "Notes changed on disk", "your edits are in " + path.replace(Paths.home, "~"))
+    }
+    onSaveFailed: error => {
+      console.warn("NotesState: conflict copy " + path + " failed:", FileViewError.toString(error))
+      Util.actionNotify(root.glyph, "Notes conflict not saved", "your edits stay in the panel; writing " + path.replace(Paths.home, "~") + " failed")
+    }
   }
 
   Timer {

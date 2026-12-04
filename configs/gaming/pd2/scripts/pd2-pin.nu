@@ -12,14 +12,13 @@ def metadata-load []: nothing -> table<md5: string, name: string> {
 }
 
 # The files whose md5 in metadata.json is no longer the pinned one, added and dropped files included: a patch day.
-export def s14-drifted [pinned: table]: nothing -> list<string> {
+def s14-drifted [pinned: table]: nothing -> list<string> {
     let live = metadata-load
     let changed = $live | where {|f| ($pinned | where name == $f.name | get --optional 0.md5) != $f.md5 } | get name
     $changed ++ ($pinned | where name not-in $live.name | get name)
 }
 
-# gaming/pd2's update verb. PD2 patches the S14 client in place, after which the pinned fetches fail: warns once
-# metadata.json's md5s left the pins, so the re-pin comes before the next apply instead of after a failed one.
+# gaming/pd2's update verb: warns once PD2 patched the S14 client in place, before the pinned fetches fail an apply.
 export def update [cfg: record]: nothing -> nothing {
     # an unreachable client host says nothing about a patch, so it is only noted
     let drifted = try { s14-drifted (open $OUT) } catch {|e| log-note $"pd2: S14 patch check skipped: ($e.msg)"; return }

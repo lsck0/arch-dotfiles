@@ -5,9 +5,9 @@ import qs.Commons
 ToolTip {
   id: root
 
-  property color panelForeground: Colors.tooltip.text
-  property color panelBackground: Colors.tooltip.background
-  property color panelBorder: Colors.tooltip.border
+  readonly property color panelForeground: Colors.tooltip.text
+  readonly property color panelBackground: Colors.tooltip.background
+  readonly property color panelBorder: Colors.tooltip.border
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.bodySmall
 

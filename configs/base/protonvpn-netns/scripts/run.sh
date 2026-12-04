@@ -1,6 +1,5 @@
 #!/bin/sh
-# sudo target (NOPASSWD for wheel): run <command> [args...] in the protonvpn namespace as the sudo caller, never as
-# root.
+# sudo target (NOPASSWD for wheel): run <command> [args...] in the protonvpn namespace as the caller, never as root.
 set -eu
 
 NS=protonvpn

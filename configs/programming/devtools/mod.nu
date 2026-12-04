@@ -13,16 +13,16 @@ export const meta = {
     }
 }
 
+# bat's own theme, as ansi's color8 sits near 3:1; delta and the man pager use it through bat's cache
+const BAT_THEME = "wal"
+
 export def link [cfg: record] {
     [
         (shell-aliases devtools)
-        (files-into (xdg config environment.d) config/bat.conf)
+        (file-render config/bat.conf (xdg config environment.d bat.conf) {BAT_THEME: $BAT_THEME})
     ]
 }
 
-# bat's own theme from the editor roles, so its comments read as nvim's do (ansi's color8 sits near 3:1); delta and
-# the man pager use it through bat's cache.
-const BAT_THEME = "wal"
 # tmTheme scopes per role: the textmate names bat's syntaxes emit
 const BAT_SCOPES = [
     [role scope];

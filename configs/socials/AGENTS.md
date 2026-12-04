@@ -1,6 +1,5 @@
 # socials
 
-- `desktop` is a tms/herdr project bookmark (`.tms-create`, `.herdr-create`), not an app.
 - `discord`: the first apply downloads the client; BetterDiscord plugins are content-pinned. BetterDiscord's
   before-quit migration writes a resources/app shim into each new host version; it and the hook's core injection load
   the one data/betterdiscord.asar main.js, which runs once. The core injection matters only for a host BetterDiscord

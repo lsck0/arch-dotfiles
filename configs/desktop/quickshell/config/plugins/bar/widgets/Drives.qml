@@ -5,8 +5,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// Removable and hot-pluggable drives through udisks2: hidden while none is plugged in. drives.nu lists them from
-// lsblk and acts through udisksctl; `udisksctl monitor` drives the refresh.
+// removable drives via drives.nu (lsblk, udisksctl), hidden while none is plugged in; `udisksctl monitor` refreshes
 BarWidget {
   id: root
 
@@ -16,8 +15,7 @@ BarWidget {
   hoverFill: true
   hoverCursor: Qt.ArrowCursor
 
-  // drives.nu list: [{path, name, sizeBytes, transport, canPowerOff, volumes: [{path, name, label, fstype, sizeBytes,
-  // mountpoint, usedBytes, fsSizeBytes, locked, readOnly}]}]; a failed refresh keeps the last list
+  // drives.nu list: the drives with their volumes; a failed refresh keeps the last list
   property var drives: []
   property string listError: ""
   property real listUpdatedMs: 0

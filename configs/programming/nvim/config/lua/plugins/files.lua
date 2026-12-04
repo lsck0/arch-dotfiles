@@ -4,8 +4,7 @@ return {
         cmd = { "Oil" },
         opts = {},
     },
-    -- the sidebar file tree: a real split, so neovide draws it like the editor (a snacks explorer is a float over a
-    -- split, which neovide stacks to a second, unmatched layer of glass)
+    -- a real split, not a snacks explorer float, which neovide stacks as a second, unmatched layer of glass
     {
         "nvim-neo-tree/neo-tree.nvim",
         branch = "v3.x",

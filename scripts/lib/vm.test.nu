@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for vm-scenario-plan (combining, presets, refusals), every scenario's snapshot edit still applying, the
-# network a scenario plans (blocked cidrs, resolver, IPv6), what a teardown stops, a dry run writing nothing, and
-# vm-verify on reported logs (finished, stopped after its disarm, planted failures, no way online).
+# Scenario plans and refusals, the network and teardown they plan, a dry run writing nothing, and vm-verify by logs.
 use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines]
 use ../../platforms/homelab.nu [HOMELAB]
 use state.nu [xdg]
@@ -18,8 +16,7 @@ def plan [spec: string, platform: any, profile: any]: nothing -> any {
     try { vm-scenario-plan $spec $platform $profile } catch { null }
 }
 
-# A reported logs dir: every fixed invariant at its wanted value, then the case's facts, FAILURES files, stage log and
-# status.
+# Every fixed invariant at its wanted value, then the case's facts, FAILURES files, stage log and status.
 def logs-write [dir: path, facts: record, failures: record, stage: string, errors: int]: nothing -> nothing {
     rm --recursive --force $dir
     mkdir $dir
@@ -38,8 +35,7 @@ def verify-cases []: nothing -> nothing {
     let pkg_fail = (vm-scenario-plan pkg-fail null null).0
     let no_tor = (vm-scenario-plan no-tor null null).0
     let away = {home_network: no, mirror_reachable: yes}
-    # a chain stopped offline before config, after install-stop's disarm: no next stage, the disk key and the
-    # passwordless sudo gone, what config brings still missing
+    # stopped offline after install-stop's disarm: no next stage, disk key and passwordless sudo gone
     let stopped = {
         home_network: no, mirror_reachable: no, issue_escape: yes, chain_stopped: yes, stage_armed: no
         sudo_passwordless: no, keyfile_present: no, luks_keyslots: 1, secure_boot: pending, setup_mode: pending
@@ -51,8 +47,8 @@ def verify-cases []: nothing -> nothing {
     let home_vm = (vm-scenario-plan home null null).0
     let home_pc = (vm-scenario-plan home luca-pc null).0
     let home_laptop = (vm-scenario-plan home luca-notebook null).0
-    let unresolvable = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-unresolvable (a name new since the last nightly build arrives with the next one)"]}
-    let no_tor_failures = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-no-tor (a name new since the last nightly build arrives with the next one)"]}
+    let unresolvable = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-unresolvable (a name new since the last weekly build arrives with the next one)"]}
+    let no_tor_failures = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-no-tor (a name new since the last weekly build arrives with the next one)"]}
     let cases = [
         [name run facts failures stage errors problems];
         [finished $off_home $away {} $STAGES_OK 0 0]
@@ -84,8 +80,7 @@ def verify-cases []: nothing -> nothing {
     rm --recursive --force $dir
 }
 
-# off-home and public-mirror plan the lab subnets of base/networkmanager's option, by default the lab's own, not a list
-# of their own.
+# off-home and public-mirror plan base/networkmanager's lab subnets, by default the lab's own, not a list of their own.
 def network-cases []: nothing -> nothing {
     let lab = vm-homelab [luca-notebook]
     assert ($lab.subnets == $HOMELAB.subnets and $lab.dns == $HOMELAB.router) $"vm-homelab: ($lab | to nuon)"

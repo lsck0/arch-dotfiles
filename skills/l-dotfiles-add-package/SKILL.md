@@ -17,7 +17,7 @@ description: Adding or removing a package in a module's meta (pacman, native, fl
 2. `dot internal gen` rewrites `mirror/packages.txt` (lint fails when stale). `dot internal packages [kind]
    [--groups g,g --form-factor f]` prints what is declared.
 3. Check the mirror serves it; nothing is built on the machine. `pacman -Sp --print-format '%n %r' <pkg>` must print
-   `<pkg> lsck0`. `target not found`: a name new to `mirror/packages.txt` arrives with the mirror's next nightly build
+   `<pkg> lsck0`. `target not found`: a name new to `mirror/packages.txt` arrives with the mirror's next weekly build (Sunday 09:00 Europe/Berlin)
    (`FAILURES.install` says `not on the mirror: <pkg>` until then). Own pkgbuilds go in `mirror/pkgbuilds/`, missing
    AUR deps in `mirror/overrides.conf`.
 4. `dot apply --packages`, never `pacman -S` by hand. pacman is root's, so Luca runs it (or his `dot sync`); an agent's

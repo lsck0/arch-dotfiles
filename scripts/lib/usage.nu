@@ -33,15 +33,22 @@ export def flag-find [params: table, word: string]: nothing -> any {
     $params | where parameter_type in [switch named] | where {|p| $p.parameter_name == $long or ($short != null and $p.short_flag == $short) } | get --optional 0
 }
 
-# What is wrong with dot's arguments, as one line, or null: an unknown flag or subcommand, a word too many, a missing
-# one. dot-cli.nu and pipeline-cli.nu ask before nushell parses them against the signature and answers with its own
-# frame. `open` names the commands that take any words.
-export def words-misuse [table: table, words: list<string>, open: list<string>]: nothing -> any {
+# The command the words name as {name, depth}, its word count; null for none or an open one.
+def words-command [table: table, words: list<string>, open: list<string>]: nothing -> any {
     let lead = $words | take while { not ($in | str starts-with "-") }
     let depth = seq 0 ($lead | length) | reverse | where {|n| ($lead | first $n | str join " ") in $table.name } | get --optional 0
     if $depth == null { return null }
     let name = $lead | first $depth | str join " "
     if $name in $open { return null }
+    {name: $name, depth: $depth}
+}
+
+# What is wrong with dot's arguments as one line, or null, before nushell's parser answers; `open` takes any words.
+export def words-misuse [table: table, words: list<string>, open: list<string>]: nothing -> any {
+    let command = words-command $table $words $open
+    if $command == null { return null }
+    let name = $command.name
+    let depth = $command.depth
     let params = $table | where name == $name | get 0.params
     let help = $"dot ($name) --help"
     mut given = []
@@ -68,14 +75,11 @@ export def words-misuse [table: table, words: list<string>, open: list<string>]:
     }
 }
 
-# The --help the words ask of a command in table, as nushell prints it for the script `dot`, or null. dot.nu hands
-# the words to a script of another name, which nushell's own help would print in its place.
+# The --help the words ask for, or null, naming `dot` where nushell would print the script's own name.
 export def words-help [table: table, words: list<string>, open: list<string>]: nothing -> any {
     if not ($words | any { $in in [--help -h] }) { return null }
-    let lead = $words | take while { not ($in | str starts-with "-") }
-    let depth = seq 0 ($lead | length) | reverse | where {|n| ($lead | first $n | str join " ") in $table.name } | get --optional 0
-    if $depth == null or $depth == 0 { return null }
-    let name = $lead | first $depth | str join " "
-    if $name in $open { return null }
+    let command = words-command $table $words $open
+    if $command == null or $command.depth == 0 { return null }
+    let name = $command.name
     help $"main ($name)" | str replace $"> main ($name)" $"> dot ($name)"
 }

@@ -9,8 +9,7 @@ QtObject {
   readonly property string colorsPath: Paths.wal + "/colors.json"
   property color foreground: "#bfbdb6"
   property color background: "#0b0e14"
-  // text set straight on the wallpaper (the desktop quote): light with a dark halo whatever the theme, since the
-  // wallpaper, not the palette, is what it sits on
+  // text on the wallpaper itself (the desktop quote): light with a dark halo whatever the theme
   readonly property color wallpaperText: "#f2efe8"
   readonly property color wallpaperShadow: "#000000"
   property color accent: "#39bae6"

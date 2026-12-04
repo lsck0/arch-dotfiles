@@ -41,7 +41,7 @@ local function helper(cmd)
 end
 
 local function media_key(action)
-    return hl.dsp.exec_cmd(shell_bin("media-key") .. " " .. action)
+    return hl.dsp.exec_cmd(shell_bin("qs-media-key") .. " " .. action)
 end
 
 -- Obs hotkeys only fire while obs is focused on wayland; timeout covers obs closed.
@@ -147,8 +147,12 @@ hl.bind(mod .. " + comma", quickshell_toggle("settings"), { description = "setti
 hl.bind(mod .. " + p", hl.dsp.exec_cmd("hyprpicker -a -n"), { description = "pick a screen color to the clipboard" })
 hl.bind(mod .. " + t", quickshell_call("shell", "summon panel.reminders {}"), { description = "timer and pomodoro" })
 hl.bind(mod .. " + SHIFT + t", app("missioncenter"), { description = "system monitor (mission center)" })
-hl.bind(mod .. " + CTRL + w", helper(shell_bin("wallpaper-picker")), { description = "wallpaper picker" })
-hl.bind(mod .. " + SHIFT + w", helper(shell_bin("wallpaper-picker") .. " --themes"), { description = "theme picker" })
+hl.bind(mod .. " + CTRL + w", helper(shell_bin("qs-wallpaper-picker")), { description = "wallpaper picker" })
+hl.bind(
+    mod .. " + SHIFT + w",
+    helper(shell_bin("qs-wallpaper-picker") .. " --themes"),
+    { description = "theme picker" }
+)
 hl.bind(mod .. " + y", helper(shell_bin("spawn-shimeji")), { description = "spawn a desktop mascot" })
 hl.bind(mod .. " + x", app(hypr_script("boomer.nu")), { description = "magnifier (boomer)" })
 

@@ -10,9 +10,7 @@ export const meta = {
 }
 
 const APP = "com.jeffser.Alpaca"
-# Speech recognition's model, fetched here so the mic works without a download prompt. Alpaca runs whisper on the cpu:
-# base garbles real speech, medium transcribes a sentence in about 3 s on the desktop. stt-model indexes Alpaca's
-# STT_MODELS (tiny base small medium large); whisper's url carries its sha256.
+# whisper runs on the cpu: base garbles speech, medium takes ~3 s a sentence; index is into Alpaca's STT_MODELS
 const WHISPER = {name: medium, index: 3, sha256: "345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1"} # published 2022-09-20
 const WHISPER_URL = $"https://openaipublic.azureedge.net/main/whisper/models/($WHISPER.sha256)/($WHISPER.name).pt"
 const SCHEMA = "CREATE TABLE IF NOT EXISTS instance (id TEXT NOT NULL PRIMARY KEY, pinned INTEGER NOT NULL,
@@ -30,8 +28,7 @@ def sql-escape [s: string]: nothing -> string {
 
 export def link [cfg: record] {
     if (^flatpak info $APP | complete).exit_code != 0 { return [] }
-    # llm/vllm installs nothing when disabled, without a gpu share or without a rocm gpu: its socket unit tells, so no
-    # instance points at an unserved port
+    # llm/vllm may install nothing (no rocm gpu, no share): its socket unit tells, so no instance hits a dead port
     let vllm = $cfg.deps."llm/vllm"
     let served = (
         ($vllm.enable? | default false) and $vllm.gpu_memory_utilization? != null

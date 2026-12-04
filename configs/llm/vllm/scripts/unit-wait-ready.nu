@@ -1,8 +1,5 @@
 #!/usr/bin/nu --no-config-file
-# A socket proxy's ExecStartPre: starts the backend unit and waits until url answers. On a refused start (its start
-# limit hit), a failed unit or the timeout it stops the unit and exits 1: one failed request is one try. The proxy
-# still starts and forwards to the dead backend until its idle exit, so only a connection after that window starts
-# the unit again. The timeout stays below the proxy's TimeoutStartSec, so this gives up, not systemd's kill.
+# Proxy ExecStartPre: starts unit, waits for url, else stops it, exit 1; timeout stays below TimeoutStartSec.
 const POLL_INTERVAL = 2sec
 const REQUEST_TIMEOUT = 5sec
 

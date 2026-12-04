@@ -15,8 +15,7 @@ def thumb-hash [image: string]: nothing -> string {
     $"($image)\t($stat.size | into int):(($stat.modified | into int) // 1_000_000_000)" | hash md5
 }
 
-# File name to artist from the credits table's author column, which leads with the name up to the title's colon or a
-# parenthesis; the file names alone do not say where the artist ends (david-revoy-episode-7, vincent-van-gogh-...).
+# File name to artist from the credits table, since file names do not say where the artist ends.
 def artists-load [credits?: string]: nothing -> record {
     if $credits == null or not ($credits | path exists) { return {} }
     open --raw $credits | lines | parse --regex '^\| (?<file>[^| ]+) \| (?<artist>[^|:(]+)'
@@ -75,8 +74,7 @@ def "main themes" [theme_dir: string, wallpaper_list: string, credits?: string] 
     $rows | each {|t| print (row-render $t.image $t.theme $artists) } | ignore
 }
 
-# "<theme|wallpaper>\t<pick>\t<thumb>\t<palette>" per pick in dot theme's record of the last ones, themes first: a theme by
-# name with its wallpaper's thumbnail and its palette as json, a wallpaper by path
+# "<theme|wallpaper>\t<pick>\t<thumb>\t<palette>" per recent pick in dot theme's record, themes first
 def "main recent" [theme_dir: string, wallpaper_list: string, recent_file: string] {
     mkdir (cache-dir)
     let recent = try { open $recent_file | into record } catch { {} }

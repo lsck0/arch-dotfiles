@@ -1,22 +1,13 @@
 #!/usr/bin/nu --no-config-file
-# This desktop's health as a textfile for alloy's node exporter (core/alloy), which pushes it to the homelab's desktops
-# store. `user` runs as each login and leaves its rows (its dot runs and checks, failed user units) as JSON in its own
-# runtime dir; `system` runs as root, adds the system layer's dot runs, AppArmor denials this boot and core dumps, and
-# writes the one file alloy reads. Root keeps only USER_METRICS from a login's file and sets its `user` label from the
-# file's owner, so no account can forge another's series or the system's. On an offload target root also reads each
-# worker user's state in /run/offload/metrics (programming/offload). Names and labels are a contract with the
-# homelab's alert rules (l-project-agents, Contracts): a rename is told to homelab first.
+# Names and labels are a contract with the homelab's alert rules (l-project-agents): a rename is told to homelab first.
 
 const DIR = "/var/lib/node-textfile"
 const SYSTEM_RUNS = "/var/lib/dotfiles/runs"
 const RUNTIME_ROOT = "/run/user"
 const USER_FILE = "desktop-metrics.json"
-# a binary under development (a build in a checkout under ~/projects, an agent's scratch copy in /tmp) dies on its own
-# asserts as part of the work: its core dumps are no desktop health, so they never page
+# a dev build (checkout under ~/projects, scratch copy in /tmp) dies on its own asserts: no desktop health, never pages
 const DEV_EXE = '^(/tmp/|/var/tmp/|/home/[^/]+/projects/)'
-# an agent's own process (a Claude desktop session's scope, a Claude Code shell, a command in its scratch dir or
-# worktree) crashing is the agent's work too, and so is a job under fence (systemd-run's run-p<pid> scope, the heavy
-# builds and tests): neither is the desktop's health, neither pages
+# an agent's process or a fence job (systemd-run's run-p<pid> scope) crashing is work, not desktop health: never pages
 const AGENT_CGROUP = 'app-com\.anthropic\.Claude|/run-p[0-9]+-i[0-9]+\.scope$'
 const AGENT_CMDLINE = '/\.claude/shell-snapshots/|/tmp/claude-[0-9]+/'
 const AGENT_CWD = '^/tmp/claude-[0-9]+/|/\.claude/worktrees/'
@@ -86,10 +77,7 @@ def metric [name: string, type: string, labels: record, value: any]: nothing -> 
     {name: $name, type: $type, labels: $labels, value: $value}
 }
 
-# One run log as {verb, time, ok, errors}, null while it is still being written. A run that ends through `exit` writes
-# no end record for its top span, and root's runs have one top span per stage, so the verb comes from the `run` record
-# and ok means: no ERROR or PANIC record, no top span ended other than ok, no failures or install-failures file
-# beside the log.
+# One run log as {verb, time, ok, errors}, null while still written; an `exit` run has no end record for its top span.
 def run-record [file: path, newest: bool]: nothing -> any {
     let records = try { open --raw $file | lines | where $it != "" | each { from json } } catch { return null }
     let run = $records | where kind? == "run" | get --optional 0
@@ -140,9 +128,7 @@ def run-metrics [dir: path, layer: string]: nothing -> list<record> {
 
 def number [value: any]: nothing -> bool { ($value | describe) in [int float] }
 
-# Another account's file as text, or null: only a regular file uid owns (not followed: the type and owner are the
-# file's own), at most max_bytes. Read as uid, bounded in size and time, since the path can be swapped after the stat
-# for a link to anything that account may read, or a fifo.
+# Another account's file as text, or null; read as uid, bounded in size and time: the path can be swapped after stat.
 def owned-read [file: path, uid: string, max_bytes: int]: nothing -> any {
     let info = ^stat -c '%u|%F|%s' -- $file | complete | get stdout | str trim | split row "|"
     if ($info | length) != 3 or $info.0 != $uid or $info.1 != "regular file" or ($info.2 | into int) > $max_bytes {
@@ -157,9 +143,7 @@ def owned-read [file: path, uid: string, max_bytes: int]: nothing -> any {
     } else { $text }
 }
 
-# The rows a login left in its runtime dir: only from a regular file it owns (no link, no fifo), only USER_METRICS with
-# numeric values, labels limited to USER_LABELS with scalar values, and `user` set here from the owner. Any other
-# shape drops that login's rows, never the run.
+# A login's rows from its runtime dir, `user` set from the file's owner so no account forges another's series.
 def user-rows []: nothing -> list<record> {
     if not ($RUNTIME_ROOT | path exists) { return [] }
     ls $RUNTIME_ROOT | where type == dir | each {|dir|
@@ -187,8 +171,7 @@ def user-rows []: nothing -> list<record> {
     } | flatten
 }
 
-# The worker's rows from each user's state {running, last: {<kind>: {exit, seconds, peakMiB, ended}}}: running summed,
-# each kind's newest finished job across users. A malformed state or entry adds nothing.
+# Offload rows from each state {running, last: {<kind>: {exit, seconds, peakMiB, ended}}}; malformed ones add nothing.
 export def offload-metrics [up: bool, states: list<any>]: nothing -> list<record> {
     let valid = $states | where {|s|
         ($s | describe) =~ '^record' and ($s.running? | describe) == "int" and ($s.last? | describe) =~ '^record'
@@ -223,8 +206,7 @@ def offload-rows []: nothing -> list<record> {
     offload-metrics ($OFFLOAD_WORKER | path exists) $states
 }
 
-# systemd-coredump's journal entries, less the crashes that are development or an agent's work: what is left is the
-# desktop's own programs dying.
+# systemd-coredump's journal entries less development and agent crashes: the desktop's own programs dying.
 export def crashes-desktop []: list<record> -> list<record> {
     where {|d|
         let exe = $d.COREDUMP_EXE? | default ""
@@ -259,15 +241,16 @@ def "main system" []: nothing -> nothing {
 def "main user" []: nothing -> nothing {
     # by path: graphviz's dot is on every PATH, and a user unit's may lack ~/.local/bin, where this dot is linked
     let dot = $nu.home-dir | path join .local bin dot
-    let status = try { ^$dot status --json | complete | get stdout | from json } catch { null }
-    let checks = if $status == null { [] } else {
-        $status.checks | group-by check | items {|check, rows|
-            [
-                (metric dot_check_failed gauge {check: $check} ($rows | where level == FAIL and not $it.pending | length))
-                (metric dot_check_pending gauge {check: $check} ($rows | where pending | length))
-            ]
-        } | flatten
-    }
+    # exits 1 on a failed check, so only output that is no status fails the run, and with it this unit
+    let status = ^$dot status --json | complete
+    let checks = try { $status.stdout | from json | get checks } catch {
+        error make {msg: $"dot status --json gave no status \(exit ($status.exit_code)\): ($status.stderr | str trim)"}
+    } | group-by check | items {|check, rows|
+        [
+            (metric dot_check_failed gauge {check: $check} ($rows | where level == FAIL and not $it.pending | length))
+            (metric dot_check_pending gauge {check: $check} ($rows | where pending | length))
+        ]
+    } | flatten
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
     let failed = ^systemctl --user --failed --plain --no-legend | complete | get stdout | lines | where $it != "" | length
     let runtime = $env.XDG_RUNTIME_DIR? | default ($RUNTIME_ROOT | path join (^id -u | str trim))

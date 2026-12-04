@@ -1,4 +1,5 @@
 use module.nu *
+use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 # reads, not deps: the firewall never waits on another module's packages, a fresh install gets it from the first run
 export const meta = {packages: {native: [nftables]}, volatile: true, reads: [base/networkmanager base/ssh]}
@@ -29,14 +30,13 @@ const DIR = "/etc/nftables.d"
 const HOOK = "/etc/pacman.d/hooks/fw-egress-uids.hook"
 const UNITS = [fw-inbound.service fw-lockdown.service fw-egress.service fw-devtools.service]
 # where devtools-guard puts each module's port into fw-devtools' set, read by fw-devtools.nft's include
-const DEVTOOLS_DIR = "/etc/nftables.d/devtools.d"
+const DEVTOOLS_DIR = $"($DIR)/devtools.d"
 const NFT_DURATION = '^(\d+(ms|[dhms]))+$'
 const NFT_RATE = '^\d+/(second|minute|hour|day)( burst \d+ packets)?$'
 const PENTEST_LINKS = 'elements = { "tun0" }'
 const KNOCK_LENGTH = 3
 const PORT_MAX = 65535
-# what fw-inbound's knock and sshd rules start with: nothing while sshd runs, else a comment, so a knock opens no
-# unprivileged port another process could listen on
+# commented out without sshd, so a knock opens no unprivileged port another process could listen on
 const SSH_RULES_ON = ""
 const SSH_RULES_OFF = "# "
 const LOCKDOWN_START = "systemctl try-reload-or-restart fw-lockdown.service
@@ -67,8 +67,10 @@ export def system [cfg: record] {
         PENTEST_LINKS: (if $cfg.pentest_listeners { $PENTEST_LINKS } else { "" })
         SSH_RULE_PREFIX: (if $ssh.server { $SSH_RULES_ON } else { $SSH_RULES_OFF })
     }
-    # only on a changed ruleset, it empties the knock and portal sets; never a start, fw-egress off a trusted network cuts this run
+    # reload only on a changed ruleset (it empties knock and portal sets); a fw-egress start would cut this run
     [
+        (file-copy scripts/fw-devtools-load.sh /usr/local/bin/fw-devtools-load --mode 755
+            --then (unit-restart fw-devtools.service --reload --if-running))
         # units first, so a fresh install's ruleset reload finds them
         ($UNITS | each {|u| unit-file $"services/($u)" --then (unit-restart $u --reload --if-running) })
         (file-render config/fw-inbound.nft $"($DIR)/fw-inbound.nft" $inbound
@@ -76,7 +78,7 @@ export def system [cfg: record] {
         # the inbound lockdown holds from the first run, unless a trusted link already loaded fw-inbound
         (file-copy config/fw-lockdown.nft $"($DIR)/fw-lockdown.nft" --then [sh -c $LOCKDOWN_START])
         # the escape uids are filled in by the unit at start, so it never waits on tor being installed
-        (file-copy config/fw-egress.nft $"($DIR)/fw-egress.nft"
+        (file-render config/fw-egress.nft $"($DIR)/fw-egress.nft" {VPN_IFACE: $VPN_IFACE}
             --then (unit-restart fw-egress.service --reload --if-running))
         (file-copy config/fw-egress-uids.hook $HOOK)
         # the owner uids are filled in by the unit at start, from the owners record the system layer keeps
@@ -94,8 +96,7 @@ export def system [cfg: record] {
     ]
 }
 
-# A system verb's declaration for a module that opens a Chrome DevTools port on loopback (name its module, port from
-# the const its launcher uses): fw-devtools then lets only the desktop owners connect to it.
+# Declares a module's loopback Chrome DevTools port, so fw-devtools lets only the desktop owners connect to it.
 export def devtools-guard [name: string, port: int]: nothing -> any {
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return null }
     (file-text $"($DEVTOOLS_DIR)/($name).nft" $"add element inet fw_devtools ports { ($port) }\n"

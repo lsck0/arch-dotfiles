@@ -1,6 +1,4 @@
-# The pointer: rose-pine's hyprcursor shapes recoloured to the palette, built into one theme that holds both the
-# hyprcursor and the xcursor set, rebuilt when the palette changes. The session takes it while active is on;
-# otherwise, and before the first build, the stock rose-pine themes stay in effect.
+# rose-pine's cursor recoloured to the palette as one hyprcursor and xcursor theme; stock rose-pine before a build.
 
 use module.nu *
 use ../../core/wallust/scripts/palette.nu [ACCENT_RATIO FOREGROUND_RATIO hex-to-rgb readable-on rgb-to-hex]
@@ -32,8 +30,7 @@ export const options = {
 }
 
 const CURSOR_THEME = "palette-cursor"
-# the stock xcursor theme: the fallback, the source of every xcursor name an app may ask for, and of the animated
-# wait and progress cursors the hyprcursor set lacks
+# fallback theme: source of every xcursor name and of the animated wait cursors the hyprcursor set lacks
 export const STOCK = "BreezeX-RosePine-Linux"
 
 const SELF = path self
@@ -59,8 +56,7 @@ def theme-dir []: nothing -> path { xdg data icons $CURSOR_THEME }
 
 def cache-dir []: nothing -> path { xdg cache dotfiles cursor }
 
-# The body on the background, the outline readable on it, each accent readable under the outline-coloured badge
-# glyph; rose-pine's own colours before the first palette.
+# Body on background, outline readable on it, accents readable under the badge glyph; rose-pine's before a palette.
 def cursor-colors []: nothing -> record {
     let p = palette-load
     if $p == null { return ($SOURCE_COLORS | update cells { $"#($in.0)" }) }
@@ -161,8 +157,7 @@ def xcursor-build [shapes: path, out: path, size: int]: nothing -> nothing {
     ["[Icon Theme]" $"Name=($CURSOR_THEME)" $"Inherits=($STOCK)"] | to text | save ($out | path join index.theme)
 }
 
-# Builds the theme beside the live one and swaps it in; active, hands it to a running Hyprland and to the session's
-# environment, which X11 apps read at start.
+# Builds the theme beside the live one and swaps it in; active, hands it to Hyprland and the session environment.
 export def build [colors_json: string, active: string, size: string]: nothing -> nothing {
     let shapes = source-extract
     let src = cache-dir | path join stage-source
@@ -179,9 +174,7 @@ export def build [colors_json: string, active: string, size: string]: nothing ->
     mv $next $dest
     rm --recursive --force ...$stages
     if $active == "true" and (hyprland-live) {
-        # dynamic-cursors' shake magnifier keeps its own copy of the theme and skips a load whose name and size match
-        # the last (highres.cpp), and a recolour keeps both: with its hyprcursor off during setcursor it drops that
-        # copy, and the reload, which turns it back on, loads the new shapes
+        # dynamic-cursors caches the theme by name and size (highres.cpp): its hyprcursor off drops the stale copy
         ^hyprctl eval "hl.config({ plugin = { dynamic_cursors = { hyprcursor = { enabled = false } } } })" | ignore
         ^hyprctl setcursor $CURSOR_THEME $size | ignore
         ^systemctl --user set-environment $"XCURSOR_THEME=($CURSOR_THEME)" $"HYPRCURSOR_THEME=($CURSOR_THEME)"

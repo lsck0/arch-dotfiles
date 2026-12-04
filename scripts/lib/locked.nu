@@ -8,8 +8,7 @@ def main [] {
     error make {msg: "locked.nu <json-update|ini-update>"}
 }
 
-# Restores the keys dot no longer sets (drop), applies the edits, and prints {changed, owned, keys} as json: owned
-# when the new content is to be recorded, keys what each edited path held before dot set it (known: the record's).
+# Restores dropped keys, applies the edits, prints {changed, owned, keys}: owned when the file had the recorded sum.
 def "main json-update" []: string -> nothing {
     let args = $in | from json
     let raw = if ($args.file | path exists) { open --raw $args.file } else { "" }

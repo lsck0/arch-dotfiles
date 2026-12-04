@@ -1,12 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot status's luks and crash checks: a LUKS root no token unlocks is a note naming the enrol command, a token the
-# cmdline asks for and the boot missed is one too, and a crash record stays a note until it is gone. A declared
-# package that is not installed is pending work (todo), unless the mirror's last build predates its first ask. A failed
-# systemd-run without --unit is its caller's, not a failed unit to report. The
-# printed lines put what needs action first and end on the count of each level. A package installed at a version no repo
-# carries is a stuck candidate, one an own build carries is not; core dumps are one note, the most frequent first.
-# Pending lines are notes; one with DNS-over-TLS blocked or portmaster resolving no names adds its own way through,
-# never the untrusted_policy one.
+# Each check's level and wording, the lines sorted by what needs action, never a false untrusted_policy way through.
 use doctor.nu [luks-reports crash-reports packages-reports pending-reports doctor-lines units-owned stuck-candidates stuck-reports cores-reports]
 use online.nu [OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert

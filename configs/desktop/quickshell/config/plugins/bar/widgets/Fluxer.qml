@@ -1,7 +1,6 @@
 import qs.Commons
 
-// Fluxer's voice call, as Discord.qml shows Discord's: socials/fluxer's fluxer-voice.nu writes the same state over its
-// DevTools port; no mute or leave buttons, Fluxer takes no commands from the shell
+// Fluxer's voice call as Discord.qml shows Discord's, from fluxer-voice.nu; Fluxer takes no commands, so no buttons
 Discord {
   moduleName: "fluxer"
   statePath: Paths.runtimeDir + "/quickshell-fluxer-voice.json"

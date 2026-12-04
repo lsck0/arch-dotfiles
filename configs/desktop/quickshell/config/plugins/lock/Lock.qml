@@ -55,8 +55,7 @@ Item {
   readonly property string notesDir: Paths.state + "/notifications"
   readonly property int notesShown: 3
   property var notes: []
-  // only a player that plays: a paused tab or app left open is not media playing; the bar's one first, then from the
-  // bar's list, so a browser tab and its plasma-browser-integration twin show the same track as the bar
+  // a playing player only, the bar's first, then from its list so a plasma-browser-integration twin matches the bar
   readonly property var player: {
     var shown = MediaState.player
     if (shown && shown.playbackState === MprisPlaybackState.Playing) return shown
@@ -462,8 +461,7 @@ Item {
           paused: !root.screensOn
         }
 
-        // whoever comes back to a locked screen moves the pointer or touches a key first; input also means the
-        // outputs are on, should dpms.nu's report have been lost
+        // input also means the outputs are on, should dpms.nu's report have been lost
         HoverHandler {
           onPointChanged: {
             root.screensOn = true
@@ -471,8 +469,7 @@ Item {
           }
         }
 
-        // a shade keeps the date and hints readable where the ASCII field runs through the clock block; blurred
-        // past its edges it fades into the field instead of standing in it as a box
+        // a shade keeps date and hints readable over the ASCII field; blurred past its edges so it reads as no box
         RectangularShadow {
           anchors.centerIn: clockBlock
           width: clockBlock.width + Style.surface.padding * 2

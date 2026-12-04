@@ -1,5 +1,6 @@
 use module.nu *
 use ../../core/nas/scripts/vendor.nu [NAS_VENDOR_STAMP nas-vendor-dir nas-vendor-plan nas-vendor-set-aside]
+use scripts/mcp-port.nu [MCP_PORT]
 
 # volatile: a newer engine zip on the NAS is no local input
 export const meta = {packages: {pacman: [libnotify shared-mime-info unzip]}, volatile: true}
@@ -12,8 +13,8 @@ const PLUGINS_INSTALL = path self scripts/unreal-install-plugins.nu
 # the engine zip unpacks to ~60 GB
 const INSTALL_TIMEOUT = 60min
 const FREE_MIN_PERCENT = 15
-# the editor's MCP server, on unreal-editor.nu's MCP_PORT
-const MCP_ADDRESS = "127.0.0.1:8766"
+# the editor's MCP server
+const MCP_ADDRESS = $"127.0.0.1:($MCP_PORT)"
 const MCP = {type: http, url: $"http://($MCP_ADDRESS)/mcp", gate: {probe: $MCP_ADDRESS, app: "the Unreal editor"}}
 
 def engine-dir []: nothing -> path { xdg data unreal-engine }
@@ -48,7 +49,10 @@ export def unreal-install [zip: string]: nothing -> nothing {
     let staging = $"($engine).new"
     rm --recursive --force $staging
     mkdir $staging
-    let unpacked = ^unzip -Zt $zip | parse --regex '(?<bytes>\d+) bytes uncompressed' | get 0.bytes | into int
+    let totals = ^unzip -Zt $zip | complete
+    let unpacked = $totals.stdout | parse --regex '(?<bytes>\d+) bytes uncompressed' | get --optional 0.bytes
+    if $totals.exit_code != 0 or $unpacked == null { fail $staging $"cannot read ($name)" }
+    let unpacked = $unpacked | into int
     let disk = ^df --output=avail,size --block-size=1 $staging | lines | last | str trim | split row --regex '\s+' | into int
     if $disk.0 - $unpacked < $disk.1 * $FREE_MIN_PERCENT // 100 {
         fail $staging $"($name) unpacks to ($unpacked | into filesize), which would leave less than ($FREE_MIN_PERCENT)% of the disk free"

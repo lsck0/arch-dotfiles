@@ -33,6 +33,7 @@ vault
 .local/share/pgpass
 .local/share/gemini
 .local/share/copilot
+.local/share/hermes
 .local/state/pki
 .local/share/mozilla
 .local/share/librewolf

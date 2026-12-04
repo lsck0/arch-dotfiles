@@ -3,8 +3,7 @@ use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT L
 
 export const meta = {packages: {pacman: [ollama]}}
 
-# the socket starts both again on the next request, with the new settings; a restart of ollama alone stops the proxy
-# bound to it, and that stop cancels ollama's start job
+# restarting ollama alone stops its bound proxy, which cancels ollama's start job; the socket restarts both
 const RESTART = [systemctl stop ollama-proxy.service ollama.service]
 # kept free when no gpu reports its vram
 const GPU_OVERHEAD_FALLBACK = 512MiB
@@ -17,12 +16,15 @@ export const options = {
         default: 80
         doc: "Share of the largest gpu's vram ollama may fill; the rest stays free for the desktop, and a model that does not fit runs partly on the cpu"
         label: "VRAM share (%)"
+        min: 0
+        max: 100
     }
     parallel: {
         type: int
         default: 4
         doc: "Requests one loaded model answers at once; each slot holds its own context in vram"
         label: "Parallel requests"
+        min: 1
     }
     keep_alive_min: {
         type: int
@@ -45,7 +47,7 @@ export const options = {
         label: "Remove unpinned models"
     }
 }
-# the pinned models are tens of GB: pulled once per pin set, and only where a gpu runs them (not the vm test)
+# the pinned models are tens of GB
 const MODELS_TIMEOUT = 6hr
 
 export def link [cfg: record] {
@@ -55,7 +57,7 @@ export def link [cfg: record] {
     let pins = [$SMALL.pin $LARGE.pin $EMBEDDING.pin $CODING.pin $LONG_CONTEXT $LONG_CONTEXT_TOKENS $script ...$keep]
         | str join "\n" | hash sha256 | str substring 0..<12
     let gpus = gpu-list
-    # arch's ollama is the cpu build; rocm/compute adds the amd backend, nothing here the nvidia one (ollama-cuda)
+    # arch's ollama is the cpu build; rocm/compute adds the amd backend, nothing here adds ollama-cuda
     if ($gpus | any { $in.vendor == nvidia }) and (glob /usr/lib/ollama/cuda_*/libggml-cuda.so | is-empty) {
         log-note "llm/ollama: runs on the cpu; ollama-cuda in the platform's extra_packages adds the nvidia gpu"
     }

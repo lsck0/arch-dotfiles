@@ -1,12 +1,9 @@
 use module.nu *
 
-# One MACHINE.md rule in every harness's global instructions, for the owner only: it names this repo's sessions,
-# the homelab and the owner's workflow, none of which another login has.
-# after hermes, whose orchestrator clone must not find its dir; inputs so a fresh install, or gemini or copilot
-# installed later, re-plans
+# after hermes, whose orchestrator clone must not find its dir; inputs re-plan once hermes, gemini or copilot appear
 export const meta = {
     deps: [programming/claude programming/rtk programming/hermes]
-    inputs: [~/.hermes/profiles/orchestrator ~/.hermes/profiles/system /usr/bin/gemini /usr/bin/copilot]
+    inputs: [~/.hermes/profiles/orchestrator ~/.hermes/profiles/system /usr/bin/hermes /usr/bin/gemini /usr/bin/copilot]
 }
 
 const RULES = "config/MACHINE.md"
@@ -18,7 +15,9 @@ export def link [cfg: record] {
     let rules = open --raw $RULES
     let hermes = $nu.home-dir | path join .hermes
     # the orchestrator and system profiles are clones made once, so each gets its own copy
-    let souls = [orchestrator system] | each {|p| $hermes | path join profiles $p } | where ($it | path exists) | prepend $hermes
+    let souls = if (which hermes | is-empty) { [] } else {
+        [orchestrator system] | each {|p| $hermes | path join profiles $p } | where ($it | path exists) | prepend $hermes
+    }
     [
         # claude: imported by configs/programming/claude/config/CLAUDE.md
         (files-into ($nu.home-dir | path join .claude) $RULES)

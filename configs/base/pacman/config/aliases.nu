@@ -1,6 +1,6 @@
 alias downgrade = sudo-at-terminal downgrade
 
-# pacman under sudo only for what changes the system, so queries need no fido touch; same letters as aliases.zsh's pacman
+# pacman under sudo only for what changes the system, so queries need no fido touch; letters as in aliases.zsh
 def --wrapped pacman [...rest] {
     let long = {
         --query: Q --deptest: T --version: V --help: h --sync: S --files: F --search: s --info: i --groups: g

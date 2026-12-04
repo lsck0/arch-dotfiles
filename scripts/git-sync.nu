@@ -24,8 +24,7 @@ def repos-under [base: path]: nothing -> table<dir: path, kind: string> {
     }
 }
 
-# through direnv where the repo has its own identity, so its credentials push and pull; no prompts, as parallel ones
-# would fight over the terminal: a repo that needs input fails and is fixed alone
+# through direnv where the repo has its own identity; no prompts: parallel ones would fight over the terminal
 def --wrapped remote-git [dir: path, ...args: string]: nothing -> record {
     let prefix = if ($dir | path join .identity envrc | path exists) { [direnv exec $dir] } else { [] }
     with-env {GIT_TERMINAL_PROMPT: "0"} { do { run-external ...($prefix ++ [git -C $dir ...$args]) } | complete }
@@ -84,8 +83,7 @@ def sync-one [dir: path, bare: bool]: nothing -> list<string> {
     | compact
 }
 
-# Fetch, pull and push every git repo under a dir (default: here) in parallel, GIT_SYNC_JOBS at a time; exits 1 when
-# a fetch, pull or push failed.
+# Fetch, pull and push every git repo under a dir (default: here), GIT_SYNC_JOBS in parallel; exits 1 on a failure.
 def main [dir?: path]: nothing -> nothing {
     let base = $dir | default "." | path expand
     if ($base | path type) != dir { die --misuse $"not a directory: ($base)" }

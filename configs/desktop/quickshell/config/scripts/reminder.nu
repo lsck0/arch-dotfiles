@@ -11,6 +11,8 @@ const ALERT = ($SHELL_CONFIG | path join scripts alert.nu)
 const MISSED_DELAY_S = 30
 # a calendar time this close to now could pass before systemd-run arms it
 const ARM_MARGIN_S = 2
+# set by capture.nu, which reports a failure itself: the reason goes to stderr, not into a notification
+const CALLER_NOTIFIES_ENV = "REMINDER_CALLER_NOTIFIES"
 
 # the index TimerState.qml watches; gone on reboot, rebuilt from the records
 def reminder-dir []: nothing -> path { $env.XDG_RUNTIME_DIR | path join quickshell-reminders }
@@ -91,7 +93,7 @@ def timer-arm [unit: string, at: int]: nothing -> record {
         ($env.CURRENT_FILE | path expand) _fire $unit) | complete
 }
 
-# the minutes in the unit name are reminder-list's "<n>-min reminder" label; --clock: set for a time of day, labelled by it
+# the minutes in the unit name are reminder-list's "<n>-min reminder" label; --clock labels it by the time of day
 def reminder-set [at: int, message: string, --clock]: nothing -> nothing {
     let minutes = [1 ((($at - (epoch-now)) / 60) | math round)] | math max
     # nanoseconds: two reminders of the same length set in one second would share a unit
@@ -100,14 +102,14 @@ def reminder-set [at: int, message: string, --clock]: nothing -> nothing {
     let armed = timer-arm $unit $at
     if $armed.exit_code != 0 {
         rm -f (record-path $unit)
-        action-notify $BELL_GLYPH "Reminder not set" ($armed.stderr | str trim)
+        let reason = $armed.stderr | str trim
+        if ($env | get --optional $CALLER_NOTIFIES_ENV) == "1" { print -e $reason } else { action-notify $BELL_GLYPH "Reminder not set" $reason }
         exit 1
     }
     index-write
 }
 
-# Message words reach main, at and rename through --wrapped mains: a typed main evaluates a word such as `--x=(cmd)`
-# after `--` as nu code and reads a lone true or null as a bool. Callers end the flags with `--`, dropped here.
+# --wrapped mains: a typed one evals `--x=(cmd)` after `--` as nu code; callers end the flags with `--`, dropped here
 def message-from-words [words: list]: nothing -> string {
     $words | skip (if ($words | get --optional 0) == "--" { 1 } else { 0 }) | str join " " | str trim
 }

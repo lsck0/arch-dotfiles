@@ -1,13 +1,17 @@
-# The NM dispatchers' shared helpers, copied beside them to dispatcher.d/lib/ (NM runs no directory), so each one's
-# `use lib/dispatch.nu` holds in the repo and under /etc alike; state.nu comes from the root copy, which each
-# dispatcher's shebang puts on the lib path. gaming/vpn-bypass's games-route reaches this file through that lib path.
-# A missing binary reads as a failed command, not a crash that leaves a link undecided.
+# NM dispatchers' helpers, also used by gaming/vpn-bypass's games-route; a missing binary fails, never crashes.
 
 export use state.nu [file-lines]
 use state.nu [env-file-load]
 
 const LAB_ENV = "/etc/NetworkManager/homelab.env"
 const POLICY_FILE = "/etc/NetworkManager/untrusted-policy"
+export const HOME_NETWORK = "/run/home-network"
+export const TRUSTED_NETWORK = "/run/trusted-network"
+export const LOCKDOWN_MARKER = "/run/persona-lockdown"
+export const TOR_ROUTER = "/usr/local/bin/tor-router"
+# core/proton/vpn's tunnel, the one source for every module, script and ruleset that names it
+export const VPN_IFACE = "proton0"
+export const WG_IFACE = "wg0"
 
 export def --wrapped out [...argv: string]: nothing -> string {
     try { do { run-external ...$argv } | complete | get stdout } catch { "" }

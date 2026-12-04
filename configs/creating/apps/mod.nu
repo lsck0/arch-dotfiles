@@ -46,8 +46,7 @@ export def link [cfg: record] {
     ]
 }
 
-# lmms writes its whole rc on exit, so only the working dir is set, kept when lmms already has one of its own; without
-# one lmms falls back to ~/lmms, which counts as none.
+# lmms writes its whole rc on exit, so only the working dir is set; lmms's ~/lmms fallback counts as none.
 def lmms-rc []: nothing -> record {
     let rc = xdg config lmms lmmsrc.xml
     if ($rc | path exists) { open --raw $rc | from xml --allow-dtd } else { {tag: lmms, attributes: {}, content: []} }

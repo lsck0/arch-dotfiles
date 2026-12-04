@@ -43,6 +43,10 @@ def relaunch-fresh []: nothing -> nothing {
         if not (process-running Discord) { break }
         sleep 1sec
     }
+    if (process-running Discord) {
+        print --stderr $"betterdiscord-inject: Discord still running ($EXIT_WAIT_SECONDS)s after TERM, not relaunched"
+        exit 1
+    }
     # a transient service: uwsm-app returns at once, so this oneshot does not hold discord as its child
     ^uwsm-app -t service -- discord.desktop
 }

@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# banners-login.service: its glob takes every banner the install chain writes, and its command, run on a scratch
-# issue.d with notify-send stubbed, sends each banner's text with no blank line.
+# Its glob takes every banner the install chain writes, and each banner's text is sent with no blank line.
 
 use std/assert
 use ini.nu [ini-rows]

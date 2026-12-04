@@ -38,8 +38,7 @@ def "main prepare" [] {
     # only a killed instance needs time to drop its layers
     if ($pids | is-not-empty) { sleep $SETTLE }
 
-    # every instance of this config is dead by now; each keeps its whole debug log in RAM until logout, so only the
-    # last one stays, for reading after a crash
+    # each instance keeps its whole debug log in RAM until logout, so only the last one stays, for reading after a crash
     let run = $env.XDG_RUNTIME_DIR | path join quickshell
     let listed = ^quickshell list --show-dead --json -p $config | complete | get stdout
     let dead = try { $listed | from json | default [] } catch { [] } | sort-by launch_time | drop 1

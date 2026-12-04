@@ -1,9 +1,5 @@
 #!/bin/sh
-# Run a heavy command in a memory-capped user scope at the lowest cpu, io and oom priority, pinned to the non-v-cache
-# ccd where there is one. FENCE_MEM overrides the memory cap (FENCE_MEM=14G); --cpu-quota <percent> caps cpu time.
-# The user manager delegates only cpu, memory and pids, so AllowedCPUs= and IOWeight= would be ignored in the scope:
-# taskset and ionice do that part. --collect unloads a killed run's scope instead of leaving it failed; the oom-kill
-# stays in the journal.
+# Runs a heavy command memory-capped at the lowest cpu, io and oom priority, off the v-cache ccd where there is one.
 set -eu
 
 MEMORY_MAX_DEFAULT=16G
@@ -15,8 +11,7 @@ CPU_WEIGHT=10
 CPU_DIR=/sys/devices/system/cpu
 USAGE="usage: fence [--cpu-quota <percent>] <command...>"
 
-# The cpus whose l3 is smaller than the largest: the non-v-cache ccd on an x3d part, none on a uniform cpu. A line is
-# .../cpu<n>/cache/index3/size:<kb>K, so the numbers in it are n, 3 and kb.
+# cpus with less l3 than the largest (non-v-cache ccd); a line .../cpu<n>/cache/index3/size:<kb>K splits to n, 3, kb
 cpus_build() {
     grep -H . "$CPU_DIR"/cpu[0-9]*/cache/index3/size 2> /dev/null |
         awk -F '[^0-9]+' '{ kb[$2] = $4; if ($4 > kb_max) kb_max = $4 }
@@ -44,6 +39,7 @@ if [ $# -eq 0 ]; then
     echo "$USAGE" >&2
     exit 2
 fi
+# the user manager delegates no cpuset or io, so taskset and ionice do what AllowedCPUs= and IOWeight= cannot
 set -- nice "-n$NICENESS" "$@"
 build=$(cpus_build)
 if [ -n "$build" ]; then

@@ -11,5 +11,5 @@ priority=1 @{bin}/gpgsm   rCx -> gpg,
 profile gpg flags=(attach_disconnected) {
   include <abstractions/dotfiles/gpg-client>
 }
-# apparmor.d writes only the download dir: saving an attachment elsewhere failed
+# apparmor.d writes only the download dir; saving an attachment elsewhere needs this
 include <abstractions/dotfiles/save-anywhere>

@@ -25,6 +25,10 @@ return {
                     vim.notify("DapTunnel: usage :DapTunnel <host> <port> [remote-port]", vim.log.levels.ERROR)
                     return
                 end
+                if tunnels[port] then
+                    vim.notify(("DapTunnel: 127.0.0.1:%d is already forwarded"):format(port), vim.log.levels.ERROR)
+                    return
+                end
                 local remote = tonumber(o.fargs[3]) or port
                 local forward = ("127.0.0.1:%d:127.0.0.1:%d"):format(port, remote)
                 local stderr = {}
@@ -155,8 +159,7 @@ return {
                 },
             }
 
-            -- no attach by pid: yama's ptrace_scope 1 lets a debugger trace only what it launched, so gdb, codelldb
-            -- and debugpy attaches all fail with EPERM; a gdbserver started on the program (gdbserver :2345 prog) works
+            -- no pid attach: yama's ptrace_scope 1 fails it with EPERM; use a gdbserver started on the program
             local native_attach = {
                 {
                     name = "Attach to gdbserver (remote)",
@@ -183,8 +186,7 @@ return {
             dap.configurations.cpp = dap.configurations.c
             dap.configurations.asm = dap.configurations.c
 
-            -- runs in dap's coroutine: the build goes on in the background, the binary comes from cargo's own
-            -- artifact list (a workspace member, a target-dir from .cargo/config.toml)
+            -- runs in dap's coroutine; the binary comes from cargo's artifact list (workspace members, target-dir)
             local function cargo_build_binary()
                 local co = coroutine.running()
                 local progress = { id = "dap_cargo_build", title = "dap" }
@@ -361,8 +363,7 @@ return {
                 },
             }
 
-            -- the types a project's .vscode/launch.json names: VS Code's python extension writes debugpy, plain node
-            -- configs node; js-debug serves node only under its own pwa-node type
+            -- the types .vscode/launch.json names; js-debug serves node only under its own pwa-node type
             dap.adapters.debugpy = dap.adapters.python
             dap.adapters.node = vim.tbl_extend("force", dap.adapters["pwa-node"], {
                 enrich_config = function(config, on_config)

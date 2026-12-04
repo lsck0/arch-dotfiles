@@ -3,8 +3,7 @@ use std/assert
 
 const GATE = path self mcp-gate.py
 const SERVER_WAIT = 5sec
-# A streamable http server on an own loopback port, written to the file in argv[1]. The first session it hands out is
-# one it no longer knows (an app restarted since), so the request after the handshake meets a 404; "slow" answers late.
+# Its first session is one it forgot (an app restart), so the request after the handshake meets a 404; "slow" is late.
 const SERVER = '
 import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

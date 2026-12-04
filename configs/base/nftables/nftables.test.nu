@@ -1,14 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
-# fw-egress.service's own load, run in an unprivileged network namespace: the kill switch loads with pacman's escape
-# filled in, also on a fresh install where the tor user does not exist yet. fw-inbound from a peer namespace over a
-# veth: sshd's port drops until the three ports were knocked in order, then accepts, and a source past ssh_rate is
-# dropped again; with base/ssh.server off the knock opens nothing. The system verb keeps the lockdown ruleset the
-# resting state, whose input policy is drop. fw-devtools: its unit fills the owners' uids (every login's without an
-# owner record) and the ports devtools-guard declares; a uid outside the set gets a reset, the owner's connect passes.
+# In unprivileged namespaces: the kill switch loads without a tor user, the knock opens ssh, devtools resets strangers.
 
 use std/assert
 use module.nu [decls-flatten text-render]
 use mod.nu [system devtools-guard]
+use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 const HERE = path self .
 const UNIT = $HERE | path join services fw-egress.service
@@ -21,6 +17,8 @@ const INBOUND_VALUES = {
 }
 const DEVTOOLS_UNIT = $HERE | path join services fw-devtools.service
 const DEVTOOLS_RULESET = $HERE | path join config fw-devtools.nft
+const DEVTOOLS_LOAD = $HERE | path join scripts fw-devtools-load.sh
+const DEVTOOLS_LOAD_TARGET = "/usr/local/bin/fw-devtools-load"
 const DEVTOOLS_PORT = 9234
 # a uid no login has, standing in for a service user
 const FOREIGN_UID = 4242
@@ -38,19 +36,18 @@ const LOCKDOWN_UNIT = $HERE | path join services fw-lockdown.service
 const PENTEST_IFACE = "tun0"
 const PENTEST_LINKS = 'elements = { "tun0" }'
 const INBOUND_TARGET = "/etc/nftables.d/fw-inbound.nft"
-# fw-inbound's ssh_flood drop, ssh_allowed accept and three knock rules
-const SSH_RULES = 5
+# fw-inbound's trusted-link accept, ssh_flood drop, ssh_allowed accept and three knock rules
+const SSH_RULES = 6
 
-# ExecStart's shell command with systemd's escapes undone and the installed paths pointed at the repo; ExecReload
-# must be the same load, as only ExecStart's runs here.
-def load-command [trusted_network: path]: nothing -> string {
+# ExecStart with systemd's escapes undone and paths pointed at the repo; ExecReload must be the same load.
+def load-command [trusted_network: path, ruleset: path]: nothing -> string {
     let lines = open --raw $UNIT | lines
     let start = $lines | where ($it | str starts-with "ExecStart=") | get 0 | str replace "ExecStart=" ""
     let reload = $lines | where ($it | str starts-with "ExecReload=") | get 0 | str replace "ExecReload=" ""
     assert equal $reload $start "ExecReload is not ExecStart's load"
     $start | str replace "/bin/sh -c '" "" | str substring 0..-2
     | str replace --all '$$' '$' | str replace --all '%%' '%'
-    | str replace --all /etc/nftables.d/fw-egress.nft $RULESET | str replace --all /usr/sbin/nft nft
+    | str replace --all /etc/nftables.d/fw-egress.nft $ruleset | str replace --all /usr/sbin/nft nft
     | str replace --all /run/trusted-network $trusted_network
 }
 
@@ -74,8 +71,7 @@ def inbound-rules [pentest_links: string]: nothing -> string {
     $r.stdout
 }
 
-# Connects from a peer namespace to each port in turn, in a fresh namespace holding fw-inbound rendered with values:
-# per attempt whether it got through (refused at once) or was dropped (timed out), then the ruleset's sets.
+# Per attempt from a peer namespace: through (refused at once) or dropped (timed out), then the ruleset's sets.
 const PEER_PROBE = 'set -e
 ip link set lo up
 unshare -n sleep 30 &
@@ -87,6 +83,7 @@ ip addr add @HOST@/24 dev va
 ip link set va up
 nsenter -t $peer -n sh -c "ip link set lo up; ip addr add @PEER@/24 dev vb; ip link set vb up"
 nft -f @RULES@
+@TRUSTED@
 set +e
 for port in @PORTS@; do
 	nsenter -t $peer -n timeout @T@ bash -c "echo > /dev/tcp/@HOST@/$port" 2>/dev/null
@@ -94,11 +91,12 @@ for port in @PORTS@; do
 done
 nft -j list table inet fw'
 
-def peer-probe [values: record, ports: list<int>]: nothing -> record {
+def peer-probe [values: record, ports: list<int>, --trusted]: nothing -> record {
     let rules = mktemp --tmpdir dot-nftables-test-XXXXXX.nft
     open --raw $INBOUND | text-render $values | save --force $rules
     let script = $PEER_PROBE | text-render {
         HOST: $HOST_ADDRESS PEER: $PEER_ADDRESS RULES: $rules PORTS: ($ports | str join " ") T: $CONNECT_TIMEOUT
+        TRUSTED: (if $trusted { 'nft add element inet fw trusted_links { "va" }' } else { "" })
     }
     let r = ^unshare -rn bash -c $script | complete
     rm --force $rules
@@ -126,6 +124,10 @@ def inbound-knock []: nothing -> nothing {
     }
     let off = peer-probe ($v | merge {SSH_RULE_PREFIX: "# "}) ($k ++ [$ssh]) | get through | last
     assert not $off "fw-inbound: the knock reached sshd's port with base/ssh.server off"
+    let lan = peer-probe --trusted $v [$ssh 22]
+    assert equal $lan.through [true false] "fw-inbound: a trusted link must reach sshd's port unknocked and not 22"
+    let lan_off = peer-probe --trusted ($v | merge {SSH_RULE_PREFIX: "# "}) [$ssh] | get through | last
+    assert not $lan_off "fw-inbound: a trusted link reached sshd's port with base/ssh.server off"
     let flood = peer-probe $v ($k ++ (1..8 | each { $ssh }))
     let attempts = $flood.through | skip 3
     assert (($attempts | first) and not ($attempts | last)) $"fw-inbound: knocked source past ssh_rate: ($attempts | to nuon)"
@@ -133,8 +135,7 @@ def inbound-knock []: nothing -> nothing {
     assert ($PEER_ADDRESS in $flooded) "fw-inbound: the knocked source is not in ssh_flood"
 }
 
-# The resting state the system verb declares: lockdown enabled, the inbound ruleset only a trusted link's start, and
-# lockdown's own input chain dropping by policy.
+# Lockdown enabled, the inbound ruleset only a trusted link's start, lockdown's input chain dropping by policy.
 def lockdown-default []: nothing -> nothing {
     let cfg = {
         ssh_knock_window: "1h", ssh_rate: "30/minute burst 30 packets", pentest_listeners: false
@@ -165,16 +166,15 @@ def lockdown-default []: nothing -> nothing {
     assert equal $policy drop "fw-lockdown's input policy is not drop"
 }
 
-# fw-devtools.service's load against an owners file and a dir of port files, its ruleset copied with the include
-# pointed there; ExecReload must be the same load.
+# fw-devtools' ruleset copied with the include pointed at dir; ExecStart and ExecReload must both run it.
 def devtools-load [dir: path, owners: path]: nothing -> list {
     let lines = open --raw $DEVTOOLS_UNIT | lines
-    let start = $lines | where ($it | str starts-with "ExecStart=") | get 0 | str replace "ExecStart=" ""
-    let reload = $lines | where ($it | str starts-with "ExecReload=") | get 0 | str replace "ExecReload=" ""
-    assert equal $reload $start "fw-devtools: ExecReload is not ExecStart's load"
+    for key in [ExecStart ExecReload] {
+        assert ($"($key)=($DEVTOOLS_LOAD_TARGET)" in $lines) $"fw-devtools: ($key) is not ($DEVTOOLS_LOAD_TARGET)"
+    }
     let ruleset = $dir | path join fw-devtools.nft
     open --raw $DEVTOOLS_RULESET | str replace /etc/nftables.d/devtools.d ($dir | path join ports) | save --force $ruleset
-    let command = $start | str replace "/bin/sh -c '" "" | str substring 0..-2 | str replace --all '$$' '$'
+    let command = open --raw $DEVTOOLS_LOAD
         | str replace --all /etc/nftables.d/fw-devtools.nft $ruleset | str replace --all /usr/sbin/nft nft
         | str replace --all /var/lib/dotfiles/owners $owners
     let r = ^unshare -rn sh -c $"($command)\nnft -j list table inet fw_devtools" | complete
@@ -236,7 +236,9 @@ def main [] {
     let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
     let trusted_network = $dir | path join trusted-network
     "eth9\n" | save $trusted_network
-    let command = load-command $trusted_network
+    let ruleset = $dir | path join fw-egress.nft
+    open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE} | save $ruleset
+    let command = load-command $trusted_network $ruleset
     let rules = load $command []
     for e in ($ESCAPES | transpose set user) {
         let uid = ^id -u $e.user | str trim | into int

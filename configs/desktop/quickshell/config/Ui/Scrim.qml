@@ -4,8 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Commons
 
-// the dim over every screen behind an overlay. Its own layer surfaces: they blur the live screen, while the overlay's
-// card above them takes the wallpaper blur like every other shell surface
+// its own layer surfaces blur the live screen; the overlay's card above takes the wallpaper blur
 Variants {
   id: root
 

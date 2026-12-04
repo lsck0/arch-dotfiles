@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# tor-router's ruleset under fw-egress's kill switch, in an unprivileged network namespace with a dummy uplink: a
-# lookup and a connection out the uplink must land on tor's DNSPort and TransPort, and nothing may leave by the uplink.
+# Under the kill switch, a lookup and a connection land on tor's DNSPort and TransPort, nothing leaves by the uplink.
 
 const HERE = path self .
 const ROUTER = $HERE | path join scripts tor-router.nu
@@ -13,6 +12,7 @@ const SEND_TIMEOUT = "2"
 
 use std/assert
 use ../../../scripts/lib/state.nu [text-render]
+use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 def router-consts []: nothing -> record {
     open --raw $ROUTER | parse --regex '(?m)^const (?<k>[A-Z_]+) = "?(?<v>[^"\n]*)"?$' | transpose --header-row --as-record
@@ -24,8 +24,7 @@ def ruleset []: nothing -> string {
     | text-render (router-consts | merge {TOR_UID: ((^id -u | into int) + 1) LAB_DNS: ""})
 }
 
-# Sends one tcp connect (to each port) and one udp datagram to the remote, then reads where they ended up: the
-# packets that reached the input of lo per port, and every packet that left by the uplink.
+# One tcp connect per port and one udp datagram out, then the packets lo received per port and those the uplink sent.
 const PROBE = 'set -e
 ip link set lo up
 ip link add @UPLINK@ type dummy
@@ -45,10 +44,10 @@ for p in 443 853 53; do timeout @T@ bash -c "echo > /dev/tcp/@REMOTE@/$p" 2>/dev
 timeout @T@ bash -c "echo q > /dev/udp/@REMOTE@/53" 2>/dev/null
 nft -j list table inet probe'
 
-def probe [rules: path]: nothing -> record {
+def probe [egress: path, rules: path]: nothing -> record {
     let consts = router-consts
     let script = $PROBE | text-render {
-        UPLINK: $UPLINK ADDRESS: $UPLINK_ADDRESS GATEWAY: $UPLINK_GATEWAY EGRESS: $EGRESS RULES: $rules
+        UPLINK: $UPLINK ADDRESS: $UPLINK_ADDRESS GATEWAY: $UPLINK_GATEWAY EGRESS: $egress RULES: $rules
         TRANS: $consts.TRANS_PORT DNS: $consts.DNS_PORT REMOTE: $REMOTE T: $SEND_TIMEOUT
     }
     let r = ^unshare -rn bash -c $script | complete
@@ -71,11 +70,13 @@ def main [] {
     let line = {|rule| $text | lines | enumerate | where ($it.item | str trim) == $rule | get 0.index }
     assert ((do $line 'oifname "wg0" ip daddr @wg4 return') < (do $line $"udp dport 53 redirect to :((router-consts).DNS_PORT)")) "wg0 dns goes into tor"
     $text | save $rules
-    let r = probe $rules
+    let egress = $dir | path join fw-egress.nft
+    open --raw $EGRESS | text-render {VPN_IFACE: $VPN_IFACE} | save $egress
+    let r = probe $egress $rules
     # tor not up: no router table, so the kill switch alone stands and still lets nothing out
     let bare = $dir | path join none.nft
     "" | save $bare
-    let alone = probe $bare
+    let alone = probe $egress $bare
     rm --recursive --force $dir
     assert equal $alone.uplink 0 "packets left by the uplink with fw-egress alone"
     # three tcp syns (443, dot on 853, dns over tcp) and one udp lookup, each redirected into tor

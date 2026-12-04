@@ -1,18 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
-# NM dispatcher: a link is trusted by the hardware mac plus a known gateway, never the ssid, which a foreign network
-# can copy. Home (home-gateways: the homelab's network) is trusted too; a trusted network (trusted-gateways) only lifts
-# the lockdown. /run/trusted-network feeds the firewall sets and tor-router; /run/home-network the homelab wiring.
-# A home-gateways line is `<mac> <gateway address> <dhcp server identifier>`: a router mac cannot be rotated once
-# known, so home also wants the address it answers on and the dhcp server its lease names. A mac alone is only
-# trusted, and not even that once a full line names the same mac. untrusted_policy off trusts every routed link.
+# NM dispatcher: trust by hardware mac plus a known gateway, never the ssid, which a foreign network can copy.
 
-use lib/dispatch.nu [file-lines link-physical ok out route-gateway untrusted-policy]
+use lib/dispatch.nu [HOME_NETWORK TOR_ROUTER TRUSTED_NETWORK file-lines link-physical ok out route-gateway untrusted-policy]
 
 const GATEWAYS = "/etc/NetworkManager/home-gateways"
 const TRUSTED_GATEWAYS = "/etc/NetworkManager/trusted-gateways"
-const HOME_NETWORK = "/run/home-network"
-const TRUSTED_NETWORK = "/run/trusted-network"
-const TOR_ROUTER = "/usr/local/bin/tor-router"
 const TABLES = [fw_egress fw portmaster_bypass]
 const NO_MAC = "00:00:00:00:00:00"
 export const TIER_HOME = "home"
@@ -38,9 +30,7 @@ export def dhcp-server [options: string]: nothing -> any {
     $options | parse --regex '(?m):dhcp_server_identifier = (?<id>\S+)$' | get --optional 0.id
 }
 
-# The tier a link reaches by what it sees ({mac gateway dhcp_server} of its default route, null without one; mac ""
-# when no gateway may vouch): home only when a home line names all three; trusted by a trusted mac, a home mac no full
-# line names, or --trust-all.
+# Home needs all three fields of a line (a known mac cannot be rotated); a mac a full line names is not even trusted.
 export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all]: nothing -> string {
     if $seen == null { return $TIER_NONE }
     let named = $home | where mac == $seen.mac
@@ -51,7 +41,7 @@ export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all
 }
 
 # Writes the links one per line, atomically; none removes the file.
-def links-save [file: path, links: list<string>]: nothing -> nothing {
+export def links-save [file: path, links: list<string>]: nothing -> nothing {
     if ($links | is-empty) { rm --force $file; return }
     let next = $"($file).new"
     $links | each { $"($in)\n" } | str join | save --force $next
@@ -67,10 +57,7 @@ export def gateway-mac [link: string, gateway: string]: nothing -> string {
     | get --optional 0.mac | default ""
 }
 
-# NM puts a random mac on every foreign network; only home profiles keep the hardware one. Compared with the hardware's
-# own (ethtool -P): addr_assign_type stays 3 once NM's scan mac was set back. A nic with no stored permanent mac
-# (virtio, some usb adapters) answers all-zero; it is home only while the kernel says the mac is the device's own
-# (addr_assign_type 0), which a random-mac adapter or tether (1) never says.
+# By ethtool -P, as addr_assign_type stays 3 after NM's scan mac; only an all-zero one (virtio) falls back to type 0.
 export def hardware-mac-in-use [address: string, ethtool: string, assign_type: string]: nothing -> bool {
     let hardware = $ethtool | parse --regex 'Permanent address: (?<mac>\S+)' | get --optional 0.mac | default ""
         | str lowercase

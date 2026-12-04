@@ -65,7 +65,7 @@ def "main locked" []: nothing -> nothing {
         ^chmod -R u+w $dir
         $"($source)\n" | save --force $stamp
     }
-    ^spicetify config spotify_path $dir | ignore
+    ^spicetify config spotify_path $dir o> /dev/null
     if (applied) { return }
     # -n: spicetify's restart would start the copy outside spotify-launch.nu's apparmor profile
     try { ^spicetify -n apply } catch { ^spicetify -n backup apply }
@@ -74,24 +74,25 @@ def "main locked" []: nothing -> nothing {
     if (stock-running) { restart } else { ^$RELOAD --page }
 }
 
-# A spotify started before the first patch (a fresh install logs in only after autostart) runs the stock binary, which
-# a page reload cannot patch.
+# A spotify started before the first patch runs the stock binary, which a page reload cannot patch.
 def stock-running []: nothing -> bool {
     ^pgrep -x spotify | lines | any {|pid|
         (try { ^readlink $"/proc/($pid)/exe" | str trim } catch { "" }) | str starts-with $"($SPOTIFY_SYSTEM)/"
     }
 }
 
-# Restarts it through its desktop entry, so spotify-launch.nu runs the patched copy; a service, not a scope, so uwsm
-# returns and spotify outlives this hook's unit.
+# Restarts it via its desktop entry as a uwsm service, not a scope, so spotify outlives this hook's unit.
 def restart []: nothing -> nothing {
-    # only the browser process: a TERM to its zygote, gpu and renderer children as well trips a CEF check, so it
-    # dumped core instead of quitting
+    # only the browser: a TERM to its zygote, gpu and renderer children too trips a CEF check that dumps core
     let browsers = ^ps -C spotify -o pid=,args= | lines | where $it !~ ' --type=' | each { str trim | split row ' ' | first }
     if ($browsers | is-not-empty) { ^kill -TERM ...$browsers }
     for _ in 1..$EXIT_WAIT_SECONDS {
         if not (process-running spotify) { break }
         sleep 1sec
+    }
+    if (process-running spotify) {
+        print --stderr $"spicetify-apply: spotify still running ($EXIT_WAIT_SECONDS)s after TERM, not restarted"
+        exit 1
     }
     ^uwsm app -t service -S both -- spotify.desktop
 }

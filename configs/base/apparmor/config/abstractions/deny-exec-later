@@ -1,12 +1,6 @@
 # managed by arch-dotfiles/apparmor
 
-# What runs later unconfined, so no confined app may write or link it: the dotfiles (applied as root), the identity
-# wrappers and credentials (.identity/chromium stays open: the identity browser's profile), git hooks and config
-# anywhere in home (core.hooksPath dirs too), direnv and devenv inputs (direnv's allow hash covers .envrc only), the
-# agents' settings, which start hooks and MCP servers, what every shell sources (the init and color caches the rc files
-# regenerate only when stale, zsh's fpath, nushell's vendor autoload, opam's env, the prompt's and fastfetch's command
-# modules, wallust's templates that render into those caches, jj's pager and aliases) and herdr's create scripts with
-# the hash list that allows them.
+# What runs later unconfined; .identity/chromium stays open (a browser profile); direnv's allow hash covers .envrc only
 
   abi <abi/4.0>,
 

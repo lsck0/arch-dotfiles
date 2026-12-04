@@ -16,7 +16,6 @@ BarWidget {
 
   readonly property string service: "org.kde.kdeconnect"
   readonly property string devicesPath: "/modules/kdeconnect/devices"
-  readonly property int batteryLowPercent: 15
   // connectivity_report's strength scale: 0 to 4 bars
   readonly property int signalBarsMax: 4
 
@@ -33,7 +32,7 @@ BarWidget {
   property string statusError: ""
 
   readonly property bool hasBattery: battery >= 0
-  readonly property bool batteryLow: hasBattery && !charging && battery <= batteryLowPercent
+  readonly property bool batteryLow: hasBattery && !charging && battery <= Util.batteryLowPercent
 
   visible: available
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
@@ -83,8 +82,7 @@ BarWidget {
   }
   Component.onCompleted: statusProc.run()
 
-  // every signal the daemon sends (devices, battery, reachability, mounts, its name appearing or vanishing) reads the
-  // state again, at most once per throttle interval
+  // every daemon signal rereads the state, at most once per throttle interval
   EventWatcher {
     command: ["gdbus", "monitor", "--session", "--dest", root.service]
     debounceMs: 500

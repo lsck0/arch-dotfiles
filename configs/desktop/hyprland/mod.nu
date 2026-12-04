@@ -12,10 +12,8 @@ use ../cursor/scripts/size.nu [cursor-size]
 
 export const meta = {
     deps: [base/essentials]
-    # SUPER+a, e and n start base/xdg's first browser, file manager and editor; desktop/cursor's size and
-    # desktop/shimoji's enable reach platform.lua
-    # core/locale: a keyboard change through dot set re-links this module, after root's localectl rewrote the X11 file
-    # platform.lua follows; without it the compositor kept the old layout until the next whole dot apply
+    # base/xdg's default apps (SUPER+a, e, n), desktop/cursor's size and desktop/shimoji's enable reach platform.lua
+    # core/locale: dot set's keyboard change re-links this module so platform.lua follows localectl's new X11 file
     # core/wallust: its opacity boost raises the faded windows' opacity in style.lua
     reads: [base/xdg core/locale core/wallust desktop/cursor desktop/shimoji]
     packages: {
@@ -27,9 +25,15 @@ export const meta = {
             xdg-desktop-portal-kde xorg-xhost xorg-xrdb xorg-xwayland ydotool
         ]
     }
-    # core/locale's keyboard, written by localectl: a layout change re-renders platform.lua; the applications dirs'
-    # mtimes: an app installed or removed changes which default app a key starts
-    inputs: [/etc/X11/xorg.conf.d/00-keyboard.conf /usr/share/applications ~/.local/share/applications]
+    # localectl's keyboard file re-renders platform.lua; app dirs' mtimes change which default app a key starts
+    inputs: [
+        /etc/X11/xorg.conf.d/00-keyboard.conf
+        /usr/share/applications
+        /usr/local/share/applications
+        /var/lib/flatpak/exports/share/applications
+        ~/.local/share/applications
+        ~/.local/share/flatpak/exports/share/applications
+    ]
 }
 
 export const options = {
@@ -234,7 +238,6 @@ const REFRESH_FLUID_HZ = 50.0
 const PLUGINS = path self scripts/plugins.nu
 # input.follow_mouse: 1 focuses the window under the pointer, 2 only on a click
 const FOLLOW_MOUSE = {on: 1, off: 2}
-# misc.vrr's values by the vrr option's choice
 const VRR_MODES = {off: 0, on: 1, fullscreen: 2, fullscreen_games: 3}
 # system and flatpak desktop entries, after the user's own
 const DESKTOP_DIRS = [/var/lib/flatpak/exports/share/applications /usr/local/share/applications /usr/share/applications]
@@ -245,8 +248,7 @@ def instance-alive [dir: path]: nothing -> bool {
     $pid != "" and (["/proc" $pid] | path join | path exists) and ($dir | path join .socket.sock | path exists)
 }
 
-# Whether a Hyprland runs for this process, adopting the live instance when the inherited signature is dead: a shell
-# (a herdr pane, a ssh login) keeps the signature of the Hyprland it was started under through a crash or a relogin.
+# Whether a Hyprland runs for this process; adopts the live one when an inherited signature died (crash, relogin).
 export def --env hyprland-live []: nothing -> bool {
     let hypr = xdg runtime hypr
     let sig = $env.HYPRLAND_INSTANCE_SIGNATURE? | default ""
@@ -266,8 +268,7 @@ def --env outputs-live []: nothing -> table {
     monitors-live --all | sort-by x
 }
 
-# The largest mode at the highest rate, among the fluid ones when there are: a TV's 4096x2160@24 (DCI) would beat its
-# 3840x2160@60 on area alone.
+# The largest mode at the highest rate, fluid ones first: a TV's 4096x2160@24 would beat its 3840x2160@60 on area.
 def mode-best [modes: list<string>]: nothing -> string {
     let parsed = $modes | parse --regex '(?<w>\d+)x(?<h>\d+)@(?<hz>[\d.]+)Hz' | into int w h | into float hz
     let fluid = $parsed | where hz >= $REFRESH_FLUID_HZ
@@ -326,16 +327,14 @@ def lua-from [value: any]: nothing -> string {
     }
 }
 
-# Only the live outputs: outside a running Hyprland (a tty, the install chain) nothing lands. The workspace split and
-# X11 scale follow from the resolved monitors in platform-lua (and xwayland-scale-for), so set monitors drive them too.
+# Only the live outputs: outside a running Hyprland (a tty, the install chain) nothing lands.
 export def detect [cfg: record]: nothing -> record {
     let monitors = monitors-detect
     if ($monitors | is-empty) { return {} }
     {monitors: $monitors, main_monitor: (monitors-main $monitors)}
 }
 
-# A default app's desktop entry and short name (org.kde.dolphin.desktop: dolphin): the first one installed, as xdg-open
-# walks the list; none installed, no bind.
+# A default app's desktop entry and short name: the first installed, as xdg-open walks the list; none, no bind.
 def app-default [entries: list<string>]: nothing -> any {
     let dirs = [(xdg data applications) (xdg data flatpak exports share applications) ...$DESKTOP_DIRS]
     let id = $entries | where {|e| $dirs | any {|d| $d | path join $e | path exists } } | get --optional 0
@@ -343,8 +342,7 @@ def app-default [entries: list<string>]: nothing -> any {
     {desktop: $id, name: ($id | str replace --regex '\.desktop$' '' | split row . | last)}
 }
 
-# The resolved monitors (set, else detected; none outside a live hyprland) drive the main pick, workspace split and X11
-# scale, so an apply from a tty renders what one inside the session does.
+# Set monitors, else detected, drive main pick, workspace split and X11 scale, so a tty apply renders the session's.
 def platform-lua [cfg: record]: nothing -> string {
     let backlight = glob /sys/class/leds/*kbd_backlight* | path basename | get --optional 0
     let monitors = $cfg.monitors | default []
@@ -405,8 +403,7 @@ def style-record [cfg: record]: nothing -> record {
     } | merge (bar-colors)
 }
 
-# hypridle.conf with the idle times; without idle_suspend the suspend listeners go, without idle_dim_monitors the dim
-# leaves DDC/CI monitors alone.
+# hypridle.conf: no idle_suspend drops the suspend listeners, no idle_dim_monitors leaves DDC/CI monitors undimmed.
 def hypridle-conf [cfg: record]: nothing -> string {
     let text = open --raw config/hypridle.conf | text-render {
         DIM_S: $cfg.idle_dim_s LOCK_S: $cfg.idle_lock_s DPMS_S: $cfg.idle_dpms_s
@@ -441,9 +438,7 @@ export def link [cfg: record] {
     let build = $cfg.cursor_shake and (plugins-missing | is-not-empty)
     let live = hyprland-live
     # its idle policy drives hyprctl and the quickshell lock, so it stays out of the plasma session
-    let idle_unit = file-text (unit-dir | path join hypridle.service.d 10-hyprland.conf) (
-        "[Unit]\nConditionEnvironment=XDG_CURRENT_DESKTOP=Hyprland\n"
-    )
+    let idle_unit = dropin hypridle.service services/10-hyprland.conf
     [
         $files
         $idle

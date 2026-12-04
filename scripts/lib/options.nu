@@ -1,22 +1,25 @@
 # Option resolution: default < detected < platform < profile; root never sees the profile.
 
+use state.nu [save-atomic]
+
 const SPEC_KEYS = [type default doc label group choices choice_labels ordered pattern min max step apply scope toggle]
 const SPEC_REQUIRED = [type default doc]
-export const OPTION_APPLY = [live relink relogin reboot]
-export const OPTION_SCOPE = [machine user]
+const OPTION_APPLY = [live relink relogin reboot]
+const OPTION_SCOPE = [machine user]
 const OPTION_APPLY_DEFAULT = "relink"
 const OPTION_SCOPE_DEFAULT = "machine"
 export const OPTION_ENABLE = "enable"
-# where a machine without a platform of its own keeps its platform and options files, root's: dot set reaches them
-# through system-apply.nu's set
+# a machine without a platform of its own keeps its platform and options files here, root's
 export const ROOT_OPTIONS_DIR = "/etc/dotfiles/"
+# what dot set names an option: its module, then the key after the last dot
+export const OPTION_TARGET = '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$'
 const NUON_INDENT = 4
 const NUON_QUOTES = ['"' "'"]
 const NUON_OPEN = ["{" "["]
 const NUON_CLOSE = ["}" "]"]
 
 # Whether value fits a spec type; a trailing ? admits null, an int passes as float, a string as path.
-export def option-type-ok [type: string, value: any]: nothing -> bool {
+def option-type-ok [type: string, value: any]: nothing -> bool {
     let actual = $value | describe
     let wanted = $type | str trim --right --char "?"
     let base = $actual | split row "<" | first
@@ -70,8 +73,7 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
     $low ++ $high
 }
 
-# A module's augmented option specs (name -> spec), its built-in defaults/sources and every spec error, all from one
-# pass over module.options: the enable option is never itself validated.
+# A module's augmented option specs, built-in defaults and spec errors from one pass; enable is never validated.
 def module-options-built [module: record]: nothing -> record {
     let enable = {
         type: bool
@@ -103,18 +105,38 @@ export def options-schema [module: record]: nothing -> record {
     (module-options-built $module).schema
 }
 
-# Lands value on option name with its source, or adds the errors that kept it out. upsert, never update: platform.nu
-# reaches this file from every mod.nu, where a module's update verb shadows nushell's.
+# Lands value on option name with its source, or adds its errors; upsert: a module's update verb shadows nushell's.
 def option-land [acc: record, name: string, value: any, source: string, errors: list<string>]: nothing -> record {
     if ($errors | is-not-empty) { return ($acc | upsert errors { append $errors }) }
     $acc | upsert values { upsert $name $value } | upsert sources { upsert $name $source }
 }
 
-# Why a layer may not turn on a module the layer below leaves off: root installs and runs only what the platform's
-# groups select and its options keep on, and never reads the profile.
+# Why a layer may not turn on a module the layer below leaves off: root never reads the profile.
 export def enable-raised [id: string, layer: record]: nothing -> string {
     let fix = if $layer.name == "profile" { "the profile only turns a module off" } else { "add its group to the platform's groups" }
     $"($layer.file): ($id).($OPTION_ENABLE) is true where the machine leaves it off; ($fix)"
+}
+
+# An option target as its module and key ({mod, key}), null for a target that names no option key.
+export def option-target-parse [target: string]: nothing -> any {
+    $target | parse --regex $OPTION_TARGET | get --optional 0
+}
+
+# The spec of m's option key, checked before value is stored in layer ({name, file}); below: the enable under layer.
+export def option-store-check [m: record, key: string, value: any, default: bool, below: bool, layer: record]: nothing -> record {
+    let spec = options-schema $m | get --optional $key
+    if $spec == null { error make {msg: $"($m.id) has no option ($key); dot set ($m.id) lists them"} }
+    let bad = if $default { [] } else { option-value-errors $m.id $key $spec $value "dot set" }
+    if ($bad | is-not-empty) { error make {msg: ($bad | str join "\n")} }
+    if $key == $OPTION_ENABLE and $value == true and not $default and not $below { error make {msg: (enable-raised $m.id $layer)} }
+    $spec
+}
+
+# Stores value at cell in the options file (absent: an empty record), --remove drops it; written only on a change.
+export def options-file-set [file: path, cell: list<string>, value: any, --remove]: nothing -> nothing {
+    let text = if ($file | path exists) { open --raw $file } else { "{}\n" }
+    let updated = $text | options-nuon-set $cell $value --remove=$remove
+    if $updated != $text { $updated | save-atomic $file }
 }
 
 # Each module's option values and where each came from, plus every error across the layers.
@@ -165,12 +187,11 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
     {rows: ($rows | reject errors), errors: ($unknown_modules ++ ($rows | get errors | flatten))}
 }
 
-# Nuon with records and lists spelled out one entry per line, never the table form, key order kept; --inline on one
-# line.
+# Nuon with records and lists one entry per line, never the table form, key order kept; --inline on one line.
 export def options-to-nuon [--indent: int = 0, --inline]: any -> string {
     let value = $in
-    let pad = "" | fill --width ($indent * 4)
-    let inner = $"($pad)    "
+    let pad = "" | fill --width ($indent * $NUON_INDENT)
+    let inner = "" | fill --width (($indent + 1) * $NUON_INDENT)
     match ($value | describe | split row "<" | first) {
         "record" => {
             if ($value | is-empty) { return "{}" }
@@ -201,9 +222,7 @@ def nuon-word [text: string]: nothing -> string {
     if $bare { $text } else { $text | to nuon }
 }
 
-# text, a nuon record, with the value at cell set (null stored as null); --remove drops the entry instead, with any
-# record it leaves empty. Only the entry's own lines change, the rest of the text (comments, layout, quoting) stays; a
-# one-line record is written anew, and text no splice reads back as wanted is written whole by options-to-nuon.
+# text, a nuon record, with cell set (--remove drops it), changing only the entry's lines, else written whole.
 export def options-nuon-set [cell: list<string>, value: any, --remove]: string -> string {
     let text = $in
     let wanted = $text | from nuon | default {} | nuon-record-set $cell $value $remove
@@ -219,7 +238,10 @@ def nuon-record-set [cell: list<string>, value: any, remove: bool]: record -> re
     if ($cell | length) == 1 {
         return (if $remove { $record | reject --optional $key } else { $record | upsert $key $value })
     }
-    let inner = $record | get --optional $key | default {} | nuon-record-set ($cell | skip 1) $value $remove
+    let below = $record | get --optional $key
+    # removing under a key that holds no record removes nothing
+    if $remove and not ($below | describe | str starts-with record) { return $record }
+    let inner = $below | default {} | nuon-record-set ($cell | skip 1) $value $remove
     if ($inner | is-empty) { $record | reject --optional $key } else { $record | upsert $key $inner }
 }
 
@@ -235,7 +257,11 @@ def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any,
         return (nuon-replace $chars $open ($scan.close + 1) $text)
     }
     let nested = $cell | length | $in > 1
-    if $nested and $entry != null {
+    let through_null = $nested and $entry != null and (
+        $chars | skip $entry.value_start | first ($entry.value_end - $entry.value_start) | str join | str trim
+    ) == "null"
+    if $through_null and $remove { return $chars }
+    if $nested and $entry != null and not $through_null {
         if ($chars | get $entry.value_start) != "{" { error make {msg: "no record"} }
         let inner = nuon-splice $chars $entry.value_start ($cell | skip 1) $value $remove
         let left = nuon-entries $inner $open | get entries | where key == $cell.0 | first

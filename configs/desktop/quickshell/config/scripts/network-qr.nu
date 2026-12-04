@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# the active wifi as a WIFI: qr matrix, one "0"/"1" row per line; --meta first adds "meta\t<iface>\t<security>\t<ssid>";
-# --password prints only its password. Secrets go to stdin or stdout, never an argv visible in /proc
+# the wifi as a WIFI: qr matrix, --meta adds a meta line, --password prints only it; secrets never in argv (/proc)
 
 const PROBE = "1.1.1.1"
 const FIELDS = "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk,802-11-wireless.hidden,802-11-wireless-security.wep-key0"
@@ -36,7 +35,7 @@ def main [interface?: string, --meta, --password] {
     let wep_key = $fields.4? | default ""
 
     if ($key_management =~ "eap|ieee8021x") { fail "Enterprise Wi-Fi has no shareable password" }
-    let security = if $key_management not-in ["" "none"] { "WPA" } else if $wep_key != "" { "WEP" } else { "nopass" }
+    let security = if $key_management not-in ["" "none" "owe"] { "WPA" } else if $wep_key != "" { "WEP" } else { "nopass" }
     let secret = match $security { WPA => $psk, WEP => $wep_key, _ => "" }
     if $password {
         if $secret == "" { fail (if $security == "nopass" { "This network has no password" } else { "Could not read the Wi-Fi password" }) }

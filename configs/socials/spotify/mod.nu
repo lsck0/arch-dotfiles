@@ -1,6 +1,6 @@
 use module.nu *
 use ini.nu [ini-rows]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME SHADE_CURRENT condition-bg dim-toward lift palette-rgb readable-on rgb-to-hex selection-pair semantic shade vivify]
+use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME SHADE_CURRENT accent-app condition-bg dim-toward lift palette-rgb readable-on rgb-to-hex selection-pair semantic shade]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/hook/spicetify-apply.nu [apply-pending]
 use scripts/spotify-reload.nu [DEVTOOLS_PORT]
@@ -18,7 +18,6 @@ const THEMES_COMMIT = "176fdc7b334c3579475edc3f17452bf87f53d51b" # committed 202
 
 const THEME_INI = "Themes/wal/color.ini"
 const THEME_CSS = "Themes/wal/user.css"
-# the extensions in config/, each behind its option
 const EXTENSIONS = {adblock: adblock.js, music_videos_hidden: no-music-videos.js}
 const SETTINGS = [
     [section key value];
@@ -58,8 +57,7 @@ export def link [cfg: record] {
     ]
 }
 
-# spotify-launch.nu opens Chrome DevTools on loopback (DEVTOOLS_PORT) for the streaming tooling; base/nftables'
-# fw-devtools keeps every uid but the desktop owners' off it
+# CDP on DEVTOOLS_PORT has no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners' off it
 export def system [cfg: record] {
     devtools-guard spotify $DEVTOOLS_PORT
 }
@@ -82,21 +80,21 @@ def configure-done [wanted: list<string>]: nothing -> bool {
 export def configure [...wanted: string]: nothing -> nothing {
     let settings = $SETTINGS | each {|s| [$s.key $s.value] } | flatten
     # remove_rtl_rule on also strips the [dir=ltr] rules spotify's spacing lives in
-    ^spicetify config ...$settings | ignore
+    ^spicetify config ...$settings o> /dev/null
     # `config extensions` toggles an entry, so only when absent; a trailing - removes one
     let enabled = ^spicetify config extensions | lines | str trim | where $it != ""
     for ext in ($EXTENSIONS | values) {
-        if $ext in $wanted and $ext not-in $enabled { ^spicetify config extensions $ext | ignore }
-        if $ext not-in $wanted and $ext in $enabled { ^spicetify config extensions $"($ext)-" | ignore }
+        if $ext in $wanted and $ext not-in $enabled { ^spicetify config extensions $ext o> /dev/null }
+        if $ext not-in $wanted and $ext in $enabled { ^spicetify config extensions $"($ext)-" o> /dev/null }
     }
 }
 
-export def spicetify-colors []: nothing -> any {
+def spicetify-colors []: nothing -> any {
     let p = palette-rgb "spotify theme"
     if $p == null { return null }
     let bg = $p.bg | condition-bg
     let fg = $p.fg | readable-on $bg --ratio 7.0
-    let accent = $p.c4 | vivify 0.45 0.55 | readable-on $bg --ratio 3.0
+    let accent = $p.c4 | accent-app | readable-on $bg --ratio 3.0
     let muted = $p.c8 | readable-on $bg --ratio 1.9
     let card = $bg | shade 0.03
     let highlight = $bg | shade 0.075
@@ -109,6 +107,13 @@ export def spicetify-colors []: nothing -> any {
         [notification-error ($accent | semantic error $bg --ratio 3.0)] [misc $muted]
         [card-background $highlight] [card-hover $highlight] [gradienttop $card] [gradientbottom $bg]
     ] | each { {key: $in.0, hex: ($in.1 | rgb-to-hex)} }
+}
+
+# spicetify-colors as a record of key to hex, null without a palette
+export def spicetify-palette []: nothing -> any {
+    let colors = spicetify-colors
+    if $colors == null { return null }
+    $colors | reduce --fold {} {|c, acc| $acc | insert $c.key $c.hex }
 }
 
 # user.css with the radius and the font

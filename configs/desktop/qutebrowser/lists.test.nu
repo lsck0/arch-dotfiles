@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# lists-fetch against a stand-in qutebrowser on PATH: one that writes both lists ends as soon as they are there, not at
-# its quit timer, and leaves no process behind; one that writes nothing (offline) ends when its instance does.
+# lists-fetch ends once both lists exist, not at the quit timer, leaving no process; offline it ends with its instance.
 
 use mod.nu [lists-fetch]
 

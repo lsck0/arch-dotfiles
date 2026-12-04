@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# preserve-aside: a move takes the original away, a copy leaves it on its inode so a write in place reaches every
-# hardlink while preserved/ keeps the old content; a second preserve in the same second gets its own name, an absent
-# path none, and a copy that fails leaves neither a preserved entry nor its temporary file behind.
+# A copy keeps the inode so a write in place reaches every hardlink; a failed copy leaves nothing behind.
 use preserve.nu [preserve-aside preserve-dir preserve-copies]
 use std/assert
 

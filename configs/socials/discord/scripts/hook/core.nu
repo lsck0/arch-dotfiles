@@ -1,5 +1,4 @@
-# The host's modules dir and its newest discord_desktop_core dir, the one both hooks act on, null without a host. The
-# core is null until the host has downloaded its modules.
+# The host's modules dir and newest discord_desktop_core dir; null without a host, core null until modules download.
 
 use ../../../../../scripts/lib/state.nu [xdg]
 

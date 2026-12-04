@@ -11,8 +11,7 @@ export const meta = {
 
 const TRIPLE = "x86_64-unknown-linux-gnu"
 
-# The install is named by its channel: a new pin orphans the old one, whose recorded undo uninstalls only flux's own
-# previous toolchain (other nightlies may belong to other projects), as does turning the module off.
+# Named by channel: a new pin's undo uninstalls only flux's old toolchain, never other projects' nightlies.
 export def link [cfg: record] {
     if not ($TOOLCHAIN | path exists) or (which rustup | is-empty) { return [] }
     let spec = open $TOOLCHAIN | get toolchain

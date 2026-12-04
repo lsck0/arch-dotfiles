@@ -1,9 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
-# Web search for the agents through the homelab's searxng: no API key, no paid service, results from the house's own
-# engine. Only on a machine with the homelab fact; the lab passes luca-pc's and luca-notebook's addresses and the
-# wireguard subnet through its limiter. mcp-searxng and its dependencies are pinned by config/mcp/package-lock.json.
+# the lab's searxng limiter admits only luca-pc, luca-notebook and the wireguard subnet
 
 export def link [cfg: record] {
     let prefix = xdg data web-mcp

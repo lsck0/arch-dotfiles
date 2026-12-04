@@ -1,5 +1,4 @@
-# The VM test: a libvirt guest from the lsck0 iso with an answer file, watched through beacons, under the conditions
-# of vm/scenarios.nuon.
+# The VM test: a libvirt guest from the lsck0 iso with an answer file, watched through beacons, per vm/scenarios.nuon.
 
 use state.nu [xdg file-trim]
 use platform.nu [PLATFORM_NAME_FILE]
@@ -89,7 +88,7 @@ def cache-path [name: string]: nothing -> path {
     cache-base | path join $name
 }
 
-export def cache-dir [name: string]: nothing -> path {
+def cache-dir [name: string]: nothing -> path {
     let dir = cache-path $name
     mkdir $dir
     $dir
@@ -163,15 +162,13 @@ def scenario-resolve [spec: record, platform: any, profile: any]: nothing -> rec
     }
 }
 
-# The VM's one nic is wired, and base/networkmanager keeps a wired link's hardware mac (so it can be home) only where
-# home_wired holds: set in the platform's options, else a desktop or vm form factor (a guest's probe says vm).
-# Elsewhere home_network reads no.
+# base/networkmanager keeps the wired nic's hardware mac (so home_network can be yes) only where home_wired holds.
 def home-expect [platform: string]: record -> record {
     let expect = $in
     if ($expect.home_network? | default "") != "yes" { return $expect }
     let facts = open ($REPO | path join platforms $"($platform).nuon")
     let options = $REPO | path join platforms $"($platform).options.nuon"
-    let set = if ($options | path exists) { open $options | get --optional "base/networkmanager" | get --optional home_wired } else { null }
+    let set = if ($options | path exists) { open $options | get --optional $NETWORK_MODULE | get --optional home_wired } else { null }
     let wired_home = $set | default (($facts.form_factor? | default vm) in [desktop vm])
     if $wired_home { $expect } else { $expect | upsert home_network "no" }
 }
@@ -221,8 +218,7 @@ export def vm-snapshot-edits [run: record, read: closure]: nothing -> list<recor
     $extras ++ $replaced
 }
 
-# The IPv4 addresses the guest's resolver gives the [lsck0] mirror's host, as /32s: asked of that resolver, since the
-# host's own split dns answers with the lab address. The run's ipv6 is off when it blocks them.
+# The mirror host's IPv4 /32s, asked of the guest's resolver: the host's split dns answers with the lab address.
 def lsck0-addresses [dns: string]: nothing -> list<string> {
     let host = $homelab.HOMELAB.mirror.lsck0 | url parse | get host
     let found = ^dig +short +time=3 +tries=2 A $host $"@($dns)" | complete | get stdout | lines
@@ -237,8 +233,7 @@ def host-lan-subnets []: nothing -> list<string> {
     ^ip -j -4 route show dev $dev scope link proto kernel | from json | get dst
 }
 
-# The homelab's subnets and resolver from base/networkmanager's options of these platforms, the first one's dns first;
-# a homelab platform's unset ones are the lab's own (platforms/homelab.nu, the options' defaults).
+# The homelab's subnets and resolver from these platforms' networkmanager options; a lab platform's default to the lab.
 export def vm-homelab [platforms: list<string>]: nothing -> record {
     let lab = {homelab_subnets: $homelab.HOMELAB.subnets, homelab_dns: $homelab.HOMELAB.router}
     let options = $platforms | uniq | each {|p|
@@ -257,8 +252,7 @@ def host-platforms []: nothing -> list<string> {
     [(file-trim $PLATFORM_NAME_FILE)] | where $it != ""
 }
 
-# One run's network from the host's facts (lan: its link subnets, lab: homelab subnets, home_dns: the home resolver):
-# the blocked cidrs, the guest's resolver (forward: passt relays 10.0.2.3 to it) and whether the guest gets IPv6.
+# One run's blocked cidrs, guest resolver (forward: passt relays 10.0.2.3 to it) and IPv6, from the host's facts.
 export def vm-network [run: record, host: record]: nothing -> record {
     let block = $run.network.block | each {|b|
         if $b == $HOST_LAN { $host.lan } else if $b == $HOMELAB { $host.lab } else if $b == $LSCK0 { $host.lsck0? | default [] } else { [$b] }
@@ -298,12 +292,10 @@ export def vm-network-command [net: record]: nothing -> list<string> {
     ]
 }
 
-# desktop/portmaster's launcher: pasta and passt as group vmnet, whose DoT to quad9 passes portmaster, unprompted
-# through polkit
+# desktop/portmaster's launcher, unprompted via polkit: pasta and passt as group vmnet, whose DoT portmaster passes
 const VM_NET = "/usr/local/bin/vm-net"
 
-# Without vm-net (not installed, or pkexec refused, as with no active session over ssh) the plain launch runs, and the
-# host's portmaster may block the guest's DoT to quad9 as a secure-dns bypass.
+# Without vm-net (missing, or pkexec refused over ssh) the plain launch runs, and portmaster may block the guest's DoT.
 def network-start [name: string, net: record]: nothing -> nothing {
     network-stop $name
     let elevated = if ($VM_NET | path exists) and (which pkexec | is-not-empty) {
@@ -328,8 +320,7 @@ def network-start [name: string, net: record]: nothing -> nothing {
     }
 }
 
-# What a run leaves running outside libvirt, each by pidfile and by command line: a teardown, `dot test destroy` and
-# the next run stop them, so ctrl+c (which ends only nu) leaves nothing behind for long.
+# What a run leaves running outside libvirt; teardown, destroy and the next run stop them, as ctrl+c ends only nu.
 export def vm-processes [name: string]: nothing -> table {
     let dir = cache-path $name
     [
@@ -403,8 +394,7 @@ def channel-lines [name: string, tag: string]: nothing -> list<string> {
     open --raw $file | decode utf-8 | lines | where ($it | str starts-with $"($tag) ") | each { str substring (($tag | str length) + 1).. }
 }
 
-# The published iso, fetched once into the cache and checked against its .sha256 and the lab's iso signer; a local
-# build wins via --iso.
+# The published iso, cached and checked against its .sha256 and the lab's iso signer; --iso takes a local build.
 def iso-latest []: nothing -> path {
     let iso = cache-base | path join ($ISO_URL | path basename)
     mkdir ($iso | path dirname)
@@ -528,8 +518,7 @@ def beacon-seen [name: string, host: record, tag: string]: nothing -> bool {
     $tag in (beacons $host) or $tag in (channel-lines $name $CHANNEL_BEACON)
 }
 
-# The iso's install: it beacons bootstrap-ok and powers off when done, beacons bootstrap-fail (with its log uploaded)
-# when not; a power-off with neither is a crash.
+# The iso's install beacons bootstrap-ok and powers off, or beacons bootstrap-fail; a power-off with neither crashed.
 def bootstrap [name: string, iso: path, host: record, bundle: any, run: record, net: record, user: string]: nothing -> nothing {
     let answers = answers-iso $name $bundle $run $user $"http://($GUEST_GATEWAY):($PORT)"
     rm --force (channel-file $name)
@@ -551,8 +540,7 @@ def bootstrap [name: string, iso: path, host: record, bundle: any, run: record, 
     vm-renice $name
 }
 
-# Waits for the chain's own report: a beacon per stage, then chain-done (or chain-fail) once its logs are uploaded,
-# over http or, when the guest's firewall cuts that, over the virtio channel. A guest down with no verdict crashed.
+# Waits for chain-done or chain-fail, over http or, when the guest's firewall cuts that, the virtio channel.
 def await-chain [name: string, host: record, logs: path]: nothing -> path {
     let start = date now
     mut seen = []
@@ -587,10 +575,7 @@ def await-chain [name: string, host: record, logs: path]: nothing -> path {
     $logs
 }
 
-# Every problem in the reported logs, and notes that do not fail the run. A chain stopped before config (stage-report's
-# chain_stopped, install-stop's marker) passes with a banner naming the way back online, every disarm row at its value
-# and the rows of `stopped` at theirs; otherwise each stage ends as the scenario's stages say (ok by default), no
-# FAILURES.* line but the failures_allowed ones, and no error in dot status unless every failure line was allowed.
+# Every problem in the reported logs, plus notes; a chain stopped before config passes only with its online banner.
 export def vm-verify [logs: path, run: record]: nothing -> record {
     let state = open --raw ($logs | path join verify.log) | lines | where ($it | str contains "=") | parse "{key}={value}" | each {|r| [$r.key $r.value] } | into record
     let stopped = $state.chain_stopped? == "yes"
@@ -644,8 +629,7 @@ def vm-failed-leave [name: string, keep: bool]: nothing -> nothing {
     print --stderr $"dot test: the vm stays for inspection, remove it with: dot test destroy --name ($name)"
 }
 
-# Installs a fresh vm through the whole unattended chain under one run's scenarios and verifies it; a pass destroys it,
-# a failure keeps it when keep.
+# Installs a fresh vm through the whole chain under one run's scenarios and verifies it; a failure keeps it if keep.
 def vm-run [name: string, iso: path, run: record, user: string, master: bool, keep: bool]: nothing -> nothing {
     print $"dot test: run ($run.label) on ($run.platform) as ($run.profile)"
     vm-destroy $name
@@ -680,8 +664,10 @@ export def vm-test [name: string, iso: any, scenario: string, platform: any, pro
     let runs = vm-scenario-plan $scenario $platform $profile
     let edited = $runs | where { ($in.extra_packages | is-not-empty) or ($in.replace | is-not-empty) } | get label
     if $master and ($edited | is-not-empty) { error make {msg: $"--master has no snapshot to edit for ($edited | str join ' ')"} }
+    # dig resolves the mirror for a run blocking it, a dry run's plan too; git-lfs packs a snapshot's lfs objects
+    if ($runs | any { $LSCK0 in $in.network.block }) and (which dig | is-empty) { error make {msg: "dig missing"} }
     if $dry { for r in $runs { vm-plan-lines $r $name | each { print $in } | ignore }; return }
-    for t in [virt-install virsh socat xorriso curl passt pasta] {
+    for t in ([virt-install virsh socat xorriso curl passt pasta] ++ (if $master { [] } else { [git-lfs] })) {
         if (which $t | is-empty) { error make {msg: $"($t) missing"} }
     }
     let iso = if $iso == null { iso-latest } else { $iso }

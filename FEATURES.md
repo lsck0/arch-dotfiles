@@ -87,7 +87,7 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
 - Capture: `SUPER+i` opens the launcher on a new task, `SUPER+SHIFT+i` on a reminder. In the launcher, a leading `+`
   adds a task (taskwarrior syntax: `+ Dino letter project:dino scheduled:mon due:fri priority:H +uni`), `!` sets a
   reminder (`! 10m tea`, `! 1h30m stretch`, `! 15:00 dentist`; the row shows when it fires, the pending ones below it,
-  `DEL` cancels one), `#` appends a timestamped line to `~/sync/notes/inbox.md`. The same from a shell: `capture
+  `DEL` cancels one), `#` appends a timestamped line to `~/sync/notes/inbox.md`. The same from a shell: `qs-capture
   task|remind|note <words>`. A rejected task reopens the launcher on the typed line. `>` runs a shell
   command (`SHIFT+ENTER` in kitty), notifies when it fails and lists recent commands; `=` calculates, `@` finds a
   window, `:` searches the clipboard, `?` the keybinds; `CTRL+V` pastes.
@@ -160,7 +160,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | `programming` | `act`, `agent-rules`, `android`, `arduboy`, `asm-lsp`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `cgdb`, `claude`, `copilot`, `debugging`, `devtools`, `direnv`, `docker`, `elan`, `emacs`, `espressif`, `flux`, `forgejo`, `formatting`, `gdb`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kani`, `kubernetes`, `lazygit`, `math`, `nietzschian`, `nix`, `nnd`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `renderdoc`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `typos`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
 | `qemu` | `binfmt`, `containers`, `libvirt`, `waydroid` |
 | `rocm` | `compute` |
-| `socials` | `apps`, `desktop`, `discord`, `element`, `fluxer`, `spotify`, `teamspeak`, `telegram` |
+| `socials` | `apps`, `discord`, `element`, `fluxer`, `spotify`, `teamspeak`, `telegram` |
 <!-- modules end -->
 
 ## Options
@@ -397,6 +397,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `desktop/quickshell.clock_zones` | `list<string>` | `["NA West=America/Los_Angeles", "NA Central=America/Chicago", "NA East=America/New_York", "UK=Europe/London", "Central EU=Europe/Berlin", "NZ=Pacific/Auckland", "JP=Asia/Tokyo"]` | World clocks in the clock panel: an IANA zone, or label=zone |
 | `desktop/quickshell.bar_spectrum` | `bool` | `true` | Audio spectrum behind the bar's media widget |
 | `desktop/quickshell.tray_default` | `string` | `"drawer"` | Where a tray icon sits until it is pinned, hidden or put back by hand: the drawer, pinned, or hidden |
+| `desktop/quickshell.electricity_price_per_kwh` | `float` | `0.35` | Euro per kWh, for the power and energy cost in the system panel |
 | `desktop/quickshell.agent_usage_limits` | `bool` | `true` | Rate-limit bars in the agents widget; each refresh sends a one-token request on your Claude plan |
 | `desktop/qutebrowser.search_url` | `string?` | detected | The default search engine, {} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo |
 | `desktop/qutebrowser.search_method` | `string` | `"GET"` | The startpage's search form method; most engines, the homelab's searxng too, take GET; POST works only in qutebrowser |

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
-# after steam's first run: millennium patches libXtst in steam's runtime dirs. The 64-bit client runs in a
-# pressure-vessel container (steamrt64) that sees the host's /usr only under /run/host; the 32-bit client needs
-# millennium-x86, not installed, so its old link only goes
+# links millennium's libXtst hooks; steamrt64 sees host /usr only under /run/host; no millennium-x86, so 32-bit unlinks
+
+use steam-launch-options.nu [steam-root]
 
 export const MILLENNIUM_LIB = "/usr/lib/millennium"
 const LINKS = [
@@ -16,7 +16,7 @@ const SHORTCUT_SOURCE = "/usr/lib/steam/steam.desktop"
 
 # The millennium links steam's runtime still lacks; none before steam's first run made the runtime dirs.
 def links-missing []: nothing -> list<record> {
-    let steam = $nu.home-dir | path join .local share Steam
+    let steam = steam-root
     let runtime = [ubuntu12_64 steamrt64] | all {|d| $steam | path join $d | path exists }
     if not $runtime or not ($MILLENNIUM_LIB | path exists) { return [] }
     $LINKS | each {|l| {source: $l.source, target: ($steam | path join $l.target)} }
@@ -25,7 +25,7 @@ def links-missing []: nothing -> list<record> {
 
 # The 32-bit link, and with millennium off every link, only while it still points into millennium.
 def stale-link [millennium: bool]: nothing -> list<path> {
-    let steam = $nu.home-dir | path join .local share Steam
+    let steam = steam-root
     let targets = if $millennium { [$STALE] } else { $LINKS.target | append $STALE }
     $targets | each {|t| $steam | path join $t } | where ($it | path type) == symlink | where {|t|
         let source = ^readlink $t | str trim

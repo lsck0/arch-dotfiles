@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The keyring-free half of the session round trip on a fake Proton Pass: backup, a byte-stable second backup, restore
-# into an empty home, and a restore that keeps a live session.
+# The keyring-free half on a fake Proton Pass: a byte-stable second backup, and a restore keeps a live session.
 
 use std/assert
 use scripts/sessions.nu [APPS session-backup session-restore]

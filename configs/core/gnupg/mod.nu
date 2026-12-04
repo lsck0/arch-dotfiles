@@ -13,8 +13,7 @@ export const meta = {
 export const options = {
     cache_ttl: {
         type: int
-        # a working day: the lock and suspend hook (desktop/hyprland's quickshell-lock-launch.nu) empties the cache, so
-        # it lasts only as long as the session stays unlocked
+        # a working day: the lock and suspend hook (desktop/hyprland's quickshell-lock-launch.nu) empties it sooner
         default: 28800
         doc: "Seconds gpg-agent caches a passphrase after use before re-asking, gpg-agent.conf(5) default-cache-ttl; a screen lock or suspend empties the cache"
         label: "Passphrase cache (s)"
@@ -29,8 +28,6 @@ export const options = {
     }
 }
 
-const PRIVATE_KEY = "configs/secrets/keys/pgp/private.asc"
-
 def --wrapped gpg-ok [...args: string]: nothing -> bool {
     (^gpg --batch ...$args | complete).exit_code == 0
 }
@@ -40,14 +37,14 @@ def public-key [fpr: string]: nothing -> list<path> {
 }
 
 def identity [fpr: string]: nothing -> list {
-    let private = $env.DOTFILES | path join $PRIVATE_KEY
+    let private = secret-path keys pgp private.asc
     let has_secret = gpg-ok --list-secret-keys $fpr
     let trusted = ^gpg --export-ownertrust | lines | any { $in == $"($fpr):6:" }
     let listed = gpg-ok --list-keys $fpr
     [
         (public-key $fpr | each { exec $"gpg-import ($in | path basename)" [gpg --batch --import $in] --done=$listed })
         (step gpg-trust $fpr --done=$trusted)
-        (if (secret-is-plaintext $private) { exec gpg-import-private [gpg --batch --import $private] --done=$has_secret })
+        (exec gpg-import-private [gpg --batch --import $private] --done=$has_secret)
         (step gpg-card-stubs --done=$has_secret)
         (step gpg-keyring-note --key $fpr)
     ]
@@ -69,7 +66,7 @@ export def gpg-card-stubs []: nothing -> nothing {
 
 export def link [cfg: record] {
     let dir = $nu.home-dir | path join .gnupg
-    # the owner default-key points at a key that is only present when unlocked; do not write it on profile selection alone
+    # the owner's key is present only when unlocked: no default-key on profile selection alone
     let fpr = if (owner-unlocked) { (profile-load).gpg_fingerprint } else { "" }
     let default_key = if $fpr == "" { "" } else { $"default-key ($fpr)\n" }
     [

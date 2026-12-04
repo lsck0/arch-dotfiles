@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# fonts.conf and the system's sarasa-generic.conf over the installed fonts: Han text under sans-serif takes Sarasa's
-# Chinese forms, a lang tag its own region, a symbol DejaVu's narrow glyph, an emoji run the colour font. Builds its
-# own font cache (about 15 MB, a few seconds) the way root builds the system's, without the user's drop-ins.
-# Without Sarasa it skips.
+# Han under sans-serif takes Sarasa's Chinese, a lang tag its region, a symbol DejaVu, emoji the colour font.
 
 const DIR = path self .
 
@@ -25,8 +22,7 @@ def main [] {
         return
     }
     let dir = mktemp --directory --tmpdir fonts-test.XXXXXX
-    # the repo's fonts.conf as the only user drop-in, where 50-user.conf loads it; the scan rule ahead of the system's
-    # conf.d as /etc/fonts/conf.d/45-* would be; a cache of its own, as the system's lacks the scan rule
+    # fonts.conf alone as 50-user.conf loads it, the scan rule ahead as 45-*; an own cache, the system's lacks the rule
     mkdir ($dir | path join fontconfig conf.d)
     cp ($DIR | path join config fonts.conf) ($dir | path join fontconfig conf.d 50-dotfiles.conf)
     let conf = $dir | path join fonts.conf

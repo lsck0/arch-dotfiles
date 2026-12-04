@@ -4,6 +4,7 @@ export const layer = "system"
 
 use options.nu [options-nuon-set]
 use platform.nu [PLATFORM_LOCAL_FILES]
+use state.nu [save-atomic]
 
 export const MOVED = {
     "base/lact": "desktop/lact"
@@ -25,7 +26,7 @@ export def options-moved [path: path]: nothing -> nothing {
                 | reduce --fold $text {|o, t| $t | options-nuon-set [$m.new $o.name] $o.value }
             $moved | options-nuon-set [$m.old] null --remove
         }
-    if $after != $before { $after | save --force $path }
+    if $after != $before { $after | save-atomic $path }
 }
 
 export def up []: nothing -> nothing {

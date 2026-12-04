@@ -1,6 +1,6 @@
 use module.nu *
 
-export const meta = {packages: {pacman: [waydroid]}}
+export const meta = {packages: {pacman: [waydroid]}, volatile: true}
 
 export const options = {
     multi_windows: {type: bool, default: true, doc: "Each Android app in its own resizable window", label: "Multi-window"}
@@ -57,8 +57,7 @@ export def system [cfg: record] {
     ]
 }
 
-# Swaps the fetched images in whole, so init never sees a system.img without its vendor.img; one still downloading
-# leaves the swap pending.
+# Swaps both images in at once, so init never sees a system.img without its vendor.img.
 export def images-swap []: nothing -> nothing {
     for img in [system.img vendor.img] {
         if not ($STAGED | path join $img | path exists) {

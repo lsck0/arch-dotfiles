@@ -354,9 +354,7 @@ def main [
     if $dry_run { print ($payload | to json --indent 2) } else { plugin-post $payload }
 }
 
-# The timer's ExecCondition: exit 0 to post (claude was used since, or the posted data is stale), 1 to skip.
-# systemd reads any 1-254 from ExecCondition as a clean skip, so an uncaught error (which nu exits 1 for)
-# would silently stop all posting; a genuine failure exits 255 instead, which systemd counts as failed.
+# The timer's ExecCondition: 0 posts, 1 skips; a failure exits 255, as systemd reads 1-254 as a clean skip.
 def "main changed" []: nothing -> nothing {
     let code = try {
         let claude = claude-dir

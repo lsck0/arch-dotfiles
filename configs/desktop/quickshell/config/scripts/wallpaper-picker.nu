@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# opens the quickshell image picker, which runs `dot theme <theme|image>` on Enter; without quickshell, a bemenu picker: the
-# keybind runs this without a terminal, where dot's fzf picker cannot draw
+# without quickshell a bemenu picker: the keybind runs this without a terminal, where dot's fzf picker cannot draw
 
 const HERE = path self | path expand | path dirname
 use ($HERE | path join lib shell.nu) [shell-call]

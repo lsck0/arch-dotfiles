@@ -68,8 +68,7 @@ def jj-config [identity: oneof<record, nothing>]: nothing -> string {
 
 export def link [cfg: record] {
     let dir = xdg config git
-    # the owner's identity rolls out only when the owner is actually unlocked (profile AND the YubiKey), never on profile
-    # selection alone; any other login's is its own: the author options, else a profile without the secrets capability
+    # the owner's identity only when owner-unlocked (profile and YubiKey), never on profile selection alone
     let profile = profile-load | select name email
     let fallback = if (profile-has secrets) { {name: "", email: ""} } else { $profile }
     let own = {name: ($cfg.user_name | default $fallback.name), email: ($cfg.user_email | default $fallback.email)}

@@ -18,8 +18,7 @@ export def link [cfg: record] {
     $TOOLS | each {|t|
         # versioned marker: a version bump has no matching file yet, so the install runs
         let installed = $bin | path join $"($t.exe)-($t.version)"
-        # set runs unless the unversioned link already resolves to this version
-        let active_matches = $bin | path join $t.exe | path expand | str contains $t.version
+        let active_matches = $t.version in ($bin | path join $t.exe | path expand | path split)
         [
             # named by its version: a bump orphans the old install, whose undo removes only that pinned version
             (exec $"ghcup-install-($t.tool) ($t.version)" [$GHCUP install $t.tool $t.version] --creates $installed

@@ -31,15 +31,16 @@ table inet fw {
         iifname $trusted_ifaces accept
         iifname @pentest_links tcp dport $pentest_ports accept
 
-        # the knock is in a public repo, so it only keeps scanners out of sshd's log; publickey-only auth guards sshd
-        # per source, in place of a log-reading daemon: nothing to guess with publickey-only, this only bounds the noise
+        # a trusted link reaches sshd without the knock; 22 is base/endlessh's tarpit, not sshd
+        @SSH_RULE_PREFIX@iifname @trusted_links tcp dport @SSH_PORT@ ct state new accept
+        # the knock is public, it only keeps scanners out of the log; publickey-only auth is what guards sshd
         @SSH_RULE_PREFIX@tcp dport @SSH_PORT@ ct state new update @ssh_flood { ip saddr limit rate over @SSH_RATE@ } drop
         @SSH_RULE_PREFIX@ip saddr @ssh_allowed tcp dport @SSH_PORT@ ct state new accept
         @SSH_RULE_PREFIX@tcp dport @KNOCK_3@ ip saddr @knock2 update @ssh_allowed { ip saddr }
         @SSH_RULE_PREFIX@tcp dport @KNOCK_2@ ip saddr @knock1 update @knock2 { ip saddr }
         @SSH_RULE_PREFIX@tcp dport @KNOCK_1@ update @knock1 { ip saddr }
 
-        iifname @trusted_links tcp dport { 22, 1714-1764, 9757, 22000, 53317 } accept
+        iifname @trusted_links tcp dport { 1714-1764, 9757, 22000, 53317 } accept
         iifname @trusted_links udp dport { 1714-1764, 5353, 9757, 22000, 53317 } accept
     }
 

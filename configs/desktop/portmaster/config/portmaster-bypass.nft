@@ -4,6 +4,7 @@ define lab_v4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }
 define lab_v6 = { fc00::/7 }
 define quad9_v4 = { 9.9.9.9, 149.112.112.112 }
 define quad9_v6 = { 2620:fe::fe, 2620:fe::9 }
+define portmaster_bypass_mark = 1710
 add table inet portmaster_bypass
 delete table inet portmaster_bypass
 table inet portmaster_bypass {
@@ -29,14 +30,14 @@ table inet portmaster_bypass {
         ct state != new return
         ct mark != 0 return
 
-        oifname "lo" meta l4proto { tcp, udp } th dport != { 53, 853 } ct mark set 1710
-        oifname "lo" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 ct mark set 1710
-        oifname @trusted_links ip daddr @lab_dns meta l4proto { tcp, udp } th dport 53 ct mark set 1710
-        oifname $lab_ifaces ip daddr $lab_v4 ct mark set 1710
-        oifname $lab_ifaces ip6 daddr $lab_v6 ct mark set 1710
-        meta skgid @gids ct mark set 1710
-        meta skgid @vmnet_gids ip daddr $quad9_v4 tcp dport 853 ct mark set 1710
-        meta skgid @vmnet_gids ip6 daddr $quad9_v6 tcp dport 853 ct mark set 1710
+        oifname "lo" meta l4proto { tcp, udp } th dport != { 53, 853 } ct mark set $portmaster_bypass_mark
+        oifname "lo" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 ct mark set $portmaster_bypass_mark
+        oifname @trusted_links ip daddr @lab_dns meta l4proto { tcp, udp } th dport 53 ct mark set $portmaster_bypass_mark
+        oifname $lab_ifaces ip daddr $lab_v4 ct mark set $portmaster_bypass_mark
+        oifname $lab_ifaces ip6 daddr $lab_v6 ct mark set $portmaster_bypass_mark
+        meta skgid @gids ct mark set $portmaster_bypass_mark
+        meta skgid @vmnet_gids ip daddr $quad9_v4 tcp dport 853 ct mark set $portmaster_bypass_mark
+        meta skgid @vmnet_gids ip6 daddr $quad9_v6 tcp dport 853 ct mark set $portmaster_bypass_mark
     }
 
     chain input {
@@ -45,8 +46,8 @@ table inet portmaster_bypass {
         ct state != new return
         ct mark != 0 return
 
-        iifname $lab_ifaces ip saddr $lab_v4 ct mark set 1710
-        iifname $lab_ifaces ip6 saddr $lab_v6 ct mark set 1710
-        meta skgid @gids ct mark set 1710
+        iifname $lab_ifaces ip saddr $lab_v4 ct mark set $portmaster_bypass_mark
+        iifname $lab_ifaces ip6 saddr $lab_v6 ct mark set $portmaster_bypass_mark
+        meta skgid @gids ct mark set $portmaster_bypass_mark
     }
 }

@@ -13,8 +13,7 @@ QtObject {
   // backoff for retryStart, the last delay repeating; empty means no retries
   property var retryDelaysMs: []
   property int retryCount: 0
-  // the current run printed something to decode; a run that ends without (not started, killed, no output, a stream
-  // that never printed a line) fails
+  // the current run printed something to decode; a run that ends without it fails
   property bool decoded: false
   readonly property int outputGraceMs: 1000
 
@@ -87,8 +86,7 @@ QtObject {
     }
   }
 
-  // a run still going when the delay ends (one started by a refresh meanwhile) reports for itself; a retry dropped
-  // here would end the backoff with the error left on screen
+  // a run still going reports for itself; dropping the retry here would end the backoff with the error on screen
   property Timer retryTimer: Timer {
     onTriggered: {
       if (proc.running) { restart(); return }

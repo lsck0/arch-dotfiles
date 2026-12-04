@@ -1,5 +1,4 @@
-# Running another program only for its exit code or a toast, for scripts that run from the checkout; a copy outside it
-# (dispatcher.d, /usr/local/bin, the lock's command dir) keeps its own.
+# Exit code and toast helpers for checkout scripts; copies in dispatcher.d, /usr/local/bin, the lock dir keep their own.
 
 # Whether argv ran and exited 0; its output is dropped.
 export def --wrapped succeeds [...argv]: nothing -> bool {

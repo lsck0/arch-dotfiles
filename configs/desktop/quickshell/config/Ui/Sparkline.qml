@@ -13,7 +13,7 @@ Item {
   property real maxValue: 0
   property color color: Colors.accent
   property real lineWidth: 1.6
-  property real fillAlpha: 0.22
+  readonly property real fillAlpha: 0.22
   property bool glow: false
   readonly property real dotLift: 0.35
 

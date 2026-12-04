@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Only the pinned models stay: the prune keeps the pins and the context variants and removes everything else, SMALL
-# (the variants' base) included. A pull happens only for a manifest whose sha256 is the pin, and a pull that lands
-# another digest is removed. ollama is a stub logging its argv; the registry and the local digest are injected.
+# Only the pins and their context variants stay, SMALL included; a pull landing another digest is removed.
 
 use std/assert
 use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT SHORT_CONTEXT models-stale manifest-pinned pull-pinned]

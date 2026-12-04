@@ -1,6 +1,5 @@
 #!/bin/sh
-# Reloads the config of every ghostty process by its own bus connection: the well-known name belongs to the single
-# instance alone, and one started with --gtk-single-instance=false (the autostart window) would keep the old config.
+# Per bus connection: the well-known name misses a --gtk-single-instance=false ghostty (the autostart window).
 set -eu
 
 busctl --user --no-legend list | while read -r name _ process _; do

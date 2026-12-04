@@ -18,7 +18,7 @@ local JSON_SCHEMAS = {
     },
 }
 
--- taplo's default catalog (schemastore's) no longer parses in taplo 0.10, so no catalog and the files named here
+-- taplo 0.10 cannot parse its default catalog (schemastore's): no catalog, only the files named here
 local TOML_SCHEMAS = {
     ["(^|/)Cargo\\.toml$"] = "https://json.schemastore.org/cargo.json",
     ["(^|/)pyproject\\.toml$"] = "https://json.schemastore.org/pyproject.json",
@@ -45,8 +45,7 @@ local PRETTIER_CONFIGS = {
     "prettier.config.mjs",
     "prettier.config.ts",
 }
--- formatted on save only under a project's prettier config: the personal one rewraps prose and tables, and the
--- dotfiles gate (scripts/lib/gate.nu) leaves these alone
+-- the personal prettier config rewraps prose and tables, and the dotfiles gate leaves these alone
 local PROJECT_FORMAT_FILETYPES = { json = true, jsonc = true, markdown = true }
 -- lazy writes it one entry per line and rewrites it on every update
 local FORMAT_SKIP_NAMES = { ["lazy-lock.json"] = true }
@@ -88,8 +87,7 @@ return {
             { "Sebastian-Nielsen/better-type-hover", opts = {} },
             { "dmmulroy/ts-error-translator.nvim", opts = {} },
         },
-        -- mason's bin on PATH from startup, not from its first buffer: conform, :checkhealth and jobs started before
-        -- a file is read find the tools; setup skips its own prepend so the entry is not doubled
+        -- at startup, so conform and jobs before any buffer find the tools; setup skips its own prepend
         init = function()
             vim.env.PATH = vim.fn.stdpath("data") .. "/mason/bin:" .. vim.env.PATH
         end,
@@ -186,12 +184,10 @@ return {
             })
             vim.lsp.enable("nushell")
 
-            -- quickshell imports its own config as qs.*: the same qs link the lint gate (scripts/lib/gate.nu) gives
-            -- qmllint, else every qs import and the types it brings are unresolved
+            -- quickshell imports its config as qs.*: the link gate.nu gives qmllint, else qs imports are unresolved
             if vim.fn.executable("qmlls6") == 1 then
                 local qml_imports = vim.fn.stdpath("cache") .. "/qmlls-imports"
                 local qs_tree = require("lib.dotfiles") .. "/configs/desktop/quickshell/config"
-                -- a link left from before the tree moved into config/ is replaced
                 if vim.uv.fs_readlink(qml_imports .. "/qs") ~= qs_tree then
                     vim.fn.mkdir(qml_imports, "p")
                     vim.uv.fs_unlink(qml_imports .. "/qs")
@@ -244,10 +240,37 @@ return {
                     "vue",
                     "svelte",
                 },
+                -- lspconfig's .git fallback attaches to every repo and walks its vendored trees
+                root_dir = function(bufnr, on_dir)
+                    local util = require("lspconfig.util")
+                    local fname = vim.api.nvim_buf_get_name(bufnr)
+                    local markers = {}
+                    for _, base in ipairs({ "tailwind.config", "postcss.config" }) do
+                        for _, ext in ipairs({ "js", "cjs", "mjs", "ts" }) do
+                            table.insert(markers, base .. "." .. ext)
+                        end
+                    end
+                    markers = util.insert_package_json(markers, "tailwindcss", fname)
+                    local root = vim.fs.root(bufnr, markers)
+                    if root then
+                        on_dir(root)
+                    end
+                end,
             })
 
-            -- root at the typos config, else its allowlist is ignored; it takes every filetype, so a snacks bigfile is
-            -- kept from it (the file's whole text would go to the server)
+            -- only for a file that imports a css module, not every js/ts file under a package.json
+            vim.lsp.config("cssmodules_ls", {
+                root_dir = function(bufnr, on_dir)
+                    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+                    for _, line in ipairs(lines) do
+                        if line:find("%.module%.%a+['\"]") then
+                            return on_dir(vim.fs.root(bufnr, { "package.json" }))
+                        end
+                    end
+                end,
+            })
+
+            -- root at the typos config, else its allowlist is ignored; bigfiles stay out: their whole text goes to it
             local typos_roots = { ".typos.toml", "_typos.toml", "typos.toml", ".git" }
             vim.lsp.config("typos_lsp", {
                 root_dir = function(bufnr, on_dir)
@@ -258,8 +281,7 @@ return {
                     if root then
                         return on_dir(root)
                     end
-                    -- without a root lsp.start looks the markers up again a tick later, on a buffer a session load
-                    -- may have wiped by then ("Invalid buffer id")
+                    -- else lsp.start reruns the lookup a tick later, on a buffer a session load may have wiped
                     vim.schedule(function()
                         if vim.api.nvim_buf_is_valid(bufnr) then
                             on_dir(nil)
@@ -366,8 +388,7 @@ return {
                     },
                 },
                 handlers = {
-                    -- texlab takes the first didOpen before it pulled these settings, so chktex skips the opened
-                    -- file; a didSave once they are answered runs it
+                    -- texlab takes the first didOpen before these settings, so chktex skips that file until a didSave
                     ["workspace/configuration"] = function(err, params, ctx)
                         local answer = vim.lsp.handlers["workspace/configuration"](err, params, ctx)
                         vim.schedule(function()
@@ -454,8 +475,7 @@ return {
             end, "--config=", "ruff.toml")
             formatters.ruff_format = { prepend_args = ruff }
             formatters.ruff_organize_imports = { prepend_args = ruff }
-            -- plain text has no formatter of its own: fmt rewraps lines past 120 and never joins short ones, so lists,
-            -- tables and hand-broken lines survive
+            -- fmt rewraps lines past 120 and never joins short ones, so lists, tables and hand-broken lines survive
             formatters.fmt_text = {
                 command = "fmt",
                 args = { "--split-only", "--width=120", "--goal=120" },

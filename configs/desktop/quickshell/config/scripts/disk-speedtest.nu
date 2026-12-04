@@ -1,5 +1,4 @@
 #!/usr/bin/env -S nu --no-config-file
-# one JSON line each: {disk}, then {read} and {write} in MB/s once a second and a final average, or {error}
 # runs as a transient unit: a closed reader ends it and ExecStopPost removes the test files
 
 const PHASE_SECONDS = 8

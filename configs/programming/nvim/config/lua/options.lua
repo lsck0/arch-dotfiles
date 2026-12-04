@@ -85,8 +85,7 @@ vim.g.loaded_ruby_provider = 0
 if vim.g.neovide then
     vim.g.neovide_scale_factor = 1.0
     vim.g.neovide_theme = "auto"
-    -- near-solid: code over a busy wallpaper at the terminals' glass opacity is hard to read; a terminal nvim keeps the
-    -- terminal's own background
+    -- near-solid: code over a busy wallpaper is hard to read at the terminals' glass opacity
     vim.g.neovide_normal_opacity = 0.92
     vim.g.neovide_remember_window_size = true
     vim.g.neovide_hide_mouse_when_typing = true

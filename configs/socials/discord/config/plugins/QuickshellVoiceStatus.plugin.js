@@ -55,8 +55,7 @@ module.exports = class QuickshellVoiceStatus {
     };
   }
 
-  // SelectedChannelStore only knows guild voice channels; a DM or group call has no guild voice channel, so fall back
-  // to the RTC connection, which tracks both
+  // SelectedChannelStore knows only guild voice channels: a DM or group call falls back to the RTC connection
   _voiceChannelId() {
     const s = this._stores;
     return s?.selected?.getVoiceChannelId?.() || s?.rtc?.getChannelId?.() || null;
@@ -149,8 +148,7 @@ module.exports = class QuickshellVoiceStatus {
     this._publish();
   }
 
-  // Looked up per command, not once at start: Discord loads its audio and voice actions lazily and renames their
-  // module's keys between client builds. The flux action is the fallback when no module exposes the function.
+  // per command, not at start: Discord loads these modules lazily and renames their keys between builds
   _invoke(name, isActions, fluxAction) {
     const W = BdApi.Webpack;
     try {
@@ -280,8 +278,7 @@ module.exports = class QuickshellVoiceStatus {
       if (this._fs.existsSync(this._commandPath)) this._fs.unlinkSync(this._commandPath);
     } catch (e) {}
 
-    // betterdiscord's fs.watch returns only {close}, no event emitter: the watcher is kept for stop() to close, else a
-    // reloaded plugin leaves it running the old code
+    // betterdiscord's fs.watch returns only {close}: kept for stop(), else a reloaded plugin runs the old code
     try {
       this._commandWatcher = this._fs.watch(this._runtimeDir, (event, name) => {
         if (name === COMMAND_FILE) this._pollCommands();

@@ -28,7 +28,7 @@ BarWidget {
   readonly property bool hasGpuPct: stats.gpuPct !== null
   readonly property bool hasVram: stats.gpuVendor !== "intel" && stats.vramTotalMb > 0
   readonly property real vramPct: hasVram ? stats.vramUsedMb / stats.vramTotalMb * 100 : 0
-  readonly property real pricePerKwh: 0.35
+  readonly property real pricePerKwh: Prefs.electricityPricePerKwh
   property var cpuHist: []
   property var gpuHist: []
   property var memHist: []
@@ -36,9 +36,7 @@ BarWidget {
   property var vramHist: []
   // the bar sparkline's floor: an idle desktop's few percent stay flat instead of filling the range
   readonly property real cpuSparkFloor: 25
-  readonly property var loadThresholds: [60, 80, 92]
   readonly property var tempThresholds: [60, 75, 85]
-  readonly property int batteryLowPercent: 15
   readonly property var batteryDevice: UPower.displayDevice
   readonly property bool batteryPresent: batteryDevice && batteryDevice.isPresent === true
   readonly property bool onBattery: UPower.onBattery === true
@@ -49,15 +47,14 @@ BarWidget {
     "PendingCharge": UPowerDeviceState.PendingCharge
   })
   readonly property real batteryFraction: BatteryModel.batteryFraction(batteryDevice)
-  readonly property bool batteryLow: batteryPresent && onBattery && batteryFraction * 100 <= batteryLowPercent
+  readonly property bool batteryLow: batteryPresent && onBattery && batteryFraction * 100 <= Util.batteryLowPercent
   readonly property string batteryIcon: BatteryModel.batteryIcon(batteryDevice, onBattery, upowerStates)
   readonly property string batteryTime: {
     if (!batteryPresent) return ""
     return BatteryModel.formatDuration(onBattery ? batteryDevice.timeToEmpty : batteryDevice.timeToFull)
   }
   readonly property int statsIntervalS: onBattery ? 15 : 5
-  // the top lists show in the panel only: system-stats.nu walks /proc for them while the panel is open and for
-  // topLingerMs after, so hovering in and out does not respawn it each time
+  // top lists only while the panel shows and topLingerMs after, so hovering in and out does not respawn system-stats.nu
   readonly property int topLingerMs: 30000
   property bool topWanted: false
   // with the new arguments at once: quickshell starts a Process again when its old one has exited
@@ -91,7 +88,7 @@ BarWidget {
   }
 
   function critLoad(pct) {
-    return Util.level(pct, loadThresholds)
+    return Util.level(pct, Util.loadThresholds)
   }
 
   function critTemp(t) {

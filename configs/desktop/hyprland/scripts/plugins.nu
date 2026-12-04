@@ -17,9 +17,7 @@ def out-dir []: nothing -> path { xdg data hypr-plugins }
 
 const VERSION_H = "/usr/include/hyprland/src/version.h"
 
-# Installed vs running hyprland ABI: they differ between an upgrade and the relogin. The ABI is the commit plus the
-# major.minor of its libraries (PluginAPI.hpp's version check), so a rebuild against a new hyprgraphics changes it
-# while the commit stays.
+# Installed hyprland ABI: the commit plus its libraries' major.minor (PluginAPI.hpp), so a hyprgraphics bump changes it.
 def abi-installed []: nothing -> string {
     try {
         let defs = open --raw $VERSION_H | parse --regex '#define (?<k>[A-Z_]+)\s+"(?<v>[^"]*)"' | transpose --header-row --as-record
@@ -58,8 +56,7 @@ def build [plugin: record, hyprland: string]: nothing -> nothing {
     if not ($src | path join .git | path exists) { ^git clone --quiet $plugin.url $src }
     if (do { ^git -C $src cat-file -e $"($plugin.commit)^{commit}" } | complete).exit_code != 0 { ^git -C $src fetch --quiet origin }
     ^git -C $src checkout --quiet --force $plugin.commit
-    # the map names older hyprlands; one it lacks builds at the pinned commit itself, hyprpm's own rule, and a broken
-    # pairing fails the make below instead of loading
+    # a hyprland the map lacks builds at the pinned commit (hyprpm's rule); a broken pairing fails make, not the load
     let mapped = plugin-commit $src (abi-commit $hyprland)
     if $mapped == null {
         print --stderr $"($plugin.name): no map entry for hyprland (abi-commit $hyprland), built at the pinned commit"
@@ -124,8 +121,7 @@ def plugins-load [hyprland: string]: nothing -> nothing {
     if ($loaded | is-not-empty) { hyprland-reload }
 }
 
-# The login run and a dot apply share the checkout and the output dir, so each verb reruns itself under one lock;
-# true in the caller, which then stops.
+# Reruns the verb under one lock (login run and dot apply share checkout and output dir); true in the caller.
 def relaunch-locked [verb?: string]: nothing -> bool {
     if $env.PLUGINS_LOCKED? != null { return false }
     mkdir (cache-dir)

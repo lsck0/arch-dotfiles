@@ -8,7 +8,7 @@ const STOCK = "/usr/bin/spotify"
 const APPARMOR_ENABLED = "/sys/module/apparmor/parameters/enabled"
 const WAYLAND_FLAGS = [--enable-features=UseOzonePlatform --ozone-platform=wayland]
 
-# loudness normalization, merged here since spotify rewrites its prefs on exit, so dot's apply only lands while it is closed
+# merged at launch: spotify rewrites its prefs on exit, so dot's apply lands only while it is closed
 const LOUDNESS = {audio.normalize_v2: "true", audio.loudness.environment: "1"}
 
 def loudness-merge []: nothing -> nothing {
@@ -33,6 +33,7 @@ def --wrapped main [...args: string]: nothing -> nothing {
         }
         let apparmor = file-trim $APPARMOR_ENABLED
         if $apparmor != "Y" { exec $copy ...$flags ...$args }
+        print --stderr "spotify-launch: the spotify AppArmor profile is not loaded, running stock spotify without the patched copy"
     }
     exec $STOCK ...$flags ...$args
 }

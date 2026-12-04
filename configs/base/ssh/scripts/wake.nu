@@ -1,5 +1,4 @@
-# Waking the desktop through the homelab router's wol-pc (base/ssh.wake_router) and waiting for its sshd behind the
-# knock: wake-pc's whole job and offload's connect. All over ipv4: fw-inbound's knock sets hold ipv4 addresses only.
+# Wake through the router's wol-pc and wait for sshd behind the knock; ipv4 only: the knock sets hold ipv4 only.
 use ../../../../scripts/lib/state.nu [file-lines]
 use ../../../../scripts/lib/usage.nu [die]
 
@@ -19,9 +18,7 @@ export def reach-blocker [at_home: bool, wg_up: bool, route_dev: string]: nothin
     }
 }
 
-# The router address that sends the wake packet: the lan one at home, the tunnel one away, null when none fits.
-# Away, the lan address is unrouted, or a foreign lan on the same subnet (every fritzbox hands out 192.168.178.0/24)
-# answers it instead.
+# The router address that sends the wake packet: lan at home, tunnel away (a foreign fritzbox shares the subnet).
 export def router-address [config: record, at_home: bool, route_dev: string]: nothing -> any {
     if $config.router == null { return null }
     if $at_home { return $config.router }
@@ -62,11 +59,11 @@ export def knock-open [config: record, tries: int]: nothing -> bool {
     false
 }
 
-# Sends the wake packet through the router and waits until the knock opens config.host's sshd; dies when nothing can
-# wake it or it stays silent. config: host, port, knock, router, router_tunnel, unlock_port (base/boot/remote-unlock's
-# initramfs sshd, null for none). A host woken from power-off stops at its LUKS prompt there: --unlock-interactive
-# asks for the passphrase once and waits on, otherwise it dies naming the command.
-export def host-wake [config: record, --unlock-interactive]: nothing -> nothing {
+# Wakes config.host through the router and waits until the knock opens its sshd; dies when it cannot.
+export def host-wake [
+    config: record
+    --unlock-interactive # at the initramfs LUKS prompt (unlock_port) ask once and wait, else die naming the command
+]: nothing -> nothing {
     let home = at-home
     let wg = wg-up
     if not $home and not $wg { die (reach-blocker $home $wg "") }

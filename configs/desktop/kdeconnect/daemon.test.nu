@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The D-Bus activation file and the unit it hands the start to agree on bus name, unit and binary, and the unit
-# refuses a start outside a graphical session.
+# The D-Bus activation file and its unit agree, and the unit refuses a start outside a graphical session.
 
 use std/assert
 

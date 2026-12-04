@@ -2,8 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
-// The shell's options link writes into prefs.json (prefs-config in mod.nu). A missing file or key keeps the default,
-// today's behaviour.
+// prefs.json from prefs-config in mod.nu; a missing file or key keeps the default
 QtObject {
   id: root
 
@@ -18,6 +17,9 @@ QtObject {
   property string notificationPosition: "right"
   property bool barSpectrum: true
   property string trayDefault: "drawer"
+  // electricity_price_per_kwh's default in mod.nu, in euro
+  readonly property real electricityPriceDefault: 0.35
+  property real electricityPricePerKwh: electricityPriceDefault
 
   property WatchedFile file: WatchedFile {
     path: Quickshell.shellDir + "/prefs.json"
@@ -38,5 +40,7 @@ QtObject {
     root.notificationPosition = prefs.notificationPosition === "left" ? "left" : "right"
     root.barSpectrum = flag("barSpectrum", true)
     root.trayDefault = ["pinned", "hidden"].indexOf(prefs.trayDefault) >= 0 ? prefs.trayDefault : "drawer"
+    const price = prefs.electricityPricePerKwh
+    root.electricityPricePerKwh = typeof price === "number" && price >= 0 ? price : root.electricityPriceDefault
   }
 }

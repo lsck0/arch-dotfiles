@@ -1,15 +1,14 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [prefs-load]
+use ($HERE | path join ../../../scripts/lib/shell.nu) [dotfiles-repo prefs-load]
 
 const SCRIPT_RELATIVE = "configs/programming/trmnl-claude/scripts/trmnl-claude.nu"
 const TIMEOUT = "60s"
 const TIMEOUT_EXIT_CODE = 124
 
 def main [] {
-    let repo = $env.DOTFILES? | default ($nu.home-dir | path join projects arch-dotfiles)
-    let script = $repo | path join $SCRIPT_RELATIVE
+    let script = dotfiles-repo | path join $SCRIPT_RELATIVE
     let claude = [($nu.home-dir | path join .claude) ($nu.home-dir | path join .config claude)] | any { path exists }
     if not $claude or not ($script | path exists) {
         print "{}"

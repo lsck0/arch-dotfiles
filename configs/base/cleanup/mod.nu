@@ -23,11 +23,8 @@ export const options = {
     }
 }
 
-# scripts/lib/fetch.nu's pinned downloads, as root and as the user; it touches a blob on reuse, so the age counts
-# from the last apply that needed it
+# fetch.nu touches a blob on reuse, so the age counts from the last apply that needed it
 const FETCH_CACHE_AGE = "60d"
-const FETCH_CACHE_ROOT = "/var/cache/dotfiles/fetch"
-const FETCH_CACHE_USER = "%C/dotfiles/fetch"
 
 def fetch-cache-rule [dir: string]: nothing -> string { $"e ($dir) - - - ($FETCH_CACHE_AGE)\n" }
 
@@ -38,14 +35,14 @@ export def system [cfg: record] {
             --then (unit-restart systemd-journald.service))
         # read by rootless podman too; a container already created keeps the driver it was made with
         (file-copy config/containers-log.conf /etc/containers/containers.conf.d/10-log.conf)
-        (file-text /etc/tmpfiles.d/dotfiles-fetch.conf (fetch-cache-rule $FETCH_CACHE_ROOT))
+        (file-text /etc/tmpfiles.d/dotfiles-fetch.conf (fetch-cache-rule (cache-dir fetch)))
     ]
 }
 
 export def link [cfg: record] {
     [
         (link-commands scripts/home-sweep.nu)
-        (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule $FETCH_CACHE_USER))
+        (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule (cache-dir fetch)))
         (unit-file services/home-sweep.service)
         (unit-timer home-sweep.timer "Weekly home directory log sweep" --calendar weekly --delay 1h --enable --now)
         (if (which nix-collect-garbage | is-not-empty) {

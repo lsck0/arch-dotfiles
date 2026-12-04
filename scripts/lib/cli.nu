@@ -16,8 +16,7 @@ export def flag [name: string, on: bool]: nothing -> list<string> {
     if $on { [$"--($name)"] } else { [] }
 }
 
-# A command's rows: the table at a terminal; piped, borderless at full width, one row a line, where nushell's own table
-# wraps a cell to 80 columns and grep finds half an id.
+# A command's rows: the table at a terminal, piped one unwrapped row a line so grep finds whole ids.
 export def rows-out []: table -> any {
     let rows = $in
     if (is-terminal --stdout) { $rows } else { $rows | table --theme none --index false --width $ROWS_PIPED_WIDTH }
@@ -57,8 +56,7 @@ export def crash-list [record: any]: nothing -> list<record> {
     [($record | reject --optional others)] ++ ($record.others? | default [])
 }
 
-# The record holding crashes (newest first): the newest at the top level, so a reader of one crash reads it, the rest
-# of the other commands' under `others`; null for none.
+# The record holding crashes (newest first): the newest at the top level, the rest under `others`; null for none.
 def crash-record [crashes: list<record>]: nothing -> any {
     if ($crashes | is-empty) { return null }
     let rest = $crashes | skip 1
@@ -70,8 +68,7 @@ def crash-save [file: path, crashes: list<record>]: nothing -> nothing {
     if $record == null { rm --force $file } else { $record | to json | save --force $file }
 }
 
-# Whether a run of <name> that goes through resolves crash c: a --read-only run (`dot internal theme list`,
-# `dot set --json`) only a read-only crash, a writer of that name still fails.
+# Whether a run of <name> that went through resolves crash c; a --read-only run resolves only a read-only crash.
 def crash-resolves [c: record, name: string, read_only: bool]: nothing -> bool {
     $c.command? == $name and (not $read_only or ($c.read_only? | default false))
 }
@@ -83,8 +80,7 @@ export def crash-retire [name: string, --read-only]: nothing -> nothing {
     if ($crashes | any {|c| crash-resolves $c $name $read_only }) { crash-save $crash ($crashes | where {|c| not (crash-resolves $c $name $read_only) }) }
 }
 
-# One logged run, crash.json on error, which the command's next run that goes through retires. --read-only and
-# --background runs never replace the last apply.
+# One logged run, crash.json on error until a later run goes through; --read-only, --background keep the last apply.
 export def guarded [name: string, body: closure, --read-only, --background]: nothing -> any {
     if not $read_only { supervise }
     run-begin $name --read-only=($read_only or $background) | ignore
@@ -123,24 +119,21 @@ export def guarded [name: string, body: closure, --read-only, --background]: not
     }
 }
 
-# The variables an agent harness sets in its shells (Claude Code, generic, Gemini, Copilot); the shell rcs spell them too.
+# The variables agent harnesses (Claude Code, Gemini, Copilot) set in their shells; the shell rcs spell them too.
 const AGENT_MARKERS = [CLAUDECODE AI_AGENT GEMINI_CLI COPILOT_CLI_BINARY_VERSION]
 
 def agent-session []: nothing -> bool {
     $AGENT_MARKERS | any {|name| $env | get --optional $name | is-not-empty }
 }
 
-# How this process reaches root: sudo at a terminal a person sees, pkexec's dialog in a graphical session otherwise,
-# null with neither. An agent's shell (Luca's ! commands in Claude Code too) holds a terminal nobody sees, so sudo's
-# touch cue and password prompt would land there unread; its dialog is visible and asks the same key.
+# How this process reaches root: sudo at a seen terminal, else pkexec; an agent's terminal is unseen, so pkexec there.
 export def root-runner []: nothing -> any {
     let seen_terminal = (is-terminal --stdin) and not (agent-session)
     let graphical = ($env.WAYLAND_DISPLAY? | is-not-empty) or ($env.DISPLAY? | is-not-empty)
     if $seen_terminal { "sudo" } else if $graphical and (which pkexec | is-not-empty) { "pkexec" } else { null }
 }
 
-# Held by every writer of modules/<id>/theme.nuon outside a dot apply: dot-theme.service's theme apply and an unlink's
-# theme row. Taken after run.lock, never before, and dot apply, which waits on that unit, never takes it.
+# Held by writers of theme.nuon outside dot apply; taken after run.lock, never before, and never by dot apply.
 export def theme-locked []: nothing -> nothing {
     state-lock-hold theme.lock "a theme switch is running"
 }

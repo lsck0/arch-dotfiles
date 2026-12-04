@@ -9,8 +9,7 @@ hl.config({
         repeat_delay = platform.input.repeat_delay,
         numlock_by_default = platform.input.numlock,
         follow_mouse = platform.pointer.follow_mouse,
-        -- a new tile reflows the layout under a resting cursor; with refocus on, the next touchpad jitter hands focus to
-        -- whatever window now sits there, so a freshly opened terminal loses it. Focus follows only on crossing a border
+        -- on, a new tile's reflow under a resting cursor plus touchpad jitter steals the fresh window's focus
         mouse_refocus = false,
         sensitivity = platform.pointer.sensitivity,
         accel_profile = platform.pointer.accel_profile,
@@ -23,7 +22,7 @@ hl.config({
             scroll_factor = platform.input.scroll_factor,
         },
         tablet = {
-            -- set globally: the compositor's "-1" suffix on the two pen interfaces is unstable (configs/desktop/tablet/)
+            -- set globally: the compositor's "-1" suffix on the two pen interfaces is unstable (desktop/tablet)
             output = platform.main_monitor,
         },
     },

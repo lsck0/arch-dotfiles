@@ -5,11 +5,7 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import "Palette.js" as Palette
 
-// The player the bar shows, its cover art fetched once for every screen, the accent taken from that art while it plays,
-// and the `media` IPC target the media keys drive, so keys, bar and agents act on the same player.
-//
-// The shown player: the pinned one; else the playing one that started last; else, with all paused, the one shown
-// before; else the one that played last. A pin holds until it is clicked off or its player vanishes.
+// shown player: pinned; else last started playing; else, all paused, the one shown before; else the last played
 Singleton {
   id: root
 
@@ -30,8 +26,7 @@ Singleton {
     return String(p.dbusName || "").indexOf(browserIntegrationBus) !== -1
   }
 
-  // OBS's own browser sources and an app's idle media session (a closed tab, a chat client's webview: no title, not
-  // playing) are not media to show
+  // OBS's browser sources and idle media sessions (a closed tab, a chat webview: no title, not playing) are no media
   function isNoise(p) {
     var name = String(p.identity || "") + " " + String(p.desktopEntry || "")
     if (/\bobs\b|obsproject/i.test(name)) return true
@@ -141,8 +136,7 @@ Singleton {
 
   readonly property string artCacheDir: Paths.runtimeDir + "/quickshell-mediaart"
   readonly property int artCacheKeep: 50
-  // the cache sits in the runtime tmpfs: curl >= 8.4 aborts at this size even without a sent length, and its exit
-  // code throws the partial body away
+  // curl >= 8.4 aborts at this size even without a sent length, and its exit code throws the partial body away
   readonly property int artBytesMax: 10 * 1024 * 1024
   readonly property string artFetchCheck: "[ -e /run/trusted-network ]"
     + " && ! ip link show proton0 >/dev/null 2>&1 && ! ip link show wg0 >/dev/null 2>&1"
@@ -151,8 +145,7 @@ Singleton {
 
   // a local file url the art Image loads, empty while a remote cover is fetched or when there is none
   property string artSource: ""
-  // the url the next fetch is for, and the one the running or last fetch started with: an exit of a fetch for an
-  // earlier url never sets the source
+  // the next fetch's url and the running or last one's: an exit of a fetch for an earlier url never sets the source
   property string artFetchedUrl: ""
   property string artRunUrl: ""
   property int artTries: 0
@@ -242,8 +235,7 @@ Singleton {
     onExited: root.pickAccent()
   }
 
-  // the picked colour held at the theme accent's stroke contrast and, for text, at Colors.textFor's; null while
-  // nothing plays or the art gives no colour, so a media surface binds `MediaState.artAccent ?? Colors.accent`
+  // null while nothing plays or the art has no colour, so a surface binds `MediaState.artAccent ?? Colors.accent`
   readonly property var artAccent: {
     if (!root.playing || !root.artPicked) return null
     var bg = Colors.background

@@ -51,10 +51,7 @@ def claude-steps [dir: path, probe: path]: nothing -> list<any> {
     ]
 }
 
-# A link to the fetched checkout, so a commit bump reaches gemini with the fetch. Not `extensions install <url>`: gemini
-# 0.71.1 clones with GIT_CONFIG_SYSTEM set in its own safe env, which its bundled simple-git then refuses
-# ("Use of "GIT_CONFIG_SYSTEM" is not permitted"). An earlier git install is the orphaned `caveman gemini <commit>`
-# step, whose undo uninstalls it before the link goes in.
+# Links the fetched checkout: gemini's own `extensions install <url>` trips its simple-git on GIT_CONFIG_SYSTEM.
 def gemini-step [dir: path, probe: path]: nothing -> record {
     let ext = $nu.home-dir | path join .gemini extensions caveman
     let meta = json-load ($ext | path join .gemini-extension-install.json)

@@ -253,8 +253,7 @@ BorderSurface {
           elide: Text.ElideRight
           maximumLineCount: Math.max(1, root.bodyLines)
 
-          // Qt's ellipsis only marks a line cut in the middle: a body cut where a line ends shows none, so the last
-          // shown line gets one here, right after its text (a cut mid-line fills the width and leaves no room for it)
+          // Qt elides only a mid-line cut: a body cut at a line end gets its ellipsis here, after the text
           property real cutX: -1
           property real cutY: 0
           onLineLaidOut: function (line) {

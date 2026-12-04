@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for repository-url and repository-name: urls kept, user/repo to github, anything else refused. And
-# repository-find-under on a real tree: checkouts, bare repos and linked worktrees, never a submodule, a pruned dir or
-# what lies past the depth.
+# Urls kept, user/repo to github; the walk finds checkouts, bare repos and worktrees, never a submodule or past depth.
 use repository.nu [repository-url repository-name repository-find-under]
 use state.nu [tmp-dir-run]
 use std/assert

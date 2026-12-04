@@ -48,9 +48,7 @@ export def relocate []: nothing -> nothing {
     }
 }
 
-# The login alone decides a new copy: the launcher rewrites the other tables (caches, instances) on every start, and
-# each copy is the whole database in the secrets repo's history. Immutable for the saved copy: a plain open of a wal
-# database leaves -shm and -wal files beside it.
+# Login tables only (the rest churn every start); immutable on the saved copy: a plain open leaves -shm and -wal files.
 def logins [db: string]: nothing -> record {
     ^sqlite3 $db ...($LOGIN_TABLES | each { $"select * from ($in) order by 1" }) | complete | select exit_code stdout
 }

@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file -I @DOTFILES@/scripts/lib
-# knock (base/nftables/config/fw-inbound.nft), then ssh to the real sshd on base/ssh's port; 22 is a tarpit. All over ipv4:
-# fw-inbound's knock sets hold ipv4 addresses only
+# knock, then ssh to the hidden port; 22 is a tarpit. All ipv4: fw-inbound's knock sets hold ipv4 addresses only
 
 const REPO = "@DOTFILES@"
 use secrets.nu [secret-is-plaintext]

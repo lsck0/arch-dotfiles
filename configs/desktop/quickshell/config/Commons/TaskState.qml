@@ -6,8 +6,7 @@ import Quickshell.Io
 Singleton {
   id: root
 
-  // the open panel polls; closed, the db watch below brings every change, the due texts are re-derived from the last
-  // export, and a rare export catches what changes without a db write (a wait: date passing, a recurrence)
+  // the open panel polls; closed, the db watch brings changes and a rare export catches a passing wait: or a recurrence
   readonly property int refreshMs: 3 * 60 * 1000
   readonly property int refreshClosedMs: 30 * 60 * 1000
   readonly property int dueSoonMs: 15 * 60 * 1000
@@ -21,7 +20,7 @@ Singleton {
   readonly property int msPerDay: 24 * msPerHour
   // a sync or another task process holds the db: one retry after this
   readonly property int lockRetryMs: 2000
-  // a change from outside the shell (launcher capture, sync, the CLI) lands in the db file; its burst of writes is one refresh
+  // a change from outside the shell lands in the db file; its burst of writes is one refresh
   readonly property int dbSettleMs: 500
   readonly property string dbPath: Paths.envDir("TASKDATA", Paths.home + "/.task") + "/taskchampion.sqlite3"
 
@@ -30,12 +29,11 @@ Singleton {
   property var tasks: []
   property var exported: []
   property bool loaded: false
-  // a failed change stays shown until the next change succeeds or the panel closes; an export error clears on the next export
+  // a failed change stays shown until the next one succeeds or the panel closes
   property string actionError: ""
   property string exportError: ""
   readonly property string errorText: actionError || exportError
-  // the done, delete, start and stop changes undo can still revert, newest last: {uuid, desc, op}; lastAction is the
-  // one the next undo takes
+  // changes undo can still revert, newest last: {uuid, desc, op}; lastAction is the one the next undo takes
   property var undoStack: []
   readonly property int undoCountMax: 20
   readonly property var lastAction: undoStack.length > 0 ? undoStack[undoStack.length - 1] : null
@@ -63,8 +61,7 @@ Singleton {
     return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))
   }
 
-  // a date as the command line takes it: the day alone at local midnight as dd.mm.yy (rc.dateformat), with a time
-  // as ISO, the one form taskwarrior reads with a time beside d.m.y
+  // a bare day as dd.mm.yy (rc.dateformat), with a time as ISO: the one timed form taskwarrior reads beside d.m.y
   function cmdDate(value) {
     var d = twDate(value)
     if (!d) return ""
@@ -94,9 +91,7 @@ Singleton {
     return !!attr && root.editFields.concat(root.editFieldsExtra).some(function (f) { return f.indexOf(attr[1]) === 0 })
   }
 
-  // The edited command against the task: only what changed, a field or tag deleted from the line cleared. The
-  // description is the line up to its tail of fields and tags, never shorter than the task's own description when
-  // the line still starts with it, and goes as one description: argument, so its words stay as written.
+  // only what changed; the description stays one description: argument so its words stay as written
   function editArgs(task, text) {
     var list = root.words(text)
     var desc = root.words(task.desc)
@@ -160,8 +155,7 @@ Singleton {
     return "@" + root.dayText(d) + (timed ? " " + Qt.formatDateTime(d, Util.timeFormat) : "")
   }
 
-  // timew exports tags sorted: every tag counts, the description is the join key back to a task. `:day` returns every
-  // interval touching today whole, so each counts from midnight on: one left open for days is not days of work today
+  // timew sorts exported tags, so the description is the join key; `:day` returns intervals whole: clip at midnight
   function buildTracked(data) {
     var list = (data && data.length) ? Array.prototype.slice.call(data) : []
     var byTag = {}
@@ -304,7 +298,7 @@ Singleton {
     run(["add"].concat(list), { op: "add", text: text })
   }
 
-  // taskwarrior refuses recur: without a due date, the anchor each instance is scheduled from: the end of today when none is given (today is its midnight, overdue at once)
+  // taskwarrior refuses recur: without a due date; eod, as today's midnight would be overdue at once
   function withRecurDue(list, hasDue) {
     var recurs = list.some(function (w) { return /^recur:\S/.test(w) })
     var due = list.some(function (w) { return /^due:\S/.test(w) })
@@ -397,7 +391,7 @@ Singleton {
       root.exportDone()
     }
     onFailed: function (error) {
-      // keep the last-good list: a transient export failure (a db lock from an overlapping poll) must not blank the widget
+      // keep the last-good list: a transient export failure (a db lock from an overlapping poll) must not blank it
       root.loaded = true
       root.exportError = "task export failed"
       root.exportDone()

@@ -11,6 +11,8 @@ const BELL_GLYPH = "\u{f009e}"
 # AppSearch.qml sets it, so a failed capture reopens the launcher on the typed line
 const LAUNCHER_ENV = "CAPTURE_FROM_LAUNCHER"
 const TASK_SYNC_UNIT = "task-sync.service"
+# reminder.nu's REMINDER_CALLER_NOTIFIES: it prints its failure for capture-fail instead of a second notification
+const REMINDER_CALLER_NOTIFIES_ENV = "REMINDER_CALLER_NOTIFIES"
 
 # the line as typed, in the notification so it can be copied back, and back in the launcher when it came from there
 def capture-fail [glyph: string, title: string, reason: string, line: string]: nothing -> nothing {
@@ -37,7 +39,6 @@ def task-summary [id: string]: nothing -> string {
 }
 
 # --wrapped with untyped words: true, null, -v, --help, 0123 all reach taskwarrior as typed
-# taskwarrior parses project:, due:, scheduled:, priority:, +tag itself; each word stays one argument
 def --wrapped "main task" [...words]: nothing -> nothing {
     let words = $words | each { into string }
     if ($words | is-empty) { error make {msg: "nothing to add"} }
@@ -50,7 +51,7 @@ def --wrapped "main task" [...words]: nothing -> nothing {
     try { ^systemctl --user start --no-block $TASK_SYNC_UNIT o+e>| ignore }
 }
 
-# 90, 10m, 10min, 2h, 1h30m: whole minutes, null when it is not a duration; ReminderFlowModel.js minutesOf reads the same
+# 90, 10m, 2h, 1h30m: whole minutes, null when not a duration; ReminderFlowModel.js minutesOf reads the same
 export def minutes-of [text: string]: nothing -> any {
     let m = $text | parse --regex '(?i)^(?:(?<h>\d+)h)?(?:(?<m>\d+)(?:m|min|mins|minutes)?)?$' | get --optional 0
     # an unmatched optional group reads as null or empty depending on the nu version
@@ -62,8 +63,7 @@ export def minutes-of [text: string]: nothing -> any {
     if $total > 0 { $total } else { null }
 }
 
-# 15:00, 9:05: the next time the clock reads it (today, else tomorrow) as seconds since the epoch, null when it is not
-# a clock time; ReminderFlowModel.js clockNext reads the same
+# 15:00, 9:05: the next epoch the clock reads it, null when not a time; ReminderFlowModel.js clockNext reads the same
 export def clock-next [text: string]: nothing -> any {
     let m = $text | parse --regex '^(?<h>[01]?\d|2[0-3]):(?<m>[0-5]\d)$' | get --optional 0
     if $m == null { return null }
@@ -76,6 +76,13 @@ export def clock-next [text: string]: nothing -> any {
     $at | into int | $in // 1_000_000_000
 }
 
+# a nu error's message is its "x <msg>" line; a plain print -e is its first line
+def stderr-reason [stderr: string]: nothing -> string {
+    let lines = $stderr | lines | str trim | where $it != ""
+    let message = $lines | where $it starts-with "x " | get --optional 0
+    if $message != null { $message | str substring 2.. } else { $lines | get --optional 0 | default "reminder.nu failed" }
+}
+
 def --wrapped "main remind" [duration, ...message]: nothing -> nothing {
     let duration = $duration | into string
     let message = $message | each { into string }
@@ -86,8 +93,8 @@ def --wrapped "main remind" [duration, ...message]: nothing -> nothing {
         capture-fail $BELL_GLYPH "Reminder not set" $"not a duration or time: ($duration) \(90, 10m, 2h, 1h30m, 15:00\)" $line
     }
     let when = if $at != null { [at $at] } else { [$minutes] }
-    let r = ^($HERE | path join reminder.nu) ...$when -- ...$message | complete
-    if $r.exit_code != 0 { capture-fail $BELL_GLYPH "Reminder not set" ($r.stderr | str trim | lines | get --optional 0 | default "reminder.nu failed") $line }
+    let r = with-env {$REMINDER_CALLER_NOTIFIES_ENV: "1"} { ^($HERE | path join reminder.nu) ...$when -- ...$message | complete }
+    if $r.exit_code != 0 { capture-fail $BELL_GLYPH "Reminder not set" (stderr-reason $r.stderr) $line }
 }
 
 # one dated heading per day, newest entries at the bottom; nvim and the agents read it as plain markdown
@@ -109,5 +116,5 @@ def --wrapped "main note" [...words]: nothing -> nothing {
 }
 
 def main []: nothing -> nothing {
-    print "capture task <words> | remind <90|10m|2h|1h30m|15:00> <message> | note <words>"
+    print "qs-capture task <words> | remind <90|10m|2h|1h30m|15:00> <message> | note <words>"
 }

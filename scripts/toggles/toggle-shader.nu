@@ -2,7 +2,7 @@
 # Each .frag carries @label/@variants/@animated/@themed headers; any shader costs direct scanout.
 
 use lib.nu [status-record status-print notify state-get state-set shell-call hyprland-instance]
-use ../lib/state.nu [xdg]
+use ../lib/state.nu [xdg save-atomic]
 
 const DAMAGE_FULL = 2
 const DAMAGE_NONE = 0
@@ -88,8 +88,7 @@ def render [entry: string, shader: record]: nothing -> path {
     } | flatten | str join "\n"
     mkdir (render-dir)
     let out = render-dir | path join $"($entry | str replace ':' '@').frag"
-    $"($text)\n" | save --force $"($out).tmp"
-    mv --force $"($out).tmp" $out
+    $"($text)\n" | save-atomic $out
     $out
 }
 
@@ -156,6 +155,5 @@ def "main toggle" [] {
 
 def "main set" [entry: string] { let shaders = shaders; apply (entry-parse $entry $shaders) $shaders }
 
-# Shader: get [--json] prints the entry, list names them, set <entry> or the entry alone applies one (so `get`
-# output round-trips), off removes it, toggle switches between off and the last shader, a bare call toggles.
+# Shader: get [--json], list, set <entry> or the entry alone (get round-trips), off, toggle (off/last; bare call).
 def main [entry?: string] { if $entry == null { main toggle } else { main set $entry } }

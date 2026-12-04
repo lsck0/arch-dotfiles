@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-# BlueZ pairing agent for the shell (Commons/BluetoothAgent.qml). Registers org.bluez.Agent1 as the default agent and
-# speaks JSON lines: each request bluez sends goes to stdout as {id, type, device, name, passkey}, and the shell answers
-# on stdin with {id, accept, value}. Display requests (display-passkey, display-pin) take no answer; cancel withdraws
-# the open request. nushell cannot serve a D-Bus object, hence python with gio.
+# BlueZ pairing agent for Commons/BluetoothAgent.qml over JSON lines; python since nushell cannot serve D-Bus objects.
 
 import json
 import sys

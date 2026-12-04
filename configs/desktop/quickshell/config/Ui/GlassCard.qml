@@ -2,8 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 
-// the one glass every shell card is drawn as: the shell fill over the wallpaper blur, the hairline edge, the chamfer,
-// the corner brackets and the scanlines. Children lie between the fill and the brackets
+// the one card material; children lie between the fill and the corner brackets
 Item {
   id: root
 

@@ -1,12 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-# Table cases for the package gate and the hold on dependents: pure records in, reasons and pending lines out, then
-# pipeline-apply's scheduler over rows that run nothing; what is absent and which link sources are alive against fake
-# tools first on PATH.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pipeline-apply modules-gone secrets-stamp lib-stamp barriers-run input-converged]
+# Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
+use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network secrets-stamp lib-stamp barriers-run input-converged]
 use modules.nu [modules-eval]
-use module.nu [step]
-use cause.nu [cause-hint]
-use online.nu [OFFLINE_PENDING DNS_TLS_PENDING remote-pending]
+use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
 
 const MISSING_HINT = "dot apply --packages"
@@ -177,164 +173,6 @@ def alive-cases [work: path]: nothing -> nothing {
     assert equal (links-alive []) {} "links alive: no sources answers something"
 }
 
-# rows that are no native module (ok, nothing run) or carry a plan error (failed): the scheduler alone decides
-def row [id: string, after: list<string>, --deps: list<string> = [], --pending: string, --error: string]: nothing -> record {
-    {
-        id: $id, dir: "/nonexistent", after: $after, deps: $deps, level: 0, serial: false, lock: null, cfg: {}, options: {}
-        force: false
-        native: ($error != null), skipped: false, input: "", prev: [], actions: [], error: $error, pending: $pending
-    }
-}
-
-def apply-cases []: nothing -> nothing {
-    let planned = [
-        (row g/fine [])
-        (row g/nopkg [] --pending "packages missing: sbctl; dot apply --packages")
-        (row g/broken [] --error "plan: boom")
-        (row g/broken-nopkg [] --error "plan: no tool yet" --pending "packages missing: tool; dot apply --packages")
-        (row g/uses-nopkg [g/nopkg] --deps [g/nopkg])
-        (row g/uses-broken [g/broken] --deps [g/broken])
-        (row g/chain [g/uses-nopkg] --deps [g/uses-nopkg])
-        (row g/uses-fine [g/fine] --deps [g/fine])
-        # a group order alone, no dependency: runs even after a failure
-        (row h/ordered [g/broken g/nopkg])
-    ]
-    let failures = mktemp --tmpdir dot-pipeline-test-XXXXXX
-    let results = with-env {FAILURES_FILE: $failures} { pipeline-apply {platform: {}} $planned link 2 } | reduce --fold {} {|r, acc| $acc | insert $r.id $r }
-    # one line per failed module, the dependents of a failure pending, not failed
-    let lines = open --raw $failures | lines
-    rm --force $failures
-    # a held module that also failed to evaluate reports both
-    assert equal ($lines | sort) ["g/broken link/eval: plan: boom" "g/broken-nopkg link/eval: plan: no tool yet"] $"FAILURES lines: ($lines | to nuon)"
-    let cases = [
-        [id ok pending];
-        [g/fine true false]
-        [g/nopkg true true]
-        [g/broken false false]
-        [g/broken-nopkg false true]
-        [g/uses-nopkg true true]
-        [g/uses-broken true true]
-        [g/chain true true]
-        [g/uses-fine true false]
-        [h/ordered true false]
-    ]
-    for c in $cases {
-        let r = $results | get --optional $c.id
-        assert not equal $r null $"apply ($c.id): no result"
-        if $r.ok != $c.ok or ($r.pending != null) != $c.pending {
-            error make {msg: $"apply ($c.id): ok ($r.ok) pending ($r.pending | to nuon), wants ok ($c.ok) pending ($c.pending)"}
-        }
-    }
-}
-
-# A real module dir: hang leaves a setsid'd grandchild (its pid in a file) and blocks; mark touches a file; its link
-# verb blocks when evaluated with hang = true.
-const FAKE_MODULE = 'use module.nu *
-export def link [cfg: record] { if $cfg.hang { ^sleep 300 }; [] }
-export def hang [pidfile: string] { ^sh -c $"setsid sleep 300 & echo $! > ($pidfile); sleep 300" }
-export def mark [file: string] { touch $file }
-export def hold [file: string] { date now | into int | save $"($file).start"; ^sleep 1; date now | into int | save $"($file).end" }
-export def refuse [code: string] { error make {msg: $"git fetch of https://example.invalid failed: fatal: unable to access: The requested URL returned error: ($code)"} }
-'
-const STEP_BOUND = 2sec
-const EVAL_BOUND = 3sec
-# the bound, TERM's grace, then the scheduler's poll: a hung step returns well within this
-const STEP_WAIT_MAX = 15sec
-
-def fake-module [work: path, name: string]: nothing -> path {
-    let dir = $work | path join $name
-    mkdir $dir
-    $FAKE_MODULE | save --force ($dir | path join mod.nu)
-    $dir
-}
-
-def native-row [id: string, dir: path, actions: list<record>, --deps: list<string> = [], --lock: string]: nothing -> record {
-    {
-        id: $id, dir: $dir, after: $deps, deps: $deps, level: 0, serial: false, lock: $lock, cfg: {}, options: {}, force: false
-        native: true, skipped: false, input: "input", prev: [], actions: $actions, error: null, pending: null
-    }
-}
-
-def step-action [id: string, decl: record]: nothing -> record {
-    {module: $id, kind: step, target: $decl.target, reason: "", decl: $decl, before: null, after: null}
-}
-
-def apply-native [work: path, rows: list<record>, probe: string]: nothing -> record {
-    let failures = $work | path join failures
-    "" | save --force $failures
-    let results = with-env {FAILURES_FILE: $failures, XDG_STATE_HOME: ($work | path join state), DOT_NETWORK_PROBE_URL: $probe, DOT_RUN_ID: ""} {
-        pipeline-apply {platform: {facts: {homelab: false}}, layer: user, repo: $work} $rows link 2
-    }
-    {results: ($results | reduce --fold {} {|r, acc| $acc | insert $r.id $r }), failures: (open --raw $failures | lines)}
-}
-
-def pid-alive [pid: string]: nothing -> bool { ($"/proc/($pid)" | path exists) }
-
-def step-timeout-cases [work: path]: nothing -> nothing {
-    let dir = fake-module $work timeout
-    let pidfile = $work | path join grandchild.pid
-    let start = date now
-    let run = apply-native $work [(native-row t/hang $dir [(step-action t/hang (step hang $pidfile --timeout $STEP_BOUND))])] "file:///"
-    let took = (date now) - $start
-    let r = $run.results | get t/hang
-    assert ($took <= $STEP_WAIT_MAX) $"step timeout: returned after ($took), wants within ($STEP_WAIT_MAX)"
-    assert not $r.ok "step timeout: a hung step counted ok"
-    let wants = $"timed out after ($STEP_BOUND)"
-    assert ($r.error | str contains $wants) $"step timeout: error ($r.error | to nuon), wants it to say ($wants)"
-    assert equal (cause-hint $r.error | get --optional class) "timeout" $"step timeout: ($r.error | to nuon) is no timeout class in HINTS"
-    if ($run.failures | length) != 1 or not ($run.failures.0 | str starts-with "t/hang link/step hang: ") {
-        error make {msg: $"step timeout: FAILURES lines ($run.failures | to nuon)"}
-    }
-    let pid = try { open --raw $pidfile | str trim } catch { "" }
-    assert not equal $pid "" "step timeout: the step never started its grandchild"
-    if (pid-alive $pid) { ^kill -KILL $pid; error make {msg: $"step timeout: the setsid'd grandchild ($pid) outlived the timeout"} }
-}
-
-# Two holders of one lock never overlap; a module without it starts beside the first, where serial would wait.
-def lock-cases [work: path]: nothing -> nothing {
-    let dir = fake-module $work lock
-    let span_of = {|name| let f = $work | path join $name; {start: (open --raw $"($f).start" | into int), end: (open --raw $"($f).end" | into int)} }
-    let rows = [a b c] | each {|n|
-        let id = $"l/($n)"
-        let action = step-action $id (step hold ($work | path join $n))
-        if $n == "c" { native-row $id $dir [$action] } else { native-row $id $dir [$action] --lock rustup }
-    }
-    let run = apply-native $work $rows "file:///"
-    assert equal $run.failures [] $"lock: FAILURES lines ($run.failures | to nuon)"
-    let a = do $span_of a
-    let b = do $span_of b
-    let c = do $span_of c
-    assert (($a.end <= $b.start) or ($b.end <= $a.start)) $"lock: holders of one lock overlapped: a ($a | to nuon), b ($b | to nuon)"
-    assert ($c.start < ([$a.end $b.end] | math min)) $"lock: the unlocked module waited on the lock: c ($c | to nuon)"
-}
-
-def network-cases [work: path]: nothing -> nothing {
-    let dir = fake-module $work network
-    let marker = $work | path join downloaded
-    let reachable = $work | path join reachable
-    touch $reachable
-    let rows = [
-        (native-row n/fetch $dir [(step-action n/fetch (step mark $marker --network))])
-        (native-row n/uses $dir [] --deps [n/fetch])
-    ]
-    let offline = apply-native $work $rows $"file://($work)/unreachable"
-    let fetch = $offline.results | get n/fetch
-    assert ($fetch.ok and $fetch.pending == $OFFLINE_PENDING) $"network offline: ok ($fetch.ok) pending ($fetch.pending | to nuon), wants ok and ($OFFLINE_PENDING)"
-    assert not ($marker | path exists) "network offline: the step ran without the network"
-    assert ($offline.failures | is-empty) $"network offline: FAILURES lines ($offline.failures | to nuon)"
-    let uses = $offline.results | get n/uses
-    assert equal $uses.pending "waits on n/fetch (pending)" $"network offline: the dependent's pending is ($uses.pending | to nuon)"
-    let lines = pending-lines [] [n/fetch n/uses] ($offline.results | values) true
-    assert equal $lines [$"n/fetch: ($OFFLINE_PENDING)" "n/uses: waits on n/fetch (pending)"] $"network offline: pending lines ($lines | to nuon)"
-    let recorded = open ($work | path join state dotfiles modules n fetch link.nuon)
-    assert equal $recorded.input "" "network offline: the module recorded its input, the next apply would skip it"
-    let online = apply-native $work $rows $"file://($reachable)"
-    let fetch = $online.results | get n/fetch
-    assert ($fetch.ok and $fetch.pending == null) $"network online: ok ($fetch.ok) pending ($fetch.pending | to nuon), wants ok, not pending"
-    assert ($marker | path exists) "network online: the step did not run"
-    assert equal ($online.results | get n/uses | get pending) null "network online: the dependent still waits"
-}
-
 def remote-pending-cases []: nothing -> nothing {
     let cases = [
         [name error wants];
@@ -357,55 +195,6 @@ def remote-pending-cases []: nothing -> nothing {
         let got = remote-pending $c.error
         assert equal $got $c.wants $"remote pending ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
     }
-}
-
-def requires-cases [work: path]: nothing -> nothing {
-    let dir = fake-module $work requires
-    let source = $work | path join fetched
-    let marker = $work | path join built
-    let rows = [(native-row r/build $dir [(step-action r/build (step mark $marker --requires $source))])]
-    let absent = apply-native $work $rows "file:///"
-    let build = $absent.results | get r/build
-    let wants = $"waits on ($source), not there yet"
-    assert ($build.ok and $build.pending == $wants) $"requires absent: ok ($build.ok) pending ($build.pending | to nuon), wants ok and ($wants | to nuon)"
-    assert not ($marker | path exists) "requires absent: the step ran without what it requires"
-    assert ($absent.failures | is-empty) $"requires absent: FAILURES lines ($absent.failures | to nuon)"
-    touch $source
-    let present = apply-native $work $rows "file:///"
-    assert (($present.results | get r/build | get pending) == null and ($marker | path exists)) "requires present: the step did not run"
-}
-
-def remote-cases [work: path]: nothing -> nothing {
-    let dir = fake-module $work remote
-    let reachable = $work | path join reachable-remote
-    touch $reachable
-    let rows = [
-        (native-row m/outage $dir [(step-action m/outage (step refuse "503" --network))])
-        (native-row m/gone $dir [(step-action m/gone (step refuse "404" --network))])
-        (native-row m/local $dir [(step-action m/local (step refuse "503"))])
-    ]
-    let run = apply-native $work $rows $"file://($reachable)"
-    let outage = $run.results | get m/outage
-    if not $outage.ok or $outage.pending != "the remote answered 503, retried on the next apply" {
-        error make {msg: $"remote outage: ok ($outage.ok) pending ($outage.pending | to nuon), wants ok and pending on the 503"}
-    }
-    assert not ($run.results | get m/gone | get ok) "remote gone: a 404 counted as the remote's outage"
-    assert not ($run.results | get m/local | get ok) "remote local: a step without --network turned its 503 into pending"
-    let subjects = $run.failures | each { split row " " | first } | sort
-    assert equal $subjects [m/gone m/local] $"remote: FAILURES lines ($run.failures | to nuon), wants m/gone and m/local only"
-}
-
-def eval-timeout-cases [work: path]: nothing -> nothing {
-    let fine = fake-module $work eval-fine
-    let hung = fake-module $work eval-hung
-    let mods = [{id: e/fine, dir: $fine} {id: e/hung, dir: $hung}]
-    let cfgs = {e/fine: {hang: false}, e/hung: {hang: true}}
-    let results = with-env {XDG_STATE_HOME: ($work | path join state)} { modules-eval $mods link $cfgs [] --timeout $EVAL_BOUND }
-        | reduce --fold {} {|r, acc| $acc | insert $r.id $r }
-    assert ($results | get e/fine | get ok) $"eval timeout: the module that returns failed: ($results | get e/fine | get error)"
-    let r = $results | get e/hung
-    let wants = $"evaluating link timed out after ($EVAL_BOUND)"
-    assert (not $r.ok and $r.error == $wants) $"eval timeout: ok ($r.ok) error ($r.error | to nuon), wants ($wants | to nuon)"
 }
 
 # meta.native_only: on WSL its verbs are not evaluated and declare nothing, other verbs and form factors evaluate.
@@ -432,30 +221,7 @@ def native-only-cases [work: path]: nothing -> nothing {
     }
 }
 
-# State a deleted module left with outputs is planned for removal; a module still there, one with no outputs and one
-# whose whole group dir is absent (the secrets submodule not checked out) are not.
-def gone-cases [work: path]: nothing -> nothing {
-    let repo = $work | path join gone-repo
-    mkdir ($repo | path join configs kept)
-    let state = $work | path join gone-state
-    let modules = $state | path join dotfiles modules
-    let states = [
-        [id outputs];
-        [kept/gone [{kind: file, target: /gone}]]
-        [kept/here [{kind: file, target: /here}]]
-        [kept/empty []]
-        [absent/module [{kind: file, target: /absent}]]
-    ]
-    for s in $states {
-        mkdir ($modules | path join $s.id)
-        {input: "", run: "", time: "", outputs: $s.outputs} | save ($modules | path join $s.id link.nuon)
-    }
-    let got = with-env {XDG_STATE_HOME: $state, DOT_LAYER: user} { modules-gone {repo: $repo, modules: [{id: kept/here}]} link }
-    assert equal $got [kept/gone] $"gone: got ($got | to nuon)"
-}
-
-# The secrets stamp moves with every edit to keys/: a changed, a deleted and a new key, in a secrets checkout with its own
-# git and in one without, where the enclosing repo's git sees only the submodule's gitlink.
+# A changed, deleted and new key, with the secrets' own git and without, where only the gitlink is seen.
 def secrets-stamp-cases [work: path]: nothing -> nothing {
     for own_git in [true false] {
         let repo = $work | path join $"stamp-repo-($own_git)"
@@ -487,8 +253,7 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
     assert equal (with-env {DOTFILES_SECRETS: ""} { secrets-stamp ($work | path join stamp-none) }) "" "stamp: no keys/, empty stamp"
 }
 
-# The lib's stamp keeps the files a module's evaluation loads (module.nu and its imports, a lib file the mod.nu names)
-# and drops the rest, so an edit to bench.nu re-evaluates nothing while one to module.nu or state.nu re-evaluates all.
+# Only what a module's evaluation loads counts: an edit to bench.nu re-evaluates nothing, one to state.nu all.
 def lib-stamp-cases [work: path]: nothing -> nothing {
     let dir = $work | path join lib-stamp-module
     mkdir $dir
@@ -501,8 +266,7 @@ def lib-stamp-cases [work: path]: nothing -> nothing {
     assert ("ini.nu" not-in $bare) $"lib stamp: ini.nu kept with no module importing it, kept ($bare | to nuon)"
 }
 
-# A barrier runs once when its record is missing, when a watched path changed, with force, again after it failed, and
-# never for a disabled owner or with nothing changed.
+# Runs when its record is missing, a watched path changed, forced or after a failure; never for a disabled owner.
 def barrier-cases [work: path]: nothing -> nothing {
     let dir = $work | path join barrier-module
     mkdir $dir
@@ -537,8 +301,7 @@ def barrier-cases [work: path]: nothing -> nothing {
     }
 }
 
-# A user's system plan: root's record hashes root's paths and secrets, so only an input this user saw while root held
-# the same converged record skips the evaluation; a root run since (another checkout, apply --system) ends the skip.
+# Only an input seen while root held the same converged record skips evaluation; a root run since ends the skip.
 def converged-cases []: nothing -> nothing {
     let cases = [
         [name input recorded converged wants];
@@ -557,8 +320,7 @@ def converged-cases []: nothing -> nothing {
     }
 }
 
-# The progress line: on stderr at the default level as log-info prints, through log-debug at DEBUG, none above INFO,
-# and never an INFO record in the run file (the journal and dot log stay free of it).
+# On stderr at INFO, through log-debug at DEBUG, none above; never an INFO record in the run file.
 def progress-cases [work: path]: nothing -> nothing {
     let run_file = $work | path join progress.jsonl
     let cases = [
@@ -592,16 +354,8 @@ def main [] {
     pending-network-cases
     absent-cases $work
     alive-cases $work
-    apply-cases
-    step-timeout-cases $work
-    lock-cases $work
-    network-cases $work
     remote-pending-cases
-    requires-cases $work
-    remote-cases $work
-    eval-timeout-cases $work
     native-only-cases $work
-    gone-cases $work
     secrets-stamp-cases $work
     lib-stamp-cases $work
     barrier-cases $work

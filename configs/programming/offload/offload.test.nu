@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# offload's pure parts by table, then whole runs against stubs on PATH (systemd-run runs the unit inline, ssh runs the
-# remote command line in a scratch home through sh): the target acting locally, a client over the stubbed ssh, a
-# hostile argument staying one literal argument, and the client's repo left exactly as it was.
+# Whole runs against stubs: a hostile argument stays one literal, the repo is untouched, enforce cancels once busy.
 
 use scripts/offload.nu [
     args-parse name-safe job-id job-id-valid ref-source ref-result sh-quote remote-command forward-spec request-valid
@@ -11,6 +9,7 @@ use std/assert
 
 const SCRIPT = path self scripts/offload.nu
 const COMMIT = "0123456789abcdef0123456789abcdef01234567"
+const WORKER = path self scripts/worker.nu
 
 def pure-check [] {
     let parses = [
@@ -78,8 +77,7 @@ def pure-check [] {
     for c in $requests { assert equal (request-valid $c.request) $c.valid $"request-valid ($c.request | to nuon)" }
 }
 
-# Stub commands: the unit runs inline with its log redirection, the inhibitor just runs its command, the knock and
-# probe always pass, ssh runs the command line through sh in the scratch home (-O check: no shared connection).
+# ssh runs the line through sh in the scratch home (-O check: no shared connection); STUB_STOP_FAIL fails a stop.
 def stubs-write [bin: path] {
     mkdir $bin
     let stubs = {
@@ -100,7 +98,13 @@ exit 0'
 while [ $# -gt 0 ]; do case $1 in --*) shift ;; *) break ;; esac; done
 exec "$@"'
         systemctl: '#!/bin/sh
-case "$*" in *show*) echo 0 ;; esac
+case "$*" in
+  *list-units*) [ -n "$STUB_ACTIVE" ] && echo "$STUB_ACTIVE loaded active running offload" ;;
+  *show*) echo 0 ;;
+  *stop*)
+    echo "$*" >>"$STUB_STOPS"
+    if [ -n "$STUB_STOP_FAIL" ]; then echo "stop job timed out" >&2; exit 1; fi ;;
+esac
 exit 0'
         knock: "#!/bin/sh\nexit 0"
         nc: "#!/bin/sh\nexit 0"
@@ -132,8 +136,8 @@ def config-write [scratch: path, role: string] {
     } | to nuon | save --force ($dir | path join config.nuon)
 }
 
-# offload in the repo with the scratch environment; stdout, stderr and the exit code.
-def offload-run [scratch: path, repo: path, args: list<string>, input: string = ""]: nothing -> record {
+# offload (--worker: the worker's entry) in the repo with the scratch environment; stdout, stderr and the exit code.
+def offload-run [scratch: path, repo: path, args: list<string>, input: string = "", --worker]: nothing -> record {
     let env_scratch = {
         HOME: ($scratch | path join home)
         XDG_CONFIG_HOME: ($scratch | path join config)
@@ -144,7 +148,7 @@ def offload-run [scratch: path, repo: path, args: list<string>, input: string = 
     }
     with-env $env_scratch {
         cd $repo
-        $input | ^$nu.current-exe --no-config-file --stdin $SCRIPT ...$args | complete
+        $input | ^$nu.current-exe --no-config-file --stdin (if $worker { $WORKER } else { $SCRIPT }) ...$args | complete
     }
 }
 
@@ -157,8 +161,7 @@ def repo-state [repo: path]: nothing -> record {
     }
 }
 
-# One role's whole run: the snapshot carries tracked and staged changes but not untracked files, the code comes back,
-# ls shows it, fetch brings the worktree back as a ref and listed paths as files, and the repo is untouched.
+# The snapshot carries tracked and staged changes but not untracked files; fetch brings the worktree back as a ref.
 def flow-check [scratch: path, repo: path, role: string] {
     config-write $scratch $role
     let before = repo-state $repo
@@ -196,8 +199,7 @@ def flow-check [scratch: path, repo: path, role: string] {
     assert equal (glob ($scratch | path join "**/pwned*")) [] $"($role): the argument ran"
 }
 
-# An agent's worktree past the job's commit, by its own commit and then kept dirty for the next session: fetch still
-# brings each job's worktree back.
+# An agent's worktree past the job's commit, then dirty: fetch still brings each job's worktree back.
 def agent-check [scratch: path, repo: path] {
     config-write $scratch target
     let client = "test-client"
@@ -234,6 +236,46 @@ def agent-check [scratch: path, repo: path] {
     }
 }
 
+# enforce leaves an idle run, cancels it with the busy reason once a game runs; a unit that does not stop fails enforce.
+def enforce-check [scratch: path, repo: path] {
+    config-write $scratch target
+    let started = offload-run $scratch $repo [--detach -- "true"]
+    assert equal $started.exit_code 0 $"enforce: start: ($started.stderr)"
+    let job = $started.stdout | str trim
+    let dir = $scratch | path join state offload jobs $job
+    rm ($dir | path join exit)
+    let stops = $scratch | path join stops
+    let unit = $"offload-($job).service"
+    let gate = $scratch | path join root run offload gate
+    mkdir $gate
+    let enforce = {|| offload-run $scratch $repo [enforce] --worker }
+    with-env {STUB_ACTIVE: $unit, STUB_STOPS: $stops} {
+        let idle = do $enforce
+        assert equal $idle.exit_code 0 $"enforce: idle: ($idle.stderr)"
+        assert not ($dir | path join cancelled | path exists) "enforce: cancelled a run while idle"
+        assert not ($stops | path exists) "enforce: stopped a unit while idle"
+
+        {gamemode: true, obs: false} | to json | save ($gate | path join 1000.json)
+        let busy = do $enforce
+        assert equal $busy.exit_code 0 $"enforce: busy: ($busy.stderr)"
+        assert ($busy.stderr =~ $"cancelled ($job): desktop busy: a game runs in gamemode") $"enforce: not logged: ($busy.stderr)"
+        assert ((open --raw $stops) =~ $"stop ($unit)") $"enforce: the run's unit was not stopped: (open --raw $stops)"
+    }
+    let reason = open --raw ($dir | path join cancelled) | str trim
+    assert equal $reason "desktop busy: a game runs in gamemode" "enforce: the run's cancel reason"
+    let row = (offload-run $scratch $repo [host ls]).stdout | from nuon | where job == $job
+    assert equal ($row | select state reason) [{state: cancelled, reason: $reason}] "enforce: host ls of the cancelled run"
+    let attached = offload-run $scratch $repo [attach $job]
+    assert ($attached.exit_code == 1 and $attached.stderr =~ $"($job) was cancelled: desktop busy") $"enforce: attach: ($attached.stderr)"
+
+    rm ($dir | path join cancelled)
+    with-env {STUB_ACTIVE: $unit, STUB_STOPS: $stops, STUB_STOP_FAIL: "1"} {
+        let stuck = do $enforce
+        assert ($stuck.exit_code == 1 and $stuck.stderr =~ "not stopped within") $"enforce: a stuck unit passed: ($stuck.stderr)"
+    }
+    rm --recursive --force $gate
+}
+
 def main [] {
     pure-check
     if (which git sh tar | length) < 3 { print --stderr "offload.test: skipped the runs: needs git, sh and tar"; return }
@@ -258,5 +300,6 @@ def main [] {
     flow-check $scratch $repo target
     flow-check $scratch $repo client
     agent-check $scratch $repo
+    enforce-check $scratch $repo
     rm --recursive --force $scratch
 }

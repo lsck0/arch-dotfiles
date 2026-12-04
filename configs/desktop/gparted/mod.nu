@@ -6,8 +6,7 @@ const WRAPPER = "/usr/local/bin/gparted-run"
 const ACTION = "dev.lsck0.gparted.run"
 const POLICY = "dev.lsck0.gparted.policy"
 
-# root's detect sees no live Hyprland and falls back to the form factor's scale: the user layer, which sees the
-# session's, hands it to the wrapper as its first argument
+# root's detect sees no live Hyprland: the user layer hands the session's scale to the wrapper as first argument
 export def link [cfg: record] {
     desktop-exec gparted.desktop /usr/bin/gparted --command pkexec --args [$WRAPPER (xwayland-scale-for $cfg | into string)]
 }

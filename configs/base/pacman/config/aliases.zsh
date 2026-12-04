@@ -1,6 +1,6 @@
 alias downgrade="sudo-at-terminal downgrade"
 
-# pacman under sudo only for what changes the system, so queries need no fido touch; same letters as aliases.nu's pacman
+# pacman under sudo only for what changes the system, so queries need no fido touch; letters as in aliases.nu
 function pacman {
   local arg ops=
   for arg; do

@@ -1,7 +1,4 @@
-# Benchmarks behind dot test bench: each one a command a person waits on, timed over warm runs against a budget set
-# from what they feel. A run's results land as json in $XDG_STATE_HOME/dotfiles/bench, and the next run prints each
-# bench's delta to its last run. Every dot a bench starts runs with DOT_SYSTEM=skip and its run log is removed again,
-# so dot log and the runs dot status reads stay as they were.
+# dot test bench: warm runs against felt budgets; each dot it starts skips the system and leaves no run log behind.
 
 use state.nu [xdg]
 use log.nu [runs-dir]
@@ -45,8 +42,7 @@ def ms-from [duration: duration]: nothing -> float { ($duration | into int) / 1_
 
 def ms-text [ms: float]: nothing -> string { $ms | math round --precision 1 | into string }
 
-# The run log a dot started under DOT_RUN_POINTER, with its side files: gone, so the benches never prune or shadow a
-# real run's.
+# Removes the run log a dot started under DOT_RUN_POINTER and its side files, so benches never prune a real run's.
 def run-forget [pointer: path]: nothing -> nothing {
     let run = open --raw $pointer | str trim
     if $run == "" { return }
@@ -95,8 +91,7 @@ def settings-data-js [scratch: path]: nothing -> string {
     ] | str join "\n"
 }
 
-# Schema.js sections() and rows() as Settings.qml runs them on each keystroke, over the live data: one sample per
-# query per round, printed by the QML test and read back here. Date.now() is the clock QML has: whole milliseconds.
+# Schema.js sections() and rows() per keystroke as Settings.qml runs them; QML's Date.now() has whole milliseconds only.
 def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<float> {
     settings-data-js $scratch | save --force ($scratch | path join data.js)
     $"import QtQuick
@@ -148,9 +143,7 @@ def benches []: nothing -> list<record> {
         process-bench ($script | path parse | get stem) 200 [$script get --json] $EXITS_OK $RUNS_DEFAULT $GROUP_DEFAULT
     }
     [
-        # the whole user layer with nothing to do, as dot sync runs it every time: a plan plus the writes, 5 s. First:
-        # after an edit under scripts/lib every module's input changed, and only an apply records the new ones, so its
-        # warmup leaves plan below timing the steady state instead of a re-evaluation of every module
+        # the no-op user layer, 5 s; first, so its warmup records new inputs and plan below times the steady state
         (process-bench apply-user 5000 [$DOT apply --user] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
         # one module after an edit, the inner loop of changing a config: past 2 s the loop drags
         (process-bench apply-one 2000 [$DOT apply $MODULE_CHEAP] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
@@ -258,8 +251,7 @@ def runs-restore [snapshot: path]: nothing -> nothing {
     } | ignore
 }
 
-# Runs the group's benches (or those whose name starts with only, in any group), prints the table with each bench's
-# delta to its last run and saves the results; true when every p95 is within its budget.
+# Runs the group's benches (or those whose name starts with only), prints and saves results; true when every p95 fits.
 export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
     let group = if $slow { $GROUP_SLOW } else { $GROUP_DEFAULT }
     let chosen = benches | where {|b| if $only != null { $b.name | str starts-with $only } else { $b.group == $group } }

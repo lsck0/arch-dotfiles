@@ -1,5 +1,5 @@
 use module.nu *
-use ../firefox/mod.nu [SEARCH_URL_PATTERN search-name]
+use ../firefox/mod.nu [SEARCH_ENGINE_HOMELAB SEARCH_ENGINE_OFF_HOMELAB SEARCH_URL_PATTERN search-name]
 
 export const meta = {packages: {pacman: [chromium browserpass browserpass-chromium]}}
 
@@ -15,13 +15,10 @@ export const options = {
 }
 
 const POLICY = "/etc/chromium/policies/managed/policy.json"
-const SEARCH_OFF_HOMELAB = {name: DuckDuckGo, url: "https://duckduckgo.com/?q={searchTerms}"}
-# Chromium Private is the Default profile, Chromium Streaming keeps stream logins and history off it; the owner's work
-# profile (a secrets module) has a data dir of its own. Each name shows in the launcher and chromium's profile menu.
+# Streaming keeps stream logins and history off Private; the owner's work profile has a data dir of its own
 const PROFILES = {Default: Private, Streaming: Streaming}
 
-# Forces system_theme and the profile's name; chromium creates Preferences on a profile's first start and rewrites it on
-# exit, so an edit made while it runs re-applies on the next apply.
+# Forces system_theme and the profile's name; chromium rewrites Preferences on exit, so the next apply redoes it.
 def profile-style [dir: path]: nothing -> list<any> {
     $PROFILES | items {|profile, name|
         let prefs = $dir | path join $profile Preferences
@@ -32,8 +29,7 @@ def profile-style [dir: path]: nothing -> list<any> {
 export def link [cfg: record] {
     [
         (profile-style (xdg config chromium))
-        # a new profile takes its GTK theme from profile-style on the next apply; chromium 158 reads none of the
-        # distribution keys that would skip the first-run ui instead
+        # chromium 158 reads none of the distribution keys that would skip the first-run ui
         (file-text (xdg config chromium-flags.conf) "--no-first-run\n--ozone-platform-hint=auto\n")
         (files-into (xdg data applications) config/chromium-streaming.desktop)
         (desktop-override chromium.desktop { desktop-set {Name: "Chromium Private"} })
@@ -43,8 +39,7 @@ export def link [cfg: record] {
 export def system [cfg: record] {
     let search = if $cfg.search_url != null {
         {name: (search-name $cfg.search_url), url: $cfg.search_url}
-    } else if not (platform-has homelab) { $SEARCH_OFF_HOMELAB }
-    if $search == null { return [(file-copy config/policy.json $POLICY)] }
+    } else if (platform-has homelab) { $SEARCH_ENGINE_HOMELAB } else { $SEARCH_ENGINE_OFF_HOMELAB }
     let text = open config/policy.json
         | upsert DefaultSearchProviderName $search.name | upsert DefaultSearchProviderSearchURL $search.url
         | to json --indent 2

@@ -1,9 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
 # fail safe: without a gateway no default and no rule, so game packets stay on the vpn
 
-# Resolved against the lib path, the root copy's scripts/lib here and the checkout's when the engine loads mod.nu, so
-# it holds in both; base/networkmanager's own dispatchers use their /etc copy beside them.
-use ../../configs/base/networkmanager/scripts/lib/dispatch.nu [attempt lab-env lab-nets link-physical out]
+# Resolved against -I: the root copy's scripts/lib as a dispatcher, the checkout's when the engine loads mod.nu.
+use ../../configs/base/networkmanager/scripts/lib/dispatch.nu [VPN_IFACE attempt lab-env lab-nets link-physical out route-gateway]
 
 # the skb mark games-bypass.nft sets and fw-egress' game_mark lets out; kept in sync with both
 const GAME_MARK = "0x6761"
@@ -12,8 +11,6 @@ const TABLE = "100"
 const PRIORITY = "9000"
 const FAMILIES = ["-4" "-6"]
 const HOMELAB_TABLE = "178"
-# games-bypass.nft's tunnel; its split default routes look connected
-const VPN_IFACE = "proton0"
 
 def routes [family: string, table: string]: nothing -> list<record> {
     let listed = out ip -j $family route show table $table | str trim
@@ -37,8 +34,7 @@ def gateway [iface: string, family: string]: nothing -> string {
     let field = if $family == "-4" { "IP4.GATEWAY" } else { "IP6.GATEWAY" }
     let listed = out nmcli -g $field device show $iface | lines | get --optional 0 | default "" | str replace --all '\' ''
     if $listed != "" or $family == "-6" { return $listed }
-    out ip -4 route show default dev $iface | lines | get --optional 0 | default "" | split row " " | get --optional 2
-    | default ""
+    route-gateway (out ip -4 route show default dev $iface) | default ""
 }
 
 # One default route per family in the table, so the link that came up last owns it; false without a gateway.
@@ -104,9 +100,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     } else if $physical {
         route-up $iface
     }
-    # A family without a default takes the first physical link that has its gateway now: another link after a down,
-    # or the link itself once its RA default arrived after its up, which no dispatcher event of its own reports.
-    # A family that has one keeps its owner.
+    # a family without a default takes the first link with a gateway now: an RA default after up raises no event
     let missing = $FAMILIES | where {|f| default-missing $f }
     if ($missing | is-not-empty) {
         let links = links-physical | where {|l| $action != down or $l != $iface }

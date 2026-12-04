@@ -124,8 +124,7 @@ local function bib_glob(dir)
     return vim.fn.globpath(dir, "*.bib", false, true)
 end
 
---- The .bib files a buffer's document reads: vimtex's \bibliography and \addbibresource, else every .bib
---- next to the main file (tex) or the buffer and cwd (markdown).
+--- The .bib files a buffer's document reads: vimtex's bib resources, else every .bib beside the main file or buffer.
 ---@param buf integer
 ---@return string[]
 local function bibs_discover(buf)

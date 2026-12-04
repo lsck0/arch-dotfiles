@@ -9,8 +9,7 @@ const INHIBIT_LID = "handle-lid-switch"
 const BATTERY_DISCHARGING = "Discharging"
 # logind drops an inhibitor when its process is gone, a moment after the kill
 const RELEASE_SETTLE = 500ms
-# every hook of a working agent, a subagent's tool calls included, rewrites the claim; a subagent count whose claim is
-# older than this lost its stop hook (an interrupt, a crash) and would otherwise hold the machine up for good
+# every hook rewrites the claim; a subagent count with an older claim lost its stop hook and would hold up for good
 const AGENTS_TTL = 30min
 
 def state-dir []: nothing -> path {
@@ -48,8 +47,7 @@ def ppid-of [pid: string]: nothing -> string {
     stat-fields $pid | get 1
 }
 
-# The hook's caller, the agent process: its exit ends the session's claim. Agents run a hook through `bash -c`, which
-# usually execs it; a shell that stayed in between exits with the hook, so the claim goes past it.
+# The agent process, whose exit ends the claim: past any shell a `bash -c` left between it and the hook.
 def parent-pid []: nothing -> string {
     mut pid = ppid-of ($nu.pid | into string)
     while $pid != "1" and (open --raw $"/proc/($pid)/comm" | str trim) in $SHELLS { $pid = ppid-of $pid }
@@ -92,8 +90,7 @@ def power-read []: nothing -> record<on_battery: bool, lid_closed: bool, docked:
     {on_battery: $on_battery, lid_closed: $lid_closed, docked: ($lid_closed and (docked))}
 }
 
-# The inhibitors a working agent holds: on mains the machine stays up through an idle timeout and a closed lid; on
-# battery only through the idle timeout, and a closed, undocked notebook holds nothing, so it suspends.
+# The inhibitors a working agent holds: none for a closed, undocked notebook on battery, so it suspends.
 export def inhibits-wanted [power: record<on_battery: bool, lid_closed: bool, docked: bool>]: nothing -> list<string> {
     if not $power.on_battery { return [$INHIBIT_SLEEP $INHIBIT_LID] }
     if $power.lid_closed and not $power.docked { return [] }
@@ -152,23 +149,31 @@ def "main agents-add-locked" [sid: string, delta: int]: nothing -> nothing {
 
 def "main hold" []: nothing -> nothing {
     let dir = state-dir
-    claim-of ($nu.pid | into string) | save --force ($dir | path join .holder)
+    let holder_file = $dir | path join .holder
+    let claim = claim-of ($nu.pid | into string)
+    $claim | save --force $holder_file
     mut held = {}
-    while (any-busy $dir) {
-        let wanted = inhibits-wanted (power-read)
-        let before = $held
-        for what in ($before | columns | where $it not-in $wanted) {
-            job kill ($before | get $what)
-            $held = $held | reject $what
+    loop {
+        while (any-busy $dir) {
+            let wanted = inhibits-wanted (power-read)
+            let before = $held
+            for what in ($before | columns | where $it not-in $wanted) {
+                job kill ($before | get $what)
+                $held = $held | reject $what
+            }
+            for what in ($wanted | where $it not-in ($before | columns)) { $held = $held | insert $what (inhibit-spawn $what) }
+            # lid closed on mains, then the charger pulled: logind handled the lid long ago, so suspend here
+            if $INHIBIT_LID in $before and ($wanted | is-empty) {
+                sleep $RELEASE_SETTLE
+                # refused only while another guard's inhibitor holds sleep, which keeps the machine up on purpose
+                ^systemctl suspend | complete | ignore
+            }
+            sleep $POLL
         }
-        for what in ($wanted | where $it not-in ($before | columns)) { $held = $held | insert $what (inhibit-spawn $what) }
-        # the lid closed on mains and the charger then pulled: logind acted on the lid long ago, so the suspend is asked here
-        if $INHIBIT_LID in $before and ($wanted | is-empty) {
-            sleep $RELEASE_SETTLE
-            # refused only while another guard's inhibitor holds sleep, which keeps the machine up on purpose
-            ^systemctl suspend | complete | ignore
-        }
-        sleep $POLL
+        # a start hook landing after the last check sees the claim gone and spawns its own holder
+        if (read-or $holder_file "") == $claim { rm --force $holder_file }
+        if not (any-busy $dir) or ($holder_file | path exists) { break }
+        $claim | save --force $holder_file
     }
 }
 

@@ -1,7 +1,6 @@
 use module.nu *
 
-# nietzschian-debugger: a Claude-driven CLI that answers a bug with questions, never the fix. BYOK, reads
-# ANTHROPIC_API_KEY from the environment; the owner sets that key, this module only installs the tool.
+# nietzschian-debugger reads ANTHROPIC_API_KEY from the environment; this module only installs it.
 export const meta = {packages: {pacman: [uv]}}
 
 const URL = "https://github.com/DilawarShafiq/nietzschian-debugger"

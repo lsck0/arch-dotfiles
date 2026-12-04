@@ -4,8 +4,9 @@ use log.nu *
 use secrets.nu [secret-is-plaintext secret-bytes-locked secrets-keys-chmod secrets-wanted OWNER_WITNESS]
 use state.nu [state-dir]
 use gate.nu [lint-stray]
-use system.nu [bootstrap-const FINGERPRINT_VALUE]
+use system.nu [bootstrap-const signature-signer FINGERPRINT_VALUE]
 use proc.nu [succeeds]
+use ../../configs/base/boot/luks/scripts/luks-root.nu [luks-root-partition luks-header-name]
 
 const BRANCH = "master"
 const PUSH_TRIES = 3
@@ -23,23 +24,8 @@ export def sync-branch-check [repo: path]: nothing -> nothing {
 # origin's head must carry the owner's signature (throwaway keyring): root runs it next.
 def origin-verified [repo: path]: nothing -> nothing {
     let rev = $"origin/($BRANCH)"
-    let gnupg = mktemp --directory
-    # remove the throwaway keyring whether the import and verify succeed or throw
-    let outcome = try {
-        with-env {GNUPGHOME: $gnupg} {
-            ^gpg --batch --quiet --import ($repo | path join (bootstrap-const $repo SIGNING_KEY_FILE))
-            ^git -C $repo verify-commit --raw $rev | complete
-        }
-    } catch {|e| {failed: $e.msg} }
-    # the agent gpg started keeps a socket dir under /run/user/<uid>/gnupg per keyring: stop it and remove that too
-    with-env {GNUPGHOME: $gnupg} {
-        ^gpgconf --kill all | complete | ignore
-        ^gpgconf --remove-socketdir | complete | ignore
-    }
-    rm --recursive --force $gnupg
-    if ($outcome | get --optional failed) != null { error make {msg: $outcome.failed} }
-    let signer = $outcome.stderr | lines | where ($it | str contains "VALIDSIG") | get --optional 0 | default "" | split row " " | last
-    if $outcome.exit_code != 0 or $signer != (fingerprint $repo) {
+    let key = $repo | path join (bootstrap-const $repo SIGNING_KEY_FILE)
+    if (signature-signer $key [git -C $repo verify-commit --raw $rev]) != (fingerprint $repo) {
         error make {msg: $"($rev) is not signed by (fingerprint $repo), nothing merged: check git -C ($repo) log ($rev)"}
     }
 }
@@ -105,9 +91,7 @@ export def sync-can-sign [repo: path]: nothing -> bool {
     succeeds gpg --batch --list-secret-keys (fingerprint $repo)
 }
 
-# The changed files of the secrets checkout a commit would store unencrypted: all but keys/ (git-crypt's), state/
-# (plaintext app state), its own .git-crypt and .gitattributes, and the files inside a module dir (modules: the top dirs
-# holding a mod.nu).
+# The changed secrets files a commit would store unencrypted: all but keys/, state/, git-crypt's own and module files.
 export def secrets-stray [changed: list<string>, modules: list<string>]: nothing -> list<string> {
     $changed | where {|f|
         let parts = $f | path split
@@ -123,8 +107,7 @@ export def secrets-changed [secrets: path]: nothing -> list<string> {
     | where {|f| $secrets | path join $f | path exists }
 }
 
-# The staged files under keys/ whose blob git-crypt did not encrypt: with a .gitattributes that lost its filter line
-# the commit would store them in clear.
+# The staged files under keys/ git-crypt did not encrypt, as when .gitattributes lost its filter line.
 export def secrets-staged-clear [secrets: path]: nothing -> list<string> {
     ^git -C $secrets diff --cached --name-only -z --no-renames --diff-filter=d -- keys | split row (char nul)
     | where {|f| $f != "" and not (^git -C $secrets cat-file blob $":($f)" | into binary | secret-bytes-locked) }
@@ -151,9 +134,7 @@ def secrets-commit [secrets: path]: nothing -> nothing {
     ^git -C $secrets commit -m "chore(sync): back up live app state"
 }
 
-# The secrets revision origin's head names, checked to be a signed generation each time it is read, and fetched into
-# the secrets checkout. Secrets commits are unsigned and the module dirs there reach root, so this is the only commit
-# of the secrets origin the checkout ever moves onto: never that origin's own head.
+# The secrets revision a signed generation names, fetched; never origin's head, whose unsigned commits would reach root.
 def secrets-named [repo: path, secrets: path]: nothing -> string {
     origin-verified $repo
     let named = secrets-recorded $repo $"origin/($BRANCH)"
@@ -165,16 +146,13 @@ def secrets-named [repo: path, secrets: path]: nothing -> string {
     $named
 }
 
-# git's own fatal/error line: git-lfs prints a harmless locking-api warning first, which hid the cause; a refusal by
-# the remote (push protection, a hook, a size limit) says why only in its remote: and [remote rejected] lines
+# git's own fatal/error line, past git-lfs's harmless locking-api warning, and a remote's remote: and rejected lines
 def push-error [stderr: string]: nothing -> string {
     let why = $stderr | lines | where $it =~ '^(fatal|error|remote): |\[remote rejected\]' | str join " " | str trim
     if $why == "" { error-brief $stderr } else { $why }
 }
 
-# Pushes the secrets checkout; a rejected push rebases it onto the revision origin's signed generation names (another
-# machine's sync) and fails when the secrets origin holds more than that. A checkout with no commit of its own past that
-# revision only fast-forwards to it: it has nothing to push, and adopts nothing unnamed.
+# Pushes the secrets checkout; a reject rebases onto the signed generation's revision, failing if origin holds more.
 export def secrets-push [repo: path, secrets: path]: nothing -> nothing {
     mut tries = 0
     mut push = ^git -C $secrets push origin $"HEAD:($BRANCH)" | complete
@@ -266,8 +244,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     }
 }
 
-# dot internal gen on the tree about to be staged (after a catch-up merged origin's), so no generation carries a stale
-# generated file; lint's gen --check still catches one between syncs.
+# dot internal gen on the tree about to be staged, after any catch-up merge, so no generation carries a stale file.
 def generated-refresh [repo: path]: nothing -> nothing {
     let internal = $repo | path join scripts lib internal.nu
     let run = ^nu --no-config-file $internal gen | complete
@@ -277,8 +254,7 @@ def generated-refresh [repo: path]: nothing -> nothing {
     if $check.exit_code != 0 { error make {msg: $"dot internal gen --check failed, nothing committed: ($check.stdout + $check.stderr | str trim)"} }
 }
 
-# Signs and commits the next generation; false when the signature was not given (the passphrase prompt declined or
-# timed out, no key): everything is applied by then, so that is the person's choice to push later, no failure.
+# Signs and commits the next generation; false when no signature was given, the person's choice to push later.
 export def generation-commit [repo: path, fpr: string]: nothing -> bool {
     let last = ^git -C $repo log --format=%s | parse --regex '(?m)^Generation: (?<n>\d+)' | get --optional 0.n | default "0" | into int
     let run = ^git -C $repo -c gpg.format=openpgp commit $"-S($fpr)" -m $"Generation: ($last + 1)" | complete
@@ -290,13 +266,7 @@ export def generation-commit [repo: path, fpr: string]: nothing -> bool {
 }
 
 def luks-header-path [repo: path]: nothing -> path {
-    $repo | path join configs secrets keys $"luks-headers/(open --raw /etc/hostname | str trim).img"
-}
-
-def luks-root []: nothing -> bool {
-    let source = ^findmnt -n -o SOURCE / | str trim | split row "[" | first
-    if not ($source | str starts-with "/dev/mapper/") { return false }
-    (^lsblk -n -o TYPE $source | str trim) == "crypt"
+    $repo | path join configs secrets keys (luks-header-name)
 }
 
 def luks-header-checked-stamp []: nothing -> path {
@@ -314,7 +284,7 @@ def luks-header-due [header: path]: nothing -> bool {
 
 # Root re-backs up a missing or stale LUKS header; skipped off LUKS or while secrets are locked.
 export def luks-header-sync [repo: path]: nothing -> nothing {
-    if not (luks-root) { return }
+    if (luks-root-partition) == null { return }
     if $env.DOT_SYSTEM? == "skip" { return }
     if not (secret-is-plaintext ($repo | path join $OWNER_WITNESS)) { return }
     try {

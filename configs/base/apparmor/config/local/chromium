@@ -1,6 +1,6 @@
 # managed by arch-dotfiles/apparmor
 owner @{HOME}/{.claude,projects/*/.identity/claude}/chrome/chrome-native-host rPUx,
-# Claude Desktop's native messaging host for the browser extension, the same as Claude Code's above
+# Claude Desktop's native messaging host for the browser extension
 /usr/lib/claude-desktop/resources/chrome-native-host rPUx,
 owner @{user_share_dirs}/work/ rw,
 owner @{user_share_dirs}/work/chromium/ rw,
@@ -24,14 +24,13 @@ owner @{user_cache_dirs}/chrome-devtools-mcp/** rwk,
 owner @{run}/user/@{uid}/speech-dispatcher/speechd.sock rw,
 deny @{user_config_dirs}/mimeapps.list* w,
 deny @{user_share_dirs}/applications/{,**} w,
-# apparmor.d writes only the download dir: "Save as" elsewhere failed, as firefox's no longer does
+# apparmor.d writes only the download dir; "Save as" elsewhere needs this
 include <abstractions/dotfiles/save-anywhere>
 include <abstractions/dotfiles/claude-desktop-fontconfig>
 # xdg-settings and xdg-mime probing the default browser on every start, which the policy turns off anyway
 deny @{bin}/xprop rx,
 deny @{bin}/dbus-send rx,
 deny @{PROC}/version r,
-# a fresh profile's web-app and default-app shortcuts: xdg-icon-resource and xdg-desktop-menu would write
-# ~/.local/share/applications and icons, which dot owns (the write is denied above); denied quietly, no shortcut lost
+# a fresh profile's shortcuts would write into dirs dot owns; denied quietly, no shortcut lost
 deny @{bin}/xdg-icon-resource rx,
 deny @{bin}/xdg-desktop-menu rx,

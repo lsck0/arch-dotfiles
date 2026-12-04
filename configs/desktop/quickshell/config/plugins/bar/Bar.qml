@@ -268,8 +268,7 @@ PanelWindow {
     readonly property int keepClear: Style.bar.itemGap * 2
     readonly property int leftInset: Style.spacing.sm
 
-    // one drop pass over all three sections: the lowest barPriority widget anywhere goes first until the left row, the
-    // center row and the right row fit side by side with keepClear between them; ties go center, right, left
+    // one drop pass over all three sections: lowest barPriority first until the rows fit; ties go center, right, left
     readonly property var dropped: {
       const sections = [centerWidgets, rightWidgets, leftWidgets]
       var candidates = []
@@ -357,9 +356,7 @@ PanelWindow {
 
     Item {
       id: centerHolder
-      // both sections at their widest so far: a workspace or a tray icon coming or going then leaves the centre where
-      // it is. A bar of another width (scale, monitor) starts over; when the centre does not fit the widest gap, the
-      // sections as they are now win
+      // both sections at their widest so far, so a workspace or tray icon coming or going leaves the centre in place
       property real leftWidest: 0
       property real rightWidest: 0
       readonly property real leftWidth: leftHolder.width

@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# toggle-root runs as root on arguments any process of the session chooses. nu evaluates a --flag=(expr) argument of
-# a script before main wherever the signature takes it (--wrapped, or a flag with a value), so the helper itself is
-# run here, unprivileged, on such arguments: each must be refused with nothing evaluated. 49-toggles.rules is the
-# second layer: its verb lists must take the helper's verbs and nothing with a flag or an expression in it.
+# Root on session-chosen argv: each --flag=(expr) is refused unevaluated, and the polkit verb lists take nothing else.
 
 use std/assert
 use scripts/toggle-root.nu [anonsocks-rate-cap-loaded]

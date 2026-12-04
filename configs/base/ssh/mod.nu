@@ -78,8 +78,7 @@ def host-keys-pin []: nothing -> bool {
     $pin.rekeyed
 }
 
-# Copies the pinned host keys in dir over dest's where they differ (mode 600, the public half 644 beside): rekeyed when
-# one changed. Without any pinned key the note names the backup command, when there is a backup dir to name.
+# Copies the pinned host keys in dir over dest's where they differ; with none pinned the note names the backup command.
 export def host-keys-install [dir: path, dest_dir: path, backup: any]: nothing -> record<rekeyed: bool, note: any> {
     let pinned = $SSH_HOST_KEYS | where {|k| ($dir | path join $k | path exists) }
     if ($pinned | is-empty) {

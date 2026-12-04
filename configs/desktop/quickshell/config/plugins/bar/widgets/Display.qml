@@ -28,9 +28,7 @@ BarWidget {
     }
   }
 
-  // A wheel spin or held key asks for many levels; one process sets every monitor in turn, and the newest asked
-  // level follows once it exits. Detached sets per notch landed in any order, leaving an older level last. Pending and
-  // applying are -1 when there is none, so a level asked again after a finished run always runs.
+  // one process at a time sets every monitor, the newest asked level next: detached sets per notch landed out of order
   property int brightnessPending: -1
   readonly property int brightnessStepPct: 5
   property int brightnessApplying: -1
@@ -49,15 +47,21 @@ BarWidget {
     root.brightnessApplying = root.brightnessPending
     root.brightnessPending = -1
     const names = root.activeMonitors.map(function (m) { return m.name })
-    brightnessSet.command = ["sh", "-c", 'pct="$1"; script="$2"; shift 2; for m; do "$script" set "$m" "$pct"; done',
+    brightnessSet.command = ["sh", "-c", 'pct="$1"; script="$2"; shift 2; rc=0; for m; do "$script" set "$m" "$pct" || rc=1; done; exit $rc',
       "sh", String(root.brightnessApplying), Paths.script("monitor-brightness.nu")].concat(names)
     brightnessSet.running = true
   }
 
   Process {
     id: brightnessSet
-    onExited: {
+    onExited: function (exitCode) {
+      const failed = root.brightnessApplying
       root.brightnessApplying = -1
+      // a refused level would else stay on the slider; a queued newer set goes first instead of a re-read
+      if (exitCode !== 0) {
+        console.warn("display: brightness set to " + failed + "% failed, exit " + exitCode)
+        if (root.brightnessPending < 0) root.refreshAllBrightness()
+      }
       root.brightnessFlush()
     }
   }
@@ -114,8 +118,7 @@ BarWidget {
     }
   }
 
-  // layout, mode, position and scale go through toggle-monitor-scale.nu one at a time, each reading the layout the
-  // last one left; the monitors are read again once the queue drains
+  // layout changes run through toggle-monitor-scale.nu one at a time, each reading the layout the last one left
   readonly property string monitorScript: Paths.toggle("toggle-monitor-scale.nu")
   property ProcessQueue monitorQueue: ProcessQueue {
     onRunItem: function (argv) { monitorActionProc.command = argv; monitorActionProc.running = true }
@@ -150,8 +153,7 @@ BarWidget {
     { value: "above", label: "ABOVE" }, { value: "below", label: "BELOW" }
   ]
 
-  // an availableModes entry, "3840x2160@144.00Hz": its resolution and its rate with the trailing zeros dropped, the
-  // form toggle-monitor-scale.nu mode takes
+  // an availableModes entry ("3840x2160@144.00Hz") in the form toggle-monitor-scale.nu mode takes, rate zeros dropped
   function modeParse(entry) {
     const match = /^(\d+)x(\d+)@([\d.]+)Hz$/.exec(String(entry))
     if (!match) return null

@@ -1,8 +1,6 @@
 .pragma library
 
-// The desktop's daily quote: scientists and mathematicians. A hand-checked core, then quotes picked from the sourced
-// sections of their English Wikiquote pages (fetched 2026-11-01): each stands alone, in English, and whole; the
-// disputed, misattributed and "attributed" sections are left out. Static, so it needs no network.
+// from sourced sections of English Wikiquote (fetched 2026-11-01); disputed and "attributed" ones left out
 const QUOTES = [
     {"text": "If I have seen further it is by standing on the shoulders of Giants.", "author": "Isaac Newton"},
     {"text": "Nature is pleased with simplicity, and affects not the pomp of superfluous causes.", "author": "Isaac Newton"},

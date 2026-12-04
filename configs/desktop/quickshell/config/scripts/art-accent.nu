@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The accent of a cover image: of its few dominant colours, the most colourful one that covers enough of it, skipping
-# near-black and grey (near-white included). Prints `#RRGGBB`, or nothing when the image has no such colour. MediaState
-# conditions it for contrast against the live background. One result per image content is kept in the cache dir.
+# A cover's most colourful dominant colour as #RRGGBB, skipping near-black and grey; MediaState adjusts its contrast.
 
 const SAMPLE_PX = 64
 const COLOR_COUNT = 8
@@ -15,8 +13,7 @@ def channel-to-hex [value: int]: nothing -> string {
     $value | format number | get lowerhex | str replace "0x" "" | fill --alignment right --character "0" --width 2
 }
 
-# By magic bytes, never magick's own detection: a website picks the cover through its media session, and a PostScript,
-# SVG or MVG body would reach ghostscript or a coder that reads local files. "" for anything but these rasters.
+# By magic bytes, never magick's detection: a site-chosen PostScript, SVG or MVG cover would reach file-reading coders.
 def image-coder [file: path]: nothing -> string {
     let header = open --raw $file | bytes at 0..11
     if ($header | bytes starts-with 0x[89504E47]) { "png" } else if ($header | bytes starts-with 0x[FFD8FF]) {

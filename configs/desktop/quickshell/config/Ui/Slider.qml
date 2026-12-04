@@ -10,13 +10,13 @@ Item {
   property real step: 0.05
   property bool integer: false
   // the unfilled track is a control edge like a field's border: 3:1 on the background
-  property color trackColor: Style.normalBorderColor
+  readonly property color trackColor: Style.normalBorderColor
   property color fillColor: Colors.foreground
-  property color knobColor: Colors.foreground
+  readonly property color knobColor: Colors.foreground
   property bool dragging: false
-  property real trackHeight: Style.spacing.xxs
-  property real knobSize: Style.spacing.lg
-  property real knobWidth: Style.spacing.xxs
+  readonly property real trackHeight: Style.spacing.xxs
+  readonly property real knobSize: Style.spacing.lg
+  readonly property real knobWidth: Style.spacing.xxs
   property real liveValue: value
 
   onValueChanged: if (!dragging) liveValue = value

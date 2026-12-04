@@ -64,10 +64,9 @@ def x11-keyboard []: nothing -> list<string> {
     [XkbLayout XkbVariant XkbOptions] | each {|key| $conf | parse --regex ('"' + $key + '"\s+"(?<v>[^"]*)"') | get --optional 0.v | default "" }
 }
 
-# The console keymap for an xkb layout and variant (the first of several): the one vconsole.conf names while
-# kbd-model-map pairs it with them (the install's de-latin1), else the first row that does, null for none. localectl's
-# own conversion weighs the model and turns us into us-acentos, with dead ' and " keys.
+# The console keymap kbd-model-map pairs with an xkb layout and variant: current when it does, else its first, or null.
 export def console-keymap [layout: string, variant: string, current: string, map: string]: nothing -> any {
+    # not localectl's conversion: it weighs the model and turns us into us-acentos, with dead ' and " keys
     let want = {layout: ($layout | split row "," | first), variant: ($variant | split row "," | first | default --empty "-")}
     let rows = $map | lines | where not ($it =~ '^\s*(#|$)') | parse --regex '^(?<console>\S+)\s+(?<layout>\S+)\s+\S+\s+(?<variant>\S+)'
     | where layout == $want.layout and variant == $want.variant | get console

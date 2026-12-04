@@ -1,6 +1,5 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
-# The paired, reachable phone as KDE Connect's daemon sees it, read from its session D-Bus API without starting it:
-# one JSON record, `{available: false}` while no paired device is reachable or the daemon is down.
+# The reachable paired phone from KDE Connect's D-Bus API without starting it; `{available: false}` otherwise.
 
 const SERVICE = "org.kde.kdeconnect"
 const DAEMON_PATH = "/modules/kdeconnect"

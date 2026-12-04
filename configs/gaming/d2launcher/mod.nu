@@ -12,14 +12,13 @@ const HERE = path self .
 
 def install-dir []: nothing -> path { xdg data d2launcher }
 
-# SCRIPT_HOME_DIR is hardcoded in the script.
+# SCRIPT_HOME_DIR is hardcoded in the script; base/xdg's RECLAIM moves it to ~/.config/d2launcher behind a link.
 def home-dir []: nothing -> path { $nu.home-dir | path join .d2launcher }
 
-# Where the vendor dir lived before the NAS; read only, to move an existing install's copy and prefix off it.
+# The synced vendor dir of a pre-NAS install; read only, to move its copy and prefix off it.
 def synced-vendor []: nothing -> path { $nu.home-dir | path join sync vendor d2launcher }
 
-# The owner's vendor dir is a local copy of the NAS's, made once (wine never runs off the share); anyone else's is
-# built by dot (wine, a copied game, Median XL).
+# True when dot builds the vendor dir; the owner's is a local copy of the NAS's (wine never runs off the share).
 def vendor-own []: nothing -> bool { not (profile-has secrets) }
 
 def vendor-dir []: nothing -> path { xdg data d2launcher-vendor }
@@ -100,8 +99,7 @@ def lod-detect []: nothing -> any {
         | where { path join $BASE_MARKER | path exists } | get --optional 0
 }
 
-# The lord of destruction install at base: null when unset or when it holds no d2exp.mpq (a stale base_dir), so the
-# trees built on it are skipped.
+# The LoD install at base; null when unset or without d2exp.mpq (a stale base_dir), so trees on it are skipped.
 export def lod-base [base: any]: nothing -> any {
     if $base != null and ($base | path join $BASE_MARKER | path exists) { $base }
 }
@@ -164,8 +162,7 @@ export def link [cfg: record] {
         (game-script (home-dir | path join gamescope.sh) (gamescope-values $cfg))
         (if $own { d2gl-window-decl $cfg })
         (wine-desktop-decl)
-        # the script forces a migration prompt over a plain d2launcher.desktop; StartupWMClass is zenity: the launcher
-        # is a zenity dialog, not a window of its own
+        # the script forces a migration prompt over a plain d2launcher.desktop; the launcher is a zenity dialog
         (desktop-entry d2launcher.local {
             Name: "Median XL", Icon: ($dir | path join res icon.svg), Exec: $'"($script)"', Type: Application
             Terminal: false, StartupWMClass: zenity
@@ -185,8 +182,7 @@ export def wine-tree [name: string]: nothing -> record {
     {root: $root, prefix: ($root | path join prefix), lod: ($root | path join "Diablo II")}
 }
 
-# The lord of destruction base linked into a tree, so the game's logs land there, and the tree's prefix. A ProjectD2
-# in the base is left out: each pd2 season puts its own there, which a link would write into the base.
+# The LoD base linked into a tree, minus ProjectD2 (a season's own would write through into the base), and the prefix.
 export def wine-tree-decls [tree: record, base: path]: nothing -> list<record> {
     let env_vars = wine-env $tree.prefix | items {|k, v| $"($k)=($v)" }
     [
@@ -197,8 +193,7 @@ export def wine-tree-decls [tree: record, base: path]: nothing -> list<record> {
     ]
 }
 
-# A gamescope launcher from gamescope.sh: game, prefix, exe, width, height, filter and name given, args and
-# dll_overrides optional.
+# A gamescope launcher from gamescope.sh; values need game, prefix, exe, width, height, filter and name.
 def game-script [dest: path, values: record]: nothing -> record {
     let all = {wine: (wine-bin | path dirname), args: "", dll_overrides: ""} | merge $values
     file-render ($HERE | path join config gamescope.sh) $dest $all --mode "755"
@@ -284,8 +279,7 @@ def resolution [cfg: record]: nothing -> record {
     parse-wxh $text
 }
 
-# A multiple of 12 keeps both sides of 4:3 whole and even. With no monitor answering (an apply from a tty or a unit)
-# the size gamescope.sh already holds stays, not the fallback.
+# Height a multiple of 12 (4:3 sides whole and even); with no monitor answering, gamescope.sh's size stays.
 def render-size [cfg: record]: nothing -> record {
     if $cfg.render_size != null {
         return (parse-wxh $cfg.render_size)
@@ -335,8 +329,7 @@ export def d2gl-window [width: string, height: string]: nothing -> nothing {
 
 def patch-version [dir: path]: nothing -> string { file-trim ($dir | path join bin diablo2 $PATCH_VERSION) }
 
-# Each dir swapped in once whole, so a NAS dropping mid-copy leaves the previous copy. The NAS's cifs mount (and the
-# synced dir's ignorePerms) drop wine's execute bit, put back here.
+# Each dir swapped in whole, so a NAS drop mid-copy keeps the old one; cifs and ignorePerms drop wine's execute bit.
 export def vendor-copy [source: string]: nothing -> nothing {
     let vendor = vendor-dir
     mkdir $vendor
@@ -351,7 +344,7 @@ export def vendor-copy [source: string]: nothing -> nothing {
     }
 }
 
-# The saves live in the prefix: copied, links kept, from the synced dir an install from before the NAS ran on.
+# Copies a pre-NAS install's synced prefix, links kept: the saves live in it.
 export def prefix-copy [source: string]: nothing -> nothing {
     let part = $"(prefix-dir).part"
     rm --recursive --force $part
@@ -362,8 +355,7 @@ export def prefix-copy [source: string]: nothing -> nothing {
 
 def prefix-dir []: nothing -> path { vendor-dir | path join wineprefix }
 
-# MedianXL's save dir in the prefix, and its synced home beside the other d2 saves; dot links to the synced one and
-# never creates or fills it (it arrives through syncthing, or Luca moves it there once)
+# MedianXL's save dir in the prefix; dot links it to the synced one and never creates or fills that
 def save-live []: nothing -> path { prefix-dir | path join drive_c users steamuser AppData Roaming MedianXL save }
 def save-synced []: nothing -> path { $nu.home-dir | path join sync games d2 Save-MedianXL }
 

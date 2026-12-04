@@ -3,6 +3,7 @@
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [succeeds]
+use ($REPO | path join scripts lib state.nu) [admin]
 
 const TRMNL_TIMER = "trmnl-claude.timer"
 const VLLM_PROXY = "vllm-proxy.service"
@@ -14,14 +15,9 @@ const COMFYUI_PROXY = "comfyui-proxy.service"
 const COMFYUI_SOCKET = "comfyui.socket"
 const SPLIT_LOCK_MITIGATE = "/usr/local/bin/split-lock-mitigate"
 
-# Tmpfs like the toggles' volatile state, so a crash mid-game never restores the units after a reboot; vllm.service's
-# stop leaves the gpu level to gamemode while gamemode-vllm exists.
+# Tmpfs, so a crash mid-game restores nothing after a reboot; vllm's stop spares the gpu level while this mark exists.
 def mark [name: string]: nothing -> path {
     $env.XDG_RUNTIME_DIR | path join toggles $"gamemode-($name)"
-}
-
-def admin []: nothing -> bool {
-    "wheel" in (^id -nG | complete | get stdout | str trim | split row " ")
 }
 
 def manager [user: bool]: nothing -> list<string> {
@@ -38,8 +34,7 @@ def units-stop [mark: path, units: list<string>, --user]: nothing -> nothing {
     for u in $units { succeeds systemctl ...(manager $user) stop $u | ignore }
 }
 
-# The units units-stop recorded, consuming the mark; none when socket was disabled mid-game (the vllm toggle), so it
-# stays down.
+# The units units-stop recorded, consuming the mark; none when socket was disabled mid-game, so it stays down.
 def units-recorded [mark: path, socket: string, --user]: nothing -> list<string> {
     if not ($mark | path exists) { return [] }
     let units = open --raw $mark | lines | where $it != ""

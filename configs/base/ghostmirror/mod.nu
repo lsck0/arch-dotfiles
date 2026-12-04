@@ -1,5 +1,5 @@
 # before module.nu: its exec would shadow the builtin exec the script parses with
-use scripts/mirrorlist-update.nu [HOMELAB_FILE MIRRORLIST mirrorlist-swap]
+use scripts/mirrorlist-update.nu [COUNTRIES_FILE HOMELAB_FILE MIRRORLIST mirrorlist-swap]
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -22,8 +22,6 @@ export const options = {
 }
 
 const UPDATE_TIMEOUT_S = 600
-# mirrorlist-update's COUNTRIES_FILE, which bootstrap writes after ranking on the install iso
-const COUNTRIES_FILE = "/etc/pacman.d/mirror-countries"
 
 export def system [cfg: record] {
     let homelab = if (platform-has homelab) and $cfg.homelab_mirror != null { $"Server=($cfg.homelab_mirror)" }
@@ -34,20 +32,23 @@ export def system [cfg: record] {
         (step place ($homelab | default ""))
         (unit-file services/ghostmirror.service)
         (unit-timer ghostmirror.timer "Weekly ghostmirror sorting" --calendar weekly --delay 30m
-            --ac-power 99-ghostmirror-ac.rules --enable --now)
+            --ac-power --enable --now)
         (unit-file services/ghostmirror-refresh.service)
         (unit-timer ghostmirror-refresh.timer "Monthly ghostmirror mirror pool rebuild" --calendar monthly --delay 1h
-            --ac-power 99-ghostmirror-ac.rules --enable --now)
-        (udev-rules config/99-ghostmirror-ac.rules)
+            --ac-power --enable --now)
     ]
 }
 
+# homelab exits 0 when the lab mirror does not answer (away), so any failure here is a real one
 def mirrorlist-run [mode: string, ...args: string]: nothing -> bool {
-    (^timeout $UPDATE_TIMEOUT_S /usr/local/bin/mirrorlist-update $mode ...$args | complete).exit_code == 0
+    let run = ^timeout $UPDATE_TIMEOUT_S /usr/local/bin/mirrorlist-update $mode ...$args | complete
+    if $run.exit_code != 0 {
+        print --stderr $"mirrorlist-update ($mode) failed \(exit ($run.exit_code)\): ($run.stderr | str trim)"
+    }
+    $run.exit_code == 0
 }
 
-# homelab is the wanted Server line or empty, read from the argument: HOMELAB_FILE may be stale until the orphan
-# removal after this step.
+# homelab: the wanted Server line or empty; not HOMELAB_FILE, stale until the orphan removal after this step.
 export def place [homelab: string]: nothing -> nothing {
     let linked = ($MIRRORLIST | path type) == "symlink"
     if $linked or not (open --raw $MIRRORLIST | lines | any { str starts-with "# lastsync" }) {

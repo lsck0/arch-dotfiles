@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call cycle-next exclusive-run state-check hyprland-instance]
+use lib.nu [status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call cycle-next exclusive-run state-check hyprland-instance failure-raise]
 use ../lib/log.nu [log-err]
 use ../lib/platform.nu [platform-load]
 use ../../configs/desktop/hyprland/scripts/reload.nu [hyprland-reload]
@@ -43,8 +43,9 @@ def saver-sync []: nothing -> nothing {
     if $saver == on { "cursor-style-blink = false\n" | save --force $ghostty_conf } else { rm --force $ghostty_conf }
     # desktop/ghostty links it, and complete does not catch a command that is not there
     if (which ghostty-reload | is-not-empty) {
-        let run = ^ghostty-reload | complete
-        if $run.exit_code != 0 { saver-log-err $saver $"ghostty-reload failed: ($run.stderr | str trim | lines | last 1 | str join '')" }
+        try { ^ghostty-reload | complete | failure-raise ghostty-reload } catch {|err|
+            saver-log-err $saver $"ghostty-reload failed: ($err.msg)"
+        }
     }
     # outside a Hyprland session (a tty, a unit) there is nothing to reload
     if (hyprland-instance) != "" { try { hyprland-reload } catch {|err| saver-log-err $saver $err.msg } }
@@ -78,6 +79,5 @@ def "main balanced" [] { main set balanced }
 def "main performance" [] { main set performance }
 def "main power-saver" [] { main set power-saver }
 def "main sync" [] { saver-sync }
-# Power mode: get [--json] prints the mode, set <mode> or the mode's own name (auto, balanced,
-# performance, power-saver) switches to it, toggle takes the next one, a bare call toggles.
+# Power mode: get [--json], set <mode> or auto|balanced|performance|power-saver, toggle (next; bare call).
 def main [] { main toggle }

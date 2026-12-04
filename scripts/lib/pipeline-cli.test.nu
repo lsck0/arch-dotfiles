@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot.nu hands plan, apply and status straight to pipeline-cli.nu and their --help to dot-cli.nu: both scripts take the
-# same words, so the misuse pipeline-cli.nu turns away is what dot-cli.nu's signature would, and the help names dot.
+# pipeline-cli.nu turns away the same misuse dot-cli.nu's signature would, and its help names dot.
 use std/assert
 
 const DOT = path self ../dot.nu

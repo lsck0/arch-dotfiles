@@ -59,8 +59,7 @@ def migrate [dir: path]: nothing -> nothing {
     }
 }
 
-# only the gimp config: the release's .desktop runs the flatpak. a file of gimp's own it replaces is preserved first;
-# PhotoGIMP's gimprc brings the welcome dialog back, so it is turned off again here
+# only the gimp config (the release's .desktop runs the flatpak); PhotoGIMP's gimprc turns the welcome dialog back on
 export def seed [config: path, version: string, release: string]: nothing -> nothing {
     let src = unpacked | path join PhotoGIMP-linux .config GIMP $PHOTOGIMP_GIMP
     if $version != $PHOTOGIMP_GIMP { migrate $src }

@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The root's rd.luks.options and the enrol notes from cryptsetup's own luksDump of a LUKS2 image file (no root, no
-# device): a token is asked for only when enrolled, the passphrase always stays (tries=0), and a TPM2 seal is only ever
-# suggested with a pin, a pinless one flagged.
+# Against cryptsetup's own luksDump: the passphrase always stays (tries=0), a pinless TPM2 seal is flagged.
 
 use std/assert
 use mod.nu [luks-unlisted unlock-plan]
@@ -63,8 +61,7 @@ def case-check [image: path, c: record]: nothing -> list<string> {
     ] | compact
 }
 
-# A partition a kept crypttab line already opens, by its luks-<uuid> name or by its device under any name, gets no
-# second entry.
+# A partition a kept crypttab line opens, by luks-<uuid> or by its device under any name, gets no second entry.
 def crypttab-check []: nothing -> nothing {
     let parts = [[name uuid]; [sda1 u1] [sda2 u2] [sda3 u3] [sda4 u4] [sda5 u5]]
     let kept = [

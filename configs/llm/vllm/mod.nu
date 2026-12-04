@@ -70,20 +70,20 @@ const EXCLUDE_NEWER = "2026-11-23"
 const PYTHON_VERSION = "3.12"
 const ROCM_BIN = "/opt/rocm/bin"
 const DESKTOP_VRAM = 4.5GiB
-# Qwen3's trained window: YaRN scales past it by context / this (Qwen's own recommendation for long context); its
-# config already allows MAX_POSITIONS without scaling
+# DESKTOP_VRAM plus the default 8B AWQ model's weights and kv cache; an apu's carveout reports a few hundred MB
+const VRAM_MIN = 12GiB
+# Qwen3's trained window, YaRN's base; its config already allows MAX_POSITIONS unscaled
 const NATIVE_CONTEXT = 32768
 const MAX_POSITIONS = 40960
 const SHARE_STEP = 0.05
 const STUB_SOURCE = "scripts/mpi-cxx-stub.c"
 const UV_EXCLUDES = "scripts/uv-excludes.txt"
-# root runs a build backend for these dependencies, which ship no wheel (rocm is the ROCm 10 wheels' meta package); every
-# other one installs from a wheel, so a new sdist-only dependency fails the step by name instead of building as root
+# the only sdists root may build (rocm: the ROCm wheels' meta package); any new one fails the step by name
 const SDIST_ONLY = [openai-whisper rocm]
 
 export def detect [cfg: record]: nothing -> record {
     let gpu = gpu-list | where vendor == amd | get --optional 0
-    if $gpu == null or $gpu.vram == 0b { return {gpu_memory_utilization: null} }
+    if $gpu == null or $gpu.vram < $VRAM_MIN { return {gpu_memory_utilization: null} }
     let share = ($gpu.vram - $DESKTOP_VRAM) / $gpu.vram / $SHARE_STEP | math floor | $in * $SHARE_STEP
     {gpu_memory_utilization: ([([$share 0.1] | math max) 0.95] | math min | math round --precision 2)}
 }
@@ -93,8 +93,7 @@ def rocm-gpu []: nothing -> bool {
     $info.exit_code == 0 and ($info.stdout =~ '(?m)^Agent \d+') and ($info.stdout =~ 'gfx[0-9a-f]{3,}')
 }
 
-# vllm's --hf-overrides for a context past the native window, else nothing; transformers 5 names it rope_parameters,
-# which must carry the model's rope_theta (1e6 for Qwen3)
+# vllm's --hf-overrides for a context past MAX_POSITIONS; transformers 5's rope_parameters must carry rope_theta.
 def rope-args [cfg: record]: nothing -> string {
     if $cfg.context <= $MAX_POSITIONS { return "" }
     let rope = {
@@ -125,7 +124,7 @@ export def system [cfg: record] {
     [
         (step prefix-own --done=(prefix-root-owned $PREFIX))
         (step venv --network --timeout 60min --creates $python --key ($stamp | hash sha256))
-        # the weights at install, not on the first request, whose ready timeout a cold download would miss
+        # at install: a cold download on the first request misses its ready timeout
         (step model-fetch $cfg.model $cfg.model_revision --key $"($cfg.model)@($cfg.model_revision)" --network
             --timeout 90min --requires ($PREFIX | path join venv bin hf))
         (file-copy scripts/unit-wait-ready.nu /usr/local/bin/vllm-wait-ready --mode 755)

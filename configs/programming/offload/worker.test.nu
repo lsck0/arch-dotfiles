@@ -1,9 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The worker's protocol by table: the original command's strict parse, the job spec's checks (kinds, ids, pinned
-# images, nix refused, paths inside the checkout, the network, the caps, the cache), the submit header, the cache's
-# key and eviction, the idle gate, the consent decision and the login's half of it, the offer, the manifest and the
-# metrics state; then admission and serve against a scratch OFFLOAD_ROOT, and whole jobs with podman and systemd
-# stubbed: a streamed image checked by its id, complete and thin packs, the cache restored, saved and kept clean.
+# The protocol by table, then admission, serve and whole jobs against a scratch root, podman and systemd stubbed.
 
 use scripts/worker.nu [
     command-parse spec-validate toolchain-validate path-inside-valid power-on-battery gate-reasons consent-decide
@@ -304,8 +300,7 @@ def git-commit [repo: path, file: string, text: string]: nothing -> string {
     ^git -C $repo rev-parse HEAD | str trim
 }
 
-# The commit's pack as the lab makes it (pack-objects fed the commit alone in a checkout one commit deep), its thin
-# pack against its parent, or the commit and its trees without their blobs.
+# As the lab packs (pack-objects on the commit alone, one commit deep), thin against its parent, or without blobs.
 def pack-write [repo: path, commit: string, file: path, --thin, --treeless]: nothing -> nothing {
     let script = if $thin {
         'printf "%s\n--not\n%s^\n" "$2" "$2" | git -C "$1" pack-objects --stdout --revs --thin --quiet > "$3"'

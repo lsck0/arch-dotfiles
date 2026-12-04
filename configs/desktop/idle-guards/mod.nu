@@ -14,8 +14,7 @@ export const options = {
 }
 
 const SCRIPTS = [agent-guard.nu sleep-guard.nu]
-# each unit runs sleep-guard.nu <guard> (the agent guard runs from the agents' hooks instead); unit names stay literal
-# for the ledger
+# unit names stay literal for the ledger; the agent guard runs from the agents' hooks, not a unit
 const UNITS = [
     [guard unit while];
     [media idle-guard-media.service "media plays"]

@@ -1,10 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-# sudo's factor order from the stock stack: the terminal gate, the YubiKey (sufficient), the finger where one can be
-# taken, then system-auth's password; never nouserok, so a user without a key falls through to the password. A second
-# pass changes nothing. system-auth loses pambase's homed lines unless a jump crosses one.
+# sudo's factors in order, never nouserok so a keyless user falls through; a second pass changes nothing.
 
 use std/assert
-use mod.nu [sudo-lines system-auth-lines u2f-line]
+use mod.nu [passwd-human-logins sudo-lines system-auth-lines u2f-line]
 
 const STOCK = ["#%PAM-1.0" "" "auth\t\tinclude\t\tsystem-auth" "account\t\tinclude\t\tsystem-auth" "session\t\tinclude\t\tsystem-auth"]
 
@@ -44,8 +42,20 @@ def homed-cases [] {
     assert equal (system-auth-lines $other | where $it =~ pam_systemd_home) [] "an account jump kept a homed line"
 }
 
+# Human logins: a uid in the human range with a shell that logs in; root, services and nologin accounts are not.
+def logins-cases [] {
+    let passwd = [
+        "root:x:0:0::/root:/usr/bin/bash" "http:x:33:33::/srv/http:/usr/bin/nologin" "luca:x:1000:1000::/home/luca:/usr/bin/nu"
+        "locked:x:1001:1001::/home/locked:/usr/bin/false" "guest:x:1002:1002::/home/guest:/bin/sh"
+        "nobody:x:65534:65534::/:/usr/bin/nologin" ""
+    ] | str join "\n"
+    assert equal (passwd-human-logins $passwd) [luca guest] "human logins"
+    assert equal (passwd-human-logins "") [] "an empty passwd has logins"
+}
+
 def main [] {
     homed-cases
+    logins-cases
     let line = u2f-line "pam://lsck0"
     let older = $STOCK | insert 2 "auth       sufficient pam_u2f.so cue origin=pam://old appid=pam://old"
     let with_finger = sudo-lines $STOCK true $line true

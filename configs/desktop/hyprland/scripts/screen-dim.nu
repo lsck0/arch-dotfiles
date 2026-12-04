@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# idle dim and restore of the backlight, the keyboard light and ddc/ci monitors, the pre-dim level per device saved for
-# resume; the save outlives a crash or power loss, and each login restores what it still holds (hyprland_autostart.lua),
-# since a dimmed monitor keeps the low level in its own firmware
+# The pre-dim levels outlive a crash for the login's restore: a dimmed monitor keeps the low level in its own firmware.
 
 const DDC_LOW = 10
 const BACKLIGHT_LOW_PCT = 10
@@ -17,15 +15,12 @@ def state-file []: nothing -> path {
     $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join screen-dim
 }
 
-# `ddc <connector> <level>` lines a restore could not set (the monitor unplugged, asleep or not answering): each later
-# restore tries them again, so a monitor never keeps the dim level in its firmware for good
+# `ddc <connector> <level>` lines a restore could not set (monitor unplugged or asleep); later restores retry them.
 def pending-file []: nothing -> path { $"(state-file)-pending" }
 
 def backlight []: nothing -> bool { glob /sys/class/backlight/* | is-not-empty }
 
-# connector and bus of each ddc/ci monitor; the bus is only valid this boot, so the state keys a monitor by connector.
-# Runs under the ddc lock (main), so it reads ddcutil itself and never the locking monitor-brightness.nu. The cached
-# map is stale when it lacks a wanted connector: ddcutil detect then looks again.
+# Connector and bus per ddc/ci monitor; under the ddc lock, so ddcutil itself, never the locking monitor-brightness.nu.
 def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bus: string> {
     let mapped = try {
         open --raw (runtime-dir | path join ddcutil-bus-map.tsv) | lines | split column "\t" connector bus
@@ -38,8 +33,7 @@ def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bu
 
 def kbd-lights []: nothing -> list<string> { glob /sys/class/leds/*kbd_backlight* | path basename }
 
-# State file: `backlight <level>` for the panel, `kbd <device> <level>` per lit keyboard light, then
-# `ddc <connector> <level>` per ddc/ci monitor; raw levels, so a restore after a reboot needs nothing saved elsewhere
+# State file: `backlight <level>`, `kbd <device> <level>`, `ddc <connector> <level>`; raw levels survive a reboot.
 def dim [ddc: bool]: nothing -> nothing {
     if (state-file | path exists) { return }
     let panel = if (backlight) {
@@ -102,9 +96,11 @@ def restore []: nothing -> nothing {
     rm --force (state-file)
 }
 
-# one run at a time: a resume during the slow ddc dim waits, so restore never reads a half-written state; --no-ddc
-# leaves ddc/ci monitors alone (hyprland's idle_dim_monitors)
-def main [action: string, --no-ddc] {
+# One run at a time: a resume during the slow ddc dim waits, so restore never reads a half-written state.
+def main [
+    action: string
+    --no-ddc # leave ddc/ci monitors alone (hyprland's idle_dim_monitors)
+] {
     if $action not-in [dim restore] { error make {msg: $"screen-dim: action is dim or restore, not ($action)"} }
     let verb = if $action == dim and $no_ddc { "locked-dim-panel" } else { $"locked-($action)" }
     ^flock (runtime-dir | path join ddc-i2c.lock) nu --no-config-file $SELF $verb

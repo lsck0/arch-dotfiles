@@ -1,9 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-# location privacy: API replies run through LEAK_KEYS (reply-publish) before caching; the reverse-geocode is
-# cached as only country_code and the coarse ADDRESS_KEYS, never lat/lon, boundingbox or display_name
+# location privacy: replies pass LEAK_KEYS before caching; a geocode keeps only country_code and ADDRESS_KEYS
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now file-save-atomic prefs-load]
+use ($HERE | path join ../../../scripts/lib/shell.nu) [dotfiles-repo epoch-now file-save-atomic prefs-load]
 
 const LOCATION_TOGGLE = "scripts/toggles/toggle-weather-location.nu"
 const LEAK_KEYS = [
@@ -57,9 +56,7 @@ const DWD_URL = "https://maps.dwd.de/geoserver/dwd/wms?"
 const DWD_LAYER = "dwd:Radar_rv_product_1x1km_ger"
 const RAINVIEWER_INDEX_URL = "https://api.rainviewer.com/public/weather-maps.json"
 const RAINVIEWER_HOST = "https://tilecache.rainviewer.com"
-# each provider's colour scale folded into one theme-free mask: white rain whose opacity steps with the rate (0.1-0.4,
-# -2, -5, -15, 15+ mm/h, DWD's legend; RainViewer's Universal Blue by dBZ); where the radar has no data, and its range
-# edge, stay transparent: a dark wedge with a dotted rim read as a defect
+# provider scales folded into one theme-free white mask, opacity stepping with rate; no data and range edge stay clear
 const RADAR_SCALES = {
     dwd: {
         shade: ["#7D7D7D" "#FB00FF"]
@@ -86,19 +83,15 @@ const RADAR_SCALES = {
         ]
     }
 }
-# the topography under the radar: Natural Earth's shaded relief with its water, the borders of VMAP0's countries and,
-# inside DWD's range, of the Bundeslaender, all from DWD's GeoServer at the radar's own extent and pixel size; it never
-# changes with time, so it is fetched once per extent
+# topography from DWD's GeoServer at the radar's extent and pixel size; it never changes, so fetched once per extent
 const BASE_TIMEOUT = 30sec
 const BASE_RELIEF = [[layer style]; ["dwd:Natural_Earth_Map" ""]]
 const BASE_LINES_DWD = [[layer style]; ["dwd:Warngebiete_Bundeslaender" "Warngebiete_Grenzen"] ["dwd:Laender" "Laender_schwarz"]]
 const BASE_LINES_WORLD = [[layer style]; ["dwd:Laender" "Laender_schwarz"]]
-# licence conditions: DWD's service, and the Bundeslaender geometry under dl-de/by-2.0; Natural Earth and VMAP0 are public
-# domain
+# licence conditions: DWD's service and Bundeslaender under dl-de/by-2.0; Natural Earth and VMAP0 are public domain
 const BASE_ATTRIBUTION_DWD = ["Deutscher Wetterdienst" "GeoBasis-DE / BKG"]
 const BASE_ATTRIBUTION_WORLD = ["Deutscher Wetterdienst"]
-# the ink each part of the theme-free mask carries, the panel tints it to the palette: shaded slopes (the relief darker
-# than its lowlands), water (Natural Earth's blue), then the border lines
+# each mask part's ink, the panel tints it: shaded slopes darker than lowlands, water, then the border lines
 const BASE_INK = {relief: 0.35, water: 0.3, lines: 0.7, relief_level: "18%,60%", water_blue_over_red: 0.12, water_blur: "0x0.7"}
 const MERCATOR_Z0_M_PER_PX = 156543.03392
 const EARTH_RADIUS_M = 6378137.0
@@ -161,9 +154,8 @@ def cache-load [path: path, max_age: duration]: nothing -> any {
 }
 
 def location-resolve []: nothing -> any {
-    let repo = $env.DOTFILES? | default ($nu.home-dir | path join projects arch-dotfiles)
     let words = try {
-        ^($repo | path join $LOCATION_TOGGLE) resolve | complete | get stdout | str trim | split row -r '\s+'
+        ^(dotfiles-repo | path join $LOCATION_TOGGLE) resolve | complete | get stdout | str trim | split row -r '\s+'
     } catch { return null }
     if ($words | length) < 2 or $words.0 == "none" { return null }
     let coords = $words.1 | split row ","
@@ -265,8 +257,7 @@ def forecast-get []: nothing -> record {
     } (cache-path weather.json)
 }
 
-# The radar's Web-Mercator extent (EPSG:3857 metres) centred on the place: RADAR_SIZE_PX at RADAR_ZOOM, which every
-# layer under or over the radar shares so they align pixel for pixel.
+# The radar's EPSG:3857 extent around the place; every layer shares it so they align pixel for pixel.
 export def radar-bbox [lat: float, lon: float]: nothing -> string {
     let x = $lon * $RADIANS_PER_DEGREE * $EARTH_RADIUS_M
     let y = ($lat / 2 + 45 | math tan -d | math ln) * $EARTH_RADIUS_M
@@ -319,8 +310,7 @@ def radar-plan-rainviewer [lat: float, lon: float]: nothing -> any {
     } catch { "bad index" }
 }
 
-# Snaps each pixel to the scale's nearest colour, then writes white (transparent on shade) with the level times the source
-# alpha; the panel tints it to the palette.
+# Snaps pixels to the scale's nearest colour, writes white at level times source alpha; the panel tints it.
 def radar-mask [file: path, scale: record]: nothing -> bool {
     let opaque = {|colours| $colours | each {|c| [-opaque $c] } | flatten }
     let palette = $scale.shade ++ ($scale.levels | get colours | flatten) | each { $"xc:($in)" }
@@ -382,14 +372,13 @@ def radar-get []: nothing -> record {
     $reply
 }
 
-# What the topography for a place is made of: the two WMS requests at the radar's extent, the attribution, and the
-# recipe (layers plus ink) that a cached mask must have been made with.
+# The topography's WMS requests, attribution and the recipe a cached mask must match.
 export def base-plan [lat: float, lon: float]: nothing -> record {
     let bbox = radar-bbox $lat $lon
     let in_dwd = dwd-covers $lat $lon
     let lines = if $in_dwd { $BASE_LINES_DWD } else { $BASE_LINES_WORLD }
     {
-        extent: ($bbox | hash sha256)
+        extent: (radar-extent $lat $lon)
         recipe: ({relief: $BASE_RELIEF, lines: $lines, ink: $BASE_INK} | to nuon | hash sha256)
         relief: (wms-url $BASE_RELIEF $bbox false)
         lines: (wms-url $lines $bbox true)
@@ -397,8 +386,7 @@ export def base-plan [lat: float, lon: float]: nothing -> record {
     }
 }
 
-# A cached topography holds for the extent and recipe it was made with, while its mask is on disk; anything else is a
-# miss.
+# A cached topography holds for its extent and recipe while its mask is on disk; anything else is a miss.
 export def base-current [plan: record]: any -> any {
     let base = $in
     if ($base | describe -d).type != record or $base.ok? != true { return null }
@@ -407,8 +395,7 @@ export def base-current [plan: record]: any -> any {
     }
 }
 
-# Folds the relief and the line layer into one white mask whose alpha is the ink: shaded slopes, water, then lines on
-# top, each at its BASE_INK level.
+# Folds relief and lines into one white mask whose alpha is the ink, each at its BASE_INK level.
 export def base-ink [relief: path, lines: path, out: path]: nothing -> bool {
     let args = [
         $relief -alpha off -write mpr:relief +delete

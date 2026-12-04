@@ -11,8 +11,7 @@ def current []: nothing -> string {
     if (unit-active fw-lockdown.service) { "restrictive" } else if (unit-active fw-inbound.service) { "default" } else { "permissive" }
 }
 
-# one root call, so one prompt at most; from permissive, default only tightens and has its own unprompted verb
-# (49-toggles.rules)
+# one root call, one prompt at most; default from permissive only tightens: an unprompted verb (49-toggles.rules)
 def "main _apply" [state: string]: nothing -> nothing {
     let from = current
     let verb = if $state == default and $from == permissive { "raise-default" } else { $state }
@@ -52,6 +51,5 @@ def "main set" [state: string] {
 def "main permissive" [] { main set permissive }
 def "main default" [] { main set default }
 def "main restrictive" [] { main set restrictive }
-# Firewall: get [--json] prints the state, set <state> or the state's own name (permissive, default, restrictive)
-# switches to it, toggle goes one step down (restrictive, default, permissive), a bare call toggles.
+# Firewall: get [--json], set <state> or permissive|default|restrictive, toggle (one step down; bare call).
 def main [] { main toggle }

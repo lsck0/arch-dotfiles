@@ -2,6 +2,7 @@ use module.nu *
 use secrets.nu [owner-system-unlocked]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light passes quantize readable-on wal-colors-file]
 use ../../core/wallust/scripts/font.nu [font-load]
+use ../../../platforms/homelab.nu [HOMELAB]
 
 export const meta = {
     deps: [desktop/qutebrowser]
@@ -47,8 +48,7 @@ const EXTENSION_NAMES = {
     "{88ebde3a-4581-4c6b-8019-2a05a9e3e938}": "Hide YouTube Shorts"
 }
 
-# an http(s) url with a host and the query placeholder; the system verb names the engine after the host (search-name),
-# as desktop/chromium's does
+# an http(s) url with a host and the query placeholder; system names the engine after the host, as chromium's does
 export const SEARCH_URL_PATTERN = '^https?://[^/?#\s]+\S*\{searchTerms\}'
 
 export const options = {
@@ -78,17 +78,23 @@ const HOME_DIR = ".config/mozilla/firefox"
 const TOR_INI = ".local/share/torbrowser/tbb/x86_64/tor-browser/Browser/TorBrowser/Data/Browser/profiles.ini"
 const FIREFOX_DIR = "/usr/lib/firefox"
 const POLICIES = "/etc/firefox/policies/policies.json"
-# a secrets module's firefox-policies.json (the owner's work sso sites), merged in where the root copy holds the
-# secrets group; found by name, so the public tree names no module
+# a secrets module's firefox-policies.json (work sso sites); found by name, so the public tree names no module
 const SECRETS_DIR = path self ../../secrets
 const PYWALFOX_HOST = ".mozilla/native-messaging-hosts/pywalfox.json"
 const PLASMA_HOST = ".mozilla/native-messaging-hosts/org.kde.plasma.browser_integration.json"
 const PLASMA_HOST_BIN = "/usr/bin/plasma-browser-integration-host"
 # the headless run is ended on purpose; profiles.ini is its result
-export const HEADLESS_TIMEOUT = "20"
+const HEADLESS_TIMEOUT = "20"
+# the default engines, chromium's too: the homelab's searxng on a homelab machine, else duckduckgo
+export const SEARCH_ENGINE_HOMELAB = {name: SearXNG, url: $"https://search.($HOMELAB.domain)/search?q={searchTerms}"}
+export const SEARCH_ENGINE_OFF_HOMELAB = {name: DuckDuckGo, url: "https://duckduckgo.com/?q={searchTerms}"}
+const SEARCH_HOMELAB = {
+    Add: [{Name: $SEARCH_ENGINE_HOMELAB.name, URLTemplate: $SEARCH_ENGINE_HOMELAB.url, Method: GET, Alias: sx}]
+    Default: $SEARCH_ENGINE_HOMELAB.name
+}
 const SEARCH_OFF_HOMELAB = {
-    Add: [{Name: DuckDuckGo, URLTemplate: "https://duckduckgo.com/?q={searchTerms}", Method: GET, Alias: ddg}]
-    Default: DuckDuckGo
+    Add: [{Name: $SEARCH_ENGINE_OFF_HOMELAB.name, URLTemplate: $SEARCH_ENGINE_OFF_HOMELAB.url, Method: GET, Alias: ddg}]
+    Default: $SEARCH_ENGINE_OFF_HOMELAB.name
 }
 const SAFE_BROWSING_PREFS = [
     browser.safebrowsing.malware.enabled browser.safebrowsing.phishing.enabled browser.safebrowsing.downloads.remote.enabled
@@ -170,19 +176,24 @@ export def link [cfg: record] {
                 (unit-enable speech-dispatcher.socket --now)
                 (file-text (xdg config speech-dispatcher speechd.conf)
                     "AddModule \"espeak-ng\" \"sd_espeak-ng\" \"espeak-ng.conf\"\nDefaultModule espeak-ng\n")
-                (dropin speech-dispatcher.service services/speech-dispatcher-timeout.conf --then [systemctl --user daemon-reload])
+                (dropin speech-dispatcher.service services/speech-dispatcher-timeout.conf)
             ]
         })
         (user-hook firefox-profiles scripts/profile-link.nu --watch [$"%h/($HOME_DIR)/profiles.ini"])
     ]
 }
 
-export def profile-create [] {
-    # the force-installed plasma extension starts its native host, a Qt app that aborts without a display
-    let run = with-env {QT_QPA_PLATFORM: offscreen} { ^timeout $HEADLESS_TIMEOUT firefox --headless about:blank | complete }
-    if not ($nu.home-dir | path join $HOME_DIR profiles.ini | path exists) {
-        error make {msg: $"firefox --headless wrote no profile: ($run.stderr | str trim | lines | last 3 | str join ' ')"}
+# Runs a mozilla app headless once, so it writes its first profile and ini.
+export def mozilla-profile-create [app: string, ini: path, ...args: string] {
+    # firefox's force-installed plasma extension starts its native host, a Qt app that aborts without a display
+    let run = with-env {QT_QPA_PLATFORM: offscreen} { ^timeout $HEADLESS_TIMEOUT $app --headless ...$args | complete }
+    if not ($ini | path exists) {
+        error make {msg: $"($app) --headless wrote no profile: ($run.stderr | str trim | lines | last 3 | str join ' ')"}
     }
+}
+
+export def profile-create [] {
+    mozilla-profile-create firefox ($nu.home-dir | path join $HOME_DIR profiles.ini) about:blank
 }
 
 # The chrome's font, imported by userChrome.css; firefox and thunderbird read it at their next start.
@@ -191,12 +202,7 @@ export def mozilla-chrome-font []: nothing -> string {
     $":root {\n    --rtk-chrome-font: \"($font.family)\", \"JetBrainsMono Nerd Font\", monospace, sans-serif;\n    --rtk-chrome-font-size: ($font.ui_size)pt;\n}\n"
 }
 
-# pywalfox derives its chrome from fixed slots and multiplies (`v + v * f` per channel, clamped): dark takes color0 as
-# the frame, color0 x2.25 for the toolbar and popups, x2.85 for the url bar, color15 as text, color10 as the highlight;
-# light takes white for the toolbar, popups and url bar, color7 x1.1 held in 205..220 as the frame, color0 x2.25 as text
-# and color3 as the highlight under white text. A theme's slots read none of that way (catppuccin's color0 is a surface,
-# so its popups came out pale lavender under pale text, and every light theme's text came out white), so these slots
-# are solved backwards from the theme's background, foreground and accents until each surface holds its contrast.
+# pywalfox brightens fixed slots into its surfaces, so the slots are solved backwards until each surface holds contrast
 export const PYWALFOX_POPUP = 1.25
 export const PYWALFOX_FIELD = 1.85
 export const PYWALFOX_FRAME_LIGHT = [0.1 205 220]
@@ -294,8 +300,7 @@ export def theme [cfg: record, wallpaper: string] {
     ]
     let socket = $env.TMPDIR? | default /tmp | path join $"pywalfox_socket_(^id -u | str trim)"
     if (which pywalfox | is-empty) or not ($socket | path exists) { return $files }
-    # the extension keeps its own dark/light mode apart from the colors: left on light, a dark palette paints a light
-    # toolbar; set from the palette each switch
+    # the extension keeps its own dark/light mode apart from the colors: left on light, a dark palette paints light
     let mode = if $palette != null and $palette.light == "1" { "light" } else { "dark" }
     $files | append (exec pywalfox-update [sh -c 'pywalfox "$0" && pywalfox update' $mode])
 }
@@ -311,7 +316,10 @@ def search-engines [url: string]: nothing -> record {
 
 export def system [cfg: record] {
     let extra = if (owner-system-unlocked) { glob ($SECRETS_DIR | path join * firefox-policies.json) | sort | each { open $in } } else { [] }
-    let doc = $extra | reduce --fold (open config/policies.json) {|it, acc| $acc | merge deep --strategy append $it }
+    # the homelab engine goes in before the fold, so engines a secrets policy appends stay
+    let base = open config/policies.json
+    let base = if (platform-has homelab) { $base | upsert policies.SearchEngines $SEARCH_HOMELAB } else { $base }
+    let doc = $extra | reduce --fold $base {|it, acc| $acc | merge deep --strategy append $it }
     let doc = if $cfg.search_url != null {
         $doc | upsert policies.SearchEngines (search-engines $cfg.search_url)
     } else if (platform-has homelab) { $doc } else { $doc | upsert policies.SearchEngines $SEARCH_OFF_HOMELAB }
@@ -324,7 +332,7 @@ export def system [cfg: record] {
         | upsert policies.Preferences $prefs
     [
         (file-text $POLICIES $"($doc | to json --indent 2)\n")
-        # the new tab url is settable only from autoconfig in the install dir; mozilla.cfg reads each user's home at runtime
+        # the new tab url is settable only from autoconfig in the install dir; mozilla.cfg reads each home at runtime
         (if ($FIREFOX_DIR | path exists) {
             [
                 (file-copy config/autoconfig.js ($FIREFOX_DIR | path join defaults pref autoconfig.js))

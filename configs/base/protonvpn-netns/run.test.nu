@@ -1,7 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The namespace entry (run.sh, root through a NOPASSWD sudo rule) and its two front ends (shim.sh, scripts/vpn.sh)
-# hand a command on: every argument must arrive as typed, with nothing in it evaluated on the way, and run.sh must
-# pass on only plain environment values. ip, setpriv, sudo and id are stubs, so nothing here needs the namespace.
+# Every argument reaches the namespace as typed, nothing evaluated, run.sh passes only plain environment values.
 
 use std/assert
 use ../../../scripts/launchers.test.nu [hostile]

@@ -10,14 +10,12 @@ Repeater {
   required property var bar
   required property string section
 
-  // slot indices the bar dropped to fit its width; each kept widget after the first takes its gap as a left margin,
-  // so a hidden or dropped one leaves none behind
+  // slot indices dropped to fit the width; a kept widget after the first takes its gap as left margin, so none dangles
   property var dropped: ({})
   property real spacing: 0
   property int loadedRevision: 0
 
-  // the visible, non-empty widgets in this section's drop order: lowest barPriority first, ties from the end farthest
-  // from the screen edge
+  // visible non-empty widgets in drop order: lowest barPriority first, ties from the end farthest from the screen edge
   readonly property var candidates: {
     void loadedRevision
     var widgets = []

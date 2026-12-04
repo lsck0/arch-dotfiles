@@ -4,8 +4,8 @@ import qs.Commons
 WidgetButton {
   id: root
 
-  property real slotSize: Style.bar.iconSlot
-  property real opticalSize: Style.bar.iconCanvas
+  readonly property real slotSize: Style.bar.iconSlot
+  readonly property real opticalSize: Style.bar.iconCanvas
 
   fontFamily: Style.font.iconFamily
 

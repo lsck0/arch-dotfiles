@@ -1,8 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# home-network.nu's hardware mac check: a wifi whose mac NM randomised for a scan and set back to the hardware one is
-# home (the kernel's addr_assign_type then reads 3), a random or set-over-zero mac never is; a nic with no stored
-# permanent mac (virtio) is home only with the mac it came with (addr_assign_type 0). Then the tier a link reaches from
-# the dispatcher's inputs: the two gateway files, `ip route`, the gateway's mac and NM's dhcp options, and the policy.
+# A mac NM set back after a scan (addr_assign_type 3) is home, a random one never; virtio's (type 0) only as it came.
 
 const HOME_NETWORK = path self scripts/home-network.nu
 use $HOME_NETWORK [hardware-mac-in-use gateways-parse dhcp-server link-tier TIER_HOME TIER_TRUSTED TIER_NONE]
@@ -75,8 +72,7 @@ def tier-check [c: record, --trust-all]: nothing -> nothing {
 for c in $TIERS { tier-check $c }
 for c in $TRUST_ALL { tier-check $c --trust-all }
 
-# A foreign network sees one MAC per network and boot, never the hardware one; only home_wired's drop-in keeps
-# ethernet's, wifi never.
+# A foreign network sees one MAC per network and boot, never the hardware one; only home_wired keeps ethernet's.
 const NM_CONF = path self config/NetworkManager.conf
 const HOME_WIRED = path self config/home-wired.conf
 let conf = ini-rows (open --raw $NM_CONF) | where key != null
@@ -94,8 +90,7 @@ let wired = ini-rows (open --raw $HOME_WIRED) | where key != null
 let matches = $wired | where key == match-device | get value
 assert (($wired | all { not ($in.key =~ '^wifi') }) and $matches == ["type:ethernet"]) "home-wired.conf reaches beyond ethernet"
 
-# The install's home answer holds on a wired link only where home_wired keeps its mac: detected on a desktop and a vm
-# (VM run S-A: a vm stayed in lockdown, its gateway named), never on a laptop.
+# home_wired is detected on a desktop and a vm (VM run S-A: a vm stayed in lockdown), never on a laptop.
 use mod.nu [detect]
 for f in [[form_factor home_wired]; [desktop true] [vm true] [laptop false] [server false]] {
     let got = with-env {FORM_FACTOR: $f.form_factor} { detect {} } | get home_wired

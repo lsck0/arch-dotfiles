@@ -1,7 +1,7 @@
 # Machine facts, exported to modules as uppercase env vars (platform-has).
 
 use state.nu [file-trim]
-use options.nu [option-value-errors ROOT_OPTIONS_DIR]
+use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR]
 
 export const PLATFORM_NAME_FILE = $"($ROOT_OPTIONS_DIR)platform"
 # a machine without a platform of its own (server, custom answers): its platform file and options, root's
@@ -11,8 +11,7 @@ export const PLATFORM_TARGET = "platform"
 # the checkout's own machine platform and its options (`dot set --machine`), git-ignored
 export const PLATFORM_REPO_LOCAL = [platforms/local.nuon platforms/local.options.nuon]
 const FORM_FACTORS = [desktop laptop server vm wsl]
-# The facts a platform file may set, typed like module options (a string's format as a pattern); platform-env hands
-# each, form_factor too, to modules as an uppercase env var.
+# The facts a platform file may set, typed like module options; platform-env exports each as an uppercase env var.
 export const PLATFORM_FACTS = {
     homelab: {type: bool, default: false, label: "Homelab", doc: "On the homelab: its DNS, mirror and services"}
     wireguard: {type: "string?", default: null, label: "WireGuard", doc: "The tunnel config in configs/secrets/keys, as wireguard/<name>.conf"}
@@ -67,8 +66,7 @@ def platform-probe-form-factor []: nothing -> string {
     if (glob /sys/class/power_supply/BAT* | is-not-empty) { "laptop" } else { "desktop" }
 }
 
-# The spec of a platform key as a cell path below the file's record ([label], [facts homelab]), null for none; label,
-# group and apply filled in.
+# The spec of a platform key as a cell path below the file's record, null for none; label, group and apply filled.
 export def platform-spec [cell: list<string>]: nothing -> any {
     let spec = if ($cell | length) == 2 and $cell.0 == $PLATFORM_FACTS_KEY {
         $PLATFORM_FACTS | get --optional $cell.1 | if $in != null { merge {group: $PLATFORM_FACTS_GROUP, apply: $PLATFORM_FACTS_APPLY} }
@@ -77,6 +75,28 @@ export def platform-spec [cell: list<string>]: nothing -> any {
     }
     if $spec == null { return null }
     {group: "", fixed: false, apply: live} | merge $spec
+}
+
+# The cell path below the platform file a target names, null for a target that is no platform key.
+export def platform-target [target: string]: nothing -> any {
+    let prefix = $"($PLATFORM_TARGET)."
+    if not ($target | str starts-with $prefix) { return null }
+    $target | str substring ($prefix | str length).. | split row "."
+}
+
+# The platform file's text before and after value (null: unset) lands at cell, validated like the whole file.
+export def platform-update [repo: path, file: path, cell: list<string>, value: any]: nothing -> record {
+    let target = $cell | prepend $PLATFORM_TARGET | str join "."
+    let spec = platform-spec $cell
+    if $spec == null { error make {msg: $"the platform has no key ($cell | str join '.'); dot set ($PLATFORM_TARGET) lists them"} }
+    if $spec.fixed { error make {msg: $"($target) names the platform, it is set at install"} }
+    let bad = if $value == null { [] } else { platform-value-errors $repo $cell $value "dot set" }
+    if ($bad | is-not-empty) { error make {msg: ($bad | str join "\n")} }
+    let text = open --raw $file
+    let updated = $text | options-nuon-set $cell $value --remove=($value == null)
+    let errors = platform-errors $repo ($updated | from nuon) $file
+    if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
+    {spec: $spec, text: $text, updated: $updated}
 }
 
 # Every platform key's cell path, the file's order, the facts last.
@@ -129,7 +149,8 @@ export def platform-load [repo: path]: nothing -> record {
     let groups = $raw.groups? | default [] | if ($in | is-empty) { $all } else { $in }
     let form_factor = $env.FORM_FACTOR? | default ($raw.form_factor? | default "")
         | if ($in | is-empty) { platform-probe-form-factor } else { $in }
-    if $form_factor not-in $FORM_FACTORS { error make {msg: $"($file): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }
+    let source = if ($env.FORM_FACTOR? | is-not-empty) { "FORM_FACTOR" } else { $file | default "platform" }
+    if $form_factor not-in $FORM_FACTORS { error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
     let options_file = if $file != null { let p = $file | path parse; $p.parent | path join $"($p.stem).options.nuon" }
     {
@@ -147,8 +168,7 @@ export def platform-load [repo: path]: nothing -> record {
     }
 }
 
-# Each platform key as the settings window shows it: its spec, the value in effect and where it came from (platform:
-# the file, default: the value in effect when unset, which the spec's default then is).
+# Each platform key as the settings window shows it: spec, value in effect and source (platform or default).
 export def platform-rows [repo: path, platform: record]: nothing -> table {
     let raw = if $platform.file == null { {} } else { open $platform.file }
     platform-cells | each {|cell|
@@ -195,8 +215,7 @@ export def display-xwayland-scale [form_factor: string]: nothing -> int {
 # A laptop's built-in panel by output name.
 export const INTERNAL_PANEL = '^(eDP|LVDS|DSI)-'
 
-# The main output of a monitors list ({output, mode}, desktop/hyprland's option): the internal panel, else the
-# largest, the first on a tie; null for none.
+# The main output of a monitors list: the internal panel, else the largest, the first on a tie; null for none.
 export def monitors-main [monitors: list<record>]: nothing -> any {
     let internal = $monitors | where output =~ $INTERNAL_PANEL
     if ($internal | is-not-empty) { return $internal.0.output }
@@ -208,8 +227,7 @@ export def monitors-main [monitors: list<record>]: nothing -> any {
     $sized | where area == ($sized.area | math max) | first | get output
 }
 
-# GDK_SCALE a monitors list implies: the main output's scale rounded, at least 1; the form factor's when the main
-# output has no numeric scale (none, or hyprland's "auto").
+# GDK_SCALE a monitors list implies: the main output's scale rounded, at least 1, else the form factor's.
 export def monitors-xwayland-scale [monitors: list<record>, main: any, form_factor: string]: nothing -> int {
     let scale = $monitors | where output == $main | get --optional 0.scale
     if ($scale | describe) not-in [int float] { return (display-xwayland-scale $form_factor) }

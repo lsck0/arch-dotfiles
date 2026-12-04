@@ -1,6 +1,4 @@
-# The re-exec under interruptible.sh and the state locks it holds. A module of its own: module.nu defines an `exec`,
-# which shadows the builtin in every file module.nu imports, state.nu among them; and dot.nu takes run.lock from here,
-# a parse of a few milliseconds, before it hands an apply on.
+# The re-exec under interruptible.sh and its state locks; apart since module.nu's `exec` shadows the builtin.
 
 use state.nu [state-dir]
 use proc.nu [succeeds]
@@ -31,8 +29,7 @@ export def locks-held []: nothing -> list<string> {
     $env.DOT_LOCK? | default "" | split row (char esep) | where $it != ""
 }
 
-# Holds <state dir>/name for the rest of the run, re-execing argv (default this process's) under it; while another run
-# holds it, says "dot: <busy>, waiting for it".
+# Holds <state dir>/name for the rest of the run, re-execing argv under it; says "dot: <busy>" while waiting.
 export def state-lock-hold [name: string, busy: string, --argv: list<string>]: nothing -> nothing {
     let lock = state-dir | path join $name
     if $lock not-in (locks-held) and ($lock | path exists) and not (succeeds flock --nonblock $lock true) {
@@ -41,8 +38,7 @@ export def state-lock-hold [name: string, busy: string, --argv: list<string>]: n
     supervise --lock $lock --argv=$argv
 }
 
-# Holds run.lock, the user layer's, for the rest of the run. dot.nu takes it with the argv it hands an apply on, before
-# that process parses the pipeline, so the re-exec under the lock never pays the parse twice.
+# Holds run.lock, the user layer's, for the rest of the run; dot.nu takes it before the pipeline parse.
 export def user-locked [--argv: list<string>]: nothing -> nothing {
     state-lock-hold run.lock "another dot run holds the user layer" --argv=$argv
 }

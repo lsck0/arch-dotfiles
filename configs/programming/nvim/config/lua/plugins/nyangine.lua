@@ -1,6 +1,4 @@
--- nyangine's own plugin (its checkout's tooling/editors/nvim) owns .nya: the filetype, the tree-sitter grammar and
--- queries, formatting through `./build format` (conform's `nyangine` formatter), lua_ls inside a checkout and `:Nya`;
--- its paths are a contract with the nyangine session (l-project-agents). Without the checkout nothing loads.
+-- nyangine's checkout plugin owns .nya (filetype, grammar, format, :Nya); its paths are a contract (l-project-agents)
 local dir = vim.fn.expand("~/projects/nyangine/tooling/editors/nvim")
 
 return {

@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# guarded's crash record: a writing run's crash stays through a read-only run of the same name that goes through
-# (`dot internal theme list` after a failed `dot theme`), and the writer's own clean run retires it.
+# A writing run's crash survives a read-only run of the same name (`dot internal theme list`), not its own clean run.
 use std/assert
 
 def guarded-run [state: path, name: string, read_only: bool, body: string]: nothing -> nothing {

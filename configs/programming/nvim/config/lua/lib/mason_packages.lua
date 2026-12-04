@@ -1,9 +1,5 @@
--- mason package names, installed eagerly by the module's link verb (mod.nu reads this list); a tool pacman installs
--- is not listed, mason's bin comes first on PATH and would shadow it: clangd (clang, programming/toolchains), codelldb
--- (codelldb-bin, programming/debugging), latexindent and texlab (latex/latex), ruff (programming/python), shfmt
--- (programming/formatting), tinymist (programming/toolchains)
--- the clojure, C#, haskell, kotlin, php and ruby servers and formatters stay on purpose, though no project uses
--- them yet
+-- mod.nu's link verb installs these; pacman-installed tools stay out: mason's bin comes first on PATH and shadows them
+-- the clojure, C#, haskell, kotlin, php and ruby tools stay on purpose, though no project uses them yet
 local packages = {
     "bash-language-server",
     "bibtex-tidy",
@@ -29,7 +25,6 @@ local packages = {
     "hyprls",
     "intelephense",
     "java-debug-adapter",
-    "java-test",
     "jdtls",
     "jinja-lsp",
     "js-debug-adapter",

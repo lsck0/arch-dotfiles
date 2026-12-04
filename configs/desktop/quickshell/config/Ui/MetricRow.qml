@@ -1,9 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// One reading in a panel: a caption with its value, either below it as a tile or beside it on one line, an optional
-// note, and optionally a sparkline of its history and a fraction gauge, all in one tint. clickable makes the whole
-// row a focusable link that emits activated.
+// one reading in a panel: caption and value as a tile or one line, optional note, sparkline and gauge in one tint
 Item {
   id: root
 
@@ -16,7 +14,7 @@ Item {
   property bool valueBeside: false
   property real valueSize: Style.font.body
   property var history: []
-  property real historyMax: 100
+  readonly property real historyMax: 100
   // a gauge is drawn only for a fraction of 0 or more
   property real fraction: -1
   property bool clickable: false

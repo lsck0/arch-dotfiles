@@ -1,6 +1,6 @@
 use module.nu *
 use ../../core/wallust/scripts/font.nu [font-load]
-use scripts/steam-launch-options.nu [LAUNCH_OPTIONS_DEFAULT launch-options-fingerprint steam-open wanted-file]
+use scripts/steam-launch-options.nu [LAUNCH_OPTIONS_DEFAULT launch-options-fingerprint steam-open steam-root wanted-file]
 use scripts/steam-bootstrap.nu [MILLENNIUM_LIB bootstrap-pending]
 
 # lib32-vulkan-radeon: vulkan for steam's and proton's 32-bit games on amd
@@ -35,10 +35,10 @@ export def launch-options []: nothing -> nothing {
     ^nu --no-config-file scripts/steam-launch-options.nu
 }
 
-def theme-dir []: nothing -> path { xdg data Steam millennium themes cyberpunk }
+def theme-dir []: nothing -> path { steam-root | path join millennium themes cyberpunk }
 
 export def link [cfg: record] {
-    let steam = xdg data Steam
+    let steam = steam-root
     let theme = theme-dir
     let xtst = try { ^readlink ($steam | path join steamrt64 libXtst.so.6) | str trim } catch { "" }
     let linked = $xtst | str starts-with $"/run/host($MILLENNIUM_LIB)/"
@@ -67,9 +67,7 @@ export def link [cfg: record] {
     ]
 }
 
-# font.css is imported after shared.css, whose --cp-font holds until the first theme run; wallust renders the palette
-# only into the cache, so a login without the skin gets no Steam tree; millennium ignores links out of the theme dir,
-# so the palette is a copy
+# wallust renders the palette only into its cache and millennium ignores links out of the theme dir, so it is copied
 export def theme [cfg: record, wallpaper: string] {
     if not $cfg.millennium { return [] }
     let family = font-load | get family

@@ -40,8 +40,7 @@ export def detect [cfg: record]: nothing -> record {
     }
 }
 
-# gamemoded reads [gpu] only from root-owned files (/etc, /usr/share): from ~/.config it drops every key with
-# "not configurable from unsafe config files"
+# gamemoded reads [gpu] only from root-owned files: from ~/.config it drops every key as "unsafe config files"
 export def gpu-section [device: any, vendor: any, level: any]: nothing -> string {
     if $device == null { return "" }
     let amd = if $vendor == "amd" and $level != null { $"amd_performance_level=($level)\n" } else { "" }

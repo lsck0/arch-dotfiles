@@ -39,6 +39,6 @@ export def link [cfg: record] {
 
 export def theme [cfg: record, wallpaper: string] {
     if (which audacity | is-empty) { return [] }
-    # a switch while it runs lands on its next start: its exit save reverts this merge, the audacity-theme hook redoes it
+    # a switch while it runs: its exit save reverts this merge, the audacity-theme hook redoes it
     [(ini-merge (xdg config audacity audacity.cfg) {GUI: {Theme: (audacity-theme)}})]
 }

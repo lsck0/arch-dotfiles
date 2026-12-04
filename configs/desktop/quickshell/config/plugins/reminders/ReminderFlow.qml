@@ -106,13 +106,26 @@ Item {
   }
 
   property var pomoDraft: ({})
-  // bounds mirror the pomodoro_* option schema in configs/desktop/quickshell/mod.nu
   readonly property var pomoLengths: [
-    { key: "focus", label: "Focus", step: 5, minimum: 1, maximum: 180, unit: "min" },
-    { key: "break", label: "Break", step: 1, minimum: 1, maximum: 60, unit: "min" },
-    { key: "long", label: "Long break", step: 5, minimum: 1, maximum: 120, unit: "min" },
-    { key: "cycles", label: "Cycles", step: 1, minimum: 1, maximum: 12, unit: "" }
+    { key: "focus", label: "Focus", step: 5, unit: "min" },
+    { key: "break", label: "Break", step: 1, unit: "min" },
+    { key: "long", label: "Long break", step: 5, unit: "min" },
+    { key: "cycles", label: "Cycles", step: 1, unit: "" }
   ]
+  // the pomodoro_* options' min and max, which pomodoro-config in mod.nu writes into pomodoro.json
+  readonly property var pomoBounds: TimerState.pomoConfig.bounds || ({})
+  // without a bound in the file: no length below one, and dot set still rejects one past the option's max
+  readonly property int pomoFloor: 1
+
+  function pomoMin(key) {
+    var bound = Number((root.pomoBounds[key] || {}).min)
+    return isFinite(bound) ? bound : root.pomoFloor
+  }
+
+  function pomoMax(key) {
+    var bound = Number((root.pomoBounds[key] || {}).max)
+    return isFinite(bound) ? bound : Infinity
+  }
 
   function pomoValue(key) {
     return Number(key in root.pomoDraft ? root.pomoDraft[key] : TimerState.pomoConfig[key])
@@ -122,7 +135,7 @@ Item {
     var value = root.pomoValue(length.key)
     var next = direction > 0 ? (Math.floor(value / length.step) + 1) * length.step
                              : (Math.ceil(value / length.step) - 1) * length.step
-    next = Math.max(length.minimum, Math.min(length.maximum, next))
+    next = Math.max(root.pomoMin(length.key), Math.min(root.pomoMax(length.key), next))
     if (next === value) return
     root.pomoDraft = Util.mapSet(root.pomoDraft, length.key, next)
     pomoCommit.restart()
@@ -492,7 +505,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "\u{f0374}" // md-minus
                   tooltipText: "Shorter"
-                  enabled: root.pomoValue(length.modelData.key) > length.modelData.minimum
+                  enabled: root.pomoValue(length.modelData.key) > root.pomoMin(length.modelData.key)
                   onClicked: root.pomoStep(length.modelData, -1)
                 }
                 Label {
@@ -506,7 +519,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "\u{f0415}" // md-plus
                   tooltipText: "Longer"
-                  enabled: root.pomoValue(length.modelData.key) < length.modelData.maximum
+                  enabled: root.pomoValue(length.modelData.key) < root.pomoMax(length.modelData.key)
                   onClicked: root.pomoStep(length.modelData, 1)
                 }
               }

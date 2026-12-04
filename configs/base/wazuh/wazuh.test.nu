@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The agent package stays at the lab manager's version (an agent never runs newer than its manager), and the secret the
-# lab names is the one meta.secrets hands root.
+# The agent stays at the lab manager's version (never newer than its manager), its secret the one root is handed.
 
 use std/assert
 use ../../../platforms/homelab.nu [HOMELAB]

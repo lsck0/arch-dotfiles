@@ -42,8 +42,7 @@ def subscription [denied: list<string> = []]: nothing -> any {
     {server: $lab.ntfy.url, topics: $topics}
 }
 
-# The topics of sub the server refuses this token (403): one refused topic fails the whole multi-topic stream, so a
-# failed subscribe asks each alone and the others stay subscribed.
+# The topics of sub refused (403), asked one by one: one refused topic fails the whole multi-topic stream.
 def topics-refused [sub: record, token: string]: nothing -> list<string> {
     $sub.topics | where {|topic|
         let url = $"($sub.server)/($topic | url encode)/json?poll=1&since=latest"
@@ -144,8 +143,7 @@ def last-id-read []: nothing -> string {
     open --raw $file | str trim
 }
 
-# Whether the server opened the stream (ntfy's `open` event): curl's failure never reaches nu from a streamed `for`,
-# so a 401, 403 or connect error ends here with false.
+# Whether ntfy sent its `open` event: curl's failure never reaches nu from a streamed `for`, so 401/403 end false.
 def subscribe [sub: record, since: string, token: string]: nothing -> bool {
     let query = if $since == "" { "" } else { $"?({since: $since} | url build-query)" }
     let url = $"($sub.server)/($sub.topics | each { url encode } | str join ',')/json($query)"

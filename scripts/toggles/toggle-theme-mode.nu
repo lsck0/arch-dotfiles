@@ -95,6 +95,5 @@ def "main set" [mode: string] {
 def "main light" [] { main set light }
 def "main dark" [] { main set dark }
 def "main toggle" [] { flip }
-# Theme: get [--json] prints dark or light, set <mode> or the mode's own name switches to the paired theme, target
-# prints what toggle would pick, a bare call toggles.
+# Theme: get [--json] (dark or light), set <mode> or the mode alone, target (toggle's pick), toggle (bare call).
 def main [] { main toggle }

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [prefs-load]
+use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now prefs-load]
 
 # clock_zones in mod.nu, through prefs.json; a missing file keeps these
 const ZONES_DEFAULT = [
@@ -35,7 +35,7 @@ def zones-load []: nothing -> list<string> {
 }
 
 def main [] {
-    let start = ((date now | into int) // 1_000_000_000 // $STEP_S - $WINDOW_H) * $STEP_S
+    let start = ((epoch-now) // $STEP_S - $WINDOW_H) * $STEP_S
     zones-parse (zones-load) | each {|z|
         let samples = 0..(2 * $WINDOW_H) | each {|i|
             let at = $start + $i * $STEP_S
