@@ -20,6 +20,9 @@ export def link [cfg: record] {
     [
         (shell-aliases devtools)
         (file-render config/bat.conf (xdg config environment.d bat.conf) {BAT_THEME: $BAT_THEME})
+        # a bat upgrade refuses the cache an older bat built from the theme verb's tmTheme
+        (exec bat-cache [bat cache --build] --key (^bat --version | str trim)
+            --requires (xdg config bat themes $"($BAT_THEME).tmTheme"))
     ]
 }
 
