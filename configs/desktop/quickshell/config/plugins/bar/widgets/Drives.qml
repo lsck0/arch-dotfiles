@@ -71,17 +71,32 @@ BarWidget {
   }
   Component.onCompleted: refresh()
 
+  // the exit code and stderr's end come in either order: the result applies once both are in
+  property int actionExitCode: 0
+  property bool actionExited: false
+  property bool actionStderrDone: false
+  function actionFinish() {
+    if (!actionExited || !actionStderrDone) return
+    if (actionExitCode !== 0) {
+      let text = actionStderr.text.trim()
+      actionErrors = Util.mapSet(actionErrors, actionDevice, text !== "" ? text : "failed (" + actionExitCode + ")")
+    }
+    refresh()
+  }
+
   Process {
     id: actionProc
     stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector { id: actionStderr; waitForEnd: true }
+    stderr: StdioCollector {
+      id: actionStderr
+      waitForEnd: true
+      onStreamFinished: { root.actionStderrDone = true; root.actionFinish() }
+    }
+    onStarted: { root.actionExited = false; root.actionStderrDone = false }
     onExited: function (exitCode) {
-      let device = root.actionDevice
-      if (exitCode !== 0) {
-        let text = actionStderr.text.trim()
-        root.actionErrors = Util.mapSet(root.actionErrors, device, text !== "" ? text : "failed (" + exitCode + ")")
-      }
-      root.refresh()
+      root.actionExitCode = exitCode
+      root.actionExited = true
+      root.actionFinish()
     }
   }
 

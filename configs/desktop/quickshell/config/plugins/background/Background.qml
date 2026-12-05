@@ -69,7 +69,8 @@ Item {
       return
     }
 
-    oldBackground = displayedBackground
+    // mid-reveal the half-open incoming one is what shows: the next wipe starts from it, not from the one before
+    oldBackground = revealing && revealProgress > 0 ? incomingBackground : displayedBackground
     incomingBackground = path
     revealProgress = 0
     Colors.syncHold = Style.motion.enabled
@@ -86,6 +87,14 @@ Item {
     currentBackground = displayedBackground
     revealProgress = 1
     Colors.syncHold = false
+  }
+
+  // only once every screen holds the new image in its base frame; one screen first would blank the slower ones
+  function finishTransition() {
+    if (!finishingTransition || !screenPanels.instances.every(p => p.displayedReady)) return
+    incomingBackground = ""
+    oldBackground = ""
+    finishingTransition = false
   }
 
   function startReveal(panel) {
@@ -124,6 +133,7 @@ Item {
       if (root.incomingBackground) {
         root.displayedBackground = root.currentBackground || root.incomingBackground
         root.finishingTransition = true
+        root.finishTransition()
       }
       root.revealProgress = 1
       Colors.syncHold = false
@@ -133,6 +143,7 @@ Item {
   Component.onCompleted: refreshBackground()
 
   Variants {
+    id: screenPanels
     model: Quickshell.screens
 
     PanelWindow {
@@ -147,6 +158,7 @@ Item {
       visible: !screenGuard.remapping
 
       property bool maskReady: false
+      readonly property bool displayedReady: displayedFrame.status === Image.Ready
 
       readonly property real outputScale:
         modelData && modelData.devicePixelRatio ? modelData.devicePixelRatio : 1
@@ -169,22 +181,18 @@ Item {
         anchors.fill: parent
 
         Wallpaper {
+          id: displayedFrame
           source: Util.fileUrl(root.displayedBackground)
           sourceSize: panel.decodeSize
           cache: true
-          onStatusChanged: {
-            if (status === Image.Ready && root.finishingTransition) {
-              root.incomingBackground = ""
-              root.oldBackground = ""
-              root.finishingTransition = false
-            }
-          }
+          onStatusChanged: root.finishTransition()
         }
 
         Wallpaper {
           source: Util.fileUrl(root.oldBackground)
           sourceSize: panel.decodeSize
-          cache: false
+          // cached like the other two frames: a reveal cut short hands its incoming image here without a reload
+          cache: true
           visible: root.oldBackground !== "" && root.revealProgress < 1
           onStatusChanged: panel.maybeStartReveal()
         }
@@ -212,7 +220,7 @@ Item {
             id: incomingFrame
             source: Util.fileUrl(root.incomingBackground)
             sourceSize: panel.decodeSize
-            cache: false
+            cache: true
             scale: 1 + root.zoom * (1 - root.revealProgress)
             onStatusChanged: {
               if (status === Image.Error) root.abortReveal(root.incomingBackground)

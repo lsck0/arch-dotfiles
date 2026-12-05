@@ -20,7 +20,8 @@ Singleton {
   readonly property real releaseKeep: Math.pow(releaseKeepAtRate, releaseRate / framerate)
   readonly property int peakHoldFrames: Math.round(framerate * 0.2)
   readonly property real peakFallPerFrame: 100 / (framerate * 0.6)
-  property var peakAge: zeroed()
+  // frames since each peak was set, changed in place: nothing binds to it, so it never notifies
+  readonly property var peakAge: zeroed()
 
   property bool available: false
 
@@ -65,7 +66,7 @@ Singleton {
   function reset() {
     values = zeroed()
     peaks = zeroed()
-    peakAge = zeroed()
+    peakAge.fill(0)
   }
 
   Process {
@@ -95,8 +96,8 @@ Singleton {
         if (root.refCount <= 0 || !data) return
         var parts = data.split(";")
         if (parts.length < root.barCount) return
-        var prev = root.values, prevPeak = root.peaks, prevAge = root.peakAge
-        var out = [], pk = [], age = []
+        var prev = root.values, prevPeak = root.peaks, age = root.peakAge
+        var out = [], pk = []
         for (let i = 0; i < root.barCount; i++) {
           let raw = parseInt(parts[i], 10)
           raw = isNaN(raw) ? 0 : Math.max(0, Math.min(100, raw))
@@ -104,18 +105,17 @@ Singleton {
           out.push(v)
           if (v >= prevPeak[i]) {
             pk.push(v)
-            age.push(0)
-          } else if (prevAge[i] < root.peakHoldFrames) {
+            age[i] = 0
+          } else if (age[i] < root.peakHoldFrames) {
             pk.push(prevPeak[i])
-            age.push(prevAge[i] + 1)
+            age[i]++
           } else {
             pk.push(Math.max(v, prevPeak[i] - root.peakFallPerFrame))
-            age.push(prevAge[i] + 1)
+            age[i]++
           }
         }
         root.values = out
         root.peaks = pk
-        root.peakAge = age
       }
     }
   }

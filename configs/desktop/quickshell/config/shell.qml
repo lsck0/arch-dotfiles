@@ -95,15 +95,43 @@ ShellRoot {
     }
   }
 
+  // panels with no ipc target or service of their own, built on their first summon; the rest load at start
+  readonly property var onDemandPlugins: ["panel.reminders", "panel.speedtest", "panel.wifiqr"]
+
   Variants {
     id: plugins
     model: Object.keys(Plugins.shell)
 
     LazyLoader {
       required property string modelData
-      active: true
+      // the summon that built the panel, opened once it is there
+      property var pendingPayload: null
+      active: !shell.onDemandPlugins.includes(modelData)
       source: Qt.resolvedUrl("plugins/" + Plugins.shell[modelData])
-      onItemChanged: if (item && "shell" in item) item.shell = shell // qmllint disable missing-property
+      onItemChanged: {
+        if (!item) return
+        if ("shell" in item) item.shell = shell // qmllint disable missing-property
+        if (pendingPayload === null) return
+        var payload = pendingPayload
+        pendingPayload = null
+        open(item, payload)
+      }
+
+      function open(panel, payload) {
+        if (typeof panel.open !== "function") {
+          console.warn("summon: no plugin", modelData)
+          return false
+        }
+        panel.open(payload)
+        return true
+      }
+
+      function summon(payload) {
+        if (item) return open(item, payload)
+        pendingPayload = payload
+        active = true
+        return true
+      }
     }
   }
 
@@ -115,8 +143,8 @@ ShellRoot {
   }
 
   function summon(id, payloadJson) {
-    var item = plugin(id)
-    if (!item || typeof item.open !== "function") {
+    var loader = Array.from(plugins.instances).find(l => l.modelData === id)
+    if (!loader) {
       console.warn("summon: no plugin", id)
       return false
     }
@@ -127,8 +155,12 @@ ShellRoot {
       console.warn("summon: bad payload for", id, e)
       return false
     }
-    item.open(payload)
-    return true
+    // the panels read fields off the payload: null, numbers and lists would throw there
+    if (!Util.isPlainObject(payload)) {
+      console.warn("summon: payload for", id, "is no object")
+      return false
+    }
+    return loader.summon(payload)
   }
 
   IpcHandler {

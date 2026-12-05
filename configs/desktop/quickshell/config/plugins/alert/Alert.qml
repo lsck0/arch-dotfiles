@@ -28,7 +28,8 @@ Item {
       glyph: String(payload.glyph || "\u{f0020}"), // md-alarm
       kind: String(payload.kind || ""),
       message: String(payload.message || ""),
-      at: Qt.formatTime(new Date(), Util.timeFormat)
+      at: Qt.formatTime(new Date(), Util.timeFormat),
+      uid: root.nextUid++
     })
     if (stale > 0) root.removeCards(0, stale)
   }
@@ -50,13 +51,33 @@ Item {
     else root.removeCards(index, 1)
   }
 
+  // the card a snooze dismisses, by uid: cards dismissed meanwhile shift the indexes
+  property int nextUid: 0
+  property int snoozingUid: -1
+
+  // the card goes only once reminder.nu has set the new reminder; a failure keeps it, reminder.nu notifies why
   function snoozeAt(index, minutes) {
-    var alert = index >= 0 && index < alerts.count ? alerts.get(index) : null
-    var argv = [Paths.script("reminder.nu"), String(minutes)]
+    if (snoozeProc.running || !(minutes > 0) || index < 0 || index >= alerts.count) return false
+    var alert = alerts.get(index)
+    var argv = [Paths.script("reminder.nu"), String(Math.floor(minutes))]
     // end of flags: a message such as "--call mom" stays the message
-    if (alert && alert.message) argv.push("--", alert.message)
-    Quickshell.execDetached(argv)
-    dismissAt(index)
+    if (alert.message) argv.push("--", alert.message)
+    root.snoozingUid = alert.uid
+    snoozeProc.command = argv
+    snoozeProc.running = true
+    return true
+  }
+
+  Process {
+    id: snoozeProc
+    onExited: function(exitCode) {
+      var uid = root.snoozingUid
+      root.snoozingUid = -1
+      if (exitCode !== 0) return
+      for (let i = 0; i < alerts.count; i++) {
+        if (alerts.get(i).uid === uid) return root.dismissAt(i)
+      }
+    }
   }
 
   readonly property int snoozeShortMin: 5
@@ -66,8 +87,7 @@ Item {
   function snoozeNewest(minutes) {
     var last = alerts.count - 1
     if (last < 0 || alerts.get(last).kind !== "reminder") return false
-    root.snoozeAt(last, minutes)
-    return true
+    return root.snoozeAt(last, minutes)
   }
 
   function dismissNewest() {

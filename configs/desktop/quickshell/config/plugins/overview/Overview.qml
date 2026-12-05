@@ -25,6 +25,8 @@ Item {
   property var workspaces: []
   Binding { target: root; property: "workspaces"; value: root.workspacesAll(); when: root.opened; restoreMode: Binding.RestoreNone }
   property int selectedIndex: 0
+  // a workspace closed while open shrinks the list under the selection
+  onWorkspacesChanged: root.selectedIndex = Math.max(0, Math.min(root.workspaces.length - 1, root.selectedIndex))
   readonly property bool multiMonitor: Quickshell.screens.length > 1
 
   function open() {
@@ -57,7 +59,8 @@ Item {
   }
 
   function commit() {
-    if (root.workspaces.length > 0) root.focusAndClose(root.workspaces[root.selectedIndex].id)
+    var workspace = root.workspaces[root.selectedIndex]
+    if (workspace) root.focusAndClose(workspace.id)
   }
 
   property string pendingWorkspace: ""

@@ -87,6 +87,14 @@ BarWidget {
     }
   }
 
+  Timer {
+    interval: 30000
+    running: panel.visible
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: panel.nowMs = Date.now()
+  }
+
   HoverPanel {
     id: panel
     anchorWidget: root
@@ -99,13 +107,6 @@ BarWidget {
     onShownChanged: if (!shown) { if (root.service) root.service.historyMarkSeen(); root.expandedKey = "" }
 
     property double nowMs: Date.now()
-    Timer {
-      interval: 30000
-      running: panel.visible
-      repeat: true
-      triggeredOnStart: true
-      onTriggered: panel.nowMs = Date.now()
-    }
 
     Column {
       id: content

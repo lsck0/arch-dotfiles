@@ -185,6 +185,7 @@ BarWidget {
     // samples come only while the panel is open: a new opening starts a fresh line
     rxHist = []
     txHist = []
+    rateLast = null
     if (now - lastRefreshMs >= refreshMinAgeMs || togglesError !== "") refreshAll()
     else detailsProc.run()
     refreshWifiList(now - lastScanMs >= refreshMinAgeMs)
@@ -344,12 +345,41 @@ BarWidget {
     }
   }
 
-  // rxKbps/txKbps need continuous sampling; nmcli monitor only emits on connectivity changes, not throughput
+  // throughput from the kernel's counters while the panel shows; network-details.nu runs on nmcli events and opens
+  readonly property int rateSampleMs: 2000
+  property var rateLast: null
+  readonly property int netDevTxField: 8
+
+  function rateSample(text) {
+    var prefix = root.detailsDevice + ":"
+    var line = text.split("\n").find(l => l.trim().startsWith(prefix))
+    if (!line) return
+    var fields = line.trim().slice(prefix.length).trim().split(/\s+/)
+    var next = { device: root.detailsDevice, rx: Number(fields[0]), tx: Number(fields[root.netDevTxField]), ms: Date.now() }
+    var last = root.rateLast
+    root.rateLast = next
+    if (!last || last.device !== next.device || next.ms <= last.ms) return
+    var seconds = (next.ms - last.ms) / 1000
+    root.detailsRxKbps = Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024))
+    root.detailsTxKbps = Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024))
+    root.rxHist = Util.historyPush(root.rxHist, root.detailsRxKbps)
+    root.txHist = Util.historyPush(root.txHist, root.detailsTxKbps)
+  }
+
+  FileView {
+    id: netDev
+    path: "/proc/net/dev"
+    preload: false
+    printErrors: false
+    onLoaded: root.rateSample(text())
+  }
+
   Timer {
-    interval: 2000
-    running: panel.visible
+    interval: root.rateSampleMs
+    running: panel.visible && root.detailsDevice !== ""
     repeat: true
-    onTriggered: detailsProc.run()
+    triggeredOnStart: true
+    onTriggered: netDev.reload()
   }
 
   readonly property bool onEthernet: detailsDevice.indexOf("en") === 0 || detailsDevice.indexOf("eth") === 0

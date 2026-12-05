@@ -8,7 +8,7 @@ Singleton {
 
   // beside, not under, a dir of its own: a watch whose parent is missing at start never sees the file appear
   readonly property string pomoPath: Paths.runtimeDir + "/quickshell-pomodoro.json"
-  readonly property string reminderIndexPath: Paths.runtimeDir + "/quickshell-reminders/index.json"
+  readonly property string reminderIndexPath: Paths.runtimeDir + "/quickshell-reminders.json"
   readonly property string pomoConfigPath: Paths.shellDir + "/pomodoro.json"
 
   readonly property string pomoScript: Paths.script("pomodoro.nu")
@@ -105,7 +105,11 @@ Singleton {
     for (let i = 0; i < list.length; i++) {
       let at = Number(list[i].at || 0)
       if (at <= nowSec) continue
-      out.push({ unit: list[i].unit, label: list[i].label, atTime: list[i].atTime, remaining: remainingText(at - nowSec) })
+      // key: a ScriptModel's objectProp, so a tick keeps the delegates; a rename or rearm still makes a new row
+      out.push({
+        key: list[i].unit + "\n" + at + "\n" + list[i].label, unit: list[i].unit, label: list[i].label, at: at,
+        atTime: list[i].atTime, remaining: remainingText(at - nowSec)
+      })
     }
     return out
   }

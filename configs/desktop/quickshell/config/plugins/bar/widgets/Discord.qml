@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import Quickshell.Widgets
 import qs.Commons
 import qs.Ui
@@ -26,6 +27,13 @@ BarWidget {
   property bool selfMute: false
   property bool selfDeaf: false
   property var participants: []
+  // the repeaters follow the ids, so a speaking change rebinds the rows instead of making them anew
+  readonly property var participantIds: participants.map(p => String(p.id))
+  readonly property var participantById: {
+    var byId = {}
+    for (const p of participants) byId[String(p.id)] = p
+    return byId
+  }
   readonly property int avatarCountMax: 5
 
   readonly property int staleAfterMs: 50000
@@ -88,19 +96,20 @@ BarWidget {
     spacing: Style.spacing.sm
 
     Repeater {
-      model: root.participants
+      model: ScriptModel { values: root.participantIds }
 
       delegate: Item {
         id: chip
-        required property var modelData
+        required property string modelData
         required property int index
+        readonly property var person: root.participantById[modelData] || ({})
         anchors.verticalCenter: parent.verticalCenter
         visible: index < root.avatarCountMax
         width: root.avatarSize
         height: root.avatarSize
 
         readonly property bool silenced:
-          modelData.selfDeaf || modelData.deaf || modelData.selfMute || modelData.mute
+          person.selfDeaf || person.deaf || person.selfMute || person.mute
 
         Rectangle {
           anchors.centerIn: parent
@@ -110,11 +119,11 @@ BarWidget {
           color: "transparent"
           antialiasing: true
           border.width: root.ringWidth
-          border.color: chip.modelData.speaking && !chip.silenced
+          border.color: chip.person.speaking && !chip.silenced
             ? Colors.semantic.speaking
             : Util.alpha(Colors.menu.text, chip.silenced ? 0.12 : 0.22)
           Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
-          layer.enabled: Style.fx.glow > 0 && chip.modelData.speaking && !chip.silenced
+          layer.enabled: Style.fx.glow > 0 && chip.person.speaking && !chip.silenced
           layer.effect: Glow { shadowColor: Colors.semantic.speaking }
         }
 
@@ -127,7 +136,7 @@ BarWidget {
           Image {
             id: avatarImage
             anchors.fill: parent
-            source: chip.modelData.avatar || ""
+            source: chip.person.avatar || ""
             sourceSize.width: Math.ceil(width * 2 * Screen.devicePixelRatio)
             sourceSize.height: Math.ceil(height * 2 * Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectCrop
@@ -143,7 +152,7 @@ BarWidget {
           Label {
             anchors.centerIn: parent
             visible: !avatarImage.visible
-            text: String(chip.modelData.name || "?").charAt(0).toUpperCase()
+            text: String(chip.person.name || "?").charAt(0).toUpperCase()
             dim: true
             font.pixelSize: Math.round(root.avatarSize * 0.5)
             font.bold: true
@@ -166,7 +175,7 @@ BarWidget {
 
           OpticalGlyph {
             anchors.centerIn: parent
-            text: (chip.modelData.selfDeaf || chip.modelData.deaf)
+            text: (chip.person.selfDeaf || chip.person.deaf)
               ? "\u{f0581}"    // md-volume_off
               : "\u{f036d}"    // md-microphone_off
             color: Colors.urgent
@@ -282,10 +291,11 @@ BarWidget {
       PanelSeparator {}
 
       Repeater {
-        model: root.participants
+        model: ScriptModel { values: root.participantIds }
         delegate: Row {
           id: participant
-          required property var modelData
+          required property string modelData
+          readonly property var person: root.participantById[modelData] || ({})
           width: content.width
           spacing: Style.spacing.xs
 
@@ -303,7 +313,7 @@ BarWidget {
 
               Image {
                 anchors.fill: parent
-                source: participant.modelData.avatar || ""
+                source: participant.person.avatar || ""
                 sourceSize.width: Math.ceil(width * 2 * Screen.devicePixelRatio)
                 sourceSize.height: Math.ceil(height * 2 * Screen.devicePixelRatio)
                 fillMode: Image.PreserveAspectCrop
@@ -320,7 +330,7 @@ BarWidget {
               color: "transparent"
               antialiasing: true
               border.width: Math.max(1, Style.space(2))
-              border.color: participant.modelData.speaking
+              border.color: participant.person.speaking
                 ? Colors.semantic.speaking : Util.alpha(Colors.menu.text, 0.18)
               Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
             }
@@ -333,15 +343,15 @@ BarWidget {
             Label {
               id: nameLabel
               width: Math.min(implicitWidth, parent.width - (youLabel.visible ? youLabel.implicitWidth + parent.spacing : 0))
-              text: participant.modelData.name
-              color: participant.modelData.speaking ? Colors.accentText : Colors.menu.text
+              text: participant.person.name
+              color: participant.person.speaking ? Colors.accentText : Colors.menu.text
               elide: Text.ElideRight
-              layer.enabled: Style.fx.glow > 0 && participant.modelData.speaking
+              layer.enabled: Style.fx.glow > 0 && participant.person.speaking
               layer.effect: Glow {}
             }
             Label {
               id: youLabel
-              visible: !!participant.modelData.self
+              visible: !!participant.person.self
               anchors.baseline: nameLabel.baseline
               text: "you"
               dim: true
@@ -356,22 +366,22 @@ BarWidget {
             spacing: Style.spacing.xs
 
             StatusIcon {
-              visible: participant.modelData.selfDeaf || participant.modelData.deaf
+              visible: participant.person.selfDeaf || participant.person.deaf
               text: "\u{f0581}"   // md-volume_off
-              color: participant.modelData.deaf ? Colors.urgentText : Colors.urgent
+              color: participant.person.deaf ? Colors.urgentText : Colors.urgent
             }
             StatusIcon {
-              visible: participant.modelData.selfMute || participant.modelData.mute
+              visible: participant.person.selfMute || participant.person.mute
               text: "\u{f036d}"   // md-microphone_off
-              color: participant.modelData.mute ? Colors.urgentText : Colors.urgent
+              color: participant.person.mute ? Colors.urgentText : Colors.urgent
             }
             StatusIcon {
-              visible: participant.modelData.video
+              visible: participant.person.video
               text: "\u{f0567}"   // md-video
               dim: true
             }
             StatusIcon {
-              visible: participant.modelData.streaming
+              visible: participant.person.streaming
               text: "\u{f1483}"   // md-monitor_share
               dim: true
             }

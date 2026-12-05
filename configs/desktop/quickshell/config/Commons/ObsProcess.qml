@@ -57,18 +57,20 @@ Singleton {
     onExited: root.probe()
   }
 
+  // an obs window coming up starts the probe; pidwait reports the exit, so nothing polls
+  property bool windowed: false
+
+  function hasWindow() {
+    return ToplevelManager.toplevels.values.some(t => /^(com\.obsproject\.Studio|obs)$/i.test(String(t.appId || "")))
+  }
+
   Connections {
     function onValuesChanged() {
-      root.probe()
+      var shown = root.hasWindow()
+      if (shown && !root.windowed && !root.running) root.probe()
+      root.windowed = shown
     }
 
     target: ToplevelManager.toplevels
-  }
-
-  Timer {
-    interval: 60000
-    running: root.running
-    repeat: true
-    onTriggered: root.probe()
   }
 }

@@ -34,12 +34,16 @@ BarWidget {
     { name: usage.m3_name, tokens: usage.m3_tokens, cost: usage.m3_cost }
   ].filter(function(m) { return m.name })
 
+  // the panel's day, taken on each open and each usage update, so a reset reads right past midnight
+  property string today: new Date().toDateString()
+  onUsageChanged: today = new Date().toDateString()
+
   // the session reset in the shell's own clock format; a day prefix once it is not today
   readonly property string sessionResetText: {
     const at = Number(usage.u_reset_at) || 0
     if (at <= 0) return usage.u_reset || ""
     const when = new Date(at * 1000)
-    const sameDay = when.toDateString() === new Date().toDateString()
+    const sameDay = when.toDateString() === root.today
     return Qt.formatDateTime(when, sameDay ? Util.timeFormat : Util.dayFormat + " " + Util.timeFormat)
   }
 
@@ -121,7 +125,10 @@ BarWidget {
   HoverPanel {
     anchorWidget: root
     title: "CLAUDE CODE"
-    onOpened: usageProc.refresh()
+    onOpened: {
+      root.today = new Date().toDateString()
+      usageProc.refresh()
+    }
     implicitWidth: Style.panelWidth.normal
 
     Column {

@@ -13,11 +13,13 @@ const NUL_SHARE_OTHER_MAX = 0.25
 # the share is settled long before this, and the hex split costs about a second per MB
 const SNIFF_BYTES = 8192
 const CONTROL_CHARS = '[\x00-\x08\x0E-\x1A\x1C-\x1F]'
+# a bigger copy (a log, a dump) stays out of history: every save rewrites the whole file and search scans it
+const TEXT_BYTES_MAX = 262144
 
 def text-emit []: binary -> nothing {
     let raw = $in
     let size = $raw | bytes length
-    if $size == 0 { return }
+    if $size == 0 or $size > $TEXT_BYTES_MAX { return }
     let has_bom = [0x[FFFE] 0x[FEFF]] | any {|bom| $raw | bytes starts-with $bom }
     let nuls = if not $has_bom and $size mod 2 == 0 and ($raw | bytes index-of 0x[00]) >= 0 {
         let sample = $raw | bytes at 0..<$SNIFF_BYTES
@@ -47,6 +49,8 @@ def image-emit [mime: string, dir: string]: binary -> nothing {
     {type: image, mime: $mime, path: $path, capturedAt: (date now | format date "%Y-%m-%d %H:%M")} | to json -r | print
 }
 
+def offer-types []: nothing -> list<string> { ^wl-paste --list-types | complete | get stdout | lines }
+
 def main [mime?: string] {
     # only the watch modes get the offer on stdin; the bare call must not wait on it
     let input = if $mime != null { $in | into binary }
@@ -54,8 +58,11 @@ def main [mime?: string] {
     let image_dir = [($env.XDG_RUNTIME_DIR? | default $"/run/user/(^id -u)") quickshell clipboard-images] | path join
     mkdir $image_dir
 
-    let types = ^wl-paste --list-types | complete | get stdout | lines
-    if $env.CLIPBOARD_STATE? == "sensitive" or $PASSWORD_HINT in $types { return }
+    # a watch mode trusts only CLIPBOARD_STATE: wl-paste sets it from the offer on stdin (sensitive for the password
+    # hint), while a live --list-types may already describe the next copy
+    if $mime != null and $env.CLIPBOARD_STATE? != "data" { return }
+    let types = if $mime == null { offer-types } else { [] }
+    if $PASSWORD_HINT in $types { return }
 
     # pass -c starts its clearing sleeper right after a plain wl-copy: only a fresh one marks this offer as a secret
     sleep $PASS_SLEEPER_SETTLE
@@ -69,11 +76,14 @@ def main [mime?: string] {
         $m if $m != null and ($m starts-with image/) => { $input | image-emit $m $image_dir }
         _ => {
             let image = $IMAGE_MIMES | where $it in $types | get 0?
-            if $image != null {
-                ^timeout $IMAGE_FETCH_TIMEOUT wl-paste --type $image | complete | get stdout | into binary | image-emit $image $image_dir
+            let raw = if $image != null {
+                ^timeout $IMAGE_FETCH_TIMEOUT wl-paste --type $image | complete | get stdout | into binary
             } else if ($types | any { $in starts-with text/ or $in in $TEXT_MIMES }) {
-                ^wl-paste --type text --no-newline | complete | get stdout | into binary | text-emit
+                ^wl-paste --type text --no-newline | complete | get stdout | into binary
             }
+            # nothing ties the fetch to the listed offer: a copy in between changes the types, and then nothing is kept
+            if $raw == null or (offer-types) != $types { return }
+            if $image != null { $raw | image-emit $image $image_dir } else { $raw | text-emit }
         }
     }
 }

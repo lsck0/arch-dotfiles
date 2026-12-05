@@ -15,7 +15,6 @@ Item {
   readonly property int reminderMax: 4
   readonly property int cardWidth: Style.space(520)
   readonly property var reminderRows: (TimerState.reminders || []).slice(0, root.reminderMax)
-    .map(r => ({ label: String(r.label || ""), remaining: String(r.remaining || "") }))
   readonly property var tasks: Array.prototype.slice.call(TaskState.tasks, 0, root.taskMax)
   readonly property int eventMax: 8
   readonly property var allDayAll: CalendarState.events.filter(e => e.allDay)
@@ -250,18 +249,22 @@ Item {
           }
 
           Repeater {
-            model: root.reminderRows
+            // keyed: the second tick near a due reminder rebuilds the list, never these delegates
+            model: ScriptModel {
+              values: root.reminderRows
+              objectProp: "key"
+            }
 
             delegate: Line {
               required property var modelData
 
-              label: modelData.label
-              trailing: modelData.remaining
+              label: String(modelData.label || "")
+              trailing: TimerState.remainingText(modelData.at - TimerState.nowSec)
               trailingColor: Colors.accent2Text
             }
           }
 
-          More { hidden: (TimerState.reminders ? TimerState.reminders.length : 0) - root.reminderMax }
+          More { hidden: TimerState.reminderCount - root.reminderMax }
 
           SectionTitle {
             text: "All day" + (CalendarState.stale ? " (offline)" : "")

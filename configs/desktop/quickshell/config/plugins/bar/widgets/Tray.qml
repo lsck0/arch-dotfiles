@@ -145,6 +145,7 @@ BarWidget {
 
   function classifyItem(item) { return placeOf(String(item.id || "")) }
 
+  // the repeaters take these through a ScriptModel, which keeps a delegate for an item present before and after
   function bucket(category) {
     return SystemTray.items.values // qmllint disable missing-property
       .filter(item => item.status !== Status.Passive && (category === "all" || classifyItem(item) === category))
@@ -231,7 +232,7 @@ BarWidget {
           }
 
           Repeater {
-            model: root.drawerShown
+            model: ScriptModel { values: root.drawerShown }
             TrayItem { anchors.verticalCenter: parent ? parent.verticalCenter : undefined }
           }
         }
@@ -245,7 +246,7 @@ BarWidget {
       spacing: root.trayItemGap
       leftPadding: root.pinnedItems.length > 0 && root.drawerCount > 0 ? Style.bar.groupGap : 0
       Repeater {
-        model: root.pinnedItems
+        model: ScriptModel { values: root.pinnedItems }
         TrayItem {}
       }
     }
@@ -275,7 +276,7 @@ BarWidget {
       }
 
       Repeater {
-        model: root.allItems
+        model: ScriptModel { values: root.allItems }
         delegate: Item {
           id: rowRoot
           required property var modelData

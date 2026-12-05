@@ -33,12 +33,31 @@ function entryAcronym(entry) {
     .split(/[^a-z0-9]+/).filter(Boolean).map(function(w) { return w.charAt(0) }).join("")
 }
 
+// the lowered texts a query is read against, built once per entry id while index (an object) is kept
+function entryKeys(entry, index) {
+  var id = String((entry && entry.id) || "")
+  var keys = index && id ? index[id] : undefined
+  if (keys) return keys
+  keys = { hay: entrySearchText(entry), acronym: entryAcronym(entry), name: entryName(entry).toLowerCase(), id: id.toLowerCase() }
+  if (index && id) index[id] = keys
+  return keys
+}
+
+function queryTerms(q) {
+  return q.split(/\s+/)
+}
+
+function keysTermMatches(keys, term) {
+  return !term || keys.hay.indexOf(term) >= 0 || (term.length <= 5 && keys.acronym.indexOf(term) >= 0)
+}
+
 function termMatches(entry, term) {
-  return !term || entrySearchText(entry).indexOf(term) >= 0 || (term.length <= 5 && entryAcronym(entry).indexOf(term) >= 0)
+  return keysTermMatches(entryKeys(entry), term)
 }
 
 function allTermsMatch(entry, query) {
-  return String(query || "").toLowerCase().trim().split(/\s+/).every(function(t) { return termMatches(entry, t) })
+  var keys = entryKeys(entry)
+  return queryTerms(String(query || "").toLowerCase().trim()).every(function(t) { return keysTermMatches(keys, t) })
 }
 
 var TIER_NAME_PREFIX = 6
@@ -49,14 +68,19 @@ var TIER_ACRONYM = 2
 var TIER_TERMS = 1
 
 // tier: how the query matched, ranked above frecency; score: the finer order inside a tier. null when it does not match
-function entryMatch(entry, query) {
+function entryMatch(entry, query, index) {
   var q = String(query || "").trim().toLowerCase()
   if (!q) return { tier: 0, score: 0 }
-  if (!allTermsMatch(entry, q)) return null
+  return keysMatch(entryKeys(entry, index), q, queryTerms(q))
+}
 
-  var name = entryName(entry).toLowerCase()
-  var id = String((entry && entry.id) || "").toLowerCase()
-  var haystack = entrySearchText(entry)
+// q lowered and trimmed, terms its words
+function keysMatch(keys, q, terms) {
+  for (var i = 0; i < terms.length; i++) if (!keysTermMatches(keys, terms[i])) return null
+
+  var name = keys.name
+  var id = keys.id
+  var haystack = keys.hay
   var directName = name.indexOf(q)
   var directId = id.indexOf(q)
   if (directName === 0) return { tier: TIER_NAME_PREFIX, score: -name.length }
@@ -67,16 +91,17 @@ function entryMatch(entry, query) {
   var hayIndex = haystack.indexOf(q)
   if (hayIndex >= 0) return { tier: TIER_HAYSTACK, score: -hayIndex }
 
-  var acronym = entryAcronym(entry)
+  var acronym = keys.acronym
   var acronymIndex = acronym.indexOf(q)
   if (acronymIndex >= 0) return { tier: TIER_ACRONYM, score: -acronymIndex * 10 - acronym.length }
 
   return { tier: TIER_TERMS, score: -name.length }
 }
 
-// match tier first, then frecency, then the fine score, then the name
-function sortedEntries(values, query, hiddenCallback, rankCallback) {
-  var q = String(query || "").trim()
+// match tier first, then frecency, then the fine score, then the name; index as in entryKeys
+function sortedEntries(values, query, hiddenCallback, rankCallback, index) {
+  var q = String(query || "").trim().toLowerCase()
+  var terms = queryTerms(q)
   var rows = []
 
   for (var i = 0; i < values.length; i++) {
@@ -85,7 +110,7 @@ function sortedEntries(values, query, hiddenCallback, rankCallback) {
     if (hiddenCallback && hiddenCallback(entry)) continue
     var name = entryName(entry)
     if (!name) continue
-    var match = entryMatch(entry, q)
+    var match = q ? keysMatch(entryKeys(entry, index), q, terms) : { tier: 0, score: 0 }
     if (!match) continue
     rows.push({ entry: entry, tier: match.tier, score: match.score, rank: rankCallback ? rankCallback(entry) : 0, key: name.toLowerCase() })
   }

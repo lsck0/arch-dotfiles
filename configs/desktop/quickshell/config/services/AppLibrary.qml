@@ -25,6 +25,9 @@ Item {
 
   signal appsChanged()
 
+  // AppSearch.entryKeys per entry id, filled while typing; dropped before appsChanged tells the launcher
+  property var searchIndex: ({})
+
   function isHiddenEntry(entry) {
     var id = String((entry && entry.id) || "")
     return root.configuredHiddenEntryIds[id] === true || root.desktopHiddenEntryIds[id] === true
@@ -35,7 +38,7 @@ Item {
     var now = Date.now()
     return AppSearch.sortedEntries(values, query,
       function(entry) { return root.isHiddenEntry(entry) },
-      function(entry) { return AppSearch.frecencyRank(root.frecency[String(entry.id || "")], now) })
+      function(entry) { return AppSearch.frecencyRank(root.frecency[String(entry.id || "")], now) }, root.searchIndex)
   }
 
   property var frecency: ({})
@@ -197,9 +200,14 @@ Item {
   Timer {
     id: rescanDebounce
     interval: 750
+    // a scan still running may have read the old entries: try again once it is done
     onTriggered: {
+      if (iconIndexScan.running || hiddenEntryScan.running) {
+        restart()
+        return
+      }
       root.refreshIcons()
-      if (!hiddenEntryScan.running) hiddenEntryScan.running = true
+      hiddenEntryScan.running = true
     }
   }
 
@@ -253,6 +261,7 @@ Item {
     target: DesktopEntries.applications
     function onValuesChanged() {
       rescanDebounce.restart()
+      root.searchIndex = ({})
       root.appsChanged()
     }
   }

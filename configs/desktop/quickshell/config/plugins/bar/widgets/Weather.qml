@@ -204,10 +204,20 @@ BarWidget {
     }
   }
 
+  // the radar refreshes while the panel shows, at most every radarRefreshMs, so reopening reuses the last frames
+  readonly property int radarRefreshMs: 10 * 60 * 1000
+  Timer {
+    interval: 60 * 1000
+    running: panel.visible
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: radarProc.refresh()
+  }
+
   JsonProcess {
     id: radarProc
     command: [Paths.barWidget("weather.nu"), "radar"]
-    intervalMs: panel.visible ? 10 * 60 * 1000 : 0
+    minAgeMs: root.radarRefreshMs
     onParsed: function (d) {
       if (d.radar.ok) root.radar = d.radar
       if (d.field.ok) root.field = d.field
@@ -269,6 +279,13 @@ BarWidget {
     }
   }
 
+  Timer {
+    interval: 250
+    repeat: true
+    running: panel.visible && root.radarShown && root.radarPlaying && root.radarFrames.length > 1
+    onTriggered: root.radarIndex = (root.radarIndex + 1) % root.radarFrames.length
+  }
+
   HoverPanel {
     id: panel
     anchorWidget: root
@@ -281,18 +298,9 @@ BarWidget {
       caption: true
     }
 
-    component Stat: MetricRow { width: statGrid.cellWidth }
-
     component TileLabel: Label {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter
-    }
-
-    Timer {
-      interval: 250
-      repeat: true
-      running: panel.visible && root.radarShown && root.radarPlaying && root.radarFrames.length > 1
-      onTriggered: root.radarIndex = (root.radarIndex + 1) % root.radarFrames.length
     }
 
     Column {
@@ -434,40 +442,48 @@ BarWidget {
         visible: root.current !== null
         readonly property real cellWidth: (width - columnSpacing * (columns - 1)) / columns
 
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f0597}"; label: "RAIN NOW"
           // an inch takes two decimals for what a millimetre shows in one
           value: root.current ? root.precip(root.current.precip) + " " + root.precipUnits : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f054a}"; label: "POP 1H"
           value: root.hourly.length > 0 ? root.n0(root.hourly[0].pop) + "%" : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f058e}"; label: "HUMIDITY"
           value: root.current ? root.n0(root.current.humidity) + "%" : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f0590}"; label: "CLOUD"
           value: root.current ? root.n0(root.current.cloud) + "%" : "--"
         }
 
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f0390}"; glyphRotation: root.current ? Number(root.current.windDir) + 180 : 0
           label: "WIND"
           value: root.current
             ? root.n0(root.current.wind) + " " + root.windUnits + " " + root.compass(root.current.windDir)
             : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f059d}"; label: "GUSTS"
           value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f029a}"; label: "PRESSURE"
           value: root.current ? root.n0(root.current.pressure) + " " + root.pressureUnits : "--"
         }
-        Stat {
+        MetricRow {
+          width: statGrid.cellWidth
           glyph: "\u{f0599}"; label: "UV"
           value: root.current ? (Math.round(Number(root.current.uv) * 10) / 10) : "--"
         }

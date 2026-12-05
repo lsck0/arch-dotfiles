@@ -43,8 +43,16 @@ Singleton {
     stdinEnabled: true
     stdout: SplitParser {
       onRead: function(line) {
+        if (!line) return
         var msg
-        try { msg = JSON.parse(line) } catch (e) { return }
+        try { msg = JSON.parse(line) } catch (e) {
+          console.warn("BluetoothAgent: not json:", line)
+          return
+        }
+        if (!Util.isPlainObject(msg) || typeof msg.type !== "string") {
+          console.warn("BluetoothAgent: no message type:", line)
+          return
+        }
         if (msg.type === "ready") return
         if (msg.type === "cancel") { root.request = null; return }
         root.request = msg

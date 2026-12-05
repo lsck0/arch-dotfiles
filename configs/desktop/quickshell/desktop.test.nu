@@ -591,7 +591,7 @@ def calls [root: path]: nothing -> string { open --raw ($root | path join fake c
 
 def calls-reset [root: path]: nothing -> nothing { "" | save -f ($root | path join fake calls.log) }
 
-def pending [root: path]: nothing -> table { open ($root | path join run quickshell-reminders index.json) | get reminders }
+def pending [root: path]: nothing -> table { open ($root | path join run quickshell-reminders.json) | get reminders }
 
 def records [root: path]: nothing -> list<string> {
     glob ($root | path join state quickshell reminders *.json) | each { path parse | get stem }
@@ -659,7 +659,7 @@ def reminder-scenario [root: path]: nothing -> nothing {
         if (reminder cancel $code).exit_code != 0 { fail "cancel of the --x reminder" }
 
         # a reboot takes the timers and the runtime index; one record has passed while the machine was off
-        rm -rf ($root | path join fake units) ($root | path join run quickshell-reminders)
+        rm -rf ($root | path join fake units) ($root | path join run quickshell-reminders.json)
         let missed = "quickshell-reminder-7m-1"
         {unit: $missed, at: 1700000000, message: "laundry"} | to json -r | save ($root | path join state quickshell reminders $"($missed).json")
         calls-reset $root

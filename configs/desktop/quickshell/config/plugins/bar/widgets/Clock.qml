@@ -97,13 +97,27 @@ BarWidget {
     onParsed: function(data) { root.zoneOffsets = data }
   }
 
+  // the next fire is taken from the wall clock each minute; a suspend stops the timer's clock, so a wake ticks too
+  function minuteTick() {
+    root.now = new Date()
+    minuteTimer.interval = root.msPerMinute - (Date.now() % root.msPerMinute) + 50
+    minuteTimer.restart()
+  }
+
   Timer {
+    id: minuteTimer
     // fires just past each minute boundary
     interval: root.msPerMinute - (Date.now() % root.msPerMinute) + 50
     running: true
     repeat: true
     triggeredOnStart: true
-    onTriggered: { root.now = new Date(); interval = root.msPerMinute - (Date.now() % root.msPerMinute) + 50 }
+    onTriggered: root.minuteTick()
+  }
+
+  // logind's PrepareForSleep, among its few other signals
+  EventWatcher {
+    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
+    onFired: root.minuteTick()
   }
 
   Timer {

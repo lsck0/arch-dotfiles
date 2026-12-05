@@ -14,8 +14,9 @@ const ARM_MARGIN_S = 2
 # set by capture.nu, which reports a failure itself: the reason goes to stderr, not into a notification
 const CALLER_NOTIFIES_ENV = "REMINDER_CALLER_NOTIFIES"
 
-# the index TimerState.qml watches; gone on reboot, rebuilt from the records
-def reminder-dir []: nothing -> path { $env.XDG_RUNTIME_DIR | path join quickshell-reminders }
+# the index TimerState.qml watches; gone on reboot, rebuilt from the records. Beside, not under, a dir of its own:
+# a watch whose parent is missing at start never sees the file appear
+def index-path []: nothing -> path { $env.XDG_RUNTIME_DIR | path join quickshell-reminders.json }
 
 # one {unit, at, message, clock} per pending reminder, kept across a reboot so rearm can bring it back
 def record-dir []: nothing -> path {
@@ -85,7 +86,7 @@ def reminder-list []: nothing -> table {
     }
 }
 
-def index-write []: nothing -> nothing { json-save-atomic {reminders: (reminder-list)} (reminder-dir | path join index.json) }
+def index-write []: nothing -> nothing { json-save-atomic {reminders: (reminder-list)} (index-path) }
 
 # wall-clock, so a suspend neither delays it nor drops it: a time passed while asleep fires on resume
 def timer-arm [unit: string, at: int]: nothing -> record {
@@ -166,7 +167,9 @@ def --wrapped "main rename" [target, ...words]: nothing -> nothing {
     let unit = unit-from-target ($target | into string) rename
     let pending = reminder-list | where unit == $unit | get --optional 0
     if $pending == null { error make {msg: $"no pending reminder ($unit)"} }
-    record-save (record-load $unit | merge {at: $pending.at, message: (message-from-words $words)})
+    # the record's own time, not the timer's: a rearmed missed reminder fires later than it was due
+    let record = record-load $unit
+    record-save ($record | merge {at: (if $record.at > 0 { $record.at } else { $pending.at }), message: (message-from-words $words)})
     index-write
 }
 
@@ -178,14 +181,22 @@ def "main clear" []: nothing -> nothing {
     action-notify $LIST_GLYPH "Reminders cleared"
 }
 
-# the timer's own command: alert.nu so an elapsed reminder does not auto-expire, then drop it from the index
+# the timer's own command: alert.nu so an elapsed reminder does not auto-expire, then drop it from the index.
+# Nothing shown (no shell, no notification daemon: a lingering session while logged out) keeps the record as missed,
+# so the next rearm fires it again, and fails the unit so the journal has it.
 def "main _fire" [unit: string]: nothing -> nothing {
     let record = record-load $unit
     let title = if $record.message != "" { $record.message } else { "Time's up" }
     let body = if ($record.missed? | default false) { $"missed at (epoch-format-time $record.at)" } else if $record.clock {
         $"reminder for (epoch-format-time $record.at)"
     } else { $"(unit-minutes $unit) minute reminder" }
-    ^$ALERT ({title: $title, body: $body, glyph: $BELL_GLYPH, kind: reminder, message: $record.message} | to json -r)
+    let shown = do { ^$ALERT ({title: $title, body: $body, glyph: $BELL_GLYPH, kind: reminder, message: $record.message} | to json -r) } | complete
+    if $shown.exit_code != 0 {
+        record-save ($record | merge {missed: true})
+        index-write
+        print -e $"($unit) not shown, kept for the next rearm: ($shown.stderr | str trim)"
+        exit 1
+    }
     rm -f (record-path $unit)
     index-write
 }

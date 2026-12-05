@@ -79,11 +79,20 @@ def top-cpu [now: table, before: table, dt_ms: number, tck: int]: nothing -> lis
     } | top-by-name
 }
 
-# Resident memory from the same /proc/<pid>/stat walk as top-cpu, so a tick reads /proc once.
+# Resident memory from the same /proc/<pid>/stat walk as top-cpu, so a tick reads /proc once. A full name only splits
+# its comm's group, so groups resolve largest first until none left can outrank the TOP_COUNT-th resolved one.
 def top-mem [procs: table, total_kib: int]: nothing -> list {
     if $total_kib <= 0 { return [] }
-    $procs | where rss > 0 | each {|p| {name: (proc-name-full $p.pid $p.name), pct: ($p.rss * $PAGE_KIB * 100 / $total_kib)} }
-        | top-by-name
+    let groups = $procs | where rss > 0 | group-by name | items {|name, rows| {rows: $rows, rss: ($rows.rss | math sum)} }
+        | sort-by rss -r
+    mut named = []
+    for group in $groups {
+        let bar = $named | get -o ($TOP_COUNT - 1) | get -o rss | default 0
+        if ($named | length) >= $TOP_COUNT and $bar >= $group.rss { break }
+        $named = $named ++ ($group.rows | each {|p| {name: (proc-name-full $p.pid $p.name), rss: $p.rss} })
+            | group-by name | items {|name, rows| {name: $name, rss: ($rows.rss | math sum)} } | sort-by rss -r
+    }
+    $named | each {|p| {name: $p.name, pct: ($p.rss * $PAGE_KIB * 100 / $total_kib)} } | top-by-name
 }
 
 def hardware-detect []: nothing -> record {

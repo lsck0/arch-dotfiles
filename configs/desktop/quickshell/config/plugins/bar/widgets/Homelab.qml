@@ -79,18 +79,23 @@ BarWidget {
   readonly property int hiddenIntervalS: away ? awayIntervalS : Power.onBattery ? 900 : 300
   readonly property int statusRestartDelayMs: 5 * 1000
 
+  // when the last clients breakdown came: a new helper reuses it until it is due, so an open does not rerun loki
+  property double clientsMs: 0
+
   function restartStatus() {
     statusProc.running = false
-    statusProc.running = true
+    var clientsAgeS = Math.round((Date.now() - root.clientsMs) / 1000)
+    statusProc.command = [Paths.barWidget("homelab-status.nu")].concat(panel.visible
+      ? ["30", "--clients", "--clients-age-s", String(clientsAgeS)] : [String(root.hiddenIntervalS)])
+    statusProc.run()
   }
 
   onHiddenIntervalSChanged: if (root.error !== "source" && !panel.visible) restartStatus()
+  Component.onCompleted: restartStatus()
 
   JsonProcess {
     id: statusProc
-    running: true
     streaming: true
-    command: [Paths.barWidget("homelab-status.nu")].concat(panel.visible ? ["30", "--clients"] : [String(root.hiddenIntervalS)])
     // the helper loops forever: an exit is a crash, restarted after a pause so a crash loop stays cheap
     onRunningChanged: if (!running) statusRestart.restart()
     onParsed: function(s) {
@@ -102,6 +107,7 @@ BarWidget {
       if (!root.ok) return
       // the closed panel's poll carries no clients: the last ones stay for the next open
       if (s.clients === undefined) s.clients = root.lab.clients
+      else root.clientsMs = Date.now()
       root.lab = s
       root.updatedMs = Date.now()
     }
@@ -110,7 +116,7 @@ BarWidget {
   Timer {
     id: statusRestart
     interval: root.statusRestartDelayMs
-    onTriggered: if (!statusProc.running) statusProc.running = true
+    onTriggered: if (!statusProc.running) statusProc.run()
   }
 
   Connections {

@@ -85,7 +85,7 @@ BarWidget {
   // every daemon signal rereads the state, at most once per throttle interval
   EventWatcher {
     command: ["gdbus", "monitor", "--session", "--dest", root.service]
-    debounceMs: 500
+    debounceMs: 5000
     throttle: true
     onFired: statusProc.run()
   }

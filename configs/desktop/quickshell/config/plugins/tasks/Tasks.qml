@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
@@ -626,7 +627,11 @@ Item {
 
           Repeater {
             // bound the strip: an unbounded reminder set would grow upward and squeeze the task list to nothing
-            model: TimerState.reminders.slice(0, root.reminderShownMax)
+            // keyed: the second tick near a due reminder rebuilds the list, never these delegates
+            model: ScriptModel {
+              values: TimerState.reminders.slice(0, root.reminderShownMax)
+              objectProp: "key"
+            }
 
             StripLine {
               required property var modelData

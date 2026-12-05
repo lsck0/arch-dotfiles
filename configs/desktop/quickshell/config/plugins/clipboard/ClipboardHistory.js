@@ -83,10 +83,9 @@ function addEntry(history, entry, limit, nowMs) {
   var key = entryKey(normalized)
   var next = [normalized]
 
+  // the history holds normalized entries only: kept as they are, their search index stays with them
   for (var i = 0; i < history.length && next.length < limit; i++) {
-    var existing = normalizeEntry(history[i])
-    if (!existing || entryKey(existing) === key) continue
-    next.push(existing)
+    if (entryKey(history[i]) !== key) next.push(history[i])
   }
 
   return next
@@ -104,10 +103,18 @@ function parseEntryJson(line) {
   try { return normalizeEntry(JSON.parse(raw)) } catch (e) { return null }
 }
 
-function searchableText(entry) {
-  if (!entry) return ""
+function searchableText(entry, paths) {
   if (entry.type === "image") return "image " + String(entry.mime || "") + " " + String(entry.capturedAt || "")
-  return String(entry.text || "") + " " + fileEntryText(entry)
+  return String(entry.text || "") + " " + pathsText(paths)
+}
+
+// the lowercased search text and file paths, built once per entry; not enumerable, so the saved json leaves it out
+function searchIndex(entry) {
+  if (entry.searchIndex === undefined) {
+    var paths = filePaths(entry)
+    Object.defineProperty(entry, "searchIndex", { value: { paths: paths, text: searchableText(entry, paths).toLowerCase() } })
+  }
+  return entry.searchIndex
 }
 
 function decodeFileUri(uri) {
@@ -145,19 +152,15 @@ function isImagePath(path) {
   return /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i.test(String(path || ""))
 }
 
-function fileEntryText(entry) {
-  var paths = filePaths(entry)
+function pathsText(paths) {
   if (paths.length === 0) return ""
   if (paths.length === 1) return fileName(paths[0])
   return paths.length + " files"
 }
 
-function previewText(entry) {
-  if (!entry) return ""
+function previewText(entry, paths, text) {
   if (entry.type === "image") return entry.capturedAt ? "Image from " + entry.capturedAt : "Image"
-  var fileText = fileEntryText(entry)
-  if (fileText) return fileText
-  return String(entry.text || "").replace(/\s+/g, " ")
+  return paths.length > 0 ? pathsText(paths) : text.replace(/\s+/g, " ")
 }
 
 // a file entry goes back on the clipboard as the uri-list it came as, one CRLF-terminated URI per line
@@ -172,40 +175,43 @@ function uriListText(entry) {
 
 function fullText(entry) {
   if (!entry) return ""
-  var paths = filePaths(entry)
+  var paths = searchIndex(entry).paths
   if (paths.length > 0) return paths.join("\n")
   return String(entry.text || "")
 }
 
-var displayTextLimit = 8192
-
-function cappedEntry(entry) {
-  if (!entry || entry.type !== "text" || entry.text.length <= displayTextLimit) return entry
-
-  var cut = entry.text.lastIndexOf("\n", displayTextLimit)
-  return { type: "text", text: entry.text.slice(0, cut > 0 ? cut : displayTextLimit) }
+function copyText(entry) {
+  if (!entry || entry.type === "image") return ""
+  return searchIndex(entry).paths.length > 0 ? uriListText(entry) : String(entry.text || "")
 }
 
+var displayTextLimit = 8192
+
+function cappedText(text) {
+  if (text.length <= displayTextLimit) return text
+  var cut = text.lastIndexOf("\n", displayTextLimit)
+  return text.slice(0, cut > 0 ? cut : displayTextLimit)
+}
+
+// rows carry only capped text: the whole entry is history[historyIndex], read by fullText and copyText on use
 function displayRows(history, query, limit) {
   var needle = String(query || "").trim().toLowerCase()
   var rows = []
 
   for (var i = 0; i < history.length; i++) {
-    var whole = normalizeEntry(history[i])
-    if (!whole) continue
-    if (needle && searchableText(whole).toLowerCase().indexOf(needle) < 0) continue
-    var entry = cappedEntry(whole)
+    var entry = history[i]
+    var index = searchIndex(entry)
+    if (needle && index.text.indexOf(needle) < 0) continue
 
-    var paths = filePaths(entry)
+    var paths = index.paths
     var isFile = paths.length > 0
     var isImage = entry.type === "image"
+    var text = isImage ? "" : cappedText(isFile ? paths.join("\n") : String(entry.text || ""))
     var previewPath = isImage ? String(entry.path || "") : (isFile && paths.length === 1 && isImagePath(paths[0]) ? paths[0] : "")
     rows.push({
       entryType: isFile ? "file" : entry.type,
-      fullText: isImage ? "" : fullText(whole),
-      copyText: isImage ? "" : (isFile ? uriListText(whole) : String(whole.text || "")),
-      paneText: isImage ? "" : fullText(entry),
-      previewText: previewText(entry),
+      paneText: text,
+      previewText: previewText(entry, paths, text),
       previewImage: previewPath,
       path: isImage ? String(entry.path || "") : (isFile && paths.length === 1 ? paths[0] : ""),
       mime: isImage ? String(entry.mime || "image/png") : (isFile ? "text/uri-list" : "text/plain"),

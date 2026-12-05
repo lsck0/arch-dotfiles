@@ -17,6 +17,8 @@ Item {
   property bool cursorActive: false
   property bool clearConfirmOpen: false
   property var history: []
+  // the last text saveHistory wrote: the watch fires on it too, and that load needs no parse
+  property string savedText: ""
 
   // OpenPGP on the selected entry (gpg.nu); the plaintext lives only in gpgResult until close
   property string gpgMode: ""
@@ -89,9 +91,11 @@ Item {
 
   function rowAt(index) { return index >= 0 && index < displayModel.count ? displayModel.get(index) : null }
 
+  function rowEntry(row) { return root.history[row.historyIndex] }
+
   function selectedEntryText() {
     var row = root.rowAt(root.selectedIndex)
-    return row && row.entryType === "text" ? row.fullText : ""
+    return row && row.entryType === "text" ? ClipboardHistory.fullText(root.rowEntry(row)) : ""
   }
 
   function gpgCurrent() { return root.opened && root.gpgRunSerial === root.gpgSerial }
@@ -213,7 +217,8 @@ Item {
   }
 
   function saveHistory() {
-    historyFile.setText(JSON.stringify(root.history.slice(0, root.historyLimit), null, 2) + "\n")
+    root.savedText = JSON.stringify(root.history.slice(0, root.historyLimit)) + "\n"
+    historyFile.setText(root.savedText)
   }
 
   // the history limit and the age limit can push an image out
@@ -340,11 +345,12 @@ Item {
 
   function copyRow(row, paste) {
     if (!row) return
+    var text = ClipboardHistory.copyText(root.rowEntry(row))
     root.close()
     if (row.entryType === "image") {
       Quickshell.execDetached(["bash", "-c", "wl-copy --type " + Util.shellQuote(row.mime) + " < " + Util.shellQuote(row.path)])
-    } else if (row.copyText) {
-      root.copyText(row.copyText, row.entryType === "file" ? row.mime : "")
+    } else if (text) {
+      root.copyText(text, row.entryType === "file" ? row.mime : "")
     }
     if (paste) Quickshell.execDetached([root.pluginDir + "/paste.nu"])
   }
@@ -402,7 +408,7 @@ Item {
   function openRow(row) {
     if (!row) return
     root.close()
-    Quickshell.execDetached(["uwsm-app", "--", "xdg-open", row.path || row.fullText])
+    Quickshell.execDetached(["uwsm-app", "--", "xdg-open", row.path || ClipboardHistory.fullText(root.rowEntry(row))])
   }
 
   Timer {
@@ -451,8 +457,9 @@ Item {
     path: root.historyPath
     atomicWrites: true
     onLoaded: {
-      root.loadHistory(text())
       if (!root.imagesSwept) { root.imagesSwept = true; imageSweepTimer.start() }
+      const raw = text()
+      if (raw !== root.savedText) root.loadHistory(raw)
     }
     onLoadFailed: root.loadHistory("[]")
   }

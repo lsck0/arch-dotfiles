@@ -22,10 +22,15 @@ def main [payload?: string] {
     let snooze_message = do $text message ""
     let payload = {title: $title, body: $body, glyph: $glyph, kind: $kind, message: $snooze_message} | to json -r
     let summoned = shell-call shell summon panel.alert $payload | complete
-    if ($summoned.stdout | str trim) != "ok" {
-        try { action-notify $glyph $title $body --app $FALLBACK_APP --urgency critical }
-    }
+    let shown = ($summoned.stdout | str trim) == "ok" or (
+        try { action-notify $glyph $title $body --app $FALLBACK_APP --urgency critical; true } catch { false }
+    )
     # foreground: the systemd unit kills background children on exit
     let cue = $SHELL_CONFIG | path join $SOUND_DIR $"(if $kind == "" { $SOUND_FALLBACK } else { $kind }).oga"
     if ($cue | path exists) and (sounds-on) { ^timeout $SOUND_TIMEOUT pw-play --media-role Notification $cue | complete | ignore }
+    # neither card nor notification: the caller keeps what it would have shown (reminder.nu rearms it)
+    if not $shown {
+        print -e $"alert not shown, no shell card and no notification: ($title)"
+        exit 1
+    }
 }

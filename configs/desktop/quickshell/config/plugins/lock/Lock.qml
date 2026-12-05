@@ -75,8 +75,11 @@ Item {
   signal glitchOut()
 
   function lock() {
+    // locked again inside the unlock's glitch: it stays locked, and unlock() had disarmed the finger
     if (unlockDelay.running) {
       unlockDelay.stop()
+      root.fprintRounds = 0
+      root.fprintArm()
       return
     }
     if (root.locked) {
@@ -254,6 +257,7 @@ Item {
     onError: function(err) {
       root.fail()
       active = false
+      root.fprintArm()
     }
   }
 

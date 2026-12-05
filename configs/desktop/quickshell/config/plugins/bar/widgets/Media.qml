@@ -108,6 +108,11 @@ BarWidget {
     sourceComponent: CavaRef {}
   }
 
+  Loader {
+    active: panel.visible && Cava.available
+    sourceComponent: CavaRef {}
+  }
+
   visible: player !== null && recentlyActive
   implicitWidth: row.implicitWidth + Style.bar.itemPaddingX * 2
 
@@ -176,7 +181,6 @@ BarWidget {
 
   // a change that moves the track's text and art in, the panel's own opening has its boot-in
   readonly property string trackKey: player ? player.dbusName + "\n" + title + "\n" + artist : ""
-  onTrackKeyChanged: if (panel.visible) trackIn.restart()
 
   HoverPanel {
     id: panel
@@ -188,37 +192,37 @@ BarWidget {
 
     onVisibleChanged: if (visible) root.syncPosition()
 
-    Loader {
-      active: panel.visible && Cava.available
-      sourceComponent: CavaRef {}
-    }
-
-    // a sample only when the bar moves half a pixel or the clock a second, so the fill glides, no rebind per frame
-    FrameAnimation {
-      running: panel.visible && root.playing && root.player.positionSupported && !seek.dragging
-      onTriggered: {
-        var p = root.player.position
-        var px = root.length > 0 ? Math.abs(p - root.position) * seek.width / root.length : 0
-        if (px >= 0.5 || Math.floor(p) !== Math.floor(root.position)) root.position = p
-      }
-    }
-
-    ParallelAnimation {
-      id: trackIn
-      NumberAnimation {
-        target: trackRow; property: "opacity"; from: 0.25; to: 1
-        duration: Style.motion.base; easing.type: Style.motion.fastEasing
-      }
-      NumberAnimation {
-        target: trackShift; property: "x"; from: Style.motion.travel; to: 0
-        duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter
-      }
-    }
-
     Column {
       id: content
       width: parent.width
       spacing: Style.spacing.md
+
+      Connections {
+        target: root
+        function onTrackKeyChanged() { if (panel.visible) trackIn.restart() }
+      }
+
+      // a sample only when the bar moves half a pixel or the clock a second, so the fill glides, no rebind per frame
+      FrameAnimation {
+        running: panel.visible && root.playing && root.player.positionSupported && !seek.dragging
+        onTriggered: {
+          var p = root.player.position
+          var px = root.length > 0 ? Math.abs(p - root.position) * seek.width / root.length : 0
+          if (px >= 0.5 || Math.floor(p) !== Math.floor(root.position)) root.position = p
+        }
+      }
+
+      ParallelAnimation {
+        id: trackIn
+        NumberAnimation {
+          target: trackRow; property: "opacity"; from: 0.25; to: 1
+          duration: Style.motion.base; easing.type: Style.motion.fastEasing
+        }
+        NumberAnimation {
+          target: trackShift; property: "x"; from: Style.motion.travel; to: 0
+          duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter
+        }
+      }
 
       Flow {
         width: parent.width

@@ -149,6 +149,8 @@ Item {
     }
   }
 
+  // expireTimeout is the D-Bus value in ms (quickshell passes it through, its doc's seconds are wrong); -1 (server's
+  // choice) and 0 (never) are stored as 0 and get the urgency's minimum
   function durationFor(urgency, expireTimeout) {
     var minMs = popupMinMs[urgency] ?? popupMinMs[NotificationUrgency.Normal]
     return minMs && Math.min(popupMaxMs, Math.max(minMs, Number(expireTimeout) || 0))
@@ -214,6 +216,11 @@ Item {
       return true
     }
     telegramProbe.waiting = telegramProbe.waiting.concat([notification])
+    // closed while it waits: never shown, so no live ref outlives it
+    notification.closed.connect(function() {
+      telegramProbe.waiting = telegramProbe.waiting.filter(n => n !== notification)
+      service.heldAlerts = service.heldAlerts.filter(h => h.notification !== notification)
+    })
     telegramProbe.running = true
     return true
   }
@@ -323,6 +330,8 @@ Item {
       let signal = notification[updateSignals[i]]
       if (signal && typeof signal.connect === "function") signal.connect(refresh)
     }
+    // the buttons are read from the live notification, not a role: a replacement with new actions redraws them
+    notification.actionsChanged.connect(function() { service.popupRevision++ })
   }
 
   function rowIndexOf(originalId, timestamp) {
@@ -346,7 +355,24 @@ Item {
     var index = rowIndexOf(originalId, timestamp)
     if (index < 0 || !NotificationLogic.popupRowChanged(popupModel.get(index), updated)) return
     NotificationLogic.POPUP_ROLES.forEach(function(role) { popupModel.setProperty(index, role, updated[role]) })
-    persistPopupFile(updated)
+    pendingPersists[NotificationLogic.popupFileName(updated)] = updated
+    if (!persistTimer.running) persistTimer.start()
+  }
+
+  // a progress toast updates many times a second: its file is written at most once a window, with the last state
+  property var pendingPersists: ({})
+
+  Timer {
+    id: persistTimer
+    interval: 500
+    onTriggered: {
+      const due = service.pendingPersists
+      service.pendingPersists = ({})
+      // a toast closed meanwhile has had its file retired: writing it now would bring it back after a restart
+      Object.values(due).forEach(function(snapshot) {
+        if (service.rowIndexOf(snapshot.originalId, snapshot.timestamp) >= 0) service.persistPopupFile(snapshot)
+      })
+    }
   }
 
   function isRestoredRow(row) {
@@ -445,6 +471,7 @@ Item {
   property var restoredPopups: ({})
   property ProcessQueue fileJobQueue: ProcessQueue {
     onRunItem: function (item) {
+      if (item.historyRefresh) service.historyRefreshQueued = false
       service.fileJob = item
       fileJobProc.command = item.command
       fileJobProc.running = true
@@ -454,14 +481,19 @@ Item {
   // the bar's history: the popup and history files, newest first, re-read after every file job that touched them
   property var history: []
 
-  function enqueueFileJob(command, done, quiet) {
-    fileJobQueue.enqueue({ command: command, done: done || null, quiet: !!quiet })
+  // a queued refresh reads the files after every job queued before it, so one waiting is enough
+  property bool historyRefreshQueued: false
+
+  function enqueueFileJob(command, done, quiet, historyRefresh) {
+    fileJobQueue.enqueue({ command: command, done: done || null, quiet: !!quiet, historyRefresh: !!historyRefresh })
   }
 
   function refreshHistory() {
+    if (historyRefreshQueued) return
+    historyRefreshQueued = true
     enqueueFileJob(["bash", "-c", "shopt -s nullglob; files=(\"$1\"/*.json \"$2\"/*.json); (( ${#files[@]} )) && awk 1 \"${files[@]}\"; true",
       "--", popupStateDir, historyDir],
-      function(raw) { service.history = NotificationLogic.historyList(raw) }, true)
+      function(raw) { service.history = NotificationLogic.historyList(raw) }, true, true)
   }
 
   Process {
@@ -524,67 +556,67 @@ Item {
   function materializeImage(snapshot, done) {
     var url = String((snapshot && snapshot.image) || "")
     // an image:// url lives only as long as its notification: once closed, its handle is gone
-    if (url.indexOf("image://") !== 0 || !service.liveRefs[snapshot.originalId]) {
+    if (url.indexOf("image://") !== 0 || !service.liveRefs[snapshot.originalId] || service.grabs.length >= service.grabsMax) {
       done(snapshot)
       return
     }
 
-    if (!imageGrabWindow.backingWindowVisible) {
-      if (service.pendingGrabs.length >= service.pendingGrabsMax) {
-        done(snapshot)
-        return
-      }
-      service.pendingGrabs.push({ snapshot: snapshot, done: done })
-      return
-    }
-
-    var outPath = service.imagesDir + NotificationLogic.imageStem(snapshot) + "-materialized.png"
-    var saver = imageSaverComponent.createObject(imageGrabWindow.contentItem, { source: url })
+    // grabbed once the grab window is mapped
+    var saver = imageSaverComponent.createObject(service, { source: url })
     if (!saver) {
       done(snapshot)
       return
     }
+    service.grabs = service.grabs.concat([{ snapshot: snapshot, done: done, saver: saver, started: false }])
+    service.grabsStart()
+  }
+
+  readonly property int grabsMax: 16
+  // loaded images waiting for the grab window or being grabbed in it; the window is mapped only while there are any
+  property var grabs: []
+
+  function grabsStart() {
+    if (!imageGrabWindow.backingWindowVisible) return
+    service.grabs.filter(g => !g.started).forEach(function(grab) {
+      grab.started = true
+      grab.saver.parent = imageGrabWindow.contentItem
+      service.grabRun(grab)
+    })
+  }
+
+  function grabFinish(grab, resolved) {
+    grab.saver.destroy()
+    service.grabs = service.grabs.filter(g => g !== grab)
+    grab.done(resolved)
+  }
+
+  function grabRun(grab) {
+    var outPath = service.imagesDir + NotificationLogic.imageStem(grab.snapshot) + "-materialized.png"
 
     function finish() {
-      if (saver.status !== Image.Ready) {
-        saver.destroy()
-        done(snapshot)
+      if (grab.saver.status !== Image.Ready) {
+        service.grabFinish(grab, grab.snapshot)
         return
       }
-      var grabbed = saver.grabToImage(function(grabResult) {
+      var grabbed = grab.saver.grabToImage(function(grabResult) {
         var ok = false
         try {
           ok = grabResult.saveToFile(outPath)
         } catch (e) {
         }
-        saver.destroy()
-        done(ok ? Object.assign({}, snapshot, { image: "file://" + outPath }) : snapshot)
+        service.grabFinish(grab, ok ? Object.assign({}, grab.snapshot, { image: "file://" + outPath }) : grab.snapshot)
       })
-      if (!grabbed) {
-        saver.destroy()
-        done(snapshot)
-      }
+      if (!grabbed) service.grabFinish(grab, grab.snapshot)
     }
 
-    if (saver.status === Image.Ready || saver.status === Image.Error) finish()
-    else saver.statusChanged.connect(finish)
-  }
-
-  readonly property int pendingGrabsMax: 16
-  property var pendingGrabs: []
-
-  function flushPendingGrabs() {
-    if (!imageGrabWindow.backingWindowVisible) return
-    var queued = service.pendingGrabs
-    service.pendingGrabs = []
-    for (let i = 0; i < queued.length; i++)
-      service.materializeImage(queued[i].snapshot, queued[i].done)
+    if (grab.saver.status === Image.Ready || grab.saver.status === Image.Error) finish()
+    else grab.saver.statusChanged.connect(finish)
   }
 
   PanelWindow {
     id: imageGrabWindow
 
-    visible: true
+    visible: service.grabs.length > 0
     screen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
     implicitWidth: 1
     implicitHeight: 1
@@ -596,7 +628,7 @@ Item {
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    onBackingWindowVisibleChanged: if (backingWindowVisible) service.flushPendingGrabs()
+    onBackingWindowVisibleChanged: if (backingWindowVisible) service.grabsStart()
   }
 
   Component {
@@ -796,6 +828,7 @@ Item {
   }
 
   // mapped on every screen from the start: same-layer surfaces stack by map order, so later overlays lie above
+  // only the toast column: top to bottom on its side, one toast wide plus the edge gap
   Variants {
     model: Quickshell.screens
 
@@ -811,7 +844,9 @@ Item {
       exclusionMode: ExclusionMode.Ignore
       color: "transparent"
 
-      anchors { top: true; bottom: true; left: true; right: true }
+      anchors { top: true; bottom: true; left: service.toastsLeft; right: !service.toastsLeft }
+      // a leaving toast slides one width toward the middle, which on the left side is inside the screen
+      implicitWidth: service.toastWidth + Style.gapsOut + (service.toastsLeft ? service.toastWidth : 0)
 
       mask: Region { item: popupWindow.active && !service.panelOverToasts ? popupInput : null }
 
@@ -953,7 +988,7 @@ Item {
             lifetimeMs: cardSlot.lifetime
             remainingMs: cardSlot.remainingMs
             ticking: cardSlot.ticking
-            actions: service.actionsFor(cardSlot.originalId, cardSlot.timestamp)
+            actions: { void service.popupRevision; return service.actionsFor(cardSlot.originalId, cardSlot.timestamp) }
 
             onCloseRequested: if (cardSlot.index >= 0) service.removePopupGroup(cardSlot.index)
             onCardClicked: if (cardSlot.index >= 0) service.invokePopupDefault(cardSlot.index)

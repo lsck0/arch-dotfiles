@@ -345,11 +345,22 @@ export def link [cfg: record] {
         (ini-merge ($obs | path join global.ini) $GLOBAL)
         (ini-merge ($obs | path join user.ini) ({Basic: $selection} | merge $USER_GENERAL) --missing-only)
         (step websocket-init $websocket --done=(websocket-ok $websocket))
+        (step obs-private $obs --done=(obs-private-ok $obs))
         $mcp
         (desktop-override com.obsproject.Studio.desktop {
             $in | str replace --all --regex '(?m)^Exec=obs.*' $"Exec=obs ($LAUNCH_FLAGS)"
         })
     ]
+}
+
+# obs saves its files 0644 over the 600 dot gives the Streaming collection: a private dir keeps them unreadable to others.
+def obs-private-ok [dir: path]: nothing -> bool {
+    ($dir | path exists) and (ls --long --directory $dir | get 0.mode) == "rwx------"
+}
+
+export def obs-private [dir: path]: nothing -> nothing {
+    mkdir $dir
+    ^chmod 700 $dir
 }
 
 # The server settings dot holds obs-websocket to; obs writes its own config with the server off on a first start

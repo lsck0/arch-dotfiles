@@ -31,8 +31,9 @@ Item {
       font.bold: true
       font.capitalization: Font.AllUppercase
       font.letterSpacing: Style.headerTracking
-      layer.enabled: Style.fx.glow > 0
-      layer.effect: Glow {}
+      // the glow as an outline, as Hero's live number and the OSD do: no blur layer per title
+      style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
+      styleColor: Util.alpha(Style.fx.glowColor, 0.35)
     }
     Part { visible: root.suffix !== ""; text: root.suffix; color: Colors.textDim }
     BlinkCaret { anchors.verticalCenter: parent.verticalCenter; color: root.color; size: root.size; running: root.blinking }

@@ -15,16 +15,26 @@ QtObject {
   property int retryCount: 0
   // the current run printed something to decode; a run that ends without it fails
   property bool decoded: false
+  // a run asked for while one runs, which may have read old data: run once more after it
+  property bool again: false
   readonly property int outputGraceMs: 1000
 
   signal parsed(var data)
   signal failed(string error)
 
   function run() {
-    if (proc.running) return
-    lastRunMs = Date.now()
-    decoded = false
+    if (proc.running) {
+      again = true
+      return
+    }
     proc.running = true
+  }
+
+  // the queued run starts once the last one's output is decoded or given up on
+  function runAgain() {
+    if (!again || proc.running) return
+    again = false
+    run()
   }
 
   function refresh() {
@@ -53,7 +63,10 @@ QtObject {
 
   property StdioCollector whole: StdioCollector {
     waitForEnd: true
-    onStreamFinished: root.decode(text)
+    onStreamFinished: {
+      root.decode(text)
+      root.runAgain()
+    }
   }
 
   property SplitParser lines: SplitParser {
@@ -64,8 +77,17 @@ QtObject {
     id: proc
     command: root.command
     stdout: root.streaming ? root.lines : root.whole
-    // the collector may finish just after the exit, so the check waits a moment for it
-    onRunningChanged: if (!running) root.noOutput.restart()
+    // the collector may finish just after the exit, so the check waits a moment for it; a run started through
+    // `running` too starts undecoded
+    onRunningChanged: {
+      if (running) {
+        root.lastRunMs = Date.now()
+        root.decoded = false
+        return
+      }
+      root.noOutput.restart()
+      if (root.decoded) root.runAgain()
+    }
     Component.onDestruction: running = false
   }
 
@@ -74,7 +96,8 @@ QtObject {
     running: root.intervalMs > 0
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.run()
+    // through minAgeMs: an interval change restarts the poll, and its start tick must not refetch fresh data
+    onTriggered: root.refresh()
   }
 
   property Timer noOutput: Timer {
@@ -83,6 +106,7 @@ QtObject {
       if (root.decoded || proc.running) return
       root.failed("no output")
       root.retryStart()
+      root.runAgain()
     }
   }
 

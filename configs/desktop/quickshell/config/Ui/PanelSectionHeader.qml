@@ -28,8 +28,11 @@ Label {
     text: "> "
     color: root.color
     font: root.font
+    style: root.style
+    styleColor: root.styleColor
   }
 
-  layer.enabled: Style.fx.glow > 0
-  layer.effect: Glow {}
+  // the glow as an outline, as Hero's live number and the OSD do: a blur layer per header cost a texture each
+  style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
+  styleColor: Util.alpha(Style.fx.glowColor, 0.35)
 }

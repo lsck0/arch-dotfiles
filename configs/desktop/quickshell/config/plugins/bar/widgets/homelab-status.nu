@@ -312,13 +312,14 @@ def source-open [lab_path: path]: nothing -> record {
     try { source-load $lab } catch {|error| {error: $"lab.json: ($error.msg)"} }
 }
 
-# --clients adds the access-log breakdown, which only the open panel shows
-def main [interval_s: int = 30, --clients] {
+# --clients adds the access-log breakdown, which only the open panel shows; --clients-age-s is the age of the one the
+# caller holds, which a line leaves out until it is due
+def main [interval_s: int = 30, --clients, --clients-age-s: int] {
     let lab_path = $env.HOMELAB_DIR? | default ($nu.home-dir | path join projects homelab) | path join $LAB_RELATIVE
     mut modified: any = null
     mut src: record = {error: source}
-    mut breakdown = {}
-    mut breakdown_at: any = null
+    mut breakdown: any = null
+    mut breakdown_at: any = if $clients_age_s == null { null } else { (date now) - $clients_age_s * 1sec }
     loop {
         let stamp = try { ls -l $lab_path | get 0.modified } catch { null }
         if $stamp == null or $stamp != $modified {
@@ -331,7 +332,7 @@ def main [interval_s: int = 30, --clients] {
                 $breakdown = try { clients $src } catch { {} }
                 $breakdown_at = date now
             }
-            $line | insert clients $breakdown
+            if $breakdown == null { $line } else { $line | insert clients $breakdown }
         } else { $line }
         print ($line | to json -r)
         sleep ($interval_s * 1sec)

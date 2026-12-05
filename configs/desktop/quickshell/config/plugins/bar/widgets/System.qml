@@ -106,9 +106,14 @@ BarWidget {
     statsRestart.restart()
   }
 
+  // an exit before any line doubles the pause up to statsRestartMaxMs, so a helper failing at start does not spin
+  readonly property int statsRestartMs: 1000
+  readonly property int statsRestartMaxMs: 5 * 60 * 1000
+  property int statsFailures: 0
+
   Timer {
     id: statsRestart
-    interval: 1000
+    interval: Math.min(root.statsRestartMaxMs, root.statsRestartMs * Math.pow(2, Math.max(0, root.statsFailures - 1)))
     onTriggered: if (!statsProc.running) statsProc.running = true
   }
 
@@ -122,7 +127,11 @@ BarWidget {
     id: statsProc
     running: true
     command: [Paths.barWidget("system-stats.nu"), String(root.statsIntervalS)].concat(root.topWanted ? ["--top"] : [])
-    onExited: statsRestart.restart()
+    onExited: function(exitCode) {
+      if (exitCode !== 0) console.warn("system-stats.nu exited " + exitCode)
+      root.statsFailures++
+      statsRestart.restart()
+    }
     Component.onDestruction: {
       statsRestart.stop()
       running = false
@@ -131,7 +140,8 @@ BarWidget {
     stdout: SplitParser {
       onRead: function(line) {
         let s
-        try { s = JSON.parse(line) } catch (e) { return }
+        try { s = JSON.parse(line) } catch (e) { console.warn("system-stats.nu: " + e + ": " + line); return }
+        root.statsFailures = 0
         for (const key in root.statsEmpty) s[key] = s[key] ?? root.statsEmpty[key]
         root.stats = s
         root.statsReceived = true
@@ -141,6 +151,9 @@ BarWidget {
         root.tempHist = Util.historyPush(root.tempHist, s.tempC)
         root.vramHist = Util.historyPush(root.vramHist, root.vramPct)
       }
+    }
+    stderr: SplitParser {
+      onRead: function(line) { if (line) console.warn("system-stats.nu: " + line) }
     }
   }
 
@@ -359,18 +372,20 @@ BarWidget {
           width: parent.width
           spacing: Style.spacing.sm
 
+          // fixed columns and row counts: a sample rebinds the rows instead of making them anew
           Repeater {
-            model: [{ head: "CPU", items: root.stats.top ? root.stats.top.cpu : root.topPending },
-              { head: "MEM", items: root.stats.top ? root.stats.top.mem : root.topPending }]
+            model: ["cpu", "mem"]
 
             Column {
-              required property var modelData
+              id: topColumn
+              required property string modelData
+              readonly property var items: root.stats.top ? root.stats.top[modelData] : root.topPending
 
               width: (procSplit.width - procSplit.spacing) / 2
               spacing: Style.spacing.hair
 
               Label {
-                text: parent.modelData.head
+                text: topColumn.modelData
                 color: Colors.menu.text
                 caption: true
                 font.capitalization: Font.AllUppercase
@@ -378,11 +393,12 @@ BarWidget {
               }
 
               Repeater {
-                model: parent.modelData.items
+                model: topColumn.items.length
 
                 Row {
                   id: procRow
-                  required property var modelData
+                  required property int index
+                  readonly property var modelData: topColumn.items[index] || { name: "--", pct: null }
 
                   width: parent ? parent.width : 0
                   spacing: Style.spacing.xs

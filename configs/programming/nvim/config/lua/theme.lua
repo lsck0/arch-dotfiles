@@ -217,6 +217,21 @@ local function selection_apply()
     vim.api.nvim_set_hl(0, "BlinkCmpMenuSelection", { link = "PmenuSel" })
 end
 
+-- the completion menu is a float like the rest: kanagawa's and others' tinted Pmenu stood out among them
+local MENU_FILL = { "Pmenu", "PmenuSbar" }
+local function menu_apply()
+    local float_bg = hl_get("NormalFloat").bg
+    if not float_bg then
+        return
+    end
+    for _, name in ipairs(MENU_FILL) do
+        local hl = hl_get(name)
+        hl.bg = float_bg
+        vim.api.nvim_set_hl(0, name, hl)
+    end
+    vim.api.nvim_set_hl(0, "BlinkCmpMenuBorder", { link = "FloatBorder" })
+end
+
 local function separator_apply()
     local dim = hl_get("NonText").fg or hl_get("WinSeparator").fg
     vim.api.nvim_set_hl(0, "WinSeparator", { fg = dim, ctermfg = 8 })
@@ -275,6 +290,7 @@ local function overrides_apply()
         vim.api.nvim_set_hl(0, "LineNr", { fg = linenr })
     end
     selection_apply()
+    menu_apply()
     separator_apply()
     vim.schedule(transparency_apply)
 end

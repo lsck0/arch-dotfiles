@@ -17,35 +17,22 @@ Item {
 
   readonly property bool onScreen: visible && (QsWindow?.window ? !!QsWindow.window.visible : true) // qmllint disable missing-property
 
-  Loader {
+  // one line atop a spacing-high tile, repeated by the texture: every card shares the one cached image, and a
+  // palette change only swaps its url
+  readonly property color lineColor: Colors.background
+  readonly property string tile: "data:image/svg+xml;utf8," + encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='" + Math.max(1, spacing) + "'>"
+    + "<rect width='1' height='1' fill='rgb(" + [lineColor.r, lineColor.g, lineColor.b].map(c => Math.round(c * 255)).join(",")
+    + ")' fill-opacity='" + Math.max(0, Math.min(1, strength)) + "'/></svg>")
+
+  Image {
     anchors.fill: parent
-    active: root.onScreen && root.strength > 0
-    sourceComponent: Canvas {
-      id: cv
-      onPaint: {
-        var ctx = getContext("2d")
-        ctx.clearRect(0, 0, width, height)
-        ctx.strokeStyle = Util.alpha(Colors.background, root.strength)
-        ctx.lineWidth = 1
-        for (let y = 0.5; y < height; y += root.spacing) {
-          ctx.beginPath()
-          ctx.moveTo(0, y)
-          ctx.lineTo(width, y)
-          ctx.stroke()
-        }
-      }
-      onWidthChanged: requestPaint()
-      onHeightChanged: requestPaint()
-      Connections {
-        target: Theme
-        function onRevisionChanged() { cv.requestPaint() }
-      }
-      // a palette change from colors.json leaves the theme revision as it is
-      Connections {
-        target: Colors
-        function onBackgroundChanged() { cv.requestPaint() }
-      }
-    }
+    visible: root.onScreen && root.strength > 0
+    source: visible ? root.tile : ""
+    fillMode: Image.Tile
+    horizontalAlignment: Image.AlignLeft
+    verticalAlignment: Image.AlignTop
+    smooth: false
   }
 
   Rectangle {

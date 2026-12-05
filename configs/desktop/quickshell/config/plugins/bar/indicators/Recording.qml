@@ -52,12 +52,12 @@ BarIndicator {
     id: reader
     command: ["systemctl", "--user", "show", "--timestamp=unix", "-p", "ActiveState", "-p", "Description",
       "-p", "ActiveEnterTimestamp", root.unit]
+    // the output can finish after the exit, so it applies on its own end
     stdout: StdioCollector {
-      id: output
       waitForEnd: true
+      onStreamFinished: root.apply(text || "")
     }
     onExited: {
-      root.apply(output.text || "")
       if (root.again) {
         root.again = false
         reader.running = true

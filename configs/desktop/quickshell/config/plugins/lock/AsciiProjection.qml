@@ -31,6 +31,15 @@ Item {
   property var heads: []
   property var rain: []
   property int frames: 0
+  // the canvas samples a grab of sampleImage, one pixel a cell: loading the wallpaper itself would decode it whole
+  property var grab: null
+  property int grabSerial: 0
+
+  function grabRelease() {
+    root.grabSerial++
+    if (root.grab) canvas.unloadImage(root.grab.url)
+    root.grab = null
+  }
 
   function project() {
     timer.stop()
@@ -38,8 +47,16 @@ Item {
     root.colors = null
     root.heads = []
     root.rain = []
-    if (root.image && root.image.source) canvas.unloadImage(root.image.source)
+    root.grabRelease()
     canvas.requestPaint()
+    if (sampleImage.status !== Image.Ready) return
+    var serial = root.grabSerial
+    sampleImage.grabToImage(function(result) {
+      if (serial !== root.grabSerial || !root.active) return
+      root.grab = result
+      canvas.loadImage(result.url)
+      canvas.requestPaint()
+    })
   }
 
   onActiveChanged: {
@@ -49,6 +66,7 @@ Item {
       root.glyphs = null
       root.colors = null
       root.rain = []
+      root.grabRelease()
     }
   }
   onColsChanged: if (active) project()
@@ -60,9 +78,14 @@ Item {
     else if (active && animate && glyphs) timer.start()
   }
 
-  Connections {
-    target: root.image
-    function onStatusChanged() { if (root.active) root.project() }
+  Image {
+    id: sampleImage
+    visible: false
+    source: root.active && root.image ? root.image.source : ""
+    sourceSize: Qt.size(root.cols, root.rows)
+    asynchronous: true
+    cache: false
+    onStatusChanged: if (root.active) root.project()
   }
 
   Canvas {
@@ -73,7 +96,7 @@ Item {
 
     function sample(ctx) {
       ctx.clearRect(0, 0, width, height)
-      ctx.drawImage(root.image.source, 0, 0, root.cols, root.rows)
+      ctx.drawImage(root.grab.url, 0, 0, root.cols, root.rows)
       var data = ctx.getImageData(0, 0, root.cols, root.rows).data
       ctx.clearRect(0, 0, root.cols, root.rows)
       var acc = Colors.accent
@@ -143,11 +166,11 @@ Item {
     onPaint: {
       var ctx = getContext("2d")
       if (!root.glyphs) {
-        if (!root.active || !root.image || root.image.status !== Image.Ready) {
+        if (!root.active || !root.grab) {
           ctx.clearRect(0, 0, width, height)
           return
         }
-        if (!isImageLoaded(root.image.source)) { loadImage(root.image.source); return }
+        if (!isImageLoaded(root.grab.url)) { loadImage(root.grab.url); return }
         sample(ctx)
         root.frames = 0
         if (root.animate && !root.paused) timer.start()

@@ -16,7 +16,10 @@ PanelWindow {
   property color accent: Colors.accent
   property color accentText: Colors.accentText
   readonly property real titleInset: titleBar.visible ? titleBar.height + Style.spacing.sm : 0
-  default property alias body: inner.flickableData
+  // made on the first open and dropped bodyReleaseMs after the last close, so a closed panel holds no items
+  default property Component body
+  property int bodyReleaseMs: 60000
+  property bool bodyKept: false
 
   property BarWidget anchorWidget: null
   readonly property bool anchored: anchorWidget !== null
@@ -32,12 +35,7 @@ PanelWindow {
   property real maxBodyHeight: screenBodyHeight
   readonly property real maxHeight: Math.min(maxBodyHeight, screenBodyHeight) + chromeHeight
 
-  // tallest body child's implicit height: a child filling or anchored to its bottom would size the body after itself
-  readonly property real bodyHeight: {
-    var height = 0
-    for (const child of inner.contentItem.children) if (child.visible) height = Math.max(height, child.implicitHeight)
-    return height
-  }
+  readonly property real bodyHeight: bodyLoader.item && bodyLoader.item.visible ? bodyLoader.item.implicitHeight : 0
   readonly property real targetHeight: Math.min(maxHeight, bodyHeight + chromeHeight)
 
   // the card glides to a new body height; the window resizes once, at once to grow and after the glide to shrink
@@ -81,10 +79,15 @@ PanelWindow {
   readonly property alias boot: bootIn
 
   visible: shown || bootIn.progress > 0
-  onVisibleChanged: if (!visible && bar && bar.activePanelWindow === root) bar.activePanelWindow = null
+  onVisibleChanged: {
+    if (visible) bodyRelease.stop()
+    else bodyRelease.restart()
+    if (!visible && bar && bar.activePanelWindow === root) bar.activePanelWindow = null
+  }
   onShownChanged: {
     root.clicked = false
     if (!shown) return
+    bodyKept = true
     bar.activePanelWindow = root
     inner.contentY = 0
     inner.contentX = -inner.leftMargin
@@ -124,6 +127,12 @@ PanelWindow {
     : root.keyboardOpened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
 
   property bool clicked: false
+
+  Timer {
+    id: bodyRelease
+    interval: root.bodyReleaseMs
+    onTriggered: root.bodyKept = false
+  }
 
   HyprlandFocusGrab {
     active: root.shown && (root.held || root.clicked)
@@ -291,6 +300,13 @@ PanelWindow {
           layer.enabled: interactive
           layer.effect: FadeMask { maskSource: bodyFade }
           Component.onCompleted: contentX = -leftMargin
+
+          Loader {
+            id: bodyLoader
+            width: inner.contentWidth
+            active: root.shown || root.bodyKept
+            sourceComponent: root.body
+          }
         }
 
         // more above or below: the body fades out at that edge and the scroll track shows where the view sits

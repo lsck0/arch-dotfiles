@@ -107,8 +107,13 @@ Item {
   }
 
   // icon: an icon file shown instead of the glyph, apps and windows only; keys: the keybind rows' hint
+  // key: all a row shows, the results model's objectProp, so typing keeps the delegates of rows that stay the same
   function row(kind, glyph, name, sub, payload, icon, keys) {
-    return { kind: kind, name: name, sub: sub, icon: icon || "", glyph: glyph, keys: keys || "", payload: payload }
+    var target = Util.isPlainObject(payload) && payload.id !== undefined ? String(payload.id) : JSON.stringify(payload)
+    return {
+      key: [kind, glyph, name, sub, icon || "", keys || "", target].join("\n"),
+      kind: kind, name: name, sub: sub, icon: icon || "", glyph: glyph, keys: keys || "", payload: payload
+    }
   }
 
   // the query's words, each of which a window or keybind row must contain
@@ -487,7 +492,10 @@ Item {
       anchors.rightMargin: resultBar.gutter
       height: pageRows * rowPitch - spacing
       clip: true
-      model: root.rows
+      model: ScriptModel {
+        values: root.rows
+        objectProp: "key"
+      }
       spacing: Style.spacing.xs
       boundsBehavior: Flickable.StopAtBounds
       ScrollBar.vertical: ListScrollBar { id: resultBar; list: resultList }

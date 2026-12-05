@@ -448,7 +448,9 @@ function adjusted(option, value, direction) {
     let choices = option.choices || []
     if (choices.length === 0) return undefined
     let at = choices.indexOf(value)
-    return choices[(Math.max(0, at) + direction + choices.length) % choices.length]
+    // a value off the list steps onto its first or last choice
+    if (at < 0) return choices[direction > 0 ? 0 : choices.length - 1]
+    return choices[(at + direction + choices.length) % choices.length]
   }
   return undefined
 }

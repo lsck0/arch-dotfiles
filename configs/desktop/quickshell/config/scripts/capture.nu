@@ -63,16 +63,27 @@ export def minutes-of [text: string]: nothing -> any {
     if $total > 0 { $total } else { null }
 }
 
+# a wall-clock time on a day as a datetime; into datetime refuses one a dst change skips or repeats, so each of the
+# day's offsets is tried: a repeated hour takes its first pass, a skipped one moves on by the gap (02:30 reads 03:30)
+def local-datetime [day: string, time: string]: nothing -> datetime {
+    let midnight = $"($day) 00:00:00 +0000" | into datetime --format '%Y-%m-%d %H:%M:%S %z'
+    # into int and back, not date to-timezone local: that one keeps today's offset all year
+    let wall = {|at, format| $at | into int | into datetime --timezone local | format date $format }
+    let offsets = [($midnight - 1day) ($midnight + 2day)] | each { do $wall $in '%z' } | uniq
+    let candidates = $offsets | each {|offset| $"($day) ($time) ($offset)" | into datetime --format '%Y-%m-%d %H:%M:%S %z' }
+    let valid = $candidates | where {|at| (do $wall $at '%Y-%m-%d %H:%M:%S') == $"($day) ($time)" }
+    if ($valid | is-empty) { $candidates | first } else { $valid | math min }
+}
+
 # 15:00, 9:05: the next epoch the clock reads it, null when not a time; ReminderFlowModel.js clockNext reads the same
 export def clock-next [text: string]: nothing -> any {
     let m = $text | parse --regex '^(?<h>[01]?\d|2[0-3]):(?<m>[0-5]\d)$' | get --optional 0
     if $m == null { return null }
     let time = $"($m.h | fill -a r -c 0 -w 2):($m.m):00"
-    let today = $"(date now | format date '%Y-%m-%d') ($time)" | into datetime --format '%Y-%m-%d %H:%M:%S'
+    let now = date now
+    let today = local-datetime ($now | format date '%Y-%m-%d') $time
     # tomorrow's date at the same clock time, not 24 h later: a dst change makes that an hour off
-    let at = if $today > (date now) { $today } else {
-        $"($today + 1day | format date '%Y-%m-%d') ($time)" | into datetime --format '%Y-%m-%d %H:%M:%S'
-    }
+    let at = if $today > $now { $today } else { local-datetime ($now + 1day | format date '%Y-%m-%d') $time }
     $at | into int | $in // 1_000_000_000
 }
 

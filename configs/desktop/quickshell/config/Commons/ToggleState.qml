@@ -11,10 +11,29 @@ QtObject {
   readonly property string path: Paths.toggle(script)
   // a refresh asked for while a get runs, which may have read the old state: run once more after it
   property bool again: false
+  // a run ends once it exited and its stdout finished, in either order
+  property bool exited: false
+  property bool streamed: false
 
   function refresh() {
-    if (proc.running) again = true
-    else proc.running = true
+    // exited with its stdout still to come: finish() runs it again
+    if (proc.running || (exited && !streamed)) again = true
+    else start()
+  }
+
+  function start() {
+    exited = false
+    streamed = false
+    proc.running = true
+  }
+
+  function finish() {
+    if (!exited || !streamed) return
+    state = (output.text || "").trim()
+    if (again) {
+      again = false
+      start()
+    }
   }
 
   onActiveChanged: if (active) refresh()
@@ -26,13 +45,14 @@ QtObject {
     stdout: StdioCollector {
       id: output
       waitForEnd: true
+      onStreamFinished: {
+        root.streamed = true
+        root.finish()
+      }
     }
     onExited: {
-      root.state = (output.text || "").trim()
-      if (root.again) {
-        root.again = false
-        proc.running = true
-      }
+      root.exited = true
+      root.finish()
     }
   }
 

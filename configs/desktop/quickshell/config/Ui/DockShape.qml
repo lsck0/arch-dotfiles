@@ -23,7 +23,15 @@ Item {
   readonly property int cutCorner: docked ? Qt.BottomRightCorner : Qt.TopRightCorner
   readonly property real _n: neck + _h
 
-  layer.enabled: width > 0 && height > 0
+  // the paths overlap, so a faded shape is flattened first or its overlaps show; at full opacity drawing them
+  // one over the other gives the same pixels without the offscreen texture. the walk binds to every opacity and
+  // parent up the tree
+  readonly property bool faded: {
+    for (let p = root; p; p = p.parent) if (p.opacity < 1) return true
+    return false
+  }
+
+  layer.enabled: faded && width > 0 && height > 0
   layer.smooth: true
 
   Shape {

@@ -200,6 +200,24 @@ Item {
     root.opened = false
   }
 
+  // once the exit has played: no delegate or thumbnail stays resident while the picker is closed
+  function release() {
+    imageArray = []
+    rebuildFilterCache()
+    selectedIndex = 0
+    imagesLoaded = false
+  }
+
+  // a later batch of the same scan only appends rows, so the delegates already built stay
+  function slotsSync() {
+    var count = slots.count
+    if (count > imageArray.length || (count > 0 && slots.get(count - 1).filePath !== imageArray[count - 1].filePath)) {
+      slots.clear()
+      count = 0
+    }
+    if (count < imageArray.length) slots.append(imageArray.slice(count).map(function(image) { return { filePath: image.filePath } }))
+  }
+
   // a later batch of the same scan keeps the image the user moved to; the first one preselects what is in effect
   function loadRows(rows) {
     var newImages = ImagePickerModel.loadRows(rows)
@@ -265,7 +283,10 @@ Item {
     root.preview = null
     quantizeDelay.restart()
   }
-  onImageArrayChanged: quantizeDelay.restart()
+  onImageArrayChanged: {
+    slotsSync()
+    quantizeDelay.restart()
+  }
   onOpenedChanged: {
     if (opened) {
       Qt.callLater(function() {
@@ -400,7 +421,10 @@ Item {
     active: root.opened
     title: root.modeNames[root.mode] || ""
     span: Math.min(root.expandedWidth, root.expandedHeight) / 2
+    onProgressChanged: if (progress <= 0 && !root.opened) root.release()
   }
+
+  ListModel { id: slots }
 
   PanelWindow {
     visible: root.opened || boot.progress > 0
@@ -455,10 +479,11 @@ Item {
         visible: root.ready
 
         Repeater {
-          model: root.imageArray.length
+          model: slots
 
+          // a far slice is a bare positioned item; only the ones within nearbyRange build their layers and images
           delegate: Item {
-            id: item
+            id: slice
             required property int index
             readonly property var imageData: root.imageArray[index]
             readonly property string filePath: imageData ? imageData.filePath : ""
@@ -467,11 +492,11 @@ Item {
             readonly property int relativeIndex: root.filteredPosition(index) - root.selectedPosition
             readonly property bool selected: matched && index === root.selectedIndex
             readonly property bool nearby: matched && Math.abs(relativeIndex) <= root.nearbyRange
-            property bool sourceActivated: nearby
             readonly property var outline: [Qt.point(root.skewOffset, 0), Qt.point(width, 0), Qt.point(width - root.skewOffset, height),
               Qt.point(0, height), Qt.point(root.skewOffset, 0)]
+            // a lottery passes the images at slice size: only the one it lands on is decoded again for the preview
+            readonly property bool previewSized: selected && (!root.lotteryRunning || index === root.lotteryTarget)
 
-            onNearbyChanged: if (nearby) sourceActivated = true
             visible: nearby
             x: selected ? carousel.previewX : (relativeIndex < 0 ? carousel.previewX + relativeIndex * carousel.itemStep : carousel.previewX + root.expandedWidth + root.sliceSpacing + (relativeIndex - 1) * carousel.itemStep)
             width: selected ? root.expandedWidth : root.sliceWidth
@@ -479,99 +504,110 @@ Item {
             y: selected ? 0 : (root.expandedHeight - root.sliceHeight) / 2
             z: selected ? 100 : 50 - Math.min(Math.abs(relativeIndex), 40)
 
-            Item {
-              id: maskShape
+            Loader {
               anchors.fill: parent
-              visible: false
-              layer.enabled: true
+              // the lottery's target decodes its preview from the spin's start, before it comes near
+              active: slice.nearby || (root.lotteryRunning && slice.index === root.lotteryTarget)
 
-              Shape {
-                anchors.fill: parent
-                antialiasing: true
-                preferredRendererType: Shape.CurveRenderer
+              sourceComponent: Item {
+                Item {
+                  id: maskShape
+                  anchors.fill: parent
+                  visible: false
+                  layer.enabled: true
 
-                ShapePath {
-                  fillColor: "white"
-                  strokeColor: "transparent"
-                  PathPolyline { path: item.outline }
-                }
-              }
-            }
+                  Shape {
+                    anchors.fill: parent
+                    antialiasing: true
+                    preferredRendererType: Shape.CurveRenderer
 
-            Item {
-              anchors.fill: parent
-              layer.enabled: true
-              layer.smooth: true
-
-              Image {
-                anchors.fill: parent
-                source: !item.sourceActivated ? "" : Util.fileUrl(item.thumbnailPath || item.filePath)
-                // a lottery passes the images at slice size: only the one it lands on is decoded again for the preview
-                sourceSize.width: Math.ceil((item.selected && (!root.lotteryRunning || item.index === root.lotteryTarget) ? root.expandedWidth : root.sliceWidth) * Screen.devicePixelRatio)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-              }
-
-              Image {
-                anchors.fill: parent
-                // a lottery loads no preview but the one it lands on, from its start
-                source: item.filePath && (root.lotteryRunning ? item.index === root.lotteryTarget : item.selected && item.sourceActivated) ? Util.fileUrl(item.filePath) : ""
-                sourceSize.width: Math.ceil(root.expandedWidth * Screen.devicePixelRatio)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: false
-                opacity: status === Image.Ready ? 1 : 0
-
-                Behavior on opacity {
-                  NumberAnimation {
-                    duration: Style.motion.base
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Style.motion.enter
+                    ShapePath {
+                      fillColor: "white"
+                      strokeColor: "transparent"
+                      PathPolyline { path: slice.outline }
+                    }
                   }
                 }
-              }
 
-              Rectangle {
-                anchors.fill: parent
-                color: Util.alpha(Colors.background, item.selected ? 0 : 0.42)
-                Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
-              }
+                Item {
+                  anchors.fill: parent
+                  layer.enabled: true
+                  layer.smooth: true
 
-              layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: maskShape
-                maskThresholdMin: 0.3
-                maskSpreadAtMin: 0.3
+                  Image {
+                    anchors.fill: parent
+                    source: Util.fileUrl(slice.thumbnailPath || slice.filePath)
+                    // both sides: a crop fills the slice from a decode that covers it, not one sized to its width only
+                    sourceSize.width: Math.ceil((slice.previewSized ? root.expandedWidth : root.sliceWidth) * Screen.devicePixelRatio)
+                    sourceSize.height: Math.ceil((slice.previewSized ? root.expandedHeight : root.sliceHeight) * Screen.devicePixelRatio)
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                  }
+
+                  Image {
+                    anchors.fill: parent
+                    // a lottery loads no preview but the one it lands on, from its start
+                    source: slice.filePath && (root.lotteryRunning ? slice.index === root.lotteryTarget : slice.selected) ? Util.fileUrl(slice.filePath) : ""
+                    sourceSize.width: Math.ceil(root.expandedWidth * Screen.devicePixelRatio)
+                    sourceSize.height: Math.ceil(root.expandedHeight * Screen.devicePixelRatio)
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: false
+                    opacity: status === Image.Ready ? 1 : 0
+
+                    Behavior on opacity {
+                      NumberAnimation {
+                        duration: Style.motion.base
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Style.motion.enter
+                      }
+                    }
+                  }
+
+                  Rectangle {
+                    anchors.fill: parent
+                    color: Util.alpha(Colors.background, slice.selected ? 0 : 0.42)
+                    Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+                  }
+
+                  layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: maskShape
+                    maskThresholdMin: 0.3
+                    maskSpreadAtMin: 0.3
+                  }
+                }
+
+                Shape {
+                  anchors.fill: parent
+                  antialiasing: true
+                  preferredRendererType: Shape.CurveRenderer
+                  layer.enabled: slice.selected && Style.fx.glow > 0
+                  opacity: slice.selected ? root.lotteryStroke : 1
+
+                  ShapePath {
+                    fillColor: "transparent"
+                    strokeColor: slice.selected ? Colors.accent : root.unselectedBorder
+                    strokeWidth: slice.selected ? Style.focusBorderWidth : Style.normalBorderWidth
+                    PathPolyline { path: slice.outline }
+                  }
+
+                  layer.effect: Glow {}
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: slice.selected ? root.applySelected() : root.select(slice.index)
+                }
               }
             }
 
-            Shape {
-              anchors.fill: parent
-              antialiasing: true
-              preferredRendererType: Shape.CurveRenderer
-              layer.enabled: item.selected && Style.fx.glow > 0
-              opacity: item.selected ? root.lotteryStroke : 1
-
-              ShapePath {
-                fillColor: "transparent"
-                strokeColor: item.selected ? Colors.accent : root.unselectedBorder
-                strokeWidth: item.selected ? Style.focusBorderWidth : Style.normalBorderWidth
-                PathPolyline { path: item.outline }
-              }
-
-              layer.effect: Glow {}
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: item.selected ? root.applySelected() : root.select(item.index)
-            }
-
-            SlowMove on x { enabled: root.layoutSettled }
-            SlowMove on y { enabled: root.layoutSettled }
-            SlowMove on width { enabled: root.layoutSettled }
-            SlowMove on height { enabled: root.layoutSettled }
+            // a far slice jumps: only the ones on screen animate
+            SlowMove on x { enabled: root.layoutSettled && slice.nearby }
+            SlowMove on y { enabled: root.layoutSettled && slice.nearby }
+            SlowMove on width { enabled: root.layoutSettled && slice.nearby }
+            SlowMove on height { enabled: root.layoutSettled && slice.nearby }
           }
         }
       }
