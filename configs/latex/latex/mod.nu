@@ -2,7 +2,7 @@ use module.nu *
 
 export const meta = {
     packages: {
-        pacman: [biber bibiman-bin lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker]
+        pacman: [biber bibiman-bin bisemutium-git lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker]
     }
 }
 
