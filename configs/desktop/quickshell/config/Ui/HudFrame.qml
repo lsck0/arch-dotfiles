@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Shapes
 import qs.Commons
 
-// corner marks that trace the rounded corners of what they frame, a short arm running on along each edge
 Item {
   id: root
   anchors.fill: parent
@@ -15,52 +14,57 @@ Item {
   property color color: Colors.accent
   property int len: Style.fx.bracketLen
   readonly property int thick: Style.fx.bracketWidth
-  property real strength: Style.emphasis.dim
+  property real strength: 0.9
   property real margin: 0
   property real inset: 0
-  // the framed item's corner radius, so a mark sits concentric inside it
-  property real radius: (parent as Rectangle)?.radius ?? Style.shape.data
+  property real chamfer: 0
+  property int chamferCorner: Qt.TopRightCorner
   property bool topArms: true
 
-  readonly property real _ch: thick / 2
-  readonly property real _rc: Math.max(0, Math.min(radius - margin - inset - _ch, width / 2 - _ch, height / 2 - _ch))
-  readonly property real _hlen: Math.max(0, Math.min(len, width / 2 - _rc - thick))
-  readonly property real _vlen: Math.max(0, Math.min(len, height / 2 - _rc - thick))
-  readonly property real _x0: _ch
-  readonly property real _x1: width - _ch
-  readonly property real _y0: _ch
-  readonly property real _y1: height - _ch
+  readonly property int hlen: Math.max(0, Math.min(len, Math.floor(width / 2) - thick))
+  readonly property int vlen: Math.max(0, Math.min(len, Math.floor(height / 2) - thick))
 
-  // one corner: (sx, sy) is the corner point, a step of 1 or -1 the direction its arms run in
-  component Mark: ShapePath {
-    id: mark
-    required property real sx
-    required property real sy
-    required property int dx
-    required property int dy
-    fillColor: "transparent"
-    strokeColor: root.color
-    strokeWidth: root.thick
-    capStyle: ShapePath.RoundCap
-    joinStyle: ShapePath.RoundJoin
-    startX: mark.sx + mark.dx * (root._rc + root._hlen); startY: mark.sy
-    PathLine { x: mark.sx + mark.dx * root._rc; y: mark.sy }
-    PathArc {
-      x: mark.sx; y: mark.sy + mark.dy * root._rc
-      radiusX: root._rc; radiusY: root._rc
-      direction: mark.dx * mark.dy > 0 ? PathArc.Counterclockwise : PathArc.Clockwise
-    }
-    PathLine { x: mark.sx; y: mark.sy + mark.dy * (root._rc + root._vlen) }
+  readonly property real _c: Math.max(0, Math.min(chamfer - (margin + inset) * (2 - Math.SQRT2),
+                                                  width / 2, height / 2))
+  readonly property bool _cutTop: _c > 0 && chamferCorner === Qt.TopRightCorner
+  readonly property bool _cutBottom: _c > 0 && chamferCorner === Qt.BottomRightCorner
+
+  readonly property real _ch: thick / 2
+  readonly property real _cr: width - _ch
+  readonly property real _k: _c - thick * (1 - Math.SQRT1_2)
+
+  component Arm: Rectangle {
+    color: root.color
+    opacity: root.strength
+    antialiasing: false
   }
 
+  Arm { visible: root.topArms; x: 0; y: 0; width: root.hlen; height: root.thick }
+  Arm { visible: root.topArms; x: 0; y: 0; width: root.thick; height: root.vlen }
+  Arm { visible: root.topArms && !root._cutTop; anchors.right: parent.right; y: 0; width: root.hlen; height: root.thick }
+  Arm { visible: root.topArms && !root._cutTop; anchors.right: parent.right; y: 0; width: root.thick; height: root.vlen }
+  Arm { x: 0; anchors.bottom: parent.bottom; width: root.hlen; height: root.thick }
+  Arm { x: 0; anchors.bottom: parent.bottom; width: root.thick; height: root.vlen }
+  Arm { visible: !root._cutBottom; anchors.right: parent.right; anchors.bottom: parent.bottom; width: root.hlen; height: root.thick }
+  Arm { visible: !root._cutBottom; anchors.right: parent.right; anchors.bottom: parent.bottom; width: root.thick; height: root.vlen }
+
   Shape {
+    visible: (root._cutTop && root.topArms) || root._cutBottom
     anchors.fill: parent
     opacity: root.strength
     preferredRendererType: Shape.CurveRenderer
+    transform: Scale { origin.y: root.height / 2; yScale: root._cutBottom ? -1 : 1 }
 
-    Mark { sx: root._x0; sy: root._y1; dx: 1; dy: -1 }
-    Mark { sx: root._x1; sy: root._y1; dx: -1; dy: -1 }
-    Mark { sx: root._x0; sy: root._y0; dx: 1; dy: 1; strokeColor: root.topArms ? root.color : "transparent" }
-    Mark { sx: root._x1; sy: root._y0; dx: -1; dy: 1; strokeColor: root.topArms ? root.color : "transparent" }
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: root.color
+      strokeWidth: root.thick
+      joinStyle: ShapePath.MiterJoin
+      capStyle: ShapePath.FlatCap
+      startX: root._cr - root._k - root.hlen; startY: root._ch
+      PathLine { x: root._cr - root._k; y: root._ch }
+      PathLine { x: root._cr; y: root._ch + root._k }
+      PathLine { x: root._cr; y: root._ch + root._k + root.vlen }
+    }
   }
 }

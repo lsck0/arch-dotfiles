@@ -30,7 +30,7 @@ Item {
     width: parent.width - shape.sideInset * 2
     height: parent.height
     // brackets mark free corners: a docked card's top ones run into the bar
-    HudFrame { color: root.bracketColor; inset: root.bracketInset; radius: shape.radius; topArms: !shape.docked }
+    HudFrame { color: root.bracketColor; inset: root.bracketInset; chamfer: shape.cut; chamferCorner: shape.cutCorner; topArms: !shape.docked }
     Scanlines { shown: root.scanlines; flicker: root.flicker }
   }
 }

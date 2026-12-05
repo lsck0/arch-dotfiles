@@ -1,15 +1,12 @@
 import QtQuick
 import qs.Commons
 
-// the selection bar on a row's or chip's left edge: a pill set inside the rounded corner, not a line along it
+// the selection bar along a row's or chip's left edge
 Rectangle {
   property color foreground: Colors.menu.text
   property color accent: Colors.accent
 
-  x: Style.spacing.xxs
-  y: Style.spacing.sm
   width: Style.selectedBorderWidth
-  height: Math.max(width, (parent ? parent.height : 0) - y * 2)
-  radius: width / 2
+  height: parent ? parent.height : 0
   color: Style.selectedMarkColor(foreground, accent)
 }

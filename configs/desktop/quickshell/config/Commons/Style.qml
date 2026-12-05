@@ -13,6 +13,7 @@ QtObject {
   function space(px) { return Math.max(0, Math.round(px * scale)) }
   function spaceReal(px) { return Math.max(0, px * scale) }
 
+  readonly property int cornerRadius: Palette.RADIUS_PX
   property int gapsOut: 5
 
   component FxTokens: QtObject {
@@ -130,15 +131,11 @@ QtObject {
   }
   readonly property SpacingTokens spacing: SpacingTokens {}
 
-  // one ladder of radii, each step about half the padding it sits in, so nested corners stay concentric
   component ShapeTokens: QtObject {
-    // rows, fields, buttons, tooltips, fills, gauges and the cursor brackets on them
-    readonly property int data: root.space(8)
-    // cards, panels and popups
-    readonly property int surface: root.space(14)
-    // clearance a card keeps clear of its rounded corner for a mark set into it
+    readonly property int data: 0
+    readonly property int surface: root.cornerRadius
     readonly property int chamfer: root.space(8)
-    readonly property int neck: root.space(10)
+    readonly property int neck: root.space(8)
   }
   readonly property ShapeTokens shape: ShapeTokens {}
 
