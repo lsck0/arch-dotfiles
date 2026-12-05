@@ -5,20 +5,24 @@ description: "Editing the quickshell shell in configs/desktop/quickshell (bar, p
 
 # quickshell-dev
 
-Layout, UI copy rules, launcher prefixes, reminders and IPC summons: `configs/desktop/quickshell/AGENTS.md`.
-`mod.nu` copies the tree (`config/`) into `~/.config/quickshell`, so a live edit there is drift. Runs as
+Layout, UI copy rules, launcher prefixes, reminders and IPC summons are in `configs/desktop/quickshell/AGENTS.md`.
+`mod.nu` copies the tree in `config/` into `~/.config/quickshell`, so a live edit there is drift. It runs as
 `quickshell.service`.
 
 ## Edit loop
 
-1. `dot apply desktop/quickshell`; the shell hot-reloads (`Configuration Loaded` in the log), not while the lock is
-   held (a new type file or a changed library script restarts the shell instead: ask first).
+Apply, watch the log, fix, repeat.
+
+1. `dot apply desktop/quickshell`. The shell hot-reloads and logs `Configuration Loaded`, but not while the lock is
+   held. A new type file or a changed library script restarts the shell instead, so ask first.
 2. `journalctl --user -u quickshell -f -o cat` names file and line of a QML error. Fix, back to 1.
-3. No fresh `Configuration Loaded`, still broken or crashed: `~/.config/quickshell/restart.nu` (restarts the unit, kills
-   strays, bakes shaders; Luca's `SUPER+SHIFT+r`). It flickers his live bar: ask first (`l-resources`, Luca's live
-   session).
+3. No fresh `Configuration Loaded`, still broken or crashed means `~/.config/quickshell/restart.nu`. It restarts the
+   unit, kills strays and bakes shaders, and it is Luca's `SUPER+SHIFT+r`. It flickers his live bar, so ask first, see
+   `l-resources`, Luca's live session.
 
 ## IPC
+
+`qs ipc` lists and calls the shell's targets.
 
 ```bash
 qs ipc -p ~/.config/quickshell show                  # every target and function
@@ -26,39 +30,42 @@ qs ipc -p ~/.config/quickshell call bar list         # panel names
 qs ipc -p ~/.config/quickshell call bar toggle <panel>
 ```
 
-- The bar target is `bar` on the main screen and `bar-<output>` elsewhere (`open|close|toggle|state|list`). An opened
-  panel takes the keyboard (Luca: `mod+b` then a letter): hjkl/arrows move, Tab jumps sections, Esc or q closes.
-- An `IpcHandler { target: "<name>" }` adds a target; keybinds reach it through `quickshell_call(target, fn)` in
+- The bar target is `bar` on the main screen and `bar-<output>` elsewhere, with `open|close|toggle|state|list`. An
+  opened panel takes the keyboard, Luca opens one with `mod+b` then a letter. hjkl or arrows move, Tab jumps sections,
+  Esc or q closes.
+- An `IpcHandler { target: "<name>" }` adds a target. Keybinds reach it through `quickshell_call(target, fn)` in
   `configs/desktop/hyprland/config/hyprland_keybindings.lua`.
-- On the live shell an agent only reads (`show`, `list`, `state`) unless Luca asked; a `call` that opens or toggles
-  drives his screen. Check UI on a test shell (`l-dotfiles-gui-testing`).
+- On the live shell an agent only reads with `show`, `list` and `state` unless Luca asked. A `call` that opens or
+  toggles drives his screen. Check UI on a test shell, see `l-dotfiles-gui-testing`.
 
 ## Screenshot the bar
 
-Reading the live bar's own layer is fine; anything that opens UI goes to `l-dotfiles-gui-testing`.
+Reading the live bar's own layer is fine. Anything that opens UI goes to `l-dotfiles-gui-testing`.
 
 ```bash
 g=$(hyprctl layers -j | jq -r '[.[] | .levels[][] | select(.namespace == "quickshell-bar")][0] | "\(.x),\(.y) \(.w)x\(.h)"')
 grim -g "$g" /tmp/bar.png
 ```
 
-Geometry is logical, the PNG physical (scale 1.67 on luca-pc).
+Geometry is logical, the PNG physical. The scale is 1.67 on luca-pc.
 
 ## Test new types without the live bar
 
-- Non-window types: a copy of the tree with a test `shell.qml` wrapping them in `Component {}`, run with
+New types get tested offscreen, away from Luca's bar.
+
+- Non-window types go in a copy of the tree with a test `shell.qml` wrapping them in `Component {}`. Run it with
   `QT_QPA_PLATFORM=offscreen`, a private `XDG_RUNTIME_DIR` and `dbus-run-session` in a `systemd-run --user` unit with
-  `-p OnFailure=` (keeps the failure notifier quiet). Window types fail there with "No PanelWindow backend loaded".
-- A scripted harness: copy `configs/desktop/quickshell/test/media-driver.py`, run by its `desktop.test.nu` (offscreen shell copy, stubbed
-  PanelWindows, fake D-Bus services on a private bus, an `IpcHandler` the test drives); the same test loads every bar
-  widget offscreen and runs the JS units (`test/qml-cases.nu`).
+  `-p OnFailure=`, which keeps the failure notifier quiet. Window types fail there with "No PanelWindow backend loaded".
+- For a scripted harness, copy `configs/desktop/quickshell/test/media-driver.py`, run by its `desktop.test.nu`. It uses
+  an offscreen shell copy, stubbed PanelWindows, fake D-Bus services on a private bus and an `IpcHandler` the test
+  drives. The same test loads every bar widget offscreen and runs the JS units in `test/qml-cases.nu`.
 
 ## Pitfalls
 
-- Never start a second quickshell in Luca's session: it takes over notifications, and a test lock locks the real
-  screen. A test shell runs only in the nested Hyprland (`l-dotfiles-gui-testing`).
-- A QML type file new to the tree or any changed `.pragma library` script (`type-file` and `library-js` in `mod.nu`):
-  `dot apply desktop/quickshell` restarts `quickshell.service` itself (`shell-restart` in `mod.nu`), so ask Luca before
-  applying it to his live shell. An inline component (`component X: ...`) added to an existing file still fails hot
-  reload with "<Name> is not a type": `restart.nu`, after his yes.
-- Helper processes keep old code: cava until a shell restart, `obs-status.nu` until OBS restarts.
+- Never start a second quickshell in Luca's session. It takes over notifications, and a test lock locks the real screen.
+  A test shell runs only in the nested Hyprland, see `l-dotfiles-gui-testing`.
+- A QML type file new to the tree or any changed `.pragma library` script, `type-file` and `library-js` in `mod.nu`,
+  makes `dot apply desktop/quickshell` restart `quickshell.service` itself through `shell-restart` in `mod.nu`. So ask
+  Luca before applying it to his live shell. An inline component like `component X: ...` added to an existing file still
+  fails hot reload with "<Name> is not a type". Then run `restart.nu`, after his yes.
+- Helper processes keep old code. cava keeps it until a shell restart, `obs-status.nu` until OBS restarts.

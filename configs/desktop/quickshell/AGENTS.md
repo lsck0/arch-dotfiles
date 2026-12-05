@@ -5,11 +5,12 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 - `config/shell.qml`: one `Bar` per screen, loads `plugins/Plugins.js` (summon ids), owns the `shell` and
   `discord` IPC targets; every other target lives in the plugin or `Commons/` singleton it drives.
 - `plugins/<feature>/`, `Commons/` (singletons: palette, style, audio, tasks, timers, calendar, notes), `Ui/` (shared
-  widgets), `scripts/` (helpers the plugins call by path; only those a keybind, skill or terminal runs are on PATH,
-  as `qs-<name>` (`link-commands --prefix` in `mod.nu`); `scripts/lib/shell.nu` holds their action notification,
-  bounded IPC call, atomic state write, JSON progress lines, timer epochs and the checkout (`dotfiles-repo`);
-  `Util.actionNotify` is the QML side of the notification), `services/` (`AppLibrary`, `AppSearch`), `shaders/`
-  (baked by `restart.nu prepare`), `sounds/`. The QML test harness is `../test/qml-test.nu`, outside the installed tree.
+  widgets), `scripts/`, `services/` (`AppLibrary`, `AppSearch`), `shaders/` (baked by `restart.nu prepare`),
+  `sounds/`. The QML test harness is `../test/qml-test.nu`, outside the installed tree.
+- `scripts/` holds helpers the plugins call by path. Only those a keybind, skill or terminal runs are on PATH, as
+  `qs-<name>` (`link-commands --prefix` in `mod.nu`). `scripts/lib/shell.nu` holds their action notification, bounded
+  IPC call, atomic state write, JSON progress lines, timer epochs and the checkout (`dotfiles-repo`);
+  `Util.actionNotify` is the QML side of the notification.
 - IPC: `quickshell ipc -p ~/.config/quickshell show` lists every target; panels open with
   `quickshell ipc call shell summon <id> <json>` (`{}` without a payload; the argument is required) or
   `quickshell ipc call bar open <panel>`.

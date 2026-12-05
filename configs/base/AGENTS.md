@@ -51,7 +51,7 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   keeps no link in `$HOME`. It also owns the user applications dir's `mimeinfo.cache`, rebuilt when an entry there is
   newer.
 - Owner rollouts here gate on `profile-has secrets` alone, not `owner-unlocked` (ssh's `ssh-add.service` and
-  `authorize`, failure-notify's `recovery-drill`): what they need from the secrets is checked at
-  run time (`ssh-add`'s `ExecCondition`, `authorize` appends only readable keys), so they work after an unlock without
-  a re-apply. Personal files that point at owner state (the NAS bookmark) gate on `owner-unlocked`.
+  `authorize`, failure-notify's `recovery-drill`): what they need from the secrets is checked at run time (`ssh-add`'s
+  `ExecCondition`, `authorize` appends only readable keys), so they work after an unlock without a re-apply. Personal
+  files that point at owner state (the NAS bookmark) gate on `owner-unlocked`.
 - `keyboard` (qmk keymap) and `wsl` (`wsl.conf` template) are not modules.

@@ -1,18 +1,20 @@
 # failure-notify
 
-Desktop notifications for what would otherwise sit in the journal:
+It sends desktop notifications for things that would otherwise sit in the journal.
 
-- a failed user service (`OnFailure=failure-notify@%N.service`), except kwalletd6 (KWallet is disabled here),
-  an unnamed `systemd-run` job (`run-u*`, `run-p*`) and an offload job (`offload-*`), whose caller has its
-  exit status; nor one that fails while the graphical session or the user manager stops (a logout, or switching from
-  Plasma to Hyprland), when the apps die with their compositor;
-- `FAILURES.*` from the last dot run, at login (`failures-login.service`);
-- the install chain's `/etc/issue.d/dotfiles-*.issue` banners (modules waiting on the network, a failed config stage,
-  locked secrets), at login (`banners-login.service`): a display manager holds tty1, where agetty would show them;
-- `system-notify`: failed system units, smartd warnings, `dotfiles-health` reports, at most hourly per unit or report;
-- `update-check`, daily: pending updates and fixable security advisories;
-- `lynis-audit`, monthly (root, where lynis is installed): the hardening index and the first warnings, logged as a
-  `dotfiles-health` report that `system-notify` shows;
-- `doctor-check`, hourly: `dot status --brief`, notified once per new set of findings;
-- `recovery-drill`, monthly with secrets: reminder when the paper-key drill is over a year old
-  (`dot secrets audit drilled` records it).
+- A failed user service, through `OnFailure=failure-notify@%N.service`. kwalletd6 is left out because KWallet is
+  disabled here. An unnamed `systemd-run` job, `run-u*` or `run-p*`, and an offload job, `offload-*`, are left out
+  because their caller has the exit status. So is a failure while the graphical session or the user manager stops, like
+  a logout or a switch from Plasma to Hyprland, since the apps die with their compositor.
+- `FAILURES.*` from the last dot run, at login through `failures-login.service`.
+- The install chain's `/etc/issue.d/dotfiles-*.issue` banners, at login through `banners-login.service`. They cover
+  modules waiting on the network, a failed config stage and locked secrets. A display manager holds tty1, where agetty
+  would show them.
+- `system-notify` shows failed system units, smartd warnings and `dotfiles-health` reports, at most hourly per unit or
+  report.
+- `update-check` runs daily and shows pending updates and fixable security advisories.
+- `lynis-audit` runs monthly as root, where lynis is installed. It logs the hardening index and the first warnings as a
+  `dotfiles-health` report that `system-notify` shows.
+- `doctor-check` runs `dot status --brief` hourly and notifies once per new set of findings.
+- `recovery-drill` runs monthly with secrets and reminds you when the paper-key drill is over a year old.
+  `dot secrets audit drilled` records the drill.

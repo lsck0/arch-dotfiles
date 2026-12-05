@@ -5,27 +5,29 @@ description: "Every change to this machine goes through ~/projects/arch-dotfiles
 
 # l-dotfiles
 
-Nothing on this machine is changed by hand. The repo's `AGENTS.md` is the index: layout, commands, conventions and the
-table of `l-dotfiles-<topic>` skills. From another project, follow `MACHINE.md`: message the `arch-dotfiles-*` session
-with the exact need.
+Nothing on this machine is changed by hand. The repo's `AGENTS.md` is the index. It has the layout, commands,
+conventions and the table of `l-dotfiles-<topic>` skills. From another project, follow `MACHINE.md` and message the
+`arch-dotfiles-*` session with the exact need.
 
 ## Making a change
 
+Every change goes through a module, gets applied, then passes lint.
+
 1. `dot explain <path|package>` names the owning module.
-2. Edit that module (`configs/<group>/<module>/`, or an option in `platforms/<name>.options.nuon`), or add one:
-   `l-dotfiles-add-module`, `l-dotfiles-add-package`.
-3. `DOT_SYSTEM=skip dot apply <group>/<module>` converges its user layer. The `system` verb needs root:
-   `dot plan --system <group>/<module>` shows what root would do; Luca runs `dot apply --system` (his next `dot sync`
-   enters root for it too). Exit 3 means the system part is pending, not failed.
-4. `dot internal gen` when packages, options or modules changed, then `dot test lint` and `dot test check`; fix and
+2. Edit that module in `configs/<group>/<module>/`, or an option in `platforms/<name>.options.nuon`. A new one is
+   `l-dotfiles-add-module` or `l-dotfiles-add-package`.
+3. `DOT_SYSTEM=skip dot apply <group>/<module>` converges its user layer. The `system` verb needs root.
+   `dot plan --system <group>/<module>` shows what root would do. Luca runs `dot apply --system`, and his next
+   `dot sync` enters root for it too. Exit 3 means the system part is pending, not failed.
+4. Run `dot internal gen` when packages, options or modules changed, then `dot test lint` and `dot test check`. Fix and
    rerun until clean, then report.
 
 ## Gotchas
 
-- Never edit a file while a `dot sync` runs: it evaluates the checkout live, then commits it. Wait with
-  `pgrep -f 'nu --no-config-file \S*(scripts/dot[.]nu|scripts/lib/dot-cli[.]nu|bin/dot) sync'` (dot.nu hands sync to
-  dot-cli.nu); a loose `pgrep -f 'dot.nu sync'` matches the waiting shell itself and never ends.
+- Never edit a file while a `dot sync` runs. It evaluates the checkout live, then commits it. Wait with
+  `pgrep -f 'nu --no-config-file \S*(scripts/dot[.]nu|scripts/lib/dot-cli[.]nu|bin/dot) sync'`, since dot.nu hands sync
+  to dot-cli.nu. A loose `pgrep -f 'dot.nu sync'` matches the waiting shell itself and never ends.
 - Renaming or deleting a file that `~/.local/bin` or a unit links into the repo leaves the command dangling until its
-  module's user layer is applied (`scripts/` is the module `scripts`). `find ~/.local/bin -xtype l` lists them.
-- A comment-only edit of a file the system layer deploys still changes its hash: the next sync enters root and runs
-  the file's `--then` (a restart). No cosmetic edits to deployed files.
+  module's user layer is applied. `scripts/` is the module `scripts`. `find ~/.local/bin -xtype l` lists them.
+- A comment-only edit of a file the system layer deploys still changes its hash. The next sync enters root and runs the
+  file's `--then`, a restart. No cosmetic edits to deployed files.

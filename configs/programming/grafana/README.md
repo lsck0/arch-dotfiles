@@ -1,9 +1,11 @@
 # grafana
 
-The agents' `grafana` MCP server: pinned [mcp-grafana](https://github.com/grafana/mcp-grafana), stdio, read only.
-`grafana-mcp.nu` reads the url from the homelab's `lab.json` (`.monitoring.grafana`) and the token from secrets.
+This is the agents' `grafana` MCP server. It runs a pinned [mcp-grafana](https://github.com/grafana/mcp-grafana) over
+stdio, read only. `grafana-mcp.nu` reads the url from the homelab's `lab.json` at `.monitoring.grafana` and the token
+from secrets.
 
-Setup: a Grafana service account `claude` with role Viewer; its token in `configs/secrets/keys/grafana-mcp-token`.
-Without the file, the `secrets` profile or the `homelab` fact, nothing is registered.
+For setup, make a Grafana service account `claude` with role Viewer and put its token in
+`configs/secrets/keys/grafana-mcp-token`. Without the file, the `secrets` profile or the `homelab` fact, nothing is
+registered.
 
-Check: `claude mcp list | grep grafana`.
+Check it with `claude mcp list | grep grafana`.
