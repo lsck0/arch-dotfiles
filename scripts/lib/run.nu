@@ -9,7 +9,7 @@ use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id flatpak-installed nix-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
+use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE flatpak-installed nix-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
 use converge.nu [state-read observe-outputs plan-module recorded-hashes apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
 use ledger.nu [ledger-units ledger-get ledger-set ledger-diff ledger-remove packages-convergence awaited-names LEDGER_AWAITED LSCK0_DB]
 use migrate.nu [migrations-run migrations-pending]
@@ -626,13 +626,14 @@ export def plan-due [planned: table, secreted: list<string> = []]: nothing -> li
     $errors ++ $actions
 }
 
-# Why a sync has to enter root, empty when all shows it converged; unknown is a reason, awaited modules' pending is not.
-export def system-due [checks: list<record>, facts: record, awaited: list<string> = []]: nothing -> list<string> {
+# Why a sync has to enter root, empty when all shows it converged; unknown is a reason, the pending of modules no root
+# entry settles is not.
+export def system-due [checks: list<record>, facts: record, settled_elsewhere: list<string> = []]: nothing -> list<string> {
     let unsettled = $IDLE_CHECKS | each {|name|
         let rows = $checks | where check == $name
         if ($rows | is-empty) { return $"($name): not checked" }
         let open = $rows | where {|r|
-            $r.level != ok and not ($name == packages and $r.level == note) and not ($name == pending and (pending-id $r.text) in $awaited)
+            $r.level != ok and not ($name == packages and $r.level == note) and not ($name == pending and (pending-id $r.text) in $settled_elsewhere)
         }
         $open | get --optional 0 | if $in != null { $"($name): ($in.text)" }
     } | compact
@@ -698,6 +699,10 @@ def system-inputs-save [inputs: any]: nothing -> nothing {
 # The system layer's context, without its DOT_LAYER leaking to the caller.
 def system-ctx []: nothing -> record { pipeline-load $REPO system }
 
+def pending-file-lines [layer: string]: nothing -> list<string> {
+    file-lines (with-env {DOT_LAYER: $layer} { state-dir } | path join $PENDING_FILE)
+}
+
 # system-due's facts and the system plan's inputs; a plain def, so its DOT_LAYER stays in here.
 def system-facts [ctx: record]: nothing -> record {
     $env.DOT_LAYER = "system"
@@ -719,7 +724,9 @@ def system-facts [ctx: record]: nothing -> record {
         ) (try { ls (system-inputs-file) | get 0.modified } catch { null }))
     }
     {
-        facts: $facts, awaited: (pending-awaited $ctx $awaited), awaiting: $awaited
+        facts: $facts, awaiting: $awaited
+        # a module that waits only on the mirror's next build, or on what only the user layer settles (steam open)
+        settled_elsewhere: ((pending-awaited $ctx $awaited) ++ (pending-user-only (pending-file-lines user) (pending-file-lines system)) | uniq)
         inputs: ($planned | where native and error == null and input != "" | each {|r| [$r.id $r.input] } | into record)
     }
 }
@@ -729,7 +736,7 @@ def system-due-now []: nothing -> record {
     let read = try {
         let ctx = system-ctx
         let both = [{|| doctor-checks --system-ctx $ctx } {|| system-facts $ctx }] | par-each --keep-order {|c| do $c }
-        {due: (system-due $both.0 $both.1.facts $both.1.awaited), inputs: $both.1.inputs, awaiting: $both.1.awaiting}
+        {due: (system-due $both.0 $both.1.facts $both.1.settled_elsewhere), inputs: $both.1.inputs, awaiting: $both.1.awaiting}
     } catch {|e| {due: [$"the system layer's state could not be read: ($e.msg)"], inputs: null, awaiting: []} }
     if ($read.due | is-not-empty) { return ($read | reject awaiting) }
     let code = if (which checkupdates | is-empty) { null } else { (^timeout $CHECKUPDATES_TIMEOUT_S checkupdates | complete).exit_code }

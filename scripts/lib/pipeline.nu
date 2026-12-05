@@ -29,6 +29,7 @@ const GATED_VERBS = [link system]
 export const PENDING_FILE = "modules-pending"
 export const NIX_FLAGS = [--extra-experimental-features "nix-command flakes"]
 const PACKAGES_HINT = "dot apply --packages"
+export const PENDING_PACKAGES = "packages missing: "
 const WAITS_ON = "waits on "
 # a link source can be a dead mount: bound the probe, a timeout counts as gone
 const LINK_PROBE_TIMEOUT_S = 2
@@ -212,7 +213,7 @@ export def packages-gate [declared: table, absent: record]: nothing -> record {
     if ($kinds | is-empty) { return {} }
     # one id/name row per declared package, filtered in one pass per kind rather than per module
     $kinds | each {|k| $declared | select id $k | flatten $k | rename id name | where name in ($absent | get $k) } | flatten
-    | uniq | group-by id | items {|id, rows| [$id $"packages missing: ($rows.name | str join ' '); ($PACKAGES_HINT)"] } | into record
+    | uniq | group-by id | items {|id, rows| [$id $"($PENDING_PACKAGES)($rows.name | str join ' '); ($PACKAGES_HINT)"] } | into record
 }
 
 # Why a ready module is held back, null when it may run; only meta.deps hold it back, a group's order does not.
@@ -258,6 +259,14 @@ export def pending-save [planned: list<string>, results: table, --full, --keep: 
 export def pending-recorded []: nothing -> list<string> {
     [(with-env {DOT_LAYER: user} { state-dir }) $SYSTEM_STATE] | uniq
     | each {|dir| file-lines ($dir | path join $PENDING_FILE) } | flatten | uniq
+}
+
+# Ids of user-layer pending lines no root entry settles: neither root's own nor missing packages (an app open, a user
+# module failed, the network).
+export def pending-user-only [user: list<string>, root: list<string>]: nothing -> list<string> {
+    let rooted = $root | each { pending-id $in }
+    $user | where {|l| (pending-id $l) not-in $rooted and not ($l | str replace $"(pending-id $l): " "" | str starts-with $PENDING_PACKAGES) }
+    | each { pending-id $in } | uniq
 }
 
 # Of pending lines, {offline: those waiting on the network, waiting: ids held by them, however many holds away}.

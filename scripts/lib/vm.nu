@@ -438,11 +438,57 @@ def answers-iso [name: string, bundle: any, run: record, user: string, report: s
     $iso
 }
 
+def pool-prefix [name: string]: nothing -> string {
+    $"($CACHE_NAME)-($name)-"
+}
+
+# A pool's target dir from its pool-dumpxml; empty for a pool with none (rbd, gluster) or one gone since the listing.
+export def vm-pool-target [xml: string]: nothing -> string {
+    try {
+        $xml | from xml | get content | where tag == target | get 0.content | where tag == path | get 0.content.0.content
+    } catch { "" }
+}
+
+def pools []: nothing -> table<name: string, path: string> {
+    virsh pool-list --all --name | lines | str trim | where $it != ""
+        | each {|p| {name: $p, path: (vm-pool-target (virsh pool-dumpxml $p))} }
+}
+
+# The pools a vm's teardown removes: its own transient ones by name, and any on the dirs only vm-test writes, which
+# older runs' virt-install left persistent and autostarted.
+export def vm-pools-owned [pools: table<name: string, path: string>, name: string, dirs: list<path>]: nothing -> list<string> {
+    $pools | where {|p| ($p.name | str starts-with (pool-prefix $name)) or $p.path in $dirs } | get name
+}
+
+# virt-install makes every dir a disk sits in that no pool covers a pool of its own, persistent and autostarted, with
+# no flag against it; a transient pool per such dir, made first, keeps it from that. Returns the pools made.
+def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
+    let covered = pools | get path
+    $dirs | uniq | where $it not-in $covered | enumerate | each {|d|
+        let pool = $"(pool-prefix $name)($d.index)"
+        let made = ^virsh -c $CONNECT pool-create-as $pool dir --target $d.item | complete
+        if $made.exit_code != 0 { error make {msg: $"virsh pool-create-as ($pool) ($d.item): ($made.stderr | str trim)"} }
+        $pool
+    }
+}
+
+# Stops each pool, which ends a transient one, and undefines a persistent one; the files in its dir stay.
+def pools-remove [names: list<string>]: nothing -> nothing {
+    for p in $names {
+        if $p in (virsh pool-list --name | lines | str trim) { ^virsh -c $CONNECT pool-destroy $p | complete | ignore }
+        let left = virsh pool-list --all --name | lines | str trim
+        if $p not-in $left { continue }
+        let undefined = ^virsh -c $CONNECT pool-undefine $p | complete
+        if $undefined.exit_code != 0 { log-warn $"dot test: pool ($p) stays: ($undefined.stderr | str trim)" }
+    }
+}
+
 export def vm-destroy [name: string]: nothing -> nothing {
     virsh destroy $name | ignore
     virsh undefine $name --nvram | ignore
     let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
+    pools-remove (vm-pools-owned (pools) $name [$dir (cache-base)])
     network-stop $name
     host-stop $name
 }
@@ -522,7 +568,12 @@ def beacon-seen [name: string, host: record, tag: string]: nothing -> bool {
 def bootstrap [name: string, iso: path, host: record, bundle: any, run: record, net: record, user: string]: nothing -> nothing {
     let answers = answers-iso $name $bundle $run $user $"http://($GUEST_GATEWAY):($PORT)"
     rm --force (channel-file $name)
-    ^virt-install ...(virt-install-args $name $run $net) --cdrom $iso --disk $"path=($answers),device=cdrom,readonly=on"
+    # the domain names its disks by path, so the pools go once virt-install has made the disk and defined it
+    let made = pools-create $name [(cache-path $name) ($iso | path expand --no-symlink | path dirname) ($answers | path dirname)]
+    try {
+        ^virt-install ...(virt-install-args $name $run $net) --cdrom $iso --disk $"path=($answers),device=cdrom,readonly=on"
+    } catch {|e| pools-remove $made; error make $e }
+    pools-remove $made
     vm-renice $name
     let deadline = (date now) + $BOOTSTRAP_TIMEOUT
     while (domain-state $name) not-in $DOMAIN_DOWN {

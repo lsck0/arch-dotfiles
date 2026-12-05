@@ -46,6 +46,25 @@ vim.keymap.set("n", "<M-t>", function()
     Snacks.terminal.toggle(nil, TERMINAL_FLOAT)
 end, { desc = "Toggle terminal (float)" })
 vim.keymap.set("n", "<M-w>", "<cmd>lua Snacks.bufdelete()<CR>", { desc = "Close buffer (keep layout)" })
+
+-- :bd closes every window on the buffer, and with only neo-tree left its close_if_last_window quits nvim
+vim.api.nvim_create_user_command("Bdelete", function(o)
+    local bufs = vim.tbl_map(function(arg)
+        return tonumber(arg) or vim.fn.bufnr(arg)
+    end, o.fargs)
+    if vim.tbl_contains(bufs, -1) then
+        return vim.notify("Bdelete: no matching buffer for " .. o.args, vim.log.levels.ERROR)
+    end
+    for _, buf in ipairs(bufs[1] and bufs or { 0 }) do
+        Snacks.bufdelete({ buf = buf, force = o.bang })
+    end
+end, { nargs = "*", bang = true, complete = "buffer", desc = "Close buffers (keep layout)" })
+-- only the bare command at the start of the line: ranges and :bd inside other commands stay native
+for _, lhs in ipairs({ "bd", "bdelete" }) do
+    vim.keymap.set("ca", lhs, function()
+        return vim.fn.getcmdtype() == ":" and vim.fn.getcmdline() == lhs and "Bdelete" or lhs
+    end, { expr = true, desc = ":" .. lhs .. " keeping the layout" })
+end
 vim.keymap.set("n", "<M-q>", "<cmd>tabclose <CR>", { desc = "Close tab" })
 vim.keymap.set("n", "<M-c>", "<cmd>tabnew <CR>", { desc = "New tab" })
 for i = 1, 5 do

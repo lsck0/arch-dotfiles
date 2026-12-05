@@ -35,6 +35,8 @@ const SNAPSHOT_MAX_DAYS = 30
 const SL_DIFFERS = '^(?<repo>\S+) (?<name>\S+) (?<version>\S+) \[installed: (?<installed>[^\]]+)\]$'
 # how far back `dot status` looks for programs that dumped core
 const CORES_SINCE = "-24h"
+# a nix store path: /nix/store/<32-char hash>-<package>/...
+const NIX_STORE_EXE = '^/nix/store/[0-9a-z]{32}-(?<package>[^/]+)/'
 const SHOWN_MAX = 8
 # failure groups dot status shows per FAILURES file, one line each
 const GROUPS_SHOWN = 5
@@ -219,9 +221,15 @@ def stuck []: nothing -> list<record> {
 }
 
 # dumps: coredumpctl's records ({exe, sig}); one line per program, most crashes first.
+# A dumped program's name: its basename, under its package for a nix store path (graphviz-15.1.1/dot, not this dot).
+def core-name [exe: string]: nothing -> string {
+    let store = $exe | parse --regex $NIX_STORE_EXE | get --optional 0
+    if $store == null { $exe | path basename } else { $"($store.package)/($exe | path basename)" }
+}
+
 export def cores-reports [dumps: list<record>]: nothing -> list<record> {
     if ($dumps | is-empty) { return [(report ok cores "no program dumped core in the last day")] }
-    let shown = $dumps | group-by exe | items {|exe, runs| {exe: ($exe | path basename), count: ($runs | length)} }
+    let shown = $dumps | group-by exe | items {|exe, runs| {exe: (core-name $exe), count: ($runs | length)} }
         | sort-by count --reverse | each { $"($in.exe) x($in.count)" }
     [(report note cores $"dumped core in the last day: (names-shown $shown $SHOWN_MAX); coredumpctl info <exe>")]
 }

@@ -227,7 +227,6 @@ Item {
           Rectangle {
             anchors.fill: parent
             z: 3
-            radius: tile.radius
             color: Util.alpha(Colors.background, tile.selected ? 0 : Style.translucency.scrim)
             Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
           }
@@ -238,7 +237,6 @@ Item {
             anchors.top: parent.top
             width: label.implicitWidth + Style.spacing.sm * 2
             height: label.implicitHeight + Style.spacing.xs * 2
-            radius: tile.radius
             color: Colors.panelFill
 
             Label {

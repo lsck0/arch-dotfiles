@@ -88,6 +88,40 @@ local function checks_run()
         end
     end
 
+    -- :bd natively closes the windows on the buffer, and with only neo-tree left close_if_last_window quits nvim;
+    -- typed keys would echo the cmdline to stderr headless, so the abbreviation is asked with that cmdline faked
+    local function windows_split()
+        return #vim.tbl_filter(function(win)
+            return vim.api.nvim_win_get_config(win).relative == ""
+        end, vim.api.nvim_tabpage_list_wins(0))
+    end
+    local function abbreviation_expand(lhs, cmdline)
+        local getcmdtype, getcmdline = vim.fn.getcmdtype, vim.fn.getcmdline
+        vim.fn.getcmdtype = function()
+            return ":"
+        end
+        vim.fn.getcmdline = function()
+            return cmdline
+        end
+        local ok, expanded = pcall(vim.fn.maparg(lhs, "c", true, true).callback)
+        vim.fn.getcmdtype, vim.fn.getcmdline = getcmdtype, getcmdline
+        return ok and expanded or tostring(expanded)
+    end
+    for _, lhs in ipairs({ "bd", "bdelete" }) do
+        expect(":" .. lhs .. ": expands", "Bdelete", abbreviation_expand(lhs, lhs))
+        expect(":" .. lhs .. ": in a range stays native", lhs, abbreviation_expand(lhs, "1,3" .. lhs))
+    end
+    vim.cmd.vsplit()
+    vim.cmd.enew()
+    local closed = vim.api.nvim_get_current_buf()
+    local windows = windows_split()
+    vim.cmd("Bdelete")
+    drain("bd")
+    expect("bd: keeps the windows", windows, windows_split())
+    expect("bd: deletes the buffer", 0, vim.fn.buflisted(closed))
+    vim.cmd.only()
+    phase_end("bd")
+
     -- parsers
     for _, lang in ipairs(require("lib.treesitter_parsers")) do
         local ok, err = vim.treesitter.language.add(lang)

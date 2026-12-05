@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network secrets-stamp lib-stamp barriers-run input-converged]
+use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp barriers-run input-converged]
 use modules.nu [modules-eval]
 use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
@@ -73,6 +73,18 @@ def pending-network-cases []: nothing -> nothing {
     assert equal $got $wants $"pending-network: got ($got | to nuon)"
     assert equal (pending-network ["base/tor: packages missing: tor"]) {offline: [], waiting: []} "pending-network: no network hold"
     assert equal (pending-network []) {offline: [], waiting: []} "pending-network: nothing pending"
+}
+
+# Only what the user layer alone waits on keeps a sync out of root: an open app, not packages or root's own lines.
+def user-only-cases []: nothing -> nothing {
+    let user = [
+        "gaming/steam: steam is open, it overwrites localconfig.vdf on exit"
+        $"latex/latex: packages missing: bisemutium-git; ($MISSING_HINT)"
+        "base/both: waits on base/x (pending)"
+    ]
+    assert equal (pending-user-only $user ["base/both: waits on base/x (pending)"]) [gaming/steam] "user-only: the open app alone"
+    assert equal (pending-user-only [] ["a/b: x"]) [] "user-only: nothing pending for the user"
+    assert equal (pending-user-only ["a/b: app open"] ["a/b: waits on c/d (pending)"]) [] "user-only: root waits on the same module"
 }
 
 def pending-lines-cases []: nothing -> nothing {
@@ -351,6 +363,7 @@ def main [] {
     gate-cases
     held-cases
     pending-lines-cases
+    user-only-cases
     pending-network-cases
     absent-cases $work
     alive-cases $work

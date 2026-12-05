@@ -16,7 +16,8 @@ export def link [cfg: record] {
     [
         (desktop-exec app.fluxer.FluxerDesktop.desktop /usr/bin/fluxer --args [--password-store=gnome-libsecret $"--remote-debugging-port=($DEVTOOLS_PORT)"])
         (link-commands scripts/fluxer-voice.nu)
-        (unit-file services/fluxer-voice.service --enable --now)
+        (unit-file services/fluxer-voice.service)
+        (dropin app-app.fluxer.FluxerDesktop-.scope services/fluxer-scope.conf)
     ]
 }
 

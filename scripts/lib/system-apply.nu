@@ -11,7 +11,7 @@ use ledger.nu [packages-convergence packages-orphans-remove ledger-get ledger-se
 use preserve.nu [tty-confirm]
 use migrate.nu [migrations-run]
 use system.nu [system-unpack system-secrets secrets-digest bootstrap-const signature-signer ENTRY FINGERPRINT_VALUE SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
-use cli.nu [supervise self-argv]
+use cli.nu [supervise self-argv crash-capture crash-retire]
 use cause.nu [cause-from-output cause-text failure-line argv-text]
 use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant]
 use ../../platforms/homelab.nu [HOMELAB]
@@ -153,6 +153,16 @@ export def stages-exit [codes: list<int>]: nothing -> int {
     if $EXIT_PENDING in $codes { $EXIT_PENDING } else { 0 }
 }
 
+# A step's body under crash capture: an error becomes the step's line in failures, a PANIC record and root's crash.json,
+# never only the stderr of a sudo child nobody may see. stages-run retires the crash once the step goes through.
+export def step-guarded [step: string, failures: path, body: closure]: nothing -> nothing {
+    try { do $body } catch {|err|
+        let crash = crash-capture $"system ($step)" $err
+        if $crash.text != null { $"(failure-line $"system layer ($step)" null $crash.text)\n" | save --append $failures }
+        exit $crash.code
+    }
+}
+
 # Runs stage's steps from the unpacked copy, each its own process under this one's lock; an aborted install ends them.
 def stages-run [stage: string, secrets: path, unattended: bool, force: bool, yes: bool]: nothing -> table {
     let entry = $SYSTEM_REPO | path join $ENTRY
@@ -167,6 +177,7 @@ def stages-run [stage: string, secrets: path, unattended: bool, force: bool, yes
                 0
             } catch {|e| $e.exit_code? | default 1 }
         }
+        if $code in [0 $EXIT_PENDING] { crash-retire $"system ($step)" }
         let lines = file-lines $FAILURES
         let lines = if $step == "packages" and $code != 0 and ($lines | is-empty) { [$"($PACKAGES_FAILED): exited ($code)"] } else { $lines }
         $rows = $rows | append {stage: $step, code: $code, failures: $lines}
@@ -306,6 +317,10 @@ def root-store [repo: path, target: string, value: any, default: bool]: nothing 
 # every declared package from [lsck0] in one pass, base/pacman first, base/yubikey last
 def "main install" [--unattended, --yes]: nothing -> nothing {
     let repo = entry-begin install $unattended
+    step-guarded install $FAILURES { install-run $repo $unattended $yes }
+}
+
+def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     failures-begin $FAILURES
     # the install stage runs base/pacman's verb, so root's state is migrated before it, as config does
     migrations-run $repo system | ignore
@@ -392,6 +407,10 @@ def secrets-record [secrets: path]: nothing -> nothing {
 # every system verb; the secrets arrive as a tar on stdin into a tmpfs gone at exit
 def "main config" [--unattended, --force]: nothing -> nothing {
     let repo = entry-begin config $unattended
+    step-guarded config $FAILURES { config-run $repo $force }
+}
+
+def config-run [repo: path, force: bool]: nothing -> nothing {
     failures-begin $FAILURES
     # a pending migration converts root's state before any verb reads it, also without a sync
     migrations-run $repo system | ignore
@@ -424,6 +443,10 @@ def "main config" [--unattended, --force]: nothing -> nothing {
 # remove explicit packages no module declares, after a yes
 def "main packages" [--yes, --unattended]: nothing -> nothing {
     let repo = entry-begin packages $unattended
+    step-guarded packages $FAILURES { packages-run $repo $yes }
+}
+
+def packages-run [repo: path, yes: bool]: nothing -> nothing {
     let ctx = pipeline-load $repo system
     let declared = modules-packages $repo $ctx.modules $ctx.platform
     if ($declared.incomplete | is-not-empty) {

@@ -86,37 +86,38 @@ export def guarded [name: string, body: closure, --read-only, --background]: not
     run-begin $name --read-only=($read_only or $background) | ignore
     $env.DOTFILES = $REPO
     $env.LOG_TAG = "dot"
-    let crash = crash-file ($env.DOT_RUN_FILE | path dirname)
     try {
         let value = span $name {} $body
         crash-retire $name --read-only=$read_only
         $value
     } catch {|err|
-        let code = if ($err.debug | str starts-with "LabeledError") {
-            log-err $err.msg
-            1
-        } else if ($err.debug | str contains "BrokenPipe") {
-            # the reader went away (`dot status | head`): nothing failed, so no crash record; 141 is a SIGPIPE exit
-            141
-        } else if ($err.debug | str contains "Interrupted") {
-            # ctrl+c is no crash: the supervisor logs the interrupt, nothing goes to crash.json
-            130
-        }
-        if $code != null {
-            run-journal
-            exit $code
-        }
-        let run = $env.DOT_RUN_FILE
-        let tail = if ($run | path exists) { open --raw $run | lines | last $CRASH_LOG_LINES } else { [] }
-        let cause = cause-from-error $err
-        let brief = if $cause.command != null or $cause.at != null or $cause.exit_code != null { cause-text $cause } else { error-brief $err.rendered --root $REPO }
-        let record = {run: $env.DOT_RUN_ID, command: $name, read_only: $read_only, error: $err.msg, cause: $cause, debug: ($err.debug | ansi strip), rendered: ($err.rendered | ansi strip), build: (build), log: $tail}
-        # one file per layer: a crash of one command must not overwrite another's that is still unresolved
-        crash-save $crash ([$record] ++ (crash-list (crash-read $crash) | where {|c| not (crash-resolves $c $name $read_only) }))
-        log-record PANIC $"($brief); the full error is in ($crash)" {msg_detail: $err.msg, cause: $cause}
+        let code = (crash-capture $name $err --read-only=$read_only).code
         run-journal
-        exit 1
+        exit $code
     }
+}
+
+# err as the crash of command name: an ERROR record for an error make, else a PANIC record and crash.json beside the
+# run file. The exit code and the cause in one line, null for a reader gone or ctrl+c, which are no failure.
+export def crash-capture [name: string, err: record, --read-only]: nothing -> record {
+    if ($err.debug | str starts-with "LabeledError") {
+        log-err $err.msg
+        return {code: 1, text: $err.msg}
+    }
+    # the reader went away (`dot status | head`): nothing failed, so no crash record; 141 is a SIGPIPE exit
+    if ($err.debug | str contains "BrokenPipe") { return {code: 141, text: null} }
+    # ctrl+c is no crash: the supervisor logs the interrupt, nothing goes to crash.json
+    if ($err.debug | str contains "Interrupted") { return {code: 130, text: null} }
+    let crash = crash-file ($env.DOT_RUN_FILE | path dirname)
+    let run = $env.DOT_RUN_FILE
+    let tail = if ($run | path exists) { open --raw $run | lines | last $CRASH_LOG_LINES } else { [] }
+    let cause = cause-from-error $err
+    let brief = if $cause.command != null or $cause.at != null or $cause.exit_code != null { cause-text $cause } else { error-brief $err.rendered --root $REPO }
+    let record = {run: $env.DOT_RUN_ID, command: $name, read_only: $read_only, error: $err.msg, cause: $cause, debug: ($err.debug | ansi strip), rendered: ($err.rendered | ansi strip), build: (build), log: $tail}
+    # one file per layer: a crash of one command must not overwrite another's that is still unresolved
+    crash-save $crash ([$record] ++ (crash-list (crash-read $crash) | where {|c| not (crash-resolves $c $name $read_only) }))
+    log-record PANIC $"($brief); the full error is in ($crash)" {msg_detail: $err.msg, cause: $cause}
+    {code: 1, text: $brief}
 }
 
 # The variables agent harnesses (Claude Code, Gemini, Copilot) set in their shells; the shell rcs spell them too.

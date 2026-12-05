@@ -106,6 +106,8 @@ def cores-cases []: nothing -> nothing {
     let got = cores-reports [{exe: /usr/bin/a, sig: 11} {exe: /usr/lib/b, sig: 6} {exe: /usr/lib/b, sig: 11}]
     assert equal $got.0.level note "cores: a note"
     assert ($got.0.text | str contains "b x2 a x1") "cores: most frequent first, basename only"
+    let nix = cores-reports [{exe: /nix/store/qvf9xchmpyh320p0gsnrqsgwb65f99ha-graphviz-15.1.1/bin/dot, sig: 11}]
+    assert ($nix.0.text | str contains "graphviz-15.1.1/dot x1") $"cores: a nix store program under its package: ($nix.0.text)"
 }
 
 def pending-cases []: nothing -> nothing {

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Scenario plans and refusals, the network and teardown they plan, a dry run writing nothing, and vm-verify by logs.
-use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines]
+use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines vm-pool-target vm-pools-owned]
 use ../../platforms/homelab.nu [HOMELAB]
 use state.nu [xdg]
 use invariants.nu [invariants-load]
@@ -121,6 +121,36 @@ def processes-cases []: nothing -> nothing {
     assert not ($procs | where what in [socat pasta] | any { $in.pidfile == null }) "socat and pasta need pidfiles"
 }
 
+# Teardown takes the vm's own transient pools and those virt-install left on vm-test's dirs, never another's.
+def pool-cases []: nothing -> nothing {
+    let xml = "<pool type='dir'>
+  <name>vm-test</name>
+  <source>
+  </source>
+  <target>
+    <path>/home/u/.cache/vm-test</path>
+    <permissions>
+      <mode>0755</mode>
+    </permissions>
+  </target>
+</pool>"
+    assert equal (vm-pool-target $xml) "/home/u/.cache/vm-test" "vm-pool-target"
+    assert equal (vm-pool-target "<pool type='rbd'><name>ceph</name><source/></pool>") "" "vm-pool-target, no target"
+    assert equal (vm-pool-target "") "" "vm-pool-target, pool gone"
+    let pools = [
+        [name path];
+        [vm-test /home/u/.cache/vm-test]
+        [archlinux-test /home/u/.cache/vm-test/archlinux-test]
+        [vm-test-archlinux-test-0 /home/u/isos]
+        [vm-test-other-0 /home/u/other]
+        [gnome-boxes /home/u/.local/share/gnome-boxes/images]
+        [archlinux-test-1 /home/u/archlinux-test]
+    ]
+    let dirs = ["/home/u/.cache/vm-test/archlinux-test" "/home/u/.cache/vm-test"]
+    let got = vm-pools-owned $pools archlinux-test $dirs
+    assert equal $got [vm-test archlinux-test vm-test-archlinux-test-0] $"vm-pools-owned: ($got | to nuon)"
+}
+
 # A dry run plans every run and writes nothing, not even the vm's cache dir.
 def dry-cases []: nothing -> nothing {
     let name = $"vm-test-dry-(random chars --length 8)"
@@ -175,6 +205,7 @@ def main [] {
     verify-cases
     network-cases
     processes-cases
+    pool-cases
     dry-cases
     assert not (open --raw ($REPO | path join scripts lib vm.nu) | str contains "sudo") "vm.nu calls sudo, dot test run runs as the user"
 }

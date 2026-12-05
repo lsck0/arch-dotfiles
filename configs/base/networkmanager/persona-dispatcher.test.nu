@@ -11,7 +11,7 @@ const STUBS = [systemctl sysctl nmcli resolvectl ip nft systemd-run]
 const MOVED = [
     /run/home-network /run/trusted-network /run/persona-lockdown /run/persona-tor /usr/local/bin/tor-router
     /usr/bin/tor /etc/NetworkManager/vm-guest /etc/NetworkManager/untrusted-policy
-    /etc/systemd/system/dotfiles-stage.service /etc/NetworkManager/portal-seconds
+    /etc/systemd/system/dotfiles-stage.service /etc/NetworkManager/portal-seconds /etc/NetworkManager/homelab.env
 ]
 const LOCKDOWN = [fw-egress.service fw-lockdown.service tor-router.service]
 
@@ -110,5 +110,18 @@ def main [] {
     assert (not $foreign and $"resolvectl dnsovertls ($IFACE) opportunistic" in $calls) (
         $"off, portal end: foreign dns on ($IFACE): ($calls | to nuon)"
     )
+    # dot on every trusted network but the home link, whose only resolver is the lab's, which serves none
+    let root = $dir | path join root
+    "HOMELAB_DNS=192.0.2.53\n" | save --force ($root | path join etc NetworkManager homelab.env)
+    let calls = event $dir $script lockdown-tor true
+    assert ($"resolvectl dnsovertls ($IFACE) opportunistic" in $calls) $"trusted, not home: ($calls | to nuon)"
+    $"($IFACE)\n" | save --force ($root | path join run home-network)
+    let calls = event $dir $script lockdown-tor true
+    assert ($"resolvectl dnsovertls ($IFACE) no" in $calls) $"home with a lab resolver: dot probed ($calls | to nuon)"
+    let calls = event $dir $script off false [$IFACE portal-end]
+    assert ($"resolvectl dnsovertls ($IFACE) no" in $calls) $"home, portal end: dot probed ($calls | to nuon)"
+    rm ($root | path join etc NetworkManager homelab.env)
+    let calls = event $dir $script lockdown-tor true
+    assert ($"resolvectl dnsovertls ($IFACE) opportunistic" in $calls) $"home without a lab: ($calls | to nuon)"
     rm --recursive --force $dir
 }

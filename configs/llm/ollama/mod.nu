@@ -79,7 +79,8 @@ export def system [cfg: record] {
     [
         (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min})
         (unit-file services/ollama.socket --enable --now)
-        ([services/listen.conf services/hardening.conf services/gpu.conf] | each { dropin ollama.service $in --then $RESTART })
+        ([services/listen.conf services/hardening.conf services/gpu.conf services/log-filter.conf]
+            | each { dropin ollama.service $in --then $RESTART })
         (dropin ollama.service services/perf.conf --values {GPU_OVERHEAD: (gpu-overhead $cfg), PARALLEL: $cfg.parallel}
             --then $RESTART)
         (dropin ollama.service services/keep-alive.conf --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min} --then $RESTART)

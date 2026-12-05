@@ -68,8 +68,10 @@ def restore []: nothing -> nothing {
     if not (state-file | path exists) and not (pending-file | path exists) { return }
     let lines = if (state-file | path exists) { open --raw (state-file) | lines } else { [] }
     # the panel and keyboard light are not retried like a monitor: a light that refuses is gone or the user's to set
-    let lights = ($lines | parse $"($BACKLIGHT_LINE) {level}" | each {|saved| [--class=backlight $saved.level] })
+    let lights = (
+        ($lines | parse $"($BACKLIGHT_LINE) {level}" | each {|saved| [--class=backlight $saved.level] })
         ++ ($lines | parse $"($KBD_LINE) {device} {level}" | each {|saved| [--device $saved.device $saved.level] })
+    )
     for light in $lights {
         let set = ^brightnessctl --quiet ...($light | drop) set ($light | last) | complete
         if $set.exit_code != 0 { print -e $"screen-dim: could not restore ($light | str join ' '): ($set.stderr | str trim)" }

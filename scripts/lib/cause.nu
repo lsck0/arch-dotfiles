@@ -5,6 +5,8 @@ use online.nu [PORTMASTER_STOP]
 
 const REPO = path self ../..
 const STDERR_LINES = 3
+# a JVM's frames and their elision follow the exception: as the last lines they would push out the cause itself
+const STACK_FRAME = '^\s*(at \S+\(.*\)|\.\.\. \d+ more)\s*$'
 # usrmerge: every bin dir is /usr/bin, which is where the files database lists them
 const PACKAGE_BIN_DIR = "usr/bin/"
 # by path: the command missing may be missing because PATH is bare
@@ -190,7 +192,7 @@ export def cause-from-output [command: string, exit_code: int, output: string]: 
     let head = $rows | enumerate | where item =~ $ERROR_HEAD | get --optional 0
     let split = if $head == null { null } else { $head.item | parse --regex $"^\(?<lead>.*?\)\(?<rest>($ERROR_HEAD).*\)$" | first }
     let before = if $head == null { $rows } else { ($rows | first $head.index) ++ [$split.lead] }
-    let stderr = $before | where ($it | str trim) != "" | last $STDERR_LINES | each { str trim }
+    let stderr = $before | where ($it | str trim) != "" and $it !~ $STACK_FRAME | last $STDERR_LINES | each { str trim }
     if $head != null {
         let found = rendered-parse ([$split.rest] ++ ($rows | skip ($head.index + 1)) | str join "\n")
         return (from-rendered $found null $command $command null $stderr)

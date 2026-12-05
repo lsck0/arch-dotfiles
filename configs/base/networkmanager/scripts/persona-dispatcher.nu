@@ -89,6 +89,15 @@ def foreign-dns [iface: string]: nothing -> nothing {
     ok resolvectl default-route $iface no | ignore
 }
 
+# Portmaster's drop-in goes when it stops; strict dot would strand lab and lan names (no dot on 853). A home link asks
+# only the lab resolver (80-homelab-routes), which serves no dot: opportunistic re-probes it after every grace period.
+def link-tls [iface: string, trusted: bool]: nothing -> string {
+    if (ok systemctl is-active -q portmaster.service) { return "no" }
+    if not $trusted { return "yes" }
+    let lab = $iface in (file-lines $HOME_NETWORK) and ((lab-env).HOMELAB_DNS? | default "") != ""
+    if $lab { "no" } else { "opportunistic" }
+}
+
 def ipv6-set [dev: string, on: bool]: nothing -> nothing {
     ok sysctl -wq $"net.ipv6.conf.($dev).disable_ipv6=(if $on { 0 } else { 1 })" | ignore
 }
@@ -170,8 +179,7 @@ def portal-end [policy: string, iface: string, domains: list<string>]: nothing -
     }
     if (foreign $policy) { tor-on $policy }
     portmaster-on $policy
-    let tls = if (ok systemctl is-active -q portmaster.service) { "no" } else if $trusted { "opportunistic" } else { "yes" }
-    ok resolvectl dnsovertls $iface $tls | ignore
+    ok resolvectl dnsovertls $iface (link-tls $iface $trusted) | ignore
 }
 
 def link-event [policy: string, iface: string, action: string]: nothing -> nothing {
@@ -196,9 +204,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
         if $action == up {
             ipv6-set $iface true
             ok nmcli connection modify $uuid ipv6.method auto | ignore
-            # portmaster's drop-in goes when it stops; strict dot would strand lab and lan names (no dot on 853)
-            let tls = if (ok systemctl is-active -q portmaster.service) { "no" } else { "opportunistic" }
-            ok resolvectl dnsovertls $iface $tls | ignore
+            ok resolvectl dnsovertls $iface (link-tls $iface true) | ignore
         }
     } else {
         ok systemctl start fw-lockdown.service | ignore

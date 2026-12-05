@@ -211,7 +211,36 @@ def wrapper-cases []: nothing -> nothing {
     }
 }
 
+# A root step's error reaches the step's failures and root's crash.json, which the asking run reads, not only stderr.
+def step-cases []: nothing -> nothing {
+    let dir = mktemp --directory --tmpdir system-apply-step-XXXXXX
+    mkdir ($dir | path join runs)
+    let failures = $dir | path join FAILURES
+    let crash = $dir | path join crash.json
+    let step = {|body|
+        "" | save --force $failures
+        let call = $"use system-apply.nu [step-guarded]; step-guarded install ($failures | to nuon) { ($body) }"
+        let env_run = {DOT_RUN_FILE: ($dir | path join runs r.jsonl), DOT_RUN_ID: r, DOT_NO_JOURNAL: 1, DOT_LOG: ERROR}
+        let run = with-env $env_run { ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $call | complete }
+        {code: $run.exit_code, lines: (open --raw $failures | lines)}
+    }
+    let crashed = do $step "^sh -c 'echo the cause >&2; exit 4'"
+    let raised = try { open $crash } catch { null }
+    rm --force $crash
+    let made = do $step "error make {msg: 'a raised error'}"
+    let made_crash = $crash | path exists
+    let clean = do $step "null"
+    rm --recursive --force $dir
+    assert equal $crashed.code 1 "step: a crashed step's exit code"
+    assert (($crashed.lines | length) == 1 and ($crashed.lines.0 =~ "^system layer install: .*exited with code 4")) $"step: a crash's failures line: ($crashed.lines)"
+    assert ($raised != null and $raised.command == "system install") $"step: a crash left no root crash.json: ($raised)"
+    assert equal $made.lines ["system layer install: a raised error"] "step: an error make's failures line"
+    assert (not $made_crash) "step: an error make left a crash.json, it is no crash"
+    assert equal $clean {code: 0, lines: []} "step: a clean step wrote a failure"
+}
+
 def main [] {
+    step-cases
     secrets-cases
     awaited-cases
     exit-cases

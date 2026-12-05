@@ -178,6 +178,14 @@ def library-js [src: path]: nothing -> bool {
     ($src | path parse | get extension) == "js" and (open --raw $src | lines | first 5 | any { str trim | $in == ".pragma library" })
 }
 
+# Whether a copy changes its file's inline component names: hot reload keeps the old compiled ones and fails with
+# "<Name> is not a type" until restart.nu restarts the shell
+def components-changed [src: path, dest: path]: nothing -> bool {
+    if ($src | path parse | get extension) != "qml" or not ($dest | path exists) { return false }
+    let names = {|f| open --raw $f | lines | parse --regex '^\s*component\s+(?<name>\w+)\s*:' | get name | sort }
+    (do $names $src) != (do $names $dest)
+}
+
 # the generated json beside the tree, written by link and on a live option change
 def generated [cfg: record]: nothing -> list {
     [(pomodoro-config $cfg) (clipboard-config $cfg) (bar-config $cfg) (notify-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
@@ -189,11 +197,13 @@ export def link [cfg: record] {
         | where {|f| ($f.name | path basename) not-in $SKIP and $f.name !~ $SKIP_PATTERN }
     let restart = then-step shell-restart
     [
-        # in place: quickshell's watcher follows the inode; a new type file or changed library script needs a restart
+        # in place: quickshell's watcher follows the inode; a new type file, changed library script or renamed inline
+        # component needs a restart
         ($files | each {|f|
             let dest = $dir | path join $f.name
             let src = "config" | path join $f.name
-            let then = if ((type-file $f.name) and not ($dest | path exists)) or (library-js $src) { $restart } else { [] }
+            let new_type = (type-file $f.name) and not ($dest | path exists)
+            let then = if $new_type or (library-js $src) or (components-changed $src $dest) { $restart } else { [] }
             file-copy $src $dest --in-place --then $then --mode (if ($f.mode | str substring 2..2) == "x" { "755" } else { "644" })
         })
         (link-commands --prefix $COMMAND_PREFIX config/scripts/capture.nu config/scripts/media-key.nu config/scripts/monitor-brightness.nu config/scripts/reminder.nu config/scripts/wallpaper-picker.nu)
@@ -209,7 +219,7 @@ export def link [cfg: record] {
 # Restarts the shell after a new type file or library script; a run in its cgroup (settings apply) only reports
 export def shell-restart []: nothing -> nothing {
     if (open --raw /proc/self/cgroup | str contains $"/($UNIT)") {
-        log-note $"quickshell: new QML files or changed library scripts, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
+        log-note $"quickshell: new QML files, changed library scripts or renamed inline components, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
         return
     }
     if (do { ^systemctl --user is-active --quiet $UNIT } | complete).exit_code != 0 { return }

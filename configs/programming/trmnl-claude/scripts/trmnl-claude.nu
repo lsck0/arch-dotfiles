@@ -66,6 +66,10 @@ def push-stamp []: nothing -> path {
     xdg state trmnl-claude last-push
 }
 
+def limits-cache []: nothing -> path {
+    xdg state trmnl-claude limits.nuon
+}
+
 def tokens-format [n: int]: nothing -> string {
     if $n >= 1_000_000_000 { $"($n / 1_000_000_000 | into string --decimals 1)B" } else if $n >= 1_000_000 {
         $"($n / 1_000_000 | into string --decimals 1)M"
@@ -190,8 +194,13 @@ def reset-format [epoch: any]: nothing -> any {
 }
 
 def usage-limits [claude: path]: nothing -> record {
-    let token = try { open ($claude | path join .credentials.json) | get claudeAiOauth.accessToken } catch { null }
+    let oauth = try { open ($claude | path join .credentials.json) | get claudeAiOauth } catch { null }
+    let token = $oauth.accessToken?
     if $token == null { return {} }
+    # only a running Claude Code refreshes the token, so after a boot or a long idle it is expired: an expected state,
+    # skipped quietly instead of a 401, and the last known limits stand in
+    let expires_ms = try { $oauth.expiresAt? | into int } catch { null }
+    if $expires_ms != null and $expires_ms * 1_000_000 <= ((date now) | into int) { return {} }
     let headers = {
         authorization: $"Bearer ($token)", anthropic-version: "2023-06-01", anthropic-beta: "oauth-2025-04-20"
     }
@@ -223,6 +232,20 @@ def usage-limits [claude: path]: nothing -> record {
         let at = try { $reset | default 0 | into int } catch { 0 }
         if $pct == null { $acc } else { $acc | insert $w.key {pct: $pct, resets: (reset-format $reset), at: $at} }
     }
+}
+
+# A probe that got no limits (expired token, offline, rate limited) keeps the last ones whose window has not reset yet.
+def limits-remember [limits: record]: nothing -> record {
+    let cache = limits-cache
+    if ($limits | is-not-empty) {
+        mkdir ($cache | path dirname)
+        $limits | to nuon | save --force $cache
+        return $limits
+    }
+    let last = try { open $cache } catch { return {} }
+    let now = (date now | into int) // 1_000_000_000
+    $last | items {|key, w| {key: $key, w: $w} } | where { $in.w.at > $now }
+    | reduce --fold {} {|e, acc| $acc | insert $e.key ($e.w | update resets (reset-format $e.w.at)) }
 }
 
 def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: nothing -> record {
@@ -259,7 +282,7 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
     let projects = $counted | group-by project --to-table
         | each {|g| {name: $g.project, tokens: ($g.items.total | sum)} }
     let credentials = credentials-read $claude
-    let limits = if $scrape { usage-limits $claude } else { {} }
+    let limits = if $scrape { limits-remember (usage-limits $claude) } else { {} }
     # the api leaves the 5h window out at times; the week's reset stands in
     let reset = $limits.session? | default $limits.week_all?
     let slots = 0..<$MODEL_SLOTS | each {|i|

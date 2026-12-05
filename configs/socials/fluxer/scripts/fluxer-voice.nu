@@ -6,11 +6,14 @@ const BINDING = "qsFluxerVoice"
 const STATE_FILE = "quickshell-fluxer-voice.json"
 # a websocket frame holds a whole snapshot, avatars urls and all
 const FRAME_BYTES = 4194304
-# Fluxer down is the idle state: a clean exit keeps failure-notify quiet, Restart=always still brings the helper back
-const EXIT_NO_CLIENT = 0
+# a port that is not Fluxer's is no fault of the helper's: a clean exit keeps failure-notify quiet
+const EXIT_REFUSED = 0
+# Fluxer's scope starts the helper before Fluxer opens the port and loads its page
+const START_WAIT = 1min
+const PROBE_INTERVAL = 1sec
 # any uid may bind the port while Fluxer is down: only this uid's listener and a debugger url on it are followed
 const DEBUGGER_PREFIX = $"ws://127.0.0.1:($DEVTOOLS_PORT)/"
-# a foreign listener is logged once while it holds the port, not on every restart
+# a foreign listener is logged once while it holds the port, not on every Fluxer start
 const FOREIGN_MARK = "fluxer-voice-foreign"
 
 # Stores by this release's module ids, then by shape after an update; HEARTBEAT beats the widget's 50 s stale check.
@@ -105,31 +108,49 @@ export def listener-owner [port: int]: nothing -> string {
     if ($rows | all { $in =~ 'users:\(\(' }) { "own" } else { "foreign" }
 }
 
-# Logs why the port is not read, once until the port is free or Fluxer's again, and exits as the idle state does.
+# Logs why the port is not read, once until the port is free or Fluxer's again, and exits.
 def refuse [mark: path, why: string]: nothing -> nothing {
     if not ($mark | path exists) {
         print --stderr $"fluxer-voice: ($why), not read"
         touch $mark
     }
-    exit $EXIT_NO_CLIENT
+    exit $EXIT_REFUSED
+}
+
+# Fluxer's page debugger url, null while Fluxer serves none.
+def debugger-url [mark: path]: nothing -> any {
+    let owner = listener-owner $DEVTOOLS_PORT
+    if $owner == foreign { refuse $mark $"127.0.0.1:($DEVTOOLS_PORT) is held by another user's process" }
+    if $owner == none {
+        rm --force $mark
+        return null
+    }
+    let pages = try { http get --max-time 3sec $"http://127.0.0.1:($DEVTOOLS_PORT)/json/list" } catch { null }
+    let page = $pages | default [] | where type == "page" | get --optional 0
+    if $page == null { return null }
+    let url = $page.webSocketDebuggerUrl? | default ""
+    if not ($url | str starts-with $DEBUGGER_PREFIX) { refuse $mark $"its debugger url ($url | to nuon) is not on ($DEBUGGER_PREFIX)" }
+    rm --force $mark
+    $url
+}
+
+# The url once Fluxer serves its page, null when it does not within START_WAIT: Fluxer quit or was never up.
+def debugger-url-wait [mark: path]: nothing -> any {
+    let start = date now
+    loop {
+        let url = debugger-url $mark
+        if $url != null { return $url }
+        if (date now) - $start >= $START_WAIT { return null }
+        sleep $PROBE_INTERVAL
+    }
 }
 
 def main [] {
     let runtime = $env.XDG_RUNTIME_DIR
     let state = $runtime | path join $STATE_FILE
     let mark = $runtime | path join $FOREIGN_MARK
-    let owner = listener-owner $DEVTOOLS_PORT
-    if $owner == foreign { refuse $mark $"127.0.0.1:($DEVTOOLS_PORT) is held by another user's process" }
-    if $owner == none {
-        rm --force $mark
-        exit $EXIT_NO_CLIENT
-    }
-    let pages = try { http get --max-time 3sec $"http://127.0.0.1:($DEVTOOLS_PORT)/json/list" } catch { exit $EXIT_NO_CLIENT }
-    let page = $pages | where type == "page" | get --optional 0
-    if $page == null { exit $EXIT_NO_CLIENT }
-    let url = $page.webSocketDebuggerUrl? | default ""
-    if not ($url | str starts-with $DEBUGGER_PREFIX) { refuse $mark $"its debugger url ($url | to nuon) is not on ($DEBUGGER_PREFIX)" }
-    rm --force $mark
+    let url = debugger-url-wait $mark
+    if $url == null { return }
     # the binding survives reloads; the new-document script covers later documents, the evaluate the open one
     let init = [
         {id: 1, method: "Runtime.addBinding", params: {name: $BINDING}}
@@ -144,5 +165,4 @@ def main [] {
         }
     } | ignore
     state-write $state '{"inVoice":false}'
-    exit $EXIT_NO_CLIENT
 }

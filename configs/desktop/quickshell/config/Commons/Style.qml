@@ -98,9 +98,9 @@ QtObject {
 
   // a hover panel's window: the card and the neck on either side that fillets it into the bar
   component PanelWidthTokens: QtObject {
-    readonly property int narrow: root.space(340) + root.shape.neck * 4
-    readonly property int normal: root.space(384) + root.shape.neck * 4
-    readonly property int wide: root.space(480) + root.shape.neck * 4
+    readonly property int narrow: root.space(320) + root.shape.neck * 4
+    readonly property int normal: root.space(360) + root.shape.neck * 4
+    readonly property int wide: root.space(460) + root.shape.neck * 4
   }
   readonly property PanelWidthTokens panelWidth: PanelWidthTokens {}
 
@@ -121,13 +121,12 @@ QtObject {
     readonly property int md: root.space(12)
     readonly property int lg: root.space(16)
     readonly property int xl: root.space(24)
-    readonly property int xxl: root.space(32)
 
-    readonly property int controlGap: md
-    readonly property int controlPaddingX: lg
-    readonly property int controlPaddingY: root.space(10)
-    readonly property int inputPaddingY: root.space(10)
-    readonly property int panelPadding: root.space(20)
+    readonly property int controlGap: sm
+    readonly property int controlPaddingX: md
+    readonly property int controlPaddingY: sm
+    readonly property int inputPaddingY: sm
+    readonly property int panelPadding: lg
   }
   readonly property SpacingTokens spacing: SpacingTokens {}
 
@@ -140,7 +139,7 @@ QtObject {
   readonly property ShapeTokens shape: ShapeTokens {}
 
   component SurfaceTokens: QtObject {
-    readonly property int padding: root.spacing.panelPadding
+    readonly property int padding: root.spacing.lg
     readonly property int borderWidth: Palette.BORDER_PX
     readonly property real ruleAlpha: 0.5
     // the one hairline every surface is outlined with, in the foreground colour
@@ -215,20 +214,20 @@ QtObject {
   }
   readonly property FontTokens font: FontTokens {}
 
-  readonly property real headerTracking: 1.6 * scale
-  readonly property real labelTracking: 0.6 * scale
+  readonly property real headerTracking: 2.4 * scale
+  readonly property real labelTracking: 0.96 * scale
   readonly property real displayTracking: -0.5 * scale
 
   component BarTokens: QtObject {
-    readonly property int sizeHorizontal: root.space(34)
-    readonly property int iconSlot: root.space(30)
+    readonly property int sizeHorizontal: root.space(30)
+    readonly property int iconSlot: root.space(28)
     readonly property int iconCanvas: root.space(16)
     readonly property int iconFont: root.baseSize + 2
     readonly property int statusSlot: root.space(22)
 
     readonly property int itemPaddingX: Math.round((iconSlot - iconCanvas) / 2)
-    readonly property int itemGap: root.spacing.xs
-    readonly property int groupGap: root.spacing.lg
+    readonly property int itemGap: root.spacing.xxs
+    readonly property int groupGap: root.spacing.md
     readonly property int pillInset: root.spacing.xs
   }
   readonly property BarTokens bar: BarTokens {}

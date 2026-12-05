@@ -18,6 +18,9 @@ owner @{user_share_dirs}/jupyter/runtime/jpserver-{,file-to-run-}@{int}-open.htm
 
 owner /tmp/playwright_firefoxdev_profile-*/ rw,
 owner /tmp/playwright_firefoxdev_profile-*/** rwk,
+# playwright saves downloads into its artifacts dir, not the profile
+owner /tmp/playwright-artifacts-*/ rw,
+owner /tmp/playwright-artifacts-*/** rwk,
 
 owner /tmp/crashreporter*-request*.json rw,
 # devtools' memory tool writes a heap snapshot here before it reads it back

@@ -148,8 +148,8 @@ BorderSurface {
       Layout.fillWidth: true
       Layout.leftMargin: root.padX
       Layout.rightMargin: root.padX
-      Layout.topMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.lg
-      Layout.bottomMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.lg
+      Layout.topMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
+      Layout.bottomMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
       spacing: root.collapseRedundantIcon ? 0 : (root.compactGlyph ? Style.spacing.sm : Style.spacing.md)
 
       Item {

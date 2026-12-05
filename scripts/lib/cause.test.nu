@@ -33,6 +33,7 @@ def exec-cases [dir: path]: nothing -> nothing {
         ["not executable, German" "lsusb -d 1050:" 126 $"setsid: lsusb ($german): Keine Berechtigung" "`lsusb -d 1050:` exited 126"]
         ["127 of the command itself" "sh -c lsusb" 127 "sh: line 1: lsusb: command not found" "`sh -c lsusb` exited 127"]
         ["a step's nu, not the step" "step lsusb" 127 $"setsid: nu ($german): Datei oder Verzeichnis nicht gefunden" "`step lsusb` exited 127"]
+        ["a JVM's exception, not its frames" "coursier bootstrap" 1 "Exception in thread \"main\" java.io.IOException: no route\n\tat a.B.c(B.java:1)\nCaused by: java.net.ConnectException: refused\n\tat d.E.f(Unknown Source)\n\t... 3 more" "exited 1: Exception in thread \"main\" java.io.IOException: no route / Caused by: java.net.ConnectException: refused"]
     ]
     for e in $execs { wants $e.what (cause-text (cause-from-output $e.command $e.exit_code $e.output)) [$e.wants] }
     # the real setsid under a German locale, where the machine has one

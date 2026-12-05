@@ -4,6 +4,7 @@
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [succeeds]
 use ($REPO | path join scripts lib state.nu) [admin]
+use ($REPO | path join configs gaming gamemode scripts split-lock-mitigate.nu) [split-lock-detect]
 
 const TRMNL_TIMER = "trmnl-claude.timer"
 const VLLM_PROXY = "vllm-proxy.service"
@@ -60,7 +61,12 @@ def "main start" []: nothing -> nothing {
     units-stop (mark vllm) [$VLLM_SOCKET $VLLM_PROXY]
     units-stop (mark ollama) [$OLLAMA_SOCKET $OLLAMA]
     units-stop (mark comfyui) [$COMFYUI_SOCKET $COMFYUI_PROXY $COMFYUI] --user
-    if (admin) { succeeds pkexec $SPLIT_LOCK_MITIGATE off | ignore }
+    if not (admin) { return }
+    if (split-lock-detect) {
+        succeeds pkexec $SPLIT_LOCK_MITIGATE off | ignore
+    } else {
+        print --stderr "gamemode-hook: split lock mitigation left alone, the cpu has no split_lock_detect"
+    }
 }
 
 def "main end" []: nothing -> nothing {
@@ -70,5 +76,5 @@ def "main end" []: nothing -> nothing {
     # --no-block: the proxy's start waits minutes for the model, gamemoded kills a hook after 10s
     for u in (units-recorded (mark vllm) $VLLM_SOCKET) { succeeds systemctl --no-ask-password --no-block start $u | ignore }
     # split lock last: a denied pkexec must not skip the restores above
-    if (admin) { succeeds pkexec $SPLIT_LOCK_MITIGATE on | ignore }
+    if (admin) and (split-lock-detect) { succeeds pkexec $SPLIT_LOCK_MITIGATE on | ignore }
 }
