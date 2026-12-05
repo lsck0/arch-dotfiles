@@ -346,7 +346,7 @@ def "main install" [--unattended, --yes]: nothing -> nothing {
     if not $lsck0_on and ($absent.awaited | is-not-empty) {
         log-note $"[lsck0] left out while the homelab mirror does not answer: ($absent.awaited | str join ' ') wait for it, then dot sync"
     } else if ($absent.awaited | is-not-empty) {
-        log-note $"($NOT_ON_MIRROR) yet, newer than its last build: ($absent.awaited | str join ' '); the next weekly build (Sunday) brings them, then dot sync"
+        log-note $"($NOT_ON_MIRROR) yet, newer than its last build: ($absent.awaited | str join ' '); the next weekly build \(Sunday\) brings them, then dot sync"
     }
     let available = $resolved.kept
     let wanted = packages-wanted $available
