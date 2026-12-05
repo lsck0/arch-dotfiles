@@ -186,6 +186,16 @@ def components-changed [src: path, dest: path]: nothing -> bool {
     (do $names $src) != (do $names $dest)
 }
 
+# Whether the running shell's last reload failed: it keeps serving the tree it loaded before, so a copy that leaves its
+# own files unchanged (no restart above) would never reach it
+def reload-failed []: nothing -> bool {
+    let since = ^systemctl --user show --property ActiveEnterTimestamp --value $UNIT | str trim
+    if $since == "" { return false }
+    let last = ^journalctl --user --unit $UNIT --since $since --output cat --no-pager --quiet | lines
+        | where {|l| $l =~ 'Configuration Loaded|Failed to load configuration' } | last 1
+    ($last | is-not-empty) and ($last.0 =~ 'Failed to load')
+}
+
 # the generated json beside the tree, written by link and on a live option change
 def generated [cfg: record]: nothing -> list {
     [(pomodoro-config $cfg) (clipboard-config $cfg) (bar-config $cfg) (notify-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
@@ -206,6 +216,8 @@ export def link [cfg: record] {
             let then = if $new_type or (library-js $src) or (components-changed $src $dest) { $restart } else { [] }
             file-copy $src $dest --in-place --then $then --mode (if ($f.mode | str substring 2..2) == "x" { "755" } else { "644" })
         })
+        # a shell stuck on a failed reload restarts once the tree is in place
+        (step shell-restart --done=(not (reload-failed)))
         (link-commands --prefix $COMMAND_PREFIX config/scripts/capture.nu config/scripts/media-key.nu config/scripts/monitor-brightness.nu config/scripts/reminder.nu config/scripts/wallpaper-picker.nu)
         # not enabled: hyprland_autostart.lua starts it
         (unit-file services/quickshell.service)
@@ -216,7 +228,7 @@ export def link [cfg: record] {
     ]
 }
 
-# Restarts the shell after a new type file or library script; a run in its cgroup (settings apply) only reports
+# Restarts the shell after a new type file, library script, renamed component or a failed reload; a run in its cgroup (settings apply) only reports
 export def shell-restart []: nothing -> nothing {
     if (open --raw /proc/self/cgroup | str contains $"/($UNIT)") {
         log-note $"quickshell: new QML files, changed library scripts or renamed inline components, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
