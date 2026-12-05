@@ -20,8 +20,6 @@ BarIndicator {
 
   property string label: ""
   property var devices: []
-  // a screencast node lives exactly as long as its session, so it lights before the reader links
-  property bool litByDevice: false
 
   readonly property var readers: {
     var out = []
@@ -42,7 +40,7 @@ BarIndicator {
     return names
   }
 
-  active: readers.length > 0 || (litByDevice && devices.length > 0)
+  active: readers.length > 0
   foreground: Colors.semantic.recording
   tooltipText: readerNames.length > 0 ? label + " :: " + readerNames.join(", ") : label
 

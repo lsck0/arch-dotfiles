@@ -1,7 +1,8 @@
 # Import through `path self | path expand | path dirname` so ~/.local/bin links reach it; other modules by repo path.
 
-# the installed shell dir this file sits in, wherever XDG_CONFIG_HOME put it
-export const SHELL_CONFIG = path self ../..
+# the installed shell dir under XDG_CONFIG_HOME, never `path self`: a ~/.local/bin link runs this file from the
+# checkout, where no shell instance runs, so IPC found none and the pickers fell back to bemenu
+export const SHELL_CONFIG = ($nu.default-config-dir | path dirname | path join quickshell)
 const IPC_TIMEOUT = "3s"
 const DOTFILES_DEFAULT = "projects/arch-dotfiles"
 const PERCENT_MAX = 100

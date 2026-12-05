@@ -122,6 +122,8 @@ BarWidget {
       out.push(km)
     return out
   }
+  // the map is centred on home, so it stays off the stream: hidden while OBS is live or its state unknown
+  readonly property bool radarShown: !ObsProcess.live
   property int radarIndex: 0
   onRadarChanged: radarIndex = 0
   property bool radarPlaying: true
@@ -289,7 +291,7 @@ BarWidget {
     Timer {
       interval: 250
       repeat: true
-      running: panel.visible && root.radarPlaying && root.radarFrames.length > 1
+      running: panel.visible && root.radarShown && root.radarPlaying && root.radarFrames.length > 1
       onTriggered: root.radarIndex = (root.radarIndex + 1) % root.radarFrames.length
     }
 
@@ -629,14 +631,14 @@ BarWidget {
         }
       }
 
-      PanelSeparator {}
-      PanelSectionHeader { text: "RADAR" + (root.radarSpanKm > 0 ? " :: " + root.radarSpanKm + " km across" : "") }
+      PanelSeparator { visible: root.radarShown }
+      PanelSectionHeader { visible: root.radarShown; text: "RADAR" + (root.radarSpanKm > 0 ? " :: " + root.radarSpanKm + " km across" : "") }
 
       Item {
         id: radarBox
         width: parent.width
         height: Math.round(width * 0.62)
-        visible: root.radarFrames.length > 0
+        visible: root.radarShown && root.radarFrames.length > 0
         clip: true
 
         readonly property real imgSize: width
@@ -945,7 +947,7 @@ BarWidget {
 
       Row {
         width: parent.width
-        visible: root.radarFrames.length > 0
+        visible: root.radarShown && root.radarFrames.length > 0
         spacing: Style.spacing.xs
 
         Button {
@@ -990,7 +992,7 @@ BarWidget {
 
       Label {
         width: parent.width
-        visible: root.radarFrames.length === 0
+        visible: root.radarShown && root.radarFrames.length === 0
         text: radarProc.running ? "> LOADING RADAR" : "> RADAR UNAVAILABLE"
         dim: true
         caption: true
@@ -999,7 +1001,7 @@ BarWidget {
       Item {
         width: parent.width
         readonly property bool sourceShown: root.radarFrames.length > 0 && root.radarAttribution !== ""
-        visible: sourceShown || radarPressure.text !== ""
+        visible: root.radarShown && (sourceShown || radarPressure.text !== "")
         implicitHeight: radarSource.implicitHeight
 
         // the radar and topography sources' licences require their attribution next to the image

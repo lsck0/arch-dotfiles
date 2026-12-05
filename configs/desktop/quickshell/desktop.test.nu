@@ -711,7 +711,7 @@ const QML_ERROR = '\bERROR\b|TypeError|ReferenceError|is not a type|Unable to as
 # environment, not the shell: no pipewire offline
 const QML_ERROR_EXPECTED = 'pipewire context'
 # PrivacyIndicator binds Pipewire's nodes: without a pipewire context its subtypes fail to build (the live bar has one)
-const QML_ERROR_NO_PIPEWIRE = 'indicators/(Camera|ScreenShare)\.qml\[\d+:\d+\]: PrivacyIndicator is not a type'
+const QML_ERROR_NO_PIPEWIRE = 'indicators/Camera\.qml\[\d+:\d+\]: PrivacyIndicator is not a type'
 const SESSION_TOOLS = [quickshell dbus-run-session unshare]
 
 def session-env [root: path]: nothing -> list<string> {

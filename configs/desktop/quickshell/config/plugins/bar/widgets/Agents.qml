@@ -43,7 +43,8 @@ BarWidget {
     return Qt.formatDateTime(when, sameDay ? Util.timeFormat : Util.dayFormat + " " + Util.timeFormat)
   }
 
-  visible: hasUsage || errorText !== ""
+  // off the stream: hidden while OBS is live or its state unknown, like the desktop's agenda and notes
+  visible: (hasUsage || errorText !== "") && !ObsProcess.live
 
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
