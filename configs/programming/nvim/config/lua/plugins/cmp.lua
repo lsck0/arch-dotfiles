@@ -73,6 +73,10 @@ return {
                         return true
                     end,
                 },
+                -- unmapped, these open vim's own keyword popup over blink's, where Enter is a plain newline
+                ["<C-n>"] = { "show", "select_next" },
+                ["<C-p>"] = { "show", "select_prev" },
+                ["<C-y>"] = { "select_and_accept" },
                 ["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
                 ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
                 ["<Down>"] = { "select_next", "fallback" },
