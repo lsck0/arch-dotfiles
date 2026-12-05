@@ -48,6 +48,7 @@ Item {
   property bool noticeIsError: false
   property bool updateArmed: false
   readonly property string updateArmedNotice: "press CTRL+SHIFT+U again to sync"
+  readonly property int updateArmedMs: 3000
 
   readonly property string dot: Paths.bin("dot")
   // the query scored once, shared by the section counts and the rows
@@ -63,8 +64,21 @@ Item {
   readonly property var queued: Object.keys(pending).filter(function (id) { return pending[id].option.apply !== "live" })
   readonly property string queuedNeeds: Schema.strongestApply(queued.map(function (id) { return root.pending[id].option }))
 
+  // what Enter does at the cursor; a check row and a read-only option have nothing to do
+  readonly property string enterHint: {
+    if (root.pane !== "rows") return "open"
+    if (!cursorRow) return ""
+    if (cursorRow.kind === "toggle") return "toggle"
+    if (cursorRow.kind === "launch") return "open"
+    if (cursorRow.kind === "action") return "run"
+    if (cursorRow.kind === "drift") return root.choiceOf(cursorRow)
+    if (cursorRow.kind === "option" && cursorRow.option.type !== "fixed") return root.expandedId ? "pick" : "edit"
+    return ""
+  }
+
   readonly property var hints: {
-    var out = [["TAB", "pane"], ["TYPE", root.expandedId ? "filter" : "search"], ["ENTER", "edit"]]
+    var out = [["TAB", "pane"], ["TYPE", root.expandedId ? "filter" : "search"]]
+    if (root.enterHint) out.push(["ENTER", root.enterHint])
     if (root.pane === "rows" && cursorRow && root.adjustable(cursorRow)) out.push(["</>", "change"])
     var optionAtCursor = root.pane === "rows" && cursorRow && cursorRow.kind === "option" ? cursorRow : null
     if (optionAtCursor && Schema.resettable(optionAtCursor.option)) out.push(["CTRL+R", "reset"])
@@ -211,7 +225,7 @@ Item {
 
   Timer {
     id: updateDisarm
-    interval: 3000
+    interval: root.updateArmedMs
     onTriggered: {
       root.updateArmed = false
       if (root.notice === root.updateArmedNotice) root.notice = ""
@@ -706,6 +720,15 @@ Item {
     function onChanged(script) { if (root.opened) statusProc.refresh() }
   }
 
+  // a check's level column, as wide as its widest level under the cursor mark, so the text never runs beneath it
+  TextMetrics {
+    id: levelColumn
+    font.family: Style.font.family
+    font.pixelSize: Style.font.caption
+    font.bold: true
+    text: "> [pending]"
+  }
+
   IpcHandler {
     target: "settings"
     function toggle(): string { root.toggle(); return "ok" }
@@ -743,7 +766,7 @@ Item {
         width: Style.space(200) - root.barGutter
         model: root.sections
         clip: true
-        spacing: Style.spacing.xxs
+        spacing: Style.spacing.xs
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ListScrollBar { list: sectionList }
         fade: sectionFade
@@ -768,12 +791,7 @@ Item {
 
           HudFrame { shown: sectionRow.hasCursor }
 
-          Rectangle {
-            visible: sectionRow.current
-            width: Style.selectedBorderWidth
-            height: parent.height
-            color: Style.selectedMarkColor(Colors.menu.text, Colors.accent)
-          }
+          SelectedMark { visible: sectionRow.current }
 
           Label {
             anchors.left: parent.left
@@ -825,21 +843,11 @@ Item {
         rowHeight: Style.row.list
       }
 
-      Rectangle {
-        id: divider
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.left: sectionList.right
-        anchors.leftMargin: root.barGutter + Style.spacing.md
-        width: Style.normalBorderWidth
-        color: Colors.edge
-      }
-
       Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.left: divider.right
-        anchors.leftMargin: Style.spacing.md
+        anchors.left: sectionList.right
+        anchors.leftMargin: root.barGutter + Style.spacing.xl
         anchors.right: parent.right
 
         Label {
@@ -862,10 +870,10 @@ Item {
           anchors.right: parent.right
           anchors.rightMargin: root.barGutter
           anchors.bottom: pendingBar.top
-          anchors.bottomMargin: pendingBar.visible ? Style.spacing.sm : 0
+          anchors.bottomMargin: pendingBar.visible ? Style.spacing.lg : 0
           model: root.rows
           clip: true
-          spacing: Style.spacing.xxs
+          spacing: Style.spacing.xs
           boundsBehavior: Flickable.StopAtBounds
           ScrollBar.vertical: ListScrollBar { list: rowList }
           fade: rowFade
@@ -898,7 +906,7 @@ Item {
               id: headerRow
               PanelSectionHeader {
                 text: slot.modelData.text
-                topPadding: slot.index > 0 ? Style.spacing.md : Math.ceil(fontSize * 0.15)
+                topPadding: slot.index > 0 ? Style.spacing.lg : Math.ceil(fontSize * 0.15)
               }
             }
 
@@ -971,6 +979,7 @@ Item {
 
                 implicitHeight: Math.max(Style.row.list, checkText.implicitHeight + Style.spacing.sm * 2)
                 hasCursor: slot.hasCursor
+                hovered: checkMouse.containsMouse
 
                 Label {
                   id: checkLevel
@@ -978,7 +987,7 @@ Item {
                   anchors.leftMargin: Style.spacing.md
                   anchors.top: parent.top
                   anchors.topMargin: Style.spacing.sm
-                  width: Style.space(70)
+                  width: Math.ceil(levelColumn.advanceWidth)
                   text: slot.mark + "[" + parent.check.level.toLowerCase() + "]"
                   color: parent.levelColor
                   caption: true
@@ -999,7 +1008,9 @@ Item {
                 }
 
                 MouseArea {
+                  id: checkMouse
                   anchors.fill: parent
+                  hoverEnabled: true
                   onClicked: root.focusRow(slot.index)
                 }
               }
@@ -1007,15 +1018,48 @@ Item {
 
             Component {
               id: actionRow
-              PanelRow {
-                label: slot.mark + slot.modelData.name
-                trailing: slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
-                on: slot.hasCursor
+              // laid out like a toggle row, so every kind in the list shares one label and value column
+              CursorFill {
+                implicitHeight: Style.row.list
                 enabled: slot.modelData.kind === "launch" || !systemProc.running
-                onActivated: {
-                  root.focusRow(slot.index)
-                  if (slot.modelData.kind === "launch") root.launch(slot.modelData)
-                  else root.runSystem(slot.modelData, "")
+                opacity: enabled ? 1 : Style.emphasis.disabled
+                hasCursor: slot.hasCursor
+                hovered: actionMouse.containsMouse && enabled
+
+                Label {
+                  anchors.left: parent.left
+                  anchors.leftMargin: Style.spacing.md
+                  anchors.right: actionDetail.left
+                  anchors.rightMargin: Style.spacing.md
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: slot.mark + slot.modelData.name
+                  color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                  font.capitalization: Font.AllUppercase
+                  font.letterSpacing: Style.labelTracking
+                  elide: Text.ElideRight
+                }
+
+                Label {
+                  id: actionDetail
+                  anchors.right: parent.right
+                  anchors.rightMargin: Style.spacing.md
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
+                  dim: true
+                  highlighted: slot.hasCursor || actionMouse.containsMouse
+                  caption: true
+                }
+
+                MouseArea {
+                  id: actionMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: {
+                    root.focusRow(slot.index)
+                    if (slot.modelData.kind === "launch") root.launch(slot.modelData)
+                    else root.runSystem(slot.modelData, "")
+                  }
                 }
               }
             }
@@ -1162,9 +1206,7 @@ Item {
           anchors.right: parent.right
           anchors.bottom: parent.bottom
           visible: root.queued.length > 0 || root.notice !== "" || root.systemPending
-          spacing: Style.spacing.xs
-
-          PanelSeparator {}
+          spacing: Style.spacing.sm
 
           Item {
             width: parent.width

@@ -1,13 +1,40 @@
 use module.nu *
 
-export const meta = {packages: {pacman: [opam]}}
+export const meta = {deps: [core/zsh], packages: {pacman: [opam]}}
+
+# the shell sources opam-init's variables.sh, which puts this switch's bin on PATH
+const SWITCH = "default"
+# 2026-12-05, the newest releases that build together on this compiler; bump deliberately
+const COMPILER = "ocaml-base-compiler.5.5.2"
+const PACKAGES = [dune.3.25.0 ocaml-lsp-server.1.28.1 ocamlformat.0.30.0]
+# ocaml-lsp-server and ocamlformat compile with their dependencies
+const BUILD_TIMEOUT = 60min
 
 export def link [cfg: record] {
     let root = $env.OPAMROOT? | default ($nu.home-dir | path join .opam)
-    exec opam-init [opam init --no-setup] --creates ($root | path join config) --network
+    let config = $root | path join config
+    let switch_config = $root | path join $SWITCH .opam-switch switch-config
+    # opam keeps one directory per installed package version: a bump has no matching one yet, so the install runs
+    let installed = $root | path join $SWITCH .opam-switch packages
+    let compiler = $installed | path join $COMPILER
+    [
+        (exec opam-init [opam init --bare --no-setup] --creates $config --network)
+        (exec opam-switch [fence opam switch create $SWITCH $COMPILER -y] --creates $switch_config
+            --requires $config --network --timeout $BUILD_TIMEOUT)
+        # an older init left the switch's invariant at any ocaml, so an install could move the compiler
+        (exec opam-invariant [opam switch set-invariant --switch $SWITCH -y $COMPILER] --key $COMPILER
+            --requires $switch_config)
+        (exec $"opam-install ($COMPILER)" [fence opam install --switch $SWITCH -y $COMPILER] --creates $compiler
+            --requires $switch_config --network --timeout $BUILD_TIMEOUT)
+        ($PACKAGES | each {|p|
+            # named by its version: a bump orphans the old install, whose undo removes only that pinned version
+            (exec $"opam-install ($p)" [fence opam install --switch $SWITCH -y $p] --creates ($installed | path join $p)
+                --undo [opam remove --switch $SWITCH -y $p] --requires $compiler --network --timeout $BUILD_TIMEOUT)
+        })
+    ]
 }
 
+# the repository index only: an upgrade would move the pinned packages
 export def update [cfg: record]: nothing -> nothing {
     ^opam update
-    ^opam upgrade -y
 }

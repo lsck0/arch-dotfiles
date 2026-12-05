@@ -226,7 +226,7 @@ Item {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.top: parent.top
-      spacing: Style.spacing.sm
+      spacing: Style.spacing.xl
 
       Row {
         id: chips
@@ -245,8 +245,6 @@ Item {
           }
         }
       }
-
-      PanelSeparator {}
 
       Column {
         width: parent.width
@@ -368,8 +366,6 @@ Item {
           }
         }
       }
-
-      PanelSeparator {}
 
       Column {
         width: parent.width

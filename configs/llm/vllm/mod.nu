@@ -42,7 +42,7 @@ export const options = {
     context: {
         type: int
         default: 65536
-        doc: "The context window vllm serves; Hermes needs 64000. Past the model's native 32768 it switches on YaRN rope scaling"
+        doc: "The context window vllm serves; Hermes needs 64000. Past 40960, the model config's max_position_embeddings, it switches on YaRN rope scaling"
         label: "Context window"
         min: 4096
         max: 131072
@@ -76,6 +76,10 @@ const VRAM_MIN = 12GiB
 const NATIVE_CONTEXT = 32768
 const MAX_POSITIONS = 40960
 const SHARE_STEP = 0.05
+# written only by system, so a user-layer reader sees whether vllm serves
+const SOCKET_UNIT = "/etc/systemd/system/vllm.socket"
+# how long the proxy stays up when vllm did not start, refusing clients until the next request retries
+const PROXY_IDLE_DOWN = "10s"
 const STUB_SOURCE = "scripts/mpi-cxx-stub.c"
 const UV_EXCLUDES = "scripts/uv-excludes.txt"
 # the only sdists root may build (rocm: the ROCm wheels' meta package); any new one fails the step by name
@@ -86,6 +90,11 @@ export def detect [cfg: record]: nothing -> record {
     if $gpu == null or $gpu.vram < $VRAM_MIN { return {gpu_memory_utilization: null} }
     let share = ($gpu.vram - $DESKTOP_VRAM) / $gpu.vram / $SHARE_STEP | math floor | $in * $SHARE_STEP
     {gpu_memory_utilization: ([([$share 0.1] | math max) 0.95] | math min | math round --precision 2)}
+}
+
+# Whether vllm listens on 127.0.0.1:8000: system installs nothing without a ROCm GPU and a share.
+export def served [cfg: any]: nothing -> bool {
+    ($cfg.enable? | default false) and $cfg.gpu_memory_utilization? != null and ($SOCKET_UNIT | path exists)
 }
 
 def rocm-gpu []: nothing -> bool {
@@ -109,13 +118,14 @@ export def system [cfg: record] {
     let share = $cfg.gpu_memory_utilization | into string --decimals 2
     let gpu = gpu-list | where vendor == amd | get --optional 0
     # address the card by its stable PCI id, not cardN, which depends on probe order across boots
-    let perf_path = if $gpu == null { "/nonexistent" } else {
+    let device = if $gpu == null { "/nonexistent" } else {
         let pci = $gpu.by_path | path basename | str replace --regex '^pci-(.+)-render$' '$1'
-        $"/sys/bus/pci/devices/($pci)/power_dpm_force_performance_level"
+        $"/sys/bus/pci/devices/($pci)"
     }
     let values = {
         MODEL: $cfg.model, MODEL_REVISION: $cfg.model_revision, GPU_MEMORY_UTILIZATION: $share
-        TOOL_CALL_PARSER: $cfg.tool_call_parser, REASONING_PARSER: $cfg.reasoning_parser, PERF_LEVEL_PATH: $perf_path
+        TOOL_CALL_PARSER: $cfg.tool_call_parser, REASONING_PARSER: $cfg.reasoning_parser, DEVICE_PATH: $device
+        PERF_LEVEL_PATH: ($device | path join power_dpm_force_performance_level)
         KV_CACHE_DTYPE: $cfg.kv_cache_dtype, MAX_MODEL_LEN: $cfg.context, ROPE_ARGS: (rope-args $cfg)
         ROCM_LIBS: (rocm-libs)
     }
@@ -128,7 +138,8 @@ export def system [cfg: record] {
         (step model-fetch $cfg.model $cfg.model_revision --key $"($cfg.model)@($cfg.model_revision)" --network
             --timeout 90min --requires ($PREFIX | path join venv bin hf))
         (file-copy scripts/unit-wait-ready.nu /usr/local/bin/vllm-wait-ready --mode 755)
-        (unit-file services/vllm-proxy.service --values {IDLE_MIN: $cfg.idle_min})
+        (file-copy scripts/vram-check.nu /usr/local/bin/vllm-vram-check --mode 755)
+        (unit-file services/vllm-proxy.service --values {IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN})
         (unit-file services/vllm.service --values $values --then [
             systemctl try-restart vllm.service
         ])

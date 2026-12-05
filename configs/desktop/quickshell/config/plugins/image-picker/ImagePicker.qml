@@ -74,7 +74,7 @@ Item {
   property var filterOrder: []
   readonly property int filteredCount: filterOrder.length
   property var imageArray: []
-  readonly property color unselectedBorder: Util.alpha(Colors.foreground, 0.28)
+  readonly property color unselectedBorder: Util.alpha(Colors.foreground, Style.surface.edgeAlpha)
   property int expandedWidth: Style.space(768)
   property int expandedHeight: Style.space(475)
   property int sliceWidth: Style.space(108)
@@ -103,7 +103,7 @@ Item {
   function currentLabel() {
     var tile = recentTiles[recentHovered >= 0 ? recentHovered : recentIndex]
     if (tile) return tile.label
-    if (!selected) return filterText ? "No matches" : ""
+    if (!selected) return filterText ? "> NO MATCH" : ""
     return ImagePickerModel.labelForImage(selected)
   }
 

@@ -17,7 +17,8 @@
 - Telemetry off for every agent and editor. One exception, opt-in per machine: `programming/claude`'s
   `remote_control` option, since remote control needs the feature flags that `DO_NOT_TRACK` and `DISABLE_TELEMETRY`
   switch off; on, both are lifted for claude alone. An agent that asks for consent at its first prompt gets the
-  answer declared (`programming/hermes` `SETTINGS`), or its unattended sessions hang on the dialog.
+  answer declared (`programming/hermes`'s `settings`, `telemetry.shared_metrics`), or its unattended sessions hang on
+  the dialog.
 - `programming/claude` denies the agent's file tools the credentials (`SECRET_READS_*`: `configs/secrets/keys`, the
   git-crypt key, ssh and gpg keys, tool tokens). A module still reads its secret in its own code; an agent works with
   the names (`l-dotfiles-secrets-access`).

@@ -56,3 +56,4 @@ CursorFill 1.0 CursorFill.qml
 FilterListKeys 1.0 FilterListKeys.qml
 ToastList 1.0 ToastList.qml
 ListRow 1.0 ListRow.qml
+SelectedMark 1.0 SelectedMark.qml

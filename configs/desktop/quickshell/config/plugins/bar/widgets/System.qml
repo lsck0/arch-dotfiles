@@ -95,6 +95,11 @@ BarWidget {
     return Util.level(t, tempThresholds)
   }
 
+  // the bar rests on cpu and temperature; memory, gpu and vram join it only past their warning, the panel holds them all
+  function loadWarns(pct) {
+    return statsReceived && pct >= Util.loadThresholds[1]
+  }
+
   implicitWidth: label.implicitWidth + Style.bar.itemPaddingX * 2
   onStatsIntervalSChanged: {
     statsProc.running = false
@@ -168,23 +173,27 @@ BarWidget {
     }
 
     Stat {
+      visible: root.loadWarns(root.memPct)
       glyph: "\u{efc5}"
       widest: root.memText(root.stats.memTotalGb, root.stats.memTotalGb)
       value: root.memText(root.stats.memUsedGb, root.stats.memTotalGb)
+      tint: root.critLoad(root.memPct)
     }
 
     Stat {
-      visible: root.hasGpuPct
+      visible: root.hasGpuPct && root.loadWarns(root.stats.gpuPct)
       glyph: "\u{f08ae}"
       widest: "99%"
       value: root.stats.gpuPct + "%"
+      tint: root.critLoad(root.stats.gpuPct)
     }
 
     Stat {
-      visible: root.hasVram
+      visible: root.hasVram && root.loadWarns(root.vramPct)
       glyph: "\u{f061a}"
       widest: Util.bytesOf(root.stats.vramTotalMb * Util.bytesPerMib, root.stats.vramTotalMb * Util.bytesPerMib)
       value: Util.bytesOf(root.stats.vramUsedMb * Util.bytesPerMib, root.stats.vramTotalMb * Util.bytesPerMib)
+      tint: root.critLoad(root.vramPct)
     }
 
     Stat {
@@ -226,7 +235,7 @@ BarWidget {
         }
 
         Meter {
-          label: "TMP"
+          label: "TEMP"
           history: root.tempHist
           fraction: root.stats.tempC / 100
           tint: root.critTemp(root.stats.tempC)

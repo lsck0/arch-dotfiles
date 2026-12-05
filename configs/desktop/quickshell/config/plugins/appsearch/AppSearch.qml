@@ -488,7 +488,7 @@ Item {
       height: pageRows * rowPitch - spacing
       clip: true
       model: root.rows
-      spacing: Style.spacing.xxs
+      spacing: Style.spacing.xs
       boundsBehavior: Flickable.StopAtBounds
       ScrollBar.vertical: ListScrollBar { id: resultBar; list: resultList }
       fade: resultFade
@@ -568,6 +568,9 @@ Item {
               width: parent.width
               visible: text.length > 0
               text: rowDelegate.modelData.sub
+              // an app's description waits for the cursor or the pointer; the other modes' lines are their content
+              opacity: rowDelegate.modelData.kind !== "app" || rowDelegate.selected || rowMouse.containsMouse ? 1 : 0
+              FadeBehavior on opacity {}
               color: rowDelegate.selected ? Colors.menu.selectedText : Colors.textDim
               caption: true
               elide: Text.ElideRight

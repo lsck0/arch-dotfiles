@@ -11,3 +11,9 @@ export def link [cfg: record] {
         (unit-switch auto-vpn.service $wanted --now)
     ]
 }
+
+export def system [cfg: record] {
+    if (unit-installed proton.VPN.service) {
+        dropin proton.VPN.service services/proton-vpn-kernel-headers.conf --name 10-kernel-headers.conf
+    }
+}

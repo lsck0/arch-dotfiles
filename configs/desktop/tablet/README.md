@@ -46,8 +46,8 @@ sudo systemctl stop tablet-driver && sudo scripts/tablet-driver.py --calibrate 2
 
 A few things to watch out for.
 
-- The output mapping is `input:tablet:output` in `hyprland_input.lua`. It is global, never per device, since the `-1`
-  suffixes move.
+- The output mapping is `input:tablet:output` in `hyprland_input.lua`. It is global, never per device, since the
+  compositor's `-1` suffix on the two pen interfaces is unstable.
 - `hyprctl keyword` fails on the Lua config. Use `hyprctl eval` or edit the Lua.
 - In udev, `ATTRS`/`KERNELS` keys must match one parent. libinput unions `ID_INPUT_*` of the event node and its parent.
 - After a rules change, reload is not enough and `USBDEVFS_RESET` keeps the old nodes. Unbind and rebind the usbhid

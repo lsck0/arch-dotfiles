@@ -67,6 +67,7 @@ setopt sharehistory
 
 path+=("$HOME/.cargo/bin")
 path+=("$HOME/.ghcup/bin")
+path+=("$HOME/.local/share/coursier/bin")
 path+=("${GOPATH:-$HOME/.local/share/go}/bin")
 path+=("$HOME/.jai/bin")
 # again after /etc/profile.d (nix) prepended its own dirs past zshenv

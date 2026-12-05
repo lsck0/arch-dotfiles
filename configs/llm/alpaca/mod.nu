@@ -1,4 +1,5 @@
 use module.nu *
+use ../vllm/mod.nu [served]
 use ../ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT LONG_CONTEXT_TOKENS]
 
 export const meta = {
@@ -30,11 +31,7 @@ export def link [cfg: record] {
     if (^flatpak info $APP | complete).exit_code != 0 { return [] }
     # llm/vllm may install nothing (no rocm gpu, no share): its socket unit tells, so no instance hits a dead port
     let vllm = $cfg.deps."llm/vllm"
-    let served = (
-        ($vllm.enable? | default false) and $vllm.gpu_memory_utilization? != null
-        and ("/etc/systemd/system/vllm.socket" | path exists)
-    )
-    let vllm_model = if $served { $vllm.model | default "" } else { "" }
+    let vllm_model = if (served $vllm) { $vllm.model | default "" } else { "" }
     let keep_alive_s = $cfg.deps."llm/ollama".keep_alive_min * 1min / 1sec | into int
     [
         (step seed $vllm_model ($keep_alive_s | into string) --done=(seeded $vllm_model $keep_alive_s))

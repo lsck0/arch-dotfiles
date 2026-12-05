@@ -323,8 +323,9 @@ function systemEntries(status, needle, fuzzy) {
     return !needle || contains(needle, fields([r.name, r.module, r.level], [systemLabel], [r.text, r.detail, r.target]), fuzzy)
   }
   var out = []
-  var passed = function (c) { return c.level === "ok" ? 1 : 0 }
-  checks.sort(function (a, b) { return passed(a) - passed(b) })
+  // dot status's own order: failing, then notes, then passing
+  var rank = function (c) { return c.level === "FAIL" ? 0 : c.level === "ok" ? 2 : 1 }
+  checks.sort(function (a, b) { return rank(a) - rank(b) })
   var groups = [["actions", actions], ["edited since apply", drift],
     ["status", [{ kind: "check", id: systemId + ".generation", level: "info", name: "generation", text: status.generation || "" }]
       .concat(pending, checks)]]

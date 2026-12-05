@@ -80,10 +80,11 @@ BorderSurface {
 
   borderSpec: isAction ? (activeFocus ? Border.flat(Util.alpha(foreground, Style.focusBorderAlpha), Style.focusBorderWidth) : Border.none())
     : isChip ? (focused ? Border.flat(Util.alpha(Style.focusStateColor(Colors.foreground, Colors.accent), Style.focusBorderAlpha), Style.focusBorderWidth)
-      : hot && !selected ? Border.flat(Style.hoverBorderColor, Style.hoverBorderWidth)
+      : hasCursor && !selected ? Border.flat(Style.hoverBorderColor, Style.hoverBorderWidth)
       : Border.none())
     : _showFocusRing ? _focusBorderSpec
-    : hot && (isPlain || bordered) ? _hoverBorderSpec
+    // a pointer hover is the fill alone; the keyboard cursor also takes the outline, so it reads without a pointer
+    : (hasCursor && enabled || hot && bordered) && (isPlain || bordered) ? _hoverBorderSpec
     : selected && isPlain ? (Style.selectedBorderWidth > 0 ? _selectedBorderSpec : (bordered ? _normalBorderSpec : Border.none()))
     : bordered ? _normalBorderSpec
     : Border.none()
@@ -118,12 +119,7 @@ BorderSurface {
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)
 
   // a selected chip is marked like an on PanelRow: its fill and a bar on the left edge, no outline
-  Rectangle {
-    visible: root.isChip && root.selected
-    width: Style.selectedBorderWidth
-    height: parent.height
-    color: Style.selectedMarkColor(root.foreground, root.accent)
-  }
+  SelectedMark { visible: root.isChip && root.selected; foreground: root.foreground; accent: root.accent }
 
   PanelToolTip {
     visible: root.tooltipText !== "" && mouseArea.containsMouse

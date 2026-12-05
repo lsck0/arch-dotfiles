@@ -185,6 +185,9 @@ return {
             }, native_attach)
             dap.configurations.cpp = dap.configurations.c
             dap.configurations.asm = dap.configurations.c
+            dap.configurations.nim = dap.configurations.c
+            dap.configurations.odin = dap.configurations.c
+            dap.configurations.zig = dap.configurations.c
 
             -- runs in dap's coroutine; the binary comes from cargo's artifact list (workspace members, target-dir)
             local function cargo_build_binary()

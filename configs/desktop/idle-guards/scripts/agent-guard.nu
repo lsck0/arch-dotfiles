@@ -9,7 +9,8 @@ const INHIBIT_LID = "handle-lid-switch"
 const BATTERY_DISCHARGING = "Discharging"
 # logind drops an inhibitor when its process is gone, a moment after the kill
 const RELEASE_SETTLE = 500ms
-# every hook rewrites the claim; a subagent count with an older claim lost its stop hook and would hold up for good
+# only the start hooks rewrite the claim; a subagent count with an older claim lost its stop hook and would hold up for
+# good, so a subagent running longer than this with no start hook after it stops counting
 const AGENTS_TTL = 30min
 
 def state-dir []: nothing -> path {

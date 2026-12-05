@@ -171,11 +171,13 @@ ebgaramond-otf
 ecgen
 elan-lean
 element-desktop
+elixir
 emacs
 emscripten
 endlessh-git
 enola
 entr
+erlang
 espeak-ng
 ethtool
 exiled-exchange-2-bin
@@ -244,6 +246,7 @@ github-cli
 github-copilot-cli
 github-desktop-bin
 gitleaks
+gleam
 glfw
 glm
 glow
@@ -265,6 +268,7 @@ gparted
 gpg-tui
 gping
 gpu-screen-recorder
+gradle
 grafana-alloy-bin
 graphviz
 grex
@@ -345,6 +349,7 @@ kitty
 kleopatra
 kmon
 knockd
+kotlin
 kpat
 krita
 kscreen
@@ -478,6 +483,7 @@ netscanner
 networkmanager
 nftables
 nikto
+nim
 ninja
 nix
 nmap
@@ -507,11 +513,13 @@ obs-studio
 obs-vkcapture
 obsidian
 odin
+odinfmt
 oh-my-zsh-git
 oha
 okular
 ollama
 ollama-rocm
+ols
 omarchy-share-picker-git
 onefetch
 onlyoffice-bin
@@ -653,6 +661,7 @@ rawtherapee
 raylib
 rcon-cli
 reaver
+rebar3
 renderdoc
 reptyr
 responder
@@ -681,6 +690,7 @@ samply
 sane
 sane-airscan
 sbctl
+sbt
 scanmem
 sccache
 scx-scheds

@@ -40,9 +40,9 @@ export const options = {
     notification_normal_s: {type: int, default: 8, doc: "Seconds a normal popup stays at least; critical ones stay until dismissed", label: "Normal popup", group: notifications, min: 1, max: 120, apply: live, scope: user}
     notification_max_s: {type: int, default: 30, doc: "Seconds a popup stays at most, whatever its sender asks", label: "Popup at most", group: notifications, min: 1, max: 600, apply: live, scope: user}
     notification_history_max: {type: int, default: 30, doc: "Notifications kept in the history", label: "History", group: notifications, min: 1, max: 500, apply: live, scope: user}
-    fx_glow: {type: float, default: 0.22, doc: "Accent glow around text and edges", label: "Glow", group: effects, min: 0.0, max: 1.0, step: 0.01, apply: live, scope: user}
-    fx_scanlines: {type: float, default: 0.06, doc: "Opacity of the scanline overlay", label: "Scanlines", group: effects, min: 0.0, max: 0.3, step: 0.01, apply: live, scope: user}
-    fx_flicker: {type: float, default: 0.02, doc: "CRT brightness flicker", label: "Flicker", group: effects, min: 0.0, max: 0.1, step: 0.01, apply: live, scope: user}
+    fx_glow: {type: float, default: 0.12, doc: "Accent glow around text and edges", label: "Glow", group: effects, min: 0.0, max: 1.0, step: 0.01, apply: live, scope: user}
+    fx_scanlines: {type: float, default: 0.0, doc: "Opacity of the scanline overlay", label: "Scanlines", group: effects, min: 0.0, max: 0.3, step: 0.01, apply: live, scope: user}
+    fx_flicker: {type: float, default: 0.0, doc: "CRT brightness flicker", label: "Flicker", group: effects, min: 0.0, max: 0.1, step: 0.01, apply: live, scope: user}
     fx_matrix_rain: {type: float, default: 0.5, doc: "Glyph rain on the lock screen", label: "Matrix rain", group: effects, min: 0.0, max: 1.0, step: 0.05, apply: live, scope: user}
     fx_corner_brackets: {type: bool, default: true, doc: "Corner brackets on panels and cards", label: "Corner brackets", group: effects, apply: live, scope: user}
     fx_motion: {type: bool, default: true, doc: "Shell animations: glitch, shake, reveals, typing; off as under the power saver", label: "Motion", group: effects, apply: live, scope: user}

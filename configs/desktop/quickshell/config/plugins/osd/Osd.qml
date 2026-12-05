@@ -28,8 +28,8 @@ Item {
   signal launchGlitch()
   readonly property bool launching: !hasProgress && duration === 0 && message !== "" && !logMode
 
-  readonly property int pad: Style.space(16)
-  readonly property int gap: Style.space(16)
+  readonly property int pad: Style.spacing.xl
+  readonly property int gap: Style.spacing.lg
   readonly property int messageGap: Math.round(root.gap * 2 / 3)
   readonly property int barWidth: Style.space(142)
   readonly property int maxMessageWidth: Style.space(190)
@@ -42,9 +42,11 @@ Item {
   readonly property int valueWidth: Math.ceil(Math.max(valueMetrics.advanceWidth, messageMetrics.advanceWidth))
   readonly property int messageWidth: Math.min(Math.ceil(messageMetrics.advanceWidth), root.maxMessageWidth)
   readonly property int logWidth: Math.ceil(logMetrics.advanceWidth)
+  // a launch types its name with the caret behind it, so the card holds both
+  readonly property int caretWidth: root.launching ? Math.ceil(caretMetrics.advanceWidth) : 0
   readonly property int contentWidth: root.logMode ? root.logWidth : root.hasProgress
     ? root.iconWidth + root.gap + root.barWidth + root.gap + root.valueWidth
-    : (root.message === "" ? root.iconWidth : root.iconWidth + root.messageGap + root.messageWidth)
+    : (root.message === "" ? root.iconWidth : root.iconWidth + root.messageGap + root.messageWidth + root.caretWidth)
 
   function show(payload) {
     var next = OsdModel.stateFor(payload)
@@ -148,6 +150,13 @@ Item {
     font.family: Style.font.family
     font.pixelSize: Style.font.body
     text: root.lines.reduce(function(a, b) { return b.length > a.length ? b : a }, "")
+  }
+
+  TextMetrics {
+    id: caretMetrics
+    font.family: Style.font.family
+    font.pixelSize: Style.font.title
+    text: "_"
   }
 
   TextMetrics {
@@ -260,25 +269,32 @@ Item {
             value: root.maxValue > 0 ? root.value / root.maxValue : 0
             color: Colors.accent
           }
-          Label {
+          Row {
             visible: root.message !== ""
-            width: root.hasProgress ? root.valueWidth : root.messageWidth
-            horizontalAlignment: root.hasProgress ? Text.AlignRight : Text.AlignLeft
             anchors.verticalCenter: parent.verticalCenter
-            text: root.launching ? root.message.substring(0, boot.typed) : root.message
-            font: messageMetrics.font
-            color: Colors.popups.text
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
-            styleColor: Util.alpha(Colors.accent, 0.35)
-          }
-          BlinkCaret {
-            visible: root.launching
-            anchors.verticalCenter: parent.verticalCenter
-            prompt: true
-            size: Style.font.title
-            running: root.opened
+
+            Label {
+              id: messageLabel
+              // while a launch types, the label grows with its text and the caret follows it
+              width: root.hasProgress ? root.valueWidth
+                : root.launching ? Math.min(messageLabel.implicitWidth, root.messageWidth) : root.messageWidth
+              horizontalAlignment: root.hasProgress ? Text.AlignRight : Text.AlignLeft
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.launching ? root.message.substring(0, boot.typed) : root.message
+              font: messageMetrics.font
+              color: Colors.popups.text
+              elide: Text.ElideRight
+              maximumLineCount: 1
+              style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
+              styleColor: Util.alpha(Colors.accent, 0.35)
+            }
+            BlinkCaret {
+              visible: root.launching
+              anchors.verticalCenter: parent.verticalCenter
+              prompt: true
+              size: Style.font.title
+              running: root.opened
+            }
           }
         }
       }

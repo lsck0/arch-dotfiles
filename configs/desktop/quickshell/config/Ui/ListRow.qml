@@ -34,12 +34,7 @@ Rectangle {
   Keys.onEnterPressed: root.activated()
   Keys.onSpacePressed: root.activated()
 
-  Rectangle {
-    visible: root.selected
-    width: Style.selectedBorderWidth
-    height: parent.height
-    color: Style.selectedMarkColor(Colors.menu.text, Colors.accent)
-  }
+  SelectedMark { visible: root.selected }
 
   Label {
     id: glyphLabel

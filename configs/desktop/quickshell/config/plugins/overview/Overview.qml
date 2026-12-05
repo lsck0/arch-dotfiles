@@ -33,7 +33,7 @@ Item {
     var list = root.workspacesAll()
     var active = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
     root.selectedIndex = Math.max(0, list.findIndex(function (w) { return w.id === active }))
-    panel.lastPointer = Qt.point(NaN, NaN)
+    pointerGate.reset()
     root.opened = true
     Qt.callLater(function () { keyCatcher.forceActiveFocus() })
     Hyprland.dispatch("hl.dsp.submap(\"overview\")")
@@ -46,11 +46,13 @@ Item {
   }
 
   function move(delta) {
+    pointerGate.reset()
     root.selectedIndex = Math.max(0, Math.min(root.workspaces.length - 1, root.selectedIndex + delta))
   }
 
   function cycle(delta) {
     var n = root.workspaces.length
+    pointerGate.reset()
     if (n > 0) root.selectedIndex = ((root.selectedIndex + delta) % n + n) % n
   }
 
@@ -76,6 +78,11 @@ Item {
     }
   }
 
+  PointerMoveGate {
+    id: pointerGate
+    referenceItem: panel.card
+  }
+
   IpcHandler {
     target: "overview"
     function open(): string { root.open(); return "ok" }
@@ -87,8 +94,6 @@ Item {
 
   OverlayCard {
     id: panel
-
-    property point lastPointer: Qt.point(NaN, NaN)
 
     readonly property int columns: Math.min(root.maxColumns, Math.max(1, root.workspaces.length))
     readonly property int rowCount: Math.ceil(Math.max(1, root.workspaces.length) / columns)
@@ -140,7 +145,7 @@ Item {
       id: grid
       anchors.centerIn: parent
       columns: panel.columns
-      spacing: Style.spacing.md
+      spacing: Style.spacing.lg
       verticalItemAlignment: Grid.AlignVCenter
 
       Repeater {
@@ -164,7 +169,8 @@ Item {
           radius: Style.shape.data
           opacity: panel.boot.rowOpacity(index)
           color: Colors.panelFill
-          borderSpec: Border.controlSpec(selected ? "selected" : "normal", Colors.menu.text, Colors.accent)
+          // a resting tile is its dimmed preview alone; the border marks the selection
+          borderSpec: selected ? Border.controlSpec("selected", Colors.menu.text, Colors.accent) : Border.none()
           clip: true
 
           Repeater {
@@ -187,7 +193,7 @@ Item {
                 anchors.fill: parent
                 color: Colors.surface
                 border.width: Style.surface.borderWidth
-                border.color: Util.alpha(Colors.foreground, Style.normalBorderAlpha)
+                border.color: Util.alpha(Colors.foreground, Style.surface.edgeAlpha)
               }
 
               ScreencopyView {
@@ -221,6 +227,7 @@ Item {
           Rectangle {
             anchors.fill: parent
             z: 3
+            radius: tile.radius
             color: Util.alpha(Colors.background, tile.selected ? 0 : Style.translucency.scrim)
             Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
           }
@@ -231,6 +238,7 @@ Item {
             anchors.top: parent.top
             width: label.implicitWidth + Style.spacing.sm * 2
             height: label.implicitHeight + Style.spacing.xs * 2
+            radius: tile.radius
             color: Colors.panelFill
 
             Label {
@@ -253,11 +261,7 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onPositionChanged: function (mouse) {
-              var p = mapToGlobal(mouse.x, mouse.y)
-              var moved = !isNaN(panel.lastPointer.x)
-                && (Math.abs(p.x - panel.lastPointer.x) >= 1 || Math.abs(p.y - panel.lastPointer.y) >= 1)
-              panel.lastPointer = p
-              if (moved) root.selectedIndex = tile.index
+              if (pointerGate.moved(tile, mouse)) root.selectedIndex = tile.index
             }
             onClicked: root.focusAndClose(tile.modelData.id)
           }

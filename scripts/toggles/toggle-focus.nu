@@ -28,11 +28,15 @@ def main [action: string = "toggle", --json] {
             }
             $states | to nuon | save --force $previous
             # quiet: each part's toast would land in history under the dnd it turns on, then all pop up on leaving
-            with-env {TOGGLES_QUIET: "1"} {
-                $states | where name in $PARTS and state != on | each {|part| try { toggle-run $part.name on o+e> /dev/null } }
-                try { toggle-run color-grading set $GRADING_PRESET o+e> /dev/null }
+            let failed = with-env {TOGGLES_QUIET: "1"} {
+                let parts = $states | where name in $PARTS and state != on | get name
+                    | where {|name| try { toggle-run $name on o+e> /dev/null; false } catch { true } }
+                let grading = try { toggle-run color-grading set $GRADING_PRESET o+e> /dev/null; [] } catch { [color-grading] }
+                $parts ++ $grading
             }
+            # focus is on with the parts that switched; off restores them all from the record above
             state-set focus on
+            if ($failed | is-not-empty) { {said: $"Turned on, without ($failed | str join ', ')"} }
         }
         off: {||
             let states = try { open --raw $previous | from nuon } catch { [] }

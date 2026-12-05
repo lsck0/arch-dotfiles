@@ -133,7 +133,7 @@ Item {
       if (exitCode !== 0 || root.qrSize === 0) {
         root.qrSize = 0
         root.qrRows = []
-        if (root.error === "") root.error = "Could not generate the Wi-Fi QR code"
+        if (root.error === "") root.error = "> QR CODE FAILED"
       }
     }
   }
@@ -148,7 +148,7 @@ Item {
       if (root.pwExpectedStop) return
       if (!root.opened) return
       if (exitCode === 0 && root.password !== "") root.passwordVisible = true
-      else root.passwordError = "Could not read the Wi-Fi password"
+      else root.passwordError = "> PASSWORD READ FAILED"
     }
   }
 

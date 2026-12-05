@@ -66,7 +66,8 @@ Every source is pinned and checked.
 warns on a pin older than 90 days, a pin with no ISO date in a comment on or above its line, like
 `# v1.0.3, 2026-09-11`, and an exception matching nothing.
 
-Still floating, fix when touching the module. Besides the lint's `EXCEPTIONS`, these it cannot see.
+Still floating, fix when touching the module. The lint tracks its own in `EXCEPTIONS` in `pins.test.nu`. These are the
+ones it cannot see.
 
 - mason in `configs/programming/nvim/config/lua/lib/mason_packages.lua`, rustup-managed tools, and Claude Code plugins
   other than caveman.

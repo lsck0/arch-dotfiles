@@ -45,13 +45,13 @@ BarWidget {
   visible: hasNeighbours
   implicitWidth: thickness + pad * 2
 
-  Label {
+  // a group break is room, not a mark: a dot at the faintest emphasis keeps the rhythm without a line through it
+  Rectangle {
     anchors.centerIn: parent
-    text: "::"
-    color: Colors.accentText
-    opacity: Style.emphasis.faint
-    font.letterSpacing: Style.headerTracking
-    layer.enabled: Style.fx.glow > 0
-    layer.effect: Glow {}
+    width: root.thickness * 3
+    height: width
+    radius: width / 2
+    color: Colors.bar.text
+    opacity: Style.emphasis.disabled
   }
 }

@@ -148,8 +148,8 @@ BorderSurface {
       Layout.fillWidth: true
       Layout.leftMargin: root.padX
       Layout.rightMargin: root.padX
-      Layout.topMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
-      Layout.bottomMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
+      Layout.topMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.lg
+      Layout.bottomMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.lg
       spacing: root.collapseRedundantIcon ? 0 : (root.compactGlyph ? Style.spacing.sm : Style.spacing.md)
 
       Item {
@@ -317,7 +317,7 @@ BorderSurface {
     }
   }
 
-  // always on a toast, where a plain click runs the default action instead; on hover in a history row
+  // always on a toast, where a plain click runs the default action instead; on hover or focus in a history row
   Button {
     id: closeMark
     anchors.top: parent.top
@@ -326,11 +326,11 @@ BorderSurface {
     anchors.rightMargin: root.edge + Style.shape.chamfer
     variant: "icon"
     iconText: "\u{f00d}"
-    // a history row shows it only on the hover fill, where dim text is under 4.5:1
+    // a history row shows it only on the hover or focus fill, where dim text is under 4.5:1
     foreground: hot || root.isRow ? Colors.notifications.text : Colors.textDim
     fontSize: Style.font.caption
     visible: opacity > 0
-    opacity: root.hovered || !root.isRow ? 1 : 0
+    opacity: root.hovered || root.activeFocus || !root.isRow ? 1 : 0
     onClicked: root.closeRequested()
 
     Behavior on opacity { NumberAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }

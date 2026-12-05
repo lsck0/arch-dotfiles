@@ -26,7 +26,7 @@ const SEARCH_QUERIES = [
     b th wi bluetooth font theme dark wifi vpn keyboard "caps lock" "screen timeout" wallpaper "monitor scale"
     "night light" printer docker dpi idle browser proxy git
 ]
-# dot status and dot status --json exit 1 when a check fails; plan and apply exit 3 with work pending
+# dot status and dot status --json exit 1 when a check fails; apply exits 3 with work pending
 const EXITS_STATUS = [0 1]
 const EXITS_APPLY = [0 3]
 const EXITS_OK = [0]
@@ -148,7 +148,7 @@ def benches []: nothing -> list<record> {
         # one module after an edit, the inner loop of changing a config: past 2 s the loop drags
         (process-bench apply-one 2000 [$DOT apply $MODULE_CHEAP] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
         # a terminal command run before every apply to see what it would do: a few seconds before it reads as stuck
-        (process-bench plan 3000 [$DOT plan] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench plan 3000 [$DOT plan] $EXITS_OK $RUNS_SLOW $GROUP_DEFAULT)
         # read in a terminal: two seconds before it feels slow for a report
         (process-bench status 2000 [$DOT status] $EXITS_STATUS $RUNS_SLOW $GROUP_DEFAULT)
         # the bar's and failure-notify's health check, on a timer: under a second so it never piles up

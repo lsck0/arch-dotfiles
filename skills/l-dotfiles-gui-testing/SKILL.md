@@ -13,7 +13,7 @@ the pc".
 
 ## Never
 
-These broke Luca's live session before.
+These put Luca's live session at risk.
 
 - Never create an output on the live compositor without asking Luca. On Hyprland 0.57, `hyprctl output create headless`
   and a nested Hyprland on it once killed his live neovide, Firefox, ghostty and quickshell within seconds. The

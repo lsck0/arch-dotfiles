@@ -41,12 +41,7 @@ Rectangle {
 
   Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
 
-  Rectangle {
-    visible: root.on
-    width: Style.selectedBorderWidth
-    height: parent.height
-    color: Style.selectedMarkColor(Colors.menu.text, Colors.accent)
-  }
+  SelectedMark { visible: root.on }
 
   Row {
     id: content

@@ -18,10 +18,10 @@ local JSON_SCHEMAS = {
     },
 }
 
--- taplo 0.10 cannot parse its default catalog (schemastore's): no catalog, only the files named here
+-- taplo 0.10 cannot parse its default catalog (schemastore's): no catalog, only the files named here. Not pyproject:
+-- its relative $refs (hatch.json, maturin.json) send taplo's completion into a stack overflow that aborts the server
 local TOML_SCHEMAS = {
     ["(^|/)Cargo\\.toml$"] = "https://json.schemastore.org/cargo.json",
-    ["(^|/)pyproject\\.toml$"] = "https://json.schemastore.org/pyproject.json",
     ["(^|/)\\.?rustfmt\\.toml$"] = "https://json.schemastore.org/rustfmt.json",
     ["(^|/)\\.?ruff\\.toml$"] = "https://json.schemastore.org/ruff.json",
     ["(^|/)\\.?taplo\\.toml$"] = "https://json.schemastore.org/taplo.json",
@@ -52,6 +52,8 @@ local FORMAT_SKIP_NAMES = { ["lazy-lock.json"] = true }
 -- latexindent takes seconds on a long chapter: formatted after the write, so a save never waits or times out
 local FORMAT_AFTER_SAVE_FILETYPES = { plaintex = true, tex = true }
 local FORMAT_TIMEOUT_MS = 1000
+-- programming/coursier's launchers for metals and scalafmt, off PATH
+local COURSIER_BIN = vim.fs.dirname(vim.fn.stdpath("data")) .. "/coursier/bin/"
 
 return {
     {
@@ -415,8 +417,22 @@ return {
 
             vim.lsp.enable("gdscript")
 
-            -- servers pacman installs (toolchains, python, latex, formatting): mason-lspconfig enables only its own
-            vim.lsp.enable({ "clangd", "ruff", "taplo", "texlab", "tinymist" })
+            -- project.scala and .scala-build root a scala-cli project, else metals runs each file alone;
+            -- the installed scala-cli, else metals downloads its own older one
+            vim.lsp.config("metals", {
+                cmd = { COURSIER_BIN .. "metals" },
+                root_markers = {
+                    "build.sbt",
+                    "build.sc",
+                    { "build.gradle", "build.gradle.kts" },
+                    "pom.xml",
+                    { "project.scala", ".scala-build" },
+                },
+                settings = { metals = { scalaCliLauncher = COURSIER_BIN .. "scala-cli" } },
+            })
+
+            -- servers pacman, opam and coursier install: mason-lspconfig enables only its own
+            vim.lsp.enable({ "clangd", "gleam", "metals", "ocamllsp", "ols", "ruff", "taplo", "texlab", "tinymist" })
 
             -- cobol_ls excluded: mason's config would clobber the custom jar cmd
             require("mason-lspconfig").setup({
@@ -486,6 +502,11 @@ return {
                     return not table.concat(vim.api.nvim_buf_get_lines(ctx.buf, 0, -1, false), "\n"):find("@[A-Z_]+@")
                 end,
             }
+            -- scalafmt refuses to run without a config naming its version
+            formatters.scalafmt = {
+                command = COURSIER_BIN .. "scalafmt",
+                prepend_args = personal({ ".scalafmt.conf" }, "--config=", "scalafmt.conf"),
+            }
             formatters.php_cs_fixer = {
                 prepend_args = function(_, ctx)
                     local configs = { ".php-cs-fixer.php", ".php-cs-fixer.dist.php" }
@@ -503,12 +524,21 @@ return {
                 clojure = { "cljfmt" },
                 cpp = { "clang-format" },
                 cs = { "csharpier" },
+                eelixir = { "mix" },
+                elixir = { "mix" },
+                fsharp = { "fantomas" },
+                gleam = { "gleam" },
                 go = { "goimports", "gofumpt" },
                 haskell = { "ormolu" },
+                heex = { "mix" },
                 http = { "kulala-fmt" },
+                java = { "google-java-format" },
                 kotlin = { "ktlint" },
                 lua = { "stylua" },
+                nim = { "nimpretty" },
                 nix = { "nixfmt" },
+                ocaml = { "ocamlformat" },
+                odin = { "odinfmt" },
                 php = { "php_cs_fixer" },
                 pkgbuild = { "shfmt" },
                 plaintex = { "latexindent" },
@@ -527,12 +557,14 @@ return {
                     end
                     return fmts
                 end,
+                scala = { "scalafmt" },
                 sh = { "shfmt" },
                 sql = { "sql_formatter" },
                 tex = { "latexindent" },
                 text = { "fmt_text" },
                 toml = { "taplo" },
                 typst = { "typstyle" },
+                zig = { "zigfmt" },
             }
             for _, ft in ipairs({
                 "css",

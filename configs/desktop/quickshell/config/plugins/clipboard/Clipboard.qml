@@ -696,14 +696,6 @@ Item {
 
           property var activeRow: root.rowAt(root.selectedIndex)
 
-          Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: Style.normalBorderWidth
-            color: Colors.edge
-          }
-
           PanelSectionHeader {
             id: previewLabel
             anchors.top: parent.top
@@ -716,7 +708,7 @@ Item {
             visible: root.gpgMode === "" && parent.activeRow && !parent.activeRow.previewImage
             anchors.fill: parent
             anchors.leftMargin: root.contentMargin
-            anchors.topMargin: previewLabel.height + Style.spacing.xs
+            anchors.topMargin: previewLabel.height + Style.spacing.sm
             text: parent.activeRow ? parent.activeRow.paneText : ""
             color: Colors.menu.text
             wrapMode: Text.WrapAnywhere
@@ -728,7 +720,7 @@ Item {
             visible: root.gpgMode === "" && parent.activeRow && parent.activeRow.previewImage
             anchors.fill: parent
             anchors.leftMargin: root.contentMargin
-            anchors.topMargin: previewLabel.height + Style.spacing.xs
+            anchors.topMargin: previewLabel.height + Style.spacing.sm
             source: parent.activeRow ? parent.activeRow.previewImage : ""
             sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectFit
@@ -740,7 +732,7 @@ Item {
             visible: root.gpgMode !== ""
             anchors.fill: parent
             anchors.leftMargin: root.contentMargin
-            anchors.topMargin: previewLabel.height + Style.spacing.xs
+            anchors.topMargin: previewLabel.height + Style.spacing.sm
             spacing: Style.spacing.sm
 
             Label {

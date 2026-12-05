@@ -417,7 +417,7 @@ PanelWindow {
       id: tooltipSurface
       color: Colors.tooltip.background
       borderSpec: Border.flat(Colors.tooltip.border, Style.normalBorderWidth)
-      radius: Style.shape.surface
+      radius: Style.shape.data
       leftPadding: Style.spacing.controlPaddingX
       rightPadding: Style.spacing.controlPaddingX
       topPadding: Style.spacing.controlPaddingY

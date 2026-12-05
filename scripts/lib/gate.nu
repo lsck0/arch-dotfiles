@@ -259,6 +259,36 @@ export const NU_PITFALLS = [
     ["\\$'[^']*\\(\\\\" "a ( inside $'...' starts a subexpression, build the regex with + instead"]
 ]
 
+# A command or alias some nushell file of the repo defines, whatever module it sits in.
+const NU_DEFINED = '(?m)^\s*(?:export )?(?:def|alias|extern)(?: --\S+)* "?(?<name>[^\s"\[]+)'
+
+# Words nu's parser takes for an external call inside an interpolated string, a caret call excepted; nu runs
+# them, so a literal `(Sunday)` crashes only once the string is built; known holds the names the repo defines.
+export def interpolation-words-find [text: string, known: list<string>]: nothing -> table<n: int, name: string> {
+    mut depth = 0
+    mut previous = ""
+    mut words = []
+    for token in (ast --flatten $text) {
+        if $token.shape == shape_string_interpolation {
+            $depth = if ($token.content | str starts-with "$") { $depth + 1 } else { $depth - 1 }
+        } else if $token.shape == shape_external and $depth > 0 and not ($previous | str ends-with "^") and $token.content not-in $known {
+            $words = $words | append {start: $token.span.start, name: $token.content}
+        }
+        $previous = $token.content
+    }
+    if ($words | is-empty) { return [] }
+    let bytes = $text | into binary
+    $words | each {|w| {n: ($bytes | first $w.start | decode utf-8 | split row "\n" | length), name: $w.name} }
+}
+
+def lint-interpolation []: nothing -> list<string> {
+    let files = walk | where { nu-script $in } | each {|f| {file: $f, text: (open --raw $f)} }
+    let defined = $files | each { $in.text | parse --regex $NU_DEFINED | get name } | flatten | uniq
+    $files | par-each {|f|
+        interpolation-words-find $f.text $defined | each {|w| $"(rel $f.file):($w.n): \(($w.name)\) in an interpolated string runs as a command; call an external with ^, write a literal paren as \\\( \\\)" }
+    } | flatten
+}
+
 const SHEBANG_BYTES_MAX = 256
 
 # A file's first #! line, else empty; only that line is decoded, so a multi-byte char cut later cannot hide it.
@@ -493,7 +523,7 @@ export def gate-lint []: nothing -> record<findings: list<string>, notes: list<s
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
         {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth } {|| lint-ascii } {|| lint-loaded }
-        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs }
+        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-interpolation }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
     let tests = unit-tests

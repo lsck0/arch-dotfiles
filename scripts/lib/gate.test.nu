@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each pattern flags its cases and leaves the lines it must leave alone; simulation knobs stay out of the engine.
-use gate.nu [patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs]
+use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs]
 use std/assert
 
 const REPO = path self ../..
@@ -142,7 +142,33 @@ def sim-knobs-check [] {
     assert equal (lint-sim-knobs) [] "sim knobs: the repo's engine branches on one"
 }
 
+# A bare word in an interpolation is a call nu makes at runtime; real calls, escapes and plain strings pass.
+def interpolation-check [] {
+    let cases = [
+        [name text wants];
+        ["prose in parens" r#'log $"weekly build (Sunday) brings them"'# [[n name]; [1 Sunday]]]
+        ["installed binary" r#'print $"read on (more) or (test)"'# [[n name]; [1 more] [1 test]]]
+        ["line start" r#'let a = 1
+print $"x (
+Sunday)"'# [[n name]; [3 Sunday]]]
+        ["single quoted" r#'print $'x (see below)''# [[n name]; [1 see]]]
+        ["nested" r#'let a = 1
+print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
+        ["escaped" r#'log $"weekly build \(Sunday\) brings them"'# []]
+        ["builtin" r#'print $"at (date now)"'# []]
+        ["pipeline" r#'print $"($x | str join ' ')"'# []]
+        ["caret external" r#'print $"(^git rev-parse HEAD)"'# []]
+        ["known def" r#'print $"(names-shown $x)"'# []]
+        ["plain string" r#'print "weekly (Sunday)"'# []]
+    ]
+    for c in $cases {
+        let got = interpolation-words-find $c.text [names-shown]
+        assert equal $got $c.wants $"interpolation, ($c.name): got ($got | to nuon)"
+    }
+}
+
 def main [] {
+    interpolation-check
     sim-knobs-check
     platform-options-check
     test-warnings-check

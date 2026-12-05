@@ -417,6 +417,10 @@ TestCase {
     var kinds = rows.map(function (r) { return r.kind }).join(",")
     compare(kinds, "header,action,action,action,action,header,drift,header,check,check,check")
     compare(rows[10].level, "FAIL")
+    var ordered = Schema.systemEntries({ checks: [{ level: "ok", check: "a", text: "" }, { level: "note", check: "b", text: "" },
+      { level: "FAIL", check: "c", text: "" }] }, "")
+    compare(ordered.filter(function (r) { return r.kind === "check" && r.name !== "generation" })
+      .map(function (r) { return r.level }).join(","), "FAIL,note,ok")
     var drift = rows[6]
     var adopt = Schema.systemCommand("dot", drift, "adopt")
     compare(adopt.slice(0, 2).join(" "), "sh -c")

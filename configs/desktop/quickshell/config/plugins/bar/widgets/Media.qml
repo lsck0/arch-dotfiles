@@ -137,7 +137,7 @@ BarWidget {
 
     Label {
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(200)
+      width: Math.min(implicitWidth, Style.space(200))
       elide: Text.ElideRight
       text: (MediaState.pinnedPlayer !== "" && root.player && root.player.dbusName === MediaState.pinnedPlayer
         ? "\u{f0403} " : "") + root.line
@@ -463,7 +463,9 @@ BarWidget {
     readonly property int cellWidth: Math.max(2, Math.floor((targetWidth - spacing * (Cava.barCount - 1)) / Cava.barCount))
     // BarGauge's segments: the cover's accent while it plays, a faint unlit track, a lighter head, the peak in accent2
     readonly property color litColor: MediaState.accent
-    readonly property color headColor: Qt.lighter(litColor, 1.35)
+    readonly property real headLift: 0.35
+    // toward the foreground, as BarGauge's: Qt.lighter washes the head out on light themes
+    readonly property color headColor: Qt.tint(litColor, Util.alpha(Colors.foreground, headLift))
     readonly property color capColor: Colors.accent2
 
     function heightFrac(level) { return Math.min(1, Math.pow(Math.max(0, Math.min(1, level / 100)), 0.5) * 1.4) }

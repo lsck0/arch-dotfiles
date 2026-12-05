@@ -65,6 +65,11 @@ BarWidget {
   property real pillRight: 0
   property bool pillShown: false
   property bool movingRight: true
+  // a focused workspace without a cell (a named one, or past workspaceCount) takes the pill away; the next cell snaps it.
+  // Checked once the bindings settle: the id changes before the cell list catches up with it.
+  readonly property bool activeHasCell: workspaceIds.indexOf(activeWorkspaceId) !== -1
+  function pillHideStray() { if (!activeHasCell) pillShown = false }
+  onActiveHasCellChanged: if (!activeHasCell) Qt.callLater(pillHideStray)
 
   function placePill(x, w) {
     root.movingRight = x >= root.pillTargetX

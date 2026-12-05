@@ -1,5 +1,5 @@
 -- mod.nu's link verb installs these; pacman-installed tools stay out: mason's bin comes first on PATH and shadows them
--- the clojure, C#, haskell, kotlin, php and ruby tools stay on purpose, though no project uses them yet
+-- the clojure, C#, elixir, F#, haskell, kotlin, nim, php and ruby tools stay on purpose, though no project uses them yet
 local packages = {
     "bash-language-server",
     "bibtex-tidy",
@@ -12,11 +12,15 @@ local packages = {
     "debugpy",
     "docker-compose-language-service",
     "dockerfile-language-server",
+    "elixir-ls",
     "emmet-language-server",
     "eslint-lsp",
+    "fantomas",
+    "fsautocomplete",
     "glsl_analyzer",
     "gofumpt",
     "goimports",
+    "google-java-format",
     "gopls",
     "graphql-language-service-cli",
     "haskell-language-server",
@@ -29,11 +33,13 @@ local packages = {
     "jinja-lsp",
     "js-debug-adapter",
     "json-lsp",
+    "kotlin-lsp",
     "ktlint",
     "lemminx",
     "lua-language-server",
     "marksman",
     "nil",
+    "nimlangserver",
     "omnisharp",
     "ormolu",
     "php-cs-fixer",

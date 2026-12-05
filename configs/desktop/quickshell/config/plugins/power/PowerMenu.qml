@@ -117,7 +117,7 @@ Item {
       id: actionRow
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.top: parent.top
-      spacing: Style.spacing.sm
+      spacing: Style.spacing.md
 
       Repeater {
         model: root.actions
@@ -135,12 +135,13 @@ Item {
           height: Style.space(132)
           radius: Style.shape.data
           color: selected ? Style.selectedFillFor(Colors.menu.text, tint) : Style.normalFillFor(Colors.menu.text, tint)
-          borderSpec: Border.controlSpec(selected ? "selected" : "normal", Colors.menu.text, tint)
+          // a resting tile is its fill alone; the border marks the selection
+          borderSpec: selected ? Border.controlSpec("selected", Colors.menu.text, tint) : Border.none()
           Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
 
           Column {
             anchors.centerIn: parent
-            spacing: Style.spacing.xs
+            spacing: Style.spacing.sm
 
             Label {
               anchors.horizontalCenter: parent.horizontalCenter
@@ -164,8 +165,8 @@ Item {
           Label {
             anchors.top: parent.top
             anchors.left: parent.left
-            anchors.topMargin: Style.spacing.xs
-            anchors.leftMargin: Style.spacing.xs
+            anchors.topMargin: Style.spacing.sm
+            anchors.leftMargin: Style.spacing.sm
             text: "[" + tile.modelData.hotkey + "]"
             color: tile.selected ? Colors.menu.text : Colors.textDim
             caption: true

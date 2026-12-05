@@ -125,6 +125,8 @@ BarWidget {
     anchorWidget: root
     title: "CLOCK"
     onOpened: { offsetsProc.run(); TimerState.reload() }
+    // a travel lasts while the panel shows: reopened, it shows the real time again
+    onShownChanged: if (!shown) root.travelHours = 0
     onVisibleChanged: root.calendarHold(visible)
     implicitWidth: Style.panelWidth.normal
 
@@ -301,7 +303,7 @@ BarWidget {
         variant: "action"
         visible: root.travelHours !== 0
         width: parent.width
-        text: "reset to now"
+        text: "Reset to now"
         foreground: Colors.accentText
         onClicked: root.travelHours = 0
       }

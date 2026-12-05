@@ -13,7 +13,6 @@ QtObject {
   function space(px) { return Math.max(0, Math.round(px * scale)) }
   function spaceReal(px) { return Math.max(0, px * scale) }
 
-  readonly property int cornerRadius: Palette.RADIUS_PX
   property int gapsOut: 5
 
   component FxTokens: QtObject {
@@ -31,10 +30,10 @@ QtObject {
   readonly property FxTokens fx: FxTokens {}
 
   readonly property real normalFillAlpha: 0.04
-  readonly property real hoverFillAlpha: 0.10
-  readonly property real selectedFillAlpha: 0.20
-  readonly property real pressedFillAlpha: 0.28
-  readonly property real focusFillAlpha: 0.14
+  readonly property real hoverFillAlpha: 0.08
+  readonly property real selectedFillAlpha: 0.16
+  readonly property real pressedFillAlpha: 0.22
+  readonly property real focusFillAlpha: 0.12
   readonly property real selectionFillAlpha: 0.35
   readonly property real tintFillAlpha: 0.16
   readonly property real actionFillAlpha: 0.10
@@ -91,16 +90,16 @@ QtObject {
   }
 
   component RowTokens: QtObject {
-    readonly property int list: root.space(32)
-    readonly property int control: root.space(28)
+    readonly property int list: root.space(36)
+    readonly property int control: root.space(32)
   }
   readonly property RowTokens row: RowTokens {}
 
   // a hover panel's window: the card and the neck on either side that fillets it into the bar
   component PanelWidthTokens: QtObject {
-    readonly property int narrow: root.space(320) + root.shape.neck * 4
-    readonly property int normal: root.space(360) + root.shape.neck * 4
-    readonly property int wide: root.space(460) + root.shape.neck * 4
+    readonly property int narrow: root.space(340) + root.shape.neck * 4
+    readonly property int normal: root.space(384) + root.shape.neck * 4
+    readonly property int wide: root.space(480) + root.shape.neck * 4
   }
   readonly property PanelWidthTokens panelWidth: PanelWidthTokens {}
 
@@ -121,29 +120,36 @@ QtObject {
     readonly property int md: root.space(12)
     readonly property int lg: root.space(16)
     readonly property int xl: root.space(24)
+    readonly property int xxl: root.space(32)
 
-    readonly property int controlGap: sm
-    readonly property int controlPaddingX: md
-    readonly property int controlPaddingY: sm
-    readonly property int inputPaddingY: sm
-    readonly property int panelPadding: lg
+    readonly property int controlGap: md
+    readonly property int controlPaddingX: lg
+    readonly property int controlPaddingY: root.space(10)
+    readonly property int inputPaddingY: root.space(10)
+    readonly property int panelPadding: root.space(20)
   }
   readonly property SpacingTokens spacing: SpacingTokens {}
 
+  // one ladder of radii, each step about half the padding it sits in, so nested corners stay concentric
   component ShapeTokens: QtObject {
-    readonly property int data: 0
-    readonly property int surface: root.cornerRadius
+    // rows, fields, buttons, tooltips, fills, gauges and the cursor brackets on them
+    readonly property int data: root.space(8)
+    // cards, panels and popups
+    readonly property int surface: root.space(14)
+    // clearance a card keeps clear of its rounded corner for a mark set into it
     readonly property int chamfer: root.space(8)
-    readonly property int neck: root.space(8)
+    readonly property int neck: root.space(10)
   }
   readonly property ShapeTokens shape: ShapeTokens {}
 
   component SurfaceTokens: QtObject {
-    readonly property int padding: root.spacing.lg
+    readonly property int padding: root.spacing.panelPadding
     readonly property int borderWidth: Palette.BORDER_PX
-    readonly property real ruleAlpha: 0.85
+    readonly property real ruleAlpha: 0.5
     // the one hairline every surface is outlined with, in the foreground colour
     readonly property real edgeAlpha: Palette.EDGE_ALPHA
+    // a divider inside a surface: quieter than the edge around it, room does most of the separating
+    readonly property real dividerAlpha: 0.12
   }
   readonly property SurfaceTokens surface: SurfaceTokens {}
 
@@ -156,27 +162,28 @@ QtObject {
   }
   readonly property TranslucencyTokens translucency: TranslucencyTokens {}
 
-  // one set for the whole shell, all 0 under the power saver or with fx_motion off
+  // one set for the whole shell, all 0 under the power saver or with fx_motion off; unhurried, every curve settles
+  // without overshoot
   component MotionTokens: QtObject {
     readonly property bool enabled: !Power.saver && Prefs.motion
     // hover and press fills, focus rings, list selection, knob size
-    readonly property int fast: enabled ? 90 : 0
+    readonly property int fast: enabled ? 140 : 0
     // every surface's enter and every value change
-    readonly property int base: enabled ? 160 : 0
+    readonly property int base: enabled ? 260 : 0
     // every exit and every fade that gives way to a surface
-    readonly property int exit: enabled ? 120 : 0
+    readonly property int exit: enabled ? 200 : 0
     // content travelling a distance: a pill's trailing edge, a carousel, a workspace
-    readonly property int slow: enabled ? 240 : 0
+    readonly property int slow: enabled ? 380 : 0
     // palette fade, wallpaper reveal, pulses, sweeps
-    readonly property int ambient: enabled ? 600 : 0
+    readonly property int ambient: enabled ? 900 : 0
     // an opening surface's row stagger
-    readonly property int boot: enabled ? 220 : 0
+    readonly property int boot: enabled ? 340 : 0
     // a panel replacing another runs its enter and exit at this rate
     readonly property real switchRate: 0.3
     // the one distance a tooltip, popup, OSD, alert or toast enters from
-    readonly property int travel: root.space(8)
+    readonly property int travel: root.space(6)
     readonly property int fastEasing: Easing.OutCubic
-    readonly property int ambientEasing: Easing.InOutQuad
+    readonly property int ambientEasing: Easing.InOutSine
     // Hyprland's enter and exit curves (md3_decel, menu_accel): every enter and move, every exit
     readonly property var enter: [0.05, 0.7, 0.1, 1, 1, 1]
     readonly property var leave: [0.38, 0.04, 1, 0.07, 1, 1]
@@ -211,20 +218,20 @@ QtObject {
   }
   readonly property FontTokens font: FontTokens {}
 
-  readonly property real headerTracking: 2.4 * scale
-  readonly property real labelTracking: 0.96 * scale
+  readonly property real headerTracking: 1.6 * scale
+  readonly property real labelTracking: 0.6 * scale
   readonly property real displayTracking: -0.5 * scale
 
   component BarTokens: QtObject {
-    readonly property int sizeHorizontal: root.space(30)
-    readonly property int iconSlot: root.space(28)
+    readonly property int sizeHorizontal: root.space(34)
+    readonly property int iconSlot: root.space(30)
     readonly property int iconCanvas: root.space(16)
     readonly property int iconFont: root.baseSize + 2
     readonly property int statusSlot: root.space(22)
 
     readonly property int itemPaddingX: Math.round((iconSlot - iconCanvas) / 2)
-    readonly property int itemGap: root.spacing.xxs
-    readonly property int groupGap: root.spacing.md
+    readonly property int itemGap: root.spacing.xs
+    readonly property int groupGap: root.spacing.lg
     readonly property int pillInset: root.spacing.xs
   }
   readonly property BarTokens bar: BarTokens {}
@@ -234,11 +241,13 @@ QtObject {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        // outside Hyprland (settings-only under Plasma) hyprctl prints a plain error, no JSON: the default stays quietly
+        const raw = String(text || "").trim()
+        if (raw.charAt(0) !== "{") return
         try {
-          const json = JSON.parse(text || "{}")
+          const json = JSON.parse(raw)
           const parts = String(json.css || "").match(/-?\d+(?:\.\d+)?/g) || []
           const n = parts.length > 0 ? Number(parts[0]) : Number(json.int)
-          // no number (hyprctl silent outside Hyprland, e.g. settings-only under Plasma) keeps the default quietly
           if (isFinite(n) && n >= 0) root.gapsOut = Math.max(0, Math.round(n / 2))
         } catch (e) {
           console.warn("Style: gaps_out parse failed:", e)

@@ -129,7 +129,7 @@ Item {
         anchors.fill: parent
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        spacing: Style.spacing.xs
+        spacing: Style.spacing.sm
         model: alerts
         opacity: root.closing ? 0 : 1
 
@@ -158,14 +158,13 @@ Item {
             anchors.topMargin: card.inset
             anchors.leftMargin: card.inset
             anchors.rightMargin: card.inset
-            spacing: Style.spacing.sm
+            spacing: Style.spacing.md
 
             HudTitle {
               width: parent.width
               text: card.kind || "alert"
               suffix: ":: " + card.at
               size: Style.font.title
-              rule: true
               blinking: win.visible
             }
 
@@ -193,7 +192,7 @@ Item {
               Column {
                 id: texts
                 anchors.left: badge.right
-                anchors.leftMargin: Style.spacing.sm
+                anchors.leftMargin: Style.spacing.md
                 anchors.right: parent.right
                 anchors.verticalCenter: badge.verticalCenter
                 spacing: Style.spacing.xxs
@@ -218,7 +217,7 @@ Item {
 
             Row {
               anchors.right: parent.right
-              spacing: Style.spacing.xs
+              spacing: Style.spacing.sm
 
               Repeater {
                 model: card.kind === "reminder" ? [[root.snoozeShortMin, "5"], [root.snoozeLongMin, "1"]] : []

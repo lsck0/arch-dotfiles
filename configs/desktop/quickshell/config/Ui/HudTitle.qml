@@ -45,6 +45,6 @@ Item {
     anchors.topMargin: Style.spacing.xxs
     width: parent.width
     height: Math.max(1, Style.space(1))
-    color: Util.alpha(root.color, 0.8)
+    color: Util.alpha(root.color, Style.surface.ruleAlpha)
   }
 }

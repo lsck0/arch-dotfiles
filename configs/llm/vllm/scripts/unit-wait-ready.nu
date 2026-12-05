@@ -1,5 +1,6 @@
 #!/usr/bin/nu --no-config-file
 # Proxy ExecStartPre: starts unit, waits for url, else stops it, exit 1; timeout stays below TimeoutStartSec.
+# An inactive unit, as after a start its ExecCondition skipped, ends the wait at once: exit 1, nothing to stop.
 const POLL_INTERVAL = 2sec
 const REQUEST_TIMEOUT = 5sec
 
@@ -18,8 +19,13 @@ def main [unit: string, url: string, timeout: duration, port: int, --user]: noth
     let deadline = (date now) + $timeout
     while (date now) < $deadline {
         if (try { http get --max-time $REQUEST_TIMEOUT $url | ignore; true } catch { false }) { return }
-        let failed = (do { ^systemctl ...$scope is-failed --quiet $unit } | complete | get exit_code) == 0
-        if $failed { give-up $scope $unit }
+        # inactive: its ExecCondition skipped the start or a restart, or someone stopped it
+        let state = do { ^systemctl ...$scope is-active $unit } | complete | get stdout | str trim
+        if $state == inactive {
+            print --stderr $"unit-wait-ready: ($unit) is inactive, not waiting; its journal says why"
+            exit 1
+        }
+        if $state == failed { give-up $scope $unit }
         sleep $POLL_INTERVAL
     }
     give-up $scope $unit

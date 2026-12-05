@@ -56,7 +56,7 @@
   "mason-tool-installer.nvim": { "branch": "main", "commit": "443f1ef8b5e6bf47045cb2217b6f748a223cf7dc" },
   "mason.nvim": { "branch": "main", "commit": "2a6940af80375532e5e9e7c1f2fc6319a1b7a69d" },
   "melange-nvim": { "branch": "master", "commit": "ce42f6b629beeaa00591ba73a77d3eeac4cf28ce" },
-  "mini.nvim": { "branch": "main", "commit": "41f859362ec0a777e7510cb9e9540c1baa3b171a" },
+  "mini.nvim": { "branch": "main", "commit": "0c217d265e70fa769ddd4f86d2d147134ed315a4" },
   "modus-themes.nvim": { "branch": "master", "commit": "15ffb5ab6a12f72ee1e8393fe5810d5317da2d3e" },
   "molten-nvim": { "branch": "main", "commit": "a286aa914d9a154bc359131aab788b5a077a5a99" },
   "monokai.nvim": { "branch": "master", "commit": "759be78d722e306e4a3aac9cc0738f1be86a1ab8" },

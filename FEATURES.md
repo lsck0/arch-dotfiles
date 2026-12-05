@@ -157,7 +157,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | `latex` | `latex`, `sioyek`, `zotero` |
 | `llm` | `alpaca`, `comfyui`, `ollama`, `tools`, `vllm` |
 | `pentesting` | `caido`, `ghidra`, `llm-jailbreaks`, `metasploit`, `netscanner`, `nuclei`, `pentest`, `proxychains`, `rustscan`, `seclists`, `toolkit`, `wireshark`, `zaproxy` |
-| `programming` | `act`, `agent-rules`, `android`, `arduboy`, `asm-lsp`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `cgdb`, `claude`, `copilot`, `debugging`, `devtools`, `direnv`, `docker`, `elan`, `emacs`, `espressif`, `flux`, `forgejo`, `formatting`, `gdb`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kani`, `kubernetes`, `lazygit`, `math`, `nietzschian`, `nix`, `nnd`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `renderdoc`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `typos`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
+| `programming` | `act`, `agent-rules`, `android`, `arduboy`, `asm-lsp`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `cgdb`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `direnv`, `docker`, `elan`, `emacs`, `espressif`, `flux`, `forgejo`, `formatting`, `gdb`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kani`, `kubernetes`, `lazygit`, `math`, `nietzschian`, `nix`, `nnd`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `renderdoc`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `typos`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
 | `qemu` | `binfmt`, `containers`, `libvirt`, `waydroid` |
 | `rocm` | `compute` |
 | `socials` | `apps`, `discord`, `element`, `fluxer`, `spotify`, `teamspeak`, `telegram` |
@@ -275,7 +275,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `core/yt-dlp.download_dir` | `string` | `"~/downloads/yt-dlp"` | Directory downloads and the download archive go to |
 | `core/yt-dlp.container` | `string` | `"mp4"` | Container merged video and audio streams go into, --merge-output-format |
 | `core/yt-dlp.sub_langs` | `list<string>` | `["en.*", "de.*"]` | Subtitle languages embedded, as regexes, --sub-langs |
-| `core/yt-dlp.vpn_only` | `bool` | `true` | Run yt-dlp only inside base/protonvpn-netns' namespace, never the bare route; without that namespace, or off, yt-dlp and mpv's url playback run direct |
+| `core/yt-dlp.vpn_only` | `bool` | `true` | Run yt-dlp only inside base/protonvpn-netns' namespace, never the bare route; without that namespace yt-dlp and mpv's url playback run direct. Off drops the fail-closed wrapper and turns plain mpv's url playback on, but the namespace's /usr/local/bin/yt-dlp shim still runs yt-dlp in the VPN |
 | `core/zsh.history_size` | `int` | `5000` | Commands the history keeps, HISTSIZE and SAVEHIST |
 | `creating/audacity.mcp` | `bool` | `true` | Register audacity-mcp with the coding agents; off, no agent session starts its server |
 | `creating/blender.mcp` | `bool` | `true` | Register blender-mcp with the coding agents; off, no agent session starts its server |
@@ -332,7 +332,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `desktop/hyprland.gaps_out_px` | `int` | `8` | Gap between tiled windows and the screen edge |
 | `desktop/hyprland.blur` | `bool` | `true` | Blur behind translucent windows (terminals, editors); off with Blur menus on, only the shell and menus blur |
 | `desktop/hyprland.blur_menus` | `bool` | `true` | Blur the screen behind an open shell card (its dimmed backdrop), popups and untitled floating X11 windows (menus, tooltips), apart from Blur; off, the shell's own surfaces keep their glass while Blur is on |
-| `desktop/hyprland.window_opacity` | `float` | `0.65` | Opacity of the apps faded whole, text included (Discord, Fluxer, Spotify, the file managers); below the default their dimmed text can drop under 3:1 over a bright wallpaper |
+| `desktop/hyprland.window_opacity` | `float` | `0.65` | Opacity of the apps faded whole, text included (Discord, Fluxer, Spotify, Telegram, the file managers); below the default their dimmed text can drop under 3:1 over a bright wallpaper |
 | `desktop/hyprland.shadows` | `bool` | `true` | Drop shadows under windows |
 | `desktop/hyprland.animations` | `bool` | `true` | Window, layer and workspace animations; power saver turns them off regardless |
 | `desktop/hyprland.vrr` | `string` | `"off"` | Adaptive sync; fullscreen_games: fullscreen video and game windows only |
@@ -377,9 +377,9 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `desktop/quickshell.notification_normal_s` | `int` | `8` | Seconds a normal popup stays at least; critical ones stay until dismissed |
 | `desktop/quickshell.notification_max_s` | `int` | `30` | Seconds a popup stays at most, whatever its sender asks |
 | `desktop/quickshell.notification_history_max` | `int` | `30` | Notifications kept in the history |
-| `desktop/quickshell.fx_glow` | `float` | `0.22` | Accent glow around text and edges |
-| `desktop/quickshell.fx_scanlines` | `float` | `0.06` | Opacity of the scanline overlay |
-| `desktop/quickshell.fx_flicker` | `float` | `0.02` | CRT brightness flicker |
+| `desktop/quickshell.fx_glow` | `float` | `0.12` | Accent glow around text and edges |
+| `desktop/quickshell.fx_scanlines` | `float` | `0.0` | Opacity of the scanline overlay |
+| `desktop/quickshell.fx_flicker` | `float` | `0.0` | CRT brightness flicker |
 | `desktop/quickshell.fx_matrix_rain` | `float` | `0.5` | Glyph rain on the lock screen |
 | `desktop/quickshell.fx_corner_brackets` | `bool` | `true` | Corner brackets on panels and cards |
 | `desktop/quickshell.fx_motion` | `bool` | `true` | Shell animations: glitch, shake, reveals, typing; off as under the power saver |
@@ -440,7 +440,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `llm/vllm.reasoning_parser` | `string` | `"qwen3"` | vllm's reasoning parser, which moves the model's thinking out of the reply into reasoning_content |
 | `llm/vllm.gpu_memory_utilization` | `float?` | detected | The share of vram vllm takes; the rest stays for the desktop rendering on the same card |
 | `llm/vllm.kv_cache_dtype` | `string` | `"fp8"` | fp8 halves the kv cache's vram use but has no native matrix support on RDNA3; auto (bf16) is faster there |
-| `llm/vllm.context` | `int` | `65536` | The context window vllm serves; Hermes needs 64000. Past the model's native 32768 it switches on YaRN rope scaling |
+| `llm/vllm.context` | `int` | `65536` | The context window vllm serves; Hermes needs 64000. Past 40960, the model config's max_position_embeddings, it switches on YaRN rope scaling |
 | `llm/vllm.idle_min` | `int` | `5` | Idle minutes after the last request before vllm stops and frees its vram |
 | `pentesting/metasploit.idle_min` | `int` | `15` | Idle minutes after the last rpc client before msfrpcd and its postgres stop |
 | `pentesting/wireshark.mcp` | `bool` | `true` | Register wireshark-mcp with the coding agents; off, no agent session starts its server |

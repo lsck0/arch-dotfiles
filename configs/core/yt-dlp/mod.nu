@@ -29,8 +29,9 @@ export const options = {
     vpn_only: {
         type: bool
         default: true
-        doc: ("Run yt-dlp only inside base/protonvpn-netns' namespace, never the bare route; without that namespace, "
-            + "or off, yt-dlp and mpv's url playback run direct")
+        doc: ("Run yt-dlp only inside base/protonvpn-netns' namespace, never the bare route; without that namespace "
+            + "yt-dlp and mpv's url playback run direct. Off drops the fail-closed wrapper and turns plain mpv's url "
+            + "playback on, but the namespace's /usr/local/bin/yt-dlp shim still runs yt-dlp in the VPN")
         label: "VPN only"
     }
 }

@@ -6,24 +6,24 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 
 ## Skills
 
-| skill | for |
-|---|---|
-| `l-dotfiles` | the rule that every machine change goes through `dot`, making one, working in the checkout |
-| `l-dotfiles-install` | installing a machine (owner, generic, WSL), the boot chain, `dot sync`, another login |
-| `l-dotfiles-add-module` | a new `configs/<group>/<module>/mod.nu`, verbs, options, running one module |
-| `l-dotfiles-add-package` | packages in a module's meta, the mirror, removal, supply-chain pins |
-| `l-dotfiles-apparmor-profile` | profiles, `local/` rules, denials, enforce policy |
-| `l-dotfiles-theming` | wallust templates, theme switches dark and light |
-| `l-dotfiles-toggles` | `scripts/toggles/toggle-*.nu` and its quickshell wiring |
-| `l-dotfiles-quickshell-dev` | bar and shell: reload, logs, IPC, screenshots |
-| `l-dotfiles-vm-test` | `dot test run`, the multi-hour VM test |
-| `l-dotfiles-secrets-access` | secrets, YubiKey unlock, adding a secret |
-| `l-dotfiles-platform-facts` | `platforms/` facts vs `profiles/` capabilities vs options |
-| `l-dotfiles-gui-testing` | launching an app only to check it: the headless output |
-| `l-dotfiles-live-debug` | status, run logs, a hung run, journals, changed files, denials, who wrote a file |
-| `l-dotfiles-streaming` | OBS, the bar's obs widget, Spotify and Discord inspection |
-| `l-dotfiles-desktop-control` | acting on the live desktop for Luca: urls, apps, windows, media, toggles, typing |
-| `l-homelab` | homelab services, reaching them, their secrets, requesting lab changes |
+| skill                         | for                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `l-dotfiles`                  | the rule that every machine change goes through `dot`, making one, working in the checkout |
+| `l-dotfiles-install`          | installing a machine (owner, generic, WSL), the boot chain, `dot sync`, another login      |
+| `l-dotfiles-add-module`       | a new `configs/<group>/<module>/mod.nu`, verbs, options, running one module                |
+| `l-dotfiles-add-package`      | packages in a module's meta, the mirror, removal, supply-chain pins                        |
+| `l-dotfiles-apparmor-profile` | profiles, `local/` rules, denials, enforce policy                                          |
+| `l-dotfiles-theming`          | wallust templates, theme switches dark and light                                           |
+| `l-dotfiles-toggles`          | `scripts/toggles/toggle-*.nu` and its quickshell wiring                                    |
+| `l-dotfiles-quickshell-dev`   | bar and shell: reload, logs, IPC, screenshots                                              |
+| `l-dotfiles-vm-test`          | `dot test run`, the multi-hour VM test                                                     |
+| `l-dotfiles-secrets-access`   | secrets, YubiKey unlock, adding a secret                                                   |
+| `l-dotfiles-platform-facts`   | `platforms/` facts vs `profiles/` capabilities vs options                                  |
+| `l-dotfiles-gui-testing`      | launching an app only to check it: the headless output                                     |
+| `l-dotfiles-live-debug`       | status, run logs, a hung run, journals, changed files, denials, who wrote a file           |
+| `l-dotfiles-streaming`        | OBS, the bar's obs widget, Spotify and Discord inspection                                  |
+| `l-dotfiles-desktop-control`  | acting on the live desktop for Luca: urls, apps, windows, media, toggles, typing           |
+| `l-homelab`                   | homelab services, reaching them, their secrets, requesting lab changes                     |
 
 `skills/mod.nu` links every `skills/l-*` into each agent's skill dir; a new one appears after
 `dot apply skills programming/hermes`. The owner's other skills (style, personas, workflows, `l-homelab`) are the module
@@ -31,26 +31,27 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 
 ## Commands
 
-- `dot test lint` (about a minute, no root): repo rules plus every `*.test.nu`/`*.test.sh`. `dot test check`:
-  formatters and linters; `dot test fmt` formats. `dot test run`: the VM test.
+- `dot test lint` (about a minute, no root): repo rules plus every `*.test.nu`/`*.test.sh`. `dot test check`: formatters
+  and linters; `dot test fmt` formats. `dot test run`: the VM test.
 - `dot test bench [--only <prefix>] [--runs <n>] [--slow]` (`scripts/lib/bench.nu`, a few minutes, no root): plan,
   apply, status, set, toggles, the settings search, desktop-metrics, each over warm runs against a stated budget; best,
   median, p95 and spread, the delta to each bench's last run, results in `$XDG_STATE_HOME/dotfiles/bench`; exit 1 when a
   p95 misses its budget. Run it before and after a change that claims speed; `--slow` times `dot test lint`.
 - `dot apply [mod...] [--user|--system] [--packages] [--force]`, `dot plan [mod...] [--system] [--order|--modules]`,
-  `dot status [--brief|--json]`, `dot set [mod[.key] [value]] [--default] [--machine] [--json]`,
+  `dot status [--brief|--json]`, `dot set [mod[.key] [value]] [--default] [--machine] [--json] [--no-system]`,
   `dot set platform[.key] [value] [--default]` (the platform file's keys, `platform.facts.<fact>` too),
   `dot module adopt|reset|unlink|remove|restore`, `dot explain <path|package>`, `dot log [--trace]`,
   `dot theme [theme|wallpaper|random]`, `dot secrets audit`; `dot secrets unlock|lock` are Luca's (YubiKey), never an
   agent's.
 - `dot internal <cmd>` (`scripts/lib/internal.nu`): plumbing for scripts and units; `gen` regenerates
-  `mirror/packages.txt`, FEATURES.md's module and options tables and `platforms/homelab.nu` (`dot sync` runs it
-  before committing, lint fails when one is stale), `iso` builds the install iso.
+  `mirror/packages.txt`, FEATURES.md's module and options tables and `platforms/homelab.nu` (`dot sync` runs it before
+  committing, lint fails when one is stale), `iso` builds the install iso.
 - Agents never reach root: run dot with `DOT_SYSTEM=skip` (or `--no-system`); a system part is then pending (exit 3).
-  sudo and pkexec take a YubiKey touch or fingerprint on Luca's side, the password as fallback.
-- `dot sync` (pull, migrate, install, apply, back up, `internal gen`, signed `Generation: <n>` commit, push) is
-  Luca's only commit path: agents never commit, push or run it, `--no-push` included. It enters root once, and not
-  at all when nothing is due for the system layer; `dot sync --system` forces it.
+  `dot set --no-system` still stores a root-owned file through root: `DOT_SYSTEM=skip` alone keeps it out. sudo and
+  pkexec take a YubiKey touch or fingerprint on Luca's side, the password as fallback.
+- `dot sync` (pull, migrate, install, apply, back up, `internal gen`, signed `Generation: <n>` commit, push) is Luca's
+  only commit path: agents never commit, push or run it, `--no-push` included. It enters root once, and not at all when
+  nothing is due for the system layer; `dot sync --system` forces it.
 - `collect-diagnostics [--root <mnt>] [dest]`: bash only, runs from a USB stick too; hardware, boot, journals, network,
   dot state. `--root` also reads an installed system mounted at `<mnt>`. `dest` defaults to a mounted `LSCK0` stick
   partition, else `$XDG_STATE_HOME/diagnostics`.
@@ -62,14 +63,14 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
   `~/.claude` file, which imports `MACHINE.md` from `programming/agent-rules`, the source of the machine rules for every
   agent harness). `dependencies.txt` names the groups a group reaches into and waits on; one marked `unordered` is
   reached only, its modules ordered by the reaching modules' `meta.deps`.
-- A module dir's top holds only `mod.nu`, `AGENTS.md`, `README.md`, `dependencies.txt`, `.gitignore`, `*.test.nu`
-  (and a `.herdr-create`/`.tms-create` those tools read in place), plus `config/` (what dot installs), `services/`
-  (every systemd unit and drop-in, user or system), `scripts/` (what runs: linked commands, helpers, shared code) and
-  `test/` (fixtures); a dir of sibling modules (`base/boot`) the same. `lint-layout` in `scripts/lib/gate.nu` enforces
-  it and flags a unit under `config/`.
-- `platforms/<name>.nuon` (facts, groups) and `<name>.options.nuon`: `luca-pc`, `luca-notebook`, `server`, `vm`,
-  `wsl`; `dot set` and the settings window edit both, keeping each file's comments; the machine's choice is
-  `/etc/dotfiles/platform`, server or custom answers `/etc/dotfiles/platform{,.options}.nuon`.
+- A module dir's top holds only `mod.nu`, `AGENTS.md`, `README.md`, `dependencies.txt`, `.gitignore`, `*.test.nu` (and a
+  `.herdr-create`/`.tms-create` those tools read in place), plus `config/` (what dot installs), `services/` (every
+  systemd unit and drop-in, user or system), `scripts/` (what runs: linked commands, helpers, shared code) and `test/`
+  (fixtures); a dir of sibling modules (`base/boot`) the same. `lint-layout` in `scripts/lib/gate.nu` enforces it and
+  flags a unit under `config/`.
+- `platforms/<name>.nuon` (facts, groups) and an optional `<name>.options.nuon` (`vm` has none): `luca-pc`,
+  `luca-notebook`, `server`, `vm`, `wsl`; `dot set` and the settings window edit both, keeping each file's comments; the
+  machine's choice is `/etc/dotfiles/platform`, server or custom answers `/etc/dotfiles/platform{,.options}.nuon`.
   `profiles/<name>.nuon`: user identity and capabilities (`luca`, or `custom` for none).
 - `platforms/homelab.nu`: the lab's values (`HOMELAB`), rendered from the homelab's `src/generated/lab.json` by
   `dot internal gen` and committed, so root and a fresh install read them without a checkout; never edited by hand.
@@ -110,10 +111,10 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
   `scripts/` or `test/`, never loose at the module's top.
 - Native over bolt-on: the tool's own mechanism (Hyprland rules, systemd units, pipewire config, pacman hooks, udev),
   never a wrapper or polling script.
-- A nushell script that runs as root on arguments its caller chose takes neither `def --wrapped main` nor a
-  value-taking flag: nu evaluates `--flag=(expr)` in argv before main runs. Pass-through helpers are sh or bash.
-- MCP servers: `mcp-servers` in the owning module registers them with Claude Code, Gemini, Copilot and Hermes; only
-  when the tool is installed, pinned when third-party, local (stdio or loopback).
+- A nushell script that runs as root on arguments its caller chose takes neither `def --wrapped main` nor a value-taking
+  flag: nu evaluates `--flag=(expr)` in argv before main runs. Pass-through helpers are sh or bash.
+- MCP servers: `mcp-servers` in the owning module registers them with Claude Code, Gemini, Copilot and Hermes; only when
+  the tool is installed, pinned when third-party, local (stdio or loopback).
 - One extension pattern: a new capability is a new file following the convention (module, option, package, migration,
   toggle, theme, profile); adding the file is the whole change.
 - `dot` manages this machine only.
@@ -125,8 +126,8 @@ One home per kind of data, no catch-all: config in git; app state in `configs/se
 
 ## Gotchas
 
-- `FAILURES.*` at the root: what failed in the last run; `config.log`, `install.log` and `sync.log` beside them hold
-  the terminal output. `dot log [run] [--trace]` merges root's run files (`/var/lib/dotfiles/runs`); a crash leaves
+- `FAILURES.*` at the root: what failed in the last run; `config.log`, `install.log` and `sync.log` beside them hold the
+  terminal output. `dot log [run] [--trace]` merges root's run files (`/var/lib/dotfiles/runs`); a crash leaves
   `<state>/crash.json`, which `dot status` notes (`crash`) until that command goes through again. `dot status` also
   notes a LUKS root without a TPM2 or FIDO2 token (`luks`).
 - State: `$XDG_STATE_HOME/dotfiles` (root: `/var/lib/dotfiles`); `modules/<id>/<verb>.nuon` is the one record of what
@@ -135,7 +136,7 @@ One home per kind of data, no catch-all: config in git; app state in `configs/se
 - Hyprland config and dispatch are Lua; `GDK_SCALE` scales only GTK under xwayland, every other toolkit its own way:
   `configs/desktop/hyprland/AGENTS.md`.
 - `~/.config/<app>` holds managed copies: a repo edit changes nothing until `dot apply <group>/<module>`.
-  `file-text --generated` outputs are overwritten without a drift check whenever their module runs;
-  `dot explain <path>` names the writer.
+  `file-text --generated` outputs are overwritten without a drift check whenever their module runs; `dot explain <path>`
+  names the writer.
 - GUI testing stays on the agent's own headless output (`l-dotfiles-gui-testing`).
 - A module runs only when its group is in the platform's `groups` and its `enable` option is true.

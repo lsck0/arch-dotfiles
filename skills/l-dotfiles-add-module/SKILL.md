@@ -33,7 +33,7 @@ export const meta = {
     secrets: ["alloy/{host}"]                         # what its system verb reads of keys/ (root gets only these)
     phase: early                                      # install stage role: early (base/pacman) or install
     native_only: [system]                             # verbs not evaluated on WSL
-    barrier: {run: boot-commit, watch: [/etc/x]}      # export run once a layer's apply changed a watched path
+    barrier: {run: boot-commit, watch: [/etc/x]}      # export run once after a layer's apply changed a watched path
 }
 
 export const options = {

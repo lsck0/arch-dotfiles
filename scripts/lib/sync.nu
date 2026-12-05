@@ -118,7 +118,7 @@ def secrets-plaintext-guard [secrets: path]: nothing -> nothing {
     let modules = $changed | each { path split | first } | uniq | where {|d| $secrets | path join $d mod.nu | path exists }
     let stray = secrets-stray $changed $modules
     if ($stray | is-not-empty) {
-        error make {msg: $"secrets: ($stray | str join ' ') would be committed unencrypted: move it under configs/secrets/keys/ (a credential) or state/"}
+        error make {msg: $"secrets: ($stray | str join ' ') would be committed unencrypted: move it under configs/secrets/keys/ \(a credential\) or state/"}
     }
 }
 
@@ -223,9 +223,9 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     mut tries = 0
     mut push = ^git -C $repo push --no-recurse-submodules | complete
     while $push.exit_code != 0 {
+        if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"push failed, nothing rewound: (push-error $push.stderr)"} }
         $tries += 1
         if $tries > $PUSH_TRIES { error make {msg: $"push still rejected after ($PUSH_TRIES) retries"} }
-        if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"push failed, nothing rewound: (push-error $push.stderr)"} }
         if $committed { ^git -C $repo reset --soft HEAD~1 }
         origin-fetch $repo
         # move the secrets submodule first, so the stash carries no gitlink change

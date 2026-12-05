@@ -37,6 +37,8 @@ Environment=VLLM_USE_TRITON_AWQ=1
 Environment=VLLM_MODEL_REVISION=@MODEL_REVISION@
 # else libtorch_cpu loads /opt/rocm's HIP before the wheel's: two runtimes fail every launch (hipErrorNotSupported)
 Environment=LD_LIBRARY_PATH=@ROCM_LIBS@
+# a start while a game holds the vram is skipped, inactive rather than failed; the proxy then answers by closing
+ExecCondition=/usr/local/bin/vllm-vram-check @DEVICE_PATH@ @GPU_MEMORY_UTILIZATION@
 ExecStartPre=+/usr/bin/sh -c 'test -e @PERF_LEVEL_PATH@ && echo high > @PERF_LEVEL_PATH@ || true'
 ExecStopPost=+/usr/bin/sh -c 'test -e @PERF_LEVEL_PATH@ && ! ls /run/user/*/toggles/gamemode-vllm >/dev/null 2>&1 && echo auto > @PERF_LEVEL_PATH@ || true'
 ExecStart=/opt/vllm/venv/bin/vllm serve @MODEL@ \

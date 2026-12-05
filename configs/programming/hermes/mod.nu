@@ -2,7 +2,9 @@ use module.nu *
 use ../../core/wallust/scripts/palette.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 use ../../desktop/hyprland/mod.nu [reload]
+use ../../llm/ollama/mod.nu [models-pulled]
 use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT]
+use ../../llm/vllm/mod.nu [served]
 
 # after caveman and rtk: the orchestrator profile is a one-time clone of ~/.hermes, which they fill with skills
 export const meta = {
@@ -161,18 +163,18 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
     ]
 }
 
-# without a gpu share llm/vllm serves nothing, so hermes gets no vllm provider
+# hermes gets a vllm provider only where llm/vllm installed its socket
 def vllm-settings [vllm: any]: nothing -> record {
-    if $vllm.gpu_memory_utilization? == null { return {} }
+    if not (served $vllm) { return {} }
     {
         model_aliases.vllm: {model: $vllm.model, provider: custom, base_url: $VLLM_BASE_URL, api_key: null}
         providers.vllm: {base_url: $VLLM_BASE_URL, model: $vllm.model}
     }
 }
 
-# llm/ollama pulls its uncensored models only where a gpu runs them; hermes offers the long-context one there
+# hermes offers ollama's long-context model only where llm/ollama pulls it
 def ollama-settings [ollama: any]: nothing -> record {
-    if $ollama == null or (gpu-list | where vram > 0b | is-empty) { return {} }
+    if $ollama == null or $ollama.enable? != true or not (models-pulled $ollama) { return {} }
     {
         model_aliases.ollama: {model: $LONG_CONTEXT, provider: custom, base_url: $OLLAMA_BASE_URL, api_key: null}
         providers.ollama: {base_url: $OLLAMA_BASE_URL, model: $LONG_CONTEXT}

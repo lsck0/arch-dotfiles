@@ -46,7 +46,7 @@ A verb returns these, and the engine applies the difference.
     - `user-hook <name> <script> --watch [paths] [--permanent] [--no-brake]`
 - Groups
     - `group-system <group> [members]` writes a sysusers.d file.
-    - `group-admins <group>` puts wheel in it.
+    - `group-admins <group>` puts every wheel member in it.
     - `group-members-remove <group>` takes everyone out of it, for a group whose membership would grant without asking.
 - Fetch
     - `fetch-file <url> <sha256> <dest> [--extract <member>]`

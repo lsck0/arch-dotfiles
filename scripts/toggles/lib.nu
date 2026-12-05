@@ -206,6 +206,9 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
     }
 }
 
+# An admin away from the machine gets polkit's prompt (49-toggles.rules), anyone else a refusal without one.
+def systemctl-ask []: nothing -> list<string> { if (admin) { [] } else { [--no-ask-password] } }
+
 # A system service switched by start and stop, with its activating sockets, or the next client starts it again.
 export def service-switch [label: string, unit: string, ...sockets: string]: nothing -> record {
     let units = [$unit ...$sockets]
@@ -213,11 +216,8 @@ export def service-switch [label: string, unit: string, ...sockets: string]: not
         label: $label
         available: {|| unit-exists $unit }
         is-on: {|| $units | any {|u| unit-active $u } }
-        on: {|| ^systemctl --no-ask-password start ...$units | complete | raise-failed $"systemctl start ($unit)" }
-        off: {||
-            let ask = if (admin) { [] } else { [--no-ask-password] }
-            ^systemctl ...$ask stop ...$units | complete | raise-failed $"systemctl stop ($unit)"
-        }
+        on: {|| ^systemctl ...(systemctl-ask) start ...$units | complete | raise-failed $"systemctl start ($unit)" }
+        off: {|| ^systemctl ...(systemctl-ask) stop ...$units | complete | raise-failed $"systemctl stop ($unit)" }
     }
 }
 

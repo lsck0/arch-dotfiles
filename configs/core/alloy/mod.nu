@@ -1,7 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
-# grafana-alloy-bin, Grafana's own build: Arch's grafana-alloy lacks journal support, so loki.source.journal is off.
+# grafana-alloy-bin, Grafana's own build: Arch's grafana-alloy lacks journal support, which loki.source.journal needs.
 export const meta = {secrets: ["alloy/{host}"]}
 
 # only where an owner logs in: it pushes to the owner's lab alone

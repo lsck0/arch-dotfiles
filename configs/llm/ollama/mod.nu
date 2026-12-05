@@ -50,6 +50,11 @@ export const options = {
 # the pinned models are tens of GB
 const MODELS_TIMEOUT = 6hr
 
+# Whether link pulls and builds the pinned models, LONG_CONTEXT among them.
+export def models-pulled [cfg: record]: nothing -> bool {
+    $cfg.pull_models and (gpu-list | any { $in.vram >= $VRAM_MIN })
+}
+
 export def link [cfg: record] {
     # the script's own hash too: a changed prune or ensure rule reruns it without a pin bump
     let script = open --raw scripts/ollama-ensure-models.nu | hash sha256
@@ -63,7 +68,7 @@ export def link [cfg: record] {
     }
     [
         (link-commands scripts/ollama-ensure-models.nu)
-        (if $cfg.pull_models and ($gpus | any { $in.vram >= $VRAM_MIN }) {
+        (if (models-pulled $cfg) {
             (exec ollama-models [nu --no-config-file ($env.PWD | path join scripts ollama-ensure-models.nu) ...$keep]
                 --key $pins --network --timeout $MODELS_TIMEOUT)
         })

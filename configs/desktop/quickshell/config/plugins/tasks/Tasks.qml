@@ -17,7 +17,7 @@ Item {
   property var modifyTask: null
 
   readonly property bool opened: TaskState.panelOpen
-  readonly property int rowHeight: Style.space(40)
+  readonly property int rowHeight: Style.space(44)
   readonly property int reminderShownMax: 3
 
   component StripLine: Label {
@@ -295,7 +295,7 @@ Item {
         id: viewTabs
         anchors.top: parent.top
         anchors.left: parent.left
-        spacing: Style.spacing.lg
+        spacing: Style.spacing.xl
 
         Repeater {
           model: [
@@ -322,7 +322,7 @@ Item {
 
       Item {
         anchors.top: viewTabs.bottom
-        anchors.topMargin: Style.spacing.sm
+        anchors.topMargin: Style.spacing.md
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -392,7 +392,7 @@ Item {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: Style.spacing.xxs
-            color: Util.alpha(Colors.accent, root.inputMode !== "" ? Style.surface.ruleAlpha : 0.28)
+            color: Util.alpha(Colors.accent, root.inputMode !== "" ? Style.surface.ruleAlpha : Style.surface.edgeAlpha)
           }
         }
 
@@ -438,15 +438,15 @@ Item {
           id: taskList
           // the error line's own height binding loops with its elide, so the list skips it while it is hidden
           anchors.top: errorLine.visible ? errorLine.bottom : inputLine.bottom
-          anchors.topMargin: Style.spacing.sm
+          anchors.topMargin: Style.spacing.md
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.rightMargin: taskBar.gutter
           anchors.bottom: timerStrip.top
-          anchors.bottomMargin: timerStrip.visible ? Style.spacing.sm : 0
+          anchors.bottomMargin: timerStrip.visible ? Style.spacing.lg : 0
           model: root.filtered
           clip: true
-          spacing: Style.spacing.xs
+          spacing: Style.spacing.sm
           boundsBehavior: Flickable.StopAtBounds
           ScrollBar.vertical: ListScrollBar { id: taskBar; list: taskList }
           fade: taskFade
@@ -602,9 +602,7 @@ Item {
           anchors.bottom: parent.bottom
           height: visible ? implicitHeight : 0
           visible: TimerState.pomoRunning || TimerState.reminderCount > 0 || TaskState.activeTask !== null || TaskState.trackedTotalSeconds > 0
-          spacing: Style.spacing.xxs
-
-          PanelSeparator {}
+          spacing: Style.spacing.xs
 
           StripLine {
             visible: TaskState.activeTask !== null
@@ -649,7 +647,7 @@ Item {
       Flickable {
         id: notesFlick
         anchors.top: viewTabs.bottom
-        anchors.topMargin: Style.spacing.sm
+        anchors.topMargin: Style.spacing.md
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -716,7 +714,7 @@ Item {
       Flickable {
         id: inboxFlick
         anchors.top: viewTabs.bottom
-        anchors.topMargin: Style.spacing.sm
+        anchors.topMargin: Style.spacing.md
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

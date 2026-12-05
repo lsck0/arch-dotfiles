@@ -5,8 +5,8 @@ description: The git-crypt configs/secrets/ submodule (keys/, state/, owner modu
 
 # secrets-access
 
-Never print, copy out or commit a secret's value. Name locations only. `dot secrets unlock|lock` are Luca's, they take a
-YubiKey touch, and never an agent's. Never write into `configs/secrets/` while it is locked.
+Never print, copy out or commit a secret's value. Name locations only. `dot secrets unlock|lock` take a YubiKey touch
+and are Luca's, never an agent's. Never write into `configs/secrets/` while it is locked.
 
 ## Check before touching
 

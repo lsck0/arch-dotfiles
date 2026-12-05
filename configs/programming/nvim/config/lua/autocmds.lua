@@ -42,6 +42,29 @@ autocmd("BufReadPost", {
     end,
 })
 
+-- nvim 0.12 queues a handler's drawing for an unloaded buffer with the line numbers known then, and never cancels it
+-- (once_buf_loaded returns no autocmd id): opening a file that shrank on disk fails with "Index out of bounds".
+-- Unloaded buffers draw nothing here; the BufReadPost below draws them, clamped to the file as read
+for _, name in ipairs({ "signs", "underline", "virtual_text", "virtual_lines" }) do
+    local handler = vim.diagnostic.handlers[name]
+    local show = handler.show
+    handler.show = function(namespace, bufnr, diagnostics, opts)
+        if vim.api.nvim_buf_is_loaded(bufnr) then
+            show(namespace, bufnr, diagnostics, opts)
+        end
+    end
+end
+
+autocmd("BufReadPost", {
+    desc = "Redraw diagnostics published while the file was unloaded",
+    group = group("diagnostics-on-load", { clear = true }),
+    callback = function(args)
+        if #vim.diagnostic.get(args.buf) > 0 then
+            vim.diagnostic.show(nil, args.buf)
+        end
+    end,
+})
+
 autocmd("BufWritePre", {
     desc = "Create missing parent directories on save",
     group = group("mkdir-on-save", { clear = true }),

@@ -63,7 +63,7 @@ Item {
 
   readonly property bool lit: hasCursor || rowMouse.containsMouse
 
-  implicitHeight: body.implicitHeight + Style.spacing.sm * 2
+  implicitHeight: body.implicitHeight + Style.spacing.md * 2
 
   readonly property TextField field: fieldLoader.item as TextField
 
@@ -102,9 +102,9 @@ Item {
   Column {
     id: body
     x: Style.spacing.md
-    y: Style.spacing.sm
+    y: Style.spacing.md
     width: row.width - Style.spacing.md * 2
-    spacing: Style.spacing.xxs
+    spacing: Style.spacing.xs
 
     Item {
       width: parent.width
@@ -119,7 +119,7 @@ Item {
         spacing: Style.spacing.xs
 
         Label {
-          width: Math.min(implicitWidth, head.width - tagRow.implicitWidth - head.spacing)
+          width: Math.max(0, Math.min(implicitWidth, head.width - tagRow.implicitWidth - head.spacing))
           text: (row.hasCursor ? "> " : "  ") + (row.title || row.option.label || row.option.key) + (row.pending ? " *" : "")
           color: row.pending ? Colors.accent2Text : row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
           font.bold: row.pending
