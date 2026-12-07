@@ -327,6 +327,17 @@ def homelab-checks []: nothing -> list<record> {
         let src = source-load ($LAB | update routes $c.routes | update guests $c.guests)
         check $"homelab: ($c.name)" $c.want [$src.links.homepage $src.links.nas $src.nas_ip]
     }
+    # a route marked page: false (a feed or api) is no guest link; one without the field still is
+    let feed = $routes | insert cal ($LAB_ROUTE | merge {host: cal.lab.test, vmid: 8, port: 5232, page: false})
+    let pages = [
+        [name routes want];
+        [feed-beside-page $feed "https://files.lab.test"]
+        [feed-only ($feed | reject files) ""]
+    ] | each {|c|
+        let src = source-load ($LAB | update routes $c.routes)
+        check $"homelab: ($c.name)" $c.want ($src.by_ip | get "10.9.0.8" | get url)
+    }
+    let sources = $sources ++ $pages
     # a demand guest (an idle window) asleep is no outage
     let demand = $LAB.guests | upsert "9" {name: "9-internal-media", zone: internal, ip: "10.9.0.9", powered: true, idle: "30m", enabled: "true", roles: []}
     let by_ip = (source-load ($LAB | update guests $demand)).by_ip
