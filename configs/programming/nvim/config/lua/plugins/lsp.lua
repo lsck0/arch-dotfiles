@@ -154,6 +154,9 @@ return {
             if vim.v.vim_did_enter == 1 then
                 require("mason-tool-installer").run_on_start()
             end
+            -- one position encoding for every server: rust-analyzer, ocamllsp and ruff pick utf-8 from the offered
+            -- list while clangd, pyright and ts_ls speak utf-16, and mixed clients on one buffer guess positions
+            vim.lsp.config("*", { capabilities = { general = { positionEncodings = { "utf-16" } } } })
             -- an unreal engine's own clang++, so its system includes are extracted
             local query_drivers = {}
             for _, dir in ipairs(require("local_plugins.unreal").engine_dirs()) do
@@ -304,7 +307,26 @@ return {
 
             local vue_plugin = vim.fn.stdpath("data")
                 .. "/mason/packages/vue-language-server/node_modules/@vue/language-server"
+            -- TypeScript 7 ships no tsserver.js, so ts_ls would fall back to its bundled 6; its native `tsc --lsp` (the
+            -- tsc config, which attaches only to a 7 or newer) serves those workspaces, ts_ls the rest and every vue file
+            local ts_ls_root = vim.lsp.config.ts_ls.root_dir
+            local function typescript_major(root)
+                local ok, pkg = pcall(function()
+                    return vim.json.decode(
+                        table.concat(vim.fn.readfile(root .. "/node_modules/typescript/package.json"), "\n")
+                    )
+                end)
+                return ok and tonumber(tostring(pkg.version or ""):match("^(%d+)")) or 0
+            end
             vim.lsp.config("ts_ls", {
+                root_dir = function(bufnr, on_dir)
+                    ts_ls_root(bufnr, function(root)
+                        if vim.bo[bufnr].filetype ~= "vue" and root and typescript_major(root) >= 7 then
+                            return
+                        end
+                        on_dir(root)
+                    end)
+                end,
                 filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
                 init_options = {
                     plugins = {
@@ -432,7 +454,18 @@ return {
             })
 
             -- servers pacman, opam and coursier install: mason-lspconfig enables only its own
-            vim.lsp.enable({ "clangd", "gleam", "metals", "ocamllsp", "ols", "ruff", "taplo", "texlab", "tinymist" })
+            vim.lsp.enable({
+                "clangd",
+                "gleam",
+                "metals",
+                "ocamllsp",
+                "ols",
+                "ruff",
+                "taplo",
+                "texlab",
+                "tinymist",
+                "tsc",
+            })
 
             -- cobol_ls excluded: mason's config would clobber the custom jar cmd
             require("mason-lspconfig").setup({

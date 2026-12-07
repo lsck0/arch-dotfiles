@@ -202,6 +202,13 @@ function search(modules, toggles, query, status, machine) {
   return out
 }
 
+// A search() result fit for these modules: QML may re-evaluate sections() or rows() on a reloaded module list before
+// the found binding catches up, and scores of the old list would index past its end
+function current(found, modules, toggles, query, status, machine) {
+  var fits = found && (!found.needle || (found.modules || []).length === modules.length)
+  return fits ? found : search(modules, toggles, query, status, machine)
+}
+
 // the entries that match, best first; equal scores keep their order
 function ranked(list, score) {
   return list.map(function (item, i) { return { item: item, i: i, score: score(item) } })
@@ -220,7 +227,7 @@ function sectionLabel(module) {
 
 // empty sections drop; a search only zeroes counts, so indices hold; found: search()'s result, else scored here
 function sections(modules, toggles, query, status, machine, found) {
-  found = found || search(modules, toggles, query, status, machine)
+  found = current(found, modules, toggles, query, status, machine)
   var needle = found.needle
   var entry = function (r) { return r.kind !== "header" }
   var hits = function (scores) { return scores.filter(function (s) { return s >= 0 }).length }
@@ -305,7 +312,9 @@ function toggleEntries(toggles, needle, fuzzy) {
 function systemEntries(status, needle, fuzzy) {
   if (!status) return needle ? [] : [{ kind: "header", id: "#" + systemId + "/loading", text: "status loading" }]
   var checks = (status.checks || []).map(function (c) {
-    return { kind: "check", id: systemId + ".check." + c.check, level: String(c.level), name: c.check, text: c.text }
+    // --json counts pending work as FAIL for the exit code; the window names it as dot status does
+    var level = c.pending ? "todo" : String(c.level)
+    return { kind: "check", id: systemId + ".check." + c.check, level: level, name: c.check, text: c.text }
   })
   var pending = (status.migrations_pending || []).map(function (m) {
     return { kind: "check", id: systemId + ".migration." + m, level: "pending", name: "migration", text: m }
@@ -323,11 +332,11 @@ function systemEntries(status, needle, fuzzy) {
     return !needle || contains(needle, fields([r.name, r.module, r.level], [systemLabel], [r.text, r.detail, r.target]), fuzzy)
   }
   var out = []
-  // dot status's own order: failing, then notes, then passing
-  var rank = function (c) { return c.level === "FAIL" ? 0 : c.level === "ok" ? 2 : 1 }
+  // dot status's own order: failing, then pending work, then notes, then passing
+  var rank = function (c) { return c.level === "FAIL" ? 0 : c.level === "todo" ? 1 : c.level === "ok" ? 3 : 2 }
   checks.sort(function (a, b) { return rank(a) - rank(b) })
   var groups = [["actions", actions], ["edited since apply", drift],
-    ["status", [{ kind: "check", id: systemId + ".generation", level: "info", name: "generation", text: status.generation || "" }]
+    ["status", [{ kind: "check", id: systemId + ".generation", level: "info", name: "generation", text: String(status.generation || "").replace(/^Generation:\s*/, "") }]
       .concat(pending, checks)]]
   for (let g = 0; g < groups.length; g++) {
     let hits = groups[g][1].filter(match)
@@ -374,7 +383,7 @@ function moduleRows(module) {
 
 // found: as in sections()
 function rows(modules, toggles, sectionId, query, status, machine, found) {
-  found = found || search(modules, toggles, query, status, machine)
+  found = current(found, modules, toggles, query, status, machine)
   var needle = found.needle
   var out = []
   if (needle) {
@@ -390,22 +399,11 @@ function rows(modules, toggles, sectionId, query, status, machine, found) {
         function (e) { return e.score })
       return { module: module, scored: scored }
     }), function (g) { return g.scored.length > 0 ? g.scored[0].score : -1 })
-    // a label several modules' hits share ("Enabled") is shown with its module's name
-    let owners = ({})
-    groups.forEach(function (g) {
-      g.scored.forEach(function (e) {
-        let label = String(e.option.label || e.option.key)
-        owners[label] = (owners[label] || []).concat(owners[label] && owners[label].indexOf(g.module.name) >= 0 ? [] : [g.module.name])
-      })
-    })
     for (let g = 0; g < groups.length; g++) {
       let module = groups[g].module
       out.push({ kind: "header", id: "#" + module.name, text: moduleLabel(module) })
-      for (let o = 0; o < groups[g].scored.length; o++) {
-        let option = groups[g].scored[o].option
-        let label = String(option.label || option.key)
-        out.push(optionRow(module, option, owners[label].length > 1 ? sectionLabel(module) + " " + label : ""))
-      }
+      // each hit sits under its module's header, which names it: a shared label ("Enabled") needs no prefix
+      for (let o = 0; o < groups[g].scored.length; o++) out.push(optionRow(module, groups[g].scored[o].option, ""))
     }
     return out
   }

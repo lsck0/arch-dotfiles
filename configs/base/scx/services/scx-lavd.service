@@ -8,7 +8,9 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/scx_lavd --autopower
+# autopower asks power-profiles-daemon first, absent beside tlp, and falls back to the cpu's EPP, which tlp sets:
+# zbus warns on each of its ten lookups
+ExecStart=/usr/bin/scx_lavd --autopower --log-level info,zbus=error
 Restart=on-failure
 RestartSec=2
 

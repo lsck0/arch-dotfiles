@@ -17,6 +17,9 @@ const FILES_DB_GLOB = "*.files"
 const OWNER_NONE = "-"
 const OWNERS_CACHE = "command-owners"
 const PACKAGE_UNKNOWN = "no package known"
+# where link-commands puts a module's commands; one there but not found means PATH lacks the dir, not a package
+const LINKED_DIR = ".local/bin"
+export const LINKED_OFF_PATH = "linked in ~/.local/bin, which PATH lacks"
 # pacman-filesdb-refresh.timer (base/pacman) downloads it; until then pacman -F finds nothing
 export const FILES_DB_MISSING = "files db missing"
 const COMMAND_WIDTH_MAX = 100
@@ -55,11 +58,13 @@ export const ONLINE_ESCAPE = "dot set --machine base/networkmanager.untrusted_po
 # Known failure classes, first match wins; a fix's <1> is the pattern's first capture, each its stand-in for a group.
 export const HINTS = [
     [class pattern label each fix];
+    [off-path '(\S+) not on PATH' "not on PATH" "" "run dot from a login shell, whose PATH has ~/.local/bin"]
     [missing '(\S+) not installed (\([^)]*\))' "not installed" "" $PACKAGES_FIX]
     # a bound as nushell renders a duration, its parts space-separated (1hr 30min)
     [timeout 'timed out after (\d[\w.]*(?: \d[\w.]*)*)' "timed out" "<bound>" "hung past its bound (<1>): dot log --trace shows the last output; a step that needs longer takes --timeout"]
     [refused 'returned error: (403|429)' "mirror refused" "" "the mirror refuses this address (<1>, a rate ban): wait, then dot apply --packages"]
     [dns '(?i)could not resolve(?: host)?|temporary failure in name resolution|name or service not known' "no DNS" "" $"no DNS, maybe the kill switch \(fw-egress\) or portmaster \(`systemctl is-active portmaster`; ($PORTMASTER_STOP)\); to get online: ($ONLINE_ESCAPE)"]
+    [unreachable '(?i)failed to connect to ([\w.-]+)' "remote unreachable" "<host>" "<1> did not answer (down, or the firewall): dot apply once it does"]
     [not-found 'target not found: (\S+)' "pacman targets not found" "<package>" "no repo has <1>: the mirror adds a new name with its weekly build (Sunday), else drop it from its module's packages"]
     [unsatisfied "unable to satisfy dependency '([^']+)'" "unsatisfiable dependencies" "<dependency>" "no repo has <1>: pin or drop the package needing it (l-dotfiles-add-package)"]
     [locked '\\0GITCRYPT|GITCRYPT|(?i)secrets? (?:are |is |stay |still )?locked' "secrets locked" "" "dot secrets unlock (YubiKey)"]
@@ -129,6 +134,7 @@ def owners-cache [sync_dir: path]: nothing -> path {
 
 # The repo package bringing a command, asked once per files db refresh (a query costs a second); null when none has it.
 export def command-package [name: string]: nothing -> any {
+    if ($nu.home-dir | path join $LINKED_DIR ($name | path basename) | path exists) { return $LINKED_OFF_PATH }
     let sync_dir = $env.DOT_PACMAN_SYNC_DIR? | default $PACMAN_SYNC_DIR
     if (glob ($sync_dir | path join $FILES_DB_GLOB) | is-empty) { return $FILES_DB_MISSING }
     let command = $name | path basename
@@ -205,7 +211,9 @@ export def cause-from-output [command: string, exit_code: int, output: string]: 
 export def cause-text [cause: record]: nothing -> string {
     let where = if $cause.at == null { "" } else { $" \(at ($cause.at)\)" }
     let stderr = if ($cause.stderr | is-empty) { "" } else { $": ($cause.stderr | str join ' / ')" }
-    let text = if $cause.missing {
+    let text = if $cause.missing and $cause.package == $LINKED_OFF_PATH {
+        $"($cause.name) not on PATH \(($LINKED_OFF_PATH)\)"
+    } else if $cause.missing {
         $"($cause.name) not installed \(($cause.package | default $PACKAGE_UNKNOWN)\)"
     } else if $cause.exit_code != null and $cause.command != null {
         $"`($cause.command | command-short)` exited ($cause.exit_code)($stderr)"

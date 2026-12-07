@@ -15,6 +15,7 @@ export const DECL_KEYS = [kind target source content mode generated inplace edit
 export const DECL_KINDS = [file link json ini unit exec step unreadable]
 const MODE_FILE = "644"
 const BIN_DIR = ".local/bin"
+const PACKAGE_SYSUSERS_DIR = "/usr/lib/sysusers.d"
 const DESKTOP_SYSTEM_DIR = "/usr/share/applications"
 const DESKTOP_ENTRY = "[Desktop Entry]"
 # each agent harness skills-link and mcp-servers serve, by its command, with its home dir
@@ -456,8 +457,15 @@ export def fetch-git [url: string, commit: string, dir: path]: nothing -> list<r
 # A system group as a sysusers.d file, created by systemd-sysusers (native, idempotent); members: the logins put in it.
 export def group-system [group: string, ...members: string]: nothing -> record {
     let file = $"/etc/sysusers.d/dotfiles-($group).conf"
-    let lines = [$"g ($group) -"] ++ ($members | each { $"m ($in) ($group)" })
+    # a package's own line (kismet's gid 315) stands: ours would sort first, win, and warn of the conflict each run
+    let declare = if (group-packaged $group) { [] } else { [$"g ($group) -"] }
+    let lines = $declare ++ ($members | each { $"m ($in) ($group)" })
     file-text $file ($lines | to text) --then [systemd-sysusers $file]
+}
+
+# True when an installed package's sysusers.d file declares the group.
+def group-packaged [group: string]: nothing -> bool {
+    glob $"($PACKAGE_SYSUSERS_DIR)/*.conf" | any {|f| open --raw $f | lines | any { $in =~ $'^g\s+($group)\s' } }
 }
 
 # The logins /etc/group lists in a group.

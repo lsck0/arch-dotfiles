@@ -20,6 +20,9 @@ Item {
     { label: "Firmware", hotkey: "F", icon: "\u{f0493}", cmd: ["systemctl", "reboot", "--firmware-setup"], confirm: true }
   ]
   property int pendingIndex: -1
+  // a confirm closer than this to the arming press is the same press held or double-clicked
+  property double armedAt: 0
+  readonly property int armDelay: 400
   readonly property var pendingAction: pendingIndex >= 0 ? actions[pendingIndex] : null
 
   function open() {
@@ -43,8 +46,10 @@ Item {
     if (action.confirm && root.pendingIndex !== index) {
       root.selectedIndex = index
       root.pendingIndex = index
+      root.armedAt = Date.now()
       return
     }
+    if (action.confirm && Date.now() - root.armedAt < root.armDelay) return
     Quickshell.execDetached(action.cmd)
     root.close()
   }
@@ -75,7 +80,7 @@ Item {
     id: panel
     open: root.opened
     name: "powermenu"
-    title: "session"
+    title: "power"
     suffix: root.userName.length > 0 ? "@" + root.userName : ""
     hints: root.pendingAction
       ? [["Y/ENTER", root.pendingAction.label.toLowerCase()], ["N/ESC", "cancel"]]
@@ -91,10 +96,11 @@ Item {
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         if (root.pendingAction) {
-          if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-              || (!event.isAutoRepeat && root.hotkeyIndex(event.key) === root.pendingIndex))
+          if (event.isAutoRepeat) {}
+          else if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+              || root.hotkeyIndex(event.key) === root.pendingIndex)
             root.activate(root.pendingIndex)
-          else if (!event.isAutoRepeat && event.key !== Qt.Key_Shift)
+          else if (event.key !== Qt.Key_Shift)
             root.pendingIndex = -1
           event.accepted = true
           return

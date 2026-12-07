@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Every failure names its cause and hint, also through a crash, a tty's rendering and a reinstall's two failures.
-use cause.nu [command-package FILES_DB_MISSING cause-from-error cause-from-output cause-text cause-hint failure-line failure-parse failures-group failure-is-system PACKAGES_FIX ONLINE_ESCAPE]
+use cause.nu [command-package FILES_DB_MISSING LINKED_OFF_PATH cause-from-error cause-from-output cause-text cause-hint failure-line failure-parse failures-group failure-is-system PACKAGES_FIX ONLINE_ESCAPE]
 use converge.nu [apply-module]
 use pipeline.nu [module-failure]
 use system-apply.nu [pacman-failure]
@@ -113,11 +113,16 @@ def tty-cases [dir: path]: nothing -> nothing {
 }
 
 def hint-cases []: nothing -> nothing {
+    # a command a module linked into ~/.local/bin, run where PATH lacks the dir (a system unit): no package to install
+    let linked = {message: "", command: "fence true", name: fence, exit_code: 127, missing: true, package: $LINKED_OFF_PATH, stderr: [], at: null}
+    wants "linked, off PATH" (cause-text $linked) ["fence not on PATH" "~/.local/bin"]
     # nushell's own wording for a file it may not read
     let denied: string = try { open --raw /etc/shadow | ignore; "" } catch {|e| cause-text (cause-from-error $e) }
     let cases = [
         [text class fix];
         ["lsusb not installed (usbutils) (at configs/base/yubikey/yubikey.nu:242)" missing $PACKAGES_FIX]
+        ["doom sync: fatal: unable to access 'https://codeberg.org/x.git/': Failed to connect to codeberg.org:443 after 1236 ms: Could not connect to server" unreachable "codeberg.org did not answer"]
+        [$"fence not on PATH \(($LINKED_OFF_PATH)\)" off-path "login shell"]
         ["error: failed retrieving file 'core.db' from mirror.lsck0.dev : Could not resolve host: mirror.lsck0.dev" dns $ONLINE_ESCAPE]
         ["error: failed retrieving file 'x' : The requested URL returned error: 429" refused "429, a rate ban"]
         ["`pacman -S foo` exited 1: error: target not found: foo" not-found "no repo has foo"]

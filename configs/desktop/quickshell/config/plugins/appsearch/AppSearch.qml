@@ -35,12 +35,12 @@ Item {
   readonly property var modeHints: ({
     apps: [["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"], [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"]],
     task: [["ENTER", "add"]],
-    remind: [["ENTER", "set"], ["DEL", "cancel pending"]],
+    remind: [["ENTER", "set"]],
     note: [["ENTER", "save"]],
     calc: [["ENTER", "copy"]],
     run: [["ENTER", "run"], ["SHIFT+ENTER", "in terminal"]],
     windows: [["^/v", "select"], ["ENTER", "focus"]],
-    keys: [["^/v", "select"], ["ENTER", "close"]]
+    keys: [["^/v", "select"]]
   })
   // ESC clears back to the home prefix, then closes
   readonly property bool escClears: filterText !== "" && filterText.trim() !== homeText.trim()
@@ -437,7 +437,8 @@ Item {
     // pending reminders and run history sit below the first row, reached only by arrowing down
     hints: ((root.mode === "remind" && TimerState.reminders.length > 0) || (root.mode === "run" && root.rows.length > 1)
             ? [["^/v", "select"]] : [])
-      .concat(root.modeHints[root.mode]).concat([["ESC", root.escClears ? "clear" : "close"]])
+      .concat(root.modeHints[root.mode])
+      .concat(root.mode === "remind" && TimerState.reminders.length > 0 ? [["DEL", "cancel pending"]] : []).concat([["ESC", root.escClears ? "clear" : "close"]])
     onDismissed: root.close()
 
     Item {

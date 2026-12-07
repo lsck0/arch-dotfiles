@@ -292,6 +292,8 @@ exit 0'
 const STUB_SYSTEMD_RUN = '#!/bin/sh
 printf "%s\n" "$@" > "$STUB_LOG.systemd-run"'
 const STUB_SYSTEMCTL = "#!/bin/sh\nexit 0"
+# admission wants DISK_MIN (20 GiB) free under the jobs dir, more than a laptop's /tmp tmpfs holds: 1 TiB, any host
+const STUB_DF = "#!/bin/sh\nprintf 'Avail\\n1099511627776\\n'"
 
 def git-commit [repo: path, file: string, text: string]: nothing -> string {
     $text | save --force ($repo | path join $file)
@@ -330,7 +332,7 @@ def flow-cases [] {
     let scratch = mktemp --directory --tmpdir worker-flow-XXXXXX
     let bin = $scratch | path join bin
     mkdir $bin ($scratch | path join root etc offload) ($scratch | path join root run offload metrics)
-    {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL} | items {|name, text|
+    {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF} | items {|name, text|
         $text | save ($bin | path join $name)
         ^chmod 755 ($bin | path join $name)
     } | ignore

@@ -107,9 +107,9 @@ Item {
 
   property var pomoDraft: ({})
   readonly property var pomoLengths: [
-    { key: "focus", label: "Focus", step: 5, unit: "min" },
-    { key: "break", label: "Break", step: 1, unit: "min" },
-    { key: "long", label: "Long break", step: 5, unit: "min" },
+    { key: "focus", label: "Focus", step: 5, unit: "m" },
+    { key: "break", label: "Break", step: 1, unit: "m" },
+    { key: "long", label: "Long break", step: 5, unit: "m" },
     { key: "cycles", label: "Cycles", step: 1, unit: "" }
   ]
   // the pomodoro_* options' min and max, which pomodoro-config in mod.nu writes into pomodoro.json
@@ -159,12 +159,12 @@ Item {
   // an empty minutes prompt has no use for letters, so they drive the pomodoro and the selected reminder
   function pomoKey(event) {
     if (event.text === " ") root.run([root.pomodoroScript, root.pomo.running ? "toggle" : "start"])
-    else if (event.text === "n" && root.pomo.running) root.run([root.pomodoroScript, "skip"])
+    else if ((event.text === "n" || event.text === "N") && root.pomo.running) root.run([root.pomodoroScript, "skip"])
     else if (event.text === "S" && root.pomo.running) root.run([root.pomodoroScript, "stop"])
     else if ((event.key === Qt.Key_Down || event.text === "j") && root.reminders.length > 0) root.selectMove(1)
     else if ((event.key === Qt.Key_Up || event.text === "k") && root.reminders.length > 0) root.selectMove(-1)
     else if (event.key === Qt.Key_Delete && root.selectedReminder) root.run([root.reminderScript, "cancel", root.selectedReminder.unit])
-    else if (event.text === "r" && root.selectedReminder) root.askRename(root.selectedReminder)
+    else if ((event.text === "r" || event.text === "R") && root.selectedReminder) root.askRename(root.selectedReminder)
     else return false
     return true
   }
@@ -240,7 +240,7 @@ Item {
             variant: "chip"
             required property int modelData
             width: (chips.width - chips.spacing * (chips.presets.length - 1)) / chips.presets.length
-            text: modelData + " min"
+            text: modelData + "m"
             onClicked: root.askName(modelData)
           }
         }
@@ -459,11 +459,10 @@ Item {
         }
 
         PanelRow {
-          upper: false
           width: parent.width
           visible: !root.pomo.running
           glyph: "\u{f040a}"
-          label: "Start a " + root.pomoValue("focus") + " min focus block"
+          label: "Start focus :: " + root.pomoValue("focus") + "m"
           filled: true
           onActivated: root.run([root.pomodoroScript, "start"])
         }
@@ -507,7 +506,7 @@ Item {
                 Label {
                   id: amount
                   anchors.centerIn: parent
-                  text: root.pomoValue(length.modelData.key) + (length.modelData.unit ? " " + length.modelData.unit : "")
+                  text: root.pomoValue(length.modelData.key) + length.modelData.unit
                   color: Colors.menu.text
                 }
                 IconButton {

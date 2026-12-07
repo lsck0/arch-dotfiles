@@ -34,7 +34,7 @@ function whenArgs(word, now) {
 
 // 15:00 stays as typed, a duration reads in minutes
 function whenLabel(word) {
-  return CLOCK.test(String(word || "")) ? String(word) : minutesOf(word) + " min"
+  return CLOCK.test(String(word || "")) ? String(word) : minutesOf(word) + "m"
 }
 
 // the duration or time as the first word, then the name; "10 min tea" with the unit apart still reads as 10 minutes

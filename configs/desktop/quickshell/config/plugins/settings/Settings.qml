@@ -85,7 +85,6 @@ Item {
     if (optionAtCursor && optionAtCursor.option.type === "path") out.push(["CTRL+O", "browse"])
     if (queued.length > 0) out.push(["CTRL+S", "apply"], ["CTRL+Z", "revert"])
     else if (root.systemPending) out.push(["CTRL+S", root.systemFull ? "apply" : "apply system"])
-    if (root.promptPossible) out.push(["--", "keyboard released"])
     out.push(["CTRL+SHIFT+U", root.updateArmed ? "confirm sync" : "update"])
     out.push(["ESC", root.confirmId ? "cancel" : root.editingId || root.expandedId ? "back" : root.query ? "clear" : "close"])
     return out
@@ -741,6 +740,8 @@ Item {
     open: root.opened && !root.picking
     name: "settings"
     title: "settings"
+    // a run that may ask for a password holds no keyboard: the title says so in place of a fake key
+    suffix: root.promptPossible ? ":: keyboard released" : ""
     prompt: true
     query: root.query
     placeholder: "search settings"
@@ -784,7 +785,8 @@ Item {
 
           width: ListView.view.width
           height: header ? Style.row.list * 0.8 + (index > 1 ? Style.spacing.sm : 0) : Style.row.list
-          opacity: root.query && !header && modelData.count === 0 ? Style.emphasis.disabled : 1
+          // a section with no hit for the query reads dim, in the token, not faded
+          readonly property bool empty: root.query !== "" && !header && modelData.count === 0
           // lit only while this pane has the keyboard; in the rows pane only its mark and bold label stay
           hasCursor: current && root.pane === "sections"
           hovered: sectionMouse.containsMouse
@@ -802,7 +804,7 @@ Item {
             anchors.bottom: sectionRow.header ? parent.bottom : undefined
             text: sectionRow.header ? sectionRow.modelData.label.toUpperCase()
               : (sectionRow.hasCursor ? "> " : "") + sectionRow.modelData.label + (sectionRow.hasPending ? " *" : "")
-            color: sectionRow.header ? Colors.textDim : sectionRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+            color: sectionRow.header || sectionRow.empty ? Colors.textDim : sectionRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
             caption: sectionRow.header
             font.bold: sectionRow.current || sectionRow.header
             font.letterSpacing: sectionRow.header ? Style.labelTracking : 0
@@ -974,7 +976,7 @@ Item {
               CursorFill {
                 readonly property var check: slot.modelData
                 readonly property color levelColor: check.level === "FAIL" ? Colors.urgentText
-                  : check.level === "WARN" || check.level === "pending" ? Colors.warnText
+                  : check.level === "WARN" || check.level === "pending" || check.level === "todo" ? Colors.warnText
                   : check.level === "ok" ? Colors.okText : Colors.accentText
 
                 implicitHeight: Math.max(Style.row.list, checkText.implicitHeight + Style.spacing.sm * 2)

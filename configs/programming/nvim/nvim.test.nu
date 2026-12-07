@@ -32,8 +32,6 @@ const FIXTURES = [
     ["script.nu" "def main [] { 1 }\n" true]
     ["run.sh" "#!/bin/sh\necho 1\n" true]
 ]
-# where an installed tool writes beside itself (lua_ls its log and cache): an empty tmpfs over the read-only plugins
-const PLUGINS_WRITABLE = [mason/packages/lua-language-server/libexec/log]
 
 def check [case: string, want: any, got: any]: nothing -> record {
     {case: $case, ok: ($want == $got), want: $want, got: $got}
@@ -168,15 +166,15 @@ def plugins-data []: nothing -> path {
     $env.XDG_DATA_HOME? | default ($env.HOME | path join .local share) | path join nvim
 }
 
-# The installed plugins bound read-only, all else read-only but the sandbox, offline, in its own pid namespace.
+# The installed plugins under throwaway overlays (lua_ls's log, vim.pack's site dir write there, the host copy never
+# changes), at the sandbox's data dir and at their own path, where mason's absolute bin links point; all else read-only
+# but the sandbox, offline, in its own pid namespace.
 def bound [sandbox: record, root: path, command: list<string>]: nothing -> record {
     let data = $sandbox.XDG_DATA_HOME | path join nvim
     mkdir $data
-    let plugins = plugins-data
-    let writable = $PLUGINS_WRITABLE | where { $plugins | path join $in | path exists }
-    | each {|w| [--tmpfs ($plugins | path join $w) --tmpfs ($data | path join $w)] } | flatten
-    (^env -i ...(sandbox-env $sandbox) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root --ro-bind $plugins $data
-        ...$writable --unshare-net --unshare-pid --die-with-parent --chdir $HERE ...$command) | complete
+    (^env -i ...(sandbox-env $sandbox) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root
+        --overlay-src (plugins-data) --tmp-overlay $data --overlay-src (plugins-data) --tmp-overlay (plugins-data)
+        --unshare-net --unshare-pid --die-with-parent --chdir $HERE ...$command) | complete
 }
 
 # The wal cache and style.json for the marker theme, then the plugins off their pins.

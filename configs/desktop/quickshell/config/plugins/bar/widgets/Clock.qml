@@ -17,6 +17,7 @@ BarWidget {
 
   // the next three days' calendar events, as the desktop agenda lists them; a later day's row names its weekday
   readonly property int upcomingMax: 8
+  property bool upcomingAll: false
   readonly property var upcomingEvents: CalendarState.events
   // the open panel counts as a viewer of the calendar, which then fetches at its full rate
   property bool calendarHeld: false
@@ -141,7 +142,10 @@ BarWidget {
     onOpened: { offsetsProc.run(); TimerState.reload() }
     // a travel lasts while the panel shows: reopened, it shows the real time again
     onShownChanged: if (!shown) root.travelHours = 0
-    onVisibleChanged: root.calendarHold(visible)
+    onVisibleChanged: {
+      root.calendarHold(visible)
+      root.upcomingAll = false
+    }
     implicitWidth: Style.panelWidth.normal
 
     Column {
@@ -228,17 +232,17 @@ BarWidget {
             }
           }
         }
-        HudFrame {}
       }
 
       PanelSeparator { visible: root.upcomingEvents.length > 0 }
       PanelSectionHeader {
-        text: "NEXT 3 DAYS" + (CalendarState.stale ? " :: OFFLINE" : "")
+        text: "Next 3 days"
+        suffix: CalendarState.stale ? ":: offline" : ""
         visible: root.upcomingEvents.length > 0
       }
 
       Repeater {
-        model: root.upcomingEvents.slice(0, root.upcomingMax)
+        model: root.upcomingAll ? root.upcomingEvents : root.upcomingEvents.slice(0, root.upcomingMax)
         Item {
           id: eventRow
           required property var modelData
@@ -272,15 +276,16 @@ BarWidget {
         }
       }
 
-      Label {
-        visible: root.upcomingEvents.length > root.upcomingMax
-        text: "+" + (root.upcomingEvents.length - root.upcomingMax) + " MORE"
-        dim: true
-        caption: true
+      PanelRow {
+        visible: !root.upcomingAll && root.upcomingEvents.length > root.upcomingMax
+        width: parent.width
+        label: "All events"
+        trailing: "+" + (root.upcomingEvents.length - root.upcomingMax)
+        onActivated: root.upcomingAll = true
       }
 
       PanelSeparator { visible: root.zoneOffsets.length > 0 }
-      PanelSectionHeader { text: "TIMEZONES"; visible: root.zoneOffsets.length > 0 }
+      PanelSectionHeader { text: "World clocks"; visible: root.zoneOffsets.length > 0 }
 
       Repeater {
         model: root.zoneOffsets

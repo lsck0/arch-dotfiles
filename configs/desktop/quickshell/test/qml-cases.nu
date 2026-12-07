@@ -192,6 +192,11 @@ TestCase {
     compare(Model.pickFor(images[0]), "/w/ann-a.jpg")
     compare(Model.pickFor(Model.loadRows("/w/x.jpg\t/t/x.jpg\tnord\tBo")[0]), "nord")
     compare(Model.loadRows("/a/x.jpg\n/b/x.jpg\n\n").length, 1)
+    var credited = Model.loadRows("/w/al-lake.jpg\t/t/a.jpg\t\tAl\tLake, Dawn")[0]
+    compare(Model.labelForImage(credited), "Lake, Dawn")
+    compare(Model.matches(credited, ["dawn"]), true)
+    compare(Model.labelForImage(Model.loadRows("/w/al-lake.jpg\t/t/a.jpg\t\tAl\t")[0]), "Al Lake")
+    compare(Model.labelForImage(Model.loadRows("/w/x.jpg\t/t/x.jpg\tnord\tBo\tSea")[0]), "Nord")
     compare(Model.indexOfPick(images, "/w/bo-night-sea.jpg"), 5)
     compare(Model.indexOfPick(images, ""), 0)
   }
@@ -417,10 +422,11 @@ TestCase {
     var kinds = rows.map(function (r) { return r.kind }).join(",")
     compare(kinds, "header,action,action,action,action,header,drift,header,check,check,check")
     compare(rows[10].level, "FAIL")
+    compare(rows[8].text, "7")
     var ordered = Schema.systemEntries({ checks: [{ level: "ok", check: "a", text: "" }, { level: "note", check: "b", text: "" },
-      { level: "FAIL", check: "c", text: "" }] }, "")
+      { level: "FAIL", check: "d", text: "", pending: true }, { level: "FAIL", check: "c", text: "" }] }, "")
     compare(ordered.filter(function (r) { return r.kind === "check" && r.name !== "generation" })
-      .map(function (r) { return r.level }).join(","), "FAIL,note,ok")
+      .map(function (r) { return r.level }).join(","), "FAIL,todo,note,ok")
     var drift = rows[6]
     var adopt = Schema.systemCommand("dot", drift, "adopt")
     compare(adopt.slice(0, 2).join(" "), "sh -c")
@@ -530,6 +536,12 @@ TestCase {
     var ranked = Schema.rows([Schema.moduleNormalize({ name: "a/x", options: [{ key: "k", type: "bool", label: "Effortless" }] }),
       Schema.moduleNormalize({ name: "b/y", options: [{ key: "effort", type: "string", label: "Effort" }] })], [], "", "effort", null)
     compare(ranked.map(function (r) { return r.id }).join(","), "#b/y,b/y.effort,#a/x,a/x.k")
+    // a search of the list before a reload: scored again, not indexed past its end
+    var one = [Schema.moduleNormalize({ name: "a/x", options: [{ key: "k", type: "bool", label: "Effortless" }] })]
+    var two = one.concat([Schema.moduleNormalize({ name: "b/y", options: [{ key: "effort", type: "string", label: "Effort" }] })])
+    var stale = Schema.search(one, [], "effort", null, null)
+    compare(ids(Schema.rows(two, [], "", "effort", null, null, stale)), "#b/y,b/y.effort,#a/x,a/x.k")
+    compare(Schema.sections(two, [], "effort", null, null, stale).length > 0, true)
     compare(Schema.choicePicked({ type: "sequence" }, ["a", "b"], "a").join(","), "a,b,a")
     compare(Schema.typeOf({ type: "string", fixed: true }), "fixed")
   }
@@ -605,7 +617,8 @@ TestCase {
     var modules = [mod("pentesting/proxychains", [{ key: "enable", label: "Enabled" }]),
       mod("pentesting/zaproxy", [{ key: "enable", label: "Enabled" }, { key: "port", label: "Proxy port", type: "int" }])]
     var hits = Schema.rows(modules, [], "", "proxy", null).filter(function (r) { return r.kind === "option" })
-    compare(hits.map(function (r) { return r.title || "-" }).join(","), "-,zaproxy Enabled,proxychains Enabled")
+    // each hit sits under its module's header: a label two modules share keeps its own text
+    compare(hits.map(function (r) { return r.title || "-" }).join(","), "-,-,-")
     compare(Schema.rows(modules, [], "pentesting/zaproxy", "", null)[0].title, undefined)
   }
 }

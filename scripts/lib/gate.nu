@@ -502,10 +502,12 @@ export def test-warnings [stderr: string]: nothing -> list<string> {
 # Each test gets its own temp dir and the run's own cache dir, so tests run side by side and never touch the user's.
 def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>> {
     let cache = mktemp --directory --tmpdir dot-test-cache-XXXXXX
+    # the tests' own temp files: a child a test kills on purpose (a timeout case) never removes its mktemp
+    let tmp = mktemp --directory --tmpdir dot-test-tmp-XXXXXX
     let runs = glob $"($REPO)/{configs,themes,scripts,skills}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
     | par-each --keep-order --threads (jobs) {|t|
         # null in: an external in each would otherwise read the test's own path as stdin
-        let run = with-env {DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_NO_JOURNAL: 1, XDG_CACHE_HOME: $cache} {
+        let run = with-env {DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_NO_JOURNAL: 1, XDG_CACHE_HOME: $cache, TMPDIR: $tmp} {
             if ($t | str ends-with ".nu") {
                 null | ^nu --no-config-file -I ($REPO | path join scripts lib) $t | complete
             } else {
@@ -514,7 +516,7 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
         }
         if $run.exit_code != 0 { {finding: $"(rel $t): failed\n($run.stdout + $run.stderr | str trim --right)"} } else { {notes: (test-warnings $run.stderr)} }
     }
-    rm --recursive --force $cache
+    rm --recursive --force $cache $tmp
     {findings: ($runs | get --optional finding | compact), notes: ($runs | get --optional notes | compact | flatten)}
 }
 

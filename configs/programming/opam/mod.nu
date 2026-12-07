@@ -2,13 +2,23 @@ use module.nu *
 
 export const meta = {deps: [core/zsh], packages: {pacman: [opam]}}
 
-# the shell sources opam-init's variables.sh, which puts this switch's bin on PATH
 const SWITCH = "default"
 # 2026-12-05, the newest releases that build together on this compiler; bump deliberately
 const COMPILER = "ocaml-base-compiler.5.5.2"
 const PACKAGES = [dune.3.25.0 ocaml-lsp-server.1.28.1 ocamlformat.0.30.0]
 # ocaml-lsp-server and ocamlformat compile with their dependencies
 const BUILD_TIMEOUT = 60min
+
+# The switch as opam env sets it, for the session (environment.d, which zshenv sources too): nvim or a build from a
+# launcher or tmux sees what an interactive zsh gets through opam-init's variables.sh. Its bin goes first: pacman's
+# ocaml (pulled in by ocaml-compiler-libs) also has an ocamlc, and dune asks the first one where the libraries are.
+def switch-env [prefix: path]: nothing -> string {
+    [
+        $"OPAM_SWITCH_PREFIX=($prefix)"
+        $"OCAML_TOPLEVEL_PATH=($prefix)/lib/toplevel"
+        $"PATH=($prefix)/bin:${PATH}"
+    ] | str join "\n" | $in + "\n"
+}
 
 export def link [cfg: record] {
     let root = $env.OPAMROOT? | default ($nu.home-dir | path join .opam)
@@ -18,6 +28,7 @@ export def link [cfg: record] {
     let installed = $root | path join $SWITCH .opam-switch packages
     let compiler = $installed | path join $COMPILER
     [
+        (file-text (xdg config environment.d opam.conf) (switch-env ($root | path join $SWITCH)))
         (exec opam-init [opam init --bare --no-setup] --creates $config --network)
         (exec opam-switch [fence opam switch create $SWITCH $COMPILER -y] --creates $switch_config
             --requires $config --network --timeout $BUILD_TIMEOUT)

@@ -29,6 +29,9 @@ BarWidget {
   readonly property int upCount: monitored.filter(function(s) { return s.up }).length
   readonly property int asleepCount: monitored.filter(function(s) { return !s.up && s.onDemand }).length
   readonly property var mcServers: lab.minecraft || []
+  // a sleeping server is a count, not a row; one that failed to start keeps its row
+  readonly property var mcAwake: mcServers.filter(function (s) { return s.phase !== "sleeping" || s.startFailures > 0 })
+  readonly property int mcAsleep: mcServers.length - mcAwake.length
   readonly property int mcFailingCount: mcServers.filter(function(s) { return s.startFailures > 0 }).length
   readonly property int mcPlayers: mcServers.reduce(function(sum, s) { return s.phase === "running" ? sum + s.players : sum }, 0)
   readonly property real tpsUrgentBelow: 15
@@ -217,10 +220,12 @@ BarWidget {
   component ClientList: Column {
     id: list
     property string title: ""
+    property string suffix: ""
     property var rows: []
 
     PanelSubHeader {
       text: list.title
+      suffix: list.suffix
       elide: Text.ElideRight
       width: list.width
       bottomPadding: Style.spacing.xxs
@@ -288,6 +293,8 @@ BarWidget {
           required property var modelData
           readonly property bool asleep: modelData.up === false && modelData.onDemand
           readonly property bool down: modelData.up === false && !modelData.onDemand
+          // a link with no health check (cloudflare, a vendor page): no claim either way
+          readonly property bool unknown: modelData.up !== true && modelData.up !== false
           activeFocusOnTab: !!modelData.url
           Keys.onReturnPressed: root.open(tile.modelData.url)
           Keys.onEnterPressed: root.open(tile.modelData.url)
@@ -311,8 +318,8 @@ BarWidget {
             Label {
               anchors.verticalCenter: parent.verticalCenter
               // up, asleep and down differ by mark, not only by colour
-              text: tile.down ? "x" : tile.asleep ? "o" : "*"
-              color: tile.down ? Colors.urgentText : tile.asleep ? Colors.textDim : Colors.menu.text
+              text: tile.down ? "x" : tile.asleep ? "o" : tile.unknown ? "-" : "*"
+              color: tile.down ? Colors.urgentText : tile.asleep || tile.unknown ? Colors.textDim : Colors.menu.text
             }
             Label {
               id: tileName
@@ -413,7 +420,10 @@ BarWidget {
           PanelSeparator {}
         }
 
-        PanelSectionHeader { text: root.lab.host.uptimeH === null || root.lab.host.uptimeH === undefined ? "Host" : "Host :: up " + root.lab.host.uptimeH + " h" }
+        PanelSectionHeader {
+          text: "Host"
+          suffix: root.lab.host.uptimeH === null || root.lab.host.uptimeH === undefined ? "" : ":: up " + Util.span(root.lab.host.uptimeH * 60)
+        }
         GaugeRow {
           label: "CPU"
           value: root.num(root.lab.host.cpuPct, "%")
@@ -442,7 +452,7 @@ BarWidget {
         }
         GaugeRow {
           label: "Disks OK"
-          value: root.num(root.lab.storage.disksHealthy) + " / " + root.num(root.lab.storage.disksTotal)
+          value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
           fraction: (Number(root.lab.storage.disksTotal) || 0) > 0 ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
           note: root.lab.storage.nvmeWearPct === null || root.lab.storage.nvmeWearPct === undefined
             ? "" : "NVMe wear " + root.lab.storage.nvmeWearPct + "%"
@@ -484,7 +494,7 @@ BarWidget {
             readonly property real cellWidth:
               (width - columnSpacing * (columns - 1)) / columns
 
-            ClientList { width: clientGrid.cellWidth; title: root.lab.clients.window ? "From :: " + root.lab.clients.window : "From"; rows: root.lab.clients.countries || [] }
+            ClientList { width: clientGrid.cellWidth; title: "From"; suffix: root.lab.clients.window ? ":: " + root.lab.clients.window : ""; rows: root.lab.clients.countries || [] }
             ClientList { width: clientGrid.cellWidth; title: "Clients"; rows: root.lab.clients.agents || [] }
             ClientList { width: clientGrid.cellWidth; title: "Asking for"; rows: root.lab.clients.hosts || [] }
             ClientList { width: clientGrid.cellWidth; title: "How it went"; rows: root.lab.clients.traffic || [] }
@@ -506,7 +516,7 @@ BarWidget {
           PanelSeparator {}
           PanelSectionHeader { text: "Minecraft" }
           Repeater {
-            model: root.mcServers
+            model: root.mcAwake
             delegate: Item {
               id: server
               required property var modelData
@@ -572,11 +582,18 @@ BarWidget {
               }
             }
           }
+          Label {
+            visible: root.mcAsleep > 0
+            text: root.mcAsleep + " sleeping"
+            dim: true
+            caption: true
+          }
         }
 
         PanelSeparator {}
         PanelSectionHeader {
-          text: "Services :: " + root.upCount + " / " + root.monitored.length + " up"
+          text: "Services"
+          suffix: ":: " + root.upCount + "/" + root.monitored.length + " up"
             + (root.asleepCount > 0 ? ", " + root.asleepCount + " asleep" : "")
         }
         LinkStat {

@@ -51,5 +51,5 @@ package() {
     export CARGO_HOME="$srcdir/cargo"
     install -Dm755 "$pkgname-$pkgver/target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
     install -d "$pkgdir$_afl_share"
-    cp -r --no-preserve=ownership "$(_common_dir)/AFLplusplus" "$pkgdir$_afl_share/"
+    cp -R --no-preserve=ownership "$(_common_dir)/AFLplusplus" "$pkgdir$_afl_share/"
 }

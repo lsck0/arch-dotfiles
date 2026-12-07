@@ -110,6 +110,8 @@ BarWidget {
   readonly property int statsRestartMs: 1000
   readonly property int statsRestartMaxMs: 5 * 60 * 1000
   property int statsFailures: 0
+  // a stop by the bar (a new interval) or by Process (a new command, the panel's --top) ends the helper by SIGTERM
+  readonly property int statsStopCode: 15
 
   Timer {
     id: statsRestart
@@ -128,8 +130,10 @@ BarWidget {
     running: true
     command: [Paths.barWidget("system-stats.nu"), String(root.statsIntervalS)].concat(root.topWanted ? ["--top"] : [])
     onExited: function(exitCode) {
-      if (exitCode !== 0) console.warn("system-stats.nu exited " + exitCode)
-      root.statsFailures++
+      if (exitCode !== root.statsStopCode) {
+        if (exitCode !== 0) console.warn("system-stats.nu exited " + exitCode)
+        root.statsFailures++
+      }
       statsRestart.restart()
     }
     Component.onDestruction: {
@@ -312,7 +316,7 @@ BarWidget {
         // the clocks, the cpu temperature, memory and vram are in the meters above; these are what they leave out
         HudStat {
           visible: !root.hasGpuPct && root.stats.gpuFreqMhz > 0
-          label: "GPU CLK"
+          label: "GPU clock"
           value: root.ghz(root.stats.gpuFreqMhz)
         }
 
@@ -324,15 +328,15 @@ BarWidget {
         }
 
         HudStat {
-          visible: root.stats.cpuPowerW !== null || root.stats.gpuPowerW !== null
-          label: "CPU PWR"
-          value: root.stats.cpuPowerW !== null ? Math.round(root.stats.cpuPowerW) + " W" : "--"
+          visible: root.stats.cpuPowerW !== null
+          label: "CPU power"
+          value: Math.round(root.stats.cpuPowerW) + " W"
         }
 
         HudStat {
-          visible: root.stats.cpuPowerW !== null || root.stats.gpuPowerW !== null
-          label: "GPU PWR"
-          value: root.stats.gpuPowerW !== null ? Math.round(root.stats.gpuPowerW) + " W" : "--"
+          visible: root.stats.gpuPowerW !== null
+          label: "GPU power"
+          value: Math.round(root.stats.gpuPowerW) + " W"
         }
 
         HudStat {

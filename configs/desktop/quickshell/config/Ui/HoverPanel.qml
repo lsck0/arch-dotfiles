@@ -353,7 +353,7 @@ PanelWindow {
           text: root.title
           color: root.accentText
           // pinned by a click or opened from the keyboard: it stays when the pointer leaves
-          suffix: root.barPinned ? ":: PINNED" : ""
+          suffix: root.barPinned ? ":: pinned" : ""
           typed: bootIn.typed
           // one step above the section headers, like an overlay card's title
           size: Style.font.title

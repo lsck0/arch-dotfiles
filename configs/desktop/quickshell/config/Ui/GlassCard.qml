@@ -20,6 +20,14 @@ Item {
     anchors.fill: parent
   }
 
+  // the scanlines are the glass's own texture: under the content, so no text is ever striped
+  Item {
+    x: shape.sideInset
+    width: parent.width - shape.sideInset * 2
+    height: parent.height
+    Scanlines { shown: root.scanlines; flicker: root.flicker }
+  }
+
   Item {
     id: holder
     anchors.fill: parent
@@ -31,6 +39,5 @@ Item {
     height: parent.height
     // brackets mark free corners: a docked card's top ones run into the bar
     HudFrame { color: root.bracketColor; inset: root.bracketInset; chamfer: shape.cut; chamferCorner: shape.cutCorner; topArms: !shape.docked }
-    Scanlines { shown: root.scanlines; flicker: root.flicker }
   }
 }

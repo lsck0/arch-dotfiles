@@ -95,7 +95,7 @@ root() {
 }
 grab() {
     local f
-    for f in "$@"; do [[ -r "$f" ]] && cp -rL "$f" "$out/files/" 2> /dev/null; done
+    for f in "$@"; do [[ -r "$f" ]] && cp -RL "$f" "$out/files/" 2> /dev/null; done
 }
 # read as root into files/root/, apart from grab's: both layers keep e.g. a runs/ of their own
 root_grab() {

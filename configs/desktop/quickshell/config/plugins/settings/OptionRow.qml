@@ -47,14 +47,14 @@ Item {
     .map(function (c) { return { value: c, label: Schema.choiceLabel(row.option, c) } })
   readonly property var tags: {
     // pending in a word: accent2Text is near warnText in half the palettes, colour alone reads as the [relogin] warning
-    var out = [pending ? { text: "pending", color: Colors.accent2Text }
-      : { text: option.source || "default", color: Colors.menu.text, faint: true }]
+    // a tag says only what is not the default: a set source, a pending value, a cost beyond the next apply
+    var source = option.source && option.source !== "default" ? option.source : ""
+    var out = pending ? [{ text: "pending", color: Colors.accent2Text }]
+      : source ? [{ text: source, color: Colors.menu.text, faint: true }] : []
     if (option.apply && option.apply !== "live")
-      out.push({
-        text: option.apply,
-        color: ["relink", "apply", "packages"].indexOf(option.apply) >= 0 ? Colors.accentText
-          : option.apply === "relogin" ? Colors.warnText : Colors.urgentText
-      })
+      out.push(["relink", "apply", "packages"].indexOf(option.apply) >= 0
+        ? { text: option.apply, color: Colors.menu.text, faint: true }
+        : { text: option.apply, color: option.apply === "relogin" ? Colors.warnText : Colors.urgentText })
     if (option.scope === "machine") out.push({ text: "machine", color: Colors.menu.text, faint: true })
     if (Schema.resettable(option) && (hasCursor || rowMouse.containsMouse || pending))
       out.push({ text: "reset", color: Colors.accentText, reset: true })
@@ -119,13 +119,30 @@ Item {
         spacing: Style.spacing.xs
 
         Label {
+          id: title
+          anchors.verticalCenter: parent.verticalCenter
           width: Math.max(0, Math.min(implicitWidth, head.width - tagRow.implicitWidth - head.spacing))
-          text: (row.hasCursor ? "> " : "  ") + (row.title || row.option.label || row.option.key) + (row.pending ? " *" : "")
+          // the cursor's "> " as an indent, so a second line lines up under the first
+          leftPadding: indent.advanceWidth
+          text: (row.title || row.option.label || row.option.key) + (row.pending ? " *" : "")
           color: row.pending ? Colors.accent2Text : row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
           font.bold: row.pending
           font.capitalization: Font.AllUppercase
           font.letterSpacing: Style.labelTracking
+          // a label past its room takes a second line before it loses words
+          wrapMode: Text.Wrap
+          maximumLineCount: 2
           elide: Text.ElideRight
+
+          TextMetrics { id: indent; font: title.font; text: "> " }
+
+          Label {
+            visible: row.hasCursor
+            y: title.topPadding
+            text: ">"
+            color: title.color
+            font: title.font
+          }
         }
 
         Row {
@@ -141,7 +158,6 @@ Item {
               text: "[" + modelData.text + "]"
               color: modelData.faint && !row.lit ? Colors.textDim : modelData.color
               caption: true
-              font.bold: !modelData.faint
 
               MouseArea {
                 anchors.fill: parent
@@ -158,7 +174,8 @@ Item {
         id: control
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(280)
+        // a toggle or a [choice v] needs a sliver: the label keeps the rest of the row
+        width: row.type === "bool" || row.fixedBool || row.picking ? Math.max(Style.space(120), choice.implicitWidth) : Style.space(280)
         height: parent.height
 
         Loader {
@@ -194,6 +211,7 @@ Item {
         }
 
         Label {
+          id: choice
           visible: row.picking
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter

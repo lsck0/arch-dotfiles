@@ -16,6 +16,9 @@ const LEXICAL = ";;; -*- lexical-binding: t; -*-"
 const RELOAD_TIMEOUT_S = "5"
 # a fresh sync clones and native-compiles every package: past converge's 20min
 const SYNC_TIMEOUT = 60min
+# a failed sync's error ends in elisp; straight's own log in doom's run log names the remote that broke it
+const DOOM_LOGS = ".local/state/logs"
+const GIT_FATAL = '(?m)^\s*(fatal: .*)$'
 
 def emacs-dir []: nothing -> path { xdg config emacs }
 
@@ -65,5 +68,12 @@ export def theme-reload []: nothing -> nothing {
 
 # Installs the packages doom pins for this commit and the enabled modules; --force answers its prompts.
 export def sync []: nothing -> nothing {
-    run-external (doom-bin) "--force" sync
+    let since = date now
+    try { run-external (doom-bin) "--force" sync } catch {|e|
+        let logs = glob (emacs-dir | path join $DOOM_LOGS "cli.doom.*.log") | each { ls $in | first }
+            | where modified >= $since | sort-by modified
+        let fatal = $logs | last 1 | each { open --raw $in.name | parse --regex $GIT_FATAL | get --optional 0.capture0 }
+            | compact | get --optional 0
+        if $fatal == null { $e.raw } else { error make {msg: $"doom sync: ($fatal | str trim)"} }
+    }
 }

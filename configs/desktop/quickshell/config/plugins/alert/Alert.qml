@@ -136,6 +136,7 @@ Item {
     exclusionMode: ExclusionMode.Ignore
 
     PanelKeyCatcher {
+      id: keyCatcher
       anchors.fill: parent
       onCloseRequested: root.dismissNewest()
       onTextKey: function(text) {
@@ -245,13 +246,13 @@ Item {
                 Button {
                   required property var modelData
                   variant: "chip"
-                  text: (card.newest ? "[" + modelData[1] + "] " : "") + "SNOOZE " + modelData[0] + " MIN"
+                  text: (card.newest && keyCatcher.activeFocus ? "[" + modelData[1] + "] " : "") + "SNOOZE " + modelData[0] + "m"
                   onClicked: root.snoozeAt(card.index, modelData[0])
                 }
               }
               Button {
                 variant: "chip"
-                text: (card.newest ? "[ESC] " : "") + "DISMISS"
+                text: (card.newest && keyCatcher.activeFocus ? "[ESC] " : "") + "DISMISS"
                 selected: true
                 onClicked: root.dismissAt(card.index)
               }

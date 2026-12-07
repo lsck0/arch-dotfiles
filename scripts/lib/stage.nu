@@ -247,6 +247,8 @@ def boot-next-here []: nothing -> nothing {
 
 # Runs the stage named in the state dir's `next`, then arms the following one or disarms the chain.
 export def stage-run [repo: path]: nothing -> nothing {
+    # a system unit's PATH lacks the login's ~/.local/bin, where modules link the commands later modules run (fence)
+    $env.PATH = $env.PATH | prepend ($nu.home-dir | path join .local bin) | uniq
     if not ($STAGE_NEXT | path exists) and ($STAGE_STOPPED | path exists) { stage-rearm }
     if not ($STAGE_NEXT | path exists) { error make {msg: "the install chain already finished, no stage left to run"} }
     let stage = open --raw $STAGE_NEXT | str trim

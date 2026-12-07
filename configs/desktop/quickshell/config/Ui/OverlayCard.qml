@@ -92,7 +92,8 @@ PanelWindow {
         typed: bootIn.typed
         size: Style.font.title
         rule: true
-        blinking: root.open
+        // a prompt line has its own caret: one cursor per card
+        blinking: root.open && !root.prompt
       }
 
       Item {

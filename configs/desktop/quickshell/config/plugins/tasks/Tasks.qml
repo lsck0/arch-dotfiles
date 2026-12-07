@@ -54,8 +54,9 @@ Item {
     : inputMode === "add" ? [["ENTER", "add"], ["TAB", "complete"], ["ESC", "back"]]
     : inputMode === "modify" ? [["ENTER", "modify"], ["TAB", "complete"], ["ESC", "back"]]
     : inputMode === "filter" ? [["ENTER", "keep"], ["TAB", "notes"], ["ESC", "clear"]]
-    : [["^/v", "select"], ["ENTER", "done"], ["CTRL+S", "start/stop"], ["DEL", "delete"], ["CTRL+E", "edit"],
-       ["CTRL+Z", "undo"], ["+", "add"], ["TYPE", "filter"], ["TAB", "notes"], ["ESC", filterText ? "clear" : "close"]]
+    : [["^/v", "select"], ["ENTER", "edit"], ["CTRL+D", "done"], ["CTRL+S", "start/stop"], ["DEL", "delete"]]
+      .concat(TaskState.lastAction ? [["CTRL+Z", "undo"]] : [])
+      .concat([["+", "add"], ["TYPE", "filter"], ["TAB", "notes"], ["ESC", filterText ? "clear" : "close"]])
 
   function open() {
     TaskState.panelOpen = true
@@ -141,7 +142,7 @@ Item {
     if (key === Qt.Key_Tab || key === Qt.Key_Backtab) root.cycleView(key)
     else if (ctrl && key === Qt.Key_S) TaskState.toggleActive(root.selectedTask)
     else if (key === Qt.Key_Delete) TaskState.remove(root.selectedTask)
-    else if (ctrl && key === Qt.Key_E) { if (root.selectedTask) root.startInput("modify") }
+    else if (ctrl && key === Qt.Key_D) TaskState.markDone(root.selectedTask)
     else if (ctrl && key === Qt.Key_Z) TaskState.undoLast()
     else if (event.text === "+" && !ctrl) root.startInput("add")
     else if ((ctrl || (event.modifiers & Qt.AltModifier)) && Util.printable(event.text)) return false
@@ -300,14 +301,15 @@ Item {
 
         Repeater {
           model: [
-            { name: "tasks", label: "tasks :: " + TaskState.pendingCount + (TaskState.overdueCount > 0 ? " :: " + TaskState.overdueCount + " overdue" : "") },
-            { name: "notes", label: "notes" + (NotesState.conflict ? " :: changed on disk" : "") },
-            { name: "inbox", label: "inbox" }
+            { name: "tasks", label: "tasks [" + TaskState.pendingCount + "]", suffix: TaskState.overdueCount > 0 ? ":: " + TaskState.overdueCount + " overdue" : "" },
+            { name: "notes", label: "notes", suffix: NotesState.conflict ? ":: changed on disk" : "" },
+            { name: "inbox", label: "inbox", suffix: "" }
           ]
 
           PanelSectionHeader {
             required property var modelData
             text: modelData.label
+            suffix: modelData.suffix
             foreground: (TaskState.overdueCount > 0 && modelData.name === "tasks" && root.view !== "tasks")
               || (NotesState.conflict && modelData.name === "notes") ? Colors.urgent
               : root.view === modelData.name ? Colors.accentText : Colors.textDim
@@ -375,7 +377,7 @@ Item {
             text: root.inputMode === "add" ? "description project:x due:tomorrow sch:mon until:eom priority:H +tag"
               : root.inputMode === "modify" && root.modifyTask ? "description project:x due:fri priority:H +tag"
               : root.inputMode === "filter" ? "filter"
-              : root.filterText ? root.filterText : "filter :: + add"
+              : root.filterText ? root.filterText : "filter / + add"
             color: root.inputMode === "" && root.filterText ? Colors.menu.text : Colors.textDim
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
@@ -427,7 +429,7 @@ Item {
           }
           onStepped: function (delta) { root.select(listCursor.step(root.selectedIndex, delta)) }
           onJumped: function (index) { root.select(index) }
-          onActivated: TaskState.markDone(root.selectedTask)
+          onActivated: { if (root.selectedTask) root.startInput("modify") }
           onFilterCleared: root.filterText = ""
           onFilterEdited: function (text) {
             root.filterText = text
@@ -479,7 +481,7 @@ Item {
                 if (root.inputMode !== "") root.endInput()
                 root.select(row.index)
               }
-              onDoubleClicked: TaskState.markDone(row.modelData)
+              onDoubleClicked: { root.select(row.index); root.startInput("modify") }
             }
 
             Label {
@@ -621,7 +623,7 @@ Item {
           StripLine {
             visible: TimerState.pomoRunning
             text: "POMODORO :: " + TimerState.pomoPhaseLabel + " " + Util.clock(TimerState.pomoRemainingSeconds)
-              + (TimerState.pomoPaused ? " :: PAUSED" : "")
+              + (TimerState.pomoPaused ? " :: paused" : "")
             color: TimerState.pomo.phase === "work" ? Colors.accentText : Colors.okText
           }
 

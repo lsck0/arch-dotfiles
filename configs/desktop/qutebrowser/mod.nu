@@ -74,6 +74,9 @@ const FETCH_QUIT_MS = "60000"
 const FETCH_TIMEOUT = "90"
 # how often the fetch looks for the rewritten lists; the update itself takes about a second
 const FETCH_POLL = 250ms
+const FETCH_TRIES = 2
+# QtWebEngine's gpu fallback lines under offscreen, never the reason a fetch failed
+const FETCH_NOISE = 'QRhi|RHI|Vulkan|GBM|GPUInfo|createPlatformVulkanInstance'
 # the bar's palette knobs, so the startpage's hues match it
 const BAR_THEME = path self ../quickshell/config/theme.json
 # the startpage before the first theme; accent2 also when every pool colour sits on the urgent hue
@@ -125,22 +128,35 @@ export def link [cfg: record] {
 # Fetches adblock lists windowless, never beside a running one (its quit goes over ipc); ends once both lists rewrite.
 export def lists-fetch [max_age_days: string] {
     if (process-running qutebrowser) { return }
+    # the install chain's first try once ended at once with no lists: one retry, and the warning carries its stderr
+    mut said = ""
+    for _ in 1..$FETCH_TRIES {
+        $said = lists-fetch-once
+        if (lists-ready ($max_age_days | into int)) { return }
+    }
+    let why = if $said == "" { "" } else { $": ($said)" }
+    log-warn $"qutebrowser: block lists not fetched, dot apply --user --force desktop/qutebrowser retries($why)"
+}
+
+# One windowless fetch; its stderr's last lines when it ended before the lists were written, else empty.
+def lists-fetch-once []: nothing -> string {
     let before = lists-modified
     job spawn {
-        with-env {QT_QPA_PLATFORM: offscreen} {
-            ^timeout $FETCH_TIMEOUT qutebrowser --nowindow ":adblock-update" $":later ($FETCH_QUIT_MS) quit" | complete | ignore
+        let run = with-env {QT_QPA_PLATFORM: offscreen} {
+            ^timeout $FETCH_TIMEOUT qutebrowser --nowindow ":adblock-update" $":cmd-later ($FETCH_QUIT_MS) quit" | complete
         }
-        true | job send 0
+        $run.stderr | lines | where $it !~ $FETCH_NOISE | last 3 | str join " / " | job send 0
     } | ignore
-    mut ended = false
-    while not $ended and not (lists-written $before) {
-        $ended = try { job recv --timeout $FETCH_POLL } catch { false }
+    mut said: any = null
+    while $said == null and not (lists-written $before) {
+        $said = try { job recv --timeout $FETCH_POLL } catch { null }
     }
-    if not $ended {
+    if $said == null {
         ps | where ppid == $nu.pid and name == "timeout" | each {|p| ^kill -TERM $p.pid } | ignore
         job recv | ignore
+        return ""
     }
-    if not (lists-ready ($max_age_days | into int)) { log-warn "qutebrowser: block lists not fetched, dot apply --user --force desktop/qutebrowser retries" }
+    $"($said)"
 }
 
 def bar-knobs []: nothing -> record {

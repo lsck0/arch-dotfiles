@@ -186,6 +186,8 @@ BarWidget {
   // the last published frames show at once, after a shell reload too; a fetch takes up to a minute, then replaces them
   FileView {
     path: Paths.cache + "/radar/frames.json"
+    // absent until the first fetch publishes it
+    printErrors: false
     onLoaded: {
       try {
         const d = JSON.parse(text())
@@ -196,6 +198,8 @@ BarWidget {
 
   FileView {
     path: Paths.cache + "/radar/base.json"
+    // absent until the first fetch publishes it
+    printErrors: false
     onLoaded: {
       try {
         const d = JSON.parse(text())
@@ -444,13 +448,16 @@ BarWidget {
 
         MetricRow {
           width: statGrid.cellWidth
+          // a zero reading hides: dry, no chance, night-time uv say nothing a cell must show
+          visible: root.current !== null && Number(root.current.precip) > 0
           glyph: "\u{f0597}"; label: "RAIN NOW"
           // an inch takes two decimals for what a millimetre shows in one
           value: root.current ? root.precip(root.current.precip) + " " + root.precipUnits : "--"
         }
         MetricRow {
           width: statGrid.cellWidth
-          glyph: "\u{f054a}"; label: "POP 1H"
+          visible: root.hourly.length > 0 && Number(root.hourly[0].pop) > 0
+          glyph: "\u{f054a}"; label: "Rain chance"
           value: root.hourly.length > 0 ? root.n0(root.hourly[0].pop) + "%" : "--"
         }
         MetricRow {
@@ -484,6 +491,7 @@ BarWidget {
         }
         MetricRow {
           width: statGrid.cellWidth
+          visible: root.current !== null && Number(root.current.uv) >= 0.5
           glyph: "\u{f0599}"; label: "UV"
           value: root.current ? (Math.round(Number(root.current.uv) * 10) / 10) : "--"
         }
@@ -601,8 +609,6 @@ BarWidget {
             radius: Style.shape.data
             color: Style.normalFill
 
-            HudFrame {}
-
             Column {
               id: tile
               anchors.left: parent.left
@@ -648,12 +654,12 @@ BarWidget {
       }
 
       PanelSeparator { visible: root.radarShown }
-      PanelSectionHeader { visible: root.radarShown; text: "RADAR" + (root.radarSpanKm > 0 ? " :: " + root.radarSpanKm + " km across" : "") }
+      PanelSectionHeader { visible: root.radarShown; text: "Radar"; suffix: root.radarSpanKm > 0 ? ":: " + root.radarSpanKm + " km across" : "" }
 
       Item {
         id: radarBox
         width: parent.width
-        height: Math.round(width * 0.62)
+        height: Math.round(width * 0.5)
         visible: root.radarShown && root.radarFrames.length > 0
         clip: true
 
@@ -726,8 +732,6 @@ BarWidget {
           onWidthChanged: requestPaint()
           onHeightChanged: requestPaint()
           Component.onCompleted: requestPaint()
-
-          HudFrame {}
 
           Connections {
             target: Colors

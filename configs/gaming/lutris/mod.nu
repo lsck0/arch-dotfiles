@@ -7,7 +7,7 @@ export const options = {
         type: int?
         default: null
         doc: "Logical dpi wine apps draw at under xwayland (LogPixels), 96 times the main monitor's scale"
-        label: "Wine dpi"
+        label: "Wine DPI"
         min: 96
         max: 480
         scope: user

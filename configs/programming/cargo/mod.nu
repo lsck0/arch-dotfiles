@@ -32,7 +32,10 @@ const SHORT_HASH_LEN = 7
 const RUSTUP_NONE = "no installed toolchains"
 
 export def link [cfg: record] {
-    [(cargo-config $cfg) (afl-runtimes)]
+    # cargo-installed tools on PATH for the session (environment.d, which zshenv sources too), not only an
+    # interactive zsh
+    let bin = $nu.home-dir | path join .cargo bin
+    [(file-text (xdg config environment.d cargo.conf) $"PATH=${PATH}:($bin)\n") (cargo-config $cfg) (afl-runtimes)]
 }
 
 # the stable toolchain floats by design; dated and nightly ones other modules pin stay put

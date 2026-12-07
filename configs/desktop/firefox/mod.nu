@@ -148,7 +148,8 @@ export def link [cfg: record] {
     let root = $nu.home-dir | path join $HOME_DIR
     let ini = $root | path join profiles.ini
     if not ($ini | path exists) {
-        return [(step profile-create)]
+        # the hosts' headless guards go first: the run starts the force-installed extensions' native hosts
+        return [(pywalfox-host) (plasma-host) (step profile-create)]
     }
     [
         # pywalfox looks in ~/.config/firefox

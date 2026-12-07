@@ -22,12 +22,31 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 - Options in `mod.nu` reach the shell as generated json beside the tree (`bar.json` the bar layout, `notify.json`,
   `pomodoro.json`, `clipboard.json`, and `prefs.json` for the rest: QML through the `Prefs` singleton, the nu helpers
   by opening it) and the `fx` section of `theme.json`; its other knobs stay in the repo copy.
-- Colors come from `Colors.qml`/`Theme.qml` tokens, never hardcoded.
-- No explanatory help sentences in the UI: short labels, values, key hints (`[ESC] Dismiss`) and terse empty states
-  (`> NO TRAY ICONS`) only.
-- `Ui/GlassCard.qml` is the one card material, `Ui/Scrim.qml` the dim behind every overlay.
-- Hover panels stay compact: a reading appears once per panel (no hero, row, sparkline and gauge for one metric),
-  empty sections and one-point sparklines hide, long lists cap with an expand row, about 1000 logical px a panel.
+
+## UI language
+
+One look for every surface; the shared component owns it, a caller never restyles one.
+
+- Material: colors from `Colors.qml`/`Theme.qml` tokens only; `Ui/GlassCard.qml` the one card, `Ui/Scrim.qml` the dim
+  behind every overlay; `HudFrame` corners mark only a card's outline or the cursor row, never static content. Text is
+  never faded with `opacity`: dim is `Colors.textDim`.
+- Casing belongs to the component, sources are written in sentence case: titles, section headers, field labels and
+  actions (buttons, chips, menu rows) render UPPERCASE; values and states stay lowercase (`sleeping`, `online`,
+  `[on]`), acronyms and names keep theirs (Wi-Fi, NVMe). A unit never sits inside uppercased text: it goes in the
+  mixed-case `suffix` of `HudTitle` or `PanelSectionHeader`.
+- Brackets: accent bold `[KEY]` means a key, only in `KeyHints`; tags (`[default]`, `[relink]`) are plain
+  `Colors.textDim`; `[on]`/`[off]` are a toggle's value; a title's count is `[n]` or `[i/n]`.
+- Separators: `::` adds a qualifier, never "or"; `/` joins alternatives and parts of one total unspaced (`3/3`,
+  `15.4/31G`), ` / ` two separate readings; `--` unknown.
+- Numbers: durations compact (`45s 17m 8h 2d`, never `min`); sizes `Util.bytes` (`340K`, `2.0G`); counts `85k`,
+  `35.5M`; physical units spaced (`20 W`, `1042 hPa`); percent unspaced.
+- No explanatory help sentences: short labels, values, key hints and terse empty states (`> NO TRAY ICONS`) only.
+- Keys, every overlay: arrows move within a list, TAB between panes or views, ENTER runs the primary non-destructive
+  action, ESC peels one layer (confirm, edit, filter, close). A destructive action arms first and confirms with
+  `[Y/ENTER] <verb> [N/ESC] cancel`, ignoring key autorepeat. Hints show only keys that act in the current state.
+- Hover panels stay compact: a reading appears once per panel (a number with a sparkline or a gauge, not both),
+  empty sections, zero readings and one-point sparklines hide, a long list caps with a `PanelRow` expand row
+  (`trailing: "+N"`), about 1000 logical px a panel.
 - Launcher prefixes: `=` calc, `>` run, `@` windows, `?` keys, `:` clipboard, and the capture modes `+` task, `!`
   reminder, `#` note (through `scripts/capture.nu`); `appsearch openWith '<text>'` opens it on a mode (SUPER+i,
   SUPER+SHIFT+i for `!`).

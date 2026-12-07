@@ -15,7 +15,9 @@ const TOOLS = [
 export def link [cfg: record] {
     if not ($GHCUP | path exists) { return [] }
     let bin = $env.GHCUP_INSTALL_BASE_PREFIX? | default $nu.home-dir | path join .ghcup bin
-    $TOOLS | each {|t|
+    # on PATH for the session (environment.d, which zshenv sources too), not only an interactive zsh
+    let path = file-text (xdg config environment.d ghcup.conf) $"PATH=${PATH}:($bin)\n"
+    [$path] ++ ($TOOLS | each {|t|
         # versioned marker: a version bump has no matching file yet, so the install runs
         let installed = $bin | path join $"($t.exe)-($t.version)"
         let active_matches = $t.version in ($bin | path join $t.exe | path expand | path split)
@@ -26,5 +28,5 @@ export def link [cfg: record] {
             # set reads ghcup's metadata over the network, and only after the install landed
             (exec $"ghcup-set-($t.tool)" [$GHCUP set $t.tool $t.version] --done=$active_matches --requires $installed --network)
         ]
-    }
+    })
 }

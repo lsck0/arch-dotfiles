@@ -188,23 +188,30 @@ BarWidget {
           value: String(root.usage.active)
         }
 
-        PanelSeparator {}
-        PanelSectionHeader { text: "Week" }
-        StatRow { label: "Tokens"; value: root.usage.w_tokens || "--"; note: root.usage.w_cost || "" }
-        StatRow {
-          label: "Messages"
-          value: String(root.usage.w_messages === undefined ? "--" : root.usage.w_messages)
-          note: Util.count(root.usage.w_sessions || 0, "session")
-        }
-        StatRow {
-          label: "Daily"
-          value: root.usage.spark || ""
-          note: (root.usage.streak || 0) + "d streak"
-        }
-        StatRow {
-          visible: !!root.usage.top_project
-          label: "Top project"
-          value: root.usage.top_project || ""
+        // the week reads apart from today only once it holds another day
+        Column {
+          width: parent.width
+          visible: root.usage.w_messages !== root.usage.t_messages
+          spacing: Style.spacing.sm
+          PanelSeparator {}
+          PanelSectionHeader { text: "Week" }
+          StatRow { label: "Tokens"; value: root.usage.w_tokens || "--"; note: root.usage.w_cost || "" }
+          StatRow {
+            label: "Messages"
+            value: String(root.usage.w_messages === undefined ? "--" : root.usage.w_messages)
+            note: Util.count(root.usage.w_sessions || 0, "session")
+          }
+          StatRow {
+            visible: String(root.usage.spark || "").length > 1
+            label: "Daily"
+            value: root.usage.spark || ""
+            note: (root.usage.streak || 0) + "d streak"
+          }
+          StatRow {
+            visible: !!root.usage.top_project
+            label: "Top project"
+            value: root.usage.top_project || ""
+          }
         }
 
         Column {
@@ -213,7 +220,7 @@ BarWidget {
           spacing: Style.spacing.sm
 
           PanelSeparator {}
-          PanelSectionHeader { text: root.usage.m_days ? "Models :: " + root.usage.m_days + "d" : "Models" }
+          PanelSectionHeader { text: "Models"; suffix: root.usage.m_days ? ":: " + root.usage.m_days + "d" : "" }
           Repeater {
             model: root.models
             delegate: StatRow {
@@ -225,11 +232,6 @@ BarWidget {
           }
         }
 
-        StatRow {
-          visible: root.updatedMs > 0
-          label: "Updated"
-          value: root.updatedMs > 0 ? Qt.formatDateTime(new Date(root.updatedMs), Util.dayFormat + " " + Util.timeFormat) : ""
-        }
       }
     }
   }

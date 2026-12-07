@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# "<image>\t<thumb>\t<theme>\t<artist>" per eligible wallpaper; <theme> is empty unless `themes` lists them
+# "<image>\t<thumb>\t<theme>\t<artist>\t<title>" per eligible wallpaper; <theme> is empty unless `themes` lists them
 
 const SELF = path self
 
@@ -15,11 +15,12 @@ def thumb-hash [image: string]: nothing -> string {
     $"($image)\t($stat.size | into int):(($stat.modified | into int) // 1_000_000_000)" | hash md5
 }
 
-# File name to artist from the credits table, since file names do not say where the artist ends.
+# File name to artist and work title from the credits table (`Artist: "Title" (year)`), since file names do not say
+# where the artist ends; a row without a quoted title gives an empty one.
 def artists-load [credits?: string]: nothing -> record {
     if $credits == null or not ($credits | path exists) { return {} }
-    open --raw $credits | lines | parse --regex '^\| (?<file>[^| ]+) \| (?<artist>[^|:(]+)'
-    | each { [$in.file ($in.artist | str trim)] } | into record
+    open --raw $credits | lines | parse --regex '^\| (?<file>[^| ]+) \| (?<artist>[^|:(]+)(?::\s*"(?<title>[^"]*)")?'
+    | each { [$in.file {artist: ($in.artist | str trim), title: ($in.title? | default "")}] } | into record
 }
 
 # The cached thumbnail, the image itself until thumbnails-spawn has made it.
@@ -29,7 +30,8 @@ def thumb-path [image: string]: nothing -> string {
 }
 
 def row-render [image: string, theme: string, artists: record]: nothing -> string {
-    [$image (thumb-path $image) $theme ($artists | get --optional ($image | path basename) | default "")] | str join "\t"
+    let credit = $artists | get --optional ($image | path basename) | default {artist: "", title: ""}
+    [$image (thumb-path $image) $theme $credit.artist $credit.title] | str join "\t"
 }
 
 def thumbnails-spawn [images: list<string>]: nothing -> nothing {

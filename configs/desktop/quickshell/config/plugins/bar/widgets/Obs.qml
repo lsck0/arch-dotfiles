@@ -553,14 +553,14 @@ BarWidget {
       StatRow {
         visible: root.connected
         label: "Rendering"
-        value: root.renderSkipped + " / " + root.renderTotal
+        value: root.renderSkipped + "/" + root.renderTotal
         valueColor: root.renderTotal > 0 && root.renderSkipped / root.renderTotal >= 0.01 ? Colors.warnText : Colors.menu.text
       }
 
       StatRow {
         visible: root.connected
         label: "Encoding"
-        value: root.encoderSkipped + " / " + root.encoderTotal
+        value: root.encoderSkipped + "/" + root.encoderTotal
         valueColor: root.encoderTotal > 0 && root.encoderSkipped / root.encoderTotal >= 0.01 ? Colors.warnText : Colors.menu.text
       }
     }

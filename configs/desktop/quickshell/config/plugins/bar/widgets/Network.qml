@@ -394,11 +394,11 @@ BarWidget {
   }
   readonly property string connectivityLabel: {
     switch (connectivity) {
-    case "full": return "Online"
-    case "limited": return "No internet"
-    case "portal": return "Captive portal"
-    case "none": return "Offline"
-    default: return root.detailsConnected ? "Online" : "Unknown"
+    case "full": return "online"
+    case "limited": return "no internet"
+    case "portal": return "captive portal"
+    case "none": return "offline"
+    default: return root.detailsConnected ? "online" : "unknown"
     }
   }
 

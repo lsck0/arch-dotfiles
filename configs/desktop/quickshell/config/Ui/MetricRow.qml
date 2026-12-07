@@ -14,6 +14,7 @@ Item {
   property bool valueBeside: false
   property real valueSize: Style.font.body
   property var history: []
+  readonly property bool trended: (history || []).length > 1
   readonly property real historyMax: 100
   // a gauge is drawn only for a fraction of 0 or more
   property real fraction: -1
@@ -128,7 +129,9 @@ Item {
       font.features: { "tnum": 1 }
     }
 
+    // one reading a metric: the trend once it has one, else the gauge
     Sparkline {
+      visible: root.trended
       width: root.width
       height: Style.space(34)
       values: root.history
@@ -138,7 +141,7 @@ Item {
     }
 
     BarGauge {
-      visible: root.fraction >= 0
+      visible: root.fraction >= 0 && !root.trended
       width: root.width
       height: Style.spacing.sm
       segments: 24

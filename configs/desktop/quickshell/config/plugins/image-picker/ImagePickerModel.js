@@ -8,8 +8,10 @@ function titleCase(name) {
   return name.replace(/[-_]+/g, " ").replace(/\b\w/g, function(match) { return match.toUpperCase() })
 }
 
+// A theme's name, else the work's title from the credits, else the file name (which leads with the artist)
 function labelForImage(image) {
-  return titleCase(image.displayName || nameForPath(image.filePath))
+  if (image.displayName) return titleCase(image.displayName)
+  return image.title || titleCase(nameForPath(image.filePath))
 }
 
 function loadRows(rows) {
@@ -30,7 +32,8 @@ function loadRows(rows) {
       filePath: path,
       thumbnailPath: columns[1] || path,
       displayName: columns[2] || "",
-      artist: columns[3] || ""
+      artist: columns[3] || "",
+      title: columns[4] || ""
     })
   }
 
@@ -42,9 +45,9 @@ function pickFor(image) {
   return image.displayName || image.filePath
 }
 
-// Every word occurs in the file name, the theme name or the artist, in any order.
+// Every word occurs in the file name, the theme name, the artist or the title, in any order.
 function matches(image, words) {
-  var text = (nameForPath(image.filePath) + " " + image.displayName + " " + image.artist).toLowerCase().replace(/[-_]+/g, " ")
+  var text = (nameForPath(image.filePath) + " " + image.displayName + " " + image.artist + " " + (image.title || "")).toLowerCase().replace(/[-_]+/g, " ")
   return words.every(function(word) { return text.indexOf(word) !== -1 })
 }
 

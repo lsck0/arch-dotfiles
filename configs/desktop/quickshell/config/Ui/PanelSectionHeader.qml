@@ -9,6 +9,8 @@ Label {
   property color foreground: Colors.accentText
   property string fontFamily: Style.font.family
   property real fontSize: Style.font.caption
+  // mixed case and dim after the uppercased text: a unit or a state, which the casing would garble
+  property string suffix: ""
 
   color: Colors.textFor(foreground)
   font.family: fontFamily
@@ -20,6 +22,7 @@ Label {
 
   topPadding: Math.ceil(fontSize * 0.15)
   leftPadding: prefix.implicitWidth
+  rightPadding: suffix !== "" ? suffixText.implicitWidth + Style.spacing.xs : 0
 
   Text {
     id: prefix
@@ -30,6 +33,18 @@ Label {
     font: root.font
     style: root.style
     styleColor: root.styleColor
+  }
+
+  Text {
+    id: suffixText
+    visible: root.suffix !== ""
+    x: root.leftPadding + root.contentWidth + Style.spacing.xs
+    y: root.topPadding
+    textFormat: Text.PlainText
+    text: root.suffix
+    color: Colors.textDim
+    font.family: root.font.family
+    font.pixelSize: root.font.pixelSize
   }
 
   // the glow as an outline, as Hero's live number and the OSD do: a blur layer per header cost a texture each

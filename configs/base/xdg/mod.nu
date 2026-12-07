@@ -159,6 +159,10 @@ const DESKTOP_CACHE_SLACK = 1sec
 
 const XBEL_NS = "http://www.freedesktop.org/standards/desktop-bookmarks"
 const XBEL_END = "</xbel>"
+# core/nas's automount; the share is browsed there, never through a link in $HOME
+const NAS_MOUNT = "/mnt/homelab"
+# marks an earlier apply wrote, by $HOME-relative path, and where they point now: ~/nas went with core/nas's link
+const PLACES_MOVED = {nas: $NAS_MOUNT}
 
 def home [...parts: string]: nothing -> path {
     $nu.home-dir | path join ...$parts
@@ -174,7 +178,7 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         [$"($h)/music" Music folder-music true true] [$"($h)/pictures" Pictures folder-pictures true true]
         [$"($h)/videos" Videos folder-videos true true] [$"($h)/projects" Projects folder-development true $projects]
         [$"($h)/vault" Vault folder-locked true true] [$"($h)/sync" Sync folder-sync true true]
-        [$"($h)/nas" NAS folder-network true $nas] [trash:/ Trash user-trash false true]
+        [$"file://($NAS_MOUNT)" NAS folder-network true $nas] [trash:/ Trash user-trash false true]
     ]
     $rows | where shown | each {|r|
         let icon = $'<metadata owner="http://freedesktop.org"><bookmark:icon name="($r.icon)" /></metadata>'
@@ -185,7 +189,11 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
 
 # The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
-    let live = if ($file | path exists) { open --raw $file } else { "" }
+    let text = if ($file | path exists) { open --raw $file } else { "" }
+    # rewritten in place, so a moved mark keeps the spot it has in the panel
+    let live = $PLACES_MOVED | items {|name, to| [$name $to] } | reduce --fold $text {|move, acc|
+        $acc | str replace --all $'href="file://($nu.home-dir)/($move.0)"' $'href="file://($move.1)"'
+    }
     if not ($live | str contains $XBEL_END) {
         let head = $"<?xml version='1.0' encoding='UTF-8'?>\n<xbel xmlns:bookmark=\"($XBEL_NS)\">"
         return $"($head)($marks.xml | str join)($XBEL_END)"
@@ -211,7 +219,7 @@ def mimeapps-values [cfg: record]: nothing -> record {
 
 export def link [cfg: record] {
     let config = xdg config
-    # core/nas makes ~/nas only for an unlocked owner, so the bookmark follows the same gate
+    # core/nas mounts the share only for an unlocked owner, so the bookmark follows the same gate
     let nas = (owner-unlocked) and (platform-has homelab)
     let projects = home projects | path exists
     let portals = $config | path join xdg-desktop-portal
