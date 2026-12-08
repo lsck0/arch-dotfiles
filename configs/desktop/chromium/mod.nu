@@ -18,11 +18,13 @@ const POLICY = "/etc/chromium/policies/managed/policy.json"
 # Streaming keeps stream logins and history off Private; the owner's work profile has a data dir of its own
 const PROFILES = {Default: Private, Streaming: Streaming}
 
-# Forces system_theme and the profile's name; chromium rewrites Preferences on exit, so the next apply redoes it.
+# Forces system_theme and the profile's name, a missing profile's Preferences too: chromium keeps a seeded one on its
+# first start. Chromium rewrites Preferences on exit, so the edits wait until it is closed and the next apply.
 def profile-style [dir: path]: nothing -> list<any> {
+    let running = ps --long | any {|p| $p.name == chromium and $p.command !~ '--user-data-dir=' }
+    if $running { return [] }
     $PROFILES | items {|profile, name|
-        let prefs = $dir | path join $profile Preferences
-        if ($prefs | path exists) { json-merge $prefs [(json-set [extensions theme system_theme] 1) (json-set [profile name] $name)] }
+        json-merge ($dir | path join $profile Preferences) [(json-set [extensions theme system_theme] 1) (json-set [profile name] $name)]
     }
 }
 

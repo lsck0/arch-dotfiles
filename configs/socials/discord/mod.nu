@@ -8,8 +8,7 @@ export const meta = {deps: [socials/spotify], packages: {pacman: [discord discor
 
 const BOOTSTRAP = "/usr/share/discord/updater_bootstrap"
 const BOOTSTRAP_TIMEOUT = "900"
-const UPDATES_URL = "https://updates.discord.com/"
-const BOOTSTRAP_RUN = 'app=$(timeout "$1" "$2" --no-gui "$3" stable "$4") && ln -sfn "$3/$app/Discord" "$3/Discord"'
+const BOOTSTRAP_RUN = 'app=$(timeout "$1" "$2" --no-gui "$3" stable) && ln -sfn "$3/$app/Discord" "$3/Discord"'
 const THEME = "config/wal.theme.css"
 const VOICE_PLUGIN = "config/plugins/QuickshellVoiceStatus.plugin.js"
 # name: the plugin's @name, which betterdiscord keys plugins.json by; known before the fetch lands
@@ -107,7 +106,7 @@ export def link [cfg: record] {
         (file-copy config/discordo.toml (xdg config discordo config.toml))
         # never beside a running bootstrap: they share one download dir
         (if not $bootstrapping and ($BOOTSTRAP | path exists) {
-            let download = [sh -c $BOOTSTRAP_RUN discord-app $BOOTSTRAP_TIMEOUT $BOOTSTRAP $config $UPDATES_URL]
+            let download = [sh -c $BOOTSTRAP_RUN discord-app $BOOTSTRAP_TIMEOUT $BOOTSTRAP $config]
             exec discord-app $download --creates ($config | path join Discord) --network
         })
         # in place: betterdiscord disables an addon whose file is renamed over, and misses changes through a symlink

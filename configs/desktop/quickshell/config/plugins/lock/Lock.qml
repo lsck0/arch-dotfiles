@@ -39,17 +39,18 @@ Item {
   // desktop/hyprland's dpms.nu reports the outputs through the lock IPC target
   property bool screensOn: true
   readonly property string keyStatus: {
-    if (pamU2f.active) return root.keyCue !== "" ? root.keyCue : "waiting for security key"
+    if (pamU2f.active) return root.keyCue !== "" ? root.keyCue : "waiting for key"
     if (pamPw.active) return "verifying"
-    var retries = root.pinRetries >= 0 ? root.pinRetries + " PIN attempts left" : ""
-    if (root.keyNote !== "") return retries !== "" ? root.keyNote + ", " + retries : root.keyNote
+    var retries = root.pinRetries >= 0 ? root.pinRetries + " PIN tries left" : ""
+    if (root.keyNote !== "") return retries !== "" ? root.keyNote + " :: " + retries : root.keyNote
     if (pamFprint.active) return root.fprintCue !== "" ? root.fprintCue : "fingerprint ready"
-    if (root.keyMode) return retries !== "" ? "security key PIN, " + retries : "security key PIN"
+    if (root.keyMode) return retries !== "" ? "security key PIN :: " + retries : "security key PIN"
     // a finger round that timed out, or was stopped by typing, is no longer listening; past the last round it stays off
-    if (root.fprintAvailable)
-      return root.fprintRounds >= root.fprintRoundsMax ? "fingerprint off :: type password" : "fingerprint paused :: ESC to retry"
+    if (root.fprintAvailable) return root.fprintPaused ? "fingerprint paused" : "fingerprint off"
     return ""
   }
+  // ESC rearms it: the hints name the key, the status only the state
+  readonly property bool fprintPaused: root.fprintAvailable && !pamFprint.active && root.fprintRounds < root.fprintRoundsMax
   property string statsText: ""
   readonly property int ambientMs: 30000
   readonly property string notesDir: Paths.state + "/notifications"
@@ -291,8 +292,11 @@ Item {
   PamContext {
     id: pamFprint
     config: "quickshell-lock-fprint"
+    // fprintd's prompt is a help sentence: the status already says the finger is ready; other cues as terse states
     onPamMessage: {
-      if (!responseRequired) root.fprintCue = message
+      if (responseRequired) return
+      var cue = String(message).trim()
+      root.fprintCue = /^(place|swipe)\b/i.test(cue) ? "" : cue.toLowerCase().replace(/[.!]+$/, "")
     }
     onCompleted: function(result) {
       active = false
@@ -517,8 +521,7 @@ Item {
           Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Style.space(320)
-            height: Style.space(46)
-            opacity: (pwField.text.length > 0 || root.authError || pamPw.active || root.keyMode) ? 1 : 0
+            height: promptLine.implicitHeight
             transform: Shake { id: pwShake }
 
             Connections {
@@ -529,35 +532,24 @@ Item {
               target: root
             }
 
-            // the scrim, not the TextField's controlFill: the box sits over the ASCII field and the clock
-            BorderSurface {
+            // the overlays' input line; the TextField under it only takes the keys
+            PromptLine {
+              id: promptLine
               anchors.fill: parent
-              color: Colors.scrim
-              borderSpec: Border.controlSpec(root.authError ? "selected" : pwField.activeFocus ? "focus" : "normal",
-                Colors.foreground, root.authError ? Colors.urgent : Colors.accent)
-              radius: Style.shape.data
-
-              layer.enabled: Style.fx.glow > 0 && pwField.activeFocus
-              layer.effect: Glow {}
+              text: "*".repeat(pwField.text.length)
+              placeholder: root.authError ? "access denied" : root.keyMode ? "key PIN" : "auth required"
+              running: root.locked && pwField.activeFocus
+              accent: root.authError ? Colors.urgent : Colors.accent
+              glyphColor: Colors.textOnOverlay(root.authError ? Colors.urgentText : Colors.accentText)
             }
 
             TextField {
               id: pwField
               anchors.fill: parent
-              anchors.margins: Style.spacing.xs
+              opacity: 0
               echoMode: TextInput.Password
               enabled: root.locked
               readOnly: pamPw.active
-              color: "transparent"
-              selectionColor: "transparent"
-              selectedTextColor: "transparent"
-              font.family: Style.font.family
-              font.pixelSize: Style.font.body
-              font.letterSpacing: Style.labelTracking
-              horizontalAlignment: TextInput.AlignHCenter
-              verticalAlignment: TextInput.AlignVCenter
-              placeholderText: root.authError ? "> ACCESS DENIED" : root.keyMode ? "> KEY PIN" : "> AUTH REQUIRED"
-              placeholderTextColor: Colors.textOnOverlay(root.authError ? Colors.urgentText : Colors.textDim)
               background: null
               onTextEdited: {
                 root.authError = false
@@ -570,7 +562,10 @@ Item {
               }
               Keys.onEscapePressed: {
                 if (root.keyMode) root.keyModeLeave()
-                else text = ""
+                else {
+                  text = ""
+                  root.authError = false
+                }
                 root.fprintArm()
               }
               Keys.onPressed: function(event) {
@@ -588,38 +583,6 @@ Item {
 
                 target: root
               }
-
-              cursorDelegate: Item {}
-            }
-
-            Row {
-              anchors.centerIn: parent
-              visible: pwField.text.length > 0
-              spacing: 0
-
-              Label {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, Style.space(280))
-                elide: Text.ElideLeft
-                text: "*".repeat(pwField.text.length)
-                font.letterSpacing: Style.labelTracking
-              }
-
-              BlinkCaret {
-                anchors.verticalCenter: parent.verticalCenter
-                block: true
-                prompt: true
-                size: Style.font.body
-                running: root.locked && pwField.activeFocus
-              }
-            }
-
-            Behavior on opacity {
-              NumberAnimation {
-                duration: Style.motion.base
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Style.motion.enter
-              }
             }
           }
 
@@ -629,7 +592,7 @@ Item {
             height: keyStatusMetrics.height
             text: root.keyStatus
             opacity: root.keyStatus !== "" ? 1 : 0
-            color: Colors.textOnOverlay(root.keyNote !== "" ? Colors.urgent : Colors.textDim)
+            color: Colors.textOnOverlay(root.keyNote !== "" ? Colors.urgentText : Colors.textDim)
             caption: true
 
             FadeBehavior on opacity {}
@@ -642,10 +605,10 @@ Item {
 
           KeyHints {
             anchors.horizontalCenter: parent.horizontalCenter
-            // the password box stays hidden until the first key, so the hint names the way in
             hints: (root.keyMode || pwField.text.length > 0 ? [["ENTER", "unlock"]] : [["TYPE", "password"]])
               .concat(root.keyDevice !== "" && !root.keyMode ? [["CTRL+K", "security key"]] : [])
-              .concat(root.keyMode ? [["ESC", "password"]] : pwField.text.length > 0 ? [["ESC", "clear"]] : [])
+              .concat(root.keyMode ? [["ESC", "password"]] : pwField.text.length > 0 ? [["ESC", "clear"]]
+                : root.fprintPaused && !pamPw.active ? [["ESC", "fingerprint"]] : [])
           }
         }
 
@@ -711,8 +674,6 @@ Item {
             }
           }
         }
-
-        HudFrame {}
 
         Scanlines {}
       }

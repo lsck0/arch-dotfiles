@@ -162,6 +162,8 @@
             "browser.newtabpage.activity-stream.feeds.telemetry": false,
             "browser.newtabpage.activity-stream.telemetry": false,
             "browser.newtabpage.activity-stream.telemetry.privatePing.enabled": false,
+            "browser.newtabpage.activity-stream.showWeather": false,
+            "browser.newtabpage.activity-stream.system.showWeather": false,
             "browser.discovery.enabled": false,
             "browser.tabs.crashReporting.sendReport": false,
             "browser.crashReports.unsubmittedCheck.autoSubmit2": false,

@@ -1,0 +1,4 @@
+# managed by arch-dotfiles/apparmor
+
+# GTK2_RC_FILES points gtk2 at the xdg gtkrc base/xdg moves it to; without it hexchat falls back to raw gtk2
+owner @{user_config_dirs}/gtk-2.0/gtkrc r,

@@ -4,5 +4,9 @@ export const meta = {packages: {pacman: [ecgen gap genius gnuplot r rstudio-desk
 
 export def link [cfg: record] {
     if (which rstudio | is-empty) { return [] }
-    json-merge (xdg config rstudio config.json) [(json-set [view showWhatsNew] false)]
+    [
+        (json-merge (xdg config rstudio config.json) [(json-set [view showWhatsNew] false)])
+        # rstudio derives its whole ui from the editor theme: a dark one turns every pane dark
+        (json-merge (xdg config rstudio rstudio-prefs.json) [(json-set [editor_theme] "Tomorrow Night")])
+    ]
 }

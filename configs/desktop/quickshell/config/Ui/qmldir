@@ -36,6 +36,7 @@ PanelToolTip 1.0 PanelToolTip.qml
 PointerMoveGate 1.0 PointerMoveGate.qml
 PopupCard 1.0 PopupCard.qml
 PowerModeSelector 1.0 PowerModeSelector.qml
+PromptLine 1.0 PromptLine.qml
 Scanlines 1.0 Scanlines.qml
 Scrim 1.0 Scrim.qml
 ScreenMoveRemap 1.0 ScreenMoveRemap.qml

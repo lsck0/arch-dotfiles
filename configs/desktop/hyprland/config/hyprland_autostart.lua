@@ -132,9 +132,10 @@ hl.on("hyprland.start", function()
 
     -- root GUI apps under Xwayland (gparted through pkexec) need the display
     hl.exec_cmd("xhost +SI:localuser:root")
-    -- nsxiv reads its colours only from X resources, empty each session; the file is desktop/nsxiv's theme output
+    -- x apps (nsxiv, tk, athena) read their colours only from X resources, empty each session; the files are theme
+    -- outputs of desktop/nsxiv and desktop/tk
     hl.exec_cmd(
-        'f="${XDG_CACHE_HOME:-$HOME/.cache}/wal/colors-nsxiv.Xresources"; [ -f "$f" ] && xrdb -nocpp -merge "$f"'
+        'for f in "${XDG_CACHE_HOME:-$HOME/.cache}"/wal/colors-*.Xresources; do [ -f "$f" ] && xrdb -nocpp -merge "$f"; done'
     )
     autostart()
     -- in the monitors' own firmware: a monitor reset or a new one would undo it

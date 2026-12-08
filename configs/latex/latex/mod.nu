@@ -2,7 +2,11 @@ use module.nu *
 
 export const meta = {
     packages: {
-        pacman: [biber bibiman-bin bisemutium-git lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker]
+        # xorg-fonts-misc: texlive's xdvi exits without the core X font 9x15 its file selector asks for
+        pacman: [
+            biber bibiman-bin bisemutium-git lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker
+            xorg-fonts-misc
+        ]
     }
 }
 

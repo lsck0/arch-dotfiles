@@ -75,3 +75,13 @@ body,
     --font-sans: "@font@", var(--font-fallback-sans) !important;
     --font-sans-primary: "@font@", var(--font-fallback-sans) !important;
 }
+
+/* its frameless window draws a title bar of wordmark and window buttons; hyprland tiles it, so the bar goes and the
+   offsets keyed to its height (layout, modals, overlays) close up */
+html.platform-native:not(.platform-macos) {
+    --native-titlebar-height: 0px !important;
+}
+
+html.platform-native:not(.platform-macos) .fluxer-native-titlebar {
+    display: none !important;
+}

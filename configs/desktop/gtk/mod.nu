@@ -1,6 +1,6 @@
 use module.nu *
 use ../../core/wallust/scripts/font.nu [font-load]
-use ../../core/wallust/scripts/palette.nu [ICON_THEMES RADIUS_PX hex-to-rgb rgb-to-hsv]
+use ../../core/wallust/scripts/palette.nu [ICON_THEMES RADIUS_PX hex-rgb255 hex-to-rgb rgb-to-hsv]
 use ../cursor/mod.nu [cursor-name cursor-size]
 use ../oomox/mod.nu [INTERFACE]
 
@@ -84,5 +84,19 @@ export def theme [cfg: record, wallpaper: string] {
         (exec gtk-buttons [gsettings set $WM_PREFERENCES button-layout $cfg.button_layout])
         # oomox's export flips it again once the theme files are new, which a running gtk3 app needs to reread them
         (do $set gtk-theme gtk-theme $GTK_THEME)
+        (font-manager-style $p $light)
+    ]
+}
+
+# font-manager keeps its own dark switch, off by default, and paints its preview white whatever the theme says.
+def font-manager-style [p: record, light: bool]: nothing -> list<record> {
+    let schema = "com.github.FontManager.FontManager"
+    if (^gsettings list-schemas | lines | all { $in != $schema }) { return [] }
+    let rgb = {|hex| $"rgb\(($hex | hex-rgb255 | str join ',')\)" }
+    let set = {|name, key, value| exec $name [gsettings set $schema $key $value] }
+    [
+        (do $set font-manager-dark prefer-dark-theme (not $light | into string))
+        (do $set font-manager-preview-bg preview-background-color (do $rgb $p.bg_conditioned))
+        (do $set font-manager-preview-fg preview-foreground-color (do $rgb $p.fg))
     ]
 }

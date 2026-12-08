@@ -1009,6 +1009,7 @@ xdg-user-dirs-gtk
 xdg-utils
 xh
 xivlauncher-bin
+xorg-fonts-misc
 xorg-server-xvfb
 xorg-xcursorgen
 xorg-xeyes

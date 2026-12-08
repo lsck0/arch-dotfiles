@@ -64,6 +64,11 @@ BarWidget {
     if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
+  property bool clearArmed: false
+  property double clearArmedAt: 0
+  // a confirm closer than this to the arming press is the same press held or double-clicked
+  readonly property int clearArmDelay: 400
+
   function clearHistory() {
     if (root.service) root.service.clearHistory()
   }
@@ -104,7 +109,7 @@ BarWidget {
 
     onOpened: if (root.service) root.service.refreshHistory()
     // seen once the panel closes again: while it is open the new ones are on screen
-    onShownChanged: if (!shown) { if (root.service) root.service.historyMarkSeen(); root.expandedKey = "" }
+    onShownChanged: if (!shown) { if (root.service) root.service.historyMarkSeen(); root.expandedKey = ""; root.clearArmed = false }
 
     property double nowMs: Date.now()
 
@@ -131,7 +136,8 @@ BarWidget {
           id: notifHeader
           anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
-          text: "HISTORY" + (root.history.length > 0 ? " :: " + root.history.length : "")
+          text: "History"
+          suffix: root.history.length > 0 ? "[" + root.history.length + "]" : ""
         }
         // a control in the panel's focus chain, so the keyboard reaches it too
         Button {
@@ -141,8 +147,19 @@ BarWidget {
           visible: root.history.length > 0
           variant: "chip"
           focusable: true
-          text: "CLEAR"
-          onClicked: { root.clearHistory(); root.closePanel() }
+          // destructive: the first press arms, a second one past the arm delay clears
+          text: root.clearArmed ? "CONFIRM CLEAR" : "CLEAR"
+          selected: root.clearArmed
+          onClicked: {
+            if (!root.clearArmed) {
+              root.clearArmed = true
+              root.clearArmedAt = Date.now()
+            } else if (Date.now() - root.clearArmedAt >= root.clearArmDelay) {
+              root.clearArmed = false
+              root.clearHistory()
+              root.closePanel()
+            }
+          }
         }
       }
 

@@ -71,6 +71,16 @@ def bat-theme [roles: record]: nothing -> string {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb bat
     if $p == null { return [] }
+    let roles = $p | editor-roles $p.bg
     let file = xdg config bat themes $"($BAT_THEME).tmTheme"
-    [(file-text $file $"(bat-theme ($p | editor-roles $p.bg))\n" --generated --then [bat cache --build])]
+    [
+        (file-text $file $"(bat-theme $roles)\n" --generated --then [bat cache --build])
+        # cppcheck-gui's code view ignores the qt palette: its custom style takes the editor colors
+        (ini-merge (xdg config Cppcheck Cppcheck-GUI.conf) {EditorStyle: {
+            StyleType: Custom, StyleWidgetFG: $roles.fg, StyleWidgetBG: $roles.bg, StyleHighlightFG: $roles.current
+            StyleLineNumFG: $roles.line_number, StyleLineNumBG: $roles.surface, StyleKeywordFG: $roles.keyword
+            StyleClassFG: $roles.type, StyleQuoteFG: $roles.string, StyleCommentFG: $roles.comment
+            StyleSymbolFG: $roles.fg, StyleSymbolBG: $roles.selection
+        }})
+    ]
 }

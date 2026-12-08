@@ -96,45 +96,14 @@ PanelWindow {
         blinking: root.open && !root.prompt
       }
 
-      Item {
+      PromptLine {
         id: promptLine
         visible: root.prompt
         width: parent.width
         height: root.promptHeight
-
-        Row {
-          id: promptRow
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.spacing.sm
-
-          Label {
-            id: promptGlyph
-            text: ">"
-            color: Colors.accentText
-            font.pixelSize: Style.font.heading
-            font.bold: true
-          }
-
-          Label {
-            width: Math.min(implicitWidth, promptRow.width - promptGlyph.width - caret.width - promptRow.spacing * 2)
-            text: root.query || root.placeholder
-            color: root.query ? Colors.menu.text : Colors.textDim
-            font.pixelSize: Style.font.heading
-            elide: Text.ElideRight
-          }
-
-          BlinkCaret { id: caret; size: Style.font.heading; prompt: true; running: root.open && root.prompt }
-        }
-
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: Style.spacing.xxs
-          color: Util.alpha(Colors.accent, Style.surface.ruleAlpha)
-        }
+        text: root.query
+        placeholder: root.placeholder
+        running: root.open && root.prompt
       }
 
       Item {

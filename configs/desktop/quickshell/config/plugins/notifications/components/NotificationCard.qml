@@ -24,6 +24,8 @@ BorderSurface {
   property int bodyLines: 3
   // the body is longer than bodyLines shows
   readonly property alias truncated: bodyText.truncated
+  // wider than any card line: the elide tail's length
+  readonly property int elideTailChars: 160
 
   property double now: 0
 
@@ -240,7 +242,9 @@ BorderSurface {
           Layout.fillWidth: true
           Layout.topMargin: Style.spacing.xxs
           visible: root.sanitizedBody.length > 0
-          text: root.styledBody
+          // Qt elides a cut at a line end only when what follows the last shown line is wider than a line: a cut
+          // body gets a wide transparent tail past it, so every cut shows Qt's one ellipsis
+          text: bodyFit.truncated ? root.styledBody + "<br/><font color=\"#00000000\">" + "M".repeat(root.elideTailChars) + "</font>" : root.styledBody
           textFormat: Text.StyledText
           color: Colors.notifications.text
           linkColor: Colors.accentText
@@ -253,24 +257,16 @@ BorderSurface {
           elide: Text.ElideRight
           maximumLineCount: Math.max(1, root.bodyLines)
 
-          // Qt elides only a mid-line cut: a body cut at a line end gets its ellipsis here, after the text
-          property real cutX: -1
-          property real cutY: 0
-          onLineLaidOut: function (line) {
-            if (line.number === 0) cutX = -1
-            if (line.number === maximumLineCount - 1) {
-              cutX = line.implicitWidth
-              cutY = line.y
-            }
-          }
-
-          Label {
-            x: bodyText.cutX
-            y: bodyText.cutY
+          // the body laid out alone, without the tail: whether it is cut
+          Text {
+            id: bodyFit
+            visible: false
+            width: bodyText.width
             font: bodyText.font
-            color: bodyText.color
-            text: "\u2026"
-            visible: bodyText.truncated && bodyText.cutX >= 0 && bodyText.cutX + width <= bodyText.width
+            textFormat: bodyText.textFormat
+            wrapMode: bodyText.wrapMode
+            maximumLineCount: bodyText.maximumLineCount
+            text: root.styledBody
           }
         }
 

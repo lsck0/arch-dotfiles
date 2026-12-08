@@ -18,7 +18,21 @@ export const meta = {
 
 const SHOWN = [org.kde.knetattach org.kde.bluedevilwizard org.kde.plasma.printqueue]
 const KDE_ONLY = [systemsettings org.kde.plasma.emojier]
-const HIDDEN = [appimagetool byobu]
+# uuctl wants a dmenu-like menu tool, and quickshell is the launcher; kdesystemsettings repeats systemsettings
+const HIDDEN = [appimagetool byobu uuctl kdesystemsettings]
+const PROTON_AUTH_SYSTEM = "/usr/share/applications/Proton Authenticator.desktop"
+# newt's tuis (nmtui, whiptail) in the terminal's own palette and background, not newt's blue and beige; the names are
+# the terminal's sixteen colours, which wallust sets
+const NEWT_COLORS = [
+    "root=white,default" "border=blue,default" "window=white,default" "shadow=default,default"
+    "title=brightblue,default" "button=black,blue" "actbutton=black,brightblue" "compactbutton=white,default"
+    "checkbox=white,default" "actcheckbox=black,blue" "entry=white,default" "disentry=gray,default"
+    "label=white,default" "listbox=white,default" "actlistbox=black,blue" "sellistbox=brightblue,default"
+    "actsellistbox=black,blue" "textbox=white,default" "acttextbox=black,blue" "emptyscale=,gray" "fullscale=,blue"
+    "helpline=black,blue" "roottext=white,default"
+]
+# need KWin: shown in the plasma session only
+const KWIN_ONLY = [org.kde.spectacle]
 # caido keeps the 8080 stirling-pdf defaults to
 const STIRLING_PORT = 8090
 const APPS = "config/apps.nuon"
@@ -71,6 +85,31 @@ def onlyoffice-scale-step [scale: int]: nothing -> record {
     step onlyoffice-scale $file ($scale | into string) --done=$done
 }
 
+# josm defaults to metal on linux and ignores swing.defaultlaf: gtk's laf draws it in the wallust gtk theme. It rewrites
+# the file on exit, keeping a non-default tag
+const JOSM_PREFS = "JOSM/preferences.xml"
+const SWING_GTK_LAF = "com.sun.java.swing.plaf.gtk.GTKLookAndFeel"
+const JOSM_PREFS_EMPTY = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<preferences xmlns='http://josm.openstreetmap.de/preferences-1.0'>\n</preferences>\n"
+
+export def josm-laf [file: path, laf: string]: nothing -> nothing {
+    let text = if ($file | path exists) { open --raw $file } else { $JOSM_PREFS_EMPTY }
+    let tag = $"<tag key='laf' value='($laf)'/>"
+    let out = if $text =~ "<tag key='laf' " {
+        $text | str replace --regex "<tag key='laf' value='[^']*'/>" $tag
+    } else {
+        $text | str replace "</preferences>" $"  ($tag)\n</preferences>"
+    }
+    mkdir ($file | path dirname)
+    $out | save --force $file
+}
+
+def josm-laf-step []: nothing -> oneof<record, nothing> {
+    if (which josm | is-empty) { return null }
+    let file = xdg config $JOSM_PREFS
+    let done = ($file | path exists) and (open --raw $file | str contains $"<tag key='laf' value='($SWING_GTK_LAF)'/>")
+    step josm-laf $file $SWING_GTK_LAF --done=$done
+}
+
 # the default prefix behind winecfg and the wine launchers; its win32 ui draws 1:1 on xwayland's unscaled surface
 const WINE_REGISTRY = ".wine/user.reg"
 const WINE_DESKTOP_KEY = 'HKCU\Control Panel\Desktop'
@@ -120,6 +159,7 @@ export def link [cfg: record] {
     let values = {HOME: $nu.home-dir, BIN: $bin, DOTFILES: $env.DOTFILES, STIRLING_PORT: $STIRLING_PORT}
     [
         (link-commands scripts/desktop-run.nu scripts/hollywood-run.nu)
+        (file-text (xdg config environment.d newt.conf) $"NEWT_COLORS=($NEWT_COLORS | str join ':')\n")
         # tk takes its scale from the x screen's 96 dpi and ignores GDK_SCALE: these wrappers scale it at start
         (if ("/usr/bin/idle" | path exists) { link-commands scripts/idle.py })
         (if ("/usr/bin/gitk" | path exists) { link-commands scripts/gitk.tcl })
@@ -127,19 +167,30 @@ export def link [cfg: record] {
         ($SHOWN | each {|id| desktop-override $"($id).desktop" { desktop-set {NoDisplay: false} } })
         ($KDE_ONLY | each {|id| desktop-override $"($id).desktop" { line-drop '^OnlyShowIn=KDE;$' } })
         ($HIDDEN | each {|id| desktop-override $"($id).desktop" { desktop-set {NoDisplay: true} } })
+        ($KWIN_ONLY | each {|id| desktop-override $"($id).desktop" { desktop-set {NotShowIn: "Hyprland;"} } })
         (desktop-override wayvr.desktop {
             desktop-set {Terminal: false} | str replace --regex '(?m)^Exec=wayvr$' $"Exec=($bin)/desktop-run --notify -- wayvr"
         })
-        # the portal refuses its import's *.json filter, which has an empty name: gtk's own chooser takes it
-        (desktop-override "Proton Authenticator.desktop" {
-            str replace --regex '(?m)^Exec=env ' 'Exec=env GTK_USE_PORTAL=0 '
-        })
+        # the portal refuses its import's *.json filter, which has an empty name: gtk's own chooser takes it. The package's
+        # id has a space, which uwsm refuses with an error toast at every launch: the entry moves to a valid id
+        (if ($PROTON_AUTH_SYSTEM | path exists) {[
+            (file-text ($apps | path join proton-authenticator.desktop) (open --raw $PROTON_AUTH_SYSTEM
+                | str replace --regex '(?m)^Exec=env ' 'Exec=env GTK_USE_PORTAL=0 '))
+            (desktop-override "Proton Authenticator.desktop" { desktop-set {Hidden: true} })
+        ]})
         (step filezilla-seed $filezilla --creates $filezilla)
         # its own title bar draws a frame and shadow inside the tile
         (ini-merge (xdg config onlyoffice DesktopEditors.conf) {General: {titlebar: "system"}})
         # qt5 under xwayland sees scale 1 (force_zero_scaling) and ignores GDK_SCALE: its ui scale is forced
         (onlyoffice-scale-step (xwayland-scale-for $cfg))
         (wine-dpi-step (xwayland-scale-for $cfg))
+        (josm-laf-step)
+        # each jdk's jconsole (programming/toolchains) draws metal too; the -J flag reaches its jvm
+        (glob "/usr/share/applications/jconsole-*.desktop" | each {|entry|
+            desktop-override ($entry | path basename) {
+                str replace --regex '(?m)^(Exec=\S*/jconsole)$' $"${1} -J-Dswing.defaultlaf=($SWING_GTK_LAF)"
+            }
+        })
         # wine's menu builder makes every prefix's file handlers this user's defaults; prefixes here are throwaway
         (file-text (xdg config environment.d wine.conf) "WINEDLLOVERRIDES=winemenubuilder.exe=d\n")
     ]

@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# launcher ids to hide beyond NoDisplay: Hidden=true, or OnlyShowIn/NotShowIn against the desktops in $1 (a:b)
+# launcher ids to hide beyond NoDisplay: Hidden=true, OnlyShowIn/NotShowIn against the desktops in $1 (a:b), or a
+# TryExec that names no installed program (the spec's rule: a group off this machine keeps its entries)
 
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
 const SECTION = "[Desktop Entry]"
@@ -16,8 +17,10 @@ def entry-hidden [file: string, desktops: list<string>]: nothing -> bool {
     let listed = {|key| do $value $key | split row ";" | any { $in != "" and $in in $desktops } }
     let only_shown = do $value OnlyShowIn
     let not_shown = do $value NotShowIn
+    let try_exec = do $value TryExec
     (
         ($keys | any { $in.key == Hidden and $in.value == "true" })
+        or ($try_exec != "" and (if ($try_exec | str starts-with "/") { not ($try_exec | path exists) } else { which $try_exec | is-empty }))
         or ($only_shown != "" and not (do $listed OnlyShowIn))
         or ($not_shown != "" and (do $listed NotShowIn))
     )

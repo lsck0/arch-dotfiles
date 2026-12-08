@@ -130,7 +130,9 @@ def account-merge [restore: bool, backup: path]: nothing -> any {
     let file = home .claude.json
     let current = try { open $file | select --optional ...$ACCOUNT_KEYS } catch { {} }
     let saved = if $restore { open ($backup | path join account.json) } else { {} }
+    # a logged-in account skips the first-run walk: its one choice, the theme, is the theme verb's
     let account = $current | merge $saved
+        | if ($in | get --optional oauthAccount) != null { upsert hasCompletedOnboarding true } else { $in }
     let keys = $ACCOUNT_KEYS | where {|k| ($account | get --optional $k) != null }
     if ($keys | is-empty) { return null }
     json-merge $file ($keys | each {|k| {$k: ($account | get $k)} } | into record)

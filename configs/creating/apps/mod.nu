@@ -16,6 +16,14 @@ const FAMISTUDIO_SETTINGS_VERSION = 11
 export def link [cfg: record] {
     let config = xdg config
     [
+        # aseprite's own skin, not a toolkit's: its built-in dark one sits with the desktop
+        (if (which aseprite | is-not-empty) {
+            ini-merge ($config | path join aseprite aseprite.ini) {theme: {selected: "default-dark"}}
+        })
+        # 0 is the system style, which the kde platform theme paints in the palette; tiled's own style ignores it
+        (if (which tiled | is-not-empty) {
+            ini-merge ($config | path join mapeditor.org tiled.conf) {Interface: {ApplicationStyle: "0"}}
+        })
         (if (which kdenlive | is-not-empty) {
             ini-merge ($config | path join kdenliverc) {startup: {showWelcome: "false"}}
         })

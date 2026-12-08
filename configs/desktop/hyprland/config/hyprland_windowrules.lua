@@ -4,6 +4,8 @@ local style = require("style")
 -- steam drops its toasts on whatever monitor it thinks is primary
 hl.window_rule({ match = { title = "^notificationtoasts" }, float = true, monitor = platform.main_monitor })
 
+-- the glass the terminals and the shell have, for windows that are chrome and text only; whatever shows documents,
+-- images, video or a canvas (okular, krita, inkscape, mpv, browsers) stays opaque, since opacity takes its content too
 for _, class in ipairs({
     "^[Ss]potify$",
     "^discord$",
@@ -11,6 +13,25 @@ for _, class in ipairs({
     "^org.telegram.desktop$",
     "^nemo$",
     "^(org.kde.)?dolphin$",
+    -- text editors, as neovide and the terminal editors
+    "^Emacs$",
+    "^org.gnome.TextEditor$",
+    -- kde utilities
+    "^org.kde.(ark|bluedevilwizard|bluedevilsendfile|kleopatra|kdeconnect.app|kdeconnect.sms|knetattach)$",
+    "^org.kde.(kwatchgnupg|plasma.printqueue|plasma.emojier)$",
+    "^kdesystemsettings$",
+    -- gnome and gtk utilities
+    "^org.gnome.(Calculator|Calendar)$",
+    "^org.gnome.design.Contrast$",
+    "^io.missioncenter.MissionCenter$",
+    "^it.mijorus.gearlever$",
+    "^io.gitlab.metadatacleaner.metadatacleaner$",
+    "^org.bleachbit.BleachBit$",
+    "^(nwg-look|system-config-printer|filezilla|font-manager)$",
+    -- audio and system tools
+    "^org.pulseaudio.pavucontrol$",
+    "^org.rncbc.qpwgraph$",
+    "^(qdbusviewer|alsoft-config)$",
 }) do
     hl.window_rule({ match = { class = class }, opacity = style.opacity_window })
 end
