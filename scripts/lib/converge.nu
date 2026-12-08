@@ -2,7 +2,7 @@
 
 use log.nu *
 use state.nu [state-dir state-locked path-kind nu-bin save-atomic clock-now bound-env LIB_DIR SYSTEM_STATE EXIT_PENDING]
-export use state.nu [recorded-hashes]
+export use state.nu [recorded-hashes outputs-hashes]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
 use json.nu [json-edits-apply json-keys-restore]
 use module.nu [DECL_KEYS DECL_KINDS unit-dir]

@@ -70,7 +70,7 @@ def discover-cache-cases [] {
     let repo = $work | path join repo
     mkdir ($repo | path join configs g m)
     "export def link [cfg: record] { [] }\n" | save ($repo | path join configs g m mod.nu)
-    let caches = {|| glob ($work | path join cache dotfiles discover*.nuon) }
+    let caches = {|| glob ($work | path join cache dotfiles discover*) }
     let cases = [
         [name content];
         ["none" null]

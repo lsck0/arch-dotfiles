@@ -43,7 +43,7 @@ export const options = {
         doc: "Palette slot for titles and the selection"
         label: "Accent colour"                        # settings UI; also group, choices, min/max/step
         choices: [c1 c2 c3 c4 c5 c6]
-        apply: live                                   # live (needs an apply verb or toggle) | relink | relogin | reboot
+        apply: live                                   # live (needs an apply verb) | relink | relogin | reboot
         scope: user                                   # default machine (platform only); user: the profile may set it
     }
 }

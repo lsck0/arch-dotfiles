@@ -578,9 +578,10 @@ def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
         log-info $"($m.id): pass ($pass) after ($ran.target | str join ', ')" {kind: pass}
         let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) | first
         if $again.error != null { error make {msg: $again.error} }
-        # steps and plain execs plan on every pass; one that already went through this run does not run again
+        # steps and plain execs plan on every pass; one that already went through this run does not run again, but
+        # stays as a skip so state-write keeps its record (key, undo, creates) instead of dropping it
         let through = $outcomes | where {|o| $o.kind in [step exec] and $o.ok and $o.pending == null } | get target
-        $actions = $again.actions | where {|a| $a.kind not-in [step exec] or $a.target not-in $through }
+        $actions = $again.actions | each {|a| if $a.kind in [step exec] and $a.target in $through { $a | update kind skip } else { $a } }
     }
     let failed = $outcomes | where not ok
     let waiting = $outcomes | where pending != null | get pending | uniq

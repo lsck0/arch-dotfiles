@@ -10,7 +10,7 @@ use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE flatpak-installed nix-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
-use converge.nu [state-read observe-outputs plan-module recorded-hashes apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
+use converge.nu [state-read observe-outputs plan-module recorded-hashes outputs-hashes apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
 use ledger.nu [ledger-units ledger-get ledger-set ledger-diff ledger-remove packages-convergence awaited-names LEDGER_AWAITED LSCK0_DB]
 use migrate.nu [migrations-run migrations-pending]
 use ../../configs/base/yubikey/scripts/yubikey.nu [yubikey-unlock]
@@ -823,12 +823,13 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
 }
 
 export def managed-drift []: nothing -> table {
-    let written = recorded-hashes
-    let records = glob (state-dir | path join modules **/*.nuon) | each {|f|
-        {id: ($f | path dirname | path relative-to (state-dir | path join modules)), outs: (try { open $f | get outputs } catch { [] })}
+    let base = state-dir | path join modules
+    let records = glob ($base | path join **/*.nuon) | par-each --keep-order {|f|
+        {id: ($f | path dirname | path relative-to $base), outs: (try { open $f | get outputs } catch { [] })}
     }
     # one observation for every record: one stat, one readlink and one systemctl for the lot
     let every = $records | get outs | flatten
+    let written = $every | outputs-hashes
     let seen = observe-outputs $every user
     $records | each {|r|
         $r.outs | each {|o|

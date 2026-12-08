@@ -12,15 +12,6 @@ use run.nu [link-run unlink-run system-part pending-exit pending-add]
 use modules.nu [modules-discover]
 use usage.nu [die]
 
-def toggle-script [name: string]: nothing -> path {
-    $REPO | path join scripts toggles $"toggle-($name).nu"
-}
-
-def option-runtime [spec: record]: nothing -> any {
-    if ($spec.toggle? | default null) == null { return null }
-    try { ^(toggle-script $spec.toggle) get | str trim } catch { null }
-}
-
 # --json marks fixed what dot set refuses here: options in root's file, the enable of a module the machine leaves off.
 export def options-list [mod: any, json: bool]: nothing -> any {
     let ctx = pipeline-load $REPO user
@@ -31,14 +22,13 @@ export def options-list [mod: any, json: bool]: nothing -> any {
         let modules = $mods | each {|m|
             let raisable = enable-machine $ctx $m
             let options = options-schema $m | items {|key, spec|
-                $spec | reject --optional toggle | merge {
+                $spec | merge {
                     key: $key
                     fixed: (($spec.scope == "machine" and not $writable and not $by_root) or ($key == $OPTION_ENABLE and not $raisable))
                     # set through root: the window lets go of the keyboard for its prompt
                     root: ($spec.scope == "machine" and not $writable and $by_root)
                     value: ($m.cfg | get $key)
                     source: ($m.sources | get $key)
-                    runtime: (if $spec.apply == "live" { option-runtime $spec } else { null })
                 }
             }
             {name: $m.id, label: $m.id, doc: ($m.meta.doc? | default ""), options: $options}
@@ -76,7 +66,8 @@ export def option-target [target: string]: nothing -> record {
 
 # Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
 export def option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
-    let ctx = pipeline-load $REPO user
+    # the module's own detect is all a store reads; every module stays in the context, the rest undetected
+    let ctx = pipeline-load $REPO user --only [$mod]
     let m = module-get $ctx $mod
     let file = if $machine { $ctx.platform.options_file } else { $ctx.profile.options_file }
     let below = if $machine { $m.selected } else { enable-machine $ctx $m }
@@ -91,25 +82,18 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
     }
     # root's set ran the module's system part in the same entry
     let system_done = not $writable
-    let resolved = pipeline-load $REPO user | get modules | where id == $mod | first
+    let after = pipeline-load $REPO user --only [$mod]
+    let resolved = module-get $after $mod
     {module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine, system_done: $system_done}
 }
 
 export def option-apply [target: string, set: record]: nothing -> nothing {
     mut results = []
-    mut toggle_error = ""
     match $set.spec.apply {
         "live" => {
             if "apply" in $set.module.native {
                 let ctx = pipeline-load $REPO user
                 $results = pipeline-apply $ctx (pipeline-plan $ctx apply [$set.module.id] true) apply 1
-            } else if ($set.spec.toggle? | default null) != null {
-                let argv = match ($set.value | describe) { "bool" => [(if $set.value { "on" } else { "off" })], _ => [set ($set.value | into string)] }
-                let toggled = ^(toggle-script $set.spec.toggle) ...$argv | complete
-                if ($toggled.stdout | str trim | is-not-empty) { print ($toggled.stdout | str trim) }
-                if $toggled.exit_code != 0 {
-                    $toggle_error = $"toggle-($set.spec.toggle) exited ($toggled.exit_code): ($toggled.stderr | str trim | lines | last 1 | str join '')"
-                }
             }
         }
         $apply => {
@@ -133,7 +117,7 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
         }
     }
     let failed = $results | where not ok | each {|r| $"($r.id): ($r.error | default 'failed')" }
-    let error = if ($failed | is-not-empty) { $"stored, the apply failed: ($failed | str join '; ')" } else if $toggle_error != "" { $"stored, ($toggle_error)" } else { null }
+    let error = if ($failed | is-not-empty) { $"stored, the apply failed: ($failed | str join '; ')" } else { null }
     if $error != null { error make {msg: $"($target): ($error)"} }
     pending-exit
 }

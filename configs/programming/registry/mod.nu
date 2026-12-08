@@ -2,14 +2,13 @@ use module.nu *
 
 export const meta = {packages: {pacman: [podman]}}
 
-const SECRET = "configs/secrets/keys/registry.env"
 # part of the login's key: a bump logs in once more, so the record takes this version's undo
 const LOGIN_VERSION = 2
 
 # docker's config.json keeps other logins and contexts: dot only merges its entry via `docker login`, password on stdin.
 export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
-    let secret = $env.DOTFILES | path join $SECRET
+    let secret = secret-path keys registry.env
     let target = xdg config containers auth.json
     let unlocked = secret-is-plaintext $secret
     let r = if $unlocked { env-file-load $secret } else { {} }

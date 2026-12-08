@@ -1,17 +1,19 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot plan, apply and status apart from the whole CLI: closure calls cost per command parsed; help is in dot-cli.nu.
+# dot plan, apply, status and set apart from the whole CLI: closure calls cost per command parsed; help is in dot-cli.nu.
 
 const REPO = path self ../..
 use log.nu *
 use cli.nu [build guarded flag rows-out self-argv]
 use usage.nu [counted die command-table words-misuse]
-use modules.nu [modules-graph modules-packages modules-known]
+use modules.nu [modules-discover modules-graph modules-packages modules-known]
 use pipeline.nu [pipeline-load pipeline-plan]
 use ledger.nu [packages-convergence]
 use migrate.nu [migrations-pending]
 use preserve.nu [preserve-report]
 use doctor.nu [doctor-run doctor-checks]
 use state.nu [admin ADMIN_GROUP]
+use platform.nu [PLATFORM_TARGET platform-target]
+use set.nu [options-list option-target option-target-check option-write option-apply platform-list platform-write platform-apply]
 use run.nu [plan-print log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
 
 # the job message tags of dot plan's package reports: the other layer's and the planned layer's
@@ -157,18 +159,15 @@ def status-head []: nothing -> record {
 }
 
 def "main status" [--brief, --json]: nothing -> nothing {
-    guarded status --read-only {
-        if $brief {
-            if (doctor-run --brief) { exit 1 }
-            return
-        }
+    # the body hands back whether a check failed: the run went through either way, so its exit comes after the guard
+    let failed = guarded status --read-only {
+        if $brief { return (doctor-run --brief) }
         let head = status-head
         let drift = managed-drift
         if $json {
             let checks = doctor-checks
             print ($head | merge {drift: ($drift | where not pending | reject pending), pending_apply: ($drift | where pending | reject pending), checks: $checks} | to json)
-            if ($checks | any { $in.level == "FAIL" }) { exit 1 }
-            return
+            return ($checks | any { $in.level == "FAIL" })
         }
         print $"($head.generation) at ($head.build.commit)(if $head.build.dirty { ', with edits' } else { '' })"
         print $"last run ($head.last_run), (counted $head.errors error)"
@@ -177,9 +176,67 @@ def "main status" [--brief, --json]: nothing -> nothing {
         $drift | where pending | each { print $"pending apply: ($in.target) \(($in.module), ($in.drift)\); dot apply puts it back" } | ignore
         $drift | where not pending | each { print $"changed since its apply: ($in.target) \(($in.module), ($in.drift)\); dot module adopt or apply --force" } | ignore
         print ""
-        let failed = doctor-run
-        if $failed { exit 1 }
+        doctor-run
     }
+    if $failed { exit 1 }
+}
+
+
+# options: all, a module's, one; a value sets it, --default resets it; platform[.<key>] the machine's platform keys
+def "main set" [
+    target?: string
+    ...value: any  # nuon or json, validated, stored, applied as the option says
+    --default    # reset it, the layer below applies
+    --machine    # the platform's value, for a machine option
+    --json       # with schema and live state, for the settings window
+    --no-system  # only the user part, same as DOT_SYSTEM=skip; a root-owned file is still stored through root
+]: nothing -> any {
+    if $target != null { option-target-check $target }
+    let write = $target != null and ($default or ($value | is-not-empty))
+    # re-execs this command under the run lock, which inherits the environment: nothing below may change it before
+    if $write { user-locked }
+    # --no-system defers only the system apply; root's file still stores the value unless the caller set DOT_SYSTEM=skip
+    $env.DOT_SET_ROOT_STORE = if $env.DOT_SYSTEM? == "skip" { "no" } else { "yes" }
+    if $no_system { $env.DOT_SYSTEM = "skip" }
+    guarded set --read-only=(not $write) {
+        if ($value | length) > 1 { error make {msg: "dot set <module>.<option> <value>: one value, quote a list"} }
+        let given = $value | is-not-empty
+        let value = $value | get --optional 0
+        let cell = if $target == null { null } else { platform-target $target }
+        if $target == $PLATFORM_TARGET or $cell != null {
+            if $target == $PLATFORM_TARGET and ($default or $given) { error make {msg: "dot set platform.<key> <value>, or --default"} }
+            if $json { return (platform-list true | to json --raw) }
+            if $target == $PLATFORM_TARGET { return (platform-list false | rows-out) }
+            if $default and $given { error make {msg: "dot set --default takes no value"} }
+            if not ($default or $given) { return (platform-list false | where key == ($cell | str join ".") | first) }
+            let parsed = if $default { null } else { value-parse $value }
+            platform-apply $target (platform-write $cell $parsed)
+            return
+        }
+        # every module whatever the groups, as pipeline-load's ids; discovering them spares the detect hooks
+        let ids = if $target == null { [] } else { modules-discover $REPO [] | get id }
+        if $target == null or $target in $ids {
+            if $default or $given { error make {msg: "dot set <module>.<option> <value>, or --default"} }
+            let rows = options-list $target $json
+            return (if $json { $rows } else { $rows | rows-out })
+        }
+        let t = option-target $target
+        if $json { return (options-list $t.mod true) }
+        if $default {
+            if $given { error make {msg: "dot set --default takes no value"} }
+            option-apply $target (option-write $t.mod $t.key null $machine --default)
+            return
+        }
+        if not $given {
+            return (options-list $t.mod false | where option == $t.key | first)
+        }
+        option-apply $target (option-write $t.mod $t.key (value-parse $value) $machine)
+    }
+}
+
+# A dot set value as typed: nuon, else json, else the text itself.
+def value-parse [value: any]: nothing -> any {
+    if ($value | describe) != "string" { $value } else { try { $value | from nuon } catch { try { $value | from json } catch { $value } } }
 }
 
 # runs before nushell's signature parse, so a mistyped flag gets dot's own message, not the parser's frame

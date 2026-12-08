@@ -28,11 +28,8 @@ export const options = {
 }
 
 const HOOK = "/usr/share/doc/timew/ext/on-modify.timewarrior"
-const CLIENT_ID = "configs/secrets/keys/taskwarrior-client-id"
-const SECRET = "configs/secrets/keys/taskwarrior-encryption-secret"
 const SYNC_RC = ".config/task/sync.taskrc"
 # CALENDAR_FEED (the homelab calendar feed dir), read by task-calendar.nu
-const CALENDAR = "configs/secrets/keys/calendar/desktop.env"
 const CALENDAR_ENV = ".config/task/calendar.env"
 const UDA = ($nu.home-dir | path join .config bugwarrior uda.taskrc)
 
@@ -44,8 +41,8 @@ def secret-read [file: path]: nothing -> string {
 def sync-text [cfg: record]: nothing -> string {
     if $cfg.sync_url == null { return "" }
     let rc = $nu.home-dir | path join $SYNC_RC
-    let id = $env.DOTFILES | path join $CLIENT_ID
-    let secret = $env.DOTFILES | path join $SECRET
+    let id = secret-path keys taskwarrior-client-id
+    let secret = secret-path keys taskwarrior-encryption-secret
     if (secret-is-plaintext $id) and (secret-is-plaintext $secret) {
         [
             $"sync.server.url=($cfg.sync_url)"
@@ -54,14 +51,14 @@ def sync-text [cfg: record]: nothing -> string {
             ...(if $cfg.recurrence { [] } else { [recurrence=off] })
         ] | to text
     } else {
-        if (profile-has secrets) { log-warn $"task: no readable ($CLIENT_ID) or ($SECRET), keeping the sync config as it is" }
+        if (profile-has secrets) { log-warn $"task: no readable ($id | path relative-to $env.DOTFILES) or ($secret | path relative-to $env.DOTFILES), keeping the sync config as it is" }
         if ($rc | path exists) { open --raw $rc } else { "" }
     }
 }
 
 # Like the sync config: locked secrets keep the file as it is.
 def calendar-text []: nothing -> string {
-    let env_file = $env.DOTFILES | path join $CALENDAR
+    let env_file = secret-path keys calendar desktop.env
     let live = $nu.home-dir | path join $CALENDAR_ENV
     if (secret-is-plaintext $env_file) { return (open --raw $env_file) }
     if ($live | path exists) { open --raw $live } else { "" }

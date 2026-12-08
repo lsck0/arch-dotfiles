@@ -5,7 +5,7 @@ use std/assert
 const DOT = path self ../dot.nu
 const CLI = path self dot-cli.nu
 const PIPELINE_CLI = path self pipeline-cli.nu
-const COMMANDS = [plan apply status]
+const COMMANDS = [plan apply status set]
 
 def script-run [script: path, words: list<string>]: nothing -> record {
     with-env {DOT_SYSTEM: skip} { ^$nu.current-exe --no-config-file $script ...$words | complete }

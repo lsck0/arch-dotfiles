@@ -210,6 +210,8 @@ export def link [cfg: record] {
 }
 
 export def theme [cfg: record, wallpaper: string] {
+    # off, gtk, plasma and hyprland all name the stock theme: nothing would read a build, its undo removes the old one
+    if not $cfg.active { return [] }
     let colors = cursor-colors
     let active = $cfg.active | into string
     let size = $cfg.size_px | into string

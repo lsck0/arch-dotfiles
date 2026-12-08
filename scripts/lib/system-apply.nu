@@ -2,7 +2,7 @@
 # Root's one entry: re-execs under one flock and interruptible.sh, only from the root-owned copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run group-exists save-atomic file-lines ADMIN_GROUP]
+use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run group-exists save-atomic path-kind file-lines ADMIN_GROUP]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
 use options.nu [ROOT_OPTIONS_DIR option-target-parse option-store-check options-file-set]
 use platform.nu [platform-load platform-target platform-update]
@@ -430,9 +430,9 @@ def config-run [repo: path, force: bool]: nothing -> nothing {
         pending-save $planned.id $results --full --keep $early
         {results: $results, waiting: ($results | any { $in.pending? != null })}
     }
-    rm --force $ADDUSER_BIN
-    adduser-wrapper $NU_ROOT ($SYSTEM_REPO | path join $ENTRY) | save $ADDUSER_BIN
-    ^chmod 755 $ADDUSER_BIN
+    # once a link (before generation 639): save-atomic would write through it into the repo copy
+    if (path-kind $ADDUSER_BIN) == "symlink" { rm $ADDUSER_BIN }
+    adduser-wrapper $NU_ROOT ($SYSTEM_REPO | path join $ENTRY) | save-atomic $ADDUSER_BIN --mode 755
     try { ledger-units $repo ($ctx.modules | where cfg.enable) system | ignore } catch {|e| fail $"ledger: disabling dropped units: ($e.msg)" }
     # last, so every initramfs and cmdline change of this run is rebuilt once, then signed and verified
     for b in (barriers-run $ctx $force | where not ok) { fail $"barrier of ($b.id): ($b.error)" }

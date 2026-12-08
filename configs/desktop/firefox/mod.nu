@@ -74,6 +74,8 @@ export const options = {
 }
 
 const HOME_DIR = ".config/mozilla/firefox"
+# the in-content accent against the page background, as for any control
+const CONTENT_ACCENT_RATIO = 3.0
 # torbrowser-launcher's install; the same firefox, themed by the same userChrome.css
 const TOR_INI = ".local/share/torbrowser/tbb/x86_64/tor-browser/Browser/TorBrowser/Data/Browser/profiles.ini"
 const FIREFOX_DIR = "/usr/lib/firefox"
@@ -284,13 +286,39 @@ def chrome-colors [p: any]: nothing -> string {
     $":root {\n($lines)\n}\n"
 }
 
+# Firefox's in-content pages (error pages, about:preferences, dialogs) paint their primary buttons and links from its
+# own accent token, violet, which pywalfox's theme never reaches: the palette's accent replaces it.
+def content-colors [p: any]: nothing -> string {
+    if $p == null { return "" }
+    let bg = $p.bg | hex-to-rgb
+    let accent = $p.c4 | hex-to-rgb | readable-on $bg --ratio $CONTENT_ACCENT_RATIO
+    let hex = {|c| $c | rgb-to-hex --prefix "#" }
+    let toward = if $p.light == "1" { "black" } else { "white" }
+    let vars = {
+        color-accent-primary: (do $hex $accent)
+        color-accent-primary-hover: $"color-mix\(in srgb, (do $hex $accent), ($toward) 12%\)"
+        color-accent-primary-active: $"color-mix\(in srgb, (do $hex $accent), ($toward) 24%\)"
+        button-text-color-primary: (do $hex ($bg | readable-on $accent))
+        link-color: (do $hex $accent)
+        focus-outline-color: (do $hex $accent)
+    }
+    let lines = $vars | items {|k, v| $"        --($k): ($v) !important;" } | str join "\n"
+    $"@-moz-document url-prefix\(\"about:\"\), url-prefix\(\"chrome:\"\) {\n    :root {\n($lines)\n    }\n}\n"
+}
+
 export def theme [cfg: record, wallpaper: string] {
     let font = mozilla-chrome-font
     let palette = palette-load
     let colors = chrome-colors $palette
+    let content = content-colors $palette
     let files = [
         (mozilla-profiles ($nu.home-dir | path join $HOME_DIR profiles.ini)
-            | each {|dir| file-text ($dir | path join chrome dotfiles-font.css) $font --generated })
+            | each {|dir|
+                [
+                    (file-text ($dir | path join chrome dotfiles-font.css) $font --generated)
+                    (if $content != "" { file-text ($dir | path join chrome userContent.css) $content })
+                ]
+            })
         (tor-profiles | each {|dir|
             [
                 (file-text ($dir | path join chrome dotfiles-font.css) $font --generated)

@@ -123,9 +123,10 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     let dropped = (ledger-diff (ledger-get pkg) $resolved $installed).dropped | where not ($it =~ $PACKAGES_DENY)
     let removing = ($dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($dropped | str join ' ')?"))
     if $removing { packages-orphans-remove $resolved $dropped | ignore }
-    ledger-set pkg ($resolved ++ (if $removing { [] } else { $dropped }))
+    let owned = $resolved ++ (if $removing { [] } else { $dropped })
+    ledger-set pkg $owned
     # the base system bootstrap's pacstrap installs (PACKAGES_DENY) is no one's by hand
-    let by_hand = ^pacman -Qqe | lines | where $it not-in (ledger-get pkg) and not ($it =~ $PACKAGES_DENY)
+    let by_hand = ^pacman -Qqe | lines | where $it not-in $owned and not ($it =~ $PACKAGES_DENY)
     if ($by_hand | is-not-empty) { log-info $"installed by hand, not managed: ($by_hand | str join ' ')" }
 }
 

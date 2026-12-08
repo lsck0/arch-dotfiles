@@ -59,11 +59,30 @@ def rotation-recorded [path: string]: nothing -> string {
     | get --optional date | last | default ""
 }
 
-def rotation-date [path: string]: nothing -> string {
-    let recorded = rotation-recorded $path
-    if $recorded != "" { return $recorded }
-    let committed = ^git -C $SECRETS log -1 --follow --diff-filter=AM --format=%cs -- $path | str trim
-    if $committed != "" { return $committed }
+# Every path's newest date in rotation.txt, read once for the whole audit.
+def rotations-recorded []: nothing -> record {
+    if not ($ROTATION | path exists) { return {} }
+    # a line without a date is no record: its path falls back to git, as one never recorded
+    open --raw $ROTATION | lines | split column " " path date | where {|r| ($r.date? | default "") != "" }
+    | each {|r| [$r.path $r.date] } | into record
+}
+
+# Every path's last add or change, newest first in one git log: a log --follow per path cost 400 ms an audit.
+def changes-committed []: nothing -> record {
+    # awk keeps each path's first (newest) date; a fold over the whole log copies its record on every line
+    ^git -C $SECRETS log --relative --diff-filter=AM --format=@%cs --name-only
+    | ^awk '/^@/ { day = substr($0, 2); next } NF && !seen[$0]++ { print $0 "\t" day }'
+    | lines | split column "\t" path day | each {|r| [$r.path $r.day] } | into record
+}
+
+# recorded, committed: rotations-recorded and changes-committed. A renamed file is in neither: its log follows it.
+def rotation-date [path: string, recorded: record, committed: record]: nothing -> string {
+    let recorded_day = $recorded | get --optional $path
+    if $recorded_day != null { return $recorded_day }
+    let committed_day = $committed | get --optional $path
+    if $committed_day != null { return $committed_day }
+    let followed = ^git -C $SECRETS log -1 --follow --diff-filter=AM --format=%cs -- $path | str trim
+    if $followed != "" { return $followed }
     ls ($SECRETS | path join $path) | get 0.modified | format date "%F"
 }
 
@@ -102,13 +121,15 @@ def declared []: nothing -> list<record> {
 }
 
 def credentials [paths: list<string>]: nothing -> list<record> {
+    let recorded = rotations-recorded
+    let committed = changes-committed
     $paths | each {|path|
         let class = secret-class $path
         if $class == "-" { return null }
         if $class == "" {
             return (finding note $"configs/secrets/keys/($path) has no class, add it to CLASSES in configs/base/yubikey/scripts/audit.nu")
         }
-        let day = rotation-date $path
+        let day = rotation-date $path $recorded $committed
         let limit = $MAX_DAYS | get $class
         let age = days-since $day
         if $age > $limit {

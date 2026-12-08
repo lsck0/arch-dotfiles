@@ -4,14 +4,15 @@ use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 use ../../desktop/hyprland/mod.nu [reload]
 use ../../llm/ollama/mod.nu [models-pulled]
 use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT]
-use ../../llm/vllm/mod.nu [served]
+use ../../llm/vllm/mod.nu [served SOCKET_UNIT]
 
 # after caveman and rtk: the orchestrator profile is a one-time clone of ~/.hermes, which they fill with skills
 export const meta = {
     deps: [programming/caveman programming/rtk desktop/idle-guards desktop/hyprland llm/vllm llm/ollama]
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
-    # inputs re-plan the hooks when the guard appears after planning, and pick up servers merged after this module ran
-    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json]
+    # inputs re-plan the hooks when the guard appears after planning, pick up servers merged after this module ran, and
+    # add the vllm provider once vllm's system part writes its socket (a user layer can run before it)
+    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT]
 }
 
 export const options = {

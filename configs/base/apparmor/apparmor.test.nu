@@ -98,9 +98,10 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
     } | ignore
     let overrides = $OVERRIDES | columns
     # installed names, as the bare one has a disable/ link beside a stock stub; all written before any parse, or mangled
+    let upstream = upstream-files $source
     let files = $own ++ $overrides | each {|n|
         let file = $work | path join $"($n)($OWN_SUFFIX)"
-        if $n in $overrides { override-text $n $source | save $file } else { cp $"config/profiles/($n)" $file }
+        if $n in $overrides { override-text $n $upstream | save $file } else { cp $"config/profiles/($n)" $file }
         {name: $n, file: $file}
     }
     let profiles = $files | par-each --keep-order --threads $PARSE_THREADS {|f|

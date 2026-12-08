@@ -154,7 +154,8 @@ const RECLAIM = [
 # the applications dir's mtime: an entry added or removed there re-evaluates the desktop database's staleness
 export const meta = {inputs: ([~/.local/share/applications] ++ $RECLAIM.program)}
 
-# update-desktop-database renames its cache into the dir, so the dir's mtime trails the cache's by under a millisecond
+# update-desktop-database renames its cache into the dir, so the dir's mtime trails the cache's by under a millisecond:
+# the slack covers the dir alone, an entry written just after the build still counts as newer
 const DESKTOP_CACHE_SLACK = 1sec
 
 const XBEL_NS = "http://www.freedesktop.org/standards/desktop-bookmarks"
@@ -239,7 +240,8 @@ export def link [cfg: record] {
         (file-copy config/home.hidden (home .hidden))
         ($cfg.autostart_hidden | each {|id|
             let entry = $"[Desktop Entry]\nType=Application\nName=($id)\nHidden=true\n"
-            file-text ($config | path join autostart $"($id).desktop") $entry
+            # an app that enables its own autostart on first launch (fluxer) writes over the entry: dot writes it back
+            file-text ($config | path join autostart $"($id).desktop") $entry --generated
         })
         (if (which Hyprland | is-not-empty) {[
             # the portal reads its routing only at start
@@ -263,9 +265,12 @@ def desktop-database-stale []: nothing -> bool {
     let dir = xdg data applications
     let cache = $dir | path join mimeinfo.cache
     if not ($cache | path exists) { return true }
-    let built = (ls --long $cache | get 0.modified) + $DESKTOP_CACHE_SLACK
-    let entries = glob ($dir | path join "**" "*") | where $it != $cache | append $dir
-    $entries | any {|e| (ls --long --directory $e | get 0.modified) > $built }
+    let built = ls $cache | get 0.modified
+    if (ls --directory $dir | get 0.modified) > $built + $DESKTOP_CACHE_SLACK { return true }
+    # one stat call for every entry, not one ls --long each; update-desktop-database writes intent.cache after
+    # mimeinfo.cache, so its own *.cache outputs are no entries
+    let entries = glob ($dir | path join "**" "*") | where $it != $dir and ($it | path parse | get extension) != "cache"
+    ($entries | is-not-empty) and ((ls --directory ...$entries | get modified | math max) > $built)
 }
 
 def reclaim-target [r: record]: nothing -> path {

@@ -21,7 +21,8 @@ const PROFILES = {Default: Private, Streaming: Streaming}
 # Forces system_theme and the profile's name, a missing profile's Preferences too: chromium keeps a seeded one on its
 # first start. Chromium rewrites Preferences on exit, so the edits wait until it is closed and the next apply.
 def profile-style [dir: path]: nothing -> list<any> {
-    let running = ps --long | any {|p| $p.name == chromium and $p.command !~ '--user-data-dir=' }
+    # pgrep over chromium alone: nu's ps --long walks every process, about 200 ms a link
+    let running = ^pgrep -a -x chromium | complete | get stdout | lines | any { $in !~ '--user-data-dir=' }
     if $running { return [] }
     $PROFILES | items {|profile, name|
         json-merge ($dir | path join $profile Preferences) [(json-set [extensions theme system_theme] 1) (json-set [profile name] $name)]

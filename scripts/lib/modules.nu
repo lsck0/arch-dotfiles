@@ -19,6 +19,8 @@ const IMPORT_GREP = '^\s*(export\s+)?(use|source|source-env)\s+[[:alnum:]_.][^[:
 # owner only: the cache names the private secrets group's modules and their options
 const DISCOVER_MODE = "600"
 const DISCOVER_PREFIX = "discover"
+# msgpackz parses in about 1 ms where nuon took 16 for every command's discover
+const DISCOVER_EXT = "msgpackz"
 const DISCOVER_ID_LENGTH = 16
 export const ROOT_MODULES = [scripts skills]
 export const SECRETS_GROUP = "secrets"
@@ -164,35 +166,46 @@ export def imports-walk [files: list<string>]: nothing -> list<string> {
 def discover-cache [repo: path]: nothing -> path {
     let dir = if (is-admin) { $SYSTEM_STATE } else { xdg cache dotfiles }
     let id = $repo | path expand | hash sha256 | str substring 0..<$DISCOVER_ID_LENGTH
-    $dir | path join $"($DISCOVER_PREFIX)-($id).nuon"
+    $dir | path join $"($DISCOVER_PREFIX)-($id).($DISCOVER_EXT)"
 }
 
-# Removes the caches whose checkout is gone or whose repo is unreadable (a cut-off write); only a miss pays this.
+# Removes the caches whose checkout is gone, whose repo is unreadable (a cut-off write) or in the older nuon format;
+# only a miss pays this. Another run's save-atomic temp (<cache>.<pid>-<x>.new) matches neither glob.
 def discover-caches-prune [dir: path]: nothing -> nothing {
-    for cache in (glob ($dir | path join $"($DISCOVER_PREFIX)*.nuon")) {
+    glob ($dir | path join $"($DISCOVER_PREFIX)*.nuon") | each { rm --force $in } | ignore
+    for cache in (glob ($dir | path join $"($DISCOVER_PREFIX)*.($DISCOVER_EXT)")) {
         let repo = try { open $cache | get repo } catch { null }
         if $repo == null or not ($repo | path exists) { rm --force $cache }
     }
 }
 
+# The stat of every input, in one process (nu's ls took 40 ms for the repo's 290): a missing one changes it too.
+def inputs-key [inputs: list<string>]: nothing -> string {
+    let stat = ^stat --format "%n %s %.9Y" ...$inputs | complete
+    [$stat.stdout $stat.stderr] | str join | hash sha256
+}
+
 # Every module in the repo, cached on the stat of the markers and their imports; selected: this platform runs it.
+# The imports walked on the last miss are the cache's own: an edit that adds or drops one changes a stat'ed file first.
 export def modules-discover [repo: path, groups: list<string>]: nothing -> table {
     let configs = $repo | path join configs
     let found = modules-markers $repo
     let markers = $found | where ($it | path basename) == $MARKER and ($it | path dirname) != $configs
         | append ($ROOT_MODULES | each {|r| $repo | path join $r $MARKER } | where ($it | path exists))
-    let inputs = $markers | append ($found | where ($it | path basename) == $DEPENDENCIES) | append $SELF
-        | append (imports-walk $markers)
-    let key = ls --full-paths ...$inputs | select name size modified | to nuon | hash sha256
+    let fixed = $markers | append ($found | where ($it | path basename) == $DEPENDENCIES) | append $SELF
     let cache = discover-cache $repo
     # an unreadable or empty cache (a cut-off write) is a miss, rescanned and written anew
-    let cached = try { let c = open $cache; {key: $c.key, modules: $c.modules} } catch { {key: ""} }
-    let found = if $cached.key == $key { $cached.modules } else {
+    let cached = try { let c = open $cache; {key: $c.key, imports: $c.imports, modules: $c.modules} } catch { {key: ""} }
+    let hit = $cached.key != "" and (inputs-key ($fixed ++ $cached.imports)) == $cached.key
+    let found = if $hit { $cached.modules } else {
+        let imports = imports-walk $markers
+        let key = inputs-key ($fixed ++ $imports)
         let scanned = modules-scan $repo $markers
         if not ($scanned | any { $in.broken }) {
             mkdir ($cache | path dirname)
             discover-caches-prune ($cache | path dirname)
-            {key: $key, repo: ($repo | path expand), modules: $scanned} | to nuon | save-atomic $cache --mode $DISCOVER_MODE
+            {key: $key, imports: $imports, repo: ($repo | path expand), modules: $scanned} | to msgpackz
+            | save-atomic $cache --mode $DISCOVER_MODE
         }
         $scanned
     }
@@ -202,7 +215,8 @@ export def modules-discover [repo: path, groups: list<string>]: nothing -> table
 # Exits 2 on an id that is no module. Called before a run is opened, so a typo is misuse and never the last run.
 export def modules-known [repo: path, ids: list<string>]: nothing -> nothing {
     if ($ids | is-empty) { return }
-    let unknown = $ids | where $it not-in (modules-discover $repo [] | get id)
+    let known = modules-discover $repo [] | get id
+    let unknown = $ids | where $it not-in $known
     if ($unknown | is-not-empty) { die --misuse $"no module ($unknown | str join ', '); dot plan --modules lists them" }
 }
 

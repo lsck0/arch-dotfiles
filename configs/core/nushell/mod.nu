@@ -37,8 +37,13 @@ export def link [cfg: record] {
             # core/fastfetch's on_shell_start: off, the fetch looks for a command named "", which never exists
             FASTFETCH: (if $cfg.deps."core/fastfetch".on_shell_start { "fastfetch" } else { '""' })
         })
+        # starship writes the path it ran from into its init: /usr/sbin or /usr/bin by the caller's PATH order (sbin links
+        # to bin), so the binary runs from its resolved path and the file stays put between callers
         ($INITS | items {|file, argv|
-            if (which $argv.0 | is-not-empty) { file-text ($vendor | path join $file) $"(^$argv.0 ...($argv | skip 1))\n" --generated }
+            let bin = which $argv.0 | get --optional 0.path
+            if $bin != null {
+                file-text ($vendor | path join $file) $"(^($bin | path expand) ...($argv | skip 1))\n" --generated
+            }
         })
     ]
 }

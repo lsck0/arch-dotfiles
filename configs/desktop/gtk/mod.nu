@@ -22,8 +22,13 @@ export const options = {
 }
 
 const GTK_THEME = "oomox-colors-oomox"
+# kde tints breeze's folders to the scheme's accent at load, gtk draws breeze's stock blue: gtk reads a child theme of
+# breeze holding only its folder icons in the palette's accent (c4, kdeglobals' AccentColor), kde keeps breeze itself
+const ICON_TINT = path self scripts/icon-tint.sh
+const ICON_TINT_SUFFIX = "-wal"
+const ICONS_SYSTEM = "/usr/share/icons"
 # every flatpak reads the host's theme: oomox lives in ~/.themes, settings.ini and the gtk4 gtk.css in the config dir
-const FLATPAK_GLOBAL = "[Context]\nfilesystems=~/.themes:ro;xdg-config/gtk-3.0:ro;xdg-config/gtk-4.0:ro;\n"
+const FLATPAK_GLOBAL = "[Context]\nfilesystems=~/.themes:ro;xdg-config/gtk-3.0:ro;xdg-config/gtk-4.0:ro;xdg-data/icons:ro;\n"
 const WM_PREFERENCES = "org.gnome.desktop.wm.preferences"
 # libadwaita offers only named accents: their hues in turns, slate for a grey accent below this saturation
 const GNOME_ACCENTS = {blue: 0.592, teal: 0.525, green: 0.364, yellow: 0.114, orange: 0.064, red: 0.981, pink: 0.919, purple: 0.792}
@@ -54,7 +59,12 @@ export def theme [cfg: record, wallpaper: string] {
     let ui = $"($font.family) ($font.ui_size)"
     let light = $p.light == "1"
     let scheme = if $light { "prefer-light" } else { "prefer-dark" }
-    let icons = if $light { $ICON_THEMES.light } else { $ICON_THEMES.dark }
+    let breeze = if $light { $ICON_THEMES.light } else { $ICON_THEMES.dark }
+    let icons = $"($breeze)($ICON_TINT_SUFFIX)"
+    let tint_dir = xdg data icons $icons
+    # rebuilt when the accent, the breeze package or the script changes; the settings below name it
+    # the variant too: a light/dark flip that keeps c4 would otherwise find the other variant's key recorded
+    let tint_key = [$breeze $p.c4 (package-version breeze-icons | default "") (open --raw $ICON_TINT | hash sha256)] | str join ":"
     let cursor = cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)
     let size = cursor-size $cfg.deps?."desktop/cursor"?
     let ini = [
@@ -71,6 +81,8 @@ export def theme [cfg: record, wallpaper: string] {
     [
         $css
         $css4
+        (exec gtk-icon-tint [$ICON_TINT ($ICONS_SYSTEM | path join $breeze) $tint_dir $p.c4] --key $tint_key --creates $tint_dir
+            --undo [rm --recursive --force ...([$ICON_THEMES.light $ICON_THEMES.dark] | each { xdg data icons $"($in)($ICON_TINT_SUFFIX)" })])
         ([gtk-3.0 gtk-4.0] | each {|dir| file-text (xdg config $dir settings.ini) ($ini | to text) --generated })
         (file-text (xdg config gtk-2.0 gtkrc) ($rc2 | to text) --generated)
         (do $set gtk-scheme color-scheme $scheme)

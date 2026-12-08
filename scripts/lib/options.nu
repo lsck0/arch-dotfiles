@@ -42,7 +42,7 @@ def spec-errors [module: record, name: string, spec: record]: nothing -> list<st
         (if $spec.apply not-in $OPTION_APPLY { $"($where): apply ($spec.apply) is not one of ($OPTION_APPLY | str join ', ')" })
         (if $spec.scope not-in $OPTION_SCOPE { $"($where): scope ($spec.scope) is not one of ($OPTION_SCOPE | str join ', ')" })
         # dot set applies a live option through the apply verb or the toggle; with neither it changes nothing
-        (if $spec.apply == "live" and "apply" not-in $module.native and $spec.toggle? == null { $"($where): apply live needs an apply verb or a toggle" })
+        (if $spec.apply == "live" and "apply" not-in $module.native { $"($where): apply live needs an apply verb" })
     ] | compact
     # a label names a choice the settings window shows by it, so one for no choice is a typo
     let unlabelled = $spec.choice_labels? | default {} | columns | where $it not-in ($spec.choices? | default [])

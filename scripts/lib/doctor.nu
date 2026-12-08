@@ -1,16 +1,16 @@
 # The health checks of `dot status`.
 
 use proc.nu [succeeds]
-use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
+use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim save-atomic unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
 use ledger.nu [ledger-get awaited-names LEDGER_AWAITED LSCK0_DB]
 use platform.nu [platform-load]
 use profile.nu [profile-has]
 use secrets.nu [secret-is-plaintext OWNER_WITNESS]
-use system.nu [system-files root-acts-on system-recorded secrets-digest SECRETS_PREFIX SECRETS_DIGEST]
+use system.nu [system-files system-roots root-acts-on system-recorded secrets-digest SECRETS_PREFIX SECRETS_DIGEST]
 use preserve.nu [preserve-report]
 use pipeline.nu [pipeline-load pending-recorded]
 use online.nu [offline-escape]
-use modules.nu [modules-packages]
+use modules.nu [modules-packages modules-discover]
 use cause.nu [failures-group names-shown]
 use invariants.nu [invariants-load]
 use cli.nu [crash-file crash-list crash-read]
@@ -31,6 +31,9 @@ const HOOK_OUTCOME = ['^(Failed to start|Finished) ' $HOOK_RUN_PREFIX ' .* hook\
 const WITNESS = $REPO | path join $OWNER_WITNESS
 const APPARMOR_MANUAL = "/etc/apparmor/flags.d/manual.conf"
 const SNAPSHOT_MAX_DAYS = 30
+# what stuck reads changes only with a database sync or an install: its rows are cached on these stats
+const PACMAN_DBS = ["/var/lib/pacman/local" "/var/lib/pacman/sync"]
+const STUCK_CACHE = "dotfiles/doctor-stuck.msgpackz"
 # `pacman -Sl` marks a package whose installed version differs from that repo's
 const SL_DIFFERS = '^(?<repo>\S+) (?<name>\S+) (?<version>\S+) \[installed: (?<installed>[^\]]+)\]$'
 # how far back `dot status` looks for programs that dumped core
@@ -84,7 +87,8 @@ def config-pending []: nothing -> list<record> {
     if not ($SYSTEM_REPO | path exists) { return [] }
     let head = ^git -C $REPO rev-parse HEAD | str trim
     let source = file-trim ($SYSTEM_REPO | path join .source)
-    let ours = system-files $REPO "--cached" | append (system-files $REPO "--others") | uniq
+    let roots = system-roots $REPO
+    let ours = system-files $REPO "--cached" --roots $roots | append (system-files $REPO "--others" --roots $roots) | uniq
     let private = $ours | where ($it | str starts-with $SECRETS_PREFIX)
     let skip = $"./($SECRETS_PREFIX | str trim --right --char '/')"
     let theirs = cd $SYSTEM_REPO | ^find . -path $skip -prune -o -type f ! -name .source ! -name $SECRETS_DIGEST -printf '%P\n' | lines
@@ -213,11 +217,19 @@ export def stuck-candidates [listing: string]: nothing -> list<record> {
 
 def stuck []: nothing -> list<record> {
     if (which pacman | is-empty) { return [] }
+    # pacman -Sl alone took 300 ms of every status
+    let dbs = $PACMAN_DBS ++ (glob /var/lib/pacman/sync/*.db)
+    let key = ^stat --format "%n %s %.9Y" ...$dbs | complete | get stdout | hash sha256
+    let cache = xdg cache $STUCK_CACHE
+    let cached = try { open $cache } catch { {key: ""} }
+    if $cached.key == $key { return (stuck-reports $cached.rows) }
     let candidates = stuck-candidates (^pacman -Sl | complete | get stdout)
     let newer = $candidates | where {|r| (^vercmp $r.installed $r.version | into int) > 0 }
     # stuck only when it sorts above every repo that carries it
     let names = $newer | get name | uniq | where {|n| ($candidates | where name == $n | length) == ($newer | where name == $n | length) }
-    stuck-reports ($newer | where name in $names | uniq-by name)
+    let rows = $newer | where name in $names | uniq-by name
+    try { mkdir ($cache | path dirname); {key: $key, rows: $rows} | to msgpackz | save-atomic $cache } catch { }
+    stuck-reports $rows
 }
 
 # dumps: coredumpctl's records ({exe, sig}); one line per program, most crashes first.
@@ -237,15 +249,21 @@ export def cores-reports [dumps: list<record>]: nothing -> list<record> {
 def cores []: nothing -> list<record> {
     if (which coredumpctl | is-empty) { return [] }
     let out = ^coredumpctl --since $CORES_SINCE --json=short --no-pager list | complete
-    # no dump in the window exits 1 with nothing on stdout
-    let dumps = if ($out.stdout | str trim | is-empty) { [] } else { $out.stdout | from json }
+    # no dump in the window exits 1 with nothing on stdout; a dump landing mid-listing can cut the json short
+    if ($out.stdout | str trim | is-empty) { return (cores-reports []) }
+    let dumps = try { $out.stdout | from json } catch { null }
+    if $dumps == null { return [(report note cores "coredumpctl's listing did not parse; coredumpctl list")] }
     cores-reports $dumps
 }
 
 # A package group counts as installed. ctx: the system layer as the caller loaded it, null to load it here.
 def packages [ctx: any]: nothing -> list<record> {
     if (which pacman | is-empty) { return [] }
-    let ctx = if $ctx != null { $ctx } else { pipeline-load $REPO system }
+    # every module stays in the context; --only spares the detect hooks no packages hook reads
+    let ctx = if $ctx != null { $ctx } else {
+        let hooked = modules-discover $REPO (platform-load $REPO).groups | where {|m| "packages" in $m.native } | get id
+        pipeline-load $REPO system --only $hooked
+    }
     # profile-owner in a packages hook answers from the owners file only under the system layer
     let declared = with-env {DOT_LAYER: system} { modules-packages $REPO $ctx.modules $ctx.platform } | get pacman
     let unmet = with-env {LC_ALL: C} { do { ^pacman -Qq ...$declared } | complete }

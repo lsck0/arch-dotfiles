@@ -316,10 +316,12 @@ export def link [cfg: record] {
     let scenes = $secret_scene ++ (repo-scenes | each {|seed|
         do $scene ($basic | path join scenes ($seed | path basename)) (scene-render $cfg (scene-seed $seed) --machine) "644"
     })
+    # its pactl and user-dirs reads once, not per profile
+    let values = profile-values $cfg
     let profiles = repo-profiles | each {|src|
         let dest = $basic | path join ($src | path relative-to ($HERE | path join config))
         if ($src | path basename) == "basic.ini" {
-            file-render $src $dest (profile-values $cfg)
+            file-render $src $dest $values
         } else {
             file-text $dest (encoder-json $cfg $src)
         }

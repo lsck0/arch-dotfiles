@@ -1,9 +1,11 @@
 use module.nu *
-use ../vllm/mod.nu [served]
+use ../vllm/mod.nu [served SOCKET_UNIT]
 use ../ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT LONG_CONTEXT_TOKENS]
 
 export const meta = {
     deps: [llm/vllm llm/ollama]
+    # vllm's socket appearing after this module ran (its system part, ROCm arriving) re-plans the vLLM instance
+    inputs: [$SOCKET_UNIT]
     packages: {
         pacman: [sqlite]
         flatpak: {com.jeffser.Alpaca: ced59ceb84b2a8824c270305f413e76720ebf0b1d4fcfe224c19b4cd25ae42eb} # built 2026-08-03

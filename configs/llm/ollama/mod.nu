@@ -50,9 +50,11 @@ export const options = {
 # the pinned models are tens of GB
 const MODELS_TIMEOUT = 6hr
 
-# Whether link pulls and builds the pinned models, LONG_CONTEXT among them.
-export def models-pulled [cfg: record]: nothing -> bool {
-    $cfg.pull_models and (gpu-list | any { $in.vram >= $VRAM_MIN })
+# Whether link pulls and builds the pinned models, LONG_CONTEXT among them; gpus: a gpu-list the caller already has.
+export def models-pulled [cfg: record, gpus?: table]: nothing -> bool {
+    if not $cfg.pull_models { return false }
+    let gpus = if $gpus == null { gpu-list } else { $gpus }
+    $gpus | any { $in.vram >= $VRAM_MIN }
 }
 
 export def link [cfg: record] {
@@ -68,7 +70,7 @@ export def link [cfg: record] {
     }
     [
         (link-commands scripts/ollama-ensure-models.nu)
-        (if (models-pulled $cfg) {
+        (if (models-pulled $cfg $gpus) {
             (exec ollama-models [nu --no-config-file ($env.PWD | path join scripts ollama-ensure-models.nu) ...$keep]
                 --key $pins --network --timeout $MODELS_TIMEOUT)
         })

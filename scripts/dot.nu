@@ -4,7 +4,7 @@
 const LIB = path self | path expand | path dirname --num-levels 2 | path join scripts lib
 const CLI = $LIB | path join dot-cli.nu
 const PIPELINE_CLI = $LIB | path join pipeline-cli.nu
-const PIPELINE_COMMANDS = [plan apply status]
+const PIPELINE_COMMANDS = [plan apply status set]
 const HELP_WORDS = [--help -h]
 # the pipeline command that writes the user layer, under run.lock
 const LOCKED_COMMAND = "apply"

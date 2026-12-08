@@ -77,7 +77,7 @@ const NATIVE_CONTEXT = 32768
 const MAX_POSITIONS = 40960
 const SHARE_STEP = 0.05
 # written only by system, so a user-layer reader sees whether vllm serves
-const SOCKET_UNIT = "/etc/systemd/system/vllm.socket"
+export const SOCKET_UNIT = "/etc/systemd/system/vllm.socket"
 # how long the proxy stays up when vllm did not start, refusing clients until the next request retries
 const PROXY_IDLE_DOWN = "10s"
 const STUB_SOURCE = "scripts/mpi-cxx-stub.c"

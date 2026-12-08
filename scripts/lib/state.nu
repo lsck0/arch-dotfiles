@@ -132,7 +132,7 @@ export def state-locked [lock: path, op: string, args: record]: nothing -> any {
 }
 
 # Saves through a temp and a rename, so no reader sees half a file; --mode is set before a byte is written.
-export def save-atomic [file: path, --mode: string]: string -> nothing {
+export def save-atomic [file: path, --mode: string]: [string -> nothing, binary -> nothing] {
     let text = $in
     let file = if (path-kind $file) == "symlink" { ^readlink -f $file | str trim } else { $file }
     let tmp = $"($file).($nu.pid)-(random chars --length 6).new"
@@ -175,7 +175,12 @@ export def recorded-outputs [ids?: list<string>]: nothing -> list<record> {
 
 # Newest write per path across all records, so one verb's merge onto another's file is no drift.
 export def recorded-hashes []: nothing -> record {
-    recorded-outputs | where {|o| $o.kind in [file json ini] and ($o.hash? | default null) != null }
+    recorded-outputs | outputs-hashes
+}
+
+# recorded-hashes over outputs already read.
+export def outputs-hashes []: list<record> -> record {
+    where {|o| $o.kind in [file json ini] and ($o.hash? | default null) != null }
     | sort-by {|o| $o.at? | default 0 }
     | each {|o| [$o.target $o.hash] } | into record
 }

@@ -53,8 +53,9 @@ export def tunables []: nothing -> string {
 }
 
 # apparmor.d's profile with only its attachment replaced.
-export def override-text [name: string, source: path]: nothing -> string {
-    let upstream = upstream-files $source | where ($it | path basename) == $name | get --optional 0
+# files: upstream-files of apparmor.d's source, walked once for every override
+export def override-text [name: string, files: list<path>]: nothing -> string {
+    let upstream = $files | where ($it | path basename) == $name | get --optional 0
     if $upstream == null { error make {msg: $"apparmor: apparmor.d no longer ships ($name), drop it from OVERRIDES"} }
     let text = open --raw $upstream
     let line = '(?m)^profile ' + $name + ' \S+'
@@ -85,6 +86,7 @@ export def system [cfg: record] {
         []
     } else {
         let modes = modes
+        let shipped = upstream-files $SOURCE
         [
             (files-into $"($ETC)/abstractions/dotfiles" ...(glob config/abstractions/*))
             (files-into $"($ETC)/local" ...(glob config/local/*))
@@ -93,7 +95,7 @@ export def system [cfg: record] {
                 let name = $p | path basename
                 own-profile $name (open --raw $p) ($modes | get --optional $name)
             })
-            ($OVERRIDES | columns | each {|n| own-profile $n (override-text $n $SOURCE) ($modes | get --optional $n) })
+            ($OVERRIDES | columns | each {|n| own-profile $n (override-text $n $shipped) ($modes | get --optional $n) })
         ]
     }) ++ [(step load)]
 }

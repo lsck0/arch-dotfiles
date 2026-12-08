@@ -141,15 +141,21 @@ export def system-recorded []: nothing -> list<string> {
 }
 
 # Every file the root copy holds, by git's view; --others adds the git-ignored local platform, which root must load.
-export def system-files [checkout: path, which: string]: nothing -> list<string> {
+export def system-files [checkout: path, which: string, --roots: record]: nothing -> list<string> {
     # non-.nu files of a module root never runs stay out, so app state written after the pack leaves the copy current
-    let modules = module-dirs-root $checkout
-    let trust = trust-files $checkout
+    let roots = if $roots == null { system-roots $checkout } else { $roots }
+    let modules = $roots.modules
+    let trust = $roots.trust
     let local = if $which == "--others" { $PLATFORM_REPO_LOCAL } else { [] }
     ^git -C $checkout ls-files -z $which --exclude-standard --deduplicate -- ...$SYSTEM_PATHS
     | split row (char nul) | append $local | uniq | where {|f| $f != "" and ($checkout | path join $f | path type) == "file" }
     | append (private-files $checkout $which)
     | where {|f| $f in $trust or (root-reads $f $modules) }
+}
+
+# What system-files filters by, worked out once for a caller listing both tracked and untracked files.
+export def system-roots [checkout: path]: nothing -> record {
+    {modules: (module-dirs-root $checkout), trust: (trust-files $checkout)}
 }
 
 # The secrets the system layer may read: each meta.secrets and the wireguard configs, never outside keys/.
@@ -174,8 +180,9 @@ export def system-pack [checkout: path, copy: path = $SYSTEM_REPO]: nothing -> b
             log-warn $"($copy) was at ($old), which ($checkout)'s history no longer has; replacing it with ($head)"
         }
     }
-    let tracked = system-files $checkout "--cached"
-    let untracked = system-files $checkout "--others" | where $it not-in $tracked
+    let roots = system-roots $checkout
+    let tracked = system-files $checkout "--cached" --roots $roots
+    let untracked = system-files $checkout "--others" --roots $roots | where $it not-in $tracked
     if $ENTRY not-in $tracked and $ENTRY not-in $untracked { error make {msg: $"($checkout) lists no ($ENTRY), not packing"} }
     tmp-dir-run {|dir|
         let tar = $dir | path join repo.tar

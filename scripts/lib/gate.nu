@@ -19,6 +19,7 @@ const SYNC_WRITE = '(^|[^\w-])(mkdir|touch|cp|mv|install|tee|rm|ln|unzip|tar|cur
 const FMT_DIR = path self ../../configs/programming/formatting/config
 # templates carry @placeholders@, so no formatter or walk-based lint reads them
 const WALK_EXCLUDE = "configs/core/wallust/config/templates/"
+const SUBMODULE = "configs/secrets"
 # empty on purpose: shfmt reads .editorconfig only when no formatting flag is given
 const SHFMT_FLAGS = []
 const QMLLINT = "/usr/lib/qt6/bin/qmllint"
@@ -143,7 +144,9 @@ def lint-layers []: nothing -> list<string> {
         } | flatten
     } | flatten
     let marker = ["is_" "personal"] | str join
-    let personal = walk | where {|p| (open --raw $p | into binary | bytes index-of ($marker | into binary)) >= 0 } | each { $"(rel $in): ($marker), use profile-has or a machine fact" }
+    # git grep over the walk's files (tracked and untracked, not ignored), binaries skipped: the wallpapers are 250 MB
+    let personal = ^git -C $REPO grep --untracked -l -I -F $marker -- . $":!($SUBMODULE)" $":!($WALK_EXCLUDE)"
+        | complete | get stdout | lines | each { $"($in): ($marker), use profile-has or a machine fact" }
     $verbs ++ $personal
 }
 
@@ -228,7 +231,6 @@ const ROOT_FILES = [
 ]
 const ROOT_DIRS = [configs migrations mirror platforms profiles scripts showcase skills themes wallpapers]
 const GROUP_FILES = [AGENTS.md dependencies.txt]
-const SUBMODULE = "configs/secrets"
 
 # dot sync commits with `git add .`: a file some tool dropped in the checkout must stop it, not ride along.
 export def lint-stray [repo: path = $REPO]: nothing -> list<string> {

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# dot's command line; plan, apply and status only declare their help and completion here, pipeline-cli.nu runs them.
+# dot's command line; plan, apply, status and set only declare their help and completion here, pipeline-cli.nu runs them.
 
 const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
@@ -8,8 +8,8 @@ use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out s
 use ($LIB | path join usage.nu) [die command-table words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
 use ($LIB | path join state.nu) [state-dir SYSTEM_STATE admin]
-use ($LIB | path join platform.nu) [PLATFORM_TARGET platform-env platform-target]
-use ($LIB | path join modules.nu) [modules-packages modules-eval modules-known VERB_WORK_TIMEOUT]
+use ($LIB | path join platform.nu) [platform-env]
+use ($LIB | path join modules.nu) [modules-packages modules-packages-each modules-eval modules-known VERB_WORK_TIMEOUT]
 use ($LIB | path join pipeline.nu) [pipeline-load pipeline-plan pipeline-apply module-get]
 use ($LIB | path join preserve.nu) [tty-confirm]
 use ($LIB | path join ledger.nu) [packages-resolve PACKAGES_DENY]
@@ -22,7 +22,6 @@ use ($REPO | path join configs core wallust scripts wallpaper.nu) [theme-set wal
 use ($LIB | path join sync.nu) [sync-commit sync-can-sign sync-pull]
 use ($LIB | path join run.nu) [failures-publish finish config-banner-clear pending-banner-clear system-allowed system-skipped pending-exit user-locked unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI]
 use ($LIB | path join system.nu) [RUN_ID]
-use ($LIB | path join set.nu) [options-list option-target option-target-check option-write option-apply platform-list platform-write platform-apply]
 
 const USAGE = "dot: this machine as code. `dot sync` brings it to what the repo prescribes and records it
 
@@ -56,7 +55,7 @@ const COMMAND_TYPO_MAX = 2
 # --wrapped: they take any words
 const COMMANDS_OPEN = [internal]
 
-# plan, apply and status run in pipeline-cli.nu; dot.nu sends them there itself, this is for a caller of dot-cli.nu
+# plan, apply, status and set run in pipeline-cli.nu; dot.nu sends them there itself, this is for a caller of dot-cli.nu
 def pipeline-cli [...args: string]: nothing -> nothing {
     exec $nu.current-exe --no-config-file $PIPELINE_CLI ...$args
 }
@@ -130,15 +129,19 @@ def "main module remove" [
                 error make {msg: $"($mod): the unlink failed, the module stays on and its packages stay; dot log says why"}
             }
         }
-        option-write $mod enable false $machine | ignore
-        if $machine and "system" in $m.verbs and (admin) { system-part $"($mod).enable" }
+        # a root-owned options file is stored through root, which already ran the module's system part
+        let stored = option-write $mod enable false $machine
+        if $machine and "system" in $m.verbs and (admin) and not $stored.system_done { system-part $"($mod).enable" }
         let declared = modules-packages $REPO ($ctx.modules | where id != $mod) $ctx.platform
         if ($declared.incomplete | is-not-empty) {
             error make {msg: $"not offering packages for removal, these modules declare none right now: ($declared.incomplete | str join ' ')"}
         }
         # installed packages on both sides, so a declared group counts as its members
         let others = packages-resolve $declared.pacman
-        let own = packages-resolve ($m.meta.packages.pacman ++ (if $ctx.platform.form_factor == "wsl" { [] } else { $m.meta.packages.native }))
+        # its packages hook too, WSL's native rule applied, under the system layer where profile-owner reads the owners file
+        let mine = with-env {DOT_LAYER: system} { modules-packages-each [$m] $ctx.platform } | first
+        if not $mine.ok { error make {msg: $"not offering packages for removal, ($mod)'s packages hook failed"} }
+        let own = packages-resolve $mine.pacman
         # the same spares as the ledger's removal: dot itself, the shell and the boot chain never go
         let only = $own | where {|p| $p not-in $others and not ($p =~ $PACKAGES_DENY) }
         if not $machine and ($only | is-not-empty) {
@@ -229,52 +232,9 @@ def "main set" [
     --json       # with schema and live state, for the settings window
     --no-system  # only the user part, same as DOT_SYSTEM=skip; a root-owned file is still stored through root
 ]: nothing -> any {
-    if $target != null { option-target-check $target }
-    let write = $target != null and ($default or ($value | is-not-empty))
-    # re-execs this command under the run lock, which inherits the environment: nothing below may change it before
-    if $write { user-locked }
-    # --no-system defers only the system apply; root's file still stores the value unless the caller set DOT_SYSTEM=skip
-    $env.DOT_SET_ROOT_STORE = if $env.DOT_SYSTEM? == "skip" { "no" } else { "yes" }
-    if $no_system { $env.DOT_SYSTEM = "skip" }
-    guarded set --read-only=(not $write) {
-        if ($value | length) > 1 { error make {msg: "dot set <module>.<option> <value>: one value, quote a list"} }
-        let given = $value | is-not-empty
-        let value = $value | get --optional 0
-        let cell = if $target == null { null } else { platform-target $target }
-        if $target == $PLATFORM_TARGET or $cell != null {
-            if $target == $PLATFORM_TARGET and ($default or $given) { error make {msg: "dot set platform.<key> <value>, or --default"} }
-            if $json { return (platform-list true | to json --raw) }
-            if $target == $PLATFORM_TARGET { return (platform-list false | rows-out) }
-            if $default and $given { error make {msg: "dot set --default takes no value"} }
-            if not ($default or $given) { return (platform-list false | where key == ($cell | str join ".") | first) }
-            let parsed = if $default { null } else { value-parse $value }
-            platform-apply $target (platform-write $cell $parsed)
-            return
-        }
-        let ids = if $target == null { [] } else { pipeline-load $REPO user | get modules.id }
-        if $target == null or $target in $ids {
-            if $default or $given { error make {msg: "dot set <module>.<option> <value>, or --default"} }
-            let rows = options-list $target $json
-            return (if $json { $rows } else { $rows | rows-out })
-        }
-        let t = option-target $target
-        if $json { return (options-list $t.mod true) }
-        if $default {
-            if $given { error make {msg: "dot set --default takes no value"} }
-            option-apply $target (option-write $t.mod $t.key null $machine --default)
-            return
-        }
-        if not $given {
-            return (options-list $t.mod false | where option == $t.key | first)
-        }
-        option-apply $target (option-write $t.mod $t.key (value-parse $value) $machine)
-    }
+    pipeline-cli set ...(if $target == null { [] } else { [$target] }) ...($value | each {|v| if ($v | describe) == "string" { $v } else { $v | to nuon } }) ...(flag default $default) ...(flag machine $machine) ...(flag json $json) ...(flag no-system $no_system)
 }
 
-# A dot set value as typed: nuon, else json, else the text itself.
-def value-parse [value: any]: nothing -> any {
-    if ($value | describe) != "string" { $value } else { try { $value | from nuon } catch { try { $value | from json } catch { $value } } }
-}
 
 # a theme by name, or a wallpaper by file name or path under the palette derived from it; a bare name is a theme first
 def "main theme" [
@@ -387,11 +347,12 @@ def "main explain" [thing: string]: nothing -> nothing {
                 $st.outputs? | default [] | where target == $target | each { {module: ($f | path dirname | path relative-to $root), verb: ($f | path parse | get stem), output: $in, run: $st.run?, time: $st.time?} }
             } | flatten
         } | flatten
+        # meta and packages hooks alike (under the system layer, as doctor reads them), plus the platform's extras
         let declares = if ($thing | str contains "/") { [] } else {
-            pipeline-load $REPO user | get modules | where {|m|
-                let p = $m.meta.packages
-                $thing in ($p.pacman ++ $p.native ++ $p.nix ++ ($p.flatpak | columns))
-            } | get id
+            let ctx = pipeline-load $REPO user
+            let each = with-env {DOT_LAYER: system} { modules-packages-each $ctx.modules $ctx.platform }
+            let mods = $each | where {|p| $thing in ($p.pacman ++ $p.nix ++ ($p.flatpak | columns)) } | get id
+            $mods ++ (if $thing in ($ctx.platform.extra_packages? | default []) { ["the platform's extra_packages"] } else { [] })
         }
         if ($owners | is-empty) and ($declares | is-empty) { error make {msg: $"no module wrote or declares ($thing)"} }
         $owners | each {|o|

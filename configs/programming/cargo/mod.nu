@@ -21,7 +21,6 @@ export const options = {
     }
 }
 
-const SECRET = "configs/secrets/keys/sccache.env"
 const REDIS_PORT = "6379"
 const REDIS_TLS_PORT = "6380"
 # the pkgbuild ships cargo-afl's AFL++ sources here; the old package without them cannot build a runtime
@@ -46,7 +45,7 @@ export def update [cfg: record]: nothing -> nothing {
 
 def cargo-config [cfg: record] {
     let cargo = $nu.home-dir | path join .cargo
-    let secret = $env.DOTFILES | path join $SECRET
+    let secret = secret-path keys sccache.env
     let shared = $cfg.sccache_redis and (profile-has secrets) and (secret-is-plaintext $secret)
     if not $shared { return (files-into $cargo config/config.toml) }
     let s = env-file-load $secret

@@ -16,10 +16,9 @@ export const options = {
     }
 }
 
-const SECRET = "configs/secrets/keys/trmnl-claude.env"
 
 export def link [cfg: record] {
-    if not $cfg.poster or not (secret-is-plaintext ($env.DOTFILES | path join $SECRET)) { return [] }
+    if not $cfg.poster or not (secret-is-plaintext (secret-path keys trmnl-claude.env)) { return [] }
     [
         (unit-file services/trmnl-claude.service --values {DIR: $env.PWD})
         (unit-file services/trmnl-claude.timer --values {INTERVAL_MIN: $cfg.interval_min} --enable --now)

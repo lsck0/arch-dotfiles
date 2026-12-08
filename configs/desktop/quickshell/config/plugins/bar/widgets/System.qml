@@ -128,7 +128,8 @@ BarWidget {
   Process {
     id: statsProc
     running: true
-    command: [Paths.barWidget("system-stats.nu"), String(root.statsIntervalS)].concat(root.topWanted ? ["--top"] : [])
+    command: [Paths.barWidget("system-stats.nu"), String(root.statsIntervalS), "--screen", root.bar ? root.bar.ipcScreenName : ""]
+      .concat(root.topWanted ? ["--top"] : [])
     onExited: function(exitCode) {
       if (exitCode !== root.statsStopCode) {
         if (exitCode !== 0) console.warn("system-stats.nu exited " + exitCode)

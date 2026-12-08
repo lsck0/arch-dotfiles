@@ -147,9 +147,9 @@ export def status-print [status: record, json: bool]: nothing -> any {
 
 # Taken by creating the dir, which fails when it exists (nushell's own mkdir does not); a stale one is taken over.
 def lock-take [lock: path]: nothing -> bool {
-    if ($lock | path exists) and ((date now) - (ls --directory $lock | get 0.modified) > $LOCK_STALE) {
-        rm --force --recursive $lock
-    }
+    # the holder may drop it between the check and the stat: gone counts as not stale
+    let age = try { (date now) - (ls --directory $lock | get 0.modified) } catch { 0sec }
+    if $age > $LOCK_STALE { rm --force --recursive $lock }
     (^mkdir $lock | complete).exit_code == 0
 }
 

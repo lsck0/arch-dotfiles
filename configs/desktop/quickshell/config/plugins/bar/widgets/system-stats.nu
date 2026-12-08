@@ -142,13 +142,14 @@ def hardware-detect []: nothing -> record {
 }
 
 # --top adds the top processes by cpu and memory, the costliest part of a tick: only the open panel shows them
-def main [interval_s: number = 5, --top] {
+# screen: the bar's screen, each System widget integrating the draw into its own file (one shared file counted it N times)
+def main [interval_s: number = 5, --top, --screen: string = ""] {
     let hw = hardware-detect
     let amd = $hw.static.gpuVendor == amd
     let device = $"($hw.gpu_card)/device"
     let rc6_path = $"($hw.gpu_card)/gt/gt0/rc6_residency_ms"
     let has_rc6 = (line-read $rc6_path) != ""
-    let energy_file = [($env.XDG_RUNTIME_DIR? | default /tmp) quickshell-energy-wh] | path join
+    let energy_file = [($env.XDG_RUNTIME_DIR? | default /tmp) $"quickshell-energy-wh(if $screen == '' { '' } else { $'-($screen)' })"] | path join
 
     let tck = ^getconf CLK_TCK | into int
     mut prev = {

@@ -36,7 +36,8 @@ def secret-listed []: nothing -> list<string> {
     open --raw $SECRET | lines | where $it =~ '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' | str lowercase
 }
 
-def listed []: nothing -> list<string> { (secret-listed) ++ (option-listed) | uniq }
+# option: option-listed, read once per flip (each read is a whole dot set)
+def listed [option: list<string>]: nothing -> list<string> { (secret-listed) ++ $option | uniq }
 
 # A pending system part is no failure: the network follows on the next system apply, as the toast ({said}) says.
 def settled [run: record]: nothing -> any {
@@ -48,13 +49,13 @@ def settled [run: record]: nothing -> any {
 }
 
 # Unlocked, the secret takes the whole list and the option is emptied of what it held; locked, the option does.
-def store [gateways: list<string>]: nothing -> any {
+def store [gateways: list<string>, option: list<string>]: nothing -> any {
     if not (secret-is-plaintext $WITNESS) {
         return (settled (^nu --no-config-file $DOT set --machine $OPTION ($gateways | to nuon) | complete))
     }
     # emptied, never deleted (root keeps a secret it is not sent); renamed in, so a concurrent apply never packs half
     $gateways | each { $"($in)\n" } | str join | save-atomic $SECRET --mode 600
-    if (option-listed | is-not-empty) {
+    if ($option | is-not-empty) {
         settled (^nu --no-config-file $DOT set --machine $OPTION "[]" | complete)
     } else {
         settled (^nu --no-config-file $DOT apply --system | complete)
@@ -81,10 +82,12 @@ def main [action: string = "toggle", --json] {
             if not (secret-is-plaintext $WITNESS) and (profile-has secrets) {
                 error make {msg: "configs/secrets is locked: unlock it to trust this network"}
             }
-            store (listed | append $link.mac | uniq) | default {said: $"Trusted ($link.dev), gateway ($link.mac)"}
+            let option = option-listed
+            store (listed $option | append $link.mac | uniq) $option | default {said: $"Trusted ($link.dev), gateway ($link.mac)"}
         }
         off: {||
-            let gateways = listed
+            let option = option-listed
+            let gateways = listed $option
             let mac = (link).mac
             if $mac not-in $gateways {
                 error make {msg: (if (secret-is-plaintext $WITNESS) {
@@ -93,7 +96,7 @@ def main [action: string = "toggle", --json] {
                     "configs/secrets is locked: unlock it to change the trusted list"
                 })}
             }
-            store ($gateways | where $it != $mac)
+            store ($gateways | where $it != $mac) $option
         }
     } $action --json=$json
 }

@@ -106,8 +106,6 @@ These read state for a verb.
 - `min`/`max`/`step`
 - `apply` defaults to relink.
 - `scope` defaults to machine.
-- `toggle` sets it through `scripts/toggles/toggle-<name>.nu`, `on`/`off` for a bool, else `set <value>`. Its `get` is
-  what the settings window shows. See `l-dotfiles-toggles`.
 
 ## Failures and alerts
 
