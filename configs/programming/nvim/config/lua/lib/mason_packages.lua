@@ -61,8 +61,10 @@ local packages = {
     "yaml-language-server",
     "zls",
 }
--- versions held back: omnisharp v2.0.0 dropped the -net6.0 assets mason's registry still names
+-- versions held back: omnisharp v2.0.0 dropped the -net6.0 assets mason's registry still names;
+-- jdtls v1.64.0's url keeps v1.62.0's snapshot stamp 202610191322, which eclipse serves only for 1.63.0
 packages.pins = {
+    jdtls = "v1.63.0",
     omnisharp = "v1.39.15",
 }
 return packages
