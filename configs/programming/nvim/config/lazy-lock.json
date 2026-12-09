@@ -17,7 +17,7 @@
   "cmp-conventionalcommits": { "branch": "master", "commit": "a4dfacf0601130b7f8afa7c948d735c27802fb7f" },
   "comment-box.nvim": { "branch": "main", "commit": "06bb771690bc9df0763d14769b779062d8f12bc5" },
   "compile-mode.nvim": { "branch": "latest", "commit": "0c91728af9e8433ec1beb99f51e6264df7ab3ee6" },
-  "conform.nvim": { "branch": "master", "commit": "3b3a6a296e1bb25ae31d7f41db53be7913a3ed82" },
+  "conform.nvim": { "branch": "master", "commit": "a4938f667f36de219b97becb363c6d2296150ef2" },
   "crates.nvim": { "branch": "main", "commit": "7039bc1d130e424232a7aa64ceddb170a154ff5b" },
   "csvview.nvim": { "branch": "main", "commit": "41b68cfa41ba587cce9dba48c047f4ca0befa02d" },
   "cyberdream.nvim": { "branch": "main", "commit": "39dad901aded43828feb6fbc4f76c8260130fc63" },

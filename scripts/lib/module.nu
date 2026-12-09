@@ -442,16 +442,18 @@ def --wrapped internal [...args: string]: nothing -> list<string> {
 
 # Downloads url to dest checked against sha256; --extract a member or . for all; --in-place as file-text.
 export def fetch-file [url: string, sha256: string, dest: path, --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration]: nothing -> list<record> {
-    if (fetch-file-done $sha256 $dest) { return [] }
     let extract = if $extract == null { [] } else { [--extract $extract] }
     let in_place = if $in_place { [--in-place] } else { [] }
-    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...$in_place) --network=(not (fetch-file-cached $sha256)) --timeout $timeout)]
+    # declared even when done: --creates records dest, so a dest deleted later re-evaluates the module and fetches again;
+    # --key reruns a changed pin whose old dest is still there
+    let done = fetch-file-done $sha256 $dest
+    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...$in_place) --creates $dest --key $sha256 --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
 }
 
 # Checks out url at a pinned commit into dir.
 export def fetch-git [url: string, commit: string, dir: path]: nothing -> list<record> {
-    if (fetch-git-done $commit $dir) { return [] }
-    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --network)]
+    let done = fetch-git-done $commit $dir
+    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --creates $dir --key $commit --done=$done --network=(not $done))]
 }
 
 # A system group as a sysusers.d file, created by systemd-sysusers (native, idempotent); members: the logins put in it.

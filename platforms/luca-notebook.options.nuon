@@ -47,7 +47,6 @@
     "base/nftables": {
         pentest_listeners: true
     }
-    "base/fail2ban": {enable: false}
     "base/tlp": {
         # spares a docked battery; `tlp fullcharge` (root) before a day away
         charge_start: 75

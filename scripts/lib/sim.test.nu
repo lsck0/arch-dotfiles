@@ -296,6 +296,46 @@ def network [sb: record]: nothing -> list<record> {
     ]
 }
 
+# A tarball of one dir tree holding tree/file.txt with text, beside the scenario: {url, sha256}.
+def archive-make [sb: record, name: string, text: string]: nothing -> record {
+    let src = $sb.sim | path join $name
+    mkdir ($src | path join tree)
+    $text | save --force ($src | path join tree file.txt)
+    let tarball = $sb.sim | path join $"($name).tar.gz"
+    ^tar -czf $tarball -C $src tree
+    {url: $"file://($tarball)", sha256: (open --raw $tarball | hash sha256)}
+}
+
+def fetch-module [sb: record, archive: record]: nothing -> nothing {
+    let dest = $sb.out | path join tree
+    module-write $sb sim/fetched $"export def link [cfg: record] { [\(fetch-file ($archive.url | to nuon) ($archive.sha256 | to nuon) ($dest | to nuon) --extract tree\)] }"
+}
+
+def fetch [sb: record]: nothing -> list<record> {
+    let file = $sb.out | path join tree file.txt
+    fetch-module $sb (archive-make $sb v1 "one\n")
+    let first = dot $sb [apply]
+    let fetched = text-of $file
+    let again = dot $sb [plan]
+    rm --recursive ($sb.out | path join tree)
+    # what a run killed mid-extract leaves beside dest
+    let stale = $sb.out | path join tree.dot-extract
+    mkdir ($stale | path join tree)
+    let deleted_plan = dot $sb [plan]
+    let deleted_apply = dot $sb [apply]
+    let restored = text-of $file
+    fetch-module $sb (archive-make $sb v2 "two\n")
+    let bumped = dot $sb [apply]
+    [
+        (check "fetch: first apply extracts the member" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
+        (check "fetch: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
+        (check "fetch: a deleted dest is planned again" true ($deleted_plan.stdout | str contains $"fetch ($sb.out | path join tree)"))
+        (check "fetch: apply restores a deleted dest" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
+        (check "fetch: a killed run's extract dir is cleared" [] (glob $"($sb.out)/*.dot-*"))
+        (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
+    ]
+}
+
 const HANG = 'export def hang [pidfile: string] { ^sh -c $"setsid sleep 300 & echo $! > ($pidfile); sleep 300" }
 export def link [cfg: record] { [(step hang ($env.DOT_SIM_DIR | path join grandchild.pid))] }'
 
@@ -412,6 +452,7 @@ def main [...only: string, --keep] {
             {name: converge, groups: [], run: {|sb| converge $sb }}
             {name: scheduler, groups: [sim late], run: {|sb| scheduler $sb }}
             {name: network, groups: [sim], run: {|sb| network $sb }}
+            {name: fetch, groups: [sim], run: {|sb| fetch $sb }}
             {name: bounds, groups: [sim], run: {|sb| bounds $sb }}
             {name: lock, groups: [sim], run: {|sb| lock $sb }}
             {name: crash, groups: [sim], run: {|sb| crash $sb }}

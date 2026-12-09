@@ -2,7 +2,7 @@
     hostname: luca-notebook
     label: "Luca's laptop"
     form_factor: laptop
-    groups: [base core fonts desktop socials creating latex programming pentesting]
+    groups: [base core fonts desktop socials gaming creating latex programming qemu llm rocm pentesting]
     extra_packages: [python-validity-git]
     facts: {
         homelab: true
