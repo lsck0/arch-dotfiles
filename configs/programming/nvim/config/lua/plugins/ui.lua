@@ -228,6 +228,8 @@ return {
             image = {
                 enabled = true,
                 doc = {
+                    -- no hover float: on an unfinished \[ (no \]) its render fails into an empty bordered box
+                    float = false,
                     max_width = 60,
                     max_height = 24,
                 },
