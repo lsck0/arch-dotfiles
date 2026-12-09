@@ -118,8 +118,9 @@ autocmd("FileType", {
         if not pcall(vim.treesitter.start, buf, lang) then
             return
         end
-        -- prose keeps the runtime indent script (make's recipe tabs)
-        if vim.treesitter.query.get(lang, "indents") and not vim.tbl_contains(PROSE, ft) then
+        -- prose keeps the runtime indent script (make's recipe tabs); so does rust: mid-statement, before its `;`, a parse
+        -- error put a new block's body at the block's own depth and its `}` below the statement
+        if vim.treesitter.query.get(lang, "indents") and not vim.tbl_contains(PROSE, ft) and ft ~= "rust" then
             vim.bo[buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
         end
     end,

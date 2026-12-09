@@ -138,9 +138,10 @@ QtObject {
     return Quickshell.iconPath(value, true)
   }
 
-  // a low toast as the app the shell shows through dnd (NotificationLogic.js ACTION_APP); nu: action-notify
-  function actionNotify(glyph, title, body) {
-    Quickshell.execDetached(["notify-send", "-a", "quickshell-action", "-u", "low"]
+  // a low toast as the app the shell shows through dnd (NotificationLogic.js ACTION_APP); nu: action-notify.
+  // app: another name for one nobody asked for just now, so dnd holds it in history like any app's
+  function actionNotify(glyph, title, body, app) {
+    Quickshell.execDetached(["notify-send", "-a", app || "quickshell-action", "-u", "low"]
       .concat(glyph ? ["-h", "string:lsck0-glyph:" + glyph] : [], ["--", title, body]))
   }
 

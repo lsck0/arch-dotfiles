@@ -34,7 +34,13 @@ return {
                 build = "make install_jsregexp",
                 config = function()
                     local ls = require("luasnip")
-                    ls.setup({ enable_autosnippets = true })
+                    ls.setup({
+                        enable_autosnippets = true,
+                        -- Tab tries the snippet first: once the cursor is outside one, or its text is gone, leave it,
+                        -- else Tab far below jumps back into it
+                        region_check_events = { "CursorMoved", "CursorMovedI", "InsertEnter" },
+                        delete_check_events = { "TextChanged", "InsertLeave" },
+                    })
                     require("luasnip.loaders.from_lua").lazy_load({
                         paths = { vim.fn.stdpath("config") .. "/snippets" },
                     })
@@ -59,6 +65,10 @@ return {
                 },
             },
         },
+        config = function(_, opts)
+            require("blink.cmp").setup(opts)
+            require("lib.blink_keymaps").setup()
+        end,
         opts = {
             snippets = { preset = "luasnip" },
 
@@ -77,8 +87,9 @@ return {
                 ["<C-n>"] = { "show", "select_next" },
                 ["<C-p>"] = { "show", "select_prev" },
                 ["<C-y>"] = { "select_and_accept" },
-                ["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
-                ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
+                -- in a snippet Tab walks its fields, even with the menu open; the arrows and C-n/C-p still pick
+                ["<Tab>"] = { "snippet_forward", "select_next", "fallback" },
+                ["<S-Tab>"] = { "snippet_backward", "select_prev", "fallback" },
                 ["<Down>"] = { "select_next", "fallback" },
                 ["<Up>"] = { "select_prev", "fallback" },
                 ["<C-b>"] = { "scroll_documentation_up", "fallback" },

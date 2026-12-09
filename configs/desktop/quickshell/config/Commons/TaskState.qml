@@ -379,7 +379,8 @@ Singleton {
     if (fresh.length === 0) return
     var title = fresh.length === 1 ? (fresh[0].overdue ? "Task overdue" : "Task due " + fresh[0].due) : fresh.length + " tasks due"
     var body = fresh.map(function (t) { return fresh.length === 1 ? t.desc : t.desc + " (" + t.due + ")" }).join("\n")
-    Util.actionNotify(root.glyph, title, body)
+    // a timer's nag, not an answer to a click: under dnd it waits in history
+    Util.actionNotify(root.glyph, title, body, "tasks")
   }
 
   JsonProcess {
