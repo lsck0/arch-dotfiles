@@ -224,7 +224,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
     # only on an up: a down at home has no route left, and the cifs umount would hang into the unit's timeout
     let away = (file-lines $HOME_NETWORK | is-empty) and not ($"/sys/class/net/($WG_IFACE)" | path exists)
     if $action == up and $away {
-        ok systemctl stop --no-block mnt-homelab.mount | ignore
+        ok systemctl stop --no-block mnt-homelab.mount mnt-labtokens.mount | ignore
     }
     if $foreign { tor-on $policy } else { tor-off }
     portmaster-on $policy

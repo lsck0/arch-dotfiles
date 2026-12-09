@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Rendering is deterministic whatever the zones' order, and the iso signer matches archrepo.asc and the docs pinning it.
-use homelab.nu [homelab-render homelab-stale homelab-write homelab-lab-path homelab-lab-load homelab-subnet-glob HOMELAB_FILE]
+use homelab.nu [homelab-render homelab-stale homelab-write homelab-lab-path homelab-lab-load homelab-lab-read homelab-subnet-glob HOMELAB_FILE]
 use ../../platforms/homelab.nu [HOMELAB]
 use std/assert
 
@@ -24,7 +24,12 @@ const LAB = {
         lsck0: "https://mirror.lab.test/$arch"
         isoSigner: "0123456789ABCDEF0123456789ABCDEF01234567"
     }
-    monitoring: {push: {prometheus: "https://push.lab.test/api/v1/write", loki: "https://push.lab.test/loki/api/v1/push", desktops: [pc]}}
+    monitoring: {
+        grafana: "https://grafana.lab.test"
+        dashboard: "/d/homelab"
+        push: {prometheus: "https://push.lab.test/api/v1/write", loki: "https://push.lab.test/loki/api/v1/push", desktops: [pc]}
+    }
+    ntfy: {url: "https://ntfy.lab.test", desktop: [alerts deploys], topics: {alerts: alerts}}
     guests: {}
     routes: {}
 }
@@ -34,13 +39,15 @@ const WANT = {
     hypervisor: "192.0.2.2"
     subnets: ["10.7.0.0/24" "10.8.0.0/24" "10.9.0.0/24"]
     ssh_hosts: ["10.7.0.*" "10.8.0.*" "10.9.0.*" "192.0.2.1" "192.0.2.2"]
-    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share", syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor"}
+    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share", tokens: null, syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor"}
     mirror: {
         arch: "http://10.9.0.5:8090/archlinux/$repo/os/$arch"
         lsck0: "https://mirror.lab.test/$arch"
         isoSigner: "0123456789ABCDEF0123456789ABCDEF01234567"
     }
     push: {prometheus: "https://push.lab.test/api/v1/write", loki: "https://push.lab.test/loki/api/v1/push", desktops: [pc]}
+    ntfy: {url: "https://ntfy.lab.test", desktop: [alerts deploys]}
+    monitoring: {grafana: "https://grafana.lab.test", dashboard: "/d/homelab"}
     builder: null
     wazuh: null
 }
@@ -70,12 +77,22 @@ def render-cases []: nothing -> nothing {
         [signer ($LAB | update mirror.isoSigner "88042efb")]
         [mirror ($LAB | reject mirror)]
         [push ($LAB | reject monitoring)]
+        [no-ntfy ($LAB | reject ntfy)]
+        [ntfy-topic ($LAB | update ntfy.desktop [alerts "a b"])]
+        [grafana-http ($LAB | update monitoring.grafana "http://grafana.lab.test")]
+        [tokens ($LAB | update nas {|n| $n.nas | insert tokens "/mnt/tokens" })]
+        [lsck0 ($LAB | update mirror.lsck0 "http://mirror.lab.test/x86_64")]
         [subnet ($LAB | update zones.internal.subnet "10.9.0.0/20")]
     ]
     for c in $refused {
         assert not (try { homelab-render $c.lab; true } catch { false }) $"render: ($c.name) rendered"
     }
     assert equal (homelab-subnet-glob "10.0.0.0/8") "10.*" "glob: 10.0.0.0/8"
+    let tokens = rendered-values (homelab-render ($LAB | update nas {|n| $n.nas | insert tokens "//10.9.0.5/lab-tokens" }))
+    assert equal $tokens.nas.tokens "//10.9.0.5/lab-tokens" "render: nas.tokens"
+    # a lab.json from before the lab built mirror.lsck0 from its route: null while vm-201 is off
+    let off = rendered-values (homelab-render ($LAB | update mirror.lsck0 null))
+    assert equal $off.mirror.lsck0 "https://mirror.lab.test/$arch" "render: a null mirror.lsck0"
 }
 
 def builder-cases []: nothing -> nothing {
@@ -170,6 +187,16 @@ def lab-path-cases []: nothing -> nothing {
     assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-load }) null "lab load: a lab.json without a schema loaded"
     $LAB | to json | save --force $lab
     assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-load }) $LAB "lab load: the checkout's lab.json not loaded"
+    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason null "lab read: a reason for a good lab.json"
+    $LAB | update schema 2 | to json | save --force $lab
+    let reason = (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason
+    assert ($reason starts-with "schema 2, wants 1") $"lab read: schema bump gave ($reason | to nuon)"
+    "{" | save --force $lab
+    let reason = (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason
+    assert ($reason starts-with "unreadable: ") $"lab read: broken json gave ($reason | to nuon)"
+    rm $lab
+    let reason = (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason
+    assert ($reason starts-with "absent: ") $"lab read: no lab.json gave ($reason | to nuon)"
     rm --recursive --force $dir
 }
 

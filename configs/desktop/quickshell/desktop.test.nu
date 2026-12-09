@@ -291,7 +291,7 @@ const LAB = {
     router: "192.0.2.1"
     zones: {internal: {subnet: "10.9.0.0/24", router: "10.9.0.1", ingress: 7}}
     guests: {
-        "7": {name: "7-internal-core", zone: internal, ip: "10.9.0.7", powered: true, idle: null, enabled: "true", roles: [dashboard nas]}
+        "7": {name: "7-internal-core", zone: internal, ip: "10.9.0.7", powered: true, idle: null, enabled: "true", roles: [collector dashboard nas]}
         "8": {name: "8-internal-nas", zone: internal, ip: "10.9.0.8", powered: true, idle: null, enabled: "true", roles: []}
     }
     routes: {}

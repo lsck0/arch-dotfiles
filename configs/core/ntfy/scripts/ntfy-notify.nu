@@ -3,7 +3,8 @@
 
 const REPO = path self ../../../..
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
-use ($REPO | path join scripts lib homelab.nu) [homelab-lab-load homelab-lab-path]
+use ($REPO | path join scripts lib homelab.nu) [homelab-lab-read homelab-lab-path]
+use ($REPO | path join platforms homelab.nu) [HOMELAB]
 use ($REPO | path join scripts lib state.nu) [save-atomic xdg]
 
 const TOKEN_FILE = $REPO | path join configs secrets keys ntfy-desktop-token
@@ -33,13 +34,30 @@ def state-dir []: nothing -> path {
     xdg state ntfy-notify
 }
 
-# lab.json's topics less denied, null without any left.
-def subscription [denied: list<string> = []]: nothing -> any {
-    let lab = homelab-lab-load
-    if $lab == null { return null }
-    let topics = $lab.ntfy.desktop | where $it not-in $denied
+# The ntfy server and desktop topics: the checkout's lab.json, else the committed render, so a missing checkout or a
+# schema bump never silences alerts. reason says why the checkout's was not used.
+def lab-ntfy []: nothing -> record {
+    let read = homelab-lab-read
+    if $read.lab != null { return {ntfy: $read.lab.ntfy, reason: null} }
+    {ntfy: $HOMELAB.ntfy, reason: $read.reason}
+}
+
+# The topics of ntfy less denied, null without any left.
+def subscription [ntfy: record, denied: list<string> = []]: nothing -> any {
+    let topics = $ntfy.desktop | where $it not-in $denied
     if ($topics | is-empty) { return null }
-    {server: $lab.ntfy.url, topics: $topics}
+    {server: $ntfy.url, topics: $topics}
+}
+
+# Says once per reason why the checkout's lab.json is not read: a log line, and a notification unless it is only
+# absent (a machine without the homelab checkout runs on the committed render by design).
+def lab-reason-report [reason: any, reported: any]: nothing -> any {
+    if $reason == null or $reason == $reported { return $reason }
+    print --stderr $"ntfy-notify: lab.json not read \(($reason)\), using the committed ($HOMELAB.ntfy.url) topics"
+    if not ($reason starts-with "absent:") {
+        notify-send ntfy-notify $GLYPH_NTFY normal "homelab lab.json not read" $"($reason)\nalerts follow the committed topics; pull the homelab checkout or update the dotfiles" "" | ignore
+    }
+    $reason
 }
 
 # The topics of sub refused (403), asked one by one: one refused topic fails the whole multi-topic stream.
@@ -163,7 +181,7 @@ def subscribe [sub: record, since: string, token: string]: nothing -> bool {
             let lab_now = modified (homelab-lab-path)
             if $lab_now != $lab_modified {
                 # lab.json changed: the next round starts from its topics again, refused ones included
-                if (subscription) != $sub { return true }
+                if (subscription (lab-ntfy).ntfy) != $sub { return true }
                 $lab_modified = $lab_now
             }
             continue
@@ -180,6 +198,7 @@ def main []: nothing -> nothing {
     # topics the server refused, until lab.json changes (the lab's acl and lab.json agree again after its deploy)
     mut denied: list<string> = []
     mut denied_lab: any = null
+    mut reported: any = null
     loop {
         let started = date now
         let token = token-read
@@ -190,9 +209,11 @@ def main []: nothing -> nothing {
         }
         let lab_now = modified (homelab-lab-path)
         if $lab_now != $denied_lab { $denied = []; $denied_lab = $lab_now }
-        let sub = subscription $denied
+        let lab = lab-ntfy
+        $reported = lab-reason-report $lab.reason $reported
+        let sub = subscription $lab.ntfy $denied
         if $sub == null {
-            print --stderr "ntfy-notify: no ntfy topics in the homelab's lab.json the server allows"
+            print --stderr $"ntfy-notify: no ntfy topics the server allows \(lab.json: ($lab.reason | default 'read')\)"
             sleep $NO_TOPICS_WAIT
             continue
         }

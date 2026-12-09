@@ -57,10 +57,22 @@ export def homelab-lab-path []: nothing -> any {
     if ($lab | path exists) { $lab }
 }
 
+# The checkout's lab.json with why it is not usable: {lab: record, reason: null} or {lab: null, reason: string}.
+export def homelab-lab-read []: nothing -> record {
+    let file = homelab-lab-path
+    if $file == null { return {lab: null, reason: "absent: no homelab checkout with src/generated/lab.json"} }
+    # the catch is a closure: a return there would only end it
+    let opened = try { {lab: (open $file), error: null} } catch {|e| {lab: null, error: $e.msg} }
+    if $opened.error != null { return {lab: null, reason: $"unreadable: ($file): ($opened.error)"} }
+    let lab = $opened.lab
+    if ($lab | describe) !~ '^record' { return {lab: null, reason: $"unreadable: ($file) is no json object"} }
+    if $lab.schema? != $LAB_SCHEMA { return {lab: null, reason: $"schema ($lab.schema? | to nuon), wants ($LAB_SCHEMA): ($file)"} }
+    {lab: $lab, reason: null}
+}
+
 # The checkout's lab.json, null when there is none or its schema is not the one this repo reads.
 export def homelab-lab-load []: nothing -> any {
-    let lab = try { open (homelab-lab-path) } catch { null }
-    if ($lab | describe) =~ '^record' and $lab.schema? == $LAB_SCHEMA { $lab }
+    (homelab-lab-read).lab
 }
 
 # A subnet on an octet boundary as an ssh or shell case glob: 10.100.0.0/24 -> 10.100.0.*
@@ -77,6 +89,11 @@ def field [lab: record, path: cell-path, shape: string]: nothing -> string {
         error make {msg: $"homelab: lab.json ($path | to nuon) is ($value | to nuon), not of the shape ($shape)"}
     }
     $value
+}
+
+# A field the lab is still rolling out: null while absent, else of the shape.
+def field-optional [lab: record, path: cell-path, shape: string]: nothing -> any {
+    if ($lab | get --optional $path) != null { field $lab $path $shape }
 }
 
 # The guest the lab builds on, by role, with the worker key the lab published for it; null when no guest has it.
@@ -125,8 +142,9 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
         | append (field $lab $.wireguard.subnet $CIDR4) | sort
     let router = field $lab $.router $IPV4
     let hypervisor = field $lab $.proxmox.ip $IPV4
+    let domain = field $lab $.domain '^[A-Za-z0-9.-]+$'
     let values = {
-        domain: (field $lab $.domain '^[A-Za-z0-9.-]+$')
+        domain: $domain
         router: $router
         hypervisor: $hypervisor
         subnets: $subnets
@@ -134,13 +152,18 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
         nas: {
             ip: (field $lab $.nas.ip $IPV4)
             smb: (field $lab $.nas.smb '^//\S+/\S+$')
+            # read-only share of the tokens the lab mints for the desktop (grafana-claude.token), null until published
+            tokens: (field-optional $lab $.nas.tokens '^//\S+/\S+$')
             syncthing: (field $lab $.nas.syncthing '^tcp://\S+:\d+$')
             # the share-relative dir of re-downloadable installers and engines, outside syncthing and every backup
             vendor: (field $lab $.nas.vendor '^[a-z0-9_-]+(/[a-z0-9_-]+)*$')
         }
         mirror: {
             arch: (field $lab $.mirror.arch '^https?://\S+\$repo\S*\$arch$')
-            lsck0: (field $lab $.mirror.lsck0 '^https://\S+\$arch$')
+            # null while vm-201 is off in lab.json before the lab built it from the route: the route's own form
+            lsck0: (if $lab.mirror?.lsck0? == null { $"https://mirror.($domain)/$arch" } else {
+                field $lab $.mirror.lsck0 '^https://\S+\$arch$'
+            })
             isoSigner: (field $lab $.mirror.isoSigner $FINGERPRINT)
         }
         # core/alloy's push doors: each desktop's node metrics and journal, basic auth per machine
@@ -148,6 +171,16 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
             prometheus: (field $lab $.monitoring.push.prometheus '^https://\S+$')
             loki: (field $lab $.monitoring.push.loki '^https://\S+$')
             desktops: ($lab.monitoring.push.desktops | each {|d| if ($d =~ '^[a-z0-9-]+$') { $d } else { error make {msg: $"homelab: lab.json monitoring.push.desktops has ($d | to nuon), not of the shape ^[a-z0-9-]+$"} } })
+        }
+        # core/ntfy's forwarder: the server and the topics the desktop shows, without a homelab checkout
+        ntfy: {
+            url: (field $lab $.ntfy.url '^https://\S+$')
+            desktop: ($lab.ntfy?.desktop? | default [] | each {|t| if ($t | describe) == "string" and $t =~ '^[A-Za-z0-9_-]+$' { $t } else { error make {msg: $"homelab: lab.json ntfy.desktop has ($t | to nuon), not of the shape ^[A-Za-z0-9_-]+$"} } })
+        }
+        # programming/grafana's MCP server and the bar's link
+        monitoring: {
+            grafana: (field $lab $.monitoring.grafana '^https://\S+$')
+            dashboard: (field $lab $.monitoring.dashboard '^/\S*$')
         }
         # programming/offload's worker: the one guest that logs in to it, and with which key
         builder: (builder-render $lab $keys)

@@ -10,6 +10,7 @@ export const HOMELAB = {
     nas: {
         ip: "10.100.0.100"
         smb: "//10.100.0.100/homelab"
+        tokens: "//10.100.0.100/lab-tokens"
         syncthing: "tcp://10.100.0.100:22000"
         vendor: "bulk/vendor"
     }
@@ -22,6 +23,14 @@ export const HOMELAB = {
         prometheus: "https://push.lsck0.dev/api/v1/write"
         loki: "https://push.lsck0.dev/loki/api/v1/push"
         desktops: [luca-notebook luca-pc]
+    }
+    ntfy: {
+        url: "https://ntfy.lsck0.dev"
+        desktop: [homelab-alerts homelab-deploys homelab-hermes]
+    }
+    monitoring: {
+        grafana: "https://grafana.lsck0.dev"
+        dashboard: "/d/homelab"
     }
     builder: {
         ip: "10.100.0.102"
@@ -37,4 +46,4 @@ export const HOMELAB = {
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-08T21:36:53+01:00"
+export const HOMELAB_SOURCE = "2026-12-09T00:45:40+01:00"

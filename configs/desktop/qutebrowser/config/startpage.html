@@ -72,9 +72,6 @@
       /* a link's sub-group (the homelab's guests): a small heading kept with its links in one column */
       .sub { break-inside: avoid; margin-bottom: 0.7rem; }
       .sub h3 { margin: 0 0 0.2rem; color: var(--muted); font-size: 0.7rem; font-weight: 400; letter-spacing: 0.15em; text-transform: uppercase; }
-      /* a link on a guest the lab has powered down: still there, but it answers nothing */
-      a.link.off { color: var(--muted); }
-      a.link .state { color: var(--muted); font-size: 0.75rem; }
       a.link {
         display: flex; gap: 0.5rem; padding: 0.12rem 0.3rem; margin: 0 -0.3rem;
         color: var(--fg); text-decoration: none; border-radius: var(--radius);
@@ -143,13 +140,6 @@
         // a label shows instead of the name when the command name needs a prefix (lab-grafana shows as grafana)
         a.children[1].textContent = link.label || link.name;
         a.lastChild.textContent = link.sub ? link.group + " :: " + link.sub : link.group;
-        if (link.off) {
-          a.classList.add("off");
-          const st = document.createElement("span");
-          st.className = "state";
-          st.textContent = "off";
-          a.children[1].after(st);
-        }
         // links.js lists a group's links by sub-group, so a new sub opens its own block
         let home = box;
         if (link.sub) {

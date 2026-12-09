@@ -72,6 +72,12 @@ export const options = {
         default: $HOMELAB.router
         doc: "The homelab's split-horizon resolver, asked for homelab_domain out a home link (homelab machines); default the lab's router"
     }
+    homelab_router: {
+        type: string
+        default: $HOMELAB.router
+        doc: ("The homelab's router on the home lan, the next hop for homelab_subnets out a home link; the link's "
+            + "gateway only when it is not on that lan; default the lab's router")
+    }
     homelab_domain: {
         type: string?
         default: $HOMELAB.domain
@@ -80,7 +86,7 @@ export const options = {
     homelab_subnets: {
         type: list<string>
         default: $HOMELAB.subnets
-        doc: "The homelab's subnets, routed straight out a home link and through wg0 elsewhere; default the lab's zones"
+        doc: "The homelab's subnets, routed via homelab_router out a home link and through wg0 elsewhere; default the lab's zones"
     }
 }
 
@@ -126,12 +132,13 @@ def has-modem []: nothing -> bool {
 # Read as root by the dispatchers, tor-router and portmaster-bypass: only values of the shapes they expect.
 def homelab-env [cfg: record]: nothing -> any {
     if not (platform-has homelab) or $cfg.homelab_dns == null or $cfg.homelab_domain == null { return null }
-    let bad = [[$cfg.homelab_dns $IPV4] [$cfg.homelab_domain $DOMAIN]] ++ ($cfg.homelab_subnets | each { [$in $CIDR4] })
+    let shaped = [[$cfg.homelab_dns $IPV4] [$cfg.homelab_router $IPV4] [$cfg.homelab_domain $DOMAIN]]
+    let bad = $shaped ++ ($cfg.homelab_subnets | each { [$in $CIDR4] })
         | where {|v| not ($v.0 =~ $v.1) }
     if ($bad | is-not-empty) { error make {msg: $"networkmanager: homelab value ($bad.0.0) is not of its shape"} }
     let nets = $cfg.homelab_subnets | str join ' '
-    let lab = $"HOMELAB_DNS=($cfg.homelab_dns)\nHOMELAB_DOMAIN=($cfg.homelab_domain)\nHOMELAB_NETS=\"($nets)\"\n"
-    $"($lab)HOMELAB_UNREACHABLE_METRIC=($HOMELAB_UNREACHABLE_METRIC)\n"
+    let lab = $"HOMELAB_DNS=($cfg.homelab_dns)\nHOMELAB_ROUTER=($cfg.homelab_router)\nHOMELAB_DOMAIN=($cfg.homelab_domain)\n"
+    $"($lab)HOMELAB_NETS=\"($nets)\"\nHOMELAB_UNREACHABLE_METRIC=($HOMELAB_UNREACHABLE_METRIC)\n"
 }
 
 export def system [cfg: record] {

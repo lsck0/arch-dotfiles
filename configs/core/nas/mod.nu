@@ -34,5 +34,8 @@ export def system [cfg: record] {
         })
         (unit-file services/mnt-homelab.mount --values {SHARE: $cfg.share})
         (unit-file services/mnt-homelab.automount --enable --now)
+        # the tokens the lab mints for this desktop, once lab.json names the share
+        (if $HOMELAB.nas.tokens? != null { unit-file services/mnt-labtokens.mount --values {SHARE: $HOMELAB.nas.tokens} })
+        (if $HOMELAB.nas.tokens? != null { unit-file services/mnt-labtokens.automount --enable --now })
     ]
 }

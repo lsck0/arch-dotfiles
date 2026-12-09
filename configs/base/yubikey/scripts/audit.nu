@@ -24,21 +24,24 @@ const UNBACKED = [
     # base/wazuh's enrollment password lives in the homelab's sops; Luca copies it over
     "wazuh-enrollment-password"
 ]
+# keys the homelab copies from here through its secrets-sync (`dotfiles:<path>` sources in its src): a missing one
+# stops the lab's sync, and a rotated one reaches the lab only with its next sync
+export const LAB_SOURCED = [claude-oauth-token ntfy-desktop-token ntfy-phone-token samba-homelab taskwarrior-client-id]
 # the first matching glob decides, so a narrower one stands before the wider one that would swallow it
 export const CLASSES = [
     [glob class];
     ["wireguard/*.conf" wireguard] ["wireguard/*.png" -] [ssh/private.asc ssh] [ssh/passphrase ssh]
     ["initramfs-ssh/*/sshkeydir/.ed25519.sk" ssh] ["yubikey/ssh-*" ssh] ["gh/*/token" api] [googleapi api] [sdd_github api] [de-arrow-key api]
     [ntfy-desktop-token api] [ntfy-phone-token api] [trmnl-claude.env api] ["calendar/*" api] [hermes-anthropic.env api] [protonvpn-netns.conf api] ["taskwarrior-*" api]
-    [forgejo.env api] [registry.env api] [sccache.env api] ["alloy/*" api] [grafana-mcp-token api] [claude-oauth-token api]
+    [forgejo.env api] [registry.env api] [sccache.env api] ["alloy/*" api] [claude-oauth-token api]
     [samba-homelab password] [wifi password] [syncthing/gui-password password] [pgp/private.asc identity]
     [pgp/vorrh-private.asc identity] [age.txt identity] [age-recovery-key.txt identity] ["syncthing/*/key.pem" identity]
     ["*.pub*" -] ["*/public.asc" -] ["pgp/*-public.asc" -] ["syncthing/*" -] ["initramfs-ssh/*" -] ["ssh-host/*" -]
     ["luks-headers/*" -] [rotation.txt -] [home-gateways -] [trusted-gateways -] [diablo2/cd-keys -]
     [weather-location.coords -]
     ["claude/*" -] ["caido/*" -] ["modrinth/*" -] ["obs/*" -] ["proton/*" -]
-    # the lab rotates it in its sops; this is a copy
-    [wazuh-enrollment-password -]
+    # the lab rotates these; each is a copy (grafana-mcp-token until programming/grafana reads nas.tokens, then removed)
+    [wazuh-enrollment-password -] [grafana-mcp-token -]
 ]
 const MAX_DAYS = {wireguard: 365, api: 365, ssh: 730, password: 730, identity: 1825, recovery-drill: 365}
 
@@ -116,6 +119,13 @@ export def declared-findings [declared: list<record>, hosts: list<string>, held:
     $fails ++ $notes
 }
 
+# LAB_SOURCED keys held lacks: the lab's secrets-sync fails on a missing dotfiles: source.
+export def lab-sourced-findings [held: list<string>]: nothing -> list<record> {
+    $LAB_SOURCED | where $it not-in $held | each {|path|
+        finding fail $"no configs/secrets/keys/($path), which the homelab's secrets-sync copies: its sync stops"
+    }
+}
+
 def declared []: nothing -> list<record> {
     modules-discover $REPO [] | each {|m| $m.meta.secrets? | default [] | each {|entry| {module: $m.id, entry: $entry} } } | flatten
 }
@@ -181,7 +191,7 @@ export def audit-findings []: nothing -> list<record<level: string, text: string
         return [(finding note "configs/secrets/ is locked, nothing audited: dot secrets unlock")]
     }
     let held = held
-    (credentials $held) ++ (declared-findings (declared) (secret-hosts) $held) ++ (recovery)
+    (credentials $held) ++ (declared-findings (declared) (secret-hosts) $held) ++ (lab-sourced-findings $held) ++ (recovery)
 }
 
 # Prints the findings (--brief: only "fail|note <text>"); exits 1 on a fail.
@@ -206,6 +216,10 @@ export def audit-rotated [...paths: string]: nothing -> nothing {
     $kept ++ ($paths | each { $"($in) ($today)" }) | sort | to text | save --force $"($ROTATION).new"
     mv --force $"($ROTATION).new" $ROTATION
     print $"audit: recorded ($paths | str join ' ') on ($today) in configs/secrets/keys/rotation.txt, dot sync commits it"
+    let lab = $paths | where $it in $LAB_SOURCED
+    if ($lab | is-not-empty) {
+        print $"audit: the homelab copies ($lab | str join ' '): after dot sync, ask homelab-* for a sync"
+    }
 }
 
 export def audit-drilled []: nothing -> nothing { audit-rotated $DRILL }

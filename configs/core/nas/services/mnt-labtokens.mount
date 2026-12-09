@@ -1,0 +1,20 @@
+[Unit]
+Description=Homelab token share, read-only (@SHARE@)
+DefaultDependencies=no
+Conflicts=umount.target
+Before=umount.target
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+ConditionPathExists=|/run/home-network
+ConditionPathExists=|/sys/class/net/wg0
+ConditionVirtualization=!wsl
+
+[Mount]
+What=@SHARE@
+Where=/mnt/labtokens
+Type=cifs
+# the lab's minted tokens (grafana-claude.token): read-only, root's and wheel's only
+Options=credentials=/etc/samba/homelab.cred,seal,ro,uid=0,gid=wheel,vers=3.1.1,_netdev,nofail,file_mode=0440,dir_mode=0550,soft,echo_interval=10,noserverino
+TimeoutSec=5s
+ForceUnmount=yes

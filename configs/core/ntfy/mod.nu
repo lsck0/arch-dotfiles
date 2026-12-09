@@ -8,7 +8,7 @@ export def link [cfg: record] {
     if not (secret-is-plaintext $token) {
         log-warn $"ntfy: no ($token), the forwarder idles until it exists"
     }
-    # lab.json comes from programming/projects' homelab clone (private, github login); the forwarder waits for it
+    # topics from programming/projects' homelab clone when present, else the committed platforms/homelab.nu
     [
         (unit-file services/ntfy-notify.service --values {DIR: $env.PWD} --enable --now)
     ]

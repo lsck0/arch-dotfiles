@@ -17,8 +17,15 @@ const STATUS_CLASSES = [2xx 3xx 4xx 5xx]
 const FETCH_TIMEOUT = 5sec
 const PROBE_TIMEOUT = 3sec
 const GIB = 1073741824
-# mc-gate and mc-metrics on the minecraft guest: one series per server label, the phase series also for parked servers
-const MC_SELECTOR = '{job="homelab-node-exporter",vm="minecraft"}'
+# mc-gate and mc-metrics on the minecraft guest (the one the route of this name reaches): one series per server label,
+# the phase series also for parked servers
+const MC_ROUTE = "minecraft"
+# until lab.json carries guests.<id>.vm (the guest's telemetry vm label): the minecraft guest's label today
+const MC_VM_FALLBACK = "minecraft"
+# until lab.json carries monitoring.nodeJob: the scrape job of every guest's node exporter today
+const NODE_JOB_FALLBACK = "homelab-node-exporter"
+# the guest running prometheus and grafana, whose link is the dashboard
+const COLLECTOR_ROLE = "collector"
 const MC_TICKS_PER_S = 20
 const MS_PER_S = 1000
 const MC_FAILURE_WINDOW = "1h"
@@ -38,6 +45,14 @@ const AGENT_FAMILY = (
     + '{{ else }}other{{ end }}'
 )
 
+# A lab.json key the widget reads: absent is the expected state until the lab syncs it (the fallback, quiet); present
+# but empty is a lab fault, which falls back too and names itself in the warnings.
+def lab-value [value: any, fallback: string, key: string]: nothing -> record {
+    if $value == null { return {value: $fallback, warning: null} }
+    if ($value | describe) == string and $value != "" { return {value: $value, warning: null} }
+    {value: $fallback, warning: $"lab.json ($key) is ($value | to nuon), using ($fallback)"}
+}
+
 def fetch [base: string, path: string, expr: string]: nothing -> record {
     http get --max-time $FETCH_TIMEOUT $"($base)($path)?({query: $expr} | url build-query)"
 }
@@ -50,10 +65,11 @@ export def source-load [lab: record]: nothing -> record {
             name: ($g.guest.name | str replace -r $"^\\d+-\(?:($g.guest.zone)-)?" '')
             type: $g.guest.zone
             ip: $g.guest.ip
-            enabled: $g.guest.enabled
+            powered: $g.guest.powered
             # off until asked: a demand guest's idle window (null when always on)
             onDemand: (($g.guest.idle? | default null) != null)
             roles: ($g.guest.roles? | default [])
+            vm: ($g.guest | get --optional vm)
         }
     }
     # a vm's link is a page at a route's root; a narrower path is an api or a door (registry-api /v2, ntfy-api /v1),
@@ -66,11 +82,22 @@ export def source-load [lab: record]: nothing -> record {
     } | sort-by named web route | uniq-by id | each {|r| {id: $r.id, url: $"https://($r.host)"} }
     let monitoring = $lab.monitoring
     let dashboard = $monitoring.grafana + $monitoring.dashboard
-    let monitor_ip = $monitoring.prometheus | url parse | get host
+    let collector = $guests | where $COLLECTOR_ROLE in $it.roles | get 0?
     let vms = $guests | each {|vm|
         let url = $urls | where id == $vm.id | get 0?.url | default ""
-        $vm | insert url (if $vm.ip == $monitor_ip { $dashboard } else { $url })
+        $vm | insert url (if $vm.id == $collector.id? { $dashboard } else { $url })
     }
+    let node_job = lab-value ($monitoring | get --optional nodeJob) $NODE_JOB_FALLBACK monitoring.nodeJob
+    # a lab without the route has no minecraft guest: no selector, no rows
+    let mc_vmid = $lab.routes | get --optional $MC_ROUTE | get --optional vmid
+    let mc_guest = if $mc_vmid == null { null } else { $guests | where id == $mc_vmid | get 0? }
+    let mc_vm = if $mc_guest == null { null } else { lab-value $mc_guest.vm $MC_VM_FALLBACK $"guests.($mc_guest.id).vm" }
+    let warnings = [
+        (if $collector == null { $"lab.json: no guest holds role ($COLLECTOR_ROLE), the dashboard link is missing" })
+        (if $mc_vmid != null and $mc_guest == null { $"lab.json: route ($MC_ROUTE) reaches no guest ($mc_vmid)" })
+        $node_job.warning
+        $mc_vm.warning?
+    ] | compact
     let by_ip = $vms | where ip != null and ip != "" | each {|vm| [$vm.ip $vm] } | into record
     let router = $vms | where type == router | get 0?
     let by_ip = if $router == null { $by_ip } else {
@@ -93,6 +120,9 @@ export def source-load [lab: record]: nothing -> record {
         subnets: ($lab.zones | items {|name, zone| [$name ($zone.subnet | str replace -r '\.\d+/\d+$' '')] } | into record)
         host_ip: $lab.proxmox.ip
         prometheus: $monitoring.prometheus
+        node_job: $node_job.value
+        mc_selector: (if $mc_vm != null { $'{job="($node_job.value)",vm="($mc_vm.value)"}' })
+        warnings: $warnings
         nas_ip: ($nas.ip? | default "")
         links: {
             homepage: (do $link $LINK_ROLES.homepage)
@@ -209,10 +239,11 @@ def sample [src: record]: nothing -> record {
     let query = {|expr| fetch $src.prometheus /api/v1/query $expr | get -o data.result | default [] | each {|r| {metric: $r.metric, value: ($r.value.1 | into float)} } }
     let scalar = {|expr| do $query $expr | get 0?.value }
     let now_s = epoch-now
-    let seen = 'up{job="homelab-node-exporter"} and on(instance) max_over_time(up{job="homelab-node-exporter"}[' + $SEEN + ']) > 0'
+    let up = $'up{job="($src.node_job)"}'
+    let seen = $"($up) and on\(instance) max_over_time\(($up)[($SEEN)]) > 0"
     let services = do $query $seen | reduce --fold {} {|row, acc|
         let vm = vm-for ($row.metric.instance? | default "") $src
-        if $vm.enabled? == "false" or ($row.value != 1 and $vm.id == $UNKNOWN_VM_ID) { return $acc }
+        if $vm.powered? == false or ($row.value != 1 and $vm.id == $UNKNOWN_VM_ID) { return $acc }
         let key = $"($vm.id)/($vm.name)"
         let up = ($acc | get -o $key | get -o up | default false) or $row.value == 1
         $acc | upsert $key ($vm | select id name url onDemand | insert group (if $vm.type? == router { "infra" } else { $vm.type? | default -e internal }) | insert up $up)
@@ -238,7 +269,7 @@ def sample [src: record]: nothing -> record {
         let vm = if $vmid != null {
             $src.by_ip | values | where id == ($vmid | into int) | get 0?
         } else if $target =~ '^\d+\.\d+\.\d+\.\d+' { vm-for $target $src }
-        if $vm == null { {name: $target, disabled: false} } else { {name: $vm.name, disabled: ($vm.enabled? == "false")} }
+        if $vm == null { {name: $target, disabled: false} } else { {name: $vm.name, disabled: ($vm.powered? == false)} }
     }
     let alerts = try { do $query homelab_alert_firing } catch { [] } | each {|alert|
         let target = if ($alert.metric.target? | is-empty) { {name: "", disabled: false} } else { do $target_name $alert.metric.target }
@@ -247,8 +278,8 @@ def sample [src: record]: nothing -> record {
         }
     } | sort-by minutes
     let services = $services | values | sort-by {|s| $s.order? | default $ORDER_UNLISTED } id name
-    let mc = {|expr| do $query ($expr | str replace -a SELECTOR $MC_SELECTOR) }
-    let minecraft = try {
+    let mc = {|expr| do $query ($expr | str replace -a SELECTOR $src.mc_selector) }
+    let minecraft = if $src.mc_selector == null { [] } else { try {
         minecraft-from {
             phase: (do $mc "homelab_mc_phaseSELECTOR")
             players: (do $mc "homelab_mc_playersSELECTOR")
@@ -259,7 +290,7 @@ def sample [src: record]: nothing -> record {
             metricsUp: (do $mc "homelab_mc_metrics_upSELECTOR")
             startFailures: (do $mc $"sum by \(server) \(increase\(homelab_mc_start_failures_totalSELECTOR[($MC_FAILURE_WINDOW)]))")
         }
-    } catch { [] }
+    } catch { [] } }
 
     let host = $'instance="($src.host_ip):9100"'
     let nas = $'instance="($src.nas_ip):9100",mountpoint="/"'
@@ -326,6 +357,8 @@ def main [interval_s: int = 30, --clients, --clients-age-s: int] {
         if $stamp == null or $stamp != $modified {
             $src = source-open $lab_path
             $modified = $stamp
+            # once per lab.json change, into the journal: stdout is the panel's json
+            for warning in ($src.warnings? | default []) { ^logger --tag homelab-status --priority user.warning $warning }
         }
         let line = try { sample $src } catch {|error| {ok: false, error: $error.msg} }
         let line = if $clients and $line.ok {

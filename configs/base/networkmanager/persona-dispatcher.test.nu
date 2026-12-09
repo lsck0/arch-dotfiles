@@ -89,7 +89,8 @@ def main [] {
         let started = units $calls start
         # the nas mount follows home, which no case is: every up away stops it
         assert ("mnt-homelab.mount" in (units $calls stop)) $"($c.what): an up away left the nas mounted"
-        let stopped = units $calls stop | where $it != mnt-homelab.mount
+        assert ("mnt-labtokens.mount" in (units $calls stop)) $"($c.what): an up away left the token share mounted"
+        let stopped = units $calls stop | where $it not-in [mnt-homelab.mount mnt-labtokens.mount]
         assert equal $started ($c.started | sort) $"($c.what): started ($started | to nuon), wants ($c.started | to nuon)"
         assert equal $stopped ($c.stopped | sort) $"($c.what): stopped ($stopped | to nuon), wants ($c.stopped | to nuon)"
         let v6 = $calls | where ($it | str contains $"net.ipv6.conf.($IFACE).disable_ipv6=") | get --optional 0
@@ -104,6 +105,7 @@ def main [] {
     )
     # a down at home (sleep, a carrier blip) has no route to unmount over; the next up decides
     assert ("mnt-homelab.mount" not-in (units $calls stop)) $"a down stopped the nas mount: ($calls | to nuon)"
+    assert ("mnt-labtokens.mount" not-in (units $calls stop)) $"a down stopped the token share: ($calls | to nuon)"
     # off trusts every network: a portal's end gives the link back its resolver as on any up
     let calls = event $dir $script off false [$IFACE portal-end]
     let foreign = $"resolvectl default-route ($IFACE) no" in $calls

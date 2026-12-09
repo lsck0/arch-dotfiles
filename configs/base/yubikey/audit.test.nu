@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # CLASSES first match wins, so a narrower glob behind a wider one would leave its credential unaudited.
-use scripts/audit.nu [CLASSES secret-class declared-findings]
+use scripts/audit.nu [CLASSES LAB_SOURCED secret-class declared-findings lab-sourced-findings]
 use std/assert
 
 def class-cases []: nothing -> nothing {
@@ -46,7 +46,17 @@ def declared-cases []: nothing -> nothing {
     }
 }
 
+# every key the lab copies has a class, and a missing one fails the audit
+def lab-sourced-cases []: nothing -> nothing {
+    for path in $LAB_SOURCED { assert not equal (secret-class $path) "" $"($path) has no class" }
+    assert equal (lab-sourced-findings $LAB_SOURCED) [] "lab-sourced: all held"
+    let found = lab-sourced-findings ($LAB_SOURCED | where $it != samba-homelab)
+    assert equal ($found | where level == fail | length) 1 "lab-sourced: a missing one"
+    assert str contains $found.0.text samba-homelab "lab-sourced: names the missing key"
+}
+
 def main []: nothing -> nothing {
     class-cases
     declared-cases
+    lab-sourced-cases
 }

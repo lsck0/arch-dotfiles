@@ -21,8 +21,9 @@ export const options = {
     }
 }
 
+# the lab's workstation cache (route sccache) is plain tcp; 6380 beside it is the ci's (sccache-ci), and none speaks tls
 const REDIS_PORT = "6379"
-const REDIS_TLS_PORT = "6380"
+const REDIS_CI_PORT = "6380"
 # the pkgbuild ships cargo-afl's AFL++ sources here; the old package without them cannot build a runtime
 const AFL_SOURCES = "/usr/share/cargo-afl/AFLplusplus"
 const AFL_RUNTIME = "afl-compiler-rt.o"
@@ -50,7 +51,13 @@ def cargo-config [cfg: record] {
     if not $shared { return (files-into $cargo config/config.toml) }
     let s = env-file-load $secret
     let url = $s.SCCACHE_REDIS_ENDPOINT | url parse
-    let port = $url.port | default --empty (if $url.scheme == rediss { $REDIS_TLS_PORT } else { $REDIS_PORT })
+    let port = $url.port | default --empty $REDIS_PORT
+    if $url.scheme != redis or $port == $REDIS_CI_PORT {
+        error make {msg: (
+            $"cargo: sccache.env's endpoint is ($url.scheme)://($url.host):($port), not the workstation's cache: "
+            + $"redis://<the lab's sccache route>:($REDIS_PORT); the lab has no tls redis, and ($REDIS_CI_PORT) is the ci's"
+        )}
+    }
     let wrapper = $nu.home-dir | path join .local bin rustc-wrapper
     # a json string is a valid toml basic string
     let endpoint = $s.SCCACHE_REDIS_ENDPOINT | to json

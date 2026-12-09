@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
-# NM dispatcher: on a home link the homelab subnets route out the lan from their own table, ahead of a full-tunnel vpn
+# NM dispatcher: on a home link the homelab subnets route via the lab's router from their own table, ahead of a
+# full-tunnel vpn
 
 use lib/dispatch.nu [HOME_NETWORK WG_IFACE attempt file-lines lab-env lab-nets link-physical out route-gateway]
 
@@ -21,6 +22,16 @@ def mirror-place [line: string]: nothing -> nothing {
 def probe-host []: nothing -> string {
     file-lines $NM_CONF | where $it starts-with "uri=" | get --optional 0 | default ""
     | parse --regex '^uri=https?://(?<host>[^/:]+)' | get --optional 0.host | default ""
+}
+
+# The lab router when the link reaches it directly, else the link's gateway: that path needs the gateway's own route.
+def lab-next-hop [router: string, iface: string, gateway: string]: nothing -> string {
+    let path = out ip -4 route get $router oif $iface | lines | get --optional 0 | default ""
+    if $router != "" and ($path | str contains $" dev ($iface) ") and not ($path | str contains " via ") {
+        return $router
+    }
+    print --stderr $"homelab-routes: lab router '($router)' is not on ($iface)'s lan, the lab goes via ($gateway)"
+    $gateway
 }
 
 def mirror-line []: nothing -> string {
@@ -79,8 +90,9 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
 
     let gateway = route-gateway (out ip -4 route show default dev $iface)
     if $gateway == null { return }
+    let hop = lab-next-hop ($lab.HOMELAB_ROUTER? | default "") $iface $gateway
     for net in $nets {
-        attempt ip route replace $net via $gateway dev $iface table $TABLE
+        attempt ip route replace $net via $hop dev $iface table $TABLE
         if (out ip rule list to $net lookup $TABLE | is-empty) {
             attempt ip rule add to $net lookup $TABLE priority $PRIORITY
         }
