@@ -33,7 +33,14 @@ return {
             completions = { lsp = { enabled = true } },
             -- not "hide": mermaid images anchor to the fence and would vanish
             code = { border = "thin" },
-            anti_conceal = { ignore = { code_background = true, code_border = true, code_language = true } },
+            -- The cursor's line stays rendered outside insert: a double-click's first click put the cursor there, the
+            -- line turned raw and wider, and the second click selected whatever the raw text had under the mouse.
+            render_modes = { "n", "c", "t", "v", "V", "\22", "no" },
+            anti_conceal = {
+                disabled_modes = { "n", "v", "V", "\22", "no" },
+                ignore = { code_background = true, code_border = true, code_language = true },
+            },
+            win_options = { concealcursor = { rendered = "nvc" } },
         },
     },
 
