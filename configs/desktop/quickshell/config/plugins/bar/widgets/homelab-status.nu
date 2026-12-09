@@ -20,10 +20,6 @@ const GIB = 1073741824
 # mc-gate and mc-metrics on the minecraft guest (the one the route of this name reaches): one series per server label,
 # the phase series also for parked servers
 const MC_ROUTE = "minecraft"
-# until lab.json carries guests.<id>.vm (the guest's telemetry vm label): the minecraft guest's label today
-const MC_VM_FALLBACK = "minecraft"
-# until lab.json carries monitoring.nodeJob: the scrape job of every guest's node exporter today
-const NODE_JOB_FALLBACK = "homelab-node-exporter"
 # the guest running prometheus and grafana, whose link is the dashboard
 const COLLECTOR_ROLE = "collector"
 const MC_TICKS_PER_S = 20
@@ -45,12 +41,10 @@ const AGENT_FAMILY = (
     + '{{ else }}other{{ end }}'
 )
 
-# A lab.json key the widget reads: absent is the expected state until the lab syncs it (the fallback, quiet); present
-# but empty is a lab fault, which falls back too and names itself in the warnings.
-def lab-value [value: any, fallback: string, key: string]: nothing -> record {
-    if $value == null { return {value: $fallback, warning: null} }
+# A lab.json key the widget needs (schema 1): absent or empty is a lab fault, null with a warning naming it.
+def lab-value [value: any, key: string]: nothing -> record {
     if ($value | describe) == string and $value != "" { return {value: $value, warning: null} }
-    {value: $fallback, warning: $"lab.json ($key) is ($value | to nuon), using ($fallback)"}
+    {value: null, warning: $"lab.json ($key) is ($value | to nuon), not a name"}
 }
 
 def fetch [base: string, path: string, expr: string]: nothing -> record {
@@ -87,11 +81,11 @@ export def source-load [lab: record]: nothing -> record {
         let url = $urls | where id == $vm.id | get 0?.url | default ""
         $vm | insert url (if $vm.id == $collector.id? { $dashboard } else { $url })
     }
-    let node_job = lab-value ($monitoring | get --optional nodeJob) $NODE_JOB_FALLBACK monitoring.nodeJob
+    let node_job = lab-value ($monitoring | get --optional nodeJob) monitoring.nodeJob
     # a lab without the route has no minecraft guest: no selector, no rows
     let mc_vmid = $lab.routes | get --optional $MC_ROUTE | get --optional vmid
     let mc_guest = if $mc_vmid == null { null } else { $guests | where id == $mc_vmid | get 0? }
-    let mc_vm = if $mc_guest == null { null } else { lab-value $mc_guest.vm $MC_VM_FALLBACK $"guests.($mc_guest.id).vm" }
+    let mc_vm = if $mc_guest == null { null } else { lab-value $mc_guest.vm $"guests.($mc_guest.id).vm" }
     let warnings = [
         (if $collector == null { $"lab.json: no guest holds role ($COLLECTOR_ROLE), the dashboard link is missing" })
         (if $mc_vmid != null and $mc_guest == null { $"lab.json: route ($MC_ROUTE) reaches no guest ($mc_vmid)" })
@@ -121,7 +115,7 @@ export def source-load [lab: record]: nothing -> record {
         host_ip: $lab.proxmox.ip
         prometheus: $monitoring.prometheus
         node_job: $node_job.value
-        mc_selector: (if $mc_vm != null { $'{job="($node_job.value)",vm="($mc_vm.value)"}' })
+        mc_selector: (if $node_job.value != null and $mc_vm.value? != null { $'{job="($node_job.value)",vm="($mc_vm.value)"}' })
         warnings: $warnings
         nas_ip: ($nas.ip? | default "")
         links: {
@@ -233,7 +227,8 @@ export def minecraft-from [series: record]: nothing -> list<record> {
 
 def sample [src: record]: nothing -> record {
     if $src.error? != null { return {ok: false, error: $src.error} }
-    if ($src.by_ip | is-empty) or ($src.prometheus | is-empty) { return {ok: false, error: source} }
+    # without the node job (a lab fault, warned in source-load) no guest's up can be asked
+    if ($src.by_ip | is-empty) or ($src.prometheus | is-empty) or $src.node_job == null { return {ok: false, error: source} }
     # away without the tunnel every fetch would only run into its timeout
     if not ($HOME_NETWORK | path exists) and not ($WG_LINK | path exists) { return {ok: false, error: away} }
     let query = {|expr| fetch $src.prometheus /api/v1/query $expr | get -o data.result | default [] | each {|r| {metric: $r.metric, value: ($r.value.1 | into float)} } }
