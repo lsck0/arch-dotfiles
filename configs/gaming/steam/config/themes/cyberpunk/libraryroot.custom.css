@@ -128,10 +128,11 @@
         0 0 14px -4px var(--cp-accent) !important;
 }
 
-/* the playtime under each cover: a terminal chip, glass with an accent edge */
-[class*="Playtime"],
-[class*="PlayTime"],
-[class*="playtime"] {
+/* the playtime under each cover: a terminal chip, glass with an accent edge; scoped to the cover grid, as
+   friends' recent hours, the review prompt and the game header's play time stat share the class name */
+[class*="LibraryItemBox"] [class*="Playtime"],
+[class*="LibraryItemBox"] [class*="PlayTime"],
+[class*="LibraryItemBox"] [class*="playtime"] {
     background: color-mix(in srgb, var(--cp-bg) 72%, transparent) !important;
     box-shadow:
         inset 2px 0 0 0 var(--cp-accent),
