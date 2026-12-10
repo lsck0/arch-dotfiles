@@ -41,3 +41,6 @@
   - Jobs run in `offload.slice`. `offload-enforce.path` cancels them, the worker's and `offload host start`'s runs
     alike, when the desktop gets busy: the reason in the job's `cancelled` file (`offload ls`, `attach`), a line in the
     journal, a failed unit when one does not stop.
+  - `offload forward <service>` puts a target's model socket on this loopback. A client with the llm group holds the
+    same port with its own socket: forward refuses a taken port (`--port` picks another), and ssh exits when a
+    forward fails.

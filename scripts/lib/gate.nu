@@ -341,6 +341,29 @@ export def lint-sim-knobs [repo: path = $REPO]: nothing -> list<string> {
     | each { $"($in | split row ':' | first 2 | str join ':'): a simulation knob outside a test, the engine must not branch on it" }
 }
 
+# A wrapped main's first line: main or a "main <sub>" subcommand, its flags in any order.
+const WRAPPED_MAIN = '^\s*(?:export )?def (?:--[\w-]+ )*--wrapped (?:--[\w-]+ )*(?:main\b|"main[ "])'
+
+# The lines of wrapped mains whose signature types a positional or the rest as anything but any: nu parses a script's
+# argv, so such a parameter refuses a bare true, false or null before main runs (`dot set x false`).
+export def wrapped-typed-find [text: string]: nothing -> list<int> {
+    let lines = $text | lines
+    $lines | enumerate | where {|l| $l.item =~ $WRAPPED_MAIN } | each {|l|
+        let after = $lines | skip $l.index | each { str replace --regex '\s#.*$' '' } | str join "\n"
+        let signature = $after | parse --regex '(?s)\[(?<s>[^\]]*)\]' | get --optional 0.s | default ""
+        # a flag's name follows -- and is skipped; a positional's or the rest's follows a blank, a comma or the bracket
+        let typed = $signature | parse --regex '(?:^|[\s,\[])(?:\.\.\.)?[a-z_][\w-]*\??\s*:\s*(?<type>[a-z]\w*)' | where type != any
+        if ($typed | is-not-empty) { $l.index + 1 }
+    } | compact
+}
+
+# Every wrapped main of the repo's nu scripts takes its argv untyped; a test's fixtures are text, not a main.
+def lint-wrapped-rest []: nothing -> list<string> {
+    walk | where {|f| (nu-script $f) and not ($f | str ends-with ".test.nu") } | each {|f|
+        wrapped-typed-find (open --raw $f) | each {|n| $"(rel $f):($n): a wrapped main's typed parameter refuses true, false and null in argv; leave it untyped" }
+    } | flatten
+}
+
 # `path self | path expand | path dirname --num-levels <n>` must climb exactly to the repo root (or an existing join).
 def lint-self-depth []: nothing -> list<string> {
     walk | where { nu-script $in } | where ($it | path basename) != "gate.test.nu" | each {|f|
@@ -527,7 +550,7 @@ export def gate-lint []: nothing -> record<findings: list<string>, notes: list<s
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
         {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth } {|| lint-ascii } {|| lint-loaded }
-        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-interpolation }
+        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest } {|| lint-interpolation }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
     let tests = unit-tests

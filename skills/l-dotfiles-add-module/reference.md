@@ -51,7 +51,8 @@ A verb returns these, and the engine applies the difference.
 - Fetch
     - `fetch-file <url> <sha256> <dest> [--extract <member>]`
     - `fetch-git <url> <commit> <dir>`
-    - Both mark themselves `--network`.
+    - Both are recorded with `--creates <dest>` and a `--key` of the pin: a deleted dest or a new pin fetches again,
+      and an evaluation that finds a checkout off its commit checks it out again. `--network` only while due.
 
 ## Actions
 

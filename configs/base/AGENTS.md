@@ -31,7 +31,7 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   `base/nftables.ssh_knock_window`); `sshk` and `wake-pc` knock first, 22 is the endlessh tarpit. `wake-pc` and
   programming/offload wake and reach the desktop through one library, `ssh/scripts/wake.nu` (`host-wake`). New
   connections to the port are rate-limited per source (`base/nftables.ssh_rate`); `fail2ban` is off on luca-pc and
-  luca-notebook, where that limit stands in for it. tun0 reaches the pentest listener ports only with
+  wsl, where that limit stands in for it. tun0 reaches the pentest listener ports only with
   `base/nftables.pentest_listeners`. Host keys are pinned from `keys/ssh-host/<host>/` (`SSH_HOST_KEYS`), so a
   reinstall keeps the identity; without them sshd generates its own and the apply prints the backup command.
 - `nftables` fw-egress: under lockdown-tor it fails closed whether tor is there or not; besides tor only pacman's

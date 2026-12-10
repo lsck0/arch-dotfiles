@@ -23,7 +23,7 @@ def loudness-merge []: nothing -> nothing {
     }
 }
 
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     loudness-merge
     let flags = [$"--remote-debugging-port=($DEVTOOLS_PORT)"] ++ (if ($env.WAYLAND_DISPLAY? | is-not-empty) { $WAYLAND_FLAGS } else { [] })
     let copy = xdg data spotify-patched spotify

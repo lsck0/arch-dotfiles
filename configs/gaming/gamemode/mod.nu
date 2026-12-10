@@ -6,7 +6,7 @@ export const options = {
     gpu_device: {
         type: int?
         default: null
-        doc: "The /dev/dri/cardN gamemode tunes while a game runs; none leaves the gpu alone"
+        doc: "The amd or nvidia /dev/dri/cardN gamemode tunes in a game; none or another vendor's leaves the gpu alone"
         label: "GPU card"
     }
     amd_performance_level: {
@@ -33,7 +33,7 @@ export const options = {
 }
 
 export def detect [cfg: record]: nothing -> record {
-    let gpu = gpu-list | get --optional 0
+    let gpu = gpu-list | where vendor in [amd nvidia] | get --optional 0
     {
         gpu_device: $gpu.index?
         amd_performance_level: (if $gpu.vendor? == "amd" and $env.FORM_FACTOR? == "desktop" { "high" } else { "auto" })

@@ -412,7 +412,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `gaming/d2launcher.render_size` | `string?` | unset | The 4:3 size the game renders at inside gamescope, WxH; the monitor's full height by default |
 | `gaming/d2launcher.upscale_filter` | `string` | `"linear"` | gamescope's upscale filter for every Diablo II launcher, -F |
 | `gaming/ffxiv.mangohud` | `bool` | `true` | Start XIVLauncher with MANGOHUD=1, the overlay over the game |
-| `gaming/gamemode.gpu_device` | `int?` | detected | The /dev/dri/cardN gamemode tunes while a game runs; none leaves the gpu alone |
+| `gaming/gamemode.gpu_device` | `int?` | detected | The amd or nvidia /dev/dri/cardN gamemode tunes in a game; none or another vendor's leaves the gpu alone |
 | `gaming/gamemode.amd_performance_level` | `string?` | detected | The amdgpu power_dpm_force_performance_level during a game; high holds the clocks up, wasteful on battery |
 | `gaming/gamemode.renice` | `int` | `10` | Niceness gamemode lowers a game by, gamemode.ini renice |
 | `gaming/gamemode.pin_cores` | `bool` | `true` | Pin a game to the cores with the largest l3 (an x3d's v-cache ccd) |

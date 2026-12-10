@@ -25,7 +25,8 @@ const WAIT_MAX = 30sec
 const RUN_MAX = 60sec
 const RUN_GRACE = 5sec
 const POLL = 50ms
-const TEST_TIME_MAX = 40sec
+# about 20 s alone, near 47 s under dot test lint, which runs every test beside it
+const TEST_TIME_MAX = 60sec
 const EXIT_OK = 0
 const EXIT_FAILED = 1
 const LOCK_BUSY = "another dot run holds the user layer, waiting for it"
@@ -306,9 +307,9 @@ def archive-make [sb: record, name: string, text: string]: nothing -> record {
     {url: $"file://($tarball)", sha256: (open --raw $tarball | hash sha256)}
 }
 
-def fetch-module [sb: record, archive: record]: nothing -> nothing {
+def fetch-module [sb: record, archive: record, member: string = "tree"]: nothing -> nothing {
     let dest = $sb.out | path join tree
-    module-write $sb sim/fetched $"export def link [cfg: record] { [\(fetch-file ($archive.url | to nuon) ($archive.sha256 | to nuon) ($dest | to nuon) --extract tree\)] }"
+    module-write $sb sim/fetched $"export def link [cfg: record] { [\(fetch-file ($archive.url | to nuon) ($archive.sha256 | to nuon) ($dest | to nuon) --extract ($member | to nuon)\)] }"
 }
 
 def fetch [sb: record]: nothing -> list<record> {
@@ -321,40 +322,112 @@ def fetch [sb: record]: nothing -> list<record> {
     # what a run killed mid-extract leaves beside dest
     let stale = $sb.out | path join tree.dot-extract
     mkdir ($stale | path join tree)
+    "stale\n" | save ($stale | path join tree stale.txt)
     let deleted_apply = dot $sb [apply]
     let restored = text-of $file
+    let leftover = $sb.out | path join tree stale.txt | path exists
     fetch-module $sb (archive-make $sb v2 "two\n")
     let bumped = dot $sb [apply]
+    let bumped_text = text-of $file
+    fetch-module $sb (archive-make $sb v3 "three\n") no-such-member
+    let missing = dot $sb [apply]
     [
         (check "fetch: first apply extracts the member" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
         (check "fetch: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "fetch: apply restores a deleted dest" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
-        (check "fetch: a killed run's extract dir is cleared" [] (glob $"($sb.out)/*.dot-*"))
-        (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
+        (check "fetch: a killed run's extract dir is not merged into dest" false $leftover)
+        (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: $bumped_text})
+        (check "fetch: a missing member fails its module, the old dest kept" {exit: $EXIT_FAILED, text: "two\n"} {exit: $missing.exit_code, text: (text-of $file)})
+        (check "fetch: the failure names its module" true (failures-of $sb | any { str starts-with "sim/fetched" }))
+        (check "fetch: no extract dir left, failed or not" [] (glob $"($sb.out)/*.dot-*"))
     ]
 }
 
-# a dependency that makes what its dependent reads, as d2launcher's LoD base for pd2
-const MAKER = 'export def link [cfg: record] { [(exec base [touch ($env.HOME | path join out base)] --creates ($env.HOME | path join out base))] }'
+# A repo of two commits, file.txt "one" then "two", beside the scenario: their hashes.
+def repo-make [sb: record]: nothing -> list<string> {
+    let src = $sb.sim | path join src
+    ^git init --quiet $src
+    # a pin that is not the tip is fetched by its hash
+    ^git -C $src config uploadpack.allowAnySHA1InWant true
+    ["one\n" "two\n"] | each {|text|
+        $text | save --force ($src | path join file.txt)
+        ^git -C $src add file.txt
+        ^git -C $src ...$GIT commit --quiet --message $text
+        ^git -C $src rev-parse HEAD | str trim
+    }
+}
+
+def fetch-git-module [sb: record, commit: string]: nothing -> nothing {
+    let url = $"file://($sb.sim | path join src)"
+    module-write $sb sim/cloned $"export def link [cfg: record] { [\(fetch-git ($url | to nuon) ($commit | to nuon) ($sb.out | path join checkout | to nuon)\)] }"
+}
+
+def fetch-git [sb: record]: nothing -> list<record> {
+    let checkout = $sb.out | path join checkout
+    let file = $checkout | path join file.txt
+    let commits = repo-make $sb
+    fetch-git-module $sb $commits.0
+    let first = dot $sb [apply]
+    let fetched = text-of $file
+    let again = dot $sb [plan]
+    rm --recursive $checkout
+    let deleted_apply = dot $sb [apply]
+    let restored = text-of $file
+    # a commit made in the checkout moves it off its pin; an unchanged module is fresh and never looks, so its file
+    # changes beside the pin, as any edit of a module does
+    "moved\n" | save --force $file
+    ^git -C $checkout ...$GIT commit --quiet --all --message moved
+    "# edited\n" | save --append ($sb.repo | path join configs sim cloned mod.nu)
+    let moved_apply = dot $sb [apply]
+    let moved_back = text-of $file
+    fetch-git-module $sb $commits.1
+    let bumped = dot $sb [apply]
+    [
+        (check "fetch-git: first apply checks out the pin" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
+        (check "fetch-git: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
+        (check "fetch-git: apply restores a deleted checkout" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
+        (check "fetch-git: an evaluated module returns a checkout moved off its pin" {exit: $EXIT_OK, text: "one\n"} {exit: $moved_apply.exit_code, text: $moved_back})
+        (check "fetch-git: a new pin checks out its commit" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
+    ]
+}
+
+# a dependency that makes what its dependent reads, as d2launcher's LoD base for pd2; VERSION is what it writes
+const MAKER = 'export def link [cfg: record] {
+    let base = $env.HOME | path join out base
+    [(exec base [sh -c "echo VERSION > \"$0\"" $base] --creates $base --key "VERSION")]
+}'
+# each evaluation leaves a line in reader.evals
 const READER = 'export const meta = {deps: [sim/maker]}
 export def link [cfg: record] {
-    if not ($env.HOME | path join out base | path exists) { return [] }
-    [(file-text ($env.HOME | path join out reader.txt) "read\n")]
+    "eval\n" | save --append ($env.DOT_SIM_DIR | path join reader.evals)
+    let base = $env.HOME | path join out base
+    if not ($base | path exists) { return [] }
+    [(file-text ($env.HOME | path join out reader.txt) (open --raw $base))]
 }'
 const BYSTANDER = 'export const meta = {deps: [sim/maker]}
 export def link [cfg: record] { [(file-text ($env.HOME | path join out bystander.txt) "by\n")] }'
 
 def replan [sb: record]: nothing -> list<record> {
-    module-write $sb sim/maker $MAKER
+    let reader = $sb.out | path join reader.txt
+    let evals = {|| text-of ($sb.sim | path join reader.evals) | default "" | lines | length }
+    module-write $sb sim/maker ($MAKER | str replace --all VERSION v1)
     module-write $sb sim/reader $READER
     module-write $sb sim/bystander $BYSTANDER
     let first = dot $sb [apply]
-    let read = text-of ($sb.out | path join reader.txt)
+    let read = text-of $reader
     let again = dot $sb [plan]
+    let before_idle = do $evals
+    let idle = dot $sb [apply]
+    let idle_evals = (do $evals) - $before_idle
+    # only the dependency changes: its dependent is fresh, so replanned or left stale
+    module-write $sb sim/maker ($MAKER | str replace --all VERSION v2)
+    let bumped = dot $sb [apply]
     [
-        (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "read\n"} {exit: $first.exit_code, text: $read})
+        (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "v1\n"} {exit: $first.exit_code, text: $read})
         (check "replan: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "replan: a dependent unaffected by it is still written" "by\n" (text-of ($sb.out | path join bystander.txt)))
+        (check "replan: an apply that changes nothing evaluates no dependent" {exit: $EXIT_OK, evals: 0} {exit: $idle.exit_code, evals: $idle_evals})
+        (check "replan: a dependency's change reaches its fresh dependent in one apply" {exit: $EXIT_OK, text: "v2\n"} {exit: $bumped.exit_code, text: (text-of $reader)})
     ]
 }
 
@@ -475,6 +548,7 @@ def main [...only: string, --keep] {
             {name: scheduler, groups: [sim late], run: {|sb| scheduler $sb }}
             {name: network, groups: [sim], run: {|sb| network $sb }}
             {name: fetch, groups: [sim], run: {|sb| fetch $sb }}
+            {name: fetch-git, groups: [sim], run: {|sb| fetch-git $sb }}
             {name: replan, groups: [sim], run: {|sb| replan $sb }}
             {name: bounds, groups: [sim], run: {|sb| bounds $sb }}
             {name: lock, groups: [sim], run: {|sb| lock $sb }}

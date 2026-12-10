@@ -32,7 +32,7 @@ def token-check [url: string, file: path]: nothing -> nothing {
     }
 }
 
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     let url = $HOMELAB.monitoring.grafana
     let file = $TOKEN_MOUNT | path join $TOKEN_NAME
     token-check $url $file

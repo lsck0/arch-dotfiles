@@ -444,16 +444,21 @@ def --wrapped internal [...args: string]: nothing -> list<string> {
 export def fetch-file [url: string, sha256: string, dest: path, --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration]: nothing -> list<record> {
     let extract = if $extract == null { [] } else { [--extract $extract] }
     let in_place = if $in_place { [--in-place] } else { [] }
-    # declared even when done: --creates records dest, so a dest deleted later re-evaluates the module and fetches again;
-    # --key reruns a changed pin whose old dest is still there
     let done = fetch-file-done $sha256 $dest
-    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...$in_place) --creates $dest --key $sha256 --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
+    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...$in_place) --creates $dest --key (fetch-key $sha256 $done) --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
 }
 
 # Checks out url at a pinned commit into dir.
 export def fetch-git [url: string, commit: string, dir: path]: nothing -> list<record> {
     let done = fetch-git-done $commit $dir
-    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --creates $dir --key $commit --done=$done --network=(not $done))]
+    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --creates $dir --key (fetch-key $commit $done) --done=$done --network=(not $done))]
+}
+
+# A fetch is declared even when done: --creates records dest, so a dest deleted later re-evaluates its module. Only
+# --done may say done: a due fetch's key never equals the recorded one, which the pass after it ran rewrites as done,
+# else an existing dest and the same pin would skip a checkout that moved off its commit.
+def fetch-key [pin: string, done: bool]: nothing -> string {
+    $"($pin) (if $done { 'done' } else { 'due' })"
 }
 
 # A system group as a sysusers.d file, created by systemd-sysusers (native, idempotent); members: the logins put in it.

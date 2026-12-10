@@ -41,7 +41,7 @@ def commands-all []: nothing -> table {
 }
 
 # candidates for the last of <words> (the words after `dot`), one `value<tab>description` per line
-def --wrapped "main complete" [...words: string]: nothing -> nothing {
+def --wrapped "main complete" [...words]: nothing -> nothing {
     complete-run (commands-all) $words
 }
 

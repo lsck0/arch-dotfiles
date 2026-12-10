@@ -9,7 +9,7 @@ const ALL_TOOLSETS = "Engine/Plugins/Experimental/Toolsets/AllToolsets/AllToolse
 # both pull in the GameFeatures runtime, which logs load errors in every project without its asset manager rule
 const TOOLSETS_SKIPPED = [GameFeaturesToolset ConversationToolset]
 
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     # 5.8's sdl3 wayland driver renders at 1x and the compositor stretches it (blurry)
     $env.SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY = "1"
     let engine = [$env.UE_ROOT? (xdg data unreal-engine)] | compact --empty

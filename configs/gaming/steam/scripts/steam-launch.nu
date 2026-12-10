@@ -24,7 +24,7 @@ def --env stash-load [stash: path]: nothing -> nothing {
 }
 
 # Steam in group vpn-bypass after one key touch via games-run; unasked with no vpn up or Steam already running.
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     let stash = xdg runtime $STASH_NAME
     if (^id -gn | str trim) == $GROUP {
         if ($stash | path exists) { stash-load $stash }

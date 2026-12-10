@@ -7,7 +7,7 @@ const DEFAULTS = {bg: "#101010", fg: "#d0d0d0", c2: "#5f87af"}
 const LIST_LINES = 15
 
 # bemenu styled from the wallust palette and the theme's font; arguments go to bemenu.
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     let p = palette-rgb picker | default ($DEFAULTS | update cells { hex-to-rgb })
     let font = font-load
     let surface = $p.bg | condition-bg

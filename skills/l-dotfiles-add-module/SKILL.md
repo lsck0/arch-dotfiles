@@ -84,7 +84,8 @@ These hold for every module, and lint checks most of them.
   plain `def` or `const`, and lint checks it.
 - A module is evaluated again only when its input hash changes. The hash covers its dir, the files it imports, of
   `scripts/lib` only what its evaluation loads, its packages' versions, `meta.inputs`, the platform facts and profile
-  capabilities. The `scripts/lib` part is `lib-stamp` in `scripts/lib/pipeline.nu`.
+  capabilities. The `scripts/lib` part is `lib-stamp` in `scripts/lib/pipeline.nu`. Within a run it is evaluated again
+  once a module its `meta.deps` names changed something earlier in that run; `dot plan` shows the evaluation before it.
 - A verb returns declarations nested to any depth. null and `[]` add nothing. An optional entry is
   `(if <cond> { decl })`, never `else { [] }` or a trailing `| compact`. A value other code consumes, through `++`,
   `append` or a spread, still needs its `else`.

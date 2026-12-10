@@ -37,7 +37,7 @@ def restrict-disable []: nothing -> nothing {
     }
 }
 
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     if ($args | get --optional 0) in ["-h" "--help"] {
         print "usage: obsidian-launch [args...]: start obsidian with restricted mode off, so its community plugins load"
         return

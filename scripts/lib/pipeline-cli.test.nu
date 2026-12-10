@@ -35,6 +35,11 @@ def main []: nothing -> nothing {
     let unknown = script-run $DOT [apply no-such/module]
     assert equal $unknown.exit_code 2 "dot apply of an unknown module is misuse"
     assert str contains $unknown.stderr "dot: error: no module no-such/module" "dot apply of an unknown module names it"
+    # nu parses a script's argv: a nuon literal must still reach dot set as a word, not fail to parse in dot.nu
+    for literal in ["false" "true" "null"] {
+        let typed = script-run $DOT [set no-such/module.key $literal]
+        assert str contains $typed.stderr "dot: error: no module no-such/module" $"dot set takes ($literal) as a value"
+    }
     let contradiction = script-run $DOT [apply --system core/btop]
     assert equal $contradiction.exit_code 2 "dot apply --system with a module is misuse"
 }

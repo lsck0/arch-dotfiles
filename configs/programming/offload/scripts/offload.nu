@@ -491,10 +491,14 @@ def "main forward" [service: string, --port: int]: nothing -> nothing {
     if $config.role == $OFFLOAD_ROLE_TARGET {
         die $"($service) is local here: http://($LOOPBACK):($config.forwards | get $service)"
     }
-    connect $config
     let local = $spec | split row ":" | get 1
+    # this machine's own llm group listens on the same port (ollama.socket): ssh would only warn and forward nothing
+    if (^ss -Hltn $"sport = :($local)" | str trim) != "" {
+        die $"($LOOPBACK):($local) is taken here, by the local ($service).socket or another listener; pass --port"
+    }
+    connect $config
     print --stderr $"offload: ($service) on http://($LOOPBACK):($local) until ctrl-c"
-    exec ssh ...(ssh-base $config) -N -L $spec $config.host
+    exec ssh ...(ssh-base $config) -o ExitOnForwardFailure=yes -N -L $spec $config.host
 }
 
 # The peer's state without waking it: on a client the target's reach and jobs, on the target the jobs and their clients.

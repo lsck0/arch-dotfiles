@@ -2,7 +2,7 @@
 const NOT_FOUND = 127
 
 # Run <tool> [args...] in a tmux popup, -e with the pane dir's direnv env; a missing tool waits for a key.
-def --wrapped main [...argv: string]: nothing -> nothing {
+def --wrapped main [...argv]: nothing -> nothing {
     let direnv = $argv.0? == "-e"
     if $direnv {
         let exported = do { ^direnv export json } | complete | get stdout

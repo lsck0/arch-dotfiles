@@ -43,6 +43,8 @@ const CANCEL_PREFIX = "dot-cancel-"
 const CANCEL_STALE = 1day
 # a module's run result before it ran anything
 const RESULT_NONE = {ok: true, pending: null, log: "", outcomes: [], error: null}
+# outcomes that leave disk as it was: no dependent planned before them needs evaluating again
+const UNCHANGED_KINDS = [skip record forget drift unreadable]
 # a planned row of a module outside the graph: one gone from the repo, or one whose mod.nu does not parse
 const ROW_OUTSIDE = {
     after: [], deps: [], level: 0, serial: false, lock: null, cfg: {}, options: {}, force: false, pending: null, native: true, skipped: false
@@ -521,7 +523,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
     let planned_by = $planned | each {|p| [$p.id $p] } | into record
     let rows = $graph | each {|m|
         let native = $natives_by | get --optional $m.id
-        let row = {id: $m.id, dir: $m.dir, after: $m.after, deps: $m.meta.deps, level: $m.level, serial: $m.meta.serial, lock: $m.meta.lock, cfg: $m.cfg, options: $m.options, force: $force, pending: null}
+        let row = {id: $m.id, dir: $m.dir, meta: $m.meta, after: $m.after, deps: $m.meta.deps, level: $m.level, serial: $m.meta.serial, lock: $m.meta.lock, cfg: $m.cfg, options: $m.options, force: $force, pending: null}
         if $native == null {
             $row | merge {native: false, skipped: false, input: "", prev: [], actions: [], error: null}
         } else if $m.id in $fresh {
@@ -557,7 +559,11 @@ def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
     # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
     mut actions = if not ($m.replan? | default false) { $m.actions } else {
         let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) | first
-        if $again.error != null { error make {msg: $again.error} }
+        if $again.error != null {
+            # its record may still say converged, and next run nothing replans it: cleared, so that run evaluates it
+            state-read $m.id $verb | update input "" | to nuon | save-atomic (state-path $m.id $verb)
+            error make {msg: $again.error}
+        }
         $again.actions
     }
     mut prev = $m.prev
@@ -608,7 +614,8 @@ def module-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
         span $m.id {module: $m.id, verb: $verb} {
             if not $m.native or ($m.skipped and not ($m.replan? | default false)) {
                 $RESULT_NONE
-            } else if $m.error != null {
+            } else if $m.error != null and not ($m.replan? | default false) {
+                # a replan evaluates it again: its error may have been the missing thing the dependency just made
                 $RESULT_NONE | merge {ok: false, error: $m.error}
             } else {
                 try { native-run $ctx $m $verb $args } catch {|e| $RESULT_NONE | merge {ok: false, error: (cause-text (cause-from-error $e))} }
@@ -683,7 +690,8 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
             continue
         }
         let after_changed = $changed
-        let ready = $ready | each {|m| if ($m.after | any {|a| $a in $after_changed }) { $m | upsert replan true } else { $m } }
+        # its own meta.deps, not after: after holds whole groups and all of base, whose volatile steps change every run
+        let ready = $ready | each {|m| if ($m.deps | any {|d| $d in $after_changed }) { $m | upsert replan true } else { $m } }
         # nothing to run (unchanged, or packages only): done here, a job each would cost more than all of them
         let instant = $ready | where {|m| (not $m.native or ($m.skipped and not ($m.replan? | default false))) and $m.error == null }
         if ($instant | is-not-empty) {
@@ -739,7 +747,8 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         let state = if not $result.ok { "failed" } else if $result.pending? != null { "pending" } else { "ok" }
         if $state == "pending" { log-note $"($result.id): pending, ($result.pending)" {module: $result.id} }
         $done = $done | insert $result.id $state
-        if ($result.outcomes? | default [] | any {|o| $o.ok and $o.kind != skip }) { $changed = $changed | append $result.id }
+        # only an action that ran: a pending exec, a forget or a kept drift changed nothing a dependent reads
+        if ($result.outcomes? | default [] | any {|o| $o.ok and $o.pending? == null and $o.kind not-in $UNCHANGED_KINDS }) { $changed = $changed | append $result.id }
         $waiting = waiting-release $waiting $dependents [$result.id]
         $results = $results | append $result
         if not $result.ok and ($env.FAILURES_FILE? | is-not-empty) {

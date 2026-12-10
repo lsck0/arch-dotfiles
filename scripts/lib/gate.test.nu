@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each pattern flags its cases and leaves the lines it must leave alone; simulation knobs stay out of the engine.
-use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs]
+use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs wrapped-typed-find]
 use std/assert
 
 const REPO = path self ../..
@@ -142,6 +142,29 @@ def sim-knobs-check [] {
     assert equal (lint-sim-knobs) [] "sim knobs: the repo's engine branches on one"
 }
 
+# A wrapped main's typed parameter is a finding wherever its signature sits; a helper or an untyped rest none.
+def wrapped-typed-check [] {
+    # assembled, so this file's own lines are no wrapped main
+    let def = "def --wrapped"
+    let cases = [
+        [name text wants];
+        ["typed rest" $"($def) main [...args: string] {" [1]]
+        ["untyped rest" $"($def) main [...args] {" []]
+        ["flag before --wrapped" $"def --env --wrapped main [...args: string] {" [1]]
+        ["subcommand, path rest" $"($def) \"main set\" [...coords: path] {" [1]]
+        ["typed positional over lines" $"let a = 1\n($def) main [\n    target: string\n    ...args\n] {" [2]]
+        ["typed flag only" $"($def) main [...args, --port: int] {" []]
+        ["completer" $"($def) main [...a: string@words, --x] {" [1]]
+        ["a helper" $"($def) helper [...args: string] {" []]
+        ["type in a comment" $"($def) main [...args # note: string\n] {" []]
+        ["any" $"($def) main [...rest: any] {" []]
+    ]
+    for c in $cases {
+        let got = wrapped-typed-find $c.text
+        assert equal $got $c.wants $"wrapped main, ($c.name): got lines ($got | to nuon), wants ($c.wants | to nuon)"
+    }
+}
+
 # A bare word in an interpolation is a call nu makes at runtime; real calls, escapes and plain strings pass.
 def interpolation-check [] {
     let cases = [
@@ -170,6 +193,7 @@ print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
 def main [] {
     interpolation-check
     sim-knobs-check
+    wrapped-typed-check
     platform-options-check
     test-warnings-check
     pitfalls-check

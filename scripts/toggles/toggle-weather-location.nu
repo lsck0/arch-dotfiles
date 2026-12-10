@@ -107,7 +107,7 @@ def resolve []: nothing -> string {
     "none"
 }
 
-def --wrapped "main set" [...coords: string] {
+def --wrapped "main set" [...coords] {
     let parts = if ($coords | length) == 1 { $coords.0 | split row "," } else { $coords | first 2 }
     if ($parts | length) != 2 or ($parts | any { $in !~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' }) {
         error make {msg: "usage: toggle-weather-location.nu set <lat> <lon> (decimal degrees)"}

@@ -5,7 +5,7 @@ const SERVER = "hollywood"
 # hollywood calls tmux and byobu by name, so both resolve to the private server
 const SHIM = $"#!/bin/sh\nexec /usr/bin/tmux -L ($SERVER) -f /dev/null \"$@\"\n"
 
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     if ($args | get --optional 0) in ["-h" "--help"] { print "usage: hollywood-run [args...]: hollywood on a private tmux server"; return }
     let bin = $env.XDG_RUNTIME_DIR | path join hollywood-run
     mkdir $bin

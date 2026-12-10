@@ -61,7 +61,7 @@ def pipeline-cli [...args: string]: nothing -> nothing {
 }
 
 # this machine as code; `dot sync` brings it to what the repo prescribes
-def --wrapped main [...args: string]: nothing -> nothing {
+def --wrapped main [...args]: nothing -> nothing {
     let word = $args | get --optional 0
     if $word == null or $word in [--help -h help] {
         print $USAGE
@@ -456,7 +456,7 @@ def "main secrets audit rotated" [...paths: path]: nothing -> nothing { guarded 
 def "main secrets audit drilled" []: nothing -> nothing { guarded audit { audit-drilled } }
 
 # plumbing for scripts, units and completion; dot internal --help
-def --wrapped "main internal" [...args: string]: nothing -> nothing {
+def --wrapped "main internal" [...args]: nothing -> nothing {
     if ($args | get --optional 0) in [complete completions] {
         $env.DOT_COMMANDS = command-table | to nuon
     }
