@@ -95,16 +95,12 @@ Item {
 
   function appRows() {
     if (!root.appLibrary) return []
-    var entries = root.appLibrary.sortedEntries(root.modeQuery)
-    var out = []
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]
-      const name = AppSearch.entryName(e)
-      const sub = AppSearch.entrySubtext(e)
-      const icon = root.appLibrary.iconSource(e.icon)
-      out.push(root.row("app", "\u{f08c6}", name, sub.toLowerCase() === name.toLowerCase() ? "" : sub, e, root.brokenIcons[icon] ? "" : icon))
-    }
-    return out
+    return root.appLibrary.sortedEntries(root.modeQuery).map(function (entry) {
+      const name = AppSearch.entryName(entry)
+      const sub = AppSearch.entrySubtext(entry)
+      const icon = root.appLibrary.iconSource(entry.icon)
+      return root.row("app", "\u{f08c6}", name, sub.toLowerCase() === name.toLowerCase() ? "" : sub, entry, root.brokenIcons[icon] ? "" : icon)
+    })
   }
 
   // icon: an icon file shown instead of the glyph, apps and windows only; keys: the keybind rows' hint
@@ -223,10 +219,7 @@ Item {
   }
 
   function bindKeys(bind) {
-    var parts = []
-    for (let i = 0; i < root.modifierBits.length; i++) {
-      if (bind.modmask & root.modifierBits[i][0]) parts.push(root.modifierBits[i][1])
-    }
+    var parts = root.modifierBits.filter(function (bit) { return bind.modmask & bit[0] }).map(function (bit) { return bit[1] })
     const key = String(bind.key || "")
     parts.push(bind.catch_all ? "ANY"
       : root.keyNames[key] || key.toUpperCase() || root.keycodeNames[bind.keycode] || "CODE:" + bind.keycode)

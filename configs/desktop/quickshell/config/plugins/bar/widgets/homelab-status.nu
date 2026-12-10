@@ -199,28 +199,23 @@ export def minecraft-from [series: record]: nothing -> list<record> {
         let current = $acc | get -o $server
         if $row.value == 1 { $acc | upsert $server ($row.metric.phase? | default unknown) } else if $current == null { $acc | upsert $server unknown } else { $acc }
     }
-    let players = $series.players | by-server
-    let dimension_tps = $series.dimensionTps | by-server
-    let tick_mean = $series.tickMean | by-server
-    let mem_used = $series.memUsed | by-server
-    let mem_limit = $series.memLimit | by-server
-    let metrics_up = $series.metricsUp | by-server
-    let failures = $series.startFailures | by-server
+    # every other series as server -> value
+    let by = $series | reject phase | items {|name, rows| {$name: ($rows | by-server)} } | into record
     $phases | items {|server, phase|
         let running = $phase == running
-        let measured = $running and ($metrics_up | get -o $server) == 1
-        let tick_ms = $tick_mean | get -o $server
-        let tps = if not $measured { null } else if $server in $dimension_tps { $dimension_tps | get $server } else if $tick_ms != null and $tick_ms > 0 {
+        let measured = $running and ($by.metricsUp | get -o $server) == 1
+        let tick_ms = $by.tickMean | get -o $server
+        let tps = if not $measured { null } else if $server in $by.dimensionTps { $by.dimensionTps | get $server } else if $tick_ms != null and $tick_ms > 0 {
             [$MC_TICKS_PER_S ($MS_PER_S / $tick_ms)] | math min
         }
         {
             name: $server
             phase: $phase
-            players: ($players | get -o $server | default 0 | into int)
+            players: ($by.players | get -o $server | default 0 | into int)
             tps: (if $tps != null { $tps | math round --precision 1 })
-            memUsedBytes: (if $measured { $mem_used | get -o $server })
-            memLimitBytes: (if $measured { $mem_limit | get -o $server })
-            startFailures: ($failures | get -o $server | default 0 | math ceil | into int)
+            memUsedBytes: (if $measured { $by.memUsed | get -o $server })
+            memLimitBytes: (if $measured { $by.memLimit | get -o $server })
+            startFailures: ($by.startFailures | get -o $server | default 0 | math ceil | into int)
         }
     } | sort-by {|s| if $s.phase == running { 0 } else { 1 } } name
 }

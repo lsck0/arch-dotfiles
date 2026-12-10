@@ -37,13 +37,12 @@ export def mode-normalize [mode: string]: nothing -> string {
     $"($parsed.w)x($parsed.h)@($hz)"
 }
 
-def transform-swaps-axes [transform: int]: nothing -> bool { $transform mod 2 == 1 }
-
 # The monitor's size in the layout's logical pixels: its mode over its scale, turned with its transform.
 export def monitor-logical-size [monitor: record]: nothing -> record {
     let width = $monitor.width / $monitor.scale | math round | into int
     let height = $monitor.height / $monitor.scale | math round | into int
-    if (transform-swaps-axes ($monitor.transform? | default 0)) { {width: $height, height: $width} } else { {width: $width, height: $height} }
+    # an odd transform turns the monitor a quarter
+    if ($monitor.transform? | default 0) mod 2 == 1 { {width: $height, height: $width} } else { {width: $width, height: $height} }
 }
 
 # Where a monitor goes to sit beside another, edges touching, top or left edges aligned.
@@ -94,7 +93,7 @@ def persisted-update [changes: list<record>]: nothing -> nothing {
 }
 
 # In saved order, as they ran live: else a scale saved before a mirror would undo it.
-def reapply []: nothing -> nothing {
+def "main reapply" [] {
     let saved = [layout scale] | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
         | sort-by {|file| ls --directory $file | get 0.modified }
         | each { open --raw $in | split row --number 2 " " } | where { $in.0 == (hyprland-instance) } | each { $in.1 }
@@ -140,7 +139,7 @@ def scale-set [name: string, scale: string]: nothing -> nothing {
     notify "Monitor scale" $"($name) at ($scale)x"
 }
 
-def layout-set [name: string, action: string, source: string]: nothing -> nothing {
+def "main layout" [name: string, action: string, source: string = ""] {
     let monitor = monitor-get $name
     let scale = if $monitor.scale > 0 { $monitor.scale | into string } else { "auto" }
     let active = monitors-live --all | where { monitor-is-active $in }
@@ -169,7 +168,7 @@ def monitor-active [name: string]: nothing -> record {
 }
 
 # A new mode can leave the scale not dividing it: hyprland then picks a near one, which is what gets saved.
-def mode-set [name: string, mode: string]: nothing -> nothing {
+def "main mode" [name: string, mode: string] {
     let monitor = monitor-active $name
     let mode = mode-normalize $mode
     if $mode not-in ($monitor.availableModes | each { mode-normalize $in }) {
@@ -181,7 +180,7 @@ def mode-set [name: string, mode: string]: nothing -> nothing {
     notify "Monitor mode" $"($name) at ($mode) Hz"
 }
 
-def position-set [name: string, relation: string, other: string]: nothing -> nothing {
+def "main position" [name: string, relation: string, other: string] {
     if $name == $other { error make {msg: "a monitor is placed beside another one"} }
     let monitor = monitor-active $name
     let target = monitor-active $other
@@ -213,9 +212,6 @@ def "main list" [] {
 
 def "main set" [scale: string, monitor?: string] { scale-check $scale; scale-set ($monitor | default (monitor-default)) $scale }
 def "main live" [scale: string, monitor?: string] { scale-check $scale; scale-apply ($monitor | default (monitor-default)) $scale }
-def "main layout" [monitor: string, action: string, source: string = ""] { layout-set $monitor $action $source }
-def "main mode" [monitor: string, mode: string] { mode-set $monitor $mode }
-def "main position" [monitor: string, relation: string, other: string] { position-set $monitor $relation $other }
 
 def "main toggle" [] {
     let monitor = monitor-default
@@ -223,6 +219,5 @@ def "main toggle" [] {
     scale-set $monitor ($SCALES | where ($it | into float) > $current + $SCALE_TOLERANCE | get 0? | default $SCALES.0)
 }
 
-def "main reapply" [] { reapply }
 # Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout (this session); bare: get
 def main [] { main get }

@@ -12,7 +12,7 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   owner's `configs/secrets/yubikey` module, mapped to the logins in `/var/lib/dotfiles/owners`, never by name. sudo's
   stack opens with a terminal gate (`TTY_LINE`): a process without a terminal gets no factor at all, so an agent's
   tool shell cannot raise a touch request nobody sees; one that allocates a pty (`script`, a multiplexer pane) passes.
-  `sudo`'s `05-timestamp` pins the per-terminal cache (15 min). Without systemd-homed enabled, `system-auth` loses
+  `pam`'s sudoers `05-timestamp` pins the per-terminal cache (15 min). Without systemd-homed enabled, `system-auth` loses
   pambase's `pam_systemd_home` lines (each a failing home1 bus activation), kept as `.pre-homed.bak` until homed is on.
   `faillock.conf` (6 failures, 120 s) is one tally for sudo, polkit, the lock screen and ly; the lock screen's
   fingerprint service exists only where `has-fprint`.
@@ -44,7 +44,7 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   verb) get a reset unless their uid is a desktop owner's; the unit fills `owner_uid` at start from
   `/var/lib/dotfiles/owners`, every login's uid (1000 to 59999) on a machine without an owner. A new owner counts from
   the next start or reload of `fw-devtools.service`, and a port whose module goes leaves the set then.
-- `powercap`: `powercap-watts.service` writes the RAPL package draw as whole watts to `/run/powercap/watts` for the
+- `hardware`: `powercap-watts.service` writes the RAPL package draw as whole watts to `/run/powercap/watts` for the
   bar, `energy_uj` stays root-only; a udev rule starts it once `intel_rapl_msr` loads.
 - `xdg`: the `$HOME` rules are the root `AGENTS.md`'s. A `RECLAIM` row names the file that shows its tool is installed
   (`program`, also a `meta.inputs` entry); its link and target dir wait for that file, so a machine without the tool

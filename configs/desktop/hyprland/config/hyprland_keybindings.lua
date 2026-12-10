@@ -29,11 +29,9 @@ local function app(cmd)
     return hl.dsp.exec_cmd("uwsm-app -- " .. cmd)
 end
 
--- base/xdg's first default app of a kind, by desktop entry; none set, no bind
+-- base/xdg's first default app of a kind, by desktop entry; none set, false: no bind
 local function default_app(keys, entry, kind)
-    if entry then
-        hl.bind(mod .. keys, app(entry.desktop), { description = kind .. " (" .. entry.name .. ")" })
-    end
+    return entry and { mod .. keys, app(entry.desktop), kind .. " (" .. entry.name .. ")" } or false
 end
 
 local function helper(cmd)
@@ -42,6 +40,11 @@ end
 
 local function media_key(action)
     return hl.dsp.exec_cmd(shell_bin("qs-media-key") .. " " .. action)
+end
+
+local function screenshot(keys, target, what)
+    local command = hl.dsp.exec_cmd(hypr_script("screenshot.nu") .. " " .. target)
+    return { keys, command, "screenshot " .. what .. " to ~/pictures/screenshots and the clipboard" }
 end
 
 -- Obs hotkeys only fire while obs is focused on wayland; timeout covers obs closed.
@@ -54,181 +57,164 @@ local function obs_command(cmd)
     )
 end
 
-hl.bind(mod .. " + SHIFT + e", quickshell_toggle("powermenu"), { description = "power menu" })
-for _, shot in ipairs({
-    { "Print", "region", "a region" },
-    { mod .. " + SHIFT + s", "region", "a region" },
-    { "SHIFT + Print", "output", "the focused monitor" },
-    { mod .. " + Print", "window", "the active window" },
-}) do
-    hl.bind(shot[1], hl.dsp.exec_cmd(hypr_script("screenshot.nu") .. " " .. shot[2]), {
-        description = "screenshot " .. shot[3] .. " to ~/pictures/screenshots and the clipboard",
-    })
-end
-hl.bind(
-    mod .. " + ALT + Print",
-    hl.dsp.exec_cmd(hypr_script("record.nu")),
-    { description = "start or stop a screen recording into ~/videos/recordings" }
-)
-hl.bind(mod .. " + SHIFT + y", hl.dsp.exec_cmd("shimejictl stop"), { description = "stop the desktop mascots" })
-hl.bind(mod .. " + F9", obs_command("saveReplay"), { description = "obs: save the replay buffer" })
-hl.bind(mod .. " + SHIFT + F9", obs_command("toggleReplay"), { description = "obs: start or stop the replay buffer" })
--- mangohud's own toggle_hud never sees a key on wayland (gaming/mangohud); non-consuming so editors keep shift+f12
-hl.bind(
-    "SHIFT + F12",
-    hl.dsp.exec_cmd(shell_bin("mangohud-toggle")),
-    { non_consuming = true, description = "show or hide the mangohud overlay" }
-)
--- teamspeak's push-to-talk helper reads X11 keys only: it runs under XWayland (socials/teamspeak) and gets F13 passed
-hl.bind("F13", hl.dsp.pass({ window = "class:(?i)^teamspeak" }), { description = "teamspeak push-to-talk" })
-hl.bind(mod .. " + Tab", quickshell_call("overview", "open"), { description = "overview of workspaces and windows" })
-hl.bind(
-    mod .. " + Return",
-    hl.dsp.exec_cmd(
-        "gdbus call --session --timeout 5 --dest com.mitchellh.ghostty --object-path /com/mitchellh/ghostty --method org.gtk.Actions.Activate new-window '[]' '{}' || uwsm-app -- kitty"
-    ),
-    { description = "terminal (ghostty, kitty when ghostty is down)" }
-)
-hl.bind(mod .. " + SHIFT + Return", app("kitty"), { description = "kitty terminal" })
-default_app(" + a", platform.apps.browser, "browser")
-hl.bind(mod .. " + SHIFT + a", app("qutebrowser"), { description = "qutebrowser" })
-hl.bind(mod .. " + d", quickshell_toggle("appsearch"), { description = "app launcher" })
--- F1, not slash: on the de layout / is SHIFT+7, which moves the window to workspace 7
-hl.bind(mod .. " + F1", quickshell_call("appsearch", "openWith '? '"), { description = "keybind list" })
-hl.bind(
-    mod .. " + SHIFT + d",
-    quickshell_call("notifications", "dismissAll"),
-    { description = "dismiss every notification on screen" }
-)
-hl.bind(
-    mod .. " + ALT + d",
-    hl.dsp.exec_cmd(
-        "cmd=$(bash -c 'compgen -c' | sort -u | " .. hypr_script("picker.nu") .. ' -p run) && uwsm-app -- sh -c "$cmd"'
-    ),
-    { description = "run a command from $PATH (the launcher while quickshell is down)" }
-)
-hl.bind(
-    mod .. " + SHIFT + r",
-    hl.dsp.exec_cmd("$DOTFILES/configs/desktop/quickshell/config/restart.nu"),
-    { description = "restart quickshell" }
-)
--- loginctl, so hypridle's lock_cmd picks quickshell or hyprlock
-hl.bind(mod .. " + Escape", hl.dsp.exec_cmd("loginctl lock-session"), { description = "lock the screen" })
-hl.bind(mod .. " + m", quickshell_call("discord", "toggleMute"), { description = "mute or unmute discord" })
-default_app(" + e", platform.apps.file_manager, "file manager")
-default_app(" + n", platform.apps.editor, "editor")
-hl.bind(
-    mod .. " + SHIFT + n",
-    app(
-        "kitty --class notes-scratch sh -c "
-            .. '\'d="$HOME/sync/notes"; mkdir -p "$d"; exec "${EDITOR:-nvim}" "$d/notes.md"\''
-    ),
-    { description = "notes pad in a floating editor" }
-)
--- the notes are plain markdown in ~/sync/notes: nvim opens on the capture inbox with the folder as its cwd
-hl.bind(
-    mod .. " + ALT + n",
-    app(
-        "kitty --class notes sh -c "
-            .. '\'d="$HOME/sync/notes"; mkdir -p "$d"; cd "$d"; exec "${EDITOR:-nvim}" inbox.md\''
-    ),
-    { description = "notes folder in the editor, on the inbox" }
-)
-hl.bind(
-    mod .. " + i",
-    quickshell_call("appsearch", "openWith '+ '"),
-    { description = "quick capture: task (! reminder, # note)" }
-)
-hl.bind(mod .. " + SHIFT + i", quickshell_call("appsearch", "openWith '! '"), { description = "quick reminder" })
-hl.bind(mod .. " + o", quickshell_toggle("tasks"), { description = "tasks and notes panel" })
-hl.bind(mod .. " + ALT + v", helper(shell_bin("dictate")), { description = "dictation: speak, press again to type it" })
+-- locked keys work on the lock screen too; repeating ones fire again while held
+local LOCKED = { locked = true }
+local LOCKED_REPEATING = { locked = true, repeating = true }
+local NOTES_DIR = 'd="$HOME/sync/notes"; mkdir -p "$d"; '
 
-hl.bind(mod .. " + comma", quickshell_toggle("settings"), { description = "settings window" })
-hl.bind(mod .. " + p", hl.dsp.exec_cmd("hyprpicker -a -n"), { description = "pick a screen color to the clipboard" })
-hl.bind(mod .. " + t", quickshell_call("shell", "summon panel.reminders {}"), { description = "timer and pomodoro" })
-hl.bind(mod .. " + SHIFT + t", app("missioncenter"), { description = "system monitor (mission center)" })
-hl.bind(mod .. " + CTRL + w", helper(shell_bin("qs-wallpaper-picker")), { description = "wallpaper picker" })
-hl.bind(
-    mod .. " + SHIFT + w",
-    helper(shell_bin("qs-wallpaper-picker") .. " --themes"),
-    { description = "theme picker" }
-)
-hl.bind(mod .. " + y", helper(shell_bin("spawn-shimeji")), { description = "spawn a desktop mascot" })
-hl.bind(mod .. " + x", app(hypr_script("boomer.nu")), { description = "magnifier (boomer)" })
-
-hl.bind(mod .. " + q", hl.dsp.exec_cmd(hypr_script("window-close.nu")), {
-    description = "close the window (a gamescope game is killed)",
-})
-hl.bind(mod .. " + space", hl.dsp.window.float({ action = "toggle" }), { description = "float or tile the window" })
-hl.bind(mod .. " + s", hl.dsp.focus({ last = true }), { description = "focus the previous window" })
-hl.bind(
-    mod .. " + f",
-    hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }),
-    { description = "fullscreen the window" }
-)
-hl.bind(mod .. " + v", quickshell_toggle("clipboard"), { description = "clipboard history" })
-hl.bind(
-    mod .. " + u",
-    helper(shell_bin("phone") .. " clipboard --notify"),
-    { description = "clipboard to the phone's clipboard" }
-)
-hl.bind(
-    mod .. " + SHIFT + u",
-    helper(shell_bin("phone") .. " share --notify"),
-    { description = "share the clipboard's files, link or text with the phone" }
-)
-
-hl.bind(mod .. " + g", hl.dsp.layout("togglesplit"), { description = "toggle the split direction" })
-
--- locked: they work on the lock screen too
-local LOCKED_KEYS = {
-    { "XF86AudioPlay", media_key("play-pause"), "play or pause media" },
-    { "XF86AudioMedia", media_key("play-pause"), "play or pause media" },
-    { "XF86AudioPrev", media_key("previous"), "previous track" },
-    { "XF86AudioNext", media_key("next"), "next track" },
-    { "XF86AudioStop", media_key("stop"), "stop media" },
-    { "XF86AudioRaiseVolume", media_key("volume-up"), "volume up", true },
-    { "XF86AudioLowerVolume", media_key("volume-down"), "volume down", true },
-    { "XF86AudioMute", media_key("volume-mute"), "mute the output" },
-    { "XF86AudioMicMute", media_key("mic-mute"), "mute the microphone" },
-    { "XF86MonBrightnessUp", media_key("brightness-up"), "brightness up", true },
-    { "XF86MonBrightnessDown", media_key("brightness-down"), "brightness down", true },
+-- { keys, dispatcher, description, options }, bound in this order, the order the keybind list shows them
+local BINDS = {
+    { mod .. " + SHIFT + e", quickshell_toggle("powermenu"), "power menu" },
+    screenshot("Print", "region", "a region"),
+    screenshot(mod .. " + SHIFT + s", "region", "a region"),
+    screenshot("SHIFT + Print", "output", "the focused monitor"),
+    screenshot(mod .. " + Print", "window", "the active window"),
+    {
+        mod .. " + ALT + Print",
+        hl.dsp.exec_cmd(hypr_script("record.nu")),
+        "start or stop a screen recording into ~/videos/recordings",
+    },
+    { mod .. " + SHIFT + y", hl.dsp.exec_cmd("shimejictl stop"), "stop the desktop mascots" },
+    { mod .. " + F9", obs_command("saveReplay"), "obs: save the replay buffer" },
+    { mod .. " + SHIFT + F9", obs_command("toggleReplay"), "obs: start or stop the replay buffer" },
+    -- mangohud's own toggle_hud never sees a key on wayland (gaming/mangohud); non-consuming so editors keep shift+f12
+    {
+        "SHIFT + F12",
+        hl.dsp.exec_cmd(shell_bin("mangohud-toggle")),
+        "show or hide the mangohud overlay",
+        { non_consuming = true },
+    },
+    -- teamspeak's push-to-talk helper reads X11 keys only: it runs under XWayland (socials/apps) and gets F13 passed
+    { "F13", hl.dsp.pass({ window = "class:(?i)^teamspeak" }), "teamspeak push-to-talk" },
+    { mod .. " + Tab", quickshell_call("overview", "open"), "overview of workspaces and windows" },
+    {
+        mod .. " + Return",
+        hl.dsp.exec_cmd(
+            "gdbus call --session --timeout 5 --dest com.mitchellh.ghostty --object-path /com/mitchellh/ghostty"
+                .. " --method org.gtk.Actions.Activate new-window '[]' '{}' || uwsm-app -- kitty"
+        ),
+        "terminal (ghostty, kitty when ghostty is down)",
+    },
+    { mod .. " + SHIFT + Return", app("kitty"), "kitty terminal" },
+    default_app(" + a", platform.apps.browser, "browser"),
+    { mod .. " + SHIFT + a", app("qutebrowser"), "qutebrowser" },
+    { mod .. " + d", quickshell_toggle("appsearch"), "app launcher" },
+    -- F1, not slash: on the de layout / is SHIFT+7, which moves the window to workspace 7
+    { mod .. " + F1", quickshell_call("appsearch", "openWith '? '"), "keybind list" },
+    { mod .. " + SHIFT + d", quickshell_call("notifications", "dismissAll"), "dismiss every notification on screen" },
+    {
+        mod .. " + ALT + d",
+        hl.dsp.exec_cmd(
+            "cmd=$(bash -c 'compgen -c' | sort -u | "
+                .. hypr_script("picker.nu")
+                .. ' -p run) && uwsm-app -- sh -c "$cmd"'
+        ),
+        "run a command from $PATH (the launcher while quickshell is down)",
+    },
+    {
+        mod .. " + SHIFT + r",
+        hl.dsp.exec_cmd("$DOTFILES/configs/desktop/quickshell/config/restart.nu"),
+        "restart quickshell",
+    },
+    -- loginctl, so hypridle's lock_cmd picks quickshell or hyprlock
+    { mod .. " + Escape", hl.dsp.exec_cmd("loginctl lock-session"), "lock the screen" },
+    { mod .. " + m", quickshell_call("discord", "toggleMute"), "mute or unmute discord" },
+    default_app(" + e", platform.apps.file_manager, "file manager"),
+    default_app(" + n", platform.apps.editor, "editor"),
+    {
+        mod .. " + SHIFT + n",
+        app("kitty --class notes-scratch sh -c '" .. NOTES_DIR .. 'exec "${EDITOR:-nvim}" "$d/notes.md"\''),
+        "notes pad in a floating editor",
+    },
+    -- the notes are plain markdown in ~/sync/notes: nvim opens on the capture inbox with the folder as its cwd
+    {
+        mod .. " + ALT + n",
+        app("kitty --class notes sh -c '" .. NOTES_DIR .. 'cd "$d"; exec "${EDITOR:-nvim}" inbox.md\''),
+        "notes folder in the editor, on the inbox",
+    },
+    { mod .. " + i", quickshell_call("appsearch", "openWith '+ '"), "quick capture: task (! reminder, # note)" },
+    { mod .. " + SHIFT + i", quickshell_call("appsearch", "openWith '! '"), "quick reminder" },
+    { mod .. " + o", quickshell_toggle("tasks"), "tasks and notes panel" },
+    { mod .. " + ALT + v", helper(shell_bin("dictate")), "dictation: speak, press again to type it" },
+    { mod .. " + comma", quickshell_toggle("settings"), "settings window" },
+    { mod .. " + p", hl.dsp.exec_cmd("hyprpicker -a -n"), "pick a screen color to the clipboard" },
+    { mod .. " + t", quickshell_call("shell", "summon panel.reminders {}"), "timer and pomodoro" },
+    { mod .. " + SHIFT + t", app("missioncenter"), "system monitor (mission center)" },
+    { mod .. " + CTRL + w", helper(shell_bin("qs-wallpaper-picker")), "wallpaper picker" },
+    { mod .. " + SHIFT + w", helper(shell_bin("qs-wallpaper-picker") .. " --themes"), "theme picker" },
+    { mod .. " + y", helper(shell_bin("spawn-shimeji")), "spawn a desktop mascot" },
+    { mod .. " + x", app(hypr_script("boomer.nu")), "magnifier (boomer)" },
+    { mod .. " + q", hl.dsp.exec_cmd(hypr_script("window-close.nu")), "close the window (a gamescope game is killed)" },
+    { mod .. " + space", hl.dsp.window.float({ action = "toggle" }), "float or tile the window" },
+    { mod .. " + s", hl.dsp.focus({ last = true }), "focus the previous window" },
+    { mod .. " + f", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }), "fullscreen the window" },
+    { mod .. " + v", quickshell_toggle("clipboard"), "clipboard history" },
+    { mod .. " + u", helper(shell_bin("phone") .. " clipboard --notify"), "clipboard to the phone's clipboard" },
+    {
+        mod .. " + SHIFT + u",
+        helper(shell_bin("phone") .. " share --notify"),
+        "share the clipboard's files, link or text with the phone",
+    },
+    { mod .. " + g", hl.dsp.layout("togglesplit"), "toggle the split direction" },
+    { "XF86AudioPlay", media_key("play-pause"), "play or pause media", LOCKED },
+    { "XF86AudioMedia", media_key("play-pause"), "play or pause media", LOCKED },
+    { "XF86AudioPrev", media_key("previous"), "previous track", LOCKED },
+    { "XF86AudioNext", media_key("next"), "next track", LOCKED },
+    { "XF86AudioStop", media_key("stop"), "stop media", LOCKED },
+    { "XF86AudioRaiseVolume", media_key("volume-up"), "volume up", LOCKED_REPEATING },
+    { "XF86AudioLowerVolume", media_key("volume-down"), "volume down", LOCKED_REPEATING },
+    { "XF86AudioMute", media_key("volume-mute"), "mute the output", LOCKED },
+    { "XF86AudioMicMute", media_key("mic-mute"), "mute the microphone", LOCKED },
+    { "XF86MonBrightnessUp", media_key("brightness-up"), "brightness up", LOCKED_REPEATING },
+    { "XF86MonBrightnessDown", media_key("brightness-down"), "brightness down", LOCKED_REPEATING },
     {
         "SHIFT + XF86MonBrightnessUp",
         media_key("software-brightness-up"),
         "software brightness up (color grading)",
-        true,
+        LOCKED_REPEATING,
     },
     {
         "SHIFT + XF86MonBrightnessDown",
         media_key("software-brightness-down"),
         "software brightness down (color grading)",
-        true,
+        LOCKED_REPEATING,
     },
-    { "XF86KbdBrightnessUp", media_key("kbd-backlight-up"), "keyboard backlight up" },
-    { "XF86KbdBrightnessDown", media_key("kbd-backlight-down"), "keyboard backlight down" },
-    { "XF86KbdLightOnOff", media_key("kbd-backlight-toggle"), "keyboard backlight on or off" },
-    { mod .. " + SHIFT + b", media_key("kbd-backlight-toggle"), "keyboard backlight on or off" },
+    { "XF86KbdBrightnessUp", media_key("kbd-backlight-up"), "keyboard backlight up", LOCKED },
+    { "XF86KbdBrightnessDown", media_key("kbd-backlight-down"), "keyboard backlight down", LOCKED },
+    { "XF86KbdLightOnOff", media_key("kbd-backlight-toggle"), "keyboard backlight on or off", LOCKED },
+    { mod .. " + SHIFT + b", media_key("kbd-backlight-toggle"), "keyboard backlight on or off", LOCKED },
+    -- agent-guard inhibits the lid switch on mains; then an undocked close locks instead of suspending
+    {
+        "switch:on:Lid Switch",
+        hl.dsp.exec_cmd(
+            hypr_script("lid.nu")
+                .. " closed; loginctl show-session -p BlockInhibited --value | grep -qw handle-lid-switch"
+                .. " && loginctl show-session -p Docked --value | grep -qx no && loginctl lock-session"
+        ),
+        "lid closed: internal panel off when docked, lock when inhibited and undocked",
+        LOCKED,
+    },
+    {
+        "switch:off:Lid Switch",
+        hl.dsp.exec_cmd(hypr_script("lid.nu") .. " open"),
+        "lid opened: internal panel back on",
+        LOCKED,
+    },
 }
-for _, key in ipairs(LOCKED_KEYS) do
-    hl.bind(key[1], key[2], { locked = true, repeating = key[4], description = key[3] })
-end
 
--- agent-guard inhibits the lid switch on mains; then an undocked close locks instead of suspending
-hl.bind(
-    "switch:on:Lid Switch",
-    hl.dsp.exec_cmd(
-        hypr_script("lid.nu")
-            .. " closed; loginctl show-session -p BlockInhibited --value | grep -qw handle-lid-switch"
-            .. " && loginctl show-session -p Docked --value | grep -qx no && loginctl lock-session"
-    ),
-    { locked = true, description = "lid closed: internal panel off when docked, lock when inhibited and undocked" }
-)
-hl.bind(
-    "switch:off:Lid Switch",
-    hl.dsp.exec_cmd(hypr_script("lid.nu") .. " open"),
-    { locked = true, description = "lid opened: internal panel back on" }
-)
+-- false entries, a default app that is not installed, bind nothing
+local function bind_all(binds)
+    for _, bind in ipairs(binds) do
+        if bind then
+            local options = { description = bind[3] }
+            for key, value in pairs(bind[4] or {}) do
+                options[key] = value
+            end
+            hl.bind(bind[1], bind[2], options)
+        end
+    end
+end
+bind_all(BINDS)
 
 local DIRECTIONS = {
     { keys = { "h", "Left" }, focus = "left", move = "l", x = -1, y = 0 },

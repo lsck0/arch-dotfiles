@@ -52,42 +52,33 @@ QtObject {
   readonly property int focusBorderWidth: 2
   readonly property int selectedBorderWidth: 2
 
-  function normalStateColor(foreground, accent) { return foreground || Colors.foreground }
-  function hoverStateColor(foreground, accent) { return foreground || Colors.foreground }
-  // selected text stays the foreground; the accent fill and the 2px accent border or bar mark the selection
-  function selectedStateColor(foreground, accent) { return foreground || Colors.foreground }
-  function selectedMarkColor(foreground, accent) { return accent || Colors.accent }
-  function pressedStateColor(foreground, accent) { return accent || Colors.accent }
-  function focusStateColor(foreground, accent) { return accent || Colors.accent }
-  function selectionStateColor(foreground, accent) { return accent || Colors.accent }
+  // resting and hover take the foreground; selection, press and focus the accent. Selected text stays the foreground:
+  // the accent fill and the 2px accent border or bar mark the selection
+  function stateForeground(foreground) { return foreground || Colors.foreground }
+  function stateAccent(accent) { return accent || Colors.accent }
 
-  function normalFillFor(foreground, accent) { return Util.alpha(normalStateColor(foreground, accent), normalFillAlpha) }
-  function hoverFillFor(foreground, accent) { return Util.alpha(hoverStateColor(foreground, accent), hoverFillAlpha) }
-  function selectedFillFor(foreground, accent) { return Util.alpha(selectedMarkColor(foreground, accent), selectedFillAlpha) }
-  function pressedFillFor(foreground, accent) { return Util.alpha(pressedStateColor(foreground, accent), pressedFillAlpha) }
-  function focusFillFor(foreground, accent) { return Util.alpha(focusStateColor(foreground, accent), focusFillAlpha) }
-  function selectionFillFor(foreground, accent) { return Util.alpha(selectionStateColor(foreground, accent), selectionFillAlpha) }
+  function normalFillFor(foreground, accent) { return Util.alpha(stateForeground(foreground), normalFillAlpha) }
+  function hoverFillFor(foreground, accent) { return Util.alpha(stateForeground(foreground), hoverFillAlpha) }
+  function selectedFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), selectedFillAlpha) }
+  function pressedFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), pressedFillAlpha) }
+  function focusFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), focusFillAlpha) }
+  function selectionFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), selectionFillAlpha) }
   // selected text in a field: the selection lies over the focus fill, so the text is conditioned for both stacked
   readonly property real selectionOverFocusAlpha: 1 - (1 - focusFillAlpha) * (1 - selectionFillAlpha)
   function selectionTextFor(foreground, accent) {
-    return Colors.textOnFill(foreground || Colors.foreground, Util.alpha(selectionStateColor(foreground, accent), selectionOverFocusAlpha))
+    return Colors.textOnFill(stateForeground(foreground), Util.alpha(stateAccent(accent), selectionOverFocusAlpha))
   }
-
-  function normalBorderFor(foreground, accent) { return Util.alpha(normalStateColor(foreground, accent), normalBorderAlpha) }
-  function hoverBorderFor(foreground, accent) { return Util.alpha(hoverStateColor(foreground, accent), hoverBorderAlpha) }
 
   readonly property color normalFill: normalFillFor(Colors.foreground, Colors.accent)
   readonly property color hoverFill: hoverFillFor(Colors.foreground, Colors.accent)
   readonly property color selectedFill: selectedFillFor(Colors.foreground, Colors.accent)
   readonly property color pressedFill: pressedFillFor(Colors.foreground, Colors.accent)
   readonly property color focusFill: focusFillFor(Colors.foreground, Colors.accent)
-  readonly property color normalBorderColor: normalBorderFor(Colors.foreground, Colors.accent)
-  readonly property color hoverBorderColor: hoverBorderFor(Colors.foreground, Colors.accent)
+  readonly property color normalBorderColor: Util.alpha(Colors.foreground, normalBorderAlpha)
+  readonly property color hoverBorderColor: Util.alpha(Colors.foreground, hoverBorderAlpha)
 
   function controlFill(focused, hot, foreground, accent) {
-    if (focused) return focusFillFor(foreground || Colors.foreground, accent || Colors.accent)
-    if (hot) return hoverFillFor(foreground || Colors.foreground, accent || Colors.accent)
-    return normalFillFor(foreground || Colors.foreground, accent || Colors.accent)
+    return focused ? focusFillFor(foreground, accent) : hot ? hoverFillFor(foreground, accent) : normalFillFor(foreground, accent)
   }
 
   component RowTokens: QtObject {

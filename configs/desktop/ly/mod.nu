@@ -6,12 +6,7 @@ use ../../base/pam/mod.nu [human-logins]
 export const meta = {packages: {pacman: [ly]}, reads: [core/locale]}
 
 export const options = {
-    clock: {
-        type: string?
-        default: "%H:%M:%S"
-        doc: "The greeter's clock, a strftime format; unset, no clock"
-        label: "Login clock"
-    }
+    clock: {type: string?, default: "%H:%M:%S", doc: "The greeter's clock, a strftime format; unset, no clock", label: "Login clock"}
     session: {
         type: string
         default: "Hyprland"

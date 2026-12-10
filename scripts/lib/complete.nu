@@ -168,6 +168,5 @@ export def completions-run [table: table, shell: string]: nothing -> nothing {
                 ($externs | str join "\n\n")
             ] | str join "\n" | print
         }
-        _ => { error make {msg: $"completions: no shell ($shell), one of zsh nu"} }
     }
 }

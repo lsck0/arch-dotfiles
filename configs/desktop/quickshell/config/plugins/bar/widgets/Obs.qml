@@ -66,6 +66,8 @@ BarWidget {
   readonly property var numberKeys: ["streamSeconds", "recordSeconds", "recordBytes", "congestion", "droppedFrames",
     "dropPct", "fps", "cpu", "memMb", "freeDiskMb", "frameTimeMs", "renderSkipped", "renderTotal", "encoderSkipped",
     "encoderTotal"]
+  // obs-status.nu's output flags, each the property of its name
+  readonly property var flagKeys: ["streaming", "streamReconnecting", "recording", "recordPaused", "virtualcam", "replayBuffer"]
   // the running session, empty while idle
   // a degraded stream says so in the label too, not only by turning from the live to the warn colour
   readonly property string sessionLabel: streamReconnecting ? "RECONNECTING"
@@ -81,13 +83,11 @@ BarWidget {
 
   function mibText(mib) { return Util.bytes((Number(mib) || 0) * Util.bytesPerMib) }
 
+  // a skipped share of one percent or more warns
+  function skippedColor(skipped, total) { return total > 0 && skipped / total >= 0.01 ? Colors.warnText : Colors.menu.text }
+
   function clearSession() {
-    streaming = false
-    streamReconnecting = false
-    recording = false
-    recordPaused = false
-    virtualcam = false
-    replayBuffer = false
+    for (const key of flagKeys) root[key] = false
     bitrateKbps = 0
     recordKbps = 0
     prevStreamBytes = -1
@@ -110,12 +110,7 @@ BarWidget {
       return
     }
     if (!ObsProcess.connected) Quickshell.execDetached([ObsProcess.listenScript, "reconcile"])
-    streaming = payload.streaming === true
-    streamReconnecting = payload.streamReconnecting === true
-    recording = payload.recording === true
-    recordPaused = payload.recordPaused === true
-    virtualcam = payload.virtualcam === true
-    replayBuffer = payload.replayBuffer === true
+    for (const key of flagKeys) root[key] = payload[key] === true
     // outputActive before connected: the other order lifts the censor for a moment on every reconnect mid-stream
     ObsProcess.outputActive = capturing
     ObsProcess.connected = true
@@ -358,210 +353,162 @@ BarWidget {
         }
       }
 
-      Row {
+      // everything below reads a live connection; clearSession zeroes it, so no row inside asks again
+      Column {
         width: parent.width
-        spacing: Style.spacing.xs
+        spacing: Style.spacing.sm
         visible: root.connected
 
-        ActionButton {
-          iconText: root.streaming ? "\u{f1721}" : "\u{f1720}" // md-broadcast_off / md-broadcast
-          text: root.streaming ? "Stop" : "Go live"
-          foreground: root.streaming ? root.liveActionText : Colors.menu.text
-          danger: root.streaming
-          onClicked: root.send({ "cmd": "toggleStream" })
-        }
+        Row {
+          width: parent.width
+          spacing: Style.spacing.xs
 
-        ActionButton {
-          iconText: root.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
-          text: root.recording ? "Stop rec" : "Record"
-          foreground: root.recording ? root.liveActionText : Colors.menu.text
-          danger: root.recording
-          onClicked: root.send({ "cmd": "toggleRecord" })
-        }
+          ActionButton {
+            iconText: root.streaming ? "\u{f1721}" : "\u{f1720}" // md-broadcast_off / md-broadcast
+            text: root.streaming ? "Stop" : "Go live"
+            foreground: root.streaming ? root.liveActionText : Colors.menu.text
+            danger: root.streaming
+            onClicked: root.send({ "cmd": "toggleStream" })
+          }
 
-        ActionButton {
-          enabled: root.recording
-          iconText: root.recordPaused ? "\u{f040a}" : "\u{f03e4}" // md-play / md-pause
-          text: root.recordPaused ? "Resume" : "Pause"
-          foreground: root.recordPaused ? root.recordingActionText : Colors.menu.text
-          onClicked: if (root.recording) root.send({ "cmd": "toggleRecordPause" })
-        }
-      }
+          ActionButton {
+            iconText: root.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
+            text: root.recording ? "Stop rec" : "Record"
+            foreground: root.recording ? root.liveActionText : Colors.menu.text
+            danger: root.recording
+            onClicked: root.send({ "cmd": "toggleRecord" })
+          }
 
-      PanelSeparator { visible: root.connected }
-      PanelSectionHeader { visible: root.connected; text: "SCENES" }
-
-      Flow {
-        width: parent.width
-        spacing: Style.spacing.xs
-        visible: root.connected
-
-        Repeater {
-          model: root.scenes
-
-          delegate: Button {
-            variant: "chip"
-            focusable: true
-            required property string modelData
-
-            text: modelData
-            selected: modelData === root.scene
-            onClicked: if (!selected) root.send({ "cmd": "setScene", "scene": modelData })
+          ActionButton {
+            enabled: root.recording
+            iconText: root.recordPaused ? "\u{f040a}" : "\u{f03e4}" // md-play / md-pause
+            text: root.recordPaused ? "Resume" : "Pause"
+            foreground: root.recordPaused ? root.recordingActionText : Colors.menu.text
+            onClicked: if (root.recording) root.send({ "cmd": "toggleRecordPause" })
           }
         }
-      }
 
-      Label {
-        width: parent.width
-        visible: root.connected && root.scenes.length === 0
-        text: "> NO SCENES"
-        dim: true
-        caption: true
-      }
+        PanelSeparator {}
+        PanelSectionHeader { text: "SCENES" }
 
-      PanelSeparator { visible: root.mixerInputs.length > 0 }
-      PanelSectionHeader { visible: root.mixerInputs.length > 0; text: "MIXER" }
+        Flow {
+          width: parent.width
+          spacing: Style.spacing.xs
 
-      Repeater {
-        model: root.mixerShown
+          Repeater {
+            model: root.scenes
 
-        delegate: Fader {
-          id: input
-          required property string modelData
-          readonly property var mul: ObsProcess.inputVolumes[modelData]
-          readonly property bool mic: modelData === "Mic"
+            delegate: Button {
+              variant: "chip"
+              focusable: true
+              required property string modelData
 
-          width: body.width
-          caption: modelData
-          captionWidth: Style.space(72)
-          value: Math.min(1, Number(mul) || 0)
-          muted: ObsProcess.inputMutes[modelData] === true
-          glyph: mic ? "\u{f036c}" : "\u{f057e}"
-          mutedGlyph: mic ? "\u{f036d}" : "\u{f075f}"
-          readoutText: mul === undefined ? "--" : root.mulText(Number(mul) || 0)
-          readoutWidest: "100% +00.0 dB"
-          onMoved: function(v) { root.setInputVolume(input.modelData, v) }
-          onMuteToggled: root.send({ "cmd": "toggleMute", "source": input.modelData })
+              text: modelData
+              selected: modelData === root.scene
+              onClicked: if (!selected) root.send({ "cmd": "setScene", "scene": modelData })
+            }
+          }
         }
-      }
 
-      PanelRow {
-        visible: root.mixerShown.length < root.mixerInputs.length
-        width: body.width
-        label: "All inputs"
-        trailing: "+" + (root.mixerInputs.length - root.mixerShown.length)
-        onActivated: root.mixerShowAll = true
-      }
+        Label {
+          width: parent.width
+          visible: root.scenes.length === 0
+          text: "> NO SCENES"
+          dim: true
+          caption: true
+        }
 
-      PanelSeparator { visible: root.connected }
-      PanelSectionHeader { visible: root.connected; text: "STATUS" }
+        PanelSeparator { visible: root.mixerInputs.length > 0 }
+        PanelSectionHeader { visible: root.mixerInputs.length > 0; text: "MIXER" }
 
-      StatRow {
-        visible: root.connected && root.active
-        label: "Output FPS"
-        value: root.fps.toFixed(1)
-      }
+        Repeater {
+          model: root.mixerShown
 
-      StatRow {
-        visible: root.connected
-        label: "Frame render"
-        value: root.frameTimeMs.toFixed(2) + " ms"
-      }
+          delegate: Fader {
+            id: input
+            required property string modelData
+            readonly property var mul: ObsProcess.inputVolumes[modelData]
+            readonly property bool mic: modelData === "Mic"
 
-      StatRow {
-        visible: root.connected
-        label: "OBS CPU"
-        value: root.cpu.toFixed(1) + "%"
-      }
+            width: body.width
+            caption: modelData
+            captionWidth: Style.space(72)
+            value: Math.min(1, Number(mul) || 0)
+            muted: ObsProcess.inputMutes[modelData] === true
+            glyph: mic ? "\u{f036c}" : "\u{f057e}"
+            mutedGlyph: mic ? "\u{f036d}" : "\u{f075f}"
+            readoutText: mul === undefined ? "--" : root.mulText(Number(mul) || 0)
+            readoutWidest: "100% +00.0 dB"
+            onMoved: function(v) { root.setInputVolume(input.modelData, v) }
+            onMuteToggled: root.send({ "cmd": "toggleMute", "source": input.modelData })
+          }
+        }
 
-      StatRow {
-        visible: root.connected
-        label: "OBS memory"
-        value: root.mibText(root.memMb)
-      }
+        PanelRow {
+          visible: root.mixerShown.length < root.mixerInputs.length
+          width: body.width
+          label: "All inputs"
+          trailing: "+" + (root.mixerInputs.length - root.mixerShown.length)
+          onActivated: root.mixerShowAll = true
+        }
 
-      PanelSeparator { visible: root.streaming }
-      PanelSectionHeader { visible: root.streaming; text: "STREAM" }
+        PanelSeparator {}
+        PanelSectionHeader { text: "STATUS" }
+        StatRow { visible: root.active; label: "Output FPS"; value: root.fps.toFixed(1) }
+        StatRow { label: "Frame render"; value: root.frameTimeMs.toFixed(2) + " ms" }
+        StatRow { label: "OBS CPU"; value: root.cpu.toFixed(1) + "%" }
+        StatRow { label: "OBS memory"; value: root.mibText(root.memMb) }
 
-      StatRow {
-        visible: root.streaming
-        label: "Sent"
-        value: Util.bytes(root.streamBytes)
-      }
+        PanelSeparator { visible: root.streaming }
+        PanelSectionHeader { visible: root.streaming; text: "STREAM" }
+        StatRow { visible: root.streaming; label: "Sent"; value: Util.bytes(root.streamBytes) }
+        StatRow {
+          visible: root.streaming
+          label: "Dropped frames"
+          value: root.droppedFrames + " (" + root.dropPct.toFixed(2) + "%)"
+          valueColor: root.dropPct >= 1 ? Colors.warnText : Colors.menu.text
+        }
+        StatRow {
+          visible: root.streaming
+          label: "Congestion"
+          value: Math.round(root.congestion * 100) + "%"
+          valueColor: root.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
+        }
+        Sparkline {
+          width: parent.width
+          height: Style.space(28)
+          visible: root.streaming && root.dropHist.length > 1
+          values: root.dropHist
+          minValue: 0
+          maxValue: 0
+          color: Colors.semantic.warn
+        }
 
-      StatRow {
-        visible: root.streaming
-        label: "Dropped frames"
-        value: root.droppedFrames + " (" + root.dropPct.toFixed(2) + "%)"
-        valueColor: root.dropPct >= 1 ? Colors.warnText : Colors.menu.text
-      }
+        PanelSeparator {}
+        PanelSectionHeader { text: "RECORDING" }
+        StatRow { visible: root.streaming && root.recording; label: "Elapsed"; value: root.clock(root.recordSeconds) }
+        StatRow { visible: root.streaming && root.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
+        StatRow { visible: root.recording; label: "Written"; value: Util.bytes(root.recordBytes) }
+        StatRow { label: "Disk free"; value: root.mibText(root.freeDiskMb) }
+        StatRow {
+          visible: root.recording && root.diskSecondsLeft > 0
+          label: "Disk headroom"
+          value: root.clock(root.diskSecondsLeft) + " at this rate"
+          valueColor: root.diskSecondsLeft < 600 ? Colors.urgentText : (root.diskSecondsLeft < 3600 ? Colors.warnText : Colors.menu.text)
+        }
 
-      StatRow {
-        visible: root.streaming
-        label: "Congestion"
-        value: Math.round(root.congestion * 100) + "%"
-        valueColor: root.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
-      }
-
-      Sparkline {
-        width: parent.width
-        height: Style.space(28)
-        visible: root.streaming && root.dropHist.length > 1
-        values: root.dropHist
-        minValue: 0
-        maxValue: 0
-        color: Colors.semantic.warn
-      }
-
-      PanelSeparator { visible: root.connected }
-      PanelSectionHeader { visible: root.connected; text: "RECORDING" }
-
-      StatRow {
-        visible: root.streaming && root.recording
-        label: "Elapsed"
-        value: root.clock(root.recordSeconds)
-      }
-
-      StatRow {
-        visible: root.streaming && root.recording
-        label: "Bitrate"
-        value: Math.round(root.recordKbps) + " kbps"
-      }
-
-      StatRow {
-        visible: root.recording
-        label: "Written"
-        value: Util.bytes(root.recordBytes)
-      }
-
-      StatRow {
-        visible: root.connected
-        label: "Disk free"
-        value: root.mibText(root.freeDiskMb)
-      }
-
-      StatRow {
-        visible: root.recording && root.diskSecondsLeft > 0
-        label: "Disk headroom"
-        value: root.clock(root.diskSecondsLeft) + " at this rate"
-        valueColor: root.diskSecondsLeft < 600 ? Colors.urgentText : (root.diskSecondsLeft < 3600 ? Colors.warnText : Colors.menu.text)
-      }
-
-      PanelSeparator { visible: root.connected }
-      PanelSectionHeader { visible: root.connected; text: "SKIPPED FRAMES" }
-
-      StatRow {
-        visible: root.connected
-        label: "Rendering"
-        value: root.renderSkipped + "/" + root.renderTotal
-        valueColor: root.renderTotal > 0 && root.renderSkipped / root.renderTotal >= 0.01 ? Colors.warnText : Colors.menu.text
-      }
-
-      StatRow {
-        visible: root.connected
-        label: "Encoding"
-        value: root.encoderSkipped + "/" + root.encoderTotal
-        valueColor: root.encoderTotal > 0 && root.encoderSkipped / root.encoderTotal >= 0.01 ? Colors.warnText : Colors.menu.text
+        PanelSeparator {}
+        PanelSectionHeader { text: "SKIPPED FRAMES" }
+        StatRow {
+          label: "Rendering"
+          value: root.renderSkipped + "/" + root.renderTotal
+          valueColor: root.skippedColor(root.renderSkipped, root.renderTotal)
+        }
+        StatRow {
+          label: "Encoding"
+          value: root.encoderSkipped + "/" + root.encoderTotal
+          valueColor: root.skippedColor(root.encoderSkipped, root.encoderTotal)
+        }
       }
     }
   }

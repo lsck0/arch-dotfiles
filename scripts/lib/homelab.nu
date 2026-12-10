@@ -70,11 +70,6 @@ export def homelab-lab-read []: nothing -> record {
     {lab: $lab, reason: null}
 }
 
-# The checkout's lab.json, null when there is none or its schema is not the one this repo reads.
-export def homelab-lab-load []: nothing -> any {
-    (homelab-lab-read).lab
-}
-
 # A subnet on an octet boundary as an ssh or shell case glob: 10.100.0.0/24 -> 10.100.0.*
 export def homelab-subnet-glob [subnet: string]: nothing -> string {
     let parsed = $subnet | parse --regex $CIDR4 | first

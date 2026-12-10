@@ -19,7 +19,6 @@ Item {
   property var launchActiveToplevel: null
   property var lastActiveToplevel: null
   property bool launchOsdOpen: false
-  property string launchOsdMessage: ""
   property string launchName: ""
   readonly property int launchNoticeMs: 3000
 
@@ -61,10 +60,6 @@ Item {
     var found = root.iconIndex[String(icon || "")]
     if (found && found.indexOf("/devices/") < 0) return Util.fileUrl(found)
     return Util.iconSource(icon) || (found ? Util.fileUrl(found) : "") || Quickshell.iconPath("application-x-executable", true)
-  }
-
-  function refreshIcons() {
-    if (!iconIndexScan.running) iconIndexScan.running = true
   }
 
   function launch(desktopId, name) {
@@ -130,7 +125,6 @@ Item {
     root.launchToplevelCount = root.toplevelCount()
     root.launchActiveToplevel = root.lastActiveToplevel
     root.launchName = String(name || "application")
-    root.launchOsdMessage = "Launching " + root.launchName + "..."
     launchDelay.restart()
     launchTimeout.restart()
   }
@@ -206,7 +200,7 @@ Item {
         restart()
         return
       }
-      root.refreshIcons()
+      iconIndexScan.running = true
       hiddenEntryScan.running = true
     }
   }
@@ -243,7 +237,7 @@ Item {
       if (root.launchSettled()) return
       root.launchOsdOpen = true
       Quickshell.execDetached(Paths.ipcCall("osd", "present",
-        JSON.stringify({ icon: "launch", message: root.launchOsdMessage, duration: 0 })))
+        JSON.stringify({ icon: "launch", message: "Launching " + root.launchName + "...", duration: 0 })))
     }
   }
 

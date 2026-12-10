@@ -1,7 +1,6 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell.Io
 import "Palette.js" as Palette
 
 QtObject {
@@ -41,6 +40,8 @@ QtObject {
   readonly property real urgentMaxTurn: 20
   readonly property real accent2Contrast: Palette.ACCENT2_RATIO
   property bool animatePalette: false
+  // the roles colors.json sets, each fading on a change
+  readonly property var paletteRoles: ["background", "foreground", "accent", "accentText", "textDim", "accent2", "urgent", "muted"]
   component SemanticTokens: QtObject {
     id: semanticColors
     // strokes, dots and tints at semanticContrast like warn and ok; a label takes textFor or textOnFill of them
@@ -90,16 +91,12 @@ QtObject {
   property bool syncHold: false
   property var pendingPalette: null
   readonly property int syncHoldMaxMs: 3000
-  property Timer holdTimer
-
-  holdTimer: Timer {
+  property Timer holdTimer: Timer {
     interval: root.syncHoldMaxMs
     onTriggered: root.syncHold = false
   }
 
-  property Connections themeWatch
-
-  themeWatch: Connections {
+  property Connections themeWatch: Connections {
     function onRevisionChanged() {
       if (root.rawColors) root.applyColors(undefined)
     }
@@ -107,10 +104,7 @@ QtObject {
     target: Theme
   }
 
-  property FileView colorsFile
-
-  colorsFile: WatchedFile {
-    id: colorsFile
+  property WatchedFile colorsFile: WatchedFile {
     path: root.colorsPath
     onLoaded: root.applyColors(text())
   }
@@ -174,23 +168,14 @@ QtObject {
       "urgentMaxTurn": root.urgentMaxTurn,
       "surfaceLift": root.surfaceLift
     }))
-    var out = {
-      "verdict": p.verdict
-    }
-    for (const role of ["background", "foreground", "accent", "accentText", "textDim", "accent2", "urgent", "muted", "surface"]) out[role] = Qt.color(p[role])
+    var out = { "verdict": p.verdict }
+    for (const role of root.paletteRoles.concat(["surface"])) out[role] = Qt.color(p[role])
     return out
   }
 
   function assign(p, announce) {
     var changed = !Qt.colorEqual(p.background, background) || !Qt.colorEqual(p.accent, accent)
-    background = p.background
-    foreground = p.foreground
-    accent = p.accent
-    accentText = p.accentText
-    textDim = p.textDim
-    accent2 = p.accent2
-    urgent = p.urgent
-    muted = p.muted
+    for (const role of root.paletteRoles) root[role] = p[role]
     if (announce && changed) paletteSynced(p)
   }
 

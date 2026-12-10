@@ -129,8 +129,9 @@ BarWidget {
       root.clientsShowAll = false
       if (root.absent) return
       root.restartStatus()
-      if (panel.visible) vpnProc.run()
-      if (panel.visible) trustProc.run()
+      if (!panel.visible) return
+      vpnProc.run()
+      trustProc.run()
     }
   }
 
@@ -545,39 +546,29 @@ BarWidget {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.spacing.sm
 
-                Label {
-                  visible: server.failing
-                  text: "start failed"
-                  color: Colors.urgentText
-                  caption: true
-                }
-                Label {
-                  text: server.modelData.phase
-                  color: server.running ? Colors.menu.text : Colors.textDim
-                  caption: true
-                }
-                Label {
-                  visible: server.running || server.modelData.players > 0
-                  text: server.modelData.players + (server.modelData.players === 1 ? " player" : " players")
+                component Reading: Label {
                   color: Colors.menu.text
                   caption: true
                   font.features: { "tnum": 1 }
                 }
-                Label {
+
+                Reading { visible: server.failing; text: "start failed"; color: Colors.urgentText }
+                Reading { text: server.modelData.phase; color: server.running ? Colors.menu.text : Colors.textDim }
+                Reading {
+                  visible: server.running || server.modelData.players > 0
+                  text: server.modelData.players + (server.modelData.players === 1 ? " player" : " players")
+                }
+                Reading {
                   visible: server.measured
                   text: server.measured ? server.modelData.tps.toFixed(1) + " tps" : ""
                   color: !server.measured ? Colors.menu.text
                     : server.modelData.tps < root.tpsUrgentBelow ? Colors.urgentText
                     : server.modelData.tps < root.tpsWarnBelow ? Colors.warnText : Colors.menu.text
-                  caption: true
-                  font.features: { "tnum": 1 }
                 }
-                Label {
+                Reading {
                   visible: (Number(server.modelData.memLimitBytes) || 0) > 0
                   text: visible ? Util.bytesOf(server.modelData.memUsedBytes, server.modelData.memLimitBytes) : ""
-                  dim: true
-                  caption: true
-                  font.features: { "tnum": 1 }
+                  color: Colors.textDim
                 }
               }
             }

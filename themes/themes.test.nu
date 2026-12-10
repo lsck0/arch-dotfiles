@@ -4,27 +4,18 @@ use ../configs/core/wallust/scripts/palette.nu [contrast-floors hex-to-rgb is-li
 const THEMES = path self .
 const WALLPAPERS = path self ../wallpapers
 const SPECIAL_SLOTS = [background foreground cursor]
-const COLOR_SLOTS = [
-    color0 color1 color2 color3 color4 color5 color6 color7
-    color8 color9 color10 color11 color12 color13 color14 color15
-]
+const COLOR_SLOTS_COUNT = 16
 const HEX_COLOR = '^#[0-9a-fA-F]{6}$'
 
 def hex-color [value: any]: nothing -> bool { ($value | describe) == "string" and ($value =~ $HEX_COLOR) }
 
 # Every key the contrast checks and the wallpaper contract read, so a malformed theme is a problem, not a crash.
 def schema-problems [name: string, spec: record]: nothing -> list<string> {
-    let special = $spec.special? | default {}
-    let colors = $spec.colors? | default {}
-    let bad_special = $SPECIAL_SLOTS | each {|s|
-        let v = $special | get --optional $s
-        if not (hex-color $v) { $"($name): special.($s) ($v) is not a #rrggbb color" }
-    }
-    let bad_colors = $COLOR_SLOTS | each {|s|
-        let v = $colors | get --optional $s
-        if not (hex-color $v) { $"($name): colors.($s) ($v) is not a #rrggbb color" }
-    }
-    [...$bad_special ...$bad_colors] | compact
+    let slots = ($SPECIAL_SLOTS | each { {group: special, slot: $in} }) ++ (0..<$COLOR_SLOTS_COUNT | each { {group: colors, slot: $"color($in)"} })
+    $slots | each {|s|
+        let v = $spec | get --optional $s.group | default {} | get --optional $s.slot
+        if not (hex-color $v) { $"($name): ($s.group).($s.slot) ($v) is not a #rrggbb color" }
+    } | compact
 }
 
 def contrast-problems [name: string, spec: record]: nothing -> list<string> {

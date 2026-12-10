@@ -11,10 +11,12 @@ const BOOTSTRAP_TIMEOUT = "900"
 const BOOTSTRAP_RUN = 'app=$(timeout "$1" "$2" --no-gui "$3" stable) && ln -sfn "$3/$app/Discord" "$3/Discord"'
 const THEME = "config/wal.theme.css"
 const VOICE_PLUGIN = "config/plugins/QuickshellVoiceStatus.plugin.js"
+# the library LastMessageDate is built on: fetched while a plugin that needs it is picked
+const PLUGIN_LIBRARY = {name: "BDFDB", url: "https://raw.githubusercontent.com/mwittrien/BetterDiscordAddons/368d78c137e8d6b65eb035330146ab3c8edf8d55/Library/0BDFDB.plugin.js", sha256: b19a521e026922750b882ecff61fe65413093b9b4d903798a1a9a08540ae3881} # committed 2026-11-10
+const PLUGINS_ON_LIBRARY = ["LastMessageDate"]
 # name: the plugin's @name, which betterdiscord keys plugins.json by; known before the fetch lands
 const PLUGINS = [
     [name url sha256];
-    ["BDFDB" "https://raw.githubusercontent.com/mwittrien/BetterDiscordAddons/368d78c137e8d6b65eb035330146ab3c8edf8d55/Library/0BDFDB.plugin.js" b19a521e026922750b882ecff61fe65413093b9b4d903798a1a9a08540ae3881] # committed 2026-11-10
     ["LastMessageDate" "https://raw.githubusercontent.com/mwittrien/BetterDiscordAddons/368d78c137e8d6b65eb035330146ab3c8edf8d55/Plugins/LastMessageDate/LastMessageDate.plugin.js" 0e9404a2cd54e719e0dd59bb5d0407f1939adea4b1f38f5d44726e9b5a2d2783] # committed 2026-11-10
     ["ZipPreview" "https://raw.githubusercontent.com/TheLazySquid/BetterDiscordPlugins/c667994891992d74ca170a27a8dcc0292620def0/plugins/ZipPreview/ZipPreview.plugin.js" bab7ae415b55a417a73f6f17a5ec0401e575140355a46a3576c4d91fabadc016] # committed 2026-11-09
     ["DoNotTrack" "https://raw.githubusercontent.com/zerebos/BetterDiscordAddons/6d839d0ab65371819b081218bc43b09d7d6e762d/Plugins/DoNotTrack/DoNotTrack.plugin.js" 6731d7a48ec8226779abf8251a22dcde30121613f21ffc5fcf3f45ed3fce7293] # committed 2024-12-15
@@ -28,22 +30,16 @@ const PLUGINS = [
     ["SpotifyEnhance" "https://raw.githubusercontent.com/Skamt/BDAddons/bd3a9bb1630ae57cce608cbaa0cd60a73028a8ac/SpotifyEnhance/SpotifyEnhance.plugin.js" 968bc780312957ec16d503446f50454691bec8e172a24f9db8c6ff633c7037ce] # committed 2026-11-08
     ["Hide Chat Icons" "https://raw.githubusercontent.com/Farcrada/DiscordPlugins/c1250d3990ed3b9f1bf3518aa68050402929c52b/Hide-Chat-Icons/HideChatIcons.plugin.js" a3e3b4af105403b12b78a2168ad3a5adfecbe5f72d1dff06ed8c896cd259e085] # committed 2024-09-20
 ]
-# the library LastMessageDate is built on: fetched while a plugin that needs it is picked
-const PLUGIN_LIBRARY = "BDFDB"
-const PLUGINS_ON_LIBRARY = ["LastMessageDate"]
-const PLUGIN_CHOICES = [
-    "LastMessageDate" "ZipPreview" "DoNotTrack" "BetterDoubleClickToEdit" "DoubleClickToReply" "LaTeX Generator"
-    "PriorityDM" "Incognito" "High-Res Profile Images" "OpenInApp" "SpotifyEnhance" "Hide Chat Icons"
-]
+const PLUGINS_ALL = [$PLUGIN_LIBRARY] ++ $PLUGINS
 const DEVTOOLS_KEY = "DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING"
 
 export const options = {
     plugins: {
         type: list<string>
-        default: $PLUGIN_CHOICES
+        default: $PLUGINS.name
         doc: "Third-party BetterDiscord plugins fetched at their pins and enabled; empty for none (client mods break Discord's terms)"
         label: "BetterDiscord plugins"
-        choices: $PLUGIN_CHOICES
+        choices: $PLUGINS.name
         scope: user
     }
     devtools: {
@@ -78,7 +74,7 @@ def addon-name [file: path]: nothing -> string {
 # The picked plugins, with the library while one of them needs it.
 def plugins-picked [picked: list<string>]: nothing -> table {
     let library = $PLUGINS_ON_LIBRARY | any { $in in $picked }
-    $PLUGINS | where {|p| $p.name in $picked or ($library and $p.name == $PLUGIN_LIBRARY) }
+    $PLUGINS_ALL | where {|p| $p.name in $picked or ($library and $p.name == $PLUGIN_LIBRARY.name) }
 }
 
 export def link [cfg: record] {
@@ -87,7 +83,7 @@ export def link [cfg: record] {
     let picked = plugins-picked $cfg.plugins
     let fetched = $picked | insert dest {|p| $plugins | path join ($p.url | path basename) }
     # a plugin taken off the list goes: its file removed, and off in plugins.json, which betterdiscord rewrites itself
-    let dropped = $PLUGINS | where name not-in $picked.name | insert dest {|p| $plugins | path join ($p.url | path basename) }
+    let dropped = $PLUGINS_ALL | where name not-in $picked.name | insert dest {|p| $plugins | path join ($p.url | path basename) }
     let leftover = $dropped.dest | where ($it | path exists)
     # betterdiscord adds a new addon disabled, keyed by its @name; the updater stays off, it would replace the pins
     let managed = $picked.name | append (addon-name $VOICE_PLUGIN)

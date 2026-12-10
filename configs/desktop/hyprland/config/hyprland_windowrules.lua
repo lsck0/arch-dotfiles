@@ -92,18 +92,14 @@ hl.on("window.open", function(window)
     end, { timeout = BOOMER_SHOW_MS, type = "oneshot" })
 end)
 
+local UTILITY_SIZE = "min(1080,monitor_w*0.8) min(720,monitor_h*0.8)"
 for _, class in ipairs({
     "^nemo$",
     "^(org.kde.)?dolphin$",
     "^io.missioncenter.MissionCenter$",
     "^org.pulseaudio.pavucontrol$",
 }) do
-    hl.window_rule({
-        match = { class = class },
-        float = true,
-        center = true,
-        size = "min(1080,monitor_w*0.8) min(720,monitor_h*0.8)",
-    })
+    hl.window_rule({ match = { class = class }, float = true, center = true, size = UTILITY_SIZE })
 end
 
 -- an xwayland dialog with no parent: maps at the global origin, which is another output's corner when scaled
@@ -124,11 +120,12 @@ hl.window_rule({
     no_anim = true,
 })
 
+local DIABLO_SIZE = "monitor_h*1.0667 monitor_h*0.8"
 hl.window_rule({
     match = { class = "^gamescope$", title = "^Diablo II$" },
     float = true,
     center = true,
-    size = "monitor_h*1.0667 monitor_h*0.8",
+    size = DIABLO_SIZE,
 })
 
 -- unreal's slate child windows (menus, drag previews) tile tiny and mispositioned

@@ -3,7 +3,7 @@
 
 const REPO = path self ../..
 use log.nu *
-use cli.nu [build guarded flag rows-out self-argv]
+use cli.nu [build guarded flag rows-out argv-words]
 use usage.nu [counted die command-table words-misuse]
 use modules.nu [modules-discover modules-graph modules-packages modules-known]
 use pipeline.nu [pipeline-load pipeline-plan]
@@ -13,7 +13,8 @@ use preserve.nu [preserve-report]
 use doctor.nu [doctor-run doctor-checks]
 use state.nu [admin ADMIN_GROUP]
 use platform.nu [PLATFORM_TARGET platform-target]
-use set.nu [options-list option-target option-target-check option-write option-apply platform-list platform-write platform-apply]
+use options.nu [option-target-parse]
+use set.nu [options-list option-target-check option-write option-apply platform-list platform-write platform-apply]
 use run.nu [plan-print log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
 
 # the job message tags of dot plan's package reports: the other layer's and the planned layer's
@@ -220,7 +221,7 @@ def "main set" [
             let rows = options-list $target $json
             return (if $json { $rows } else { $rows | rows-out })
         }
-        let t = option-target $target
+        let t = option-target-parse $target
         if $json { return (options-list $t.mod true) }
         if $default {
             if $given { error make {msg: "dot set --default takes no value"} }
@@ -240,7 +241,7 @@ def value-parse [value: any]: nothing -> any {
 }
 
 # runs before nushell's signature parse, so a mistyped flag gets dot's own message, not the parser's frame
-let words = self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
+let words = argv-words
 if ($words | is-not-empty) {
     let misuse = words-misuse (command-table) $words []
     if $misuse != null { die --misuse $misuse }

@@ -14,6 +14,37 @@ BarWidget {
     stateMarker: glyph === ""
   }
 
+  // one network toggle as a row, its state the marker
+  component SwitchRow: ToggleRow {
+    property string toggle: ""
+    on: root.toggleOn(toggle)
+    opacity: root.busyOpacity(toggle)
+    onActivated: root.runToggle(toggle)
+  }
+
+  // a section of toggles, its header marked when one of them cannot read its state
+  component ToggleSectionHeader: PanelSectionHeader {
+    property string title: ""
+    property var toggles: []
+    readonly property bool failed: toggles.some(name => root.toggleError(name))
+    text: title + (failed ? " :: ERR" : "")
+    foreground: failed ? Colors.urgentText : Colors.accentText
+  }
+
+  // a toggle's modes as one group of chips, the active one lit
+  component ModeGroup: ButtonGroup {
+    property string toggle: ""
+    fill: true
+    spacing: Style.spacing.xs
+    value: root.toggleState(toggle)
+    opacity: root.busyOpacity(toggle)
+    onChanged: function(state) { if (state !== value) root.runToggle(toggle, "set", state) }
+  }
+
+  // a password, identity or pairing code: while it has focus the panel stays pinned
+  component SecretField: TextField {
+  }
+
   // one toggle as a chip, lit while it is on
   component RadioChip: Button {
     property string toggle: ""
@@ -37,8 +68,6 @@ BarWidget {
   function toggleState(name) { return toggles[name] ? toggles[name].state : "" }
   function toggleOn(name) { return toggleState(name) === "on" }
   function toggleError(name) { return toggleState(name) === "error" }
-  // a section's header, marked when one of its toggles cannot read its state
-  function sectionError(names) { return names.some(name => toggleError(name)) }
   function toggleAvailable(name) { return !!toggles[name] && toggles[name].available }
   function toggleLabel(name, fallback) { return toggles[name] && toggles[name].label ? toggles[name].label : fallback }
   readonly property var toggleNames: ["route", "vpn", "anonymous-socks", "bluetooth", "wifi", "ethernet", "mobile", "firewall",
@@ -51,7 +80,6 @@ BarWidget {
   readonly property bool tunnelled: vpnOn || route === "tor"
   readonly property bool wifiOn: toggleOn("wifi")
   readonly property bool offlineModeOn: route === "offline"
-  readonly property string firewallState: toggleState("firewall")
   readonly property bool portalOpen: toggleOn("portal")
 
   property bool detailsConnected: false
@@ -158,6 +186,13 @@ BarWidget {
   // network-details.nu counts KiB a second
   function speedText(kibPerSecond) { return Util.bytes(kibPerSecond * 1024) + "/s" }
 
+  function ratesPush(rxKbps, txKbps) {
+    detailsRxKbps = rxKbps
+    detailsTxKbps = txKbps
+    rxHist = Util.historyPush(rxHist, rxKbps)
+    txHist = Util.historyPush(txHist, txKbps)
+  }
+
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
   readonly property int refreshMinAgeMs: 60 * 1000
@@ -173,7 +208,7 @@ BarWidget {
   function refreshWifiList(rescan) {
     if (wifiScanProc.running) return
     if (rescan) lastScanMs = Date.now()
-    wifiScanProc.command = [Paths.barWidget("network-wifi-scan.nu")].concat(rescan ? ["rescan"] : [])
+    wifiScanProc.command = [Paths.barWidget("network-wifi.nu"), "scan"].concat(rescan ? ["--rescan"] : [])
     wifiScanProc.running = true
   }
 
@@ -196,7 +231,7 @@ BarWidget {
     if (connectProc.running) return
     root.connectSsid = ssid
     root.connectError = ""
-    connectProc.command = [Paths.barWidget("network-wifi-connect.nu"), ssid]
+    connectProc.command = [Paths.barWidget("network-wifi.nu"), "connect", ssid]
     connectProc.stdinEnabled = true
     connectProc.running = true
     connectProc.write((password || "") + "\n" + (identity || "") + "\n")
@@ -266,10 +301,7 @@ BarWidget {
       root.detailsConnection = d.connection || ""
       root.detailsIp4 = d.ip4 || ""
       root.detailsMac = d.mac || ""
-      root.detailsRxKbps = d.rxKbps || 0
-      root.detailsTxKbps = d.txKbps || 0
-      root.rxHist = Util.historyPush(root.rxHist, root.detailsRxKbps)
-      root.txHist = Util.historyPush(root.txHist, root.detailsTxKbps)
+      root.ratesPush(d.rxKbps || 0, d.txKbps || 0)
     }
   }
   JsonProcess {
@@ -360,10 +392,8 @@ BarWidget {
     root.rateLast = next
     if (!last || last.device !== next.device || next.ms <= last.ms) return
     var seconds = (next.ms - last.ms) / 1000
-    root.detailsRxKbps = Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024))
-    root.detailsTxKbps = Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024))
-    root.rxHist = Util.historyPush(root.rxHist, root.detailsRxKbps)
-    root.txHist = Util.historyPush(root.txHist, root.detailsTxKbps)
+    root.ratesPush(Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024)),
+      Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024)))
   }
 
   FileView {
@@ -524,14 +554,10 @@ BarWidget {
               leftPadding: Style.spacing.sm
               bottomPadding: Style.spacing.xs
 
-              TextField {
+              SecretField {
                 id: idInput
                 width: parent.width - parent.leftPadding
-                verticalPadding: Style.spacing.xs
-                font.pixelSize: Style.font.caption
                 placeholderText: "user@university.edu"
-                onActiveFocusChanged: root.passwordFocused = activeFocus
-                Component.onDestruction: if (activeFocus) root.passwordFocused = false
                 onAccepted: pwInput.forceActiveFocus()
               }
             }
@@ -542,15 +568,11 @@ BarWidget {
               spacing: Style.spacing.xs
               leftPadding: Style.spacing.sm
 
-              TextField {
+              SecretField {
                 id: pwInput
                 width: parent.width - parent.leftPadding - connectButton.width - parent.spacing
-                verticalPadding: Style.spacing.xs
-                font.pixelSize: Style.font.caption
                 password: true
                 placeholderText: "password"
-                onActiveFocusChanged: root.passwordFocused = activeFocus
-                Component.onDestruction: if (activeFocus) root.passwordFocused = false
                 onAccepted: netRow.submit()
               }
               Button {
@@ -619,16 +641,12 @@ BarWidget {
             spacing: Style.spacing.xs
             leftPadding: Style.spacing.sm
 
-            TextField {
+            SecretField {
               id: btCodeInput
               visible: root.btRequestInput
               width: parent.width - parent.leftPadding - btAccept.width - btReject.width - parent.spacing * 2
-              verticalPadding: Style.spacing.xs
-              font.pixelSize: Style.font.caption
               placeholderText: BluetoothAgent.request && BluetoothAgent.request.type === "passkey" ? "000000" : "PIN"
               inputMethodHints: BluetoothAgent.request && BluetoothAgent.request.type === "passkey" ? Qt.ImhDigitsOnly : Qt.ImhNone
-              onActiveFocusChanged: root.passwordFocused = activeFocus
-              Component.onDestruction: if (activeFocus) root.passwordFocused = false
               onAccepted: btAccept.clicked()
             }
             Button {
@@ -733,56 +751,32 @@ BarWidget {
       }
 
       PanelSeparator {}
-      PanelSectionHeader {
-        readonly property bool failed: root.sectionError(["firewall", "trust-network", "portal"])
-        text: "FIREWALL" + (failed ? " :: ERR" : "")
-        foreground: failed ? Colors.urgentText : Colors.accentText
-      }
-      ButtonGroup {
-        width: content.width
-        fill: true
-        spacing: Style.spacing.xs
-        options: root.firewallModes
-        value: root.firewallState
-        opacity: root.busyOpacity("firewall")
-        onChanged: function(state) { if (state !== root.firewallState) root.runToggle("firewall", "set", state) }
-      }
+      ToggleSectionHeader { title: "FIREWALL"; toggles: ["firewall", "trust-network", "portal"] }
+      ModeGroup { width: content.width; options: root.firewallModes; toggle: "firewall" }
       // trusting lifts the lockdown on this link: the gateway joins networkmanager's trusted_gateways (home stays home)
-      ToggleRow {
+      SwitchRow {
         visible: root.toggleAvailable("trust-network")
         label: root.toggleLabel("trust-network", "Trusted network")
-        on: root.toggleOn("trust-network")
-        opacity: root.busyOpacity("trust-network")
-        onActivated: root.runToggle("trust-network")
+        toggle: "trust-network"
       }
       // offered while NM reports a portal or one is open: tor and strict dot keep its login page out of reach
-      ToggleRow {
+      SwitchRow {
         visible: root.toggleAvailable("portal") && (root.connectivity === "portal" || root.portalOpen)
         label: root.toggleLabel("portal", "Captive portal")
-        on: root.portalOpen
-        opacity: root.busyOpacity("portal")
-        onActivated: root.runToggle("portal")
+        toggle: "portal"
       }
 
       PanelSeparator {}
-      PanelSectionHeader {
-        readonly property bool failed: root.sectionError(["route", "vpn", "anonymous-socks"])
-        text: "ROUTE" + (failed ? " :: ERR" : "")
-        foreground: failed ? Colors.urgentText : Colors.accentText
-      }
+      ToggleSectionHeader { title: "ROUTE"; toggles: ["route", "vpn", "anonymous-socks"] }
       // the homelab chip toggles alone: wg0 is a full tunnel (AllowedIPs 0.0.0.0/0), so the internet goes out home
       Row {
         width: content.width
         spacing: Style.spacing.xs
 
-        ButtonGroup {
+        ModeGroup {
           width: parent.width - (homelabChip.visible ? homelabChip.width + parent.spacing : 0)
-          fill: true
-          spacing: Style.spacing.xs
           options: root.routeModes
-          value: root.route
-          opacity: root.busyOpacity("route")
-          onChanged: function(state) { if (state !== root.route) root.runToggle("route", "set", state) }
+          toggle: "route"
         }
 
         RadioChip {
@@ -793,19 +787,13 @@ BarWidget {
         }
       }
       // the SOCKS pool listens on lo, beside any route
-      ToggleRow {
-        label: "Anonymous SOCKS"
-        on: root.toggleOn("anonymous-socks")
-        opacity: root.busyOpacity("anonymous-socks")
-        onActivated: root.runToggle("anonymous-socks")
-      }
+      SwitchRow { label: "Anonymous SOCKS"; toggle: "anonymous-socks" }
 
       PanelSeparator { visible: radios.visibleChildren.length > 0 }
-      PanelSectionHeader {
-        readonly property bool failed: root.sectionError(["wifi", "ethernet", "mobile", "bluetooth"])
+      ToggleSectionHeader {
         visible: radios.visibleChildren.length > 0
-        text: "RADIOS" + (failed ? " :: ERR" : "")
-        foreground: failed ? Colors.urgentText : Colors.accentText
+        title: "RADIOS"
+        toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
       // one chip per radio, lit while it is on: four toggle rows took a row each; a radio the machine lacks has none
       Flow {
@@ -813,7 +801,7 @@ BarWidget {
         width: content.width
         spacing: Style.spacing.xs
 
-        RadioChip { visible: root.toggleAvailable("wifi"); text: "WI-FI"; toggle: "wifi"; selected: root.wifiOn }
+        RadioChip { visible: root.toggleAvailable("wifi"); text: "WI-FI"; toggle: "wifi" }
         RadioChip { visible: root.toggleAvailable("ethernet"); text: "ETHERNET"; toggle: "ethernet" }
         RadioChip { visible: root.toggleAvailable("mobile"); text: "MOBILE"; toggle: "mobile" }
         RadioChip { visible: root.toggleAvailable("bluetooth"); text: "BLUETOOTH"; toggle: "bluetooth" }

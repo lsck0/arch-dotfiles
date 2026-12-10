@@ -59,11 +59,6 @@ export def option-target-check [target: string]: nothing -> nothing {
     }
 }
 
-# A checked target that is no module id, as its module and option.
-export def option-target [target: string]: nothing -> record {
-    option-target-parse $target
-}
-
 # Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
 export def option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
     # the module's own detect is all a store reads; every module stays in the context, the rest undetected

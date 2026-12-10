@@ -1,11 +1,12 @@
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set cmdline-unset]
 use ../boot/scripts/boot.nu [KERNEL_HEADERS hooks-read hooks-write hooks-insert]
+use scripts/gen-fancontrol.nu [BOARD BOARD_NAME_FILE]
 
 export const meta = {
     packages: {
         # the gpu's userspace drivers are desktop/graphics'
-        native: [alsa-firmware jolt linux-firmware linux-tools-meta lm_sensors sof-firmware wireless-regdb]
+        native: [alsa-firmware jolt linux-firmware linux-tools-meta lm_sensors scx-scheds sof-firmware wireless-regdb]
     }
     native_only: [system]
 }
@@ -55,10 +56,39 @@ export def packages [cfg: record]: nothing -> record {
 }
 
 export def system [cfg: record] {
-    if ($cfg.nvidia_driver | default none) == none {
-        return [(step cmdline-unset nvidia_drm.modeset) (step kms-restore)]
+    let nvidia = if ($cfg.nvidia_driver | default none) == none {
+        [(step cmdline-unset nvidia_drm.modeset) (step kms-restore)]
+    } else {
+        [(step cmdline-set nvidia_drm.modeset=1) (step kms-drop)]
     }
-    [(step cmdline-set nvidia_drm.modeset=1) (step kms-drop)]
+    let powercap_restart = unit-restart powercap-watts.service
+    let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (which scx_lavd | is-not-empty)
+    [
+        $nvidia
+        # tolerant, unlike udev-reload: a failed trigger never fails the apply
+        (udev-rules config/60-ioschedulers.rules --then [sh -c "udevadm control --reload; udevadm trigger --subsystem-match=block; true"])
+        (file-copy scripts/powercap-watts.sh /usr/local/bin/powercap-watts --mode 755 --then $powercap_restart)
+        (unit-file services/powercap-watts.service --enable --now --then $powercap_restart)
+        # intel_rapl_msr can load after the unit's condition skipped it; the device pulls the unit in once it appears
+        (udev-rules config/99-powercap-watts.rules)
+        # laptop only: lavd ignores cgroup cpu.weight, which the desktop needs for session.slice (base/oomd);
+        # not unit-restart: a failed attach falls back to eevdf and the next boot retries, so it must not fail the run
+        (if $env.FORM_FACTOR? == "laptop" and $scx_supported {
+            unit-file services/scx-lavd.service --enable --now --then [sh -c "systemctl restart scx-lavd.service || true"]
+        })
+        # the fan curve of the one desktop board gen-fancontrol knows
+        (if $env.FORM_FACTOR? == "desktop" and (file-trim $BOARD_NAME_FILE) == $BOARD {[
+            # both sensors before fancontrol-gen (After=systemd-modules-load): k10temp's udev coldplug may come later
+            (file-copy config/fancontrol-modules-load.conf /etc/modules-load.d/fancontrol.conf)
+            (file-copy config/it87-modprobe.conf /etc/modprobe.d/it87.conf)
+            # it only loads what sensors-detect wrote, which never runs here; modules-load has it87
+            (unit-disable lm_sensors.service)
+            (file-copy scripts/gen-fancontrol.nu /usr/local/bin/gen-fancontrol --mode 755)
+            (dropin fancontrol.service services/fancontrol-regen.conf --name regen.conf)
+            (unit-file services/fancontrol-gen.service --enable)
+            (unit-enable fancontrol.service --now)
+        ]})
+    ]
 }
 
 # Drops kms from the hooks: it would put nouveau in the initramfs, claiming the gpu before nvidia loads.

@@ -71,11 +71,8 @@ def main [] {
         # the dropped session was opened again, once, with the client's handshake
         assert equal ($answers | where id != 1 | get result.sessions | uniq) [2] $"sessions: ($run.stdout | str trim)"
         assert equal $answers.id [1 3 2] "ping waited behind the slow call"
-    } catch {|e|
+    } finally {
         job kill $server
         rm --recursive --force $work
-        error make {msg: $e.msg}
     }
-    job kill $server
-    rm --recursive --force $work
 }

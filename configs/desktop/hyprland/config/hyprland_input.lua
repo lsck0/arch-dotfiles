@@ -27,3 +27,34 @@ hl.config({
         },
     },
 })
+
+hl.env("HYPRCURSOR_SIZE", tostring(platform.cursor.size))
+hl.env("HYPRCURSOR_THEME", "rose-pine-hyprcursor")
+hl.env("XCURSOR_SIZE", tostring(platform.cursor.size))
+hl.env("XCURSOR_THEME", "BreezeX-RosePine-Linux")
+
+-- RETEST(hyprland 0.57.2): hw cursors asserted in beginSimple under shape churn; software ones block direct scanout
+hl.config({ cursor = { no_hardware_cursors = 1, inactive_timeout = platform.input.cursor_hide_s } })
+
+-- the plugin loads after the config (plugins.nu): until then its keys are unknown
+if hl.plugin.dynamic_cursors ~= nil then
+    hl.config({
+        plugin = {
+            dynamic_cursors = {
+                enabled = true,
+                mode = "none",
+                shake = {
+                    enabled = platform.cursor.shake,
+                    threshold = 4,
+                    base = 4.0,
+                    speed = 4.0,
+                    limit = 0.0, -- no ceiling
+                    timeout = 500,
+                    -- no-op while mode is "none", explicit for a later mode switch
+                    effects = true,
+                },
+                hyprcursor = { enabled = true, nearest = true, resolution = -1, fallback = "clientside" },
+            },
+        },
+    })
+end

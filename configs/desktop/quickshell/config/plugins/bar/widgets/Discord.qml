@@ -62,12 +62,7 @@ BarWidget {
     staleTimer.start()
   }
 
-  readonly property int speakingCount: {
-    var n = 0
-    for (let i = 0; i < participants.length; i++)
-      if (participants[i].speaking) n++
-    return n
-  }
+  readonly property int speakingCount: participants.filter(p => p.speaking).length
 
   function apply(text) {
     var d = Util.parseObject(text)
@@ -111,47 +106,26 @@ BarWidget {
         readonly property bool silenced:
           person.selfDeaf || person.deaf || person.selfMute || person.mute
 
-        Rectangle {
+        Ring {
           anchors.centerIn: parent
           width: parent.width + root.ringWidth * 2
-          height: width
-          radius: width / 2
-          color: "transparent"
-          antialiasing: true
           border.width: root.ringWidth
           border.color: chip.person.speaking && !chip.silenced
             ? Colors.semantic.speaking
             : Util.alpha(Colors.menu.text, chip.silenced ? 0.12 : 0.22)
-          Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
           layer.enabled: Style.fx.glow > 0 && chip.person.speaking && !chip.silenced
           layer.effect: Glow { shadowColor: Colors.semantic.speaking }
         }
 
-        ClippingRectangle {
+        Avatar {
+          id: chipAvatar
           anchors.fill: parent
-          radius: width / 2
-          color: root.avatarBacking
-          antialiasing: true
-
-          Image {
-            id: avatarImage
-            anchors.fill: parent
-            source: chip.person.avatar || ""
-            sourceSize.width: Math.ceil(width * 2 * Screen.devicePixelRatio)
-            sourceSize.height: Math.ceil(height * 2 * Screen.devicePixelRatio)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: true
-            smooth: true
-            mipmap: true
-            visible: status === Image.Ready
-            opacity: chip.silenced ? Style.emphasis.faint : 1
-            Behavior on opacity { NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
-          }
+          person: chip.person
+          imageOpacity: chip.silenced ? Style.emphasis.faint : 1
 
           Label {
             anchors.centerIn: parent
-            visible: !avatarImage.visible
+            visible: !chipAvatar.loaded
             text: String(chip.person.name || "?").charAt(0).toUpperCase()
             dim: true
             font.pixelSize: Math.round(root.avatarSize * 0.5)
@@ -198,6 +172,43 @@ BarWidget {
     focusable: true
     variant: "action"
     width: (parent.width - Style.spacing.xs * 2) / 3
+    foreground: danger ? Colors.urgentText : Colors.menu.text
+  }
+
+  // a child sits over the image: the bar chip puts the initial there until the image loads
+  component Avatar: ClippingRectangle {
+    id: avatar
+    property var person: ({})
+    property real imageOpacity: 1
+    readonly property bool loaded: avatarImage.status === Image.Ready
+
+    radius: width / 2
+    color: root.avatarBacking
+    antialiasing: true
+
+    Image {
+      id: avatarImage
+      anchors.fill: parent
+      source: avatar.person.avatar || ""
+      sourceSize.width: Math.ceil(width * 2 * Screen.devicePixelRatio)
+      sourceSize.height: Math.ceil(height * 2 * Screen.devicePixelRatio)
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      cache: true
+      smooth: true
+      mipmap: true
+      visible: avatar.loaded
+      opacity: avatar.imageOpacity
+      Behavior on opacity { NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
+    }
+  }
+
+  component Ring: Rectangle {
+    height: width
+    radius: width / 2
+    color: "transparent"
+    antialiasing: true
+    Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
   }
 
   component StatusIcon: Label {
@@ -266,21 +277,18 @@ BarWidget {
           iconText: root.selfMute ? "\u{f036d}" : "\u{f036c}"
           text: root.selfMute ? "Unmute" : "Mute"
           danger: root.selfMute
-          foreground: root.selfMute ? Colors.urgentText : Colors.menu.text
           onClicked: DiscordControl.send("toggleSelfMute")
         }
         ActionButton {
           iconText: root.selfDeaf ? "\u{f0581}" : "\u{f02cb}"
           text: root.selfDeaf ? "Undeafen" : "Deafen"
           danger: root.selfDeaf
-          foreground: root.selfDeaf ? Colors.urgentText : Colors.menu.text
           onClicked: DiscordControl.send("toggleSelfDeaf")
         }
         ActionButton {
           iconText: "\u{f03f5}"   // md-phone_hangup
           text: "Leave"
           danger: true
-          foreground: Colors.urgentText
           onClicked: {
             DiscordControl.send("disconnect")
             root.closePanel()
@@ -304,35 +312,17 @@ BarWidget {
             width: Style.space(26)
             height: width
 
-            ClippingRectangle {
+            Avatar {
               anchors.fill: parent
               anchors.margins: Style.space(2)
-              radius: width / 2
-              color: root.avatarBacking
-              antialiasing: true
-
-              Image {
-                anchors.fill: parent
-                source: participant.person.avatar || ""
-                sourceSize.width: Math.ceil(width * 2 * Screen.devicePixelRatio)
-                sourceSize.height: Math.ceil(height * 2 * Screen.devicePixelRatio)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                smooth: true
-                mipmap: true
-              }
+              person: participant.person
             }
 
-            Rectangle {
+            Ring {
               anchors.fill: parent
-              radius: width / 2
-              color: "transparent"
-              antialiasing: true
-              border.width: Math.max(1, Style.space(2))
+              border.width: root.ringWidth
               border.color: participant.person.speaking
                 ? Colors.semantic.speaking : Util.alpha(Colors.menu.text, 0.18)
-              Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
             }
           }
 

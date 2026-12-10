@@ -6,8 +6,9 @@ export const meta = {
     inputs: [~/.config/raddbg/default.raddbg_user]
     packages: {
         pacman: [
-            bloaty bpftrace codelldb-bin delve drgn flamegraph flamelens heaptrack hotspot kcachegrind lcov lldb ltrace
-            py-spy raddebugger reptyr rr samply speedscope strace strace-tui tracy valgrind
+            bloaty bpftrace cgdb codelldb-bin delve drgn flamegraph flamelens gdb heaptrack hotspot kcachegrind lcov
+            lldb ltrace nnd py-spy raddebugger renderdoc reptyr rr samply speedscope strace strace-tui tracy uv
+            valgrind
         ]
     }
 }
@@ -25,16 +26,44 @@ export const options = {
     }
 }
 
+# a renderdoc config without its magic key is rejected with an error dialog and replaced by the defaults
+const RENDERDOC_MAGIC = "rdocConfigData"
+const RENDERDOC_CONFIG_VERSION = 1
+# nietzschian-debugger reads ANTHROPIC_API_KEY from the environment; this module only installs it. The commit pins
+# the tool, --exclude-newer freezes its floating deps (anthropic, click, rich)
+const NIETZSCHIAN_URL = "https://github.com/DilawarShafiq/nietzschian-debugger"
+const NIETZSCHIAN_COMMIT = "b71b3c7f00652159d689fdcaa2ebc06bb6aeca55" # v0.5.2, 2026-10-28
+const NIETZSCHIAN_FROZEN = "2026-10-28"
+
 export def link [cfg: record] {
     let user = xdg config raddbg default.raddbg_user
-    let font = $cfg.raddbg_font_px * (xwayland-scale-for $cfg) | math round | into string
+    let scale = xwayland-scale-for $cfg
+    let font = $cfg.raddbg_font_px * $scale | math round | into string
     [
+        (file-copy config/gdbinit (xdg config gdb gdbinit))
+        (files-into ($nu.home-dir | path join .cgdb) config/cgdbrc)
+        (files-into ($nu.home-dir | path join .nnd) config/nnd/keys)
         # once per scale, so a size picked in the app stays; only after raddbg wrote its file, so nothing waits on it
         (if (which raddbg | is-not-empty) and ($user | path exists) { step raddbg-font $font --creates $user --key $font })
         (if (which tracy-profiler | is-not-empty) {
             ini-merge (xdg config tracy tracy.ini) {achievements: {enabled: 0, asked: 1}} --missing-only
         })
-    ] | compact
+        (json-merge (xdg data qrenderdoc UI.config) [
+            (json-set [$RENDERDOC_MAGIC] $RENDERDOC_CONFIG_VERSION)
+            (json-set [Analytics_TotalOptOut] true)
+        ])
+        # qrenderdoc cannot capture wayland windows; qt on xcb ignores GDK_SCALE, so it takes xwayland's scale itself
+        (desktop-exec renderdoc.desktop qrenderdoc --env-vars {QT_QPA_PLATFORM: xcb, QT_SCALE_FACTOR: $scale})
+        (if (which uv | is-not-empty) {
+            (step nietzschian-install --key $"($NIETZSCHIAN_COMMIT) ($NIETZSCHIAN_FROZEN)"
+                --undo [uv tool uninstall nietzschian-debugger] --network)
+        })
+    ]
+}
+
+export def nietzschian-install []: nothing -> nothing {
+    let source = $"nietzschian-debugger @ git+($NIETZSCHIAN_URL)@($NIETZSCHIAN_COMMIT)"
+    ^uv tool install -q --force --exclude-newer $NIETZSCHIAN_FROZEN $source
 }
 
 # Sets every window's font size in the user file raddbg keeps.

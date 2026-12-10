@@ -69,18 +69,27 @@ Item {
     settings.dnd = !!value // qmllint disable unqualified
   }
 
+  // OBS and a share hold dnd together: held by one already, the other joins the hold, so the first to end leaves it on;
+  // a hold never takes over a dnd the user set
+  function dndHold(holder, other, holding) {
+    if (holding) {
+      if (!settings.dnd || settings[other]) { // qmllint disable unqualified
+        settings[holder] = true // qmllint disable unqualified
+        settings.dnd = true // qmllint disable unqualified
+      }
+      return
+    }
+    if (settings[holder] && !settings[other]) settings.dnd = false // qmllint disable unqualified
+    settings[holder] = false // qmllint disable unqualified
+  }
+
   function obsSync() {
     if (!ObsProcess.probed) return
     if (ObsProcess.running && !persisted.obsSession) {
       persisted.obsSession = true
-      // held by a share already: OBS shares the hold, so the first to end leaves it on
-      if (!settings.dnd || settings.dndByShare) { // qmllint disable unqualified
-        settings.dndByObs = true // qmllint disable unqualified
-        settings.dnd = true // qmllint disable unqualified
-      }
+      service.dndHold("dndByObs", "dndByShare", true)
     } else if (!ObsProcess.running) {
-      if (settings.dndByObs && !settings.dndByShare) settings.dnd = false // qmllint disable unqualified
-      settings.dndByObs = false // qmllint disable unqualified
+      service.dndHold("dndByObs", "dndByShare", false)
       persisted.obsSession = false
     }
   }
@@ -88,15 +97,7 @@ Item {
   // screencast events name no session, only its type, so a count tells the last share's end
   function shareSync(sharing) {
     persisted.shareCount = Math.max(0, persisted.shareCount + (sharing ? 1 : -1))
-    if (sharing) {
-      if (!settings.dnd || settings.dndByObs) { // qmllint disable unqualified
-        settings.dndByShare = true // qmllint disable unqualified
-        settings.dnd = true // qmllint disable unqualified
-      }
-    } else if (persisted.shareCount === 0) {
-      if (settings.dndByShare && !settings.dndByObs) settings.dnd = false // qmllint disable unqualified
-      settings.dndByShare = false // qmllint disable unqualified
-    }
+    if (sharing || persisted.shareCount === 0) service.dndHold("dndByShare", "dndByObs", sharing)
   }
 
   Connections {

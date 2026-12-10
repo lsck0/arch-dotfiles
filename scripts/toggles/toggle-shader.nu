@@ -65,12 +65,12 @@ def theme-constants []: nothing -> record {
         let float = {|x| $x | into string | if $in =~ '[.e]' { $in } else { $"($in).0" } }
         let vec3 = {|v| $"vec3\(($v | each {|c| do $float $c } | str join ', ')\)" }
         {
-            "const vec3 BACKGROUND": $"const vec3 BACKGROUND = (do $vec3 $palette.background);"
-            "const vec3 ACCENT": $"const vec3 ACCENT = (do $vec3 $palette.accent);"
-            "const float GLOW": $"const float GLOW = (do $float $palette.glowStrength);"
-            "const float SCANLINE_OPACITY": $"const float SCANLINE_OPACITY = (do $float $palette.scanlineOpacity);"
-            "const float SCANLINE_SPACING_PX": $"const float SCANLINE_SPACING_PX = (do $float $palette.scanlineSpacing);"
-        }
+            "const vec3 BACKGROUND": (do $vec3 $palette.background)
+            "const vec3 ACCENT": (do $vec3 $palette.accent)
+            "const float GLOW": (do $float $palette.glowStrength)
+            "const float SCANLINE_OPACITY": (do $float $palette.scanlineOpacity)
+            "const float SCANLINE_SPACING_PX": (do $float $palette.scanlineSpacing)
+        } | items {|declaration, value| [$declaration $"($declaration) = ($value);"] } | into record
     } catch { {} }
 }
 

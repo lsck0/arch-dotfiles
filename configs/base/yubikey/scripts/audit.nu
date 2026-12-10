@@ -56,12 +56,6 @@ export def secret-class [path: string]: nothing -> string {
     $CLASSES | where {|row| glob-matches $row.glob $path } | get --optional 0.class | default ""
 }
 
-def rotation-recorded [path: string]: nothing -> string {
-    if not ($ROTATION | path exists) { return "" }
-    open --raw $ROTATION | lines | split column " " path date | where path == $path
-    | get --optional date | last | default ""
-}
-
 # Every path's newest date in rotation.txt, read once for the whole audit.
 def rotations-recorded []: nothing -> record {
     if not ($ROTATION | path exists) { return {} }
@@ -162,7 +156,7 @@ def recovery []: nothing -> list<record> {
         | where ($it | str starts-with "-> X25519 ") | length
     } else { 0 }
     let luks = ^lsblk -nro FSTYPE | lines | any { $in == crypto_LUKS }
-    let drilled = rotation-recorded $DRILL
+    let drilled = rotations-recorded | get --optional $DRILL | default ""
     [
         (if $recipients == 0 {
             let file = "configs/secrets/yubikey/recipients.txt"
@@ -227,7 +221,7 @@ export def audit-drilled []: nothing -> nothing { audit-rotated $DRILL }
 # A notification when the recovery drill is due, at most every REMIND_EVERY; unrecorded if none was shown.
 export def audit-remind []: nothing -> nothing {
     if not (secret-is-plaintext $WITNESS) { return }
-    let drilled = rotation-recorded $DRILL
+    let drilled = rotations-recorded | get --optional $DRILL | default ""
     if $drilled != "" and (days-since $drilled) <= $MAX_DAYS.recovery-drill { return }
     let state = xdg state $REMIND_STATE
     if ($state | path exists) and (ls $state | get 0.modified) > ((date now) - $REMIND_EVERY) { return }

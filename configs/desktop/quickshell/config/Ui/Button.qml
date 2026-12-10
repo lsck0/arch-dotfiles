@@ -79,7 +79,7 @@ BorderSurface {
   readonly property bool isPlain: variant === "plain"
 
   borderSpec: isAction ? (activeFocus ? Border.flat(Util.alpha(foreground, Style.focusBorderAlpha), Style.focusBorderWidth) : Border.none())
-    : isChip ? (focused ? Border.flat(Util.alpha(Style.focusStateColor(Colors.foreground, Colors.accent), Style.focusBorderAlpha), Style.focusBorderWidth)
+    : isChip ? (focused ? Border.flat(Util.alpha(Colors.accent, Style.focusBorderAlpha), Style.focusBorderWidth)
       : hasCursor && !selected ? Border.flat(Style.hoverBorderColor, Style.hoverBorderWidth)
       : Border.none())
     : _showFocusRing ? _focusBorderSpec
@@ -113,7 +113,6 @@ BorderSurface {
 
   readonly property color _textColor: !enabled && isIcon ? Util.alpha(foreground, Style.emphasis.faint)
     : isChip ? (danger ? _dangerText : selected ? Colors.menu.selectedText : foreground)
-    : selected ? Style.selectedStateColor(foreground, accent)
     : foreground
   readonly property bool _textGlow: Style.fx.glow > 0 && enabled
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)

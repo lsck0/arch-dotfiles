@@ -250,6 +250,27 @@ PanelWindow {
     color: Colors.bar.background
   }
 
+  // one section's widgets in a row; any move or resize bumps the bar's layoutRevision for the separators
+  component SectionRow: RowLayout {
+    id: sectionRow
+    required property var bar
+    property alias section: sectionWidgets.section
+    property alias dropped: sectionWidgets.dropped
+    readonly property alias widgets: sectionWidgets
+
+    anchors.verticalCenter: parent.verticalCenter
+    spacing: 0
+    onXChanged: bar.layoutRevision++
+    onWidthChanged: bar.layoutRevision++
+
+    BarSection {
+      id: sectionWidgets
+      bar: sectionRow.bar
+      section: ""
+      spacing: Style.bar.itemGap
+    }
+  }
+
   component Hairline: Rectangle {
     anchors.bottom: parent.bottom
     height: Style.surface.borderWidth
@@ -270,7 +291,7 @@ PanelWindow {
 
     // one drop pass over all three sections: lowest barPriority first until the rows fit; ties go center, right, left
     readonly property var dropped: {
-      const sections = [centerWidgets, rightWidgets, leftWidgets]
+      const sections = [centerSection.widgets, rightSection.widgets, leftSection.widgets]
       var candidates = []
       var widths = [0, 0, 0]
       var counts = [0, 0, 0]
@@ -308,21 +329,12 @@ PanelWindow {
       clip: true
       width: Math.max(0, Math.min(leftSection.implicitWidth, parent.width - parent.keepClear))
 
-      RowLayout {
+      SectionRow {
         id: leftSection
         anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
-        onXChanged: root.layoutRevision++
-        onWidthChanged: root.layoutRevision++
-
-        BarSection {
-          id: leftWidgets
-          bar: root
-          section: "left"
-          dropped: rowArea.dropped[2]
-          spacing: Style.bar.itemGap
-        }
+        bar: root
+        section: "left"
+        dropped: rowArea.dropped[2]
       }
     }
 
@@ -336,21 +348,12 @@ PanelWindow {
       clip: true
       width: Math.min(rightSection.implicitWidth, room)
 
-      RowLayout {
+      SectionRow {
         id: rightSection
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
-        onXChanged: root.layoutRevision++
-        onWidthChanged: root.layoutRevision++
-
-        BarSection {
-          id: rightWidgets
-          bar: root
-          section: "right"
-          dropped: rowArea.dropped[1]
-          spacing: Style.bar.itemGap
-        }
+        bar: root
+        section: "right"
+        dropped: rowArea.dropped[1]
       }
     }
 
@@ -380,21 +383,12 @@ PanelWindow {
       // on the midpoint of the gap between the left and the right section
       x: gapLeft + Math.max(0, gapRight - gapLeft - width) / 2
 
-      RowLayout {
+      SectionRow {
         id: centerSection
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 0
-        onXChanged: root.layoutRevision++
-        onWidthChanged: root.layoutRevision++
-
-        BarSection {
-          id: centerWidgets
-          bar: root
-          section: "center"
-          dropped: rowArea.dropped[0]
-          spacing: Style.bar.itemGap
-        }
+        bar: root
+        section: "center"
+        dropped: rowArea.dropped[0]
       }
     }
   }

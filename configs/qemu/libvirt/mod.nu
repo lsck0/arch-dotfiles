@@ -1,6 +1,16 @@
 use module.nu *
 
-export const meta = {packages: {pacman: [archiso dnsmasq gnome-boxes libvirt qemu-full virt-install]}}
+# virtual machines, plus distrobox containers and foreign-architecture binaries through qemu's static user mode
+# (qemu-user-static-binfmt registers with the F flag: the interpreter opens at registration, so foreign ELFs run inside
+# sandboxes and containers too)
+export const meta = {
+    packages: {
+        pacman: [
+            archiso distrobox dnsmasq gnome-boxes libvirt podman qemu-full qemu-user-static qemu-user-static-binfmt
+            virt-install
+        ]
+    }
+}
 
 export const options = {
     nested: {type: bool, default: true, doc: "KVM guests may run their own guests", label: "Nested virtualization", apply: reboot}

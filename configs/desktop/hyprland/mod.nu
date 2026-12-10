@@ -23,6 +23,8 @@ export const meta = {
             qt5-wayland qt6-wayland slurp wayland
             wayland-boomer-git wl-clip-persist wl-clipboard xdg-desktop-portal-gtk xdg-desktop-portal-hyprland
             xdg-desktop-portal-kde xorg-xhost xorg-xrdb xorg-xwayland ydotool
+            # uwsm runs the session; its env names ksshaskpass and the kde platform theme
+            uwsm ksshaskpass breeze5 plasma5-integration plasma-integration
         ]
     }
     # localectl's keyboard file re-renders platform.lua; app dirs' mtimes change which default app a key starts
@@ -120,14 +122,7 @@ export const options = {
         step: 0.05
         scope: user
     }
-    natural_scroll: {
-        type: bool
-        default: false
-        doc: "Touchpad content follows the fingers"
-        label: "Natural scrolling"
-        group: input
-        scope: user
-    }
+    natural_scroll: {type: bool, default: false, doc: "Touchpad content follows the fingers", label: "Natural scrolling", group: input, scope: user}
     left_handed: {type: bool, default: false, doc: "Swaps the primary and secondary mouse buttons", label: "Left-handed", group: input, scope: user}
     accel_profile: {
         type: string
@@ -222,9 +217,9 @@ const CONFIG_DIR = ".config/hypr"
 const OPACITY_STEAM = 0.9
 const SHARE_PICKER_COLORS = ".local/state/omarchy/current/theme/colors.toml"
 const CONFIG_FILES = [
-    hyprland.lua hyprland_autostart.lua hyprland_cursor.lua hyprland_input.lua hyprland_keybindings.lua
-    hyprland_layout.lua hyprland_misc.lua hyprland_monitors.lua hyprland_plugins.lua hyprland_powersave.lua
-    hyprland_windowrules.lua hyprland_windows.lua wal_colors.lua hyprlock.conf xdph.conf
+    hyprland.lua hyprland_autostart.lua hyprland_input.lua hyprland_keybindings.lua hyprland_layout.lua
+    hyprland_monitors.lua hyprland_powersave.lua hyprland_windowrules.lua hyprland_windows.lua wal_colors.lua
+    hyprlock.conf xdph.conf
 ]
 const COMMANDS = [dpms.nu lockscreen-stats.nu quickshell-lock-launch.nu screen-dim.nu]
 const KEYBOARD_CONF = "/etc/X11/xorg.conf.d/00-keyboard.conf"
@@ -439,10 +434,14 @@ export def link [cfg: record] {
     let live = hyprland-live
     # its idle policy drives hyprctl and the quickshell lock, so it stays out of the plasma session
     let idle_unit = dropin hypridle.service services/10-hyprland.conf
+    let uwsm = xdg config uwsm
     [
         $files
         $idle
         $idle_unit
+        # the session's environment, read by uwsm at the next login
+        (file-render config/uwsm/env ($uwsm | path join env) {DOTFILES: $env.DOTFILES})
+        (files-into $uwsm config/uwsm/env-hyprland)
         # offline only the build waits: plugins built earlier still load
         (if $build { step plugins-build --network })
         (if $build or ($cfg.cursor_shake and $live and (plugins-unloaded | is-not-empty)) { step plugins-load })

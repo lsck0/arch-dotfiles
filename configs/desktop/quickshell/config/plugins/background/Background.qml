@@ -14,6 +14,8 @@ Item {
     anchors.fill: parent
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
+    // all three frames cache: a reveal cut short hands its incoming image to the old frame without a reload
+    cache: true
   }
 
   readonly property string currentBackgroundLink: Paths.wal + "/wallpaper"
@@ -184,15 +186,12 @@ Item {
           id: displayedFrame
           source: Util.fileUrl(root.displayedBackground)
           sourceSize: panel.decodeSize
-          cache: true
           onStatusChanged: root.finishTransition()
         }
 
         Wallpaper {
           source: Util.fileUrl(root.oldBackground)
           sourceSize: panel.decodeSize
-          // cached like the other two frames: a reveal cut short hands its incoming image here without a reload
-          cache: true
           visible: root.oldBackground !== "" && root.revealProgress < 1
           onStatusChanged: panel.maybeStartReveal()
         }
@@ -220,7 +219,6 @@ Item {
             id: incomingFrame
             source: Util.fileUrl(root.incomingBackground)
             sourceSize: panel.decodeSize
-            cache: true
             scale: 1 + root.zoom * (1 - root.revealProgress)
             onStatusChanged: {
               if (status === Image.Error) root.abortReveal(root.incomingBackground)
@@ -266,24 +264,21 @@ Item {
             height: parent.height
             color: "white"
           }
-          Rectangle {
-            x: parent.width / 2 - wedge.half
-            width: wedge.soft
-            height: parent.height
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0; color: "transparent" }
-              GradientStop { position: 1; color: "white" }
-            }
-          }
-          Rectangle {
-            x: parent.width / 2 + wedge.core
-            width: wedge.soft
-            height: parent.height
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0; color: "white" }
-              GradientStop { position: 1; color: "transparent" }
+          // the two feathers, white towards the core
+          Repeater {
+            model: [-1, 1]
+
+            Rectangle {
+              id: feather
+              required property int modelData
+              x: modelData < 0 ? parent.width / 2 - wedge.half : parent.width / 2 + wedge.core
+              width: wedge.soft
+              height: parent.height
+              gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: feather.modelData < 0 ? "transparent" : "white" }
+                GradientStop { position: 1; color: feather.modelData < 0 ? "white" : "transparent" }
+              }
             }
           }
         }

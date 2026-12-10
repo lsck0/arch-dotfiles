@@ -10,7 +10,7 @@ const BYTES_PER_MB = 1_000_000
 const STAT_FIELD = {read: 2, write: 6}
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join lib shell.nu) [json-emit json-fail]
+use ($HERE | path join lib shell.nu) [jobs-stop json-emit json-fail]
 
 def disk-root [dev: string]: nothing -> string {
     let slave = glob $"/sys/class/block/($dev)/slaves/*" | sort | get --optional 0
@@ -43,10 +43,7 @@ def phase-run [phase: string, chunk: path, files: list<path>, stat: path] {
         if $samples == 1 { $baseline = {sectors: $after, time: $end_time} }
         $before = $after
     }
-    let alive = job list | where id in $workers | length
-    # job kill refuses a job that has exited, a failed worker's or one ending between the list and the kill
-    job list | where id in $workers | each {|j| try { job kill $j.id } } | ignore
-    if $alive < $PARALLEL { json-fail $"Disk ($phase) test failed before finishing" }
+    if (jobs-stop $workers) < $PARALLEL { json-fail $"Disk ($phase) test failed before finishing" }
     if $samples > 1 {
         let seconds = ($end_time - $baseline.time) / 1sec
         let rate = if $seconds <= 0 or $before < $baseline.sectors { 0.0 } else { ($before - $baseline.sectors) * $SECTOR_BYTES / $BYTES_PER_MB / $seconds }

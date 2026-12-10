@@ -1,7 +1,8 @@
 use module.nu *
 use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS]
 
-export const meta = {packages: {pacman: [ollama]}}
+# heretic-llm (abliteration) and llmfit (which models fit this machine) ride along with the local model runner
+export const meta = {packages: {pacman: [heretic-llm llmfit ollama]}}
 
 # restarting ollama alone stops its bound proxy, which cancels ollama's start job; the socket restarts both
 const RESTART = [systemctl stop ollama-proxy.service ollama.service]

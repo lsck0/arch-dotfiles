@@ -80,10 +80,10 @@ BarWidget {
   }
 
   // a press while one runs waits its turn rather than being dropped
-  property ProcessQueue colorQueue: ProcessQueue {
-    onRunItem: function (argv) { colorActionProc.command = argv; colorActionProc.running = true }
+  CommandQueue {
+    id: colorQueue
+    onIdle: root.refreshColor()
   }
-  function colorRun(argv) { root.colorQueue.enqueue(argv) }
 
   function shaderName(entry) { return String(entry).split(":")[0] }
   function shaderVariant(entry) { var i = String(entry).indexOf(":"); return i < 0 ? "" : String(entry).substring(i + 1) }
@@ -100,14 +100,6 @@ BarWidget {
     onParsed: function(data) { root.shaders = data }
   }
 
-  Process {
-    id: colorActionProc
-    onExited: {
-      root.colorQueue.done()
-      if (!root.colorQueue.running) root.refreshColor()
-    }
-  }
-
   // focus mode, settings and the menu change them too: re-read now while shown, else on the next open
   Connections {
     target: ToggleEvents
@@ -120,18 +112,11 @@ BarWidget {
 
   // layout changes run through toggle-monitor-scale.nu one at a time, each reading the layout the last one left
   readonly property string monitorScript: Paths.toggle("toggle-monitor-scale.nu")
-  property ProcessQueue monitorQueue: ProcessQueue {
-    onRunItem: function (argv) { monitorActionProc.command = argv; monitorActionProc.running = true }
+  CommandQueue {
+    id: monitorQueue
+    onIdle: monitorsProc.run()
   }
-  function monitorRun(args) { root.monitorQueue.enqueue([root.monitorScript].concat(args)) }
-
-  Process {
-    id: monitorActionProc
-    onExited: {
-      root.monitorQueue.done()
-      if (!root.monitorQueue.running) monitorsProc.run()
-    }
-  }
+  function monitorRun(args) { monitorQueue.enqueue([root.monitorScript].concat(args)) }
 
   function setMonitorLayout(name, action) {
     if (action.indexOf("mirror:") === 0) root.monitorRun(["layout", name, "mirror", action.substring(7)])
@@ -341,16 +326,10 @@ BarWidget {
               visible: root.monitors.length > 1
               caption: "LAYOUT"
               options: {
-                var opts = [{ value: "extend", label: "EXTEND" }]
-                var others = 0
-                for (let i = 0; i < root.monitors.length; i++) {
-                  const m = root.monitors[i]
-                  if (m.name === monitorRow.name || !root.monitorActive(m)) continue
-                  others++
-                  opts.push({ value: "mirror:" + m.name, label: "MIRROR " + m.name })
-                }
-                if (others > 0 || monitorRow.disabled) opts.push({ value: "off", label: "OFF" })
-                return opts
+                const mirrors = root.monitors.filter(m => m.name !== monitorRow.name && root.monitorActive(m))
+                  .map(m => ({ value: "mirror:" + m.name, label: "MIRROR " + m.name }))
+                const off = mirrors.length > 0 || monitorRow.disabled ? [{ value: "off", label: "OFF" }] : []
+                return [{ value: "extend", label: "EXTEND" }].concat(mirrors, off)
               }
               value: monitorRow.layoutValue
               onChanged: function(v) { if (v !== monitorRow.layoutValue) root.setMonitorLayout(monitorRow.name, v) }
@@ -429,7 +408,7 @@ BarWidget {
           spacing: Style.spacing.xs
           options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label).toUpperCase() } })
           value: root.grading.preset
-          onChanged: function(v) { if (v !== root.grading.preset) root.colorRun([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
+          onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
         }
 
         PanelRow {
@@ -437,7 +416,7 @@ BarWidget {
           stateMarker: true
           on: root.grading.nightlight === true
           label: "Night light"
-          onActivated: root.colorRun([Paths.toggle("toggle-nightlight.nu"), "toggle"])
+          onActivated: colorQueue.enqueue([Paths.toggle("toggle-nightlight.nu"), "toggle"])
         }
       }
 
@@ -465,7 +444,7 @@ BarWidget {
               stateMarker: true
               on: shaderItem.active
               label: shaderItem.modelData.label
-              onActivated: root.colorRun(shaderItem.active ? [root.shaderScript, "off"] : [root.shaderScript, "set", shaderItem.modelData.name])
+              onActivated: colorQueue.enqueue(shaderItem.active ? [root.shaderScript, "off"] : [root.shaderScript, "set", shaderItem.modelData.name])
             }
 
             // the variants of the running shader only: activating its row starts the first one
@@ -476,11 +455,25 @@ BarWidget {
               spacing: Style.spacing.xs
               options: shaderItem.modelData.variants.map(function(v) { return { value: v, label: v.toUpperCase() } })
               value: shaderItem.active ? root.shaderVariant(root.shaders.current) : ""
-              onChanged: function(v) { root.colorRun([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
+              onChanged: function(v) { colorQueue.enqueue([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
             }
           }
         }
       }
+    }
+  }
+
+  // one command at a time through ProcessQueue; idle once the last queued one has exited
+  component CommandQueue: Process {
+    id: queueProcess
+    signal idle()
+    property ProcessQueue queue: ProcessQueue {
+      onRunItem: function (argv) { queueProcess.command = argv; queueProcess.running = true }
+    }
+    function enqueue(argv) { queue.enqueue(argv) }
+    onExited: {
+      queue.done()
+      if (!queue.running) idle()
     }
   }
 

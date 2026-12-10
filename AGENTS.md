@@ -36,7 +36,8 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 - `dot test bench [--only <prefix>] [--runs <n>] [--slow]` (`scripts/lib/bench.nu`, a few minutes, no root): plan,
   apply, status, set, toggles, the settings search, desktop-metrics, each over warm runs against a stated budget; best,
   median, p95 and spread, the delta to each bench's last run, results in `$XDG_STATE_HOME/dotfiles/bench`; exit 1 when a
-  p95 misses its budget. Run it before and after a change that claims speed; `--slow` times `dot test lint`.
+  p95 misses its budget. Run it before and after a change that claims speed; `--slow` times `dot test lint`. Its applies
+  are real, into this home: it refuses any checkout but the one `~/.local/bin/dot` links, so never from a worktree.
 - `dot apply [mod...] [--user|--system] [--packages] [--force]`, `dot plan [mod...] [--system] [--order|--modules]`,
   `dot status [--brief|--json]`, `dot set [mod[.key] [value]] [--default] [--machine] [--json] [--no-system]`,
   `dot set platform[.key] [value] [--default]` (the platform file's keys, `platform.facts.<fact>` too),

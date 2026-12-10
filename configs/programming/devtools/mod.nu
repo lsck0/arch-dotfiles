@@ -5,10 +5,10 @@ use ../../core/wallust/scripts/palette.nu [palette-rgb]
 export const meta = {
     packages: {
         pacman: [
-            appimagetool-git ast-grep bat bc cdecl contrast cppcheck csvi-bin doxygen expect figlet glow go-yq gonzo
+            appimagetool-git asm-lsp ast-grep bat bc cdecl contrast cppcheck csvi-bin doxygen expect figlet glow go-yq gonzo
             graphviz grex heh help2man hyperfine identity jless jrnl lazyjira-bin lazymake-bin ls-horizons mdbook
             mermaid-cli miller minisign osmium-tool pastel phoronix-test-suite pipeline-gtk resvg rgx ripgrep serpl
-            slides-git tesseract tesseract-data-deu tesseract-data-eng time tokei tokui vale yozefu
+            slides-git tesseract tesseract-data-deu tesseract-data-eng time tokei tokui typos vale yozefu
         ]
     }
 }
@@ -19,6 +19,8 @@ const BAT_THEME = "wal"
 export def link [cfg: record] {
     [
         (shell-aliases devtools)
+        (files-into (xdg config asm-lsp) config/.asm-lsp.toml)
+        (files-into (xdg config typos) config/typos.toml)
         (file-render config/bat.conf (xdg config environment.d bat.conf) {BAT_THEME: $BAT_THEME})
         # a bat upgrade refuses the cache an older bat built from the theme verb's tmTheme
         (exec bat-cache [bat cache --build] --key (^bat --version | str trim)

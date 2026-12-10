@@ -113,11 +113,6 @@ BarWidget {
     Qt.callLater(function() { root.openTrayMenu(item, root, { x: root.width / 2, y: root.height }) })
   }
 
-  function iconIsSymbolic(icon) {
-    var name = String(icon || "").split("?")[0]
-    return name.slice(-9) === "-symbolic"
-  }
-
   // activate only raises, which hyprland marks urgent elsewhere (focus_on_activate off): focus via the toplevel
   function focusApp(item) {
     // Electron names its item <app>_status_icon_<n>; the window's app id may carry a reverse-dns prefix
@@ -131,10 +126,6 @@ BarWidget {
     if (windows.length > 0) windows[0].activate()
   }
 
-  function trayTooltip(item) {
-    return item.tooltipTitle || item.title || item.id || ""
-  }
-
   // a hand-set place first, else the tray_default option's
   function placeOf(iid) {
     if (hiddenIds.indexOf(iid) !== -1) return "hidden"
@@ -143,12 +134,10 @@ BarWidget {
     return Prefs.trayDefault
   }
 
-  function classifyItem(item) { return placeOf(String(item.id || "")) }
-
   // the repeaters take these through a ScriptModel, which keeps a delegate for an item present before and after
   function bucket(category) {
     return SystemTray.items.values // qmllint disable missing-property
-      .filter(item => item.status !== Status.Passive && (category === "all" || classifyItem(item) === category))
+      .filter(item => item.status !== Status.Passive && (category === "all" || placeOf(String(item.id || "")) === category))
   }
 
   // an id sits in at most one of the three lists: its hand-set place
@@ -196,45 +185,36 @@ BarWidget {
     Item {
       width: root.drawerExtent
       height: Style.bar.sizeHorizontal
-      visible: root.allItems.length > 0
+      clip: true
 
       MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
-        onPressed: function(mouse) {
-          if (mouse.button === Qt.RightButton) root.managePopupOpen = !root.managePopupOpen
-        }
+        onPressed: root.managePopupOpen = !root.managePopupOpen
       }
 
-      Item {
-        anchors.verticalCenter: parent.verticalCenter
-        width: root.drawerExtent
-        height: Style.bar.sizeHorizontal
-        clip: true
+      // fixed height, items centred: a Row grown to the taller manage button would lift every icon whenever it shows
+      Row {
+        height: parent.height
+        spacing: root.trayItemGap
 
-        // fixed height, items centred: a Row grown to the taller manage button would lift every icon whenever it shows
-        Row {
-          height: parent.height
-          spacing: root.trayItemGap
+        WidgetButton {
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.manageShown
+          bar: root.bar
+          fixedWidth: root.trayItemExtent
+          fontSize: Style.font.caption
+          hoverFill: true
+          text: root.moreCount > 0 ? "+" + root.moreCount : "\u{f141}"
+          tooltipText: (root.moreCount > 0
+            ? Util.count(root.moreCount, "more tray icon") + (root.hiddenCount > 0 ? " (" + root.hiddenCount + " hidden)" : "")
+            : "Tray icons") + " :: click to manage"
+          onPressed: root.managePopupOpen = !root.managePopupOpen
+        }
 
-          WidgetButton {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.manageShown
-            bar: root.bar
-            fixedWidth: root.trayItemExtent
-            fontSize: Style.font.caption
-            hoverFill: true
-            text: root.moreCount > 0 ? "+" + root.moreCount : "\u{f141}"
-            tooltipText: (root.moreCount > 0
-              ? Util.count(root.moreCount, "more tray icon") + (root.hiddenCount > 0 ? " (" + root.hiddenCount + " hidden)" : "")
-              : "Tray icons") + " :: click to manage"
-            onPressed: root.managePopupOpen = !root.managePopupOpen
-          }
-
-          Repeater {
-            model: ScriptModel { values: root.drawerShown }
-            TrayItem { anchors.verticalCenter: parent ? parent.verticalCenter : undefined }
-          }
+        Repeater {
+          model: ScriptModel { values: root.drawerShown }
+          TrayItem { anchors.verticalCenter: parent ? parent.verticalCenter : undefined }
         }
       }
     }
@@ -346,30 +326,20 @@ BarWidget {
             elide: Text.ElideRight
           }
 
-          Button {
-            focusable: true
+          PlaceButton {
             id: rowPinBtn
-            anchors.verticalCenter: parent.verticalCenter
             anchors.right: parent.right
             iconText: "\uf08d"
             text: rowRoot.isPinned ? "Unpin" : "Pin"
-            foreground: Colors.bar.text
-            iconSize: Style.font.bodySmall
-            fontSize: Style.font.bodySmall
             onClicked: root.togglePin(rowRoot.itemId)
           }
 
-          Button {
-            focusable: true
+          PlaceButton {
             id: rowHideBtn
-            anchors.verticalCenter: parent.verticalCenter
             anchors.right: rowPinBtn.left
             anchors.rightMargin: Style.spacing.sm
             iconText: "\uf06e"
             text: rowRoot.isHidden ? "Show" : "Hide"
-            foreground: Colors.bar.text
-            iconSize: Style.font.bodySmall
-            fontSize: Style.font.bodySmall
             onClicked: root.toggleHide(rowRoot.itemId)
           }
         }
@@ -454,16 +424,7 @@ BarWidget {
           width: menuHeader.width
           implicitHeight: Style.space(11)
 
-          Rectangle {
-            anchors.left: parent.left
-            anchors.leftMargin: Style.spacing.md
-            anchors.right: parent.right
-            anchors.rightMargin: Style.spacing.md
-            anchors.verticalCenter: parent.verticalCenter
-            height: 1
-            color: Colors.popups.border
-            opacity: Style.emphasis.faint
-          }
+          MenuSeparator {}
         }
       }
 
@@ -525,17 +486,7 @@ BarWidget {
               implicitHeight: hiddenRow ? 0 : (modelData.isSeparator ? Style.space(9) : Style.space(26))
               opacity: modelData.enabled ? 1 : Style.emphasis.faint
 
-              Rectangle {
-                visible: menuRow.modelData.isSeparator
-                anchors.left: parent.left
-                anchors.leftMargin: Style.spacing.md
-                anchors.right: parent.right
-                anchors.rightMargin: Style.spacing.md
-                anchors.verticalCenter: parent.verticalCenter
-                height: 1
-                color: Colors.popups.border
-                opacity: Style.emphasis.faint
-              }
+              MenuSeparator { visible: menuRow.modelData.isSeparator }
 
               Rectangle {
                 visible: !menuRow.modelData.isSeparator
@@ -616,10 +567,30 @@ BarWidget {
     font.pixelSize: Style.font.bodySmall
   }
 
+  component MenuSeparator: Rectangle {
+    anchors.left: parent.left
+    anchors.leftMargin: Style.spacing.md
+    anchors.right: parent.right
+    anchors.rightMargin: Style.spacing.md
+    anchors.verticalCenter: parent.verticalCenter
+    height: 1
+    color: Colors.popups.border
+    opacity: Style.emphasis.faint
+  }
+
+  // pin or hide in the manage popup
+  component PlaceButton: Button {
+    focusable: true
+    anchors.verticalCenter: parent.verticalCenter
+    foreground: Colors.bar.text
+    iconSize: Style.font.bodySmall
+    fontSize: Style.font.bodySmall
+  }
+
   component TrayIcon: Item {
     id: trayIconRoot
     required property var icon
-    readonly property bool symbolic: root.iconIsSymbolic(icon)
+    readonly property bool symbolic: String(icon || "").split("?")[0].endsWith("-symbolic")
 
     Image {
       id: trayIconImage
@@ -649,10 +620,6 @@ BarWidget {
     implicitWidth: visible ? root.trayItemExtent : 0
     implicitHeight: visible ? root.trayItemExtent : 0
 
-    function displayMenu(mouse) {
-      root.openTrayMenu(trayItemRoot.modelData, trayItemRoot, mouse)
-    }
-
     Rectangle {
       anchors.centerIn: parent
       width: parent.width
@@ -675,14 +642,17 @@ BarWidget {
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onEntered: if (root.bar) root.bar.showTooltip(trayItemRoot, root.trayTooltip(trayItemRoot.modelData))
+      onEntered: {
+        const item = trayItemRoot.modelData
+        if (root.bar) root.bar.showTooltip(trayItemRoot, item.tooltipTitle || item.title || item.id || "")
+      }
       onExited: if (root.bar) root.bar.hideTooltip(trayItemRoot)
       onPressed: function(mouse) {
         if (mouse.button === Qt.RightButton && (mouse.modifiers & Qt.ShiftModifier)) {
           root.managePopupOpen = !root.managePopupOpen
           mouse.accepted = true
         } else if (mouse.button === Qt.RightButton) {
-          trayItemRoot.displayMenu(mouse)
+          root.openTrayMenu(trayItemRoot.modelData, trayItemRoot, mouse)
           mouse.accepted = true
         }
       }

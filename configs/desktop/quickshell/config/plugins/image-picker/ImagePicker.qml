@@ -107,13 +107,9 @@ Item {
     return ImagePickerModel.labelForImage(selected)
   }
 
-  function itemMatches(index) {
-    return filteredPosition(index) >= 0
-  }
+  function itemMatches(index) { return filteredPosition(index) >= 0 }
 
-  function filteredPosition(index) {
-    return index >= 0 && index < filterPositions.length ? filterPositions[index] : -1
-  }
+  function filteredPosition(index) { return index >= 0 && index < filterPositions.length ? filterPositions[index] : -1 }
 
   function select(index) {
     if (index >= 0 && index < imageArray.length && itemMatches(index)) selectedIndex = index
@@ -132,9 +128,7 @@ Item {
     root.cancel()
   }
 
-  function applySelected() {
-    if (selected) apply(ImagePickerModel.pickFor(selected))
-  }
+  function applySelected() { if (selected) apply(ImagePickerModel.pickFor(selected)) }
 
   function lottery(source) {
     if (lotteryRunning || lotteryPending) return
@@ -186,11 +180,7 @@ Item {
   }
 
   function themePalette(raw) {
-    try {
-      return raw ? Colors.conditionPalette(raw) : null
-    } catch (e) {
-      return null
-    }
+    try { return raw ? Colors.conditionPalette(raw) : null } catch (e) { return null }
   }
 
   // a new serial drops the scan still streaming, so its late rows cannot reopen the picker
@@ -245,10 +235,7 @@ Item {
   }
 
   function scan() {
-    imageArray = []
-    rebuildFilterCache()
-    selectedIndex = 0
-    imagesLoaded = false
+    release()
     layoutSettled = false
     requestSerial += 1
     startImageScan(requestSerial)
@@ -289,9 +276,7 @@ Item {
   }
   onOpenedChanged: {
     if (opened) {
-      Qt.callLater(function() {
-        filterField.forceActiveFocus()
-      })
+      Qt.callLater(function() { filterField.forceActiveFocus() })
       return
     }
     layoutSettled = false
@@ -434,12 +419,7 @@ Item {
     WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
 
-    anchors {
-      top: true
-      bottom: true
-      left: true
-      right: true
-    }
+    anchors { top: true; bottom: true; left: true; right: true }
 
     Scrim {
       shown: root.opened || boot.progress > 0
@@ -555,13 +535,7 @@ Item {
                     cache: false
                     opacity: status === Image.Ready ? 1 : 0
 
-                    Behavior on opacity {
-                      NumberAnimation {
-                        duration: Style.motion.base
-                        easing.type: Easing.BezierSpline
-                        easing.bezierCurve: Style.motion.enter
-                      }
-                    }
+                    Behavior on opacity { NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
                   }
 
                   Rectangle {

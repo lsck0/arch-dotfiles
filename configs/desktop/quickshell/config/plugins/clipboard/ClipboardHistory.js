@@ -22,11 +22,7 @@ function normalizeEntry(value) {
   if (type === "image") {
     var path = String(value.path || "")
     if (!path) return null
-    var entry = {
-      type: "image",
-      path: path,
-      mime: String(value.mime || "image/png")
-    }
+    var entry = { type: "image", path: path, mime: String(value.mime || "image/png") }
     if (value.capturedAt !== undefined && value.capturedAt !== null)
       entry.capturedAt = String(value.capturedAt)
     return stamped(entry, value)
@@ -44,14 +40,7 @@ function entryKey(entry) {
 function parseHistory(raw) {
   try {
     var parsed = JSON.parse(String(raw || "[]"))
-    var next = []
-    if (!Array.isArray(parsed)) return next
-
-    for (var i = 0; i < parsed.length; i++) {
-      var entry = normalizeEntry(parsed[i])
-      if (entry) next.push(entry)
-    }
-    return next
+    return Array.isArray(parsed) ? parsed.map(function (value) { return normalizeEntry(value) }).filter(Boolean) : []
   } catch (e) {
     return []
   }
@@ -165,11 +154,8 @@ function previewText(entry, paths, text) {
 
 // a file entry goes back on the clipboard as the uri-list it came as, one CRLF-terminated URI per line
 function uriListText(entry) {
-  var lines = String(entry && entry.text || "").split(/\r?\n/)
-  var uris = []
-  for (var i = 0; i < lines.length; i++) {
-    if (decodeFileUri(lines[i])) uris.push(lines[i].trim())
-  }
+  var uris = String(entry && entry.text || "").split(/\r?\n/)
+    .filter(function (line) { return decodeFileUri(line) }).map(function (line) { return line.trim() })
   return uris.length > 0 ? uris.join("\r\n") + "\r\n" : ""
 }
 

@@ -25,9 +25,6 @@ def uplink []: nothing -> any {
     {dev: $route.dev, mac: ($mac | str lowercase)}
 }
 
-# Home is not this switch's to take back: hidden there (available false), not on with an off that fails.
-def uplink-switchable []: nothing -> bool { let link = uplink; $link != null and $link.dev not-in (file-lines $HOME_NETWORK) }
-
 def option-listed []: nothing -> list<string> { option-value $MODULE $KEY | str lowercase }
 
 # Locked, the file is git-crypt's blob: nothing readable.
@@ -73,7 +70,8 @@ def link []: nothing -> record {
 def main [action: string = "toggle", --json] {
     switch-run {
         label: "Trusted network"
-        available: {|| uplink-switchable }
+        # home is not this switch's to take back: hidden there, not on with an off that fails
+        available: {|| let link = uplink; $link != null and $link.dev not-in (file-lines $HOME_NETWORK) }
         is-on: {|| let link = uplink; $link != null and $link.dev in (trusted-links) }
         on: {||
             # a rejoined wifi has a random mac: storing a listed one again reruns the home step

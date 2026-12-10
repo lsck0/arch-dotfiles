@@ -6,6 +6,8 @@ export const SHELL_CONFIG = ($nu.default-config-dir | path dirname | path join q
 const IPC_TIMEOUT = "3s"
 const DOTFILES_DEFAULT = "projects/arch-dotfiles"
 const PERCENT_MAX = 100
+# an address on the internet, only to ask which interface reaches it
+export const ROUTE_PROBE = "1.1.1.1"
 
 # The dotfiles checkout: $DOTFILES (the session sets it), else the default clone under home; Paths.dotfiles in QML.
 export def dotfiles-repo []: nothing -> path {
@@ -37,6 +39,19 @@ export def action-notify [
 # Bounded, so a shell that is down or hung never blocks the caller; a caller with a tighter budget passes --timeout.
 export def shell-call [target: string, ...args: string, --timeout: string = $IPC_TIMEOUT] {
     ^timeout $timeout quickshell ipc -p $SHELL_CONFIG call $target ...$args
+}
+
+# The interface the route to the internet leaves by; null offline.
+export def route-device []: nothing -> any {
+    ^ip -j route get $ROUTE_PROBE | complete | get stdout | from json | get 0?.dev?
+}
+
+# Kills the workers still running and counts them; job kill refuses a job that has exited, a failed worker's or one
+# ending between the list and the kill.
+export def jobs-stop [workers: list<int>]: nothing -> int {
+    let alive = job list | where id in $workers
+    $alive | each {|job| try { job kill $job.id } } | ignore
+    $alive | length
 }
 
 # Through a temp per writer, so a watcher never reads half a file and two writers never share one temp.

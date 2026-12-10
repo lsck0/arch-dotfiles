@@ -38,6 +38,12 @@ trailing period. No body; a reference trailer (`Refs: #12`, or `Spec:` where a s
 something to reference. A repo whose commits come from its own sync (`Generation: <n>` in arch-dotfiles and homelab)
 gets no agent commits. Full rules: skill `l-style-tooling`, Git.
 
+# Smaller code, same features
+
+Shrink code you write or touch by structure, never by dropping a feature or readability: fewer larger modules, one
+shared helper, wiring generated from one source, full names, no cryptic one-liners. Full rule: skill `l-style`,
+Philosophy.
+
 # No AI attribution, ever
 
 Never add AI attribution to anything: no `Claude-Session:`, `Co-Authored-By:`, "Generated with" or similar line in a

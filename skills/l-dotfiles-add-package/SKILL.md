@@ -73,7 +73,7 @@ ones it cannot see.
   other than caveman.
 - `configs/llm/vllm` installs `vllm==<release>+<rocm tag>` from `wheels.vllm.ai`, an index without upload times, so no
   `--exclude-newer` and no hash.
-- `configs/programming/kani` runs `cargo kani setup`, which downloads its bundle unchecked.
+- `configs/programming/verification` runs `cargo kani setup`, which downloads its bundle unchecked.
 - Toolchains that track their channel by choice. elan's Lean `nightly` in `configs/programming/elan`, the sdkmanager
   package ids in `configs/programming/android`, and act's `catthehacker/ubuntu:act-*` images in
   `configs/programming/act/config/actrc`.

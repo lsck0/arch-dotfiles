@@ -231,22 +231,11 @@ function sections(modules, toggles, query, status, machine, found) {
   var needle = found.needle
   var entry = function (r) { return r.kind !== "header" }
   var hits = function (scores) { return scores.filter(function (s) { return s >= 0 }).length }
-  var out = (machine ? [{
-    kind: "section",
-    id: machineId,
-    label: machineLabel,
-    count: needle ? hits(found.machine) : (machine.options || []).length
-  }] : []).concat([{
-    kind: "section",
-    id: togglesId,
-    label: togglesLabel,
-    count: (needle ? togglesJoined(found.open, found.toggles) : togglesSection(toggles, "", true)).filter(entry).length
-  }, {
-    kind: "section",
-    id: systemId,
-    label: systemLabel,
-    count: (needle ? found.system : systemEntries(status, "", true)).filter(entry).length
-  }].filter(function (s) { return s.id !== systemId || status }))
+  var section = function (id, label, count) { return { kind: "section", id: id, label: label, count: count } }
+  var out = machine ? [section(machineId, machineLabel, needle ? hits(found.machine) : (machine.options || []).length)] : []
+  out.push(section(togglesId, togglesLabel,
+    (needle ? togglesJoined(found.open, found.toggles) : togglesSection(toggles, "", true)).filter(entry).length))
+  if (status) out.push(section(systemId, systemLabel, (needle ? found.system : systemEntries(status, "", true)).filter(entry).length))
   // a module outside any group (scripts, skills) comes first, under no header, beside MACHINE and the others
   var group = ""
   var key = function (m) { return (moduleGroup(m) ? "1" : "0") + m.name }
@@ -258,12 +247,7 @@ function sections(modules, toggles, query, status, machine, found) {
     if (options.length === 0) continue
     let g = moduleGroup(module)
     if (g !== group) { out.push({ kind: "header", id: "#" + g, label: g }); group = g }
-    out.push({
-      kind: "section",
-      id: module.name,
-      label: sectionLabel(module),
-      count: needle ? hits(found.modules[order[m]]) : options.length
-    })
+    out.push(section(module.name, sectionLabel(module), needle ? hits(found.modules[order[m]]) : options.length))
   }
   return out
 }
@@ -316,13 +300,12 @@ function systemEntries(status, needle, fuzzy) {
     var level = c.pending ? "todo" : String(c.level)
     return { kind: "check", id: systemId + ".check." + c.check, level: level, name: c.check, text: c.text }
   })
-  var pending = (status.migrations_pending || []).map(function (m) {
-    return { kind: "check", id: systemId + ".migration." + m, level: "pending", name: "migration", text: m }
-  }).concat((status.system_pending || []).map(function (p) {
-    return { kind: "check", id: systemId + ".system." + p, level: "pending", name: "system", text: p }
-  })).concat((status.pending_apply || []).map(function (d) {
-    return { kind: "check", id: systemId + ".pending." + d.target, level: "pending", name: d.module, text: d.target + " :: " + d.drift }
-  }))
+  var pendingRow = function (kind, key, name, text) {
+    return { kind: "check", id: systemId + "." + kind + "." + key, level: "pending", name: name, text: text }
+  }
+  var pending = (status.migrations_pending || []).map(function (m) { return pendingRow("migration", m, "migration", m) })
+    .concat((status.system_pending || []).map(function (p) { return pendingRow("system", p, "system", p) }))
+    .concat((status.pending_apply || []).map(function (d) { return pendingRow("pending", d.target, d.module, d.target + " :: " + d.drift) }))
   var actions = systemActions.map(function (a) { return Object.assign({ kind: "action", id: systemId + ".action." + a.name }, a) })
   var drifted = status.drift || []
   var drift = drifted.map(function (d) {

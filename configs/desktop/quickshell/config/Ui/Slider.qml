@@ -109,9 +109,7 @@ Item {
       enabled: !root.dragging
       NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
     }
-    Behavior on height {
-      NumberAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing }
-    }
+    Behavior on height { NumberAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
   }
 
   MouseArea {
@@ -121,34 +119,24 @@ Item {
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
-    function valueFromX(x) {
-      var clamped = Math.max(0, Math.min(track.width, x))
-      var raw = root.minimum + (clamped / track.width) * root.range
+    function dragTo(x) {
+      var raw = root.minimum + Math.max(0, Math.min(track.width, x)) / track.width * root.range
       if (root.integer) raw = Math.round(raw)
-      return Math.max(root.minimum, Math.min(root.maximum, raw))
+      root.liveValue = Math.max(root.minimum, Math.min(root.maximum, raw))
+      root.moved(root.liveValue)
     }
 
     onPressed: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
       root.dragging = true
-      var next = valueFromX(mouse.x)
-      root.liveValue = next
-      root.moved(next)
+      dragTo(mouse.x)
     }
-    onClicked: function(mouse) {
-      if (mouse.button === Qt.RightButton) root.rightClicked()
-    }
-    onPositionChanged: function(mouse) {
-      if (!root.dragging) return
-      var next = valueFromX(mouse.x)
-      root.liveValue = next
-      root.moved(next)
-    }
+    onClicked: function(mouse) { if (mouse.button === Qt.RightButton) root.rightClicked() }
+    onPositionChanged: function(mouse) { if (root.dragging) dragTo(mouse.x) }
     onReleased: function(mouse) {
       if (mouse.button !== Qt.LeftButton) return
-      var target = root.liveValue
       root.dragging = false
-      root.released(target)
+      root.released(root.liveValue)
     }
     onWheel: function(wheel) {
       if (wheel.angleDelta.y === 0) return

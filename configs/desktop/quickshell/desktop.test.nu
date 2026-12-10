@@ -821,7 +821,7 @@ def hyprland-run [root: path]: nothing -> list<record> {
     mkdir $wal
     cp ($THEMES | path join $"($HYPRLAND_THEME).json") ($wal | path join colors.json)
     let base = [$"HOME=($home)" $"XDG_RUNTIME_DIR=($root)" $"PATH=($env.PATH | str join ':')" LANG=C.UTF-8]
-    let render = (^env -i ...$base FORM_FACTOR=desktop $"XDG_CACHE_HOME=($home | path join .cache)"
+    let render = (^env -i ...$base FORM_FACTOR=desktop $"DOTFILES=($REPO)" $"XDG_CACHE_HOME=($home | path join .cache)"
         timeout ($HYPRLAND_WAIT_MAX / 1sec | into string) nu --no-config-file -I $LIB $HYPRLAND_RENDER ($HYPRLAND_SETS | to nuon)) | complete
     let rendered = check "hyprland: config renders" {exit: 0, stderr: ""} {exit: $render.exit_code, stderr: ($render.stderr | str trim)}
     if $render.exit_code != 0 { return [$rendered] }

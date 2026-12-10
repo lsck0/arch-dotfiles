@@ -45,7 +45,7 @@ const THEME_PUSH_TIMEOUT = 5sec
 const THEME_ROLES = "wal/nvim-roles.json"
 # options.lua reads it: font.json exists only once a font was set, the default is font.nu's
 const THEME_FONT = "wal/nvim-font.json"
-# shared with desktop/dictation; huggingface serves it by commit, its lfs oid is the sha256
+# shared with desktop/applications; huggingface serves it by commit, its lfs oid is the sha256
 const WHISPER_MODEL_PIN = path self config/whisper-model.json
 # lazy skips a plugin whose cond is false (a probe or prefetch makes the terminal ones true): its pin is never cloned
 const COND_LUA = '

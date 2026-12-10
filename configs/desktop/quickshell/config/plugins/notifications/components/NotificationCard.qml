@@ -127,13 +127,7 @@ BorderSurface {
     anchors.fill: parent
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.LeftButton | Qt.RightButton
-    onClicked: function(mouse) {
-      if (mouse.button === Qt.RightButton) {
-        root.closeRequested()
-      } else {
-        root.cardClicked()
-      }
-    }
+    onClicked: function(mouse) { mouse.button === Qt.RightButton ? root.closeRequested() : root.cardClicked() }
   }
 
   ColumnLayout {
@@ -338,5 +332,4 @@ BorderSurface {
     caption: true
     font.letterSpacing: Style.labelTracking
   }
-
 }

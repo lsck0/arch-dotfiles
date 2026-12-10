@@ -4,7 +4,7 @@
 const OVERHEAD_W = 40
 const PSU_EFFICIENCY = 0.9
 const FIRST_SAMPLE = 300ms
-# base/powercap's root unit: the cpu package's draw in whole watts, energy_uj itself stays root-only
+# base/hardware's root unit: the cpu package's draw in whole watts, energy_uj itself stays root-only
 const CPU_WATTS = "/run/powercap/watts"
 const DMI_DEVICE = "/devices/virtual/dmi/id"
 const CPU_TEMP_DRIVERS = [k10temp coretemp zenpower]

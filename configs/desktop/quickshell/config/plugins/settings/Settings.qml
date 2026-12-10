@@ -172,6 +172,14 @@ Item {
     root.rowIndex = index
   }
 
+  // a change that adds or drops sections keeps the cursor on the section it was on
+  function sectionKeep(change) {
+    var id = root.section ? root.section.id : ""
+    change()
+    var at = root.sections.findIndex(function (s) { return s.id === id })
+    if (at >= 0) root.sectionIndex = at
+  }
+
   function say(text, isError) {
     root.notice = text
     root.noticeIsError = isError
@@ -577,6 +585,14 @@ Item {
 
   function notesOf(proc) { return Schema.notes(proc.errText).concat(Schema.notes(proc.outText)) }
 
+  // a system run's end: its notes or its last error line, then the options and the System section read again
+  function systemSay(proc, exitCode, doneText, failedLabel) {
+    if (exitCode === 0 || exitCode === root.exitSystemPending) root.say([doneText].concat(root.notesOf(proc)).join("; "), false)
+    else root.say(failedLabel + " failed: " + root.lastLine(proc), true)
+    root.load()
+    dotStatusProc.run()
+  }
+
   component CollectedProcess: Process {
     readonly property string outText: outCollector.text
     readonly property string errText: errCollector.text
@@ -603,11 +619,10 @@ Item {
       var rowY = rowList.contentY
       var sectionY = sectionList.contentY
       // the first answer adds the MACHINE section above the others, which would move the cursor off its section
-      var id = root.section ? root.section.id : ""
-      root.modules = data.modules.map(Schema.moduleNormalize)
-      root.machine = data.platform ? Schema.moduleNormalize(data.platform) : null
-      var at = root.sections.findIndex(function (s) { return s.id === id })
-      if (at >= 0) root.sectionIndex = at
+      root.sectionKeep(function () {
+        root.modules = data.modules.map(Schema.moduleNormalize)
+        root.machine = data.platform ? Schema.moduleNormalize(data.platform) : null
+      })
       root.restoreScroll(rowList, rowY)
       root.restoreScroll(sectionList, sectionY)
       if (root.rowIndex < 0 || root.rowIndex >= root.rows.length) root.selectFirstRow()
@@ -642,11 +657,7 @@ Item {
         root.systemPending = false
         root.systemFull = false
       }
-      if (exitCode === 0 || pending)
-        root.say([what + (pending ? " pending" : " applied")].concat(root.notesOf(systemApplyProc)).join("; "), false)
-      else root.say("apply failed: " + root.lastLine(systemApplyProc), true)
-      root.load()
-      dotStatusProc.run()
+      root.systemSay(systemApplyProc, exitCode, what + (pending ? " pending" : " applied"), "apply")
     }
   }
 
@@ -654,11 +665,7 @@ Item {
     id: systemProc
     property string label: ""
     onExited: function (exitCode) {
-      if (exitCode === 0 || exitCode === root.exitSystemPending)
-        root.say([systemProc.label + " done"].concat(root.notesOf(systemProc)).join("; "), false)
-      else root.say(systemProc.label + " failed: " + root.lastLine(systemProc), true)
-      root.load()
-      dotStatusProc.run()
+      root.systemSay(systemProc, exitCode, systemProc.label + " done", systemProc.label)
     }
   }
 
@@ -669,10 +676,7 @@ Item {
     onParsed: function (data) {
       if (Schema.equal(data, root.dotStatus)) return
       // the first answer adds the System section, which would shift the cursor onto the section above it
-      var id = root.section ? root.section.id : ""
-      root.dotStatus = data
-      var at = root.sections.findIndex(function (s) { return s.id === id })
-      if (at >= 0) root.sectionIndex = at
+      root.sectionKeep(function () { root.dotStatus = data })
       if (root.rowIndex < 0 || root.rowIndex >= root.rows.length) root.selectFirstRow()
     }
   }
@@ -895,9 +899,8 @@ Item {
               id: loader
               width: parent.width
               sourceComponent: slot.modelData.kind === "header" ? headerRow
-                : slot.modelData.kind === "toggle" ? toggleRow
                 : slot.modelData.kind === "check" ? checkRow
-                : slot.modelData.kind === "action" || slot.modelData.kind === "launch" ? actionRow
+                : ["toggle", "action", "launch"].indexOf(slot.modelData.kind) >= 0 ? labelRow
                 : slot.modelData.kind === "drift" ? driftRow : optionRow
             }
 
@@ -913,23 +916,27 @@ Item {
             }
 
             Component {
-              id: toggleRow
+              id: labelRow
+              // a toggle, an action and a launch share one label and value column
               CursorFill {
-                readonly property var toggle: slot.modelData.toggle
-                readonly property bool busy: root.busyToggles[toggle.name] === true
-                readonly property bool isSwitch: Schema.toggleIsSwitch(toggle)
+                readonly property var toggle: slot.modelData.kind === "toggle" ? slot.modelData.toggle : null
+                readonly property bool busy: toggle !== null && root.busyToggles[toggle.name] === true
+                readonly property bool switchShown: toggle !== null && Schema.toggleIsSwitch(toggle) && !busy
+                readonly property bool valueHighlighted: slot.hasCursor || labelMouse.containsMouse
 
                 implicitHeight: Style.row.list
+                enabled: toggle !== null || slot.modelData.kind === "launch" || !systemProc.running
+                opacity: enabled ? 1 : Style.emphasis.disabled
                 hasCursor: slot.hasCursor
-                hovered: toggleMouse.containsMouse
+                hovered: labelMouse.containsMouse && enabled
 
                 Label {
                   anchors.left: parent.left
                   anchors.leftMargin: Style.spacing.md
-                  anchors.right: toggleState.left
+                  anchors.right: parent.switchShown ? toggleState.left : rowValue.left
                   anchors.rightMargin: Style.spacing.md
                   anchors.verticalCenter: parent.verticalCenter
-                  text: slot.mark + parent.toggle.label
+                  text: slot.mark + (parent.toggle ? parent.toggle.label : slot.modelData.name)
                   color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
                   font.capitalization: Font.AllUppercase
                   font.letterSpacing: Style.labelTracking
@@ -938,34 +945,39 @@ Item {
 
                 Toggle {
                   id: toggleState
-                  visible: parent.isSwitch && !parent.busy
+                  visible: parent.switchShown
                   anchors.right: parent.right
                   anchors.rightMargin: Style.spacing.md
                   anchors.verticalCenter: parent.verticalCenter
-                  checked: parent.toggle.on
+                  checked: parent.toggle ? parent.toggle.on : false
                   interactive: false
                   hasCursor: slot.hasCursor
                 }
 
                 Label {
-                  visible: !parent.isSwitch || parent.busy
+                  id: rowValue
+                  visible: !parent.switchShown
                   anchors.right: parent.right
                   anchors.rightMargin: Style.spacing.md
                   anchors.verticalCenter: parent.verticalCenter
-                  text: parent.busy ? "..." : "[" + String(parent.toggle.text).toLowerCase() + "]"
-                  color: parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText
+                  text: !parent.toggle ? slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
+                    : parent.busy ? "..." : "[" + String(parent.toggle.text).toLowerCase() + "]"
+                  color: !parent.toggle ? (parent.valueHighlighted ? Colors.foreground : Colors.textDim)
+                    : parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText
                   caption: true
-                  font.bold: true
+                  font.bold: parent.toggle !== null
                 }
 
                 MouseArea {
-                  id: toggleMouse
+                  id: labelMouse
                   anchors.fill: parent
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onClicked: {
                     root.focusRow(slot.index)
-                    root.runToggle(parent.toggle)
+                    if (parent.toggle) root.runToggle(parent.toggle)
+                    else if (slot.modelData.kind === "launch") root.launch(slot.modelData)
+                    else root.runSystem(slot.modelData, "")
                   }
                 }
               }
@@ -1014,54 +1026,6 @@ Item {
                   anchors.fill: parent
                   hoverEnabled: true
                   onClicked: root.focusRow(slot.index)
-                }
-              }
-            }
-
-            Component {
-              id: actionRow
-              // laid out like a toggle row, so every kind in the list shares one label and value column
-              CursorFill {
-                implicitHeight: Style.row.list
-                enabled: slot.modelData.kind === "launch" || !systemProc.running
-                opacity: enabled ? 1 : Style.emphasis.disabled
-                hasCursor: slot.hasCursor
-                hovered: actionMouse.containsMouse && enabled
-
-                Label {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Style.spacing.md
-                  anchors.right: actionDetail.left
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: slot.mark + slot.modelData.name
-                  color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-                  font.capitalization: Font.AllUppercase
-                  font.letterSpacing: Style.labelTracking
-                  elide: Text.ElideRight
-                }
-
-                Label {
-                  id: actionDetail
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
-                  dim: true
-                  highlighted: slot.hasCursor || actionMouse.containsMouse
-                  caption: true
-                }
-
-                MouseArea {
-                  id: actionMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: {
-                    root.focusRow(slot.index)
-                    if (slot.modelData.kind === "launch") root.launch(slot.modelData)
-                    else root.runSystem(slot.modelData, "")
-                  }
                 }
               }
             }

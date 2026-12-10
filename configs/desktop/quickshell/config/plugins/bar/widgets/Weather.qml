@@ -184,28 +184,24 @@ BarWidget {
   }
 
   // the last published frames show at once, after a shell reload too; a fetch takes up to a minute, then replaces them
-  FileView {
-    path: Paths.cache + "/radar/frames.json"
+  component RadarCacheFile: FileView {
+    signal published(var reply)
     // absent until the first fetch publishes it
     printErrors: false
     onLoaded: {
       try {
         const d = JSON.parse(text())
-        if (d.ok && root.radarFrames.length === 0) root.radar = d
+        if (d.ok) published(d)
       } catch (e) {}
     }
   }
-
-  FileView {
+  RadarCacheFile {
+    path: Paths.cache + "/radar/frames.json"
+    onPublished: reply => { if (root.radarFrames.length === 0) root.radar = reply }
+  }
+  RadarCacheFile {
     path: Paths.cache + "/radar/base.json"
-    // absent until the first fetch publishes it
-    printErrors: false
-    onLoaded: {
-      try {
-        const d = JSON.parse(text())
-        if (d.ok && !root.base.file) root.base = d
-      } catch (e) {}
-    }
+    onPublished: reply => { if (!root.base.file) root.base = reply }
   }
 
   // the radar refreshes while the panel shows, at most every radarRefreshMs, so reopening reuses the last frames
@@ -446,51 +442,37 @@ BarWidget {
         visible: root.current !== null
         readonly property real cellWidth: (width - columnSpacing * (columns - 1)) / columns
 
-        MetricRow {
+        component StatCell: MetricRow {
           width: statGrid.cellWidth
+        }
+
+        StatCell {
           // a zero reading hides: dry, no chance, night-time uv say nothing a cell must show
           visible: root.current !== null && Number(root.current.precip) > 0
           glyph: "\u{f0597}"; label: "RAIN NOW"
           // an inch takes two decimals for what a millimetre shows in one
           value: root.current ? root.precip(root.current.precip) + " " + root.precipUnits : "--"
         }
-        MetricRow {
-          width: statGrid.cellWidth
+        StatCell {
           visible: root.hourly.length > 0 && Number(root.hourly[0].pop) > 0
           glyph: "\u{f054a}"; label: "Rain chance"
           value: root.hourly.length > 0 ? root.n0(root.hourly[0].pop) + "%" : "--"
         }
-        MetricRow {
-          width: statGrid.cellWidth
-          glyph: "\u{f058e}"; label: "HUMIDITY"
-          value: root.current ? root.n0(root.current.humidity) + "%" : "--"
-        }
-        MetricRow {
-          width: statGrid.cellWidth
-          glyph: "\u{f0590}"; label: "CLOUD"
-          value: root.current ? root.n0(root.current.cloud) + "%" : "--"
-        }
-
-        MetricRow {
-          width: statGrid.cellWidth
+        StatCell { glyph: "\u{f058e}"; label: "HUMIDITY"; value: root.current ? root.n0(root.current.humidity) + "%" : "--" }
+        StatCell { glyph: "\u{f0590}"; label: "CLOUD"; value: root.current ? root.n0(root.current.cloud) + "%" : "--" }
+        StatCell {
           glyph: "\u{f0390}"; glyphRotation: root.current ? Number(root.current.windDir) + 180 : 0
           label: "WIND"
           value: root.current
             ? root.n0(root.current.wind) + " " + root.windUnits + " " + root.compass(root.current.windDir)
             : "--"
         }
-        MetricRow {
-          width: statGrid.cellWidth
-          glyph: "\u{f059d}"; label: "GUSTS"
-          value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--"
-        }
-        MetricRow {
-          width: statGrid.cellWidth
+        StatCell { glyph: "\u{f059d}"; label: "GUSTS"; value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--" }
+        StatCell {
           glyph: "\u{f029a}"; label: "PRESSURE"
           value: root.current ? root.n0(root.current.pressure) + " " + root.pressureUnits : "--"
         }
-        MetricRow {
-          width: statGrid.cellWidth
+        StatCell {
           visible: root.current !== null && Number(root.current.uv) >= 0.5
           glyph: "\u{f0599}"; label: "UV"
           value: root.current ? (Math.round(Number(root.current.uv) * 10) / 10) : "--"
@@ -666,14 +648,13 @@ BarWidget {
         readonly property real imgSize: width
         readonly property real yOffset: (height - imgSize) / 2
 
-        // the topography: relief, water and borders as one ink mask, tinted to a quiet backdrop under the rain
-        Image {
-          x: 0
+        // one square layer centred in the box, its white mask tinted by the theme
+        component RadarLayer: Image {
+          id: radarLayer
+          property color tint
           y: radarBox.yOffset
           width: radarBox.imgSize
           height: radarBox.imgSize
-          visible: root.baseShown
-          source: root.baseShown ? Util.fileUrl(root.base.file) : ""
           sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
           sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
           fillMode: Image.PreserveAspectFit
@@ -682,30 +663,24 @@ BarWidget {
           layer.enabled: true
           layer.effect: MultiEffect {
             colorization: 1
-            colorizationColor: Colors.textDim
+            colorizationColor: radarLayer.tint
           }
         }
 
-        Image {
-          x: 0
-          y: radarBox.yOffset
-          width: radarBox.imgSize
-          height: radarBox.imgSize
+        // the topography: relief, water and borders as one ink mask, tinted to a quiet backdrop under the rain
+        RadarLayer {
+          visible: root.baseShown
+          source: root.baseShown ? Util.fileUrl(root.base.file) : ""
+          tint: Colors.textDim
+        }
+
+        // weather.nu folds the provider's scale into a white mask stepped by rate, so rain takes the accent
+        RadarLayer {
           source: root.radarFrame ? Util.fileUrl(root.radarFrame.file) : ""
-          sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-          sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
-          fillMode: Image.PreserveAspectFit
-          asynchronous: true
           // the loop swaps source every frame; without this the box is empty until the next frame decodes
           retainWhileLoading: true
-          smooth: true
           cache: true
-          // weather.nu folds the provider's scale into a white mask stepped by rate, so rain takes the accent
-          layer.enabled: true
-          layer.effect: MultiEffect {
-            colorization: 1
-            colorizationColor: Colors.accentText
-          }
+          tint: Colors.accentText
         }
 
         Rectangle {

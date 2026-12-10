@@ -684,21 +684,21 @@ def vm-failed-leave [name: string, keep: bool]: nothing -> nothing {
 def vm-run [name: string, iso: path, run: record, user: string, master: bool, keep: bool]: nothing -> nothing {
     print $"dot test: run ($run.label) on ($run.platform) as ($run.profile)"
     vm-destroy $name
-    let logs = try {
+    let outcome = try {
         let host = host-start $name
         let net = run-network $name $run $host.port
         network-start $name $net
         let bundle = if $master { null } else { snapshot-bundle $name $run }
         bootstrap $name $iso $host $bundle $run $net $user
-        await-chain $name $host (cache-dir $name | path join logs $run.label)
-    } catch {|e|
-        host-stop $name
-        network-stop $name
-        vm-failed-leave $name $keep
-        error make $e
-    }
+        {logs: (await-chain $name $host (cache-dir $name | path join logs $run.label))}
+    } catch {|e| {error: $e} }
     host-stop $name
     network-stop $name
+    if $outcome.error? != null {
+        vm-failed-leave $name $keep
+        error make $outcome.error
+    }
+    let logs = $outcome.logs
     print $"dot test: logs in ($logs)"
     let verdict = vm-verify $logs $run
     for n in $verdict.notes { print $"dot test: note: ($n)" }

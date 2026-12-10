@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Rendering is deterministic whatever the zones' order, and the iso signer matches archrepo.asc and the docs pinning it.
-use homelab.nu [homelab-render homelab-stale homelab-write homelab-lab-path homelab-lab-load homelab-lab-read homelab-subnet-glob HOMELAB_FILE]
+use homelab.nu [homelab-render homelab-stale homelab-write homelab-lab-path homelab-lab-read homelab-subnet-glob HOMELAB_FILE]
 use ../../platforms/homelab.nu [HOMELAB]
 use std/assert
 
@@ -184,10 +184,9 @@ def lab-path-cases []: nothing -> nothing {
     mkdir ($lab | path dirname)
     "{}" | save $lab
     assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-path }) $lab "lab path: the checkout's lab.json not found"
-    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-load }) null "lab load: a lab.json without a schema loaded"
+    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).lab null "lab read: a lab.json without a schema loaded"
     $LAB | to json | save --force $lab
-    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-load }) $LAB "lab load: the checkout's lab.json not loaded"
-    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason null "lab read: a reason for a good lab.json"
+    assert equal (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }) {lab: $LAB, reason: null} "lab read: the checkout's good lab.json"
     $LAB | update schema 2 | to json | save --force $lab
     let reason = (with-env {HOMELAB_DIR: $dir} { homelab-lab-read }).reason
     assert ($reason starts-with "schema 2, wants 1") $"lab read: schema bump gave ($reason | to nuon)"

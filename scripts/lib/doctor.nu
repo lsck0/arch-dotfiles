@@ -94,9 +94,7 @@ def config-pending []: nothing -> list<record> {
     let theirs = cd $SYSTEM_REPO | ^find . -path $skip -prune -o -type f ! -name .source ! -name $SECRETS_DIGEST -printf '%P\n' | lines
     let both = try { {a: (hashes $REPO ($ours | where $it not-in $private)), b: (hashes $SYSTEM_REPO $theirs)} } catch {|e| {error: $e.msg} }
     if $both.error? != null { return [(report FAIL config $"cannot compare the root copy with the checkout: ($both.error)")] }
-    let a = $both.a
-    let b = $both.b
-    let paths = ($a | where $it not-in $b) ++ ($b | where $it not-in $a) | each { str substring $SHA256SUM_PATH_AT.. } | uniq
+    let paths = ($both.a | where $it not-in $both.b) ++ ($both.b | where $it not-in $both.a) | each { str substring $SHA256SUM_PATH_AT.. } | uniq
     # only what root acts on makes an apply due; a user-only module's file rides along with the next root entry
     let acted = try { root-acts-on $REPO (system-recorded) $paths | length } catch { $paths | length }
     let digest = file-trim ($SYSTEM_REPO | path join $SECRETS_DIGEST)
@@ -373,17 +371,13 @@ def preserved []: nothing -> list<record> {
     }
 }
 
-# the health checks, in order, their single source; system: the loaded system layer or null
-def checks [system: any]: nothing -> list<closure> {
+# The health checks, in order, their single source, run side by side as independent reads; their records in check
+# order. system: the loaded system layer or null.
+def checks-run [system: any = null]: nothing -> list<record> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}
         {|| packages $system} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| secrets} {|| preserved}
-    ]
-}
-
-# The checks run side by side, they are independent reads; their records in check order.
-def checks-run [system: any = null]: nothing -> list<record> {
-    checks $system | par-each --keep-order {|c| do $c } | flatten
+    ] | par-each --keep-order {|c| do $c } | flatten
 }
 
 # Every check's records in order; pending work reads FAIL, as readers expect, with pending: true to tell it apart.

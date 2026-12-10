@@ -4,7 +4,7 @@
 const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
 use ($LIB | path join log.nu) *
-use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out self-argv]
+use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out argv-words]
 use ($LIB | path join usage.nu) [die command-table words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
 use ($LIB | path join state.nu) [state-dir SYSTEM_STATE admin]
@@ -56,8 +56,8 @@ const COMMAND_TYPO_MAX = 2
 const COMMANDS_OPEN = [internal]
 
 # plan, apply, status and set run in pipeline-cli.nu; dot.nu sends them there itself, this is for a caller of dot-cli.nu
-def pipeline-cli [...args: string]: nothing -> nothing {
-    exec $nu.current-exe --no-config-file $PIPELINE_CLI ...$args
+def pipeline-cli []: nothing -> nothing {
+    exec $nu.current-exe --no-config-file $PIPELINE_CLI ...(argv-words)
 }
 
 # this machine as code; `dot sync` brings it to what the repo prescribes
@@ -81,7 +81,7 @@ def "main plan" [
     --modules  # every module: kind, verbs, whether this machine runs it
     --json     # --order or --modules as json
 ]: nothing -> any {
-    pipeline-cli plan ...$mods ...(flag system $system) ...(flag force $force) ...(flag order $order) ...(flag modules $modules) ...(flag json $json)
+    pipeline-cli
 }
 
 # converge now, no git: system layer from the root-owned copy, then user layer; modules: only their user layer
@@ -94,8 +94,7 @@ def "main apply" [
     --yes        # with --packages: remove undeclared packages unasked; hand-installed flatpak and nix still ask
     --no-system  # only the user part, same as DOT_SYSTEM=skip
 ]: nothing -> nothing {
-    let flags = (flag user $user) ++ (flag system $system) ++ (flag packages $packages) ++ (flag force $force) ++ (flag yes $yes) ++ (flag no-system $no_system)
-    pipeline-cli apply ...$mods ...$flags
+    pipeline-cli
 }
 
 # one module by hand: adopt, reset, unlink, remove, restore
@@ -232,7 +231,7 @@ def "main set" [
     --json       # with schema and live state, for the settings window
     --no-system  # only the user part, same as DOT_SYSTEM=skip; a root-owned file is still stored through root
 ]: nothing -> any {
-    pipeline-cli set ...(if $target == null { [] } else { [$target] }) ...($value | each {|v| if ($v | describe) == "string" { $v } else { $v | to nuon } }) ...(flag default $default) ...(flag machine $machine) ...(flag json $json) ...(flag no-system $no_system)
+    pipeline-cli
 }
 
 
@@ -289,7 +288,7 @@ def "main status" [
     --brief  # only the failed checks as "<check>: <text>"
     --json   # everything as one record, managed drift and checks included
 ]: nothing -> nothing {
-    pipeline-cli status ...(flag brief $brief) ...(flag json $json)
+    pipeline-cli
 }
 
 # a run's records (default the last) by module and level; --trace the span tree with timings
@@ -464,7 +463,7 @@ def --wrapped "main internal" [...args]: nothing -> nothing {
 }
 
 # answers a mistyped word in dot's own form before nushell's parser answers it with its own frame
-let words = self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
+let words = argv-words
 if ($words | is-not-empty) and $words.0 not-in $COMMANDS_OPEN {
     let table = command-table
     let misuse = words-misuse $table $words $COMMANDS_OPEN

@@ -53,9 +53,7 @@ Item {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
-  function close() {
-    root.opened = false
-  }
+  function close() { root.opened = false }
 
   function run(argv) {
     Quickshell.execDetached(argv)
@@ -66,18 +64,20 @@ Item {
     run([root.reminderScript].concat(ReminderFlowModel.reminderArgs(when, name, new Date())))
   }
 
-  function askName(when) {
-    root.when = String(when)
-    root.step = "name"
+  function ask(step) {
+    root.step = step
     root.filterText = ""
     keyCatcher.forceActiveFocus()
   }
 
+  function askName(when) {
+    root.when = String(when)
+    root.ask("name")
+  }
+
   function askRename(reminder) {
     root.renameTarget = reminder
-    root.step = "rename"
-    root.filterText = ""
-    keyCatcher.forceActiveFocus()
+    root.ask("rename")
   }
 
   function submit() {
@@ -117,15 +117,12 @@ Item {
   // without a bound in the file: no length below one, and dot set still rejects one past the option's max
   readonly property int pomoFloor: 1
 
-  function pomoMin(key) {
-    var bound = Number((root.pomoBounds[key] || {}).min)
-    return isFinite(bound) ? bound : root.pomoFloor
+  function pomoBound(key, side, fallback) {
+    var bound = Number((root.pomoBounds[key] || {})[side])
+    return isFinite(bound) ? bound : fallback
   }
-
-  function pomoMax(key) {
-    var bound = Number((root.pomoBounds[key] || {}).max)
-    return isFinite(bound) ? bound : Infinity
-  }
+  function pomoMin(key) { return root.pomoBound(key, "min", root.pomoFloor) }
+  function pomoMax(key) { return root.pomoBound(key, "max", Infinity) }
 
   function pomoValue(key) {
     return Number(key in root.pomoDraft ? root.pomoDraft[key] : TimerState.pomoConfig[key])

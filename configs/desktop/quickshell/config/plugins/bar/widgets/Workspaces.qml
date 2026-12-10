@@ -34,20 +34,10 @@ BarWidget {
 
   // a string, so window churn that leaves the id list as it was does not rebuild the cells
   readonly property string workspaceKey: {
-    var ids = []
-    var values = Hyprland.workspaces.values
-    var monitorActiveId = root.activeWorkspaceId
-
-    for (let i = 0; i < values.length; i++) {
-      let id = values[i].id
-      if (id <= 0 || id > root.workspaceCount) continue
-      if (root.myMonitor && values[i].monitor !== root.myMonitor) continue
-      if (values[i].toplevels.values.length === 0 && id !== monitorActiveId) continue
-      if (ids.indexOf(id) === -1) ids.push(id)
-    }
-
-    ids.sort(function(left, right) { return left - right })
-    return ids.join(" ")
+    const ids = Hyprland.workspaces.values.filter(w => w.id > 0 && w.id <= root.workspaceCount
+      && (!root.myMonitor || w.monitor === root.myMonitor)
+      && (w.toplevels.values.length > 0 || w.id === root.activeWorkspaceId)).map(w => w.id)
+    return [...new Set(ids)].sort((left, right) => left - right).join(" ")
   }
   readonly property var workspaceIds: workspaceKey === "" ? [] : workspaceKey.split(" ").map(Number)
 
@@ -71,25 +61,17 @@ BarWidget {
   function pillHideStray() { if (!activeHasCell) pillShown = false }
   onActiveHasCellChanged: if (!activeHasCell) Qt.callLater(pillHideStray)
 
+  // a hidden pill jumps to its cell: the behaviors animate only while it shows
   function placePill(x, w) {
     root.movingRight = x >= root.pillTargetX
     root.pillTargetX = x
-    if (!root.pillShown) {
-      pillXBehavior.enabled = false
-      pillRightBehavior.enabled = false
-      root.pillX = x
-      root.pillRight = x + w
-      pillXBehavior.enabled = true
-      pillRightBehavior.enabled = true
-      root.pillShown = true
-      return
-    }
     root.pillX = x
     root.pillRight = x + w
+    root.pillShown = true
   }
 
   Behavior on pillX {
-    id: pillXBehavior
+    enabled: root.pillShown
     NumberAnimation {
       duration: root.movingRight ? Style.motion.slow : Style.motion.fast
       easing.type: Easing.BezierSpline
@@ -97,7 +79,7 @@ BarWidget {
     }
   }
   Behavior on pillRight {
-    id: pillRightBehavior
+    enabled: root.pillShown
     NumberAnimation {
       duration: root.movingRight ? Style.motion.fast : Style.motion.slow
       easing.type: Easing.BezierSpline

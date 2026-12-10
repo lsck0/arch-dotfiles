@@ -26,15 +26,9 @@ BarWidget {
   readonly property string artUrl: MediaState.artUrl
 
   readonly property var playerStreams: {
-    var entry = String(player ? (player.desktopEntry || "") : "").toLowerCase()
-    var nodes = Pipewire.nodes ? Pipewire.nodes.values : [] // qmllint disable missing-property
-    var out = []
-    if (!entry) return out
-    for (let i = 0; i < nodes.length; i++) {
-      let n = nodes[i]
-      if (n && n.isStream && n.isSink && String(n.name || "").toLowerCase() === entry) out.push(n)
-    }
-    return out
+    const entry = String(player ? (player.desktopEntry || "") : "").toLowerCase()
+    if (!entry) return []
+    return Audio.nodes.filter(n => n && n.isStream && n.isSink && String(n.name || "").toLowerCase() === entry)
   }
   readonly property var volumeStream: playerStreams.length > 0 ? playerStreams[0] : null
   readonly property bool mprisVolume: player !== null && player.volumeSupported && player.canControl
@@ -51,11 +45,10 @@ BarWidget {
       player.volume = v
       return
     }
-    for (let i = 0; i < playerStreams.length; i++) {
-      let audio = playerStreams[i].audio
-      if (!audio) continue
-      audio.volume = v
-      if (v > 0) audio.muted = false
+    for (const stream of playerStreams) {
+      if (!stream.audio) continue
+      stream.audio.volume = v
+      if (v > 0) stream.audio.muted = false
     }
   }
 
@@ -69,9 +62,9 @@ BarWidget {
       }
       return
     }
-    var muted = !playerMuted
-    for (let i = 0; i < playerStreams.length; i++)
-      if (playerStreams[i].audio) playerStreams[i].audio.muted = muted
+    const muted = !playerMuted
+    for (const stream of playerStreams)
+      if (stream.audio) stream.audio.muted = muted
   }
 
   PwObjectTracker { objects: root.playerStreams }

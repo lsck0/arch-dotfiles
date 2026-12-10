@@ -187,22 +187,12 @@ BarWidget {
                 clickable: true
                 onActivated: root.openInFileManager(volume.modelData.mountpoint)
               }
-              Button {
+              ActionButton {
                 visible: !volume.modelData.locked
-                variant: "action"
-                focusable: true
-                enabled: !actionProc.running
                 text: volume.busy ? (volume.mounted ? "Unmounting" : "Mounting") : (volume.mounted ? "Unmount" : "Mount")
                 onClicked: root.act(volume.mounted ? "unmount" : "mount", volume.modelData.path)
               }
-              Label {
-                visible: root.actionError(volume.modelData.path) !== ""
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: root.actionError(volume.modelData.path)
-                color: Colors.urgentText
-                caption: true
-              }
+              ActionError { device: volume.modelData.path }
             }
           }
 
@@ -213,24 +203,30 @@ BarWidget {
             caption: true
           }
 
-          Button {
+          ActionButton {
             visible: drive.modelData.canPowerOff
-            variant: "action"
-            focusable: true
-            enabled: !actionProc.running
             text: root.busyDevice === drive.modelData.path ? "Ejecting" : "Eject"
             onClicked: root.act("eject", drive.modelData.path)
           }
-          Label {
-            visible: root.actionError(drive.modelData.path) !== ""
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: root.actionError(drive.modelData.path)
-            color: Colors.urgentText
-            caption: true
-          }
+          ActionError { device: drive.modelData.path }
         }
       }
     }
+  }
+
+  component ActionButton: Button {
+    variant: "action"
+    focusable: true
+    enabled: !actionProc.running
+  }
+
+  component ActionError: Label {
+    property string device: ""
+    visible: text !== ""
+    width: parent.width
+    wrapMode: Text.Wrap
+    text: root.actionError(device)
+    color: Colors.urgentText
+    caption: true
   }
 }

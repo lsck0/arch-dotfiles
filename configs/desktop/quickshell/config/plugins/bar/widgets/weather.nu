@@ -195,6 +195,13 @@ def iso-to-epoch [value: any]: nothing -> any {
     try { $value | into datetime | into int | $in // 1_000_000_000 } catch { null }
 }
 
+def png-fetch [url: string, file: path, timeout: duration]: nothing -> bool {
+    let body = http-fetch $url $timeout
+    if ($body | describe) != binary or ($body | bytes at 0..7 | bytes index-of $PNG_MAGIC) < 0 { return false }
+    $body | file-save-atomic $file
+    true
+}
+
 def radar-span-km [lat: float]: nothing -> int {
     $RADAR_SIZE_PX * $MERCATOR_Z0_M_PER_PX * ($lat | math cos -d) / (2 ** $RADAR_ZOOM) / 1000 | math round
 }
@@ -327,11 +334,7 @@ def radar-mask [file: path, scale: record]: nothing -> bool {
     (^magick ...$args | complete).exit_code == 0
 }
 
-def radar-get []: nothing -> record {
-    let location = location-resolve
-    if $location == null { return (failure "no location") }
-    let lat = $location.lat | into float
-    let lon = $location.lon | into float
+def radar-get [lat: float, lon: float]: nothing -> record {
     let key = place-key $lat $lon
     let manifest = cache-path radar/frames.json
     let cached = cache-load $manifest $RADAR_MAX_AGE | reply-current $key
@@ -349,10 +352,7 @@ def radar-get []: nothing -> record {
     try { mkdir $stage } catch { return (failure "cache unavailable") }
     let frames = $plan | enumerate | par-each --keep-order --threads $RADAR_DOWNLOADS_PARALLEL {|it|
         let file = $stage | path join $"frame-($it.index | fill -a r -c '0' -w 2).png"
-        let body = http-fetch $it.item.url $RADAR_FRAME_TIMEOUT
-        if ($body | describe) == binary and ($body | bytes at 0..7 | bytes index-of $PNG_MAGIC) >= 0 {
-            $body | file-save-atomic $file
-            if not (radar-mask $file $scale) { return }
+        if (png-fetch $it.item.url $file $RADAR_FRAME_TIMEOUT) and (radar-mask $file $scale) {
             {file: $file, minutes: (($it.item.unix_s - $now_s) / 60 | math round), forecast: $it.item.forecast}
         }
     } | compact
@@ -411,13 +411,6 @@ export def base-ink [relief: path, lines: path, out: path]: nothing -> bool {
     (^magick ...$args | complete).exit_code == 0
 }
 
-def png-fetch [url: string, file: path]: nothing -> bool {
-    let body = http-fetch $url $BASE_TIMEOUT
-    if ($body | describe) != binary or ($body | bytes at 0..7 | bytes index-of $PNG_MAGIC) < 0 { return false }
-    $body | file-save-atomic $file
-    true
-}
-
 # The topography for a place, from the cache while its extent holds: one fetch per place, never on a timer.
 export def base-for [lat: float, lon: float]: nothing -> record {
     let plan = base-plan $lat $lon
@@ -432,7 +425,8 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     let relief = $stage | path join relief.png
     let lines = $stage | path join lines.png
     let file = $radar_dir | path join $"base-($plan.extent | str substring 0..<16)-($plan.recipe | str substring 0..<8).png"
-    let made = (png-fetch $plan.relief $relief) and (png-fetch $plan.lines $lines) and (base-ink $relief $lines $file)
+    let made = ((png-fetch $plan.relief $relief $BASE_TIMEOUT) and (png-fetch $plan.lines $lines $BASE_TIMEOUT)
+        and (base-ink $relief $lines $file))
     rm -rf $stage
     if not $made { return (failure "no topography") }
     let reply = reply-publish {
@@ -443,17 +437,7 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     $reply
 }
 
-def base-get []: nothing -> record {
-    let location = location-resolve
-    if $location == null { return (failure "no location") }
-    base-for ($location.lat | into float) ($location.lon | into float)
-}
-
-def field-get []: nothing -> record {
-    let location = location-resolve
-    if $location == null { return (failure "no location") }
-    let lat0 = $location.lat | into float
-    let lon0 = $location.lon | into float
+def field-get [lat0: float, lon0: float]: nothing -> record {
     let key = place-key $lat0 $lon0
     let cache = cache-path weather-field.json
     let cached = cache-load $cache $FIELD_MAX_AGE | reply-current $key
@@ -675,10 +659,19 @@ def alerts-get []: nothing -> record {
     } $cache
 }
 
+# The radar frames, the wind and pressure field over them and the topography beneath, all for one resolved place.
+def radar-all []: nothing -> record {
+    let location = location-resolve
+    if $location == null { return {radar: (failure "no location"), field: (failure "no location"), base: (failure "no location")} }
+    let lat = $location.lat | into float
+    let lon = $location.lon | into float
+    {radar: (radar-get $lat $lon), field: (field-get $lat $lon), base: (base-for $lat $lon)}
+}
+
 def main [command?: string] {
     let reply = match $command {
         forecast => (forecast-get)
-        radar => { {radar: (radar-get), field: (field-get), base: (base-get)} }
+        radar => (radar-all)
         alerts => { alerts-get | default [] alerts }
         _ => {
             print -e "usage: weather.nu forecast|radar|alerts"

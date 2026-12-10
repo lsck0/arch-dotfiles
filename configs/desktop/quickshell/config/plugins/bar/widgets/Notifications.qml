@@ -69,14 +69,6 @@ BarWidget {
   // a confirm closer than this to the arming press is the same press held or double-clicked
   readonly property int clearArmDelay: 400
 
-  function clearHistory() {
-    if (root.service) root.service.clearHistory()
-  }
-
-  function removeEntry(entry) {
-    if (root.service) root.service.removeEntry(entry.originalId || 0, entry.timestamp || 0)
-  }
-
   BarIconButton {
     id: button
     anchors.fill: parent
@@ -87,9 +79,7 @@ BarWidget {
     useActiveColor: false
     tooltipText: (root.dndOn ? "Do not disturb :: " : "") + (root.unseenCount > 0 ? root.unseenCount + " new :: " : "")
       + Util.count(root.history.length, "recent notification") + " :: MMB dnd"
-    onPressed: function(b) {
-      if (b === Qt.MiddleButton) root.toggleDnd()
-    }
+    onPressed: function(b) { if (b === Qt.MiddleButton) root.toggleDnd() }
   }
 
   Timer {
@@ -156,7 +146,7 @@ BarWidget {
               root.clearArmedAt = Date.now()
             } else if (Date.now() - root.clearArmedAt >= root.clearArmDelay) {
               root.clearArmed = false
-              root.clearHistory()
+              if (root.service) root.service.clearHistory()
               root.closePanel()
             }
           }
@@ -201,7 +191,7 @@ BarWidget {
 
             Keys.onSpacePressed: if (entry.bodyLong) entry.toggleExpanded()
             onCardClicked: root.openEntry(entry.modelData)
-            onCloseRequested: root.removeEntry(entry.modelData)
+            onCloseRequested: if (root.service) root.service.removeEntry(entry.modelData.originalId || 0, entry.modelData.timestamp || 0)
           }
 
           Button {

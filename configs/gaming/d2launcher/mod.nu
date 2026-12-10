@@ -2,7 +2,11 @@ use module.nu *
 use ini.nu [ini-apply ini-rows]
 use ../../core/nas/scripts/vendor.nu [nas-vendor-dir nas-vendor-newer]
 use ../../core/wallust/scripts/font.nu [font-load]
+use scripts/pd2-pin.nu [S14_URL]
+# the update verb lives with the pin; it shadows nushell's update in this file, which therefore never calls that one
+export use scripts/pd2-pin.nu [update]
 
+# Diablo II on d2launcher's wine: median xl, plain lord of destruction and both project diablo 2 seasons.
 # no wine: desktop/applications' wine-staging conflicts with it; volatile: a newer copy on the NAS is no local input
 export const meta = {packages: {pacman: [curl gamescope jq libnotify unzip wmctrl zenity zip]}, volatile: true}
 
@@ -10,55 +14,30 @@ const URL = "https://github.com/murkl/d2launcher.git"
 const COMMIT = "73d6d145f1b8fd228fe7ac1263c4f4230d37ebea" # 4.1.3, 2025-01-29
 const HERE = path self .
 
-def install-dir []: nothing -> path { xdg data d2launcher }
-
-# SCRIPT_HOME_DIR is hardcoded in the script; base/xdg's RECLAIM moves it to ~/.config/d2launcher behind a link.
-def home-dir []: nothing -> path { $nu.home-dir | path join .d2launcher }
-
-# The synced vendor dir of a pre-NAS install; read only, to move its copy and prefix off it.
-def synced-vendor []: nothing -> path { $nu.home-dir | path join sync vendor d2launcher }
-
-# True when dot builds the vendor dir; the owner's is a local copy of the NAS's (wine never runs off the share).
-def vendor-own []: nothing -> bool { not (profile-has secrets) }
-
-def vendor-dir []: nothing -> path { xdg data d2launcher-vendor }
-
-# The owner's copy source: the NAS, else the synced dir a machine from before the NAS still holds.
-def vendor-source []: nothing -> any {
-    let nas = nas-vendor-dir
-    [(if $nas != null { $nas | path join d2launcher }) (synced-vendor)] | compact
-        | where { ($in | path type) == dir } | get --optional 0
-}
-
 # d2launcher's own wine (its wine_native_url at COMMIT); valve's tree reports itself as wine-5.12-15359-g492470267af
 const WINE_URL = "https://github.com/Kron4ek/Wine-Builds/releases/download/7.0-5-proton/wine-7.0-5-proton-amd64.tar.xz"
 const WINE_SHA256 = "fbfddbab42be0f3c6d9f6f0b9b899a8503e50358bde659621a83fbe7ca83bbca" # released 2022-11-24
 const WINE_TOP = "wine-7.0-5-proton-amd64"
 
-# Fetched into dot's own vendor dir only: the owner's copy brings its own.
-def wine-fetch-decl []: nothing -> list<record> {
-    if not (vendor-own) { return [] }
-    fetch-file $WINE_URL $WINE_SHA256 (vendor-dir | path join bin wine) --extract $WINE_TOP
-}
-
-def wine-ready []: nothing -> bool { (wine-bin | path exists) or (wine-fetch-decl | is-not-empty) }
-
 const VENDOR_LINKED = [bin patches backup]
 # about 6 GB: minutes at home, far longer over wireguard
 const VENDOR_COPY_TIMEOUT = 60min
 const BASE_MARKER = "d2exp.mpq"
-export const PD2_DIR = "ProjectD2"
+const PD2_DIR = "ProjectD2"
 const BASE_IN_PREFIX = "drive_c/Program Files (x86)/Diablo II"
 const PATCH_VERSION = "d2launcher-patch.version"
 const D2_EXE = "Diablo II.exe"
 const D2_ARGS = "-3dfx"
 const MXL_MANIFEST = "https://launcher.median-xl.com/mxl/release/public/manifest"
 const MXL_FILES = "https://get.median-xl.com/"
-const OLD_DESKTOP_NAME = "Diablo II"
 const RESOLUTION_FALLBACK = {desktop: "3840x2160", laptop: "1920x1080"}
 const SAVE_KEY = 'HKCU\Software\Blizzard Entertainment\Diablo II'
+const GAMES_DIR = "sync/games/d2"
 # plain lord of destruction keeps its characters here once the dir exists; dot never creates dirs in ~/sync
-const VANILLA_SAVE = "sync/games/d2/Save-LoD"
+const VANILLA_SAVE = "Save-LoD"
+const PD2_MARKER = "ProjectDiablo.dll"
+const PD2_SIZE = {w: 1068, h: 600}
+const S14_SAVE = "Save-S14"
 
 export const options = {
     base_dir: {
@@ -87,33 +66,91 @@ export const options = {
         label: "Upscale filter"
         choices: [linear nearest fsr nis pixel]
     }
+    pd2_game_dir: {
+        type: string?
+        default: null
+        doc: "The project diablo 2 season 3 ProjectD2 dir; detected under ~/sync/games/d2"
+        label: "Project Diablo 2 S3 install"
+        scope: user
+    }
+    pd2_save_dir: {
+        type: string?
+        default: null
+        doc: "Season 3's single player saves (.d2s, plugy's .d2x and .sss); detected as Save beside the install"
+        label: "S3 save dir"
+        scope: user
+    }
+    pd2_s14_save_dir: {
+        type: string?
+        default: null
+        doc: "Season 14's single player saves and shared stash; detected as ~/sync/games/d2/Save-S14 when it exists"
+        label: "S14 save dir"
+        scope: user
+    }
 }
+
+def install-dir []: nothing -> path { xdg data d2launcher }
+
+# SCRIPT_HOME_DIR is hardcoded in the script; base/xdg's RECLAIM moves it to ~/.config/d2launcher behind a link.
+def home-dir []: nothing -> path { $nu.home-dir | path join .d2launcher }
+
+def games-dir []: nothing -> path { $nu.home-dir | path join $GAMES_DIR }
+
+# True when dot builds the vendor dir; the owner's is a local copy of the NAS's (wine never runs off the share).
+def vendor-own []: nothing -> bool { not (profile-has secrets) }
+
+def vendor-dir []: nothing -> path { xdg data d2launcher-vendor }
+
+# The owner's copy source on the NAS, null while it is away.
+def vendor-source []: nothing -> any {
+    let nas = nas-vendor-dir
+    if $nas != null and ($nas | path join d2launcher | path type) == dir { $nas | path join d2launcher }
+}
+
+def prefix-dir []: nothing -> path { vendor-dir | path join wineprefix }
+
+def game-dir []: nothing -> path { home-dir | path join bin diablo2 }
+
+# The launcher's own wine (5.12): 1.13c game.exe overflows its stack under the system's wine-staging.
+def wine-bin []: nothing -> path { home-dir | path join bin wine bin wine }
+
+# Fetched into dot's own vendor dir only: the owner's copy brings its own.
+def wine-fetch-decl []: nothing -> list<record> {
+    if not (vendor-own) { return [] }
+    fetch-file $WINE_URL $WINE_SHA256 (vendor-dir | path join bin wine) --extract $WINE_TOP
+}
+
+# Whether wine is there or arrives with this apply: fetched into dot's own vendor dir, or in the owner's NAS copy.
+def wine-ready [source: any]: nothing -> bool { (wine-bin | path exists) or (vendor-own) or $source != null }
 
 # lutris prefixes first, then ~/sync/games/d2 (a fresh install has no lutris entry)
 def lod-detect []: nothing -> any {
     let games = xdg data lutris games
     let lutris = glob ($games | path join *.yml)
         | each {|f| try { open $f | get --optional game.prefix } catch { null } } | compact
-    let synced = glob ($nu.home-dir | path join sync games d2 * drive_c) | path dirname
+    let synced = glob (games-dir | path join * drive_c) | path dirname
     $lutris ++ $synced | each { path expand | path join $BASE_IN_PREFIX }
         | where { path join $BASE_MARKER | path exists } | get --optional 0
 }
 
 # The LoD install at base; null when unset or without d2exp.mpq (a stale base_dir), so trees on it are skipped.
-export def lod-base [base: any]: nothing -> any {
+def lod-base [base: any]: nothing -> any {
     if $base != null and ($base | path join $BASE_MARKER | path exists) { $base }
 }
 
-# The launcher's own wine (5.12): 1.13c game.exe overflows its stack under the system's wine-staging.
-export def wine-bin []: nothing -> path { home-dir | path join bin wine bin wine }
-
 export def detect [cfg: record]: nothing -> record {
-    let base = lod-detect
     let monitor = monitors-live | sort-by focused --reverse | get --optional 0
-    {base_dir: $base, resolution: (if $monitor == null { null } else { $"($monitor.width)x($monitor.height)" })}
+    let pd2_game = glob (games-dir | path join * $PD2_MARKER) | get --optional 0 | if $in == null { null } else { path dirname }
+    let pd2_save = if $pd2_game == null { null } else { $pd2_game | path dirname | path join Save }
+    let s14 = games-dir | path join $S14_SAVE
+    {
+        base_dir: (lod-detect)
+        resolution: (if $monitor == null { null } else { $"($monitor.width)x($monitor.height)" })
+        pd2_game_dir: $pd2_game
+        pd2_save_dir: (if $pd2_save != null and (glob ($pd2_save | path join *.d2s) | is-not-empty) { $pd2_save })
+        pd2_s14_save_dir: (if ($s14 | path exists) { $s14 })
+    }
 }
-
-def game-dir []: nothing -> path { home-dir | path join bin diablo2 }
 
 export def link [cfg: record] {
     let dir = install-dir
@@ -127,9 +164,7 @@ export def link [cfg: record] {
     let source = if $own { null } else { vendor-source }
     let copied = $VENDOR_LINKED | all {|d| ($vendor | path join $d | path type) == dir }
     let want = if $source == null { "" } else { patch-version $source }
-    let have = patch-version $vendor
-    let behind = not $copied or (nas-vendor-newer $have $want)
-    let synced_prefix = synced-vendor | path join wineprefix
+    let behind = not $copied or (nas-vendor-newer (patch-version $vendor) $want)
     if not $own and $source == null and not $copied {
         log-note "d2launcher: the NAS vendor dir is not reachable and there is no local copy yet; apply again at home"
     }
@@ -147,43 +182,41 @@ export def link [cfg: record] {
             }
         })
         (if $source != null and $behind { step vendor-copy $source --key $want --creates ($vendor | path join bin) --timeout $VENDOR_COPY_TIMEOUT })
-        # never from the NAS: cifs turned the prefix's dosdevices links into copies of drive_c
-        (if not $own and ($synced_prefix | path exists) { step prefix-copy $synced_prefix --creates (prefix-dir) })
         # the saves live in syncthing (backed up with the rest of ~/sync), the prefix only links to them
         (step save-link --done=((save-live | path type) == symlink or not (save-synced | path exists)))
         # only to a dir that exists or a copy this apply makes: the script's mkdir -p fails on a dangling link
-        ...(if $own or $copied or $source != null {
+        (if $own or $copied or $source != null {
             $VENDOR_LINKED | each {|d| file-link ($vendor | path join $d) (home-dir | path join $d) }
-        } else { [] })
-        ...(wine-fetch-decl)
+        })
+        (wine-fetch-decl)
         (if $own { step game-seed ($base | default "") --done=(not (($base != null and not $seeded) or $game_empty)) })
         (if $own and ($base != null or $seeded) { step mxl-install --network --creates ($game | path join $PATCH_VERSION) })
         (file-text (home-dir | path join d2launcher.conf) (config))
         (game-script (home-dir | path join gamescope.sh) (gamescope-values $cfg))
         (if $own { d2gl-window-decl $cfg })
-        (wine-desktop-decl)
         # the script forces a migration prompt over a plain d2launcher.desktop; the launcher is a zenity dialog
         (desktop-entry d2launcher.local {
             Name: "Median XL", Icon: ($dir | path join res icon.svg), Exec: $'"($script)"', Type: Application
             Terminal: false, StartupWMClass: zenity
         })
-        ...(vanilla-decls $cfg)
+        (if $base != null and (wine-ready $source) { [(vanilla-decls $cfg $base) (s14-decls $cfg $base) (s3-decls $cfg $base)] })
     ]
 }
 
-# The environment every wine call of this module and pd2 runs under: no window system, no debug output.
+
+# The environment every wine call of this module runs under: no window system, no debug output.
 def wine-env [prefix: path]: nothing -> record {
     {WINEPREFIX: $prefix, WINEDEBUG: "-all", DISPLAY: "", WAYLAND_DISPLAY: ""}
 }
 
-# A game's own tree on this wine (plain LoD here, each pd2 season): its prefix, its lord of destruction dir.
-export def wine-tree [name: string]: nothing -> record {
+# A game's own tree on this wine (plain LoD, each pd2 season): its prefix, its lord of destruction dir.
+def wine-tree [name: string]: nothing -> record {
     let root = xdg data $name
     {root: $root, prefix: ($root | path join prefix), lod: ($root | path join "Diablo II")}
 }
 
 # The LoD base linked into a tree, minus ProjectD2 (a season's own would write through into the base), and the prefix.
-export def wine-tree-decls [tree: record, base: path]: nothing -> list<record> {
+def wine-tree-decls [tree: record, base: path]: nothing -> list<record> {
     let env_vars = wine-env $tree.prefix | items {|k, v| $"($k)=($v)" }
     [
         ...(ls $base | get name | where ($it | path basename) != $PD2_DIR
@@ -205,7 +238,7 @@ def desktop-entry [id: string, keys: record]: nothing -> record {
 }
 
 # A game's launcher script with its desktop entry <id>.desktop, titled title.
-export def game-launcher [script: path, id: string, title: string, comment: string, values: record]: nothing -> list<record> {
+def game-launcher [script: path, id: string, title: string, comment: string, values: record]: nothing -> list<record> {
     [
         (game-script $script $values)
         (desktop-entry $id {
@@ -215,30 +248,17 @@ export def game-launcher [script: path, id: string, title: string, comment: stri
     ]
 }
 
-def vanilla-decls [cfg: record]: nothing -> list<record> {
-    let base = lod-base $cfg.base_dir
-    if $base == null or not (wine-ready) { return [] }
-    let tree = wine-tree diablo2
-    let save = $nu.home-dir | path join $VANILLA_SAVE
-    let title = "Diablo II: Lord of Destruction"
-    [
-        ...(wine-tree-decls $tree $base)
-        (if ($save | path exists) { step save-path $tree.prefix $save --done=(save-path-set $tree.prefix $save) --requires (wine-bin) })
-        # windowed: its direct3d fullscreen mode fails under wine at most sizes
-        ...(game-launcher ($tree.root | path join diablo2.sh) diablo2 $title "Plain Diablo II with Lord of Destruction 1.14d" {
-            game: $tree.lod, prefix: $tree.prefix, exe: Game.exe, args: "-w", width: 800, height: 600, name: $title
-            filter: $cfg.upscale_filter
-        })
-    ]
+# A save dir the game reads from the registry: set once, waiting for the prefix's wine.
+def save-path-decl [prefix: path, save: path]: nothing -> record {
+    step save-path $prefix $save --done=(save-path-set $prefix $save) --requires (wine-bin)
 }
 
 # A windows path in the prefix's Z: drive, with the trailing separator diablo ii wants.
-export def z-path [dir: path]: nothing -> string {
+def z-path [dir: path]: nothing -> string {
     $"Z:($dir | str replace --all '/' '\')\\"
 }
 
-# Shared with pd2's prefixes, which run on this wine.
-export def save-path-set [prefix: path, save: path]: nothing -> bool {
+def save-path-set [prefix: path, save: path]: nothing -> bool {
     let reg = $prefix | path join user.reg
     if not ($reg | path exists) { return false }
     let want = z-path $save | str replace --all '\' '\\'
@@ -251,6 +271,58 @@ export def save-path [prefix: string, save: string]: nothing -> nothing {
         ^(wine-bin | path dirname | path join wineserver) -w
     }
 }
+
+def vanilla-decls [cfg: record, base: path]: nothing -> list {
+    let tree = wine-tree diablo2
+    let save = games-dir | path join $VANILLA_SAVE
+    let title = "Diablo II: Lord of Destruction"
+    [
+        (wine-tree-decls $tree $base)
+        (if ($save | path exists) { save-path-decl $tree.prefix $save })
+        # windowed: its direct3d fullscreen mode fails under wine at most sizes
+        (game-launcher ($tree.root | path join diablo2.sh) diablo2 $title "Plain Diablo II with Lord of Destruction 1.14d" {
+            game: $tree.lod, prefix: $tree.prefix, exe: Game.exe, args: "-w", width: 800, height: 600, name: $title
+            filter: $cfg.upscale_filter
+        })
+    ]
+}
+
+
+# project diablo 2's dll checks that its own dir sits inside a lord of destruction install, hence PD2_DIR in the tree
+def season-launcher [cfg: record, season: record, exe: string, id: string, title: string, comment: string]: nothing -> list<record> {
+    game-launcher ($season.root | path join pd2.sh) $id $title $comment {
+        game: ($season.lod | path join $PD2_DIR), prefix: $season.prefix, exe: $exe, width: $PD2_SIZE.w, height: $PD2_SIZE.h
+        name: "Project Diablo II", dll_overrides: "ddraw=n,b", filter: $cfg.upscale_filter
+    }
+}
+
+def s14-decls [cfg: record, base: path]: nothing -> list {
+    let season = wine-tree pd2-s14
+    let game = $season.lod | path join $PD2_DIR
+    [
+        (wine-tree-decls $season $base)
+        (open config/s14-client.nuon | each {|f|
+            fetch-file $"($S14_URL)/($f.name | url encode)" $f.sha256 ($game | path join $f.name)
+        })
+        # season 14 reads its save dir from its own settings, not the registry; the game fills in every other key
+        (if $cfg.pd2_s14_save_dir != null {
+            json-merge ($game | path join ProjectDiablo.json) [(json-set [classic_game_settings other save_path] (z-path $cfg.pd2_s14_save_dir))]
+        })
+        (season-launcher $cfg $season Game.exe pd2 "Project Diablo II" "Diablo II single player, Project Diablo 2 season 14")
+    ]
+}
+
+def s3-decls [cfg: record, base: path]: nothing -> list {
+    if $cfg.pd2_game_dir == null { return [] }
+    let season = wine-tree pd2
+    [
+        (wine-tree-decls $season $base)
+        (file-link $cfg.pd2_game_dir ($season.lod | path join $PD2_DIR))
+        (if $cfg.pd2_save_dir != null { save-path-decl $season.prefix $cfg.pd2_save_dir })
+        (season-launcher $cfg $season PlugY.exe pd2-s3 "Project Diablo II S3" "Diablo II single player, Project Diablo 2 season 3 with PlugY")
+    ]
+}
+
 
 # Every key, or the script appends the missing ones.
 def config []: nothing -> string {
@@ -315,12 +387,14 @@ def d2gl-ini-text []: nothing -> string {
 
 def d2gl-window-decl [cfg: record]: nothing -> list<record> {
     if not (game-dir | path join $PATCH_VERSION | path exists) { return [] }
-    let size = render-size $cfg | update cells { into string }
-    let want = (d2gl-screen-keys $size.w $size.h).Screen
+    let size = render-size $cfg
+    let width = $size.w | into string
+    let height = $size.h | into string
+    let want = (d2gl-screen-keys $width $height).Screen
     let have = ini-rows (d2gl-ini-text) | where section == Screen and key != null
         | reduce --fold {} {|r, acc| $acc | upsert ($r.key | str trim) ($r.value | str trim) }
     let set = $want | columns | all {|k| ($have | get --optional $k) == ($want | get $k) }
-    [(step d2gl-window $size.w $size.h --done=$set)]
+    [(step d2gl-window $width $height --done=$set)]
 }
 
 export def d2gl-window [width: string, height: string]: nothing -> nothing {
@@ -344,45 +418,12 @@ export def vendor-copy [source: string]: nothing -> nothing {
     }
 }
 
-# Copies a pre-NAS install's synced prefix, links kept: the saves live in it.
-export def prefix-copy [source: string]: nothing -> nothing {
-    let part = $"(prefix-dir).part"
-    rm --recursive --force $part
-    mkdir (vendor-dir)
-    ^cp --archive --reflink=auto $source $part
-    mv $part (prefix-dir)
-}
-
-def prefix-dir []: nothing -> path { vendor-dir | path join wineprefix }
-
 # MedianXL's save dir in the prefix; dot links it to the synced one and never creates or fills that
 def save-live []: nothing -> path { prefix-dir | path join drive_c users steamuser AppData Roaming MedianXL save }
-def save-synced []: nothing -> path { $nu.home-dir | path join sync games d2 Save-MedianXL }
+def save-synced []: nothing -> path { games-dir | path join Save-MedianXL }
 
 export def save-link []: nothing -> nothing {
     sync-link (save-live) (save-synced) d2launcher --same
-}
-
-def wine-desktop-set []: nothing -> bool {
-    let reg = prefix-dir | path join user.reg
-    if not ($reg | path exists) { return false }
-    open --raw $reg | split row "\n[" | where ($it | str starts-with 'Software\\Wine\\Explorer]')
-        | any { lines | any { str starts-with '"Desktop"=' } }
-}
-
-def wine-desktop-decl []: nothing -> list<record> {
-    if not (wine-bin | path exists) { return [] }
-    [(step wine-desktop-remove --done=(not (wine-desktop-set)))]
-}
-
-# Uses the launcher's own wine: the system's would upgrade the prefix.
-export def wine-desktop-remove []: nothing -> nothing {
-    with-env (wine-env (prefix-dir)) {
-        # user.reg lags a running wineserver, so a value may already be gone
-        try { ^(wine-bin) reg delete 'HKCU\Software\Wine\Explorer' /v Desktop /f }
-        try { ^(wine-bin) reg delete 'HKCU\Software\Wine\Explorer\Desktops' /v $OLD_DESKTOP_NAME /f }
-        try { ^(wine-bin) reg delete 'HKCU\Software\Wine\X11 Driver' /v Decorated /f }
-    }
 }
 
 # The launcher asks for the game dir only while bin/diablo2 is missing, so an empty one cannot start.

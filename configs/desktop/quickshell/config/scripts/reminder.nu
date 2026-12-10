@@ -13,6 +13,7 @@ const MISSED_DELAY_S = 30
 const ARM_MARGIN_S = 2
 # set by capture.nu, which reports a failure itself: the reason goes to stderr, not into a notification
 const CALLER_NOTIFIES_ENV = "REMINDER_CALLER_NOTIFIES"
+const REMAINING_UNITS = [[seconds suffix]; [86400 d] [3600 h] [60 m] [1 s]]
 
 # the index TimerState.qml watches; gone on reboot, rebuilt from the records. Beside, not under, a dir of its own:
 # a watch whose parent is missing at start never sees the file appear
@@ -48,21 +49,15 @@ def epoch-format-time [epoch: int]: nothing -> string {
     $at | format date (if ($at | format date '%F') == (date now | format date '%F') { '%-H:%M' } else { '%a %-d %b %-H:%M' })
 }
 
-# TimerState.qml's remainingText mirrors it: keep the two in sync.
+# TimerState.qml's remainingText mirrors it: keep the two in sync. The largest unit reached, then the next one unless 0.
 def remaining-format [seconds: int]: nothing -> string {
-    if $seconds >= 86400 {
-        let days = $seconds // 86400
-        let hours = ($seconds mod 86400) // 3600
-        if $hours > 0 { $"($days)d ($hours)h" } else { $"($days)d" }
-    } else if $seconds >= 3600 {
-        let hours = $seconds // 3600
-        let minutes = ($seconds mod 3600) // 60
-        if $minutes > 0 { $"($hours)h ($minutes)m" } else { $"($hours)h" }
-    } else {
-        let minutes = $seconds // 60
-        let rest = $seconds mod 60
-        if $minutes > 0 and $rest > 0 { $"($minutes)m ($rest)s" } else if $minutes > 0 { $"($minutes)m" } else { $"($rest)s" }
-    }
+    let reached = $REMAINING_UNITS | enumerate | where item.seconds <= $seconds
+    let index = $reached | get 0?.index | default (($REMAINING_UNITS | length) - 1)
+    let major = $REMAINING_UNITS | get $index
+    let text = $"($seconds // $major.seconds)($major.suffix)"
+    let minor = $REMAINING_UNITS | get --optional ($index + 1)
+    let rest = if $minor == null { 0 } else { ($seconds mod $major.seconds) // $minor.seconds }
+    if $rest > 0 { $"($text) ($rest)($minor.suffix)" } else { $text }
 }
 
 def reminder-list []: nothing -> table {

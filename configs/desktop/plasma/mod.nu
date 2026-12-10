@@ -22,12 +22,7 @@ export const options = {
         doc: "Ship the committed kwin output layout; detected: on when a connected monitor's EDID is one it describes"
         label: "KWin output layout"
     }
-    locale: {
-        type: bool
-        default: true
-        doc: "Ship plasma-localerc with core/locale's language"
-        label: "Plasma locale"
-    }
+    locale: {type: bool, default: true, doc: "Ship plasma-localerc with core/locale's language", label: "Plasma locale"}
 }
 
 const DIR = path self config

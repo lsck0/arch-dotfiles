@@ -20,10 +20,6 @@ def obs-connect []: nothing -> int {
     $socket
 }
 
-def monitor-type-of [socket: int, name: string]: nothing -> string {
-    request $socket GetInputAudioMonitorType {inputName: $name} | get --optional monitorType | default $MONITOR_NONE
-}
-
 # Live from OBS, never this script's memory.
 def stream-track-inputs [socket: int]: nothing -> list<string> {
     request $socket GetInputList | get --optional inputs | default [] | get inputName | where {|name|
@@ -51,7 +47,10 @@ def for-me-sync [socket: int, shown: bool]: nothing -> nothing {
 def monitor-sync [socket: int, on: bool]: nothing -> nothing {
     let type = if $on { $MONITOR_AND_OUTPUT } else { $MONITOR_NONE }
     for-me-sync $socket (not $on)
-    let names = stream-track-inputs $socket | where {|name| ((monitor-type-of $socket $name) == $MONITOR_NONE) == $on }
+    let names = stream-track-inputs $socket | where {|name|
+        let monitored = request $socket GetInputAudioMonitorType {inputName: $name} | get --optional monitorType | default $MONITOR_NONE
+        ($monitored == $MONITOR_NONE) == $on
+    }
     for name in $names {
         if (request $socket SetInputAudioMonitorType {inputName: $name, monitorType: $type}) == null {
             print -e $"toggle-obs-listen: SetInputAudioMonitorType\(($name)) rejected"

@@ -208,22 +208,23 @@ export def finish [results: table]: nothing -> nothing {
     config-banner-clear
 }
 
+# Removes a login banner through root's entry verb; a refusal leaves it up, noted.
+def banner-remove [banner: path, verb: string]: nothing -> nothing {
+    let runner = system-runner
+    let r = ^$runner ($SYSTEM_REPO | path join $ENTRY) $verb | complete
+    if $r.exit_code != 0 { log-note $"($banner) left in place: ($runner) ($verb) exited ($r.exit_code)" }
+}
+
 # A failed config stage's login banner goes once a full apply, both layers run, left no FAILURES.config behind.
 export def config-banner-clear []: nothing -> nothing {
     if not ($CONFIG_ISSUE | path exists) or $env.DOT_FULL_RUN? != true or $env.DOT_SYSTEM_RAN? != true { return }
-    if ($FAILURES_PUBLISHED | path exists) { return }
-    let runner = system-runner
-    let r = ^$runner ($SYSTEM_REPO | path join $ENTRY) banner-clear | complete
-    if $r.exit_code != 0 { log-note $"($CONFIG_ISSUE) left in place: ($runner) banner-clear exited ($r.exit_code)" }
+    if not ($FAILURES_PUBLISHED | path exists) { banner-remove $CONFIG_ISSUE banner-clear }
 }
 
 # The install chain's network-wait banner goes once no module of either layer waits on the network, whatever failed.
 export def pending-banner-clear []: nothing -> nothing {
     if not ($PENDING_ISSUE | path exists) or not (system-allowed) { return }
-    if (pending-network (pending-recorded) | get offline | is-not-empty) { return }
-    let runner = system-runner
-    let r = ^$runner ($SYSTEM_REPO | path join $ENTRY) banner-pending-clear | complete
-    if $r.exit_code != 0 { log-note $"($PENDING_ISSUE) left in place: ($runner) banner-pending-clear exited ($r.exit_code)" }
+    if (pending-network (pending-recorded) | get offline | is-empty) { banner-remove $PENDING_ISSUE banner-pending-clear }
 }
 
 export def system-allowed []: nothing -> bool {

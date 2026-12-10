@@ -71,11 +71,6 @@ def process-time-ms [argv: list<string>, ok: list<int>, scratch: path]: nothing 
     $reply.ms
 }
 
-def process-samples [argv: list<string>, ok: list<int>, runs: int, warmup: int, scratch: path]: nothing -> list<float> {
-    for _ in 0..<$warmup { process-time-ms $argv $ok $scratch | ignore }
-    0..<$runs | each { process-time-ms $argv $ok $scratch }
-}
-
 # What the settings window loads, captured once: the search bench times only the search, never the load.
 def settings-data-js [scratch: path]: nothing -> string {
     let capture = {|argv: list<string>|
@@ -129,10 +124,13 @@ TestCase {
     $run.stdout + $run.stderr | lines | parse --regex 'qml: SAMPLE (?<ms>\d+) ' | get ms | into float
 }
 
-def process-bench [name: string, budget_ms: int, argv: list<string>, ok: list<int>, runs: int, group: string]: nothing -> record {
+def process-bench [name: string, budget_ms: int, argv: list<string>, ok: list<int>, runs: int, group: string = $GROUP_DEFAULT]: nothing -> record {
     {
         name: $name, group: $group, budget_ms: $budget_ms, runs: $runs
-        measure: {|runs, warmup, scratch| process-samples $argv $ok $runs $warmup $scratch }
+        measure: {|runs, warmup, scratch|
+            for _ in 0..<$warmup { process-time-ms $argv $ok $scratch | ignore }
+            0..<$runs | each { process-time-ms $argv $ok $scratch }
+        }
     }
 }
 
@@ -140,29 +138,29 @@ def process-bench [name: string, budget_ms: int, argv: list<string>, ok: list<in
 def benches []: nothing -> list<record> {
     # a toggle's state on the bar, in the menu and in settings: past 200 ms a click shows the old state
     let toggles = glob ($TOGGLES_DIR | path join toggle-*.nu) | sort | each {|script|
-        process-bench ($script | path parse | get stem) 200 [$script get --json] $EXITS_OK $RUNS_DEFAULT $GROUP_DEFAULT
+        process-bench ($script | path parse | get stem) 200 [$script get --json] $EXITS_OK $RUNS_DEFAULT
     }
     [
         # the no-op user layer, 5 s; first, so its warmup records new inputs and plan below times the steady state
-        (process-bench apply-user 5000 [$DOT apply --user] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench apply-user 5000 [$DOT apply --user] $EXITS_APPLY $RUNS_SLOW)
         # one module after an edit, the inner loop of changing a config: past 2 s the loop drags
-        (process-bench apply-one 2000 [$DOT apply $MODULE_CHEAP] $EXITS_APPLY $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench apply-one 2000 [$DOT apply $MODULE_CHEAP] $EXITS_APPLY $RUNS_SLOW)
         # a terminal command run before every apply to see what it would do: a few seconds before it reads as stuck
-        (process-bench plan 3000 [$DOT plan] $EXITS_OK $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench plan 3000 [$DOT plan] $EXITS_OK $RUNS_SLOW)
         # read in a terminal: two seconds before it feels slow for a report
-        (process-bench status 2000 [$DOT status] $EXITS_STATUS $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench status 2000 [$DOT status] $EXITS_STATUS $RUNS_SLOW)
         # the bar's and failure-notify's health check, on a timer: under a second so it never piles up
-        (process-bench status-brief 1000 [$DOT status --brief] $EXITS_STATUS $RUNS_DEFAULT $GROUP_DEFAULT)
+        (process-bench status-brief 1000 [$DOT status --brief] $EXITS_STATUS $RUNS_DEFAULT)
         # the settings window's System section and desktop-metrics read it: a second, then the section looks empty
-        (process-bench status-json 1000 [$DOT status --json] $EXITS_STATUS $RUNS_DEFAULT $GROUP_DEFAULT)
+        (process-bench status-json 1000 [$DOT status --json] $EXITS_STATUS $RUNS_DEFAULT)
         # what the settings window loads on open: past 750 ms the window sits empty long enough to notice
-        (process-bench set-json 750 [$DOT set --json] $EXITS_OK $RUNS_DEFAULT $GROUP_DEFAULT)
+        (process-bench set-json 750 [$DOT set --json] $EXITS_OK $RUNS_DEFAULT)
         # the settings window's quick toggles, loaded beside dot set --json on open: the same 750 ms
-        (process-bench toggles-status-options 750 [$TOGGLE_STATUS --options] $EXITS_OK $RUNS_DEFAULT $GROUP_DEFAULT)
+        (process-bench toggles-status-options 750 [$TOGGLE_STATUS --options] $EXITS_OK $RUNS_DEFAULT)
         # every toggle at once, as the menu opens: 300 ms, a toggle's 200 plus room for the fan-out
-        (process-bench toggles-status 300 [$TOGGLE_STATUS] $EXITS_OK $RUNS_DEFAULT $GROUP_DEFAULT)
+        (process-bench toggles-status 300 [$TOGGLE_STATUS] $EXITS_OK $RUNS_DEFAULT)
         # the timer's user half every 5 minutes at Nice=10: three seconds keeps it a blip, its dot status --json included
-        (process-bench desktop-metrics-user 3000 [$METRICS user] $EXITS_OK $RUNS_SLOW $GROUP_DEFAULT)
+        (process-bench desktop-metrics-user 3000 [$METRICS user] $EXITS_OK $RUNS_SLOW)
         # one keystroke in the settings search: past 100 ms typing lags behind the list
         {
             name: settings-search, group: $GROUP_DEFAULT, budget_ms: 100, runs: $RUNS_DEFAULT
@@ -253,6 +251,11 @@ def runs-restore [snapshot: path]: nothing -> nothing {
 
 # Runs the group's benches (or those whose name starts with only), prints and saves results; true when every p95 fits.
 export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
+    # its applies land in this home's files and links: from a second checkout (a worktree) they relink the machine to it
+    let linked = $nu.home-dir | path join .local bin dot | path expand
+    if $linked != ($DOT | path expand) {
+        error make {msg: $"dot bench applies to this home, so it runs only from the linked checkout ($linked), not ($DOT | path expand)"}
+    }
     let group = if $slow { $GROUP_SLOW } else { $GROUP_DEFAULT }
     let chosen = benches | where {|b| if $only != null { $b.name | str starts-with $only } else { $b.group == $group } }
     if ($chosen | is-empty) { error make {msg: $"no bench named ($only)*; one of: (benches | get name | str join ' ')"} }

@@ -10,9 +10,7 @@ if state ~= "on" then
 end
 
 hl.config({
-    animations = {
-        enabled = false,
-    },
+    animations = { enabled = false },
     decoration = {
         screen_shader = "",
         shadow = { enabled = false },

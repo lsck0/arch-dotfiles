@@ -11,6 +11,8 @@ export const meta = {
             torbrowser-launcher waypipe wev wine-gecko wine-mono wine-staging xorg-xeyes yubico-authenticator-bin zenity
             # gearlever's AppImages, the tk of the idle and gitk wrappers below
             libappimage tk
+            # dictate types with wtype; whisper-cpp and its model come from programming/nvim, which applies after desktop
+            wtype feather-wallet-bin
         ]
         flatpak: {org.remmina.Remmina: b2a4f56c9b3ee7020266692e4fee0cf600ce5bc6c66acb65307a5c3033f7efc2} # built 2026-11-21
     }
@@ -158,7 +160,7 @@ export def link [cfg: record] {
     let filezilla = xdg config $FILEZILLA_XML
     let values = {HOME: $nu.home-dir, BIN: $bin, DOTFILES: $env.DOTFILES, STIRLING_PORT: $STIRLING_PORT}
     [
-        (link-commands scripts/desktop-run.nu scripts/hollywood-run.nu)
+        (link-commands scripts/desktop-run.nu scripts/hollywood-run.nu scripts/dictate.nu)
         (file-text (xdg config environment.d newt.conf) $"NEWT_COLORS=($NEWT_COLORS | str join ':')\n")
         # tk takes its scale from the x screen's 96 dpi and ignores GDK_SCALE: these wrappers scale it at start
         (if ("/usr/bin/idle" | path exists) { link-commands scripts/idle.py })
@@ -193,5 +195,11 @@ export def link [cfg: record] {
         })
         # wine's menu builder makes every prefix's file handlers this user's defaults; prefixes here are throwaway
         (file-text (xdg config environment.d wine.conf) "WINEDLLOVERRIDES=winemenubuilder.exe=d\n")
+        # feather's wallet dir is only pointed at, never created: a dir made before syncthing delivers it would collide
+        (json-merge (xdg config feather settings.json) [
+            (json-set [walletDirectory] ($nu.home-dir | path join sync monero))
+            # its bundled qt loads no platform theme, so native is fusion light; its own dark skin sits with the desktop
+            (json-set [skin] "Breeze/Dark")
+        ])
     ]
 }

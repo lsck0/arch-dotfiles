@@ -58,17 +58,9 @@ Item {
       .concat(TaskState.lastAction ? [["CTRL+Z", "undo"]] : [])
       .concat([["+", "add"], ["TYPE", "filter"], ["TAB", "notes"], ["ESC", filterText ? "clear" : "close"]])
 
-  function open() {
-    TaskState.panelOpen = true
-  }
-
-  function close() {
-    TaskState.panelOpen = false
-  }
-
-  function toggle() {
-    TaskState.panelOpen = !TaskState.panelOpen
-  }
+  function open() { TaskState.panelOpen = true }
+  function close() { TaskState.panelOpen = false }
+  function toggle() { TaskState.panelOpen = !TaskState.panelOpen }
 
   onOpenedChanged: {
     if (opened) {
@@ -107,11 +99,8 @@ Item {
   }
 
   onFilteredChanged: {
-    if (root.selectedUuid) {
-      for (let i = 0; i < filtered.length; i++) {
-        if (filtered[i].uuid === root.selectedUuid) { root.selectedIndex = i; return }
-      }
-    }
+    var kept = root.selectedUuid ? filtered.findIndex(function (t) { return t.uuid === root.selectedUuid }) : -1
+    if (kept >= 0) { root.selectedIndex = kept; return }
     root.selectedIndex = Math.max(0, Math.min(root.selectedIndex, filtered.length - 1))
     root.selectedUuid = root.selectedTask ? root.selectedTask.uuid : ""
   }
@@ -183,13 +172,9 @@ Item {
   }
 
   function known(field) {
-    var seen = {}
-    var list = TaskState.tasks || []
-    for (let i = 0; i < list.length; i++) {
-      let values = field === "tags" ? list[i].tags : [list[i].project]
-      for (let j = 0; j < values.length; j++) if (values[j]) seen[values[j]] = true
-    }
-    return Object.keys(seen).sort()
+    var values = []
+    for (const task of TaskState.tasks || []) values = values.concat(field === "tags" ? task.tags : [task.project])
+    return Array.from(new Set(values.filter(Boolean))).sort()
   }
 
   readonly property var fieldKeywords: ["project:", "due:", "scheduled:", "wait:", "until:", "priority:", "recur:"]
@@ -323,454 +308,448 @@ Item {
         }
       }
 
+      // the three views fill the room under the tabs; one shows at a time
       Item {
         anchors.top: viewTabs.bottom
         anchors.topMargin: Style.spacing.md
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        visible: root.view === "tasks"
 
         Item {
-          id: inputLine
-          anchors.top: parent.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          height: Style.font.heading + Style.spacing.controlPaddingY * 2
+          anchors.fill: parent
+          visible: root.view === "tasks"
 
-          Label {
-            id: inputGlyph
+          Item {
+            id: inputLine
+            anchors.top: parent.top
             anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(18)
-            text: root.inputMode === "add" ? "+" : root.inputMode === "modify" ? "~"
-              : (root.inputMode === "filter" || root.filterText ? "/" : ">")
-            color: Colors.accentText
-            font.pixelSize: Style.font.heading
-            font.bold: true
+            anchors.right: parent.right
+            height: Style.font.heading + Style.spacing.controlPaddingY * 2
+
+            Label {
+              id: inputGlyph
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(18)
+              text: root.inputMode === "add" ? "+" : root.inputMode === "modify" ? "~"
+                : (root.inputMode === "filter" || root.filterText ? "/" : ">")
+              color: Colors.accentText
+              font.pixelSize: Style.font.heading
+              font.bold: true
+            }
+
+            TextInput {
+              id: input
+              anchors.left: inputGlyph.right
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.inputMode !== ""
+              color: Colors.menu.text
+              selectionColor: Style.selectionFillFor(Colors.foreground, Colors.accent)
+              selectedTextColor: Style.selectionTextFor(Colors.foreground, Colors.accent)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.heading
+              clip: true
+
+              onTextEdited: if (root.inputMode === "filter") root.filterText = text
+
+              Keys.priority: Keys.BeforeItem
+              Keys.onPressed: function (event) { event.accepted = root.inputKey(event.key, event.modifiers) }
+            }
+
+            Label {
+              anchors.left: inputGlyph.right
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.inputMode === "" || input.text === ""
+              text: root.inputMode === "add" ? "description project:x due:tomorrow sch:mon until:eom priority:H +tag"
+                : root.inputMode === "modify" && root.modifyTask ? "description project:x due:fri priority:H +tag"
+                : root.inputMode === "filter" ? "filter"
+                : root.filterText ? root.filterText : "filter / + add"
+              color: root.inputMode === "" && root.filterText ? Colors.menu.text : Colors.textDim
+              font.pixelSize: Style.font.heading
+              elide: Text.ElideRight
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              visible: root.inputMode === ""
+              cursorShape: Qt.IBeamCursor
+              onClicked: root.startInput("add")
+            }
+
+            Rectangle {
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              height: Style.spacing.xxs
+              color: Util.alpha(Colors.accent, root.inputMode !== "" ? Style.surface.ruleAlpha : Style.surface.edgeAlpha)
+            }
           }
 
-          TextInput {
-            id: input
-            anchors.left: inputGlyph.right
+          Label {
+            id: errorLine
+            anchors.top: inputLine.bottom
+            anchors.topMargin: visible ? Style.spacing.xs : 0
+            anchors.left: parent.left
             anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.inputMode !== ""
-            color: Colors.menu.text
-            selectionColor: Style.selectionFillFor(Colors.foreground, Colors.accent)
-            selectedTextColor: Style.selectionTextFor(Colors.foreground, Colors.accent)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.heading
-            clip: true
+            visible: text !== ""
+            text: TaskState.errorText !== "" ? "x ERR " + TaskState.errorText : root.lastActionText
+            color: TaskState.errorText !== "" ? Colors.urgentText : Colors.textDim
+            caption: true
+            elide: Text.ElideRight
+          }
 
-            onTextEdited: if (root.inputMode === "filter") root.filterText = text
+          ListCursor {
+            id: listCursor
+            list: taskList
+            rowHeight: root.rowHeight
+          }
+
+          FilterListKeys {
+            id: listKeys
+            cursor: listCursor
+            index: root.selectedIndex
+            filter: root.filterText
+            onEscaped: {
+              if (root.filterText) root.filterText = ""
+              else root.close()
+            }
+            onStepped: function (delta) { root.select(listCursor.step(root.selectedIndex, delta)) }
+            onJumped: function (index) { root.select(index) }
+            onActivated: { if (root.selectedTask) root.startInput("modify") }
+            onFilterCleared: root.filterText = ""
+            onFilterEdited: function (text) {
+              root.filterText = text
+              if (text) root.startInput("filter")
+            }
+          }
+
+          FadedList {
+            id: taskList
+            // the error line's own height binding loops with its elide, so the list skips it while it is hidden
+            anchors.top: errorLine.visible ? errorLine.bottom : inputLine.bottom
+            anchors.topMargin: Style.spacing.md
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.rightMargin: taskBar.gutter
+            anchors.bottom: timerStrip.top
+            anchors.bottomMargin: timerStrip.visible ? Style.spacing.lg : 0
+            model: root.filtered
+            clip: true
+            spacing: Style.spacing.sm
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ListScrollBar { id: taskBar; list: taskList }
+            fade: taskFade
+
+            delegate: CursorFill {
+              id: row
+              required property int index
+              required property var modelData
+
+              readonly property bool hot: hasCursor || rowMouse.containsMouse
+              // the row carries a fill: dim text on it reads as normal text
+              readonly property bool lit: hot || index === root.selectedIndex
+
+              width: ListView.view.width
+              height: root.rowHeight
+              opacity: panel.boot.rowOpacity(index)
+              hasCursor: index === root.selectedIndex && root.inputMode === ""
+              hovered: index === root.selectedIndex || rowMouse.containsMouse
+
+              MouseArea {
+                id: rowMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  if (root.inputMode !== "") root.endInput()
+                  root.select(row.index)
+                }
+                onDoubleClicked: { root.select(row.index); root.startInput("modify") }
+              }
+
+              Label {
+                id: reticle
+                anchors.left: parent.left
+                anchors.leftMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(12)
+                text: row.hasCursor ? ">" : ""
+                color: Colors.accentText
+                layer.enabled: row.hasCursor && Style.fx.glow > 0
+                layer.effect: Glow {}
+              }
+
+              Label {
+                id: activeMark
+                anchors.left: reticle.right
+                anchors.leftMargin: Style.spacing.sm
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(16)
+                text: row.modelData.active ? "\u{f040a}" : "" // md-play
+                color: Colors.ok
+                icon: true
+              }
+
+              Column {
+                anchors.left: activeMark.right
+                anchors.leftMargin: Style.spacing.xs
+                anchors.right: trailing.left
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+
+                Label {
+                  width: parent.width
+                  text: row.modelData.desc
+                  color: row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                  elide: Text.ElideRight
+                }
+
+                Label {
+                  width: parent.width
+                  visible: text !== ""
+                  text: root.metaText(row.modelData)
+                  dim: true
+                  highlighted: row.lit
+                  caption: true
+                  elide: Text.ElideRight
+                }
+              }
+
+              Row {
+                id: trailing
+                anchors.right: parent.right
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.sm
+
+                // always laid out, only shown on the hot row, so hovering never re-elides the description
+                Repeater {
+                  model: [
+                    { label: "done", act: function () { TaskState.markDone(row.modelData) } },
+                    { label: row.modelData.active ? "stop" : "start", act: function () { TaskState.toggleActive(row.modelData) } },
+                    { label: "del", act: function () { TaskState.remove(row.modelData) } }
+                  ]
+
+                  Label {
+                    required property var modelData
+                    opacity: row.hot ? 1 : 0
+                    enabled: row.hot
+                    text: "[" + modelData.label + "]"
+                    color: Colors.accentText
+                    caption: true
+                    font.bold: true
+
+                    MouseArea {
+                      anchors.fill: parent
+                      anchors.margins: -Style.spacing.xs
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: parent.modelData.act()
+                    }
+                  }
+                }
+
+                Label {
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: row.modelData.scheduled !== ""
+                  text: row.modelData.scheduled
+                  dim: true
+                  highlighted: row.lit
+                  caption: true
+                }
+
+                Label {
+                  anchors.verticalCenter: parent.verticalCenter
+                  visible: row.modelData.due !== ""
+                  text: row.modelData.due
+                  color: row.modelData.overdue ? Colors.urgentText : row.lit ? Colors.foreground : Colors.textDim
+                  caption: true
+                }
+              }
+
+              HudFrame { shown: row.hasCursor }
+            }
+
+            EmptyState {
+              shown: root.filtered.length === 0
+              glyph: "\u{f0135}" // md-checkbox-marked-outline
+              text: TaskState.errorText ? "> FAILED" : !TaskState.loaded ? "> LOADING" : root.filterText ? "> NO MATCH" : "> NO TASKS"
+            }
+          }
+
+          ListFade {
+            id: taskFade
+            list: taskList
+          }
+
+          Column {
+            id: timerStrip
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: visible ? implicitHeight : 0
+            visible: TimerState.pomoRunning || TimerState.reminderCount > 0 || TaskState.activeTask !== null || TaskState.trackedTotalSeconds > 0
+            spacing: Style.spacing.xs
+
+            StripLine {
+              visible: TaskState.activeTask !== null
+              text: TaskState.activeTask ? ("TRACKING :: " + TaskState.activeTask.desc + " " + TaskState.activeElapsedText()) : ""
+              color: Colors.accentText
+              elide: Text.ElideRight
+            }
+
+            StripLine {
+              visible: TaskState.trackedTotalSeconds > 0
+              text: "WORKTIME TODAY :: " + TaskState.totalTrackedText()
+              dim: true
+            }
+
+            StripLine {
+              visible: TimerState.pomoRunning
+              text: "POMODORO :: " + TimerState.pomoPhaseLabel + " " + Util.clock(TimerState.pomoRemainingSeconds)
+                + (TimerState.pomoPaused ? " :: paused" : "")
+              color: TimerState.pomo.phase === "work" ? Colors.accentText : Colors.okText
+            }
+
+            Repeater {
+              // bound the strip: an unbounded reminder set would grow upward and squeeze the task list to nothing
+              // keyed: the second tick near a due reminder rebuilds the list, never these delegates
+              model: ScriptModel {
+                values: TimerState.reminders.slice(0, root.reminderShownMax)
+                objectProp: "key"
+              }
+
+              StripLine {
+                required property var modelData
+                text: "REMINDER :: " + String(modelData.label || "") + " :: " + String(modelData.atTime || "")
+                color: Colors.accent2Text
+                elide: Text.ElideRight
+              }
+            }
+
+            StripLine {
+              visible: TimerState.reminderCount > root.reminderShownMax
+              text: "+" + (TimerState.reminderCount - root.reminderShownMax) + " MORE"
+              dim: true
+            }
+          }
+        }
+
+        Flickable {
+          id: notesFlick
+          anchors.fill: parent
+          visible: root.view === "notes"
+          contentWidth: width
+          contentHeight: Math.max(height, notesEdit.implicitHeight)
+          flickableDirection: Flickable.VerticalFlick
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
+
+          function ensureVisible(r) {
+            if (contentY >= r.y) contentY = r.y
+            else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
+          }
+
+          TextPane {
+            id: notesEdit
+            width: notesFlick.width
+            height: Math.max(notesFlick.height, implicitHeight)
+            persistentSelection: true
+
+            Component.onCompleted: text = NotesState.text
+            onTextChanged: if (activeFocus) NotesState.edit(text)
+            onActiveFocusChanged: if (!activeFocus) NotesState.save()
+            onCursorRectangleChanged: notesFlick.ensureVisible(cursorRectangle)
 
             Keys.priority: Keys.BeforeItem
-            Keys.onPressed: function (event) { event.accepted = root.inputKey(event.key, event.modifiers) }
-          }
+            Keys.onPressed: function (event) {
+              if (event.key === Qt.Key_Escape) {
+                root.close()
+                event.accepted = true
+              } else if (NotesState.conflictKey(event.key, event.modifiers)) {
+                event.accepted = true
+              } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                root.cycleView(event.key)
+                event.accepted = true
+              }
+            }
 
-          Label {
-            anchors.left: inputGlyph.right
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.inputMode === "" || input.text === ""
-            text: root.inputMode === "add" ? "description project:x due:tomorrow sch:mon until:eom priority:H +tag"
-              : root.inputMode === "modify" && root.modifyTask ? "description project:x due:fri priority:H +tag"
-              : root.inputMode === "filter" ? "filter"
-              : root.filterText ? root.filterText : "filter / + add"
-            color: root.inputMode === "" && root.filterText ? Colors.menu.text : Colors.textDim
-            font.pixelSize: Style.font.heading
-            elide: Text.ElideRight
+            Connections {
+              target: NotesState
+              function onTextChanged() { NotesState.syncInto(notesEdit) }
+            }
+
+            // a text placeholder where the first line would go, not a list's empty state, so no EmptyState
+            Label {
+              anchors.left: parent.left
+              anchors.top: parent.top
+              visible: notesEdit.text.length === 0
+              text: "> NO NOTES"
+              dim: true
+            }
           }
 
           MouseArea {
             anchors.fill: parent
-            visible: root.inputMode === ""
+            z: -1
             cursorShape: Qt.IBeamCursor
-            onClicked: root.startInput("add")
-          }
-
-          Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: Style.spacing.xxs
-            color: Util.alpha(Colors.accent, root.inputMode !== "" ? Style.surface.ruleAlpha : Style.surface.edgeAlpha)
+            onClicked: notesEdit.forceActiveFocus()
           }
         }
 
-        Label {
-          id: errorLine
-          anchors.top: inputLine.bottom
-          anchors.topMargin: visible ? Style.spacing.xs : 0
-          anchors.left: parent.left
-          anchors.right: parent.right
-          visible: text !== ""
-          text: TaskState.errorText !== "" ? "x ERR " + TaskState.errorText : root.lastActionText
-          color: TaskState.errorText !== "" ? Colors.urgentText : Colors.textDim
-          caption: true
-          elide: Text.ElideRight
-        }
-
-        ListCursor {
-          id: listCursor
-          list: taskList
-          rowHeight: root.rowHeight
-        }
-
-        FilterListKeys {
-          id: listKeys
-          cursor: listCursor
-          index: root.selectedIndex
-          filter: root.filterText
-          onEscaped: {
-            if (root.filterText) root.filterText = ""
-            else root.close()
-          }
-          onStepped: function (delta) { root.select(listCursor.step(root.selectedIndex, delta)) }
-          onJumped: function (index) { root.select(index) }
-          onActivated: { if (root.selectedTask) root.startInput("modify") }
-          onFilterCleared: root.filterText = ""
-          onFilterEdited: function (text) {
-            root.filterText = text
-            if (text) root.startInput("filter")
-          }
-        }
-
-        FadedList {
-          id: taskList
-          // the error line's own height binding loops with its elide, so the list skips it while it is hidden
-          anchors.top: errorLine.visible ? errorLine.bottom : inputLine.bottom
-          anchors.topMargin: Style.spacing.md
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.rightMargin: taskBar.gutter
-          anchors.bottom: timerStrip.top
-          anchors.bottomMargin: timerStrip.visible ? Style.spacing.lg : 0
-          model: root.filtered
-          clip: true
-          spacing: Style.spacing.sm
-          boundsBehavior: Flickable.StopAtBounds
-          ScrollBar.vertical: ListScrollBar { id: taskBar; list: taskList }
-          fade: taskFade
-
-          delegate: Rectangle {
-            id: row
-            required property int index
-            required property var modelData
-
-            readonly property bool hasCursor: index === root.selectedIndex && root.inputMode === ""
-            readonly property bool hot: hasCursor || rowMouse.containsMouse
-            // the row carries a fill: dim text on it reads as normal text
-            readonly property bool lit: hot || index === root.selectedIndex
-
-            width: ListView.view.width
-            height: root.rowHeight
-            radius: Style.shape.data
-            opacity: panel.boot.rowOpacity(index)
-            color: hasCursor ? Colors.menu.selectedBackground
-              : index === root.selectedIndex || rowMouse.containsMouse ? Style.hoverFill : "transparent"
-            Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
-
-            MouseArea {
-              id: rowMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                if (root.inputMode !== "") root.endInput()
-                root.select(row.index)
-              }
-              onDoubleClicked: { root.select(row.index); root.startInput("modify") }
-            }
-
-            Label {
-              id: reticle
-              anchors.left: parent.left
-              anchors.leftMargin: Style.spacing.md
-              anchors.verticalCenter: parent.verticalCenter
-              width: Style.space(12)
-              text: row.hasCursor ? ">" : ""
-              color: Colors.accentText
-              layer.enabled: row.hasCursor && Style.fx.glow > 0
-              layer.effect: Glow {}
-            }
-
-            Label {
-              id: activeMark
-              anchors.left: reticle.right
-              anchors.leftMargin: Style.spacing.sm
-              anchors.verticalCenter: parent.verticalCenter
-              width: Style.space(16)
-              text: row.modelData.active ? "\u{f040a}" : "" // md-play
-              color: Colors.ok
-              icon: true
-            }
-
-            Column {
-              anchors.left: activeMark.right
-              anchors.leftMargin: Style.spacing.xs
-              anchors.right: trailing.left
-              anchors.rightMargin: Style.spacing.md
-              anchors.verticalCenter: parent.verticalCenter
-
-              Label {
-                width: parent.width
-                text: row.modelData.desc
-                color: row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-                elide: Text.ElideRight
-              }
-
-              Label {
-                width: parent.width
-                visible: text !== ""
-                text: root.metaText(row.modelData)
-                dim: true
-                highlighted: row.lit
-                caption: true
-                elide: Text.ElideRight
-              }
-            }
-
-            Row {
-              id: trailing
-              anchors.right: parent.right
-              anchors.rightMargin: Style.spacing.md
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.spacing.sm
-
-              // always laid out, only shown on the hot row, so hovering never re-elides the description
-              Repeater {
-                model: [
-                  { label: "done", act: function () { TaskState.markDone(row.modelData) } },
-                  { label: row.modelData.active ? "stop" : "start", act: function () { TaskState.toggleActive(row.modelData) } },
-                  { label: "del", act: function () { TaskState.remove(row.modelData) } }
-                ]
-
-                Label {
-                  required property var modelData
-                  opacity: row.hot ? 1 : 0
-                  enabled: row.hot
-                  text: "[" + modelData.label + "]"
-                  color: Colors.accentText
-                  caption: true
-                  font.bold: true
-
-                  MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -Style.spacing.xs
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: parent.modelData.act()
-                  }
-                }
-              }
-
-              Label {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: row.modelData.scheduled !== ""
-                text: row.modelData.scheduled
-                dim: true
-                highlighted: row.lit
-                caption: true
-              }
-
-              Label {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: row.modelData.due !== ""
-                text: row.modelData.due
-                color: row.modelData.overdue ? Colors.urgentText : row.lit ? Colors.foreground : Colors.textDim
-                caption: true
-              }
-            }
-
-            HudFrame { shown: row.hasCursor }
-          }
-
-          EmptyState {
-            shown: root.filtered.length === 0
-            glyph: "\u{f0135}" // md-checkbox-marked-outline
-            text: TaskState.errorText ? "> FAILED" : !TaskState.loaded ? "> LOADING" : root.filterText ? "> NO MATCH" : "> NO TASKS"
-          }
-        }
-
-        ListFade {
-          id: taskFade
-          list: taskList
-        }
-
-        Column {
-          id: timerStrip
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: visible ? implicitHeight : 0
-          visible: TimerState.pomoRunning || TimerState.reminderCount > 0 || TaskState.activeTask !== null || TaskState.trackedTotalSeconds > 0
-          spacing: Style.spacing.xs
-
-          StripLine {
-            visible: TaskState.activeTask !== null
-            text: TaskState.activeTask ? ("TRACKING :: " + TaskState.activeTask.desc + " " + TaskState.activeElapsedText()) : ""
-            color: Colors.accentText
-            elide: Text.ElideRight
-          }
-
-          StripLine {
-            visible: TaskState.trackedTotalSeconds > 0
-            text: "WORKTIME TODAY :: " + TaskState.totalTrackedText()
-            dim: true
-          }
-
-          StripLine {
-            visible: TimerState.pomoRunning
-            text: "POMODORO :: " + TimerState.pomoPhaseLabel + " " + Util.clock(TimerState.pomoRemainingSeconds)
-              + (TimerState.pomoPaused ? " :: paused" : "")
-            color: TimerState.pomo.phase === "work" ? Colors.accentText : Colors.okText
-          }
-
-          Repeater {
-            // bound the strip: an unbounded reminder set would grow upward and squeeze the task list to nothing
-            // keyed: the second tick near a due reminder rebuilds the list, never these delegates
-            model: ScriptModel {
-              values: TimerState.reminders.slice(0, root.reminderShownMax)
-              objectProp: "key"
-            }
-
-            StripLine {
-              required property var modelData
-              text: "REMINDER :: " + String(modelData.label || "") + " :: " + String(modelData.atTime || "")
-              color: Colors.accent2Text
-              elide: Text.ElideRight
-            }
-          }
-
-          StripLine {
-            visible: TimerState.reminderCount > root.reminderShownMax
-            text: "+" + (TimerState.reminderCount - root.reminderShownMax) + " MORE"
-            dim: true
-          }
-        }
-      }
-
-      Flickable {
-        id: notesFlick
-        anchors.top: viewTabs.bottom
-        anchors.topMargin: Style.spacing.md
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        visible: root.view === "notes"
-        contentWidth: width
-        contentHeight: Math.max(height, notesEdit.implicitHeight)
-        flickableDirection: Flickable.VerticalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-
-        function ensureVisible(r) {
-          if (contentY >= r.y) contentY = r.y
-          else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
-        }
-
-        TextPane {
-          id: notesEdit
-          width: notesFlick.width
-          height: Math.max(notesFlick.height, implicitHeight)
-          persistentSelection: true
-
-          Component.onCompleted: text = NotesState.text
-          onTextChanged: if (activeFocus) NotesState.edit(text)
-          onActiveFocusChanged: if (!activeFocus) NotesState.save()
-          onCursorRectangleChanged: notesFlick.ensureVisible(cursorRectangle)
-
-          Keys.priority: Keys.BeforeItem
-          Keys.onPressed: function (event) {
-            if (event.key === Qt.Key_Escape) {
-              root.close()
-              event.accepted = true
-            } else if (NotesState.conflictKey(event.key, event.modifiers)) {
-              event.accepted = true
-            } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
-              root.cycleView(event.key)
-              event.accepted = true
-            }
-          }
-
-          Connections {
-            target: NotesState
-            function onTextChanged() { NotesState.syncInto(notesEdit) }
-          }
-
-          // a text placeholder where the first line would go, not a list's empty state, so no EmptyState
-          Label {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            visible: notesEdit.text.length === 0
-            text: "> NO NOTES"
-            dim: true
-          }
-        }
-
-        MouseArea {
+        // read-only: nvim (SUPER+ALT+N) edits it, the launcher appends to it
+        Flickable {
+          id: inboxFlick
           anchors.fill: parent
-          z: -1
-          cursorShape: Qt.IBeamCursor
-          onClicked: notesEdit.forceActiveFocus()
-        }
-      }
+          visible: root.view === "inbox"
+          contentWidth: width
+          contentHeight: Math.max(height, inboxEdit.implicitHeight)
+          flickableDirection: Flickable.VerticalFlick
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
 
-      // read-only: nvim (SUPER+ALT+N) edits it, the launcher appends to it
-      Flickable {
-        id: inboxFlick
-        anchors.top: viewTabs.bottom
-        anchors.topMargin: Style.spacing.md
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        visible: root.view === "inbox"
-        contentWidth: width
-        contentHeight: Math.max(height, inboxEdit.implicitHeight)
-        flickableDirection: Flickable.VerticalFlick
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
+          function scrollBy(dy) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy)) }
 
-        function scrollBy(dy) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy)) }
+          TextPane {
+            id: inboxEdit
+            width: inboxFlick.width
+            height: Math.max(inboxFlick.height, implicitHeight)
+            readOnly: true
+            text: inboxFile.content
 
-        TextPane {
-          id: inboxEdit
-          width: inboxFlick.width
-          height: Math.max(inboxFlick.height, implicitHeight)
-          readOnly: true
-          text: inboxFile.content
+            Keys.priority: Keys.BeforeItem
+            Keys.onPressed: function (event) {
+              if (event.key === Qt.Key_Escape) root.close()
+              else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) root.cycleView(event.key)
+              else if (event.key === Qt.Key_Down || event.text === "j") inboxFlick.scrollBy(root.rowHeight)
+              else if (event.key === Qt.Key_Up || event.text === "k") inboxFlick.scrollBy(-root.rowHeight)
+              else if (event.key === Qt.Key_PageDown) inboxFlick.scrollBy(inboxFlick.height)
+              else if (event.key === Qt.Key_PageUp) inboxFlick.scrollBy(-inboxFlick.height)
+              else if (event.text === "g") inboxFlick.contentY = 0
+              else if (event.text === "G") inboxFlick.scrollBy(inboxFlick.contentHeight)
+              else return
+              event.accepted = true
+            }
 
-          Keys.priority: Keys.BeforeItem
-          Keys.onPressed: function (event) {
-            if (event.key === Qt.Key_Escape) root.close()
-            else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) root.cycleView(event.key)
-            else if (event.key === Qt.Key_Down || event.text === "j") inboxFlick.scrollBy(root.rowHeight)
-            else if (event.key === Qt.Key_Up || event.text === "k") inboxFlick.scrollBy(-root.rowHeight)
-            else if (event.key === Qt.Key_PageDown) inboxFlick.scrollBy(inboxFlick.height)
-            else if (event.key === Qt.Key_PageUp) inboxFlick.scrollBy(-inboxFlick.height)
-            else if (event.text === "g") inboxFlick.contentY = 0
-            else if (event.text === "G") inboxFlick.scrollBy(inboxFlick.contentHeight)
-            else return
-            event.accepted = true
+            // a text placeholder where the first line would go, not a list's empty state, so no EmptyState
+            Label {
+              anchors.left: parent.left
+              anchors.top: parent.top
+              visible: inboxEdit.text.length === 0
+              text: "> NO # NOTES"
+              dim: true
+            }
           }
 
-          // a text placeholder where the first line would go, not a list's empty state, so no EmptyState
-          Label {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            visible: inboxEdit.text.length === 0
-            text: "> NO # NOTES"
-            dim: true
+          WatchedFile {
+            id: inboxFile
+            property string content: ""
+            path: Paths.inbox
+            onLoaded: content = String(text() || "")
+            onLoadFailed: content = ""
           }
-        }
-
-        WatchedFile {
-          id: inboxFile
-          property string content: ""
-          path: Paths.inbox
-          onLoaded: content = String(text() || "")
-          onLoadFailed: content = ""
         }
       }
     }

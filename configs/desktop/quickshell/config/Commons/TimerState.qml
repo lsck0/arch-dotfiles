@@ -25,6 +25,7 @@ Singleton {
   property double nowSec: Math.floor(Date.now() / 1000)
 
   function reload() { reloadTimer.restart() }
+  function tick() { root.nowSec = Math.floor(Date.now() / 1000) }
 
   property var pomoSetQueued: ({})
   readonly property bool pomoSaving: pomoSetProc.running
@@ -49,12 +50,12 @@ Singleton {
 
   function applyPomo(txt) {
     root.pomoState = Util.parseObject(txt)
-    root.nowSec = Math.floor(Date.now() / 1000)
+    root.tick()
   }
 
   function applyReminders(txt) {
     root.reminderList = Util.parseObject(txt).reminders || []
-    root.nowSec = Math.floor(Date.now() / 1000)
+    root.tick()
   }
 
   function remainingText(seconds) {
@@ -133,7 +134,7 @@ Singleton {
     running: root.overlayOpen || root.pomoTicking || root.reminderList.length > 0
     repeat: true
     triggeredOnStart: true
-    onTriggered: root.nowSec = Math.floor(Date.now() / 1000)
+    onTriggered: root.tick()
   }
 
   Timer { id: reloadTimer; interval: 250; onTriggered: { pomoFile.reload(); reminderFile.reload() } }

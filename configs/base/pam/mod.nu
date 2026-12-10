@@ -2,7 +2,7 @@ use module.nu *
 use system.nu [ENTRY]
 use ../fprintd/mod.nu [validity-sensor-ids]
 
-export const meta = {packages: {pacman: [pam-u2f pamtester]}, volatile: true}
+export const meta = {packages: {pacman: [pam-u2f pamtester sudo]}, volatile: true}
 
 export const options = {
     fido_origin: {
@@ -32,6 +32,7 @@ const PASSWD = "/etc/passwd"
 const NO_LOGIN_SHELL = '(nologin|false)$'
 const SYSTEM_AUTH_INCLUDE = '^auth\s.*include.*system-auth'
 const AUTH_ANY = '^-?auth\s'
+const SUDOERS_DROPINS = [05-timestamp 10-wheel]
 
 # u2f against /etc/u2f_mappings, touch only; no nouserok: a user without a key falls through to the password.
 export def u2f-line [origin: string]: nothing -> string {
@@ -46,15 +47,21 @@ def auth-insert [lines: list<string>, line: string, before: string = $SYSTEM_AUT
 }
 
 export def system [cfg: record] {
+    # validated first, a broken drop-in locks every admin out
+    for dropin in $SUDOERS_DROPINS {
+        if (^visudo -cf $"config/($dropin)" | complete).exit_code != 0 { error make {msg: $"sudo: ($dropin) does not parse"} }
+    }
+    let sudoers = $SUDOERS_DROPINS | each {|dropin| file-copy $"config/($dropin)" $"/etc/sudoers.d/($dropin)" --mode 440 }
     # WSLg is graphical too, so dot's root-runner can pick pkexec there
     let entry = $SYSTEM_REPO | path join $ENTRY
     let policy = file-render $"config/($SYSTEM_POLICY)" ($POLKIT_ACTIONS | path join $SYSTEM_POLICY) {ENTRY: $entry}
-    if $env.FORM_FACTOR? == "wsl" { return [$policy] }
+    if $env.FORM_FACTOR? == "wsl" { return [$sudoers $policy] }
     let line = u2f-line $cfg.fido_origin
     let u2f = $U2F_MODULE | path exists
     let homed = (^systemctl is-enabled systemd-homed.service | complete | get stdout | str trim) == "enabled"
     let fprint = has-fprint
     [
+        $sudoers
         $policy
         # copies, pam follows no symlinks
         (file-copy config/quickshell-lock /etc/pam.d/quickshell-lock)

@@ -11,10 +11,10 @@ QtObject {
 
   // a control's border in one of its states: normal, hover-cursor, focus or selected
   function controlSpec(state, foreground, accent) {
-    var s = state === "focus" ? [Style.focusStateColor(foreground, accent), Style.focusBorderAlpha, Style.focusBorderWidth]
-      : state === "hover-cursor" ? [Style.hoverStateColor(foreground, accent), Style.hoverBorderAlpha, Style.hoverBorderWidth]
-      : state === "selected" ? [Style.selectedMarkColor(foreground, accent), Style.selectedBorderAlpha, Style.selectedBorderWidth]
-      : [Style.normalStateColor(foreground, accent), Style.normalBorderAlpha, Style.normalBorderWidth]
+    var s = state === "focus" ? [Style.stateAccent(accent), Style.focusBorderAlpha, Style.focusBorderWidth]
+      : state === "hover-cursor" ? [Style.stateForeground(foreground), Style.hoverBorderAlpha, Style.hoverBorderWidth]
+      : state === "selected" ? [Style.stateAccent(accent), Style.selectedBorderAlpha, Style.selectedBorderWidth]
+      : [Style.stateForeground(foreground), Style.normalBorderAlpha, Style.normalBorderWidth]
     return flat(Util.alpha(s[0], s[1]), s[2])
   }
 

@@ -100,6 +100,12 @@ Item {
 
   function gpgCurrent() { return root.opened && root.gpgRunSerial === root.gpgSerial }
 
+  function gpgFailed(step, error) {
+    if (!root.gpgCurrent()) return
+    root.gpgHidden = false
+    root.gpgError = "gpg " + step + ": " + error
+  }
+
   // release the keyboard and unmap while gpg runs, so pinentry is not drawn under the card
   function gpgRun(proc, argv, text) {
     if (root.gpgBusy) return
@@ -171,18 +177,15 @@ Item {
     return true
   }
 
+  readonly property var signatureStates: ({
+    good: "GOOD SIGNATURE", untrusted: "UNCERTIFIED KEY", bad: "BAD SIGNATURE", expired: "EXPIRED", revoked: "REVOKED KEY",
+    unverified: "UNVERIFIED SIGNATURE"
+  })
+
   function signatureLine(sig) {
     if (!sig) return ""
-    var who = (sig.signer || "") + (sig.fpr ? "\n" + sig.fpr : "")
-    switch (sig.state) {
-      case "good": return "GOOD SIGNATURE\n" + who
-      case "untrusted": return "UNCERTIFIED KEY\n" + who
-      case "bad": return "BAD SIGNATURE\n" + who
-      case "expired": return "EXPIRED\n" + who
-      case "revoked": return "REVOKED KEY\n" + who
-      case "unverified": return "UNVERIFIED SIGNATURE\n" + who
-      default: return "NOT SIGNED"
-    }
+    var state = root.signatureStates[sig.state]
+    return state ? state + "\n" + (sig.signer || "") + (sig.fpr ? "\n" + sig.fpr : "") : "NOT SIGNED"
   }
 
   function signatureColor(sig) {
@@ -238,16 +241,7 @@ Item {
   }
 
   function imagePaths() {
-    const seen = {}
-    const paths = []
-    for (let i = 0; i < root.history.length; i++) {
-      const entry = root.history[i]
-      if (entry.type === "image" && entry.path && !seen[entry.path]) {
-        seen[entry.path] = true
-        paths.push(entry.path)
-      }
-    }
-    return paths
+    return Array.from(new Set(root.history.filter(entry => entry.type === "image" && entry.path).map(entry => entry.path)))
   }
 
   // an image file is shared only by identical captures (same sha256 path), so a dropped entry orphans its file
@@ -373,7 +367,7 @@ Item {
       root.gpgKeyIndex = Math.max(0, own)
       if (root.gpgKeys.length === 0) root.gpgError = "no key to encrypt to"
     }
-    onFailed: function (error) { if (root.gpgCurrent()) root.gpgError = "gpg keys: " + error }
+    onFailed: function (error) { root.gpgFailed("keys", error) }
   }
 
   // the armored message replaces the plaintext: onto the clipboard, the plaintext's history entry forgotten
@@ -389,7 +383,7 @@ Item {
       root.forgetTextHash(Qt.md5(plain))
       Util.actionNotify("", "Encrypted and signed", "The armored message is on the clipboard")
     }
-    onFailed: function (error) { if (root.gpgCurrent()) { root.gpgHidden = false; root.gpgError = "gpg encrypt: " + error } }
+    onFailed: function (error) { root.gpgFailed("encrypt", error) }
   }
 
   JsonProcess {
@@ -402,7 +396,7 @@ Item {
       if (!data.ok) { root.gpgError = data.error; return }
       root.gpgResult = { plaintext: String(data.plaintext || "").replace(/\n+$/, ""), signature: data.signature }
     }
-    onFailed: function (error) { if (root.gpgCurrent()) { root.gpgHidden = false; root.gpgError = "gpg decrypt: " + error } }
+    onFailed: function (error) { root.gpgFailed("decrypt", error) }
   }
 
   function openRow(row) {

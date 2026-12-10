@@ -83,11 +83,10 @@ Item {
     }
   }
 
-  Rectangle {
+  CursorFill {
     anchors.fill: parent
-    radius: Style.shape.data
-    color: row.hasCursor ? Colors.menu.selectedBackground : rowMouse.containsMouse ? Style.hoverFill : "transparent"
-    Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+    hasCursor: row.hasCursor
+    hovered: rowMouse.containsMouse
   }
 
   MouseArea {

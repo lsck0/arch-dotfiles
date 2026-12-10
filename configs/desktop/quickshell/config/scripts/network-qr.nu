@@ -1,7 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # the wifi as a WIFI: qr matrix, --meta adds a meta line, --password prints only it; secrets never in argv (/proc)
 
-const PROBE = "1.1.1.1"
+const HERE = path self | path expand | path dirname
+use ($HERE | path join lib shell.nu) [route-device]
+
 const FIELDS = "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk,802-11-wireless.hidden,802-11-wireless-security.wep-key0"
 
 def fail [message: string] {
@@ -15,7 +17,7 @@ def qr-escape []: string -> string {
 
 def main [interface?: string, --meta, --password] {
     let interface = if $interface != null { $interface } else {
-        let route_device = ^ip -j route get $PROBE | complete | get stdout | from json | get 0?.dev?
+        let route_device = route-device
         if $route_device != null and ($"/sys/class/net/($route_device)/wireless" | path exists) {
             $route_device
         } else {

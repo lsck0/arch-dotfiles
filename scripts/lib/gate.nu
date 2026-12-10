@@ -67,7 +67,9 @@ const UNIT_EXT = '\.(service|timer|socket|path|target|mount|automount|slice)$'
 
 def lint-layout []: nothing -> list<string> {
     let configs = $REPO | path join configs
+    # a deletion not yet staged is still listed: only files on disk have a shape to check
     let tracked = ^git -C $configs ls-files -z | split row (char nul) | where $it != "" and not ($it | str starts-with $"($SECRETS_GROUP)/")
+        | where {|f| $configs | path join $f | path exists }
     # every dir with a mod.nu, and every dir between a group and a nested module
     let modules = $tracked | where ($it | path basename) == "mod.nu" | each { path dirname }
     let homes = $modules | each {|m| $m | path split | drop | skip 1 | enumerate | each {|p| $m | path split | first ($p.index + 2) | path join } } | flatten
@@ -632,51 +634,44 @@ export def gate-tools [apply: bool]: nothing -> record {
     let pick = {|exts| $paths | where { ($in | path parse | get extension) in $exts } | each { rel $in } | sort }
     let sh = $paths | where { shell-script $in } | each { rel $in } | sort
     let recipes = $paths | where { pkgbuild $in } | each { rel $in } | sort
-    let sets = {shfmt: $sh, shellcheck: ($sh | where $it not-in $recipes), ruff: (do $pick [py]), stylua: (do $pick [lua]), prettier: ((do $pick [css scss yaml yml]) | where {|f| not (template $f) }), taplo: ((do $pick [toml]) | where {|f| not (template $f) }), $QMLLINT: (do $pick [qml]), nu: (do $pick [nu])}
-    let present = $sets | items {|t, files| {tool: $t, files: $files, have: (($files | is-not-empty) and (which $t | is-not-empty))} }
-    let notes = $present | where {|t| ($t.files | is-not-empty) and not $t.have } | each { $"($in.tool): not installed, ($in.files | length) file\(s\) left untouched" }
-    let on = {|t| $present | where tool == $t | get 0 | if $in.have { $in.files } else { [] } }
-    let shfmt = do $on shfmt
-    if $apply and ($shfmt | is-not-empty) { tool shfmt -w ...$SHFMT_FLAGS ...$shfmt | ignore }
-    let shfmt_run = if ($shfmt | is-empty) { null } else { tool shfmt -l ...$SHFMT_FLAGS ...$shfmt }
-    let shellcheck = do $on shellcheck
-    let ruff = do $on ruff
     let ruff_cfg = [--config ($REPO | path join .ruff.toml)]
-    if $apply and ($ruff | is-not-empty) { tool ruff format ...$ruff_cfg ...$ruff | ignore; tool ruff check ...$ruff_cfg --fix ...$ruff | ignore }
-    let ruff_checked = if ($ruff | is-empty) { null } else { tool ruff check ...$ruff_cfg --output-format=concise ...$ruff }
-    let stylua = do $on stylua
     let stylua_cfg = [--config-path ($FMT_DIR | path join stylua.toml)]
-    if $apply and ($stylua | is-not-empty) { tool stylua ...$stylua_cfg ...$stylua | ignore }
-    let prettier = do $on prettier
     let prettier_cfg = [--config ($FMT_DIR | path join prettierrc.json)]
-    if $apply and ($prettier | is-not-empty) { tool prettier --write ...$prettier_cfg ...$prettier | ignore }
-    let taplo = do $on taplo
-    if $apply and ($taplo | is-not-empty) { tool taplo fmt ...$taplo | ignore }
-    let findings = [
-        (if $shfmt_run == null { [] } else {
-            ($shfmt_run.stdout | lines | where $it != "" | each { $"shfmt would reformat ($in)" }) ++ (if $shfmt_run.exit_code != 0 and ($shfmt_run.stderr | str trim | is-not-empty) { [$"shfmt: ($shfmt_run.stderr | str trim)"] } else { [] })
-        })
-        (if ($shellcheck | is-empty) { [] } else { tool shellcheck -f gcc ...$shellcheck | get stdout | lines | where ($it | str trim | is-not-empty) })
-        (if ($recipes | is-empty) or (which shellcheck | is-empty) { [] } else {
-            tool shellcheck -f gcc -s bash -e SC2034,SC2154,SC2164 ...$recipes | get stdout | lines | where ($it | str trim | is-not-empty)
-        })
-        ($sh | where {|f| ($f | str starts-with "scripts/") and (succeeds test -x ($REPO | path join $f)) }
-            | where {|f| let t = open --raw ($REPO | path join $f); not ($t =~ '(?m)^set -euo pipefail\b' or $t =~ '(?m)^# no-errexit: \S') }
-            | each { $"($in): executable without 'set -euo pipefail' \(or a '# no-errexit: <reason>' line\)" })
-        (if $ruff_checked == null { [] } else {
-            let format = nonzero "ruff format --check" (tool ruff format ...$ruff_cfg --check -q ...$ruff) --stdout
-            $format ++ (if $ruff_checked.exit_code != 0 { $ruff_checked.stdout | lines | where {|l| ($l | str trim | is-not-empty) and not ($l | str starts-with "Found") } } else { [] })
-        })
-        (if ($stylua | is-empty) { [] } else { nonzero "stylua --check" (tool stylua ...$stylua_cfg --check ...$stylua) --stdout })
-        (if ($prettier | is-empty) { [] } else {
-            let r = tool prettier --check ...$prettier_cfg ...$prettier
-            $r.stdout + "\n" + $r.stderr | lines | where {|l| ($l | str starts-with "[warn]") and not ($l | str contains "Code style issues") } | each { $"prettier would reformat ($in | split row ' ' | skip 1 | str join ' ')" }
-        })
-        (if ($taplo | is-empty) { [] } else { nonzero "taplo fmt --check" (tool taplo fmt --check ...$taplo) --stdout })
-        (do $on $QMLLINT | if ($in | is-empty) { [] } else { qml-lint $in })
-        (do $on nu | if ($in | is-empty) { [] } else { nu-check $in })
-    ] | flatten
-    {findings: $findings, notes: $notes}
+    let output_lines = {|run| $run.stdout | lines | where ($it | str trim | is-not-empty) }
+    # each tool's files, its fix (null: it only checks) and its check, both run only where it is installed
+    let tools = [
+        [tool files fix check];
+        [shfmt $sh {|files| tool shfmt -w ...$SHFMT_FLAGS ...$files } {|files|
+            let run = tool shfmt -l ...$SHFMT_FLAGS ...$files
+            let failed = if $run.exit_code != 0 and ($run.stderr | str trim | is-not-empty) { [$"shfmt: ($run.stderr | str trim)"] } else { [] }
+            ($run.stdout | lines | where $it != "" | each { $"shfmt would reformat ($in)" }) ++ $failed
+        }]
+        [shellcheck ($sh | where $it not-in $recipes) null {|files|
+            let recipes_found = if ($recipes | is-empty) { [] } else { do $output_lines (tool shellcheck -f gcc -s bash -e SC2034,SC2154,SC2164 ...$recipes) }
+            (do $output_lines (tool shellcheck -f gcc ...$files)) ++ $recipes_found
+        }]
+        [ruff (do $pick [py]) {|files| tool ruff format ...$ruff_cfg ...$files | ignore; tool ruff check ...$ruff_cfg --fix ...$files } {|files|
+            let checked = tool ruff check ...$ruff_cfg --output-format=concise ...$files
+            let format = nonzero "ruff format --check" (tool ruff format ...$ruff_cfg --check -q ...$files) --stdout
+            $format ++ (if $checked.exit_code != 0 { $checked.stdout | lines | where {|l| ($l | str trim | is-not-empty) and not ($l | str starts-with "Found") } } else { [] })
+        }]
+        [stylua (do $pick [lua]) {|files| tool stylua ...$stylua_cfg ...$files } {|files| nonzero "stylua --check" (tool stylua ...$stylua_cfg --check ...$files) --stdout }]
+        [prettier ((do $pick [css scss yaml yml]) | where {|f| not (template $f) }) {|files| tool prettier --write ...$prettier_cfg ...$files } {|files|
+            let run = tool prettier --check ...$prettier_cfg ...$files
+            $run.stdout + "\n" + $run.stderr | lines | where {|l| ($l | str starts-with "[warn]") and not ($l | str contains "Code style issues") }
+            | each { $"prettier would reformat ($in | split row ' ' | skip 1 | str join ' ')" }
+        }]
+        [taplo ((do $pick [toml]) | where {|f| not (template $f) }) {|files| tool taplo fmt ...$files } {|files| nonzero "taplo fmt --check" (tool taplo fmt --check ...$files) --stdout }]
+        [$QMLLINT (do $pick [qml]) null {|files| qml-lint $files }]
+        [nu (do $pick [nu]) null {|files| nu-check $files }]
+    ] | where ($it.files | is-not-empty) | insert installed {|t| which $t.tool | is-not-empty }
+    let notes = $tools | where not installed | each { $"($in.tool): not installed, ($in.files | length) file\(s\) left untouched" }
+    let installed = $tools | where installed
+    if $apply { $installed | where fix != null | each {|t| do $t.fix $t.files | ignore } | ignore }
+    let errexit = $sh | where {|f| ($f | str starts-with "scripts/") and (succeeds test -x ($REPO | path join $f)) }
+        | where {|f| let t = open --raw ($REPO | path join $f); not ($t =~ '(?m)^set -euo pipefail\b' or $t =~ '(?m)^# no-errexit: \S') }
+        | each { $"($in): executable without 'set -euo pipefail' \(or a '# no-errexit: <reason>' line\)" }
+    {findings: (($installed | each {|t| do $t.check $t.files } | flatten) ++ $errexit), notes: $notes}
 }
 
 def palette-expect [theme: path]: nothing -> list {

@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import "Palette.js" as Palette
 
 QtObject {
@@ -44,45 +43,20 @@ QtObject {
   property int fontSize: fontSizeDefault
   property int revision: 0
   readonly property int reloadDelayMs: 80
-  property FileView file
-  property FileView fontFile
-  property Timer reloadTimer
-  property Timer fontReloadTimer
-
-  file: FileView {
+  property WatchedFile file: WatchedFile {
     path: root.path
-    watchChanges: true
-    printErrors: false
-    onLoaded: {
-      root.apply(text())
-      Util.rearmWatch(this)
-    }
-    onFileChanged: root.reloadTimer.restart()
+    settleMs: root.reloadDelayMs
+    onLoaded: root.apply(text())
   }
 
-  fontFile: FileView {
+  property WatchedFile fontFile: WatchedFile {
     path: root.fontPath
-    watchChanges: true
-    printErrors: false
-    onLoaded: {
-      root.applyFont(text())
-      Util.rearmWatch(this)
-    }
+    settleMs: root.reloadDelayMs
+    onLoaded: root.applyFont(text())
     onLoadFailed: root.applyFont("{}")
-    onFileChanged: root.fontReloadTimer.restart()
   }
 
-  reloadTimer: Timer {
-    interval: root.reloadDelayMs
-    onTriggered: root.file.reload()
-  }
-
-  fontReloadTimer: Timer {
-    interval: root.reloadDelayMs
-    onTriggered: root.fontFile.reload()
-  }
-
-  function _num(value, fallback, min, max) {
+  function clampNumber(value, fallback, min, max) {
     var n = Number(value)
     if (!isFinite(n)) return fallback
     return Math.max(min, Math.min(max, n))
@@ -92,7 +66,7 @@ QtObject {
     var out = {}
     for (const key in knobs) {
       const [section, fallback, min, max, integer] = knobs[key]
-      const n = _num((parsed[section] || {})[key], fallback, min, max)
+      const n = clampNumber((parsed[section] || {})[key], fallback, min, max)
       out[key] = integer ? Math.round(n) : n
     }
     out.backgroundValueMax = Math.max(out.backgroundValueMin, out.backgroundValueMax)
@@ -110,7 +84,7 @@ QtObject {
     }
     if (!Util.isPlainObject(font)) return
     fontFamily = (typeof font.family === "string" && font.family.trim().length > 0) ? font.family.trim() : fontFamilyDefault
-    fontSize = Math.round(_num(font.size, fontSizeDefault, fontSizeMin, fontSizeMax))
+    fontSize = Math.round(clampNumber(font.size, fontSizeDefault, fontSizeMin, fontSizeMax))
     revision++
   }
 

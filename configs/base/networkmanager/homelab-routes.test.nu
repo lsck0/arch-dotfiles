@@ -2,8 +2,8 @@
 # A home link routes the lab nets in table 178 via the lab router when it is on the lan, else via the link's gateway.
 
 use std/assert
+use test/dispatcher.nu [dispatcher-stage dispatcher-calls]
 
-const HERE = path self .
 const LIB = path self ../../../scripts/lib
 const IFACE = "eth9"
 const TABLE = "178"
@@ -18,37 +18,16 @@ const MOVED = [
     /usr/local/bin/mirrorlist-update /etc/pacman.d/homelab-mirror
 ]
 
-# The dispatcher and its lib copied into dir with every MOVED path and /sys/class/net under dir.
+# ip answers the default route and, from ROUTE_GET, the route to the lab router; the rest only log.
 def stage [dir: path]: nothing -> path {
-    let root = $dir | path join root
-    let sources = [homelab-routes.nu lib/dispatch.nu] | each {|f| {file: $f, text: (open --raw ($HERE | path join scripts $f))} }
-    let staged = $MOVED | reduce --fold $sources {|p, acc|
-        let quoted = $"\"($p)\""
-        assert ($acc | any { $in.text | str contains $quoted }) $"($p) is no longer a path of the dispatcher"
-        $acc | update text { str replace --all $quoted $"\"($root)($p)\"" }
-    }
-    let copy = $dir | path join dispatcher
-    mkdir ($copy | path join lib)
-    for f in $staged {
-        $f.text | str replace --all "/sys/class/net/" $"($root)/sys/class/net/" | save ($copy | path join $f.file)
-    }
-    mkdir ($root | path join sys class net $IFACE device) ($root | path join run) ($root | path join etc NetworkManager)
-    let bin = $dir | path join bin
-    mkdir $bin
-    for s in $STUBS {
-        let body = match $s {
-            ip => ([
-                'case "$*" in'
-                $"    \"-4 route show default dev ($IFACE)\"\) echo \"default via ($GATEWAY) dev ($IFACE) proto dhcp metric 100\";;"
-                '    "-4 route get "*) printf "%s\n" "$ROUTE_GET";;'
-                'esac'
-            ] | str join "\n")
-            _ => 'exit 0'
-        }
-        $"#!/bin/sh\necho \"($s) $*\" >> \"($dir)/calls\"\n($body)\n" | save ($bin | path join $s)
-        chmod +x ($bin | path join $s)
-    }
-    $copy | path join homelab-routes.nu
+    let ip = [
+        'case "$*" in'
+        $"    \"-4 route show default dev ($IFACE)\"\) echo \"default via ($GATEWAY) dev ($IFACE) proto dhcp metric 100\";;"
+        '    "-4 route get "*) printf "%s\n" "$ROUTE_GET";;'
+        'esac'
+    ] | str join "\n"
+    let stubs = $STUBS | each {|s| {$s: (if $s == ip { $ip } else { 'exit 0' })} } | into record
+    dispatcher-stage $dir homelab-routes.nu $IFACE $MOVED $stubs
 }
 
 # The calls and stderr of one up of IFACE, at home or not, with lab.env as the env file and route_get as ip's answer.
@@ -61,8 +40,7 @@ def event [dir: path, script: path, home: bool, lab: string, route_get: string]:
         ^nu --no-config-file -I $LIB $script $IFACE up | complete
     }
     assert equal $r.exit_code 0 $"dispatcher failed: ($r.stderr)"
-    let calls = $dir | path join calls
-    {calls: (if ($calls | path exists) { open --raw $calls | lines } else { [] }), stderr: $r.stderr}
+    {calls: (dispatcher-calls $dir), stderr: $r.stderr}
 }
 
 def lab-env [router: string]: nothing -> string {

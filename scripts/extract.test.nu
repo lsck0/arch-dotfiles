@@ -64,9 +64,7 @@ def main [] {
 
         let missing = extract-run (do $archive good.tar) ($work | path join missing)
         assert equal $missing.exit_code 2 "a missing destination must exit 2"
-    } catch {|err|
+    } finally {
         rm --recursive --force $work
-        error make {msg: $err.msg}
     }
-    rm --recursive --force $work
 }

@@ -197,16 +197,10 @@ Item {
   Process {
     id: markerProbe
     command: ["test", "-e", root.lockMarker]
-    onExited: function(exitCode) {
-      if (exitCode === 0) root.lock()
-    }
+    onExited: function(exitCode) { if (exitCode === 0) root.lock() }
   }
 
-  onKeyDeviceChanged: {
-    if (root.keyDevice === "" && root.keyMode && !pamU2f.active) {
-      root.keyModeLeave()
-    }
-  }
+  onKeyDeviceChanged: if (root.keyDevice === "" && root.keyMode && !pamU2f.active) root.keyModeLeave()
 
   Timer {
     id: unlockDelay
@@ -216,14 +210,10 @@ Item {
   }
 
   IpcHandler {
-    function lock() : string {
-      root.lock()
-      return "ok"
-    }
+    target: "lock"
 
-    function isLocked() : string {
-      return sessionLock.secure && !unlockDelay.running ? "true" : "false"
-    }
+    function lock() : string { root.lock(); return "ok" }
+    function isLocked() : string { return sessionLock.secure && !unlockDelay.running ? "true" : "false" }
 
     function screens(state: string) : string {
       root.screensOn = state !== "off"
@@ -231,18 +221,12 @@ Item {
       else root.fprintDisarm()
       return "ok"
     }
-
-    target: "lock"
   }
 
   PamContext {
     id: pamPw
     config: "quickshell-lock"
-    onResponseRequiredChanged: {
-      if (responseRequired) {
-        respond(root._pw)
-      }
-    }
+    onResponseRequiredChanged: if (responseRequired) respond(root._pw)
     // pam_faillock says why a right password is refused (locked, minutes left), as info and in two messages
     onPamMessage: {
       if (responseRequired || message === "") return
@@ -329,11 +313,7 @@ Item {
   Timer {
     id: keyProbeSettle
     interval: root.keyProbeSettleMs
-    onTriggered: {
-      if (!keyProbe.running) {
-        keyProbe.running = true
-      }
-    }
+    onTriggered: if (!keyProbe.running) keyProbe.running = true
   }
 
   Process {
@@ -449,15 +429,8 @@ Item {
           anchors.fill: parent
 
           gradient: Gradient {
-            GradientStop {
-              position: 0
-              color: Util.alpha(Colors.background, 0.7)
-            }
-
-            GradientStop {
-              position: 1
-              color: Util.alpha(Colors.accent, 0.22)
-            }
+            GradientStop { position: 0; color: Util.alpha(Colors.background, 0.7) }
+            GradientStop { position: 1; color: Util.alpha(Colors.accent, 0.22) }
           }
         }
 
@@ -524,14 +497,6 @@ Item {
             height: promptLine.implicitHeight
             transform: Shake { id: pwShake }
 
-            Connections {
-              function onAuthFailed() {
-                pwShake.play()
-              }
-
-              target: root
-            }
-
             // the overlays' input line; the TextField under it only takes the keys
             PromptLine {
               id: promptLine
@@ -574,14 +539,6 @@ Item {
                   root.keyModeEnter()
                   event.accepted = true
                 }
-              }
-
-              Connections {
-                function onClearFields() {
-                  pwField.text = ""
-                }
-
-                target: root
               }
             }
           }
@@ -685,11 +642,10 @@ Item {
       }
 
       Connections {
-        function onGlitchOut() {
-          glitch.play()
-        }
-
         target: root
+        function onAuthFailed() { pwShake.play() }
+        function onClearFields() { pwField.text = "" }
+        function onGlitchOut() { glitch.play() }
       }
     }
   }

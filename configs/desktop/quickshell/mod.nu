@@ -105,33 +105,36 @@ const TYPE_FILES = [qmldir]
 # The tree's home, ~/.config/quickshell unless XDG_CONFIG_HOME moves it.
 def shell-path [...parts: string]: nothing -> path { xdg config $CONFIG_NAME ...$parts }
 
+# One generated json beside the tree, rewritten whole on every link and live option change.
+def json-generated [name: string, value: record]: nothing -> record {
+    file-text (shell-path $name) $"($value | to json --raw)\n" --generated
+}
+
 # the lengths plus their option bounds, so the pomodoro steppers never step past what dot set accepts
 def pomodoro-config [cfg: record]: nothing -> record {
     let config = $POMODORO_OPTIONS | update cells {|option| $cfg | get $option }
     let bounds = $POMODORO_OPTIONS | update cells {|option| $options | get $option | select min max }
-    file-text (shell-path pomodoro.json) $"($config | insert bounds $bounds | to json --raw)\n" --generated
+    json-generated pomodoro.json ($config | insert bounds $bounds)
 }
 
 def clipboard-config [cfg: record]: nothing -> record {
-    file-text (shell-path clipboard.json) $"({max_age_h: $cfg.clipboard_history_max_age_h} | to json --raw)\n" --generated
+    json-generated clipboard.json {max_age_h: $cfg.clipboard_history_max_age_h}
 }
 
 def bar-config [cfg: record]: nothing -> record {
-    let config = {
+    json-generated bar.json {
         bar: {left: $cfg.bar_left, center: $cfg.bar_center, right: $cfg.bar_right}
         barSecondary: {left: $cfg.bar_secondary_left, center: $cfg.bar_secondary_center, right: $cfg.bar_secondary_right}
     }
-    file-text (shell-path bar.json) $"($config | to json --raw)\n" --generated
 }
 
 def notify-config [cfg: record]: nothing -> record {
-    let config = {low_s: $cfg.notification_low_s, normal_s: $cfg.notification_normal_s, max_s: $cfg.notification_max_s, history: $cfg.notification_history_max}
-    file-text (shell-path notify.json) $"($config | to json --raw)\n" --generated
+    json-generated notify.json {low_s: $cfg.notification_low_s, normal_s: $cfg.notification_normal_s, max_s: $cfg.notification_max_s, history: $cfg.notification_history_max}
 }
 
 # the shell's other options in one file: QML reads it through the Prefs singleton, the nu helpers open it
 def prefs-config [cfg: record]: nothing -> record {
-    let config = {
+    json-generated prefs.json {
         motion: $cfg.fx_motion
         glitch: $cfg.fx_glitch
         desktopQuote: $cfg.desktop_quote
@@ -150,7 +153,6 @@ def prefs-config [cfg: record]: nothing -> record {
         agentLimits: $cfg.agent_usage_limits
         electricityPricePerKwh: $cfg.electricity_price_per_kwh
     }
-    file-text (shell-path prefs.json) $"($config | to json --raw)\n" --generated
 }
 
 # the fx section in theme.json's key order; the repo copy holds the knobs that are no option

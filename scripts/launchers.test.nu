@@ -82,9 +82,7 @@ def main [] {
             }
             passed-check $"($case.file) ($case.env | to nuon)" $run $case.tail $marker
         }
-    } catch {|err|
+    } finally {
         rm --recursive --force $work
-        error make {msg: $err.msg}
     }
-    rm --recursive --force $work
 }

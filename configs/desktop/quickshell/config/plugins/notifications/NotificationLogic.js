@@ -140,23 +140,20 @@ function replacementSnapshot(notification, originalId, timestamp, entryName, ent
   return updated
 }
 
+var HISTORY_TEXT_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "execArgv"]
+
 function historyEntry(value) {
   var e = value || {}
-  return {
+  var entry = {
     id: e.id || 0,
     originalId: e.originalId || e.id || 0,
-    app: e.app || "",
-    appIcon: e.appIcon || "",
-    summary: e.summary || "",
-    body: e.body || "",
-    image: e.image || "",
-    glyph: e.glyph || "",
-    execArgv: e.execArgv || "",
     urgency: typeof e.urgency === "number" ? e.urgency : URGENCY_NORMAL,
     expireTimeout: 0,
     timestamp: e.timestamp || 0,
     transient: !!e.transient
   }
+  HISTORY_TEXT_ROLES.forEach(function (role) { entry[role] = e[role] || "" })
+  return entry
 }
 
 function popupEntry(value) {

@@ -4,10 +4,10 @@
   the NAS's vendor dir (`core/nas/scripts/vendor.nu`) when its patch version is newer, anyone else's built with a
   pinned wine fetch. The LoD base comes from a lutris prefix or `~/sync/games/d2`. Games run in gamescope from one
   `gamescope.sh` template: median xl, plain Diablo II: Lord of Destruction (`diablo2.sh`) and both pd2 seasons.
-- `pd2`: two seasons, each with its own tree, prefix and `pd2.sh`, on d2launcher's wine with `ddraw=n,b` in gamescope.
-  S14 ("Project Diablo II") from PD2's client host, pinned in `s14-client.nuon` (`pd2-pin.nu` re-pins; its `update`
-  verb warns in `dot sync` once `metadata.json` left the pins), saves in `~/sync/games/d2/Save-S14` via
-  `ProjectDiablo.json`, no PlugY. S3 ("Project Diablo II S3") keeps PlugY and `~/sync/games/d2/Save`; its saves can't
+- `d2launcher` also carries project diablo 2: two seasons, each with its own tree, prefix and `pd2.sh`, on its wine
+  with `ddraw=n,b` in gamescope. S14 ("Project Diablo II") from PD2's client host, pinned in `s14-client.nuon`
+  (`pd2-pin.nu` re-pins; the `update` verb warns in `dot sync` once `metadata.json` left the pins), saves in
+  `~/sync/games/d2/Save-S14` via `ProjectDiablo.json`, no PlugY. S3 ("Project Diablo II S3") keeps PlugY and `~/sync/games/d2/Save`; its saves can't
   move to S14.
 - Gamemode, the MangoHud wrapper and `ENABLE_VKBASALT` are a per-game Steam launch option written by
   `steam-launch-options.nu` (never on Steam's tools), which refuses while Steam runs (Steam rewrites `localconfig.vdf`

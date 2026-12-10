@@ -11,13 +11,13 @@ Flow {
   property bool focusable: true
   property bool fill: false
 
-  property int _focusedIndex: -1
+  property int focusedIndex: -1
 
   signal changed(string value)
 
   spacing: Style.spacing.sm
 
-  readonly property int _slack: {
+  readonly property int slack: {
     if (!fill || chips.count === 0) return 0
     var natural = spacing * (chips.count - 1)
     for (let i = 0; i < chips.count; i++) {
@@ -38,39 +38,21 @@ Flow {
   }
 
   function selectedOptionIndex() {
-    for (let i = 0; i < options.length; i++)
-      if (optionValue(options[i]) === value) return i
-    return -1
+    return options.findIndex(function (option) { return optionValue(option) === value })
   }
 
-  function activateFocused() {
-    if (_focusedIndex >= 0 && _focusedIndex < options.length) root.changed(optionValue(options[_focusedIndex]))
-  }
-
-  onActiveFocusChanged: {
-    if (activeFocus) {
-      let idx = selectedOptionIndex()
-      _focusedIndex = idx < 0 ? 0 : idx
-    } else {
-      _focusedIndex = -1
-    }
-  }
-
-  onValueChanged: if (activeFocus) _focusedIndex = Math.max(0, selectedOptionIndex())
+  onActiveFocusChanged: focusedIndex = activeFocus ? Math.max(0, selectedOptionIndex()) : -1
+  onValueChanged: if (activeFocus) focusedIndex = Math.max(0, selectedOptionIndex())
 
   Keys.priority: Keys.BeforeItem
   Keys.onPressed: function(event) {
-    if (event.key === Qt.Key_Left || event.text === "h") {
-      _focusedIndex = Math.max(0, (_focusedIndex < 0 ? 0 : _focusedIndex) - 1)
-      event.accepted = true
-    } else if (event.key === Qt.Key_Right || event.text === "l") {
-      _focusedIndex = Math.min(options.length - 1, (_focusedIndex < 0 ? 0 : _focusedIndex) + 1)
-      event.accepted = true
-    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-        || event.key === Qt.Key_Space) {
-      activateFocused()
-      event.accepted = true
-    }
+    var from = Math.max(0, focusedIndex)
+    if (event.key === Qt.Key_Left || event.text === "h") focusedIndex = Math.max(0, from - 1)
+    else if (event.key === Qt.Key_Right || event.text === "l") focusedIndex = Math.min(options.length - 1, from + 1)
+    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+      if (focusedIndex >= 0 && focusedIndex < options.length) root.changed(optionValue(options[focusedIndex]))
+    } else return
+    event.accepted = true
   }
 
   Repeater {
@@ -81,14 +63,14 @@ Flow {
       variant: "chip"
       required property var modelData
       required property int index
-      readonly property int _share: Math.floor(root._slack / Math.max(1, chips.count))
-      width: implicitWidth + (index === chips.count - 1 ? root._slack - _share * (chips.count - 1) : _share)
+      readonly property int share: Math.floor(root.slack / Math.max(1, chips.count))
+      width: implicitWidth + (index === chips.count - 1 ? root.slack - share * (chips.count - 1) : share)
       text: root.optionLabel(modelData)
       selected: root.optionValue(modelData) === root.value
       hasCursor: focused
-      focused: root.activeFocus && root._focusedIndex === index
+      focused: root.activeFocus && root.focusedIndex === index
       onClicked: {
-        root._focusedIndex = index
+        root.focusedIndex = index
         root.changed(root.optionValue(modelData))
       }
     }

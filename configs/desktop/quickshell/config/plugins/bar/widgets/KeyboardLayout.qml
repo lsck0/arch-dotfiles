@@ -18,18 +18,6 @@ BarWidget {
   property var layoutBriefs: ({})
   readonly property string layoutLabel: KeyboardLayoutModel.shortLabel(layoutFull, layoutBriefs)
 
-  property bool refreshPending: false
-
-  function refresh() {
-    if (queryProc.running) {
-      refreshPending = true
-      return
-    }
-
-    refreshPending = false
-    queryProc.running = true
-  }
-
   function cycleLayout() {
     if (!root.keyboardName) return
     Quickshell.execDetached(["hyprctl", "switchxkblayout", root.keyboardName, "next"])
@@ -38,7 +26,7 @@ BarWidget {
 
   Component.onCompleted: {
     briefsProc.running = true
-    refresh()
+    queryProc.run()
   }
 
   Connections {
@@ -51,22 +39,15 @@ BarWidget {
         if (named) root.typedKeyboardName = named
       }
 
-      if (name.indexOf("activelayout") !== -1 || name === "configreloaded") root.refresh()
+      if (name.indexOf("activelayout") !== -1 || name === "configreloaded") queryProc.run()
     }
   }
 
   JsonProcess {
     id: queryProc
     command: ["hyprctl", "-j", "devices"]
-    onRunningChanged: {
-      if (running) {
-        stallTimer.restart()
-        return
-      }
-
-      stallTimer.stop()
-      if (root.refreshPending) root.refresh()
-    }
+    // a refresh asked for while one runs follows it: JsonProcess.run queues it
+    onRunningChanged: if (running) stallTimer.restart(); else stallTimer.stop()
     onParsed: function(devices) {
       const listed = devices ? devices.keyboards : null
       if (!Util.isList(listed)) return
@@ -99,7 +80,7 @@ BarWidget {
   Timer {
     id: refreshTimer
     interval: 600
-    onTriggered: root.refresh()
+    onTriggered: queryProc.run()
   }
 
   Timer {

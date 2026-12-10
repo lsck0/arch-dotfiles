@@ -2,8 +2,8 @@
 # The units each event starts and stops per untrusted_policy and trust; a missing or unknown policy is lockdown-tor.
 
 use std/assert
+use test/dispatcher.nu [dispatcher-stage dispatcher-calls]
 
-const HERE = path self .
 const LIB = path self ../../../scripts/lib
 const IFACE = "eth9"
 const STUBS = [systemctl sysctl nmcli resolvectl ip nft systemd-run]
@@ -15,38 +15,19 @@ const MOVED = [
 ]
 const LOCKDOWN = [fw-egress.service fw-lockdown.service tor-router.service]
 
-# The dispatcher and its lib copied into dir with every MOVED path and /sys/class/net under dir.
+# systemctl is-active and ip link show find nothing up; nmcli has the one link connected
 def stage [dir: path]: nothing -> path {
+    let bodies = {
+        systemctl: 'case "$1" in is-active|list-units) exit 3;; esac'
+        ip: 'exit 1'
+        nmcli: $'[ "$1" = -t ] && echo "ethernet:connected:($IFACE)"; exit 0'
+    }
+    let stubs = $STUBS | each {|s| {$s: ($bodies | get --optional $s | default 'exit 0')} } | into record
+    let script = dispatcher-stage $dir persona-dispatcher.nu $IFACE $MOVED $stubs
     let root = $dir | path join root
-    let sources = [persona-dispatcher.nu lib/dispatch.nu] | each {|f| {file: $f, text: (open --raw ($HERE | path join scripts $f))} }
-    let staged = $MOVED | reduce --fold $sources {|p, acc|
-        let quoted = $"\"($p)\""
-        assert ($acc | any { $in.text | str contains $quoted }) $"($p) is no longer a path of the dispatcher"
-        $acc | update text { str replace --all $quoted $"\"($root)($p)\"" }
-    }
-    let copy = $dir | path join dispatcher
-    mkdir ($copy | path join lib)
-    for f in $staged {
-        $f.text | str replace --all "/sys/class/net/" $"($root)/sys/class/net/" | save ($copy | path join $f.file)
-    }
-    mkdir ($root | path join sys class net $IFACE device) ($root | path join run) ($root | path join etc NetworkManager)
     mkdir ($root | path join usr bin) ($root | path join usr local bin)
     touch ($root | path join usr bin tor) ($root | path join usr local bin tor-router)
-    # systemctl is-active and ip link show find nothing up; nmcli has the one link connected
-    let bin = $dir | path join bin
-    mkdir $bin
-    for s in $STUBS {
-        let body = match $s {
-            systemctl => 'case "$1" in is-active|list-units) exit 3;; esac'
-            ip => 'exit 1'
-            nmcli => '[ "$1" = -t ] && echo "ethernet:connected:@IFACE@"; exit 0'
-            _ => 'exit 0'
-        }
-        let script = $"#!/bin/sh\necho \"($s) $*\" >> \"($dir)/calls\"\n($body | str replace '@IFACE@' $IFACE)\n"
-        $script | save ($bin | path join $s)
-        chmod +x ($bin | path join $s)
-    }
-    $copy | path join persona-dispatcher.nu
+    $script
 }
 
 # The calls one event made (an `up` of IFACE unless args say otherwise), from a lockdown marker as at boot.
@@ -60,8 +41,7 @@ def event [dir: path, script: path, policy: any, trusted: bool, args: list<strin
         ^nu --no-config-file -I $LIB $script ...(if ($args | is-empty) { [$IFACE up] } else { $args }) | complete
     }
     assert equal $r.exit_code 0 $"dispatcher failed \(policy ($policy), trusted ($trusted)\): ($r.stderr)"
-    let calls = $dir | path join calls
-    if ($calls | path exists) { open --raw $calls | lines } else { [] }
+    dispatcher-calls $dir
 }
 
 # The units a verb named, flags dropped, sorted.

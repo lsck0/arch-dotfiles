@@ -48,10 +48,6 @@ def family-up [iface: string, family: string]: nothing -> bool {
     true
 }
 
-def route-up [iface: string]: nothing -> nothing {
-    for family in $FAMILIES { family-up $iface $family | ignore }
-}
-
 def default-missing [family: string]: nothing -> bool {
     routes $family $TABLE | where $it.dst == "default" | is-empty
 }
@@ -84,10 +80,6 @@ export def links-physical []: nothing -> list<string> {
     | get dev
 }
 
-def defaults-empty []: nothing -> bool {
-    $FAMILIES | all {|f| default-missing $f }
-}
-
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
     if $action not-in [up dhcp4-change dhcp6-change down connectivity-change] { return }
 
@@ -98,7 +90,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
             for family in $FAMILIES { out ip $family route flush table $TABLE dev $iface | ignore }
         }
     } else if $physical {
-        route-up $iface
+        for family in $FAMILIES { family-up $iface $family | ignore }
     }
     # a family without a default takes the first link with a gateway now: an RA default after up raises no event
     let missing = $FAMILIES | where {|f| default-missing $f }
@@ -109,7 +101,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
         }
     }
 
-    if (defaults-empty) {
+    if ($FAMILIES | all {|f| default-missing $f }) {
         for family in $FAMILIES {
             out ip $family rule del fwmark $GAME_MARK lookup $TABLE priority $PRIORITY | ignore
             out ip $family route flush table $TABLE | ignore

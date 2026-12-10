@@ -65,10 +65,6 @@ def desc-of [task: record]: nothing -> string { one-line ($task.description? | d
 
 def tags-of [task: record]: nothing -> list<string> { $task.tags? | default [] }
 
-def has-tag-word [task: record, words: list<string>]: nothing -> bool {
-    tags-of $task | any {|tag| $words | any {|w| $tag | str lowercase | str contains $w } }
-}
-
 def local-date [stamp: any]: nothing -> any {
     if $stamp == null { null } else { $stamp | into datetime | date to-timezone local | format date "%F" }
 }
@@ -164,10 +160,6 @@ def time-totals [entries: list]: nothing -> list {
         let name = tags-of $e | str join ", " | if $in == "" { "(untagged)" } else { $in }
         {name: $name, secs: (($stop - ($e.start | into datetime)) / 1sec)}
     } | group-by name | items {|name, rows| {name: $name, secs: ($rows.secs | math sum)} } | sort-by --reverse secs
-}
-
-def agent-items [state: record, kind: string]: nothing -> list {
-    $state.agents | where note == "" | each {|p| $p | get $kind | insert project $p.name } | flatten
 }
 
 def refresh-slow [state: record]: nothing -> record {
@@ -438,13 +430,15 @@ def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
     [(line $label bold)] ++ (or-none $rows) ++ [(line "")]
 }
 
-def pending-with [state: record, words: list<string>]: nothing -> list {
-    $state.tasks | where { $in.status? == pending and (has-tag-word $in $words) }
-}
-
+# Own pending tasks with a tag containing one of the tab's words, and the agent tickets of its kind.
 def human-items [state: record, tab: string]: nothing -> record {
     let spec = $HUMAN_TABS | get $tab
-    {spec: $spec, tasks: (pending-with $state $spec.words), agents: (agent-items $state $spec.kind)}
+    let tagged = {|task| tags-of $task | any {|tag| $spec.words | any {|word| $tag | str lowercase | str contains $word } } }
+    {
+        spec: $spec
+        tasks: ($state.tasks | where {|task| $task.status? == pending and (do $tagged $task) })
+        agents: ($state.agents | where note == "" | each {|project| $project | get $spec.kind | insert project $project.name } | flatten)
+    }
 }
 
 def tab-lines [state: record, tab: string]: nothing -> list {

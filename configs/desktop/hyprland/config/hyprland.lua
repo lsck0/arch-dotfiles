@@ -1,12 +1,9 @@
 local MODULES = {
     "hyprland_autostart",
-    "hyprland_cursor",
     "hyprland_input",
     "hyprland_keybindings",
     "hyprland_layout",
-    "hyprland_misc",
     "hyprland_monitors",
-    "hyprland_plugins",
     "hyprland_windowrules",
     "hyprland_windows",
     -- last, overrides the rest

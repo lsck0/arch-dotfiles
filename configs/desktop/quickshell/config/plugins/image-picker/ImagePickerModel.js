@@ -14,30 +14,17 @@ function labelForImage(image) {
   return image.title || titleCase(nameForPath(image.filePath))
 }
 
+// one image per file name: the first row naming it wins
 function loadRows(rows) {
-  var images = []
   var seen = {}
-  var paths = String(rows || "").split("\n")
-
-  for (var i = 0; i < paths.length; i++) {
-    var columns = paths[i].split("\t")
-    var path = columns[0]
-    if (!path) continue
-
-    var fileName = path.split("/").pop()
-    if (seen[fileName]) continue
+  return String(rows || "").split("\n").map(function(row) { return row.split("\t") }).filter(function(columns) {
+    var fileName = columns[0].split("/").pop()
+    if (!columns[0] || seen[fileName]) return false
     seen[fileName] = true
-
-    images.push({
-      filePath: path,
-      thumbnailPath: columns[1] || path,
-      displayName: columns[2] || "",
-      artist: columns[3] || "",
-      title: columns[4] || ""
-    })
-  }
-
-  return images
+    return true
+  }).map(function(columns) {
+    return { filePath: columns[0], thumbnailPath: columns[1] || columns[0], displayName: columns[2] || "", artist: columns[3] || "", title: columns[4] || "" }
+  })
 }
 
 // What applying a row hands to dot theme, and what it is recalled by: a theme's name, else the wallpaper's path.
@@ -108,11 +95,8 @@ function redDistance(c) {
 }
 
 function rawFromSwatches(swatches) {
-  var list = []
-  for (var i = 0; i < (swatches || []).length; i++) {
-    var s = swatches[i]
-    if (s && isFinite(s.r) && isFinite(s.g) && isFinite(s.b)) list.push({ r: s.r, g: s.g, b: s.b })
-  }
+  var list = Array.from(swatches || []).filter(function(s) { return s && isFinite(s.r) && isFinite(s.g) && isFinite(s.b) })
+    .map(function(s) { return { r: s.r, g: s.g, b: s.b } })
   if (list.length < 3) return {}
   list.sort(function(a, b) { return luma(a) - luma(b) })
   var bg = list[0], fg = list[list.length - 1]

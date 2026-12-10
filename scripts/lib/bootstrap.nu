@@ -182,13 +182,11 @@ def ask [check: closure, invalid: closure, label: string, text: string, default:
     }
 }
 
+# A dialog menu, or without the tui the items listed and the answer read, the default on an empty line.
 def menu [title: string, text: string, default: string, items: list<string>]: nothing -> string {
-    dlg --title $title --default-item $default --menu $text "0" (tui-width) "0" ...$items
-}
-
-def menu-plain [label: string, default: string, items: list<string>]: nothing -> string {
+    if (tui) { return (dlg --title $title --default-item $default --menu $text "0" (tui-width) "0" ...$items) }
     $items | chunks 2 | each {|i| print -e $"  ($i.0 | fill --width 16)($i.1)" } | ignore
-    input $"($label) [($default)]: " | default --empty $default
+    input $"($title) [($default)]: " | default --empty $default
 }
 
 def yes [title: string, text: string, --default-yes]: nothing -> bool {
@@ -403,24 +401,26 @@ def wifi-sae-only []: nothing -> list<string> {
 # The [802-1x] block for an iwd enterprise network, server validation mandatory so no rogue AP gets the credentials.
 def wifi-eap-section [text: string, name: string]: nothing -> list<string> {
     let method = iwd-get $text Security EAP-Method | str lowercase
+    let method_key = {|suffix| iwd-get $text Security $"EAP-($method | str uppercase)-($suffix)" }
     let outer = iwd-get $text Security EAP-Identity
-    let ca = iwd-get $text Security $"EAP-($method | str uppercase)-CACert"
+    let ca = do $method_key CACert
     let ca_own = if ($ca | is-not-empty) and $ca != $CA_BUNDLE and ($ca | path exists) { $NM_CERTS | path join $"($name).pem" }
     if $ca_own != null {
         mkdir ($MOUNT + $NM_CERTS)
         cp $ca ($MOUNT + $ca_own)
     }
-    let domain = iwd-get $text Security $"EAP-($method | str uppercase)-ServerDomainMask"
     # NetworkManager phase2-auth takes a bare token (pap, mschapv2), iwd stores Tunneled-PAP: strip the prefix
-    let p2method = iwd-get $text Security $"EAP-($method | str uppercase)-Phase2-Method" | str lowercase | str replace --regex '^tunneled-' ''
-    let inner = iwd-get $text Security $"EAP-($method | str uppercase)-Phase2-Identity" | default --empty $outer
-    let password = iwd-get $text Security $"EAP-($method | str uppercase)-Phase2-Password"
+    let phase2_method = do $method_key Phase2-Method | str lowercase | str replace --regex '^tunneled-' ''
+    let keys = [
+        [key value];
+        [identity (do $method_key Phase2-Identity | default --empty $outer)]
+        [anonymous-identity $outer]
+        [password (do $method_key Phase2-Password)]
+        [phase2-auth $phase2_method]
+        [domain-suffix-match (do $method_key ServerDomainMask)]
+    ]
     ["" "[802-1x]" $"eap=($method)"]
-        | append (if ($inner | is-not-empty) { [$"identity=(keyfile-escape $inner)"] } else { [] })
-        | append (if ($outer | is-not-empty) { [$"anonymous-identity=(keyfile-escape $outer)"] } else { [] })
-        | append (if ($password | is-not-empty) { [$"password=(keyfile-escape $password)"] } else { [] })
-        | append (if ($p2method | is-not-empty) { [$"phase2-auth=($p2method)"] } else { [] })
-        | append (if ($domain | is-not-empty) { [$"domain-suffix-match=(keyfile-escape $domain)"] } else { [] })
+        | append ($keys | where value != "" | each { $"($in.key)=(keyfile-escape $in.value)" })
         | append (if $ca_own != null { [$"ca-cert=($ca_own)"] } else { ["system-ca-certs=true"] })
 }
 
@@ -655,10 +655,8 @@ export def question-default [e: record, c: record]: nothing -> any {
 def answer-menu [e: record, c: record]: nothing -> string {
     let items = options-items $e $c
     let default = question-default $e $c
-    let value = env-or $e.env | if ($in | is-not-empty) or (assume) { $in | default --empty $default } else if (tui) {
+    let value = env-or $e.env | if ($in | is-not-empty) or (assume) { $in | default --empty $default } else {
         menu (text-fill $e.title $c) (text-fill $e.text $c) $default $items
-    } else {
-        menu-plain (text-fill $e.title $c) $default $items
     }
     let values = $e.options.value | uniq
     if $value not-in $values { die (text-fill $e.invalid {value: $value, choices: ($values | str join ", ")}) }
@@ -693,18 +691,14 @@ def answer-profile [e: record, c: record]: nothing -> record {
             let p = open (profile-file $c.repo $stem)
             [$stem (text-fill $e.file_label {name: ($p.name? | default $stem), capabilities: ($p.capabilities? | default [] | str join ", ")})]
         } | flatten
-        let items = $named ++ (options-items $e $c)
-        if (tui) { menu $e.title $e.text $e.default $items } else { menu-plain $e.title $e.default $items }
+        menu $e.title $e.text $e.default ($named ++ (options-items $e $c))
     }
     bootstrap-profile-resolve $c.repo $e $picked
 }
 
 def answer-platform [e: record, c: record]: nothing -> record {
     let given = [$c.platform_arg (env-or $e.env)] | where $it != "" | get --optional 0
-    let picked = if $given != null { $given } else if (assume) { $e.default } else {
-        let items = platform-items $e $c
-        if (tui) { menu $e.title $e.text $e.default $items } else { menu-plain $e.title $e.default $items }
-    }
+    let picked = if $given != null { $given } else if (assume) { $e.default } else { menu $e.title $e.text $e.default (platform-items $e $c) }
     bootstrap-platform-resolve $c.repo $e $picked $c.host_wsl
 }
 

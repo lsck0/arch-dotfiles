@@ -5,6 +5,14 @@ use std/assert
 
 const REPO = path self ../..
 
+# Each case's answer, from the closure given the case, against its wants.
+def cases-check [what: string, cases: table, answer: closure]: nothing -> nothing {
+    for c in $cases {
+        let got = do $answer $c
+        assert equal $got $c.wants $"($what), ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
+    }
+}
+
 def pitfalls-check [] {
     let cases = [
         [name text wants];
@@ -17,10 +25,7 @@ def pitfalls-check [] {
         ["exec with a caret" ("exec " + "^hyprland") [1]]
         ["clean" "let x = 1\nprint $x" []]
     ]
-    for c in $cases {
-        let got = patterns-find $c.text $NU_PITFALLS | get --optional n | default []
-        assert equal $got $c.wants $"($c.name): got lines ($got | to nuon), wants ($c.wants | to nuon)"
-    }
+    cases-check pitfalls $cases {|c| patterns-find $c.text $NU_PITFALLS | get --optional n | default [] }
 }
 
 # A read that ends inside a multi-byte character past the first line still shows the shebang.
@@ -33,10 +38,7 @@ def shebang-check [] {
         ["no shebang" ("# a comment\n" | into binary) ""]
         ["empty" 0x[] ""]
     ]
-    for c in $cases {
-        let got = shebang $c.head
-        assert equal $got $c.wants $"shebang, ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
-    }
+    cases-check shebang $cases {|c| shebang $c.head }
 }
 
 def fail-closed-check [] {
@@ -53,10 +55,7 @@ def fail-closed-check [] {
         ["gate elsewhere in the file" "const TOR = \"/usr/bin/tor\"\nif ($TOR | path exists) { start-tor }\nif $policy == off { unit-disable fw-egress.service }" 0]
         ["another unit off" "if (which tor | is-empty) { unit-disable fw-inbound.service }\n(unit-enable fw-egress.service)" 0]
     ]
-    for c in $cases {
-        let got = fail-closed-find $REPO [{file: configs/base/nftables/mod.nu, text: $c.code}] | length
-        assert equal $got $c.wants $"fail closed, ($c.name): ($got) findings, wants ($c.wants)"
-    }
+    cases-check "fail closed" $cases {|c| fail-closed-find $REPO [{file: configs/base/nftables/mod.nu, text: $c.code}] | length }
     let empty = mktemp --directory --tmpdir dot-fail-closed-test-XXXXXX
     let lost = fail-closed-find $empty [] | length
     rm --recursive --force $empty
@@ -79,10 +78,7 @@ def linked-relative-check [] {
         ["own name" "const NAME = path self | path basename" []]
         ["in a comment" "# use lib/shell.nu" []]
     ]
-    for c in $cases {
-        let got = patterns-find $c.text $LINKED_RELATIVE | get --optional n | default []
-        assert equal $got $c.wants $"linked, ($c.name): got lines ($got | to nuon), wants ($c.wants | to nuon)"
-    }
+    cases-check linked $cases {|c| patterns-find $c.text $LINKED_RELATIVE | get --optional n | default [] }
     let linked = linked-scripts | each { path relative-to $REPO }
     for f in [configs/base/apparmor/scripts/aa.nu configs/desktop/quickshell/config/scripts/capture.nu scripts/dot.nu] {
         assert ($f in $linked) $"linked scripts miss ($f)"
@@ -100,9 +96,7 @@ def test-warnings-check [] {
         ["a warning among other output" "starting\npins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old\ndone\n" ["pins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old"]]
         ["the word alone" "this would warn: nothing" []]
     ]
-    for c in $cases {
-        assert equal (test-warnings $c.stderr) $c.wants $"test warnings, ($c.name)"
-    }
+    cases-check "test warnings" $cases {|c| test-warnings $c.stderr }
 }
 
 # A value another machine's options file holds fails there at load, so lint resolves every file: names, values, enable.
@@ -122,9 +116,7 @@ def platform-options-check [] {
         ["the wrong type" {"base/x": {mode: 1}} ["f: base/x.mode: 1 is int, wants string"]]
         ["on outside the groups" {"base/out": {enable: true}} ["f: base/out.enable is true where the machine leaves it off; add its group to the platform's groups"]]
     ]
-    for c in $cases {
-        assert equal (platform-options-errors $modules f $c.options) $c.wants $"platform options, ($c.name)"
-    }
+    cases-check "platform options" $cases {|c| platform-options-errors $modules f $c.options }
 }
 
 # A simulation knob in engine code is a finding, in a test or a doc none; the knob spelled out of the lint's sight here.
@@ -159,10 +151,7 @@ def wrapped-typed-check [] {
         ["type in a comment" $"($def) main [...args # note: string\n] {" []]
         ["any" $"($def) main [...rest: any] {" []]
     ]
-    for c in $cases {
-        let got = wrapped-typed-find $c.text
-        assert equal $got $c.wants $"wrapped main, ($c.name): got lines ($got | to nuon), wants ($c.wants | to nuon)"
-    }
+    cases-check "wrapped main" $cases {|c| wrapped-typed-find $c.text }
 }
 
 # A bare word in an interpolation is a call nu makes at runtime; real calls, escapes and plain strings pass.
@@ -184,10 +173,7 @@ print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
         ["known def" r#'print $"(names-shown $x)"'# []]
         ["plain string" r#'print "weekly (Sunday)"'# []]
     ]
-    for c in $cases {
-        let got = interpolation-words-find $c.text [names-shown]
-        assert equal $got $c.wants $"interpolation, ($c.name): got ($got | to nuon)"
-    }
+    cases-check interpolation $cases {|c| interpolation-words-find $c.text [names-shown] }
 }
 
 def main [] {

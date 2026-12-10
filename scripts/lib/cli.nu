@@ -11,6 +11,11 @@ const CRASH_FILE = "crash.json"
 # wider than any row: the piped table is never wrapped or truncated
 const ROWS_PIPED_WIDTH = 100_000
 
+# The words after the script in this process's argv: the command and its arguments as typed.
+export def argv-words []: nothing -> list<string> {
+    self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
+}
+
 # A switch as the argv it was given: [--name] when on.
 export def flag [name: string, on: bool]: nothing -> list<string> {
     if $on { [$"--($name)"] } else { [] }

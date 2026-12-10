@@ -8,5 +8,5 @@ Rectangle {
 
   width: Style.selectedBorderWidth
   height: parent ? parent.height : 0
-  color: Style.selectedMarkColor(foreground, accent)
+  color: Style.stateAccent(accent)
 }
