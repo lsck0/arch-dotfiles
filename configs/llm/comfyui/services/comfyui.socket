@@ -1,5 +1,8 @@
 [Unit]
 Description=On-demand listening socket for ComfyUI
+# gaming/gamemode's hook stops and starts it per game: no start limit, else a few quick games in a row leave it
+# failed (start-limit-hit) until a reset by hand
+StartLimitIntervalSec=0
 
 [Socket]
 ListenStream=127.0.0.1:8188

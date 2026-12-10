@@ -1247,7 +1247,8 @@ def gamemode-check [key: string]: nothing -> list {
     let level = pick $"($key)/level" [null high low auto]
     let out = gpu-section $device $vendor $level
     let input = $"device ($device | to nuon), vendor ($vendor | to nuon), level ($level | to nuon)"
-    if $device == null { return [(law ($out == "") $"($input) gave ($out | to nuon)")] }
+    # gpuclockctl tunes only amd and nvidia: any other card gets no section
+    if $device == null or $vendor not-in [amd nvidia] { return [(law ($out == "") $"($input) gave ($out | to nuon)")] }
     let want = ["[gpu]" "apply_gpu_optimisations=accept-responsibility" $"gpu_device=($device)"] ++ (if $vendor == amd and $level != null { [$"amd_performance_level=($level)"] } else { [] })
     [(law ($out == ($want | each { $"($in)\n" } | str join)) $"($input) gave ($out | to nuon)")]
 }

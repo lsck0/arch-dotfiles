@@ -554,7 +554,12 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
 
 # Applies a module's actions, evaluating it again after an exec created something, up to EXEC_PASSES_MAX passes.
 def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> record {
-    mut actions = $m.actions
+    # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
+    mut actions = if not ($m.replan? | default false) { $m.actions } else {
+        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) | first
+        if $again.error != null { error make {msg: $again.error} }
+        $again.actions
+    }
     mut prev = $m.prev
     mut outcomes = []
     mut pass = 1
@@ -601,7 +606,7 @@ def module-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
     let start = date now
     let result = with-env {DOTFILES_MODULE: $m.id, DOT_VERB: $verb} {
         span $m.id {module: $m.id, verb: $verb} {
-            if not $m.native or $m.skipped {
+            if not $m.native or ($m.skipped and not ($m.replan? | default false)) {
                 $RESULT_NONE
             } else if $m.error != null {
                 $RESULT_NONE | merge {ok: false, error: $m.error}
@@ -645,6 +650,8 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
     mut running = {}
     mut started = {}
     mut results = []
+    # the modules that changed something this run: their dependents' plans predate it
+    mut changed = []
     let planned_ids = $planned | each {|m| [$m.id true] } | into record
     mut pending = $planned | update after {|m| $m.after | where {|a| $planned_ids | get --optional $a | default false } | uniq }
     let dependents = $pending | each {|m| $m.after | each {|a| {after: $a, id: $m.id} } } | flatten | group-by after
@@ -675,8 +682,10 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
             $pending = $pending | where id not-in $held.id
             continue
         }
+        let after_changed = $changed
+        let ready = $ready | each {|m| if ($m.after | any {|a| $a in $after_changed }) { $m | upsert replan true } else { $m } }
         # nothing to run (unchanged, or packages only): done here, a job each would cost more than all of them
-        let instant = $ready | where {|m| (not $m.native or $m.skipped) and $m.error == null }
+        let instant = $ready | where {|m| (not $m.native or ($m.skipped and not ($m.replan? | default false))) and $m.error == null }
         if ($instant | is-not-empty) {
             $done = $done | merge ($instant | each {|m| [$m.id ok] } | into record)
             $waiting = waiting-release $waiting $dependents $instant.id
@@ -730,6 +739,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         let state = if not $result.ok { "failed" } else if $result.pending? != null { "pending" } else { "ok" }
         if $state == "pending" { log-note $"($result.id): pending, ($result.pending)" {module: $result.id} }
         $done = $done | insert $result.id $state
+        if ($result.outcomes? | default [] | any {|o| $o.ok and $o.kind != skip }) { $changed = $changed | append $result.id }
         $waiting = waiting-release $waiting $dependents [$result.id]
         $results = $results | append $result
         if not $result.ok and ($env.FAILURES_FILE? | is-not-empty) {

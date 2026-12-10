@@ -42,7 +42,8 @@ export def detect [cfg: record]: nothing -> record {
 
 # gamemoded reads [gpu] only from root-owned files: from ~/.config it drops every key as "unsafe config files"
 export def gpu-section [device: any, vendor: any, level: any]: nothing -> string {
-    if $device == null { return "" }
+    # gpuclockctl knows only these: on an intel card it fails each game start ("unsupported GPU vendor 0x8086")
+    if $device == null or $vendor not-in [amd nvidia] { return "" }
     let amd = if $vendor == "amd" and $level != null { $"amd_performance_level=($level)\n" } else { "" }
     $"[gpu]\napply_gpu_optimisations=accept-responsibility\ngpu_device=($device)\n($amd)"
 }

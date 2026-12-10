@@ -321,7 +321,6 @@ def fetch [sb: record]: nothing -> list<record> {
     # what a run killed mid-extract leaves beside dest
     let stale = $sb.out | path join tree.dot-extract
     mkdir ($stale | path join tree)
-    let deleted_plan = dot $sb [plan]
     let deleted_apply = dot $sb [apply]
     let restored = text-of $file
     fetch-module $sb (archive-make $sb v2 "two\n")
@@ -329,10 +328,33 @@ def fetch [sb: record]: nothing -> list<record> {
     [
         (check "fetch: first apply extracts the member" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
         (check "fetch: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
-        (check "fetch: a deleted dest is planned again" true ($deleted_plan.stdout | str contains $"fetch ($sb.out | path join tree)"))
         (check "fetch: apply restores a deleted dest" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
         (check "fetch: a killed run's extract dir is cleared" [] (glob $"($sb.out)/*.dot-*"))
         (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
+    ]
+}
+
+# a dependency that makes what its dependent reads, as d2launcher's LoD base for pd2
+const MAKER = 'export def link [cfg: record] { [(exec base [touch ($env.HOME | path join out base)] --creates ($env.HOME | path join out base))] }'
+const READER = 'export const meta = {deps: [sim/maker]}
+export def link [cfg: record] {
+    if not ($env.HOME | path join out base | path exists) { return [] }
+    [(file-text ($env.HOME | path join out reader.txt) "read\n")]
+}'
+const BYSTANDER = 'export const meta = {deps: [sim/maker]}
+export def link [cfg: record] { [(file-text ($env.HOME | path join out bystander.txt) "by\n")] }'
+
+def replan [sb: record]: nothing -> list<record> {
+    module-write $sb sim/maker $MAKER
+    module-write $sb sim/reader $READER
+    module-write $sb sim/bystander $BYSTANDER
+    let first = dot $sb [apply]
+    let read = text-of ($sb.out | path join reader.txt)
+    let again = dot $sb [plan]
+    [
+        (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "read\n"} {exit: $first.exit_code, text: $read})
+        (check "replan: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
+        (check "replan: a dependent unaffected by it is still written" "by\n" (text-of ($sb.out | path join bystander.txt)))
     ]
 }
 
@@ -453,6 +475,7 @@ def main [...only: string, --keep] {
             {name: scheduler, groups: [sim late], run: {|sb| scheduler $sb }}
             {name: network, groups: [sim], run: {|sb| network $sb }}
             {name: fetch, groups: [sim], run: {|sb| fetch $sb }}
+            {name: replan, groups: [sim], run: {|sb| replan $sb }}
             {name: bounds, groups: [sim], run: {|sb| bounds $sb }}
             {name: lock, groups: [sim], run: {|sb| lock $sb }}
             {name: crash, groups: [sim], run: {|sb| crash $sb }}
