@@ -1,4 +1,5 @@
 use module.nu *
+use ../../../platforms/homelab.nu [HOMELAB]
 
 export const meta = {
     packages: {
@@ -16,14 +17,11 @@ export const options = {
     sccache_redis: {
         type: bool
         default: false
-        doc: "Compile through sccache with the homelab's shared redis cache (secret sccache.env); plain rustc whenever it is unreachable"
+        doc: "Compile through sccache with the homelab's shared redis cache (lab route sccache, password in secret sccache.env); plain rustc whenever it is unreachable"
         label: "Shared sccache"
     }
 }
 
-# the lab's workstation cache (route sccache) is plain tcp; 6380 beside it is the ci's (sccache-ci), and none speaks tls
-const REDIS_PORT = "6379"
-const REDIS_CI_PORT = "6380"
 # the pkgbuild ships cargo-afl's AFL++ sources here; the old package without them cannot build a runtime
 const AFL_SOURCES = "/usr/share/cargo-afl/AFLplusplus"
 const AFL_RUNTIME = "afl-compiler-rt.o"
@@ -47,28 +45,21 @@ export def update [cfg: record]: nothing -> nothing {
 def cargo-config [cfg: record] {
     let cargo = $nu.home-dir | path join .cargo
     let secret = secret-path keys sccache.env
-    let shared = $cfg.sccache_redis and (profile-has secrets) and (secret-is-plaintext $secret)
+    let shared = ($cfg.sccache_redis and (profile-has secrets) and (secret-is-plaintext $secret)
+        and $HOMELAB.sccache? != null)
 
     if not $shared { return (files-into $cargo config/config.toml) }
     let s = env-file-load $secret
-    let url = $s.SCCACHE_REDIS_ENDPOINT | url parse
-    let port = $url.port | default --empty $REDIS_PORT
-
-    if $url.scheme != redis or $port == $REDIS_CI_PORT {
-        error make {msg: (
-            $"cargo: sccache.env's endpoint is ($url.scheme)://($url.host):($port), not the workstation's cache: "
-            + $"redis://<the lab's sccache route>:($REDIS_PORT); the lab has no tls redis, and ($REDIS_CI_PORT) is the ci's"
-        )}
-    }
+    let url = $HOMELAB.sccache | url parse
 
     let wrapper = $nu.home-dir | path join .local bin rustc-wrapper
     # a json string is a valid toml basic string
-    let endpoint = $s.SCCACHE_REDIS_ENDPOINT | to json
+    let endpoint = $HOMELAB.sccache | to json
     let password = $s.SCCACHE_REDIS_PASSWORD | to json
 
     [
         (file-text (xdg config sccache config) $"[cache.redis]\nendpoint = ($endpoint)\npassword = ($password)\n" --mode 600)
-        (file-render scripts/rustc-wrapper.sh $wrapper {HOST: $url.host, PORT: $port} --mode 755)
+        (file-render scripts/rustc-wrapper.sh $wrapper {HOST: $url.host, PORT: $url.port} --mode 755)
         (file-text ($cargo | path join config.toml) $"(open --raw config/config.toml)\n[build]\nrustc-wrapper = \"($wrapper)\"\n")
     ]
 }

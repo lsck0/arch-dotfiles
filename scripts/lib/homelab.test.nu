@@ -50,6 +50,7 @@ const WANT = {
     monitoring: {grafana: "https://grafana.lab.test", dashboard: "/d/homelab"}
     builder: null
     wazuh: null
+    sccache: null
 }
 const BUILDER = {ip: "10.9.0.102", name: "102-dev", roles: [ci app-builder], zone: internal}
 const BUILDER_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOkq0a1b2c3d4e5f6 desktop-worker-key"
@@ -136,6 +137,18 @@ def wazuh-cases []: nothing -> nothing {
 
     for c in $refused {
         assert not (try { homelab-render ($LAB | insert wazuh $c.value); true } catch { false }) $"wazuh: ($c.name) rendered"
+    }
+}
+
+def sccache-cases []: nothing -> nothing {
+    let route = {host: "sccache.lab.test", port: 6379, protocol: tcp, tls: false}
+    let render = {|r| (rendered-values (homelab-render ($LAB | update routes {sccache: $r}))).sccache }
+
+    assert equal (do $render $route) "redis://sccache.lab.test:6379" "sccache: a plain route on its own port"
+    assert equal (do $render ($route | update tls true)) "rediss://sccache.lab.test:443" "sccache: tls through the ingress"
+    assert equal (rendered-values (homelab-render $LAB)).sccache null "sccache: no route"
+    for c in [[name value]; [host ($route | update host "a b")] [port ($route | update port "6379")]] {
+        assert not (try { do $render $c.value; true } catch { false }) $"sccache: ($c.name) rendered"
     }
 }
 
@@ -230,6 +243,7 @@ def main [] {
     render-cases
     builder-cases
     wazuh-cases
+    sccache-cases
     stale-cases
     behind-cases
     lab-path-cases

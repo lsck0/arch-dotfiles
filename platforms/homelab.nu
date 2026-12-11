@@ -43,6 +43,7 @@ export const HOMELAB = {
         version: "4.14.10"
         secret: wazuh-enrollment-password
     }
+    sccache: "rediss://sccache.lsck0.dev:443"
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file

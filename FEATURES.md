@@ -450,7 +450,7 @@ unset.
 | `programming/act.prune_age_days` | `int` | `30` | Age past which an unused tagged image is pruned |
 | `programming/android.avd` | `string` | `"nya35"` | Name of the emulator image made from the system image; empty makes none |
 | `programming/android.avd_device` | `string` | `"pixel_6"` | Hardware profile of a new emulator image (avdmanager list device) |
-| `programming/cargo.sccache_redis` | `bool` | `false` | Compile through sccache with the homelab's shared redis cache (secret sccache.env); plain rustc whenever it is unreachable |
+| `programming/cargo.sccache_redis` | `bool` | `false` | Compile through sccache with the homelab's shared redis cache (lab route sccache, password in secret sccache.env); plain rustc whenever it is unreachable |
 | `programming/caveman.default_mode` | `string` | `"caveman"` | Voice every agent session starts in: off for normal replies, manual for only after /caveman |
 | `programming/claude.model` | `string` | `"claude-opus-5-5"` | The model every session starts on |
 | `programming/claude.effort` | `string` | `"medium"` | Reasoning effort of that model |
