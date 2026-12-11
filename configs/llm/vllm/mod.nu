@@ -91,8 +91,12 @@ const ROCM_PACKAGES = [
 ]
 # the gpu targets vllm's wheels pull a torch, torchvision and rocm sdk device package for
 const ROCM_TARGETS = [gfx90a gfx942 gfx950 gfx1100 gfx1101 gfx1150 gfx1151 gfx1200 gfx1201]
-# the build's own state dir, bound over PREFIX in its sandbox so every baked-in path is already the final one
-const STAGE = "/var/lib/private/vllm-build"
+# the build's dir, owned by BUILD_USER and bound over PREFIX in its sandbox so every baked-in path is already final;
+# not a DynamicUser StateDirectory: systemd stores that as nobody on disk and maps it only at its own mount
+const STAGE = "/var/lib/vllm-build"
+const BUILD_USER = "vllm-build"
+const BUILD_SYSUSERS = "/etc/sysusers.d/vllm-build.conf"
+const BUILD_SYSUSERS_LINE = "u vllm-build - \"vllm venv build\" - -"
 
 export def detect [cfg: record]: nothing -> record {
     let gpu = gpu-list | where vendor == amd | get --optional 0
@@ -146,6 +150,7 @@ export def system [cfg: record] {
 
     [
         (step prefix-own --done=(prefix-root-owned $PREFIX))
+        (file-text $BUILD_SYSUSERS $"($BUILD_SYSUSERS_LINE)\n")
         (step venv --network --timeout 60min --creates $python --key ($stamp | hash sha256))
         # at install: a cold download on the first request misses its ready timeout
         (step model-fetch $cfg.model $cfg.model_revision --key $"($cfg.model)@($cfg.model_revision)" --network
@@ -216,21 +221,30 @@ export def venv-project []: nothing -> string {
     } | to toml
 }
 
-# Runs one build command as a throwaway dynamic user, writing only its state dir, which it sees as PREFIX.
+# Runs one build command as BUILD_USER, writing only STAGE, which it sees as PREFIX.
 def build-run [input: path, command: list<string>]: nothing -> nothing {
     (^systemd-run --wait --pipe --collect --quiet --unit vllm-venv-build
-        -p DynamicUser=yes -p StateDirectory=vllm-build -p $"BindPaths=($STAGE):($PREFIX)"
+        -p $"User=($BUILD_USER)" -p $"Group=($BUILD_USER)" -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes
+        -p NoNewPrivileges=yes -p RemoveIPC=yes -p $"BindPaths=($STAGE):($PREFIX)"
         -p $"WorkingDirectory=($input)" -p $"Environment=HOME=($PREFIX)"
         -p $"Environment=UV_CACHE_DIR=($PREFIX | path join uv-cache)"
         -p $"Environment=UV_PYTHON_INSTALL_DIR=($PREFIX | path join python)" ...$command)
 }
 
-# Builds the venv unprivileged into STAGE, moves it into PREFIX and restarts a running server; root runs no build code.
+# Builds the venv as BUILD_USER into STAGE, moves it into PREFIX and restarts a running server; root runs no build code.
 export def venv []: nothing -> nothing {
     let venv = $PREFIX | path join venv
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
     # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
     let input = mktemp --directory --tmpdir-path /run vllm-build-XXXXXX
+    # an old DynamicUser build left a symlink here; a kept STAGE is a failed build's, cache included
+    if ($STAGE | path type) == symlink { rm $STAGE }
+    rm --recursive --force /var/lib/private/vllm-build
+    # the step runs before the module's then-hooks, so it makes its user itself
+    $BUILD_SYSUSERS_LINE | ^systemd-sysusers $"--replace=($BUILD_SYSUSERS)" -
+    mkdir $STAGE
+    ^chown $"($BUILD_USER):($BUILD_USER)" $STAGE
+    ^chmod 700 $STAGE
 
     try {
         venv-project | save ($input | path join pyproject.toml)
@@ -259,7 +273,7 @@ export def venv []: nothing -> nothing {
         ^mv ($STAGE | path join $dir) $PREFIX
     }
 
-    rm --recursive --force $STAGE /var/lib/vllm-build
+    rm --recursive --force $STAGE
     prefix-own
     # a running server still maps the replaced tree
     ^systemctl try-restart vllm.service
