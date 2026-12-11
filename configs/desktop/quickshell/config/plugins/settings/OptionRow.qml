@@ -45,6 +45,7 @@ Item {
   readonly property int pageStart: Schema.choicePageStart(choiceCursor)
   readonly property var page: listed.slice(pageStart, pageStart + Schema.choicePageSize)
     .map(function (c) { return { value: c, label: Schema.choiceLabel(row.option, c) } })
+
   readonly property var tags: {
     // pending in a word: accent2Text is near warnText in half the palettes, colour alone reads as the [relogin] warning
     // a tag says only what is not the default: a set source, a pending value, a cost beyond the next apply
@@ -58,6 +59,7 @@ Item {
     if (option.scope === "machine") out.push({ text: "machine", color: Colors.menu.text, faint: true })
     if (Schema.resettable(option) && (hasCursor || rowMouse.containsMouse || pending))
       out.push({ text: "reset", color: Colors.accentText, reset: true })
+
     return out
   }
 
@@ -75,6 +77,7 @@ Item {
 
   onValueChanged: syncField()
   onDraftChanged: syncField()
+
   onEditingChanged: {
     syncField()
     if (row.editing && row.field) {
@@ -341,11 +344,13 @@ Item {
             required property int index
             text: Schema.choiceLabel(row.option, modelData) + (row.multi ? "" : "  x")
             selected: row.multi
+
             onClicked: {
               if (row.multi) {
                 row.expandRequested()
                 return
               }
+
               const list = (row.value || []).slice()
               list.splice(index, 1)
               row.changeRequested(list)

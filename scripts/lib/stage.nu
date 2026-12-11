@@ -100,16 +100,21 @@ def report-beacon [tag: string]: nothing -> nothing {
 def disarm []: nothing -> bool {
     let device = file-trim $STAGE_LUKS_DEVICE
     let armed = succeeds sudo test -f $STAGE_KEY_FILE
+
     if $device == "" and $armed { return false }
+
     if $device != "" and $armed {
         let status = (^sudo cryptsetup open --test-passphrase --key-file $STAGE_KEY_FILE $device | complete).exit_code
+
         if $status == 0 {
             if not (succeeds sudo cryptsetup luksRemoveKey $device $STAGE_KEY_FILE) { return false }
         } else if $status != $CRYPTSETUP_NO_KEY {
             return false
         }
+
         ^sudo rm -f $STAGE_KEY_FILE
     }
+
     ^sudo rm -f $STAGE_MKINITCPIO_DROPIN
     true
 }
@@ -125,6 +130,7 @@ def disarm-retried []: nothing -> bool {
         if (disarm) { return true }
         if $attempt < $DISARM_TRIES { sleep $DISARM_BACKOFF }
     }
+
     false
 }
 
@@ -153,9 +159,11 @@ def online-escape [options_file: any]: nothing -> record {
 # The banner's way online; --portal: a dot apply follows within the captive portal window, which no reboot would.
 def online-lines [options_file: any, offline: list<string>, --portal]: nothing -> list<string> {
     let way = offline-escape $offline --portal=$portal
+
     if $way != null {
         return [$way.why ...(if $way.command == null { [] } else { [$"  ($way.command) && dot apply"] })]
     }
+
     let escape = online-escape $options_file
     [$"Offline or on an untrusted network? ($escape.how)" $"  ($escape.command)"]
 }
@@ -163,11 +171,13 @@ def online-lines [options_file: any, offline: list<string>, --portal]: nothing -
 # The login banner of a chain stopped before config: what failed, that it is disarmed, how to get online and resume.
 export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --offline: string = ""]: nothing -> string {
     let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
+
     let disarmed = if $key_kept {
         "The temporary disk key could not be removed: the disk still unlocks without its passphrase. sudo asks again."
     } else {
         "The chain is disarmed: the disk asks for its passphrase again, sudo for the password."
     }
+
     [
         $"dotfiles install chain stopped: the package install failed ($attempts) times, so config did not run."
         ...(if ($shown | is-empty) { [] } else { ["What failed:" ...$shown] })
@@ -182,6 +192,7 @@ export def install-banner [attempts: int, failures: list<string>, --key-kept, --
 # The login banner of a finished chain whose config failed: disarmed like a clean one, only this says so.
 export def config-banner [failures: list<string>, status: int]: nothing -> string {
     let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
+
     [
         "dotfiles install chain finished, but its config stage failed: some modules are not applied."
         ...(if ($shown | is-empty) {
@@ -196,6 +207,7 @@ export def config-banner [failures: list<string>, status: int]: nothing -> strin
 export def pending-banner [network: record, --options-file: string]: nothing -> string {
     let shown = $network.offline | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let more = ($network.offline | length) - ($shown | length)
+
     [
         "dotfiles install chain finished, but these modules wait on the network it could not reach:"
         ...$shown
@@ -211,16 +223,20 @@ export def pending-banner [network: record, --options-file: string]: nothing -> 
 def install-stop [repo: path, attempts: int]: nothing -> nothing {
     let failures = file-lines ($repo | path join $FAILURES_INSTALL)
     let key_kept = not (disarm-retried)
+
     note $"install: failed ($attempts) times, the chain stops before config and is disarmed(if $key_kept { ' but for its disk key' } else { '' }), see the login banner"
     let options_file = try { (platform-load $repo).options_file } catch { null }
     # asked now, not per pass: the stop is where a person reads why
     let offline = network-offline | default ""
+
     banner-write $ISSUE (install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --offline=$offline)
+
     # the report runs from the root copy, which exists only once the install ran as root
     let report = if ($STAGE_REPORT | path exists) and ($SYSTEM_REPO | path join scripts lib stage-report.nu | path exists) { $REPORT_RUN } else {
         report-beacon chain-fail
         ""
     }
+
     # a kept disk key still unlocks the disk: the marker keeps calling the chain running, never safely stopped
     let mark = if $key_kept { "" } else { $STOP_MARK }
     # one root shell: sudo stops being passwordless within it, and the report sees the disarmed chain
@@ -239,6 +255,7 @@ def boot-next-here []: nothing -> nothing {
     if not ($current | path exists) { return }
     let entry = open --raw $current | into binary | bytes at 4..5
     let next = $EFIVARS | path join $"BootNext-($EFI_GLOBAL)"
+
     if ($next | path exists) { ^sudo chattr -i $next | complete | ignore }
     # efivarfs files are immutable; attributes and entry go in one write, as dd's single block
     let r = $EFI_ATTRS_NV_BS_RT | bytes add --end $entry | ^sudo dd $"of=($next)" bs=6 count=1 status=none | complete
@@ -253,6 +270,7 @@ export def stage-run [repo: path]: nothing -> nothing {
     if not ($STAGE_NEXT | path exists) { error make {msg: "the install chain already finished, no stage left to run"} }
     let stage = open --raw $STAGE_NEXT | str trim
     if $stage not-in [install config] { error make {msg: $"unknown stage '($stage)' in ($STAGE_NEXT)"} }
+
     if $stage == "config" {
         if not (disarm-retried) {
             let message = $"dotfiles install chain stopped: the temporary disk key is still in place, see ($STAGE_STATE_DIR)/log"
@@ -262,23 +280,30 @@ export def stage-run [repo: path]: nothing -> nothing {
             report-beacon chain-fail
             exit 1
         }
+
         ^sudo rm -f $ISSUE
     }
+
     note $"($stage): start"
+
     if $stage == "config" {
         try {
             ^nu --no-config-file ($repo | path join scripts lib internal.nu) migrate --baseline
             ^sudo ($SYSTEM_REPO | path join $ENTRY) migrate --baseline
         } catch {|e| note $"migrate --baseline failed: ($e.msg)" }
     }
+
     let attempts_file = if $stage == "install" { $ATTEMPTS_INSTALL } else { $ATTEMPTS_CONFIG }
     let attempts = (try { open --raw $attempts_file | into int } catch { 0 }) + 1
+
     if $stage == "install" and $attempts > $INSTALL_ATTEMPTS_MAX {
         install-stop $repo ($attempts - 1)
         exit 1
     }
+
     $"($attempts)\n" | ^sudo tee $attempts_file | ignore
     if $stage == "install" { ^sudo rm -f $INSTALL_PASS_FILE }
+
     let status = if $stage == "config" and $attempts > $CONFIG_ATTEMPTS_MAX {
         note $"config: ($attempts - 1) passes never finished, the chain ends without another"
         1
@@ -288,51 +313,64 @@ export def stage-run [repo: path]: nothing -> nothing {
         let logged = log-tee-argv ($repo | path join $"($stage).log") $cmd
         try { "" | run-external ...$logged; 0 } catch {|e| $e.exit_code? | default 1 }
     }
+
     # config runs after a partial pass, its modules without packages pending; after no pass it would disarm a bare system
     let decided = stage-next $stage $status ($INSTALL_PASS_FILE | path exists) $attempts
     # pending modules wait on packages a later dot apply --packages brings; the stage itself went through
     note (if $decided.ok { $"($stage): ok(if $status == $EXIT_PENDING { ', some modules pending, see dot status' })" } else { $"($stage): failed, see ($stage).log" })
     report-beacon $"($stage)-(if $decided.ok { 'ok' } else { 'failed' })"
+
     if $decided.next == $STAGE_STOP {
         install-stop $repo $attempts
         exit 1
     }
+
     if $stage == "install" and $decided.next == "install" {
         let wait = $INSTALL_BACKOFF * $attempts
         note $"install: the package pass did not go through, attempt ($attempts)/($INSTALL_ATTEMPTS_MAX), retrying after a reboot in ($wait)"
         sleep $wait
     }
+
     note "rebooting"
     let next = $decided.next
+
     if ($next | is-not-empty) {
         $"($next)\n" | ^sudo tee $STAGE_NEXT | ignore
         boot-next-here
         ^sudo systemctl reboot
         return
     }
+
     ^sudo fstrim /boot | complete | ignore
+
     if not $decided.ok {
         let failures = file-lines ($repo | path join $FAILURES_CONFIG)
         note "config: failed, the chain ends disarmed, see the login banner"
         banner-write $CONFIG_ISSUE (config-banner $failures $status)
     }
+
     let network = pending-network (pending-recorded)
+
     if ($network.offline | is-not-empty) {
         note $"config: (counted (($network.offline | length) + ($network.waiting | length)) module) left waiting on the network, see the login banner"
         let options_file = try { (platform-load $repo).options_file } catch { null }
         banner-write $PENDING_ISSUE (pending-banner $network --options-file=$options_file)
     }
+
     if (file-trim $STAGE_LUKS_DEVICE) != "" {
         note $"to rotate the disk's volume key \(slow, runs online\): sudo cryptsetup reencrypt (file-trim $STAGE_LUKS_DEVICE)"
     }
+
     if (profile-has secrets) and not (secret-is-plaintext $WITNESS) {
         let message = "dotfiles secrets are still locked: the YubiKey was not recognized during the install chain.\nPlug it in and run `dot apply` (or `dot secrets unlock`) to pull it in; this banner clears itself once unlocked."
         note "secrets still locked, see the login banner"
         banner-write $SECRETS_ISSUE $message
     }
+
     boot-next-here
     # the report runs as root from the root copy, after the chain is disarmed, so it sees the finished system
     let report = if ($STAGE_REPORT | path exists) { $REPORT_RUN } else { "" }
     let disarm = $"rm -f ($STAGE_SUDOERS_DROPIN); systemctl disable dotfiles-stage.service; rm -f ($STAGE_UNIT) ($STAGE_NEXT) ($STAGE_ESP_MARKER) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); "
+
     ^sudo sh -c $"($disarm)($report)systemctl reboot" sh $SYSTEM_REPO $env.USER $repo
 }

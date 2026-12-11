@@ -29,6 +29,7 @@ export def jai-install [zip: string]: nothing -> nothing {
     ^$DOT internal fetch git $JAILS_URL $JAILS_COMMIT ($dir | path join jails)
     do { cd ($dir | path join jails); ^($dir | path join bin jai-linux) build.jai }
     bins-link $dir
+
     $"($zip | path basename)\n" | save --force ($dir | path join $NAS_VENDOR_STAMP)
 }
 
@@ -39,11 +40,13 @@ export def link [cfg: record] {
         if (profile-has secrets) { log-warn "jai: secrets locked" }
         return []
     }
+
     let dir = jai-dir
     let stamp = $dir | path join $NAS_VENDOR_STAMP
     let installed = if ($dir | path join bin jai-linux | path exists) { file-trim $stamp } else { "" }
     let plan = nas-vendor-plan (nas-vendor-dir) $installed $ZIP_GLOB
     if $plan.note != null { log-note $"jai: ($plan.note)" }
+
     [
         (if $plan.newer { step jai-install $plan.zip --key $plan.name --creates $stamp --network })
         (if $installed != "" and not $plan.newer { step jai-bins-link --done=($dir | path join bin jai | path exists) })

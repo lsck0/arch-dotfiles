@@ -51,9 +51,11 @@ const RUN_TMP = "/run"
 def repo-guard []: nothing -> path {
     let repo = $env.FILE_PWD | path dirname | path dirname
     if not (is-admin) { error make {msg: "run as root"} }
+
     if $repo != $SYSTEM_REPO or (^stat -c '%u %a' $repo | str trim) != "0 755" {
         error make {msg: $"runs only from a root-owned ($SYSTEM_REPO), not ($repo)"}
     }
+
     $repo
 }
 
@@ -77,15 +79,18 @@ def --env entry-begin [name: string, unattended: bool = false]: nothing -> path 
     locked
     if $unattended { $env.DOTFILES_UNATTENDED = "1" }
     run-open $name
+
     $repo
 }
 
 def --env failures-end [what: string]: nothing -> nothing {
     let failed = failures-take
+
     if ($failed | is-not-empty) {
         print -e $"=== system FAILED ===\n($failed)"
         exit $EXIT_FAILURES
     }
+
     log-info $"($what) done"
 }
 
@@ -95,6 +100,7 @@ def packages-wanted [names: list<string>]: nothing -> list<string> {
     let installed = ^pacman -Qq | lines
     let plain = $names | where $it not-in $groups.group
     let missing = if ($plain | is-empty) { [] } else { ^pacman -T ...$plain | complete | get stdout | lines }
+
     $missing ++ ($groups | where name not-in $installed | get name | uniq)
 }
 
@@ -103,6 +109,7 @@ def --wrapped pacman-try [...args: string]: nothing -> record {
     let err = mktemp --tmpdir
     let code = try { ^pacman ...$args e> $err; 0 } catch {|e| $e.exit_code? | default 1 }
     let text = open --raw $err
+
     rm --force $err
     if ($text | is-not-empty) { print -e --no-newline $text }
     let ok = $code == 0
@@ -119,6 +126,7 @@ export def pacman-failure [what: string, args: list<string>, code: int, stderr: 
 # EXIT_ABORTED when a download never got through, EXIT_FAILURES on any other error.
 def --wrapped pacman-retry [what: string, tries: int, ...args: string]: nothing -> nothing {
     mut try = 1
+
     loop {
         let r = pacman-try ...$args
         if $r.ok { return }
@@ -126,8 +134,10 @@ def --wrapped pacman-retry [what: string, tries: int, ...args: string]: nothing 
         if $try >= $tries { fail (pacman-failure $what $args $r.code $r.text --tries $tries); exit $EXIT_ABORTED }
         let wait = [($DOWNLOAD_BACKOFF_STEP * $try) $DOWNLOAD_BACKOFF_MAX] | math min
         let why = if $r.refused { "the mirror refused it (403/429), likely a rate ban, so waiting it out" } else { "the network or a mirror dropped" }
+
         log-warn $"($what): download failed, ($why), try ($try)/($tries), again in ($wait)"
         sleep $wait
+
         $try += 1
     }
 }
@@ -167,21 +177,26 @@ export def step-guarded [step: string, failures: path, body: closure]: nothing -
 def stages-run [stage: string, secrets: path, unattended: bool, force: bool, yes: bool]: nothing -> table {
     let entry = $SYSTEM_REPO | path join $ENTRY
     mut rows = []
+
     for step in ($STAGES | get $stage) {
         if ($rows | any { $in.code == $EXIT_ABORTED }) { break }
         "" | save --force $FAILURES
         let flags = [--unattended=($unattended)] ++ (if $step == "config" { [--force=($force)] } else { [--yes=($yes)] })
+
         let code = span $"stage ($step)" {} {
             try {
                 if $step == "config" { open --raw $secrets | ^$NU_ROOT --no-config-file $entry $step ...$flags } else { ^$NU_ROOT --no-config-file $entry $step ...$flags }
                 0
             } catch {|e| $e.exit_code? | default 1 }
         }
+
         if $code in [0 $EXIT_PENDING] { crash-retire $"system ($step)" }
         let lines = file-lines $FAILURES
         let lines = if $step == "packages" and $code != 0 and ($lines | is-empty) { [$"($PACKAGES_FAILED): exited ($code)"] } else { $lines }
+
         $rows = $rows | append {stage: $step, code: $code, failures: $lines}
     }
+
     $rows
 }
 
@@ -205,12 +220,15 @@ export def packages-culprits [targets: list<string>, probe: closure]: nothing ->
 export def packages-resolve [targets: list<string>, probe: closure]: nothing -> record {
     mut kept = $targets
     mut dropped = []
+
     while ($kept | is-not-empty) {
         let current = $kept
         let r = do $probe $current
+
         if $r.ok { break }
         let found = sync-errors-parse $r.output
         let direct = $found.unsatisfied | where by in $current
+
         let gone = if ($found.not_found | is-not-empty) {
             $found.not_found | each {|n| {name: $n, why: $NOT_ON_MIRROR} }
         } else if ($direct | is-not-empty) {
@@ -219,11 +237,13 @@ export def packages-resolve [targets: list<string>, probe: closure]: nothing -> 
             let deps = $found.unsatisfied | each { $"($in.dep) \(for ($in.by)\)" } | str join ", "
             packages-culprits $current $probe | each {|n| {name: $n, why: $"pulls in ($deps), which no repo has"} }
         } else { [] }
+
         let gone = $gone | where name in $current | uniq-by name
         if ($gone | is-empty) { break }
         $dropped = $dropped ++ $gone
         $kept = $current | where $it not-in $gone.name
     }
+
     {kept: $kept, dropped: $dropped}
 }
 
@@ -242,7 +262,7 @@ def module-system [ctx: record, id: string, --packages-unchecked]: nothing -> bo
 
 # Never --wrapped: nu evaluates a wrapped main's `--flag=(expr)` arguments before its body runs, as root here.
 def main [] {
-    error make {msg: $"system-apply.nu <apply|install|config|packages|module|migrate|set>"}
+    error make {msg: $"system-apply.nu <apply|install|config|packages|module|migrate|set|adduser|banner-clear|banner-pending-clear>"}
 }
 
 # apply <sha> <install|config|sync> [run id]: unpack repo and secrets from stdin, run the stage's steps, report in
@@ -257,6 +277,7 @@ def "main apply" [sha: string, stage: string, run?: string, --unattended, --forc
     log-debug $"system ($stage) for the run ($run)" {kind: run, target: $stage, user_run: $run}
     # gone until every step ended, so an interrupted run never vouches for steps it did not run
     rm --force $SYSTEM_STAGES
+
     let rows = try {
         tmp-dir-run --parent $RUN_TMP {|work|
             # the working tree, uncommitted edits included: the root prompt is the gate, not a commit
@@ -265,6 +286,7 @@ def "main apply" [sha: string, stage: string, run?: string, --unattended, --forc
             stages-run $stage ($work | path join secrets.tar) $unattended $force $yes
         }
     } catch {|e| run-journal; error make $e }
+
     {run: $run, root_run: $env.DOT_RUN_ID, stages: $rows} | to nuon | save-atomic $SYSTEM_STAGES
     run-journal
     exit (stages-exit $rows.code)
@@ -275,14 +297,17 @@ def "main set" [target: string, value: string, --default]: nothing -> nothing {
     let repo = repo-guard
     locked
     run-open "system set"
+
     let ok = try {
         let module = root-store $repo $target (if $default { null } else { $value | from json }) $default
         log-info $"set ($target)"
+
         if $module == null { true } else {
             let ctx = pipeline-load $repo system
             if "system" in (module-get $ctx $module).verbs { module-system $ctx $module } else { true }
         }
     } catch {|e| run-journal; error make $e }
+
     run-journal
     if not $ok { exit $EXIT_FAILURES }
 }
@@ -297,20 +322,24 @@ def root-file [file: any]: nothing -> path {
 # Stores target in root's file: the module whose option it is, null for a platform key.
 def root-store [repo: path, target: string, value: any, default: bool]: nothing -> any {
     let cell = platform-target $target
+
     if $cell != null {
         let file = root-file (platform-load $repo).file
         let update = platform-update $repo $file $cell $value
         if $update.updated != $update.text { $update.updated | save-atomic $file }
         return null
     }
+
     let parts = option-target-parse $target
     if $parts == null { error make {msg: $"set: ($target) names no option"} }
     let ctx = pipeline-load $repo system
     let m = module-get $ctx $parts.mod
     let file = root-file $ctx.platform.options_file
     let spec = option-store-check $m $parts.key $value $default $m.selected {name: "platform", file: $file}
+
     if $spec.scope != "machine" { error make {msg: $"set: ($target) is a user option, the profile's"} }
     options-file-set $file [$parts.mod $parts.key] $value --remove=$default
+
     $parts.mod
 }
 
@@ -334,57 +363,72 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     # a power cut mid-transaction leaves the lock, and every retry boot would fail on it
     if ($PACMAN_LOCK | path exists) and not (process-running pacman) { rm --force $PACMAN_LOCK }
     let declared = modules-packages $repo $ctx.modules $ctx.platform
+
     # at a terminal a lab outage skips the packages now, not after DOWNLOAD_TRIES warnings; unattended waits it out
     if not $unattended and not $offline and $ctx.platform.facts.homelab? == true and (mirror-silent) {
         log-warn $"the homelab mirror ($HOMELAB.mirror.lsck0) does not answer: packages skipped, what needs a new one stays pending until a dot sync once it does"
         exit $EXIT_PENDING
     }
+
     pacman-retry "the database sync" (if $offline { $OFFLINE_TRIES } else { $DOWNLOAD_TRIES }) -Syy --noconfirm
+
     # one package the mirror cannot resolve drops only itself and what needs it, never the whole pass
     let probe = {|targets|
         let r = with-env {LC_ALL: C} { ^pacman -Sp --noconfirm --print-format "%n" ...$targets | complete }
         {ok: ($r.exit_code == 0), output: ($r.stdout + $r.stderr | lines)}
     }
+
     let resolved = packages-resolve $declared.pacman $probe
+
     for d in ($resolved.dropped | where why != $NOT_ON_MIRROR) {
         fail $"($d.name): ($d.why), left out of this pass; what needs it stays pending"
     }
+
     let built = if ($LSCK0_DB | path exists) { ls $LSCK0_DB | get 0.modified } else { null }
     let missing = $resolved.dropped | where why == $NOT_ON_MIRROR | get name
     # base/pacman leaves [lsck0] out while the lab does not answer: what only it carries waits, its ask times kept
     let lsck0_on = open --raw $PACMAN_CONF | lines | any {|l| ($l | str trim) == $LSCK0_SECTION }
+
     let absent = if $lsck0_on { mirror-awaited $missing (ledger-get $LEDGER_AWAITED) $built (date now) } else {
         {awaited: $missing, failed: [], record: (ledger-get $LEDGER_AWAITED)}
     }
+
     ledger-set $LEDGER_AWAITED $absent.record
     for name in $absent.failed { fail $"($NOT_ON_MIRROR): ($name) \(no build since it was first asked for carries it: a typo, or its build failed\)" }
+
     if not $lsck0_on and ($absent.awaited | is-not-empty) {
         log-note $"[lsck0] left out while the homelab mirror does not answer: ($absent.awaited | str join ' ') wait for it, then dot sync"
     } else if ($absent.awaited | is-not-empty) {
         log-note $"($NOT_ON_MIRROR) yet, newer than its last build: ($absent.awaited | str join ' '); the next weekly build \(Sunday\) brings them, then dot sync"
     }
+
     let available = $resolved.kept
     let wanted = packages-wanted $available
+
     log-info $"sources: ($available | length) packages, ($wanted | length) to install in one pass, ($resolved.dropped | length) left out"
     # -uu moves pacstrap's packages onto the snapshot and a pin back onto an older one; --ask 4 replaces old names
     let upgrade = if $unattended or ($ctx.platform.facts.lsck0_snapshot | is-not-empty) { "-Suu" } else { "-Su" }
     pacman-retry "the install pass" $DOWNLOAD_TRIES $upgrade --needed --noconfirm --ask 4 ...$wanted
     date now | format date '%+' | save --force $INSTALL_PASS_FILE
+
     # a machine off the lab syncs without [lsck0] (base/pacman's lsck0-drop), so it has no database to record
     if ($LSCK0_DB | path exists) {
         let synced = ls $LSCK0_DB | get 0.modified | date to-timezone UTC | format date '%FT%TZ'
         ledger-set snapshot [$"($ctx.platform.facts.lsck0_snapshot | default latest) ($synced) (open --raw $LSCK0_DB | hash sha256)"]
     }
+
     if ($declared.incomplete | is-not-empty) {
         fail $"ledger: not removing dropped packages, these modules declare none: ($declared.incomplete | str join ' ')"
     } else {
         try { ledger-packages $declared.pacman $yes } catch {|e| fail $"ledger: removing dropped packages: ($e.msg)" }
     }
+
     if ($declared.nix | is-not-empty) and (which nix | is-not-empty) {
         try { ^systemctl enable --now nix-daemon.socket } catch { fail "nix-daemon.socket" }
         # nix ships no /nix/store and a user's first call fails on it
         if not ("/nix/store" | path exists) { ^install -d -o root -g nixbld -m 1775 /nix/store }
     }
+
     # again now its packages are in: config leaves base/pacman out, so what its inputs gate is planned only here
     for id in ((phase-ids $ctx early) ++ (phase-ids $ctx install)) { module-system $ctx $id | ignore }
     failures-end install
@@ -415,21 +459,26 @@ def config-run [repo: path, force: bool]: nothing -> nothing {
     # a pending migration converts root's state before any verb reads it, also without a sync
     migrations-run $repo system | ignore
     let ctx = pipeline-load $repo system --progress
+
     let run = tmp-dir-run --parent $RUN_TMP {|secrets|
         ^tar -x --no-same-owner --no-same-permissions -C $secrets -f -
         let allowed = system-secrets $repo $ctx.platform.facts.wireguard?
+
         let handed = ^find $secrets -mindepth 1 ! -type d -print0 | split row (char nul) | where $it != ""
             | each {|f| {name: ($f | path relative-to $secrets), type: ($f | path type)} }
+
         secrets-refused $handed $allowed | each { rm --force ($secrets | path join $in) } | ignore
         secrets-record $secrets
         $env.DOTFILES_SECRETS = $secrets
         let early = phase-ids $ctx early
         let planned = pipeline-plan $ctx system [] $force --progress | where id not-in $early
         let results = pipeline-apply $ctx $planned system 1
+
         # the install stage holds the early modules' lines
         pending-save $planned.id $results --full --keep $early
         {results: $results, waiting: ($results | any { $in.pending? != null })}
     }
+
     # once a link (before generation 639): save-atomic would write through it into the repo copy
     if (path-kind $ADDUSER_BIN) == "symlink" { rm $ADDUSER_BIN }
     adduser-wrapper $NU_ROOT ($SYSTEM_REPO | path join $ENTRY) | save-atomic $ADDUSER_BIN --mode 755
@@ -449,9 +498,11 @@ def "main packages" [--yes, --unattended]: nothing -> nothing {
 def packages-run [repo: path, yes: bool]: nothing -> nothing {
     let ctx = pipeline-load $repo system
     let declared = modules-packages $repo $ctx.modules $ctx.platform
+
     if ($declared.incomplete | is-not-empty) {
         error make {msg: $"not removing anything, these modules declare no packages right now: ($declared.incomplete | str join ' ')"}
     }
+
     let found = packages-convergence $declared.pacman $ctx.platform.packages_keep
     if ($found.remove | is-empty) { return }
     print $"not declared by any module: ($found.remove | str join ' ')"
@@ -498,34 +549,45 @@ def "main adduser" [name: string, profile?: string]: nothing -> nothing {
     let repo = repo-guard
     if not ($name =~ $USERNAME_PATTERN) { error make {msg: $"invalid name '($name)', expected ($USERNAME_PATTERN)"} }
     let profiles = profile-names $repo | append $PROFILE_CUSTOM
+
     let picked = if $profile != null { $profile } else if (is-terminal --stdin) {
         print -e $"profiles: ($profiles | str join ' ')"
         input $"profile for ($name) [($PROFILE_CUSTOM)]: " | default --empty $PROFILE_CUSTOM
     } else { $PROFILE_CUSTOM }
+
     if $picked not-in $profiles { error make {msg: $"unknown profile '($picked)', one of: ($profiles | str join ' ')"} }
     let existing = ^id -u $name | complete
+
     if $existing.exit_code == 0 and ($existing.stdout | str trim | into int) < $LOGIN_UID_MIN {
         error make {msg: $"($name) is a system account, not a login to add"}
     }
+
     if $existing.exit_code != 0 { ^useradd -m -s /usr/bin/zsh $name }
     if (^passwd -S $name | split row " " | get 1) != "P" { ^passwd $name }
     let home = ^getent passwd $name | split row ":" | get 5
     let checkout = $home | path join projects arch-dotfiles
+
     if not ($checkout | path join .git | path exists) {
         let dotfiles_url = bootstrap-const $repo DOTFILES_URL
         let key_file = bootstrap-const $repo SIGNING_KEY_FILE
         let fingerprint = bootstrap-const $repo SIGNING_KEY_FINGERPRINT $FINGERPRINT_VALUE
+
         ^runuser -u $name -- git clone --filter=blob:none $dotfiles_url $checkout
         let signer = signature-signer ($repo | path join $key_file) [git -C $checkout verify-commit --raw HEAD] --as $name
+
         if $signer != $fingerprint {
-            rm --recursive --force $checkout
+            # as the login: its home's paths are its own, a swapped-in symlink would aim root's delete elsewhere
+            ^runuser -u $name -- rm --recursive --force $checkout
             error make {msg: $"($dotfiles_url) HEAD is not signed by ($fingerprint), refusing it"}
         }
     }
+
     let live = $home | path join .config dotfiles profile.nuon
+
     if $picked != $PROFILE_CUSTOM and not ($live | path exists) {
         ^runuser -u $name -- install -Dm644 (profile-file $checkout $picked) $live
     }
+
     # root's copy: the login can write its own checkout
     profile-owner-grant $name (profile-file-capabilities (profile-file $repo $picked))
     ^systemd-run --quiet --wait --pipe --collect $"--uid=($name)" -p PAMName=login -p $"WorkingDirectory=($checkout)" nu --no-config-file scripts/dot.nu apply --packages --user

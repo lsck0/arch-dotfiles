@@ -10,6 +10,7 @@ def preferences []: nothing -> record {
     # declared every run: a key declared only while missing is dropped, and so deleted, by the next run
     let seen = $current.preferences?.onboarding?.lastSeenVersion? | default $installed
     let seen = if $seen == null { [] } else { [(json-set [preferences onboarding lastSeenVersion] $seen)] }
+
     json-merge $file ([
         (json-set [preferences font codeFont] (font-load).mono)
         # bruno validates telemetry as an object; a bare boolean fails every save

@@ -6,15 +6,18 @@ NS=protonvpn
 RUN=/usr/local/lib/protonvpn-netns/run
 
 name=${0##*/}
+
 if [ "$name" = mpv-stream ]; then
     set -- /usr/bin/mpv --ytdl=yes "$@"
 else
     set -- "/usr/bin/$name" "$@"
 fi
+
 # already inside (ani-cli's yt-dlp): a second sudo would fail
 if [ "$(ip netns identify 2> /dev/null)" = "$NS" ]; then
     exec "$@"
 fi
+
 # the namespace entry is a wheel-only sudo rule: say so instead of sudo's "a password is required"
 case " $(id -nG) " in
     *" wheel "*) ;;
@@ -23,4 +26,5 @@ case " $(id -nG) " in
         exit 1
         ;;
 esac
+
 exec sudo -n "$RUN" "$@"

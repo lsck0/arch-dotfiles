@@ -58,9 +58,11 @@ const BUILDER_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOkq0a1b2c3d4e5f6 deskt
 def rendered-values [text: string]: nothing -> record {
     let dir = mktemp --directory
     let file = $dir | path join homelab.nu
+
     $text | save $file
     let values = ^nu --no-config-file -c $"use ($file) [HOMELAB]; $HOMELAB | to nuon" | from nuon
     rm --recursive --force $dir
+
     $values
 }
 
@@ -69,6 +71,7 @@ def render-cases []: nothing -> nothing {
     assert equal (rendered-values $text) $WANT $"render: (rendered-values $text | to nuon)"
     let reordered = $LAB | update zones { transpose zone z | reverse | transpose --header-row --as-record }
     assert equal (homelab-render $reordered) $text "render: the zones' order changes the output"
+
     let refused = [
         [name lab];
         [schema ($LAB | update schema 2)]
@@ -84,9 +87,11 @@ def render-cases []: nothing -> nothing {
         [lsck0 ($LAB | update mirror.lsck0 "http://mirror.lab.test/x86_64")]
         [subnet ($LAB | update zones.internal.subnet "10.9.0.0/20")]
     ]
+
     for c in $refused {
         assert not (try { homelab-render $c.lab; true } catch { false }) $"render: ($c.name) rendered"
     }
+
     assert equal (homelab-subnet-glob "10.0.0.0/8") "10.*" "glob: 10.0.0.0/8"
     let tokens = rendered-values (homelab-render ($LAB | update nas {|n| $n.nas | insert tokens "//10.9.0.5/lab-tokens" }))
     assert equal $tokens.nas.tokens "//10.9.0.5/lab-tokens" "render: nas.tokens"
@@ -100,6 +105,7 @@ def builder-cases []: nothing -> nothing {
     assert equal (rendered-values (homelab-render $lab)).builder {ip: "10.9.0.102", key: null} "builder: no key"
     let keyed = rendered-values (homelab-render $lab {desktop-worker-key: $BUILDER_KEY, other: "x"})
     assert equal $keyed.builder {ip: "10.9.0.102", key: $BUILDER_KEY} "builder: the published key"
+
     let refused = [
         [name lab keys];
         [two-builders ($lab | update guests {a: $BUILDER, b: ($BUILDER | update ip "10.9.0.104")}) null]
@@ -108,6 +114,7 @@ def builder-cases []: nothing -> nothing {
         [two-lines $lab {desktop-worker-key: $"($BUILDER_KEY)\nssh-ed25519 AAAA x"}]
         [option-injection $lab {desktop-worker-key: $"command=\"sh\" ($BUILDER_KEY)"}]
     ]
+
     for c in $refused {
         assert not (try { homelab-render $c.lab $c.keys; true } catch { false }) $"builder: ($c.name) rendered"
     }
@@ -117,6 +124,7 @@ def wazuh-cases []: nothing -> nothing {
     let wazuh = {manager: "10.9.0.101", events: 1514, enrollment: 1515, version: "4.14.10", secret: "wazuh-enrollment-password"}
     assert equal (rendered-values (homelab-render ($LAB | insert wazuh $wazuh))).wazuh $wazuh "wazuh: the manager"
     assert equal (rendered-values (homelab-render ($LAB | insert wazuh null))).wazuh null "wazuh: none"
+
     let refused = [
         [name value];
         [host ($wazuh | update manager "wazuh.lab.test")]
@@ -125,6 +133,7 @@ def wazuh-cases []: nothing -> nothing {
         [version ($wazuh | update version "4.14")]
         [secret-path ($wazuh | update secret "../ssh/private.asc")]
     ]
+
     for c in $refused {
         assert not (try { homelab-render ($LAB | insert wazuh $c.value); true } catch { false }) $"wazuh: ($c.name) rendered"
     }
@@ -134,6 +143,7 @@ def stale-cases []: nothing -> nothing {
     let dir = mktemp --directory
     let repo = $dir | path join repo
     let lab = $dir | path join lab.json
+
     mkdir ($repo | path join platforms)
     $LAB | to json | save $lab
     assert (homelab-stale $repo $lab) "stale: a missing file is not stale"
@@ -153,12 +163,15 @@ def behind-cases []: nothing -> nothing {
     let dir = mktemp --directory
     let repo = $dir | path join repo
     let lab = $dir | path join lab.json
+
     mkdir ($repo | path join platforms)
+
     let commit = {|date|
         with-env {GIT_COMMITTER_DATE: $date, GIT_AUTHOR_DATE: $date} {
             ^git -C $dir -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet --allow-empty-message -m "" -- $lab
         }
     }
+
     ^git -C $dir init --quiet
     $LAB | to json | save $lab
     ^git -C $dir add $lab
@@ -169,6 +182,7 @@ def behind-cases []: nothing -> nothing {
     homelab-write $repo $lab
     let file = $repo | path join $HOMELAB_FILE
     let newer = open --raw $file
+
     assert str contains $newer 'HOMELAB_SOURCE = "2026-02-01T00:00:00+00:00"' "behind: the date is not recorded"
     ^git -C $dir reset --quiet --hard $old
     assert not (homelab-stale $repo $lab) "behind: an older checkout is stale"
@@ -203,8 +217,10 @@ def signer-case []: nothing -> nothing {
     let home = mktemp --directory
     let shown = do { ^gpg --homedir $home --show-keys --with-colons ($REPO | path join $ARCHREPO_KEY) } | complete
     let fingerprint = $shown.stdout | lines | parse "fpr:{rest}" | get 0.rest | split row ":" | get 8
+
     rm --recursive --force $home
     assert equal $fingerprint $HOMELAB.mirror.isoSigner $"($ARCHREPO_KEY) is ($fingerprint), the lab's signer ($HOMELAB.mirror.isoSigner)"
+
     for doc in $SIGNER_DOCS {
         assert (open --raw ($REPO | path join $doc) | str contains $HOMELAB.mirror.isoSigner) $"($doc) does not pin the iso signer"
     }

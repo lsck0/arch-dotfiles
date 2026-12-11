@@ -25,6 +25,7 @@ def exec-cases [dir: path]: nothing -> nothing {
     wants "absent exec" $absent.error [$"($ABSENT) not installed" "no package known"]
     # setsid's line per LC_MESSAGES: a missing argv[0] is named in any language, and only on setsid's own exit code
     let german = "konnte nicht ausgef\u{fc}hrt werden"
+
     let execs = [
         [what command exit_code output wants];
         ["absent, package known" "lsusb -d 1050:" 127 "setsid: failed to execute lsusb: No such file or directory" "lsusb not installed (usbutils)"]
@@ -35,12 +36,15 @@ def exec-cases [dir: path]: nothing -> nothing {
         ["a step's nu, not the step" "step lsusb" 127 $"setsid: nu ($german): Datei oder Verzeichnis nicht gefunden" "`step lsusb` exited 127"]
         ["a JVM's exception, not its frames" "coursier bootstrap" 1 "Exception in thread \"main\" java.io.IOException: no route\n\tat a.B.c(B.java:1)\nCaused by: java.net.ConnectException: refused\n\tat d.E.f(Unknown Source)\n\t... 3 more" "exited 1: Exception in thread \"main\" java.io.IOException: no route / Caused by: java.net.ConnectException: refused"]
     ]
+
     for e in $execs { wants $e.what (cause-text (cause-from-output $e.command $e.exit_code $e.output)) [$e.wants] }
+
     # the real setsid under a German locale, where the machine has one
     if (^locale -a | lines | any { $in =~ '^de_DE\.(?i:utf-?8)$' }) {
         let real = with-env {LC_ALL: "de_DE.UTF-8", LANGUAGE: "de"} { ^setsid --wait $ABSENT --flag | complete }
         wants "absent, setsid's own German" (cause-text (cause-from-output $"($ABSENT) --flag" $real.exit_code $real.stderr)) [$"($ABSENT) not installed"]
     }
+
     assert equal (with-env {DOT_PACMAN_SYNC_DIR: $dir} { command-package lsusb }) $FILES_DB_MISSING "a sync dir without a files db answered a package"
 }
 
@@ -51,6 +55,7 @@ def step-cases [dir: path]: nothing -> nothing {
         "export def probe-made [] { error make {msg: 'the module says why'} }"
         "export def probe-tail [] { ^sh -c 'echo last words >&2; exit 6' }"
     ] | str join "\n" | save --force ($dir | path join mod.nu)
+
     let exited = apply-module [(action step probe-exit [])] $dir user | first
     wants "step exiting" $exited.error ["`sh -c 'echo again >&2; exit 5'`" "exited 5" "again" "mod.nu:1"]
     let tail = apply-module [(action step probe-tail [])] $dir user | first
@@ -77,6 +82,7 @@ def wrapped-cases []: nothing -> nothing {
         " 122 |     }"
         "     `----"
     ] | str join "\n"
+
     let text = cause-text (cause-from-output "step prefetch" 1 $output)
     wants "error mid-line" $text ["1 tools are not installed after the restore (:MasonLog, :checkhealth nvim- treesitter): mason/gopls" "All binaries downloaded to /home/u/typst-preview/"]
     for junk in ["^^^" "122 |" "`----"] { assert not ($text | str contains $junk) $"error mid-line: ($text | to nuon) carries the snippet's ($junk | to nuon)" }
@@ -87,6 +93,7 @@ def caught-cases [dir: path]: nothing -> nothing {
     $"export def unlock [] {\n    if true { ^($ABSENT) -d 1050: | complete }\n}\nexport def code [] {\n    ^sh -c 'exit 7'\n    print unreachable\n}\n" | save --force $file
     let src = $"use ($file | to nuon) [unlock code]; use cause.nu [cause-from-error cause-text]\n"
     let run = {|call| ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"($src)try { ($call) } catch {|e| print $\"cause: \(cause-text \(cause-from-error $e\)\)\" }" | str trim }
+
     wants "caught absent" (do $run unlock) [$"($ABSENT) not installed" "caught.nu:2"]
     wants "caught exit" (do $run code) ["`sh -c 'exit 7'`" "exited 7" "caught.nu:5"]
 }
@@ -96,6 +103,7 @@ def tty-cases [dir: path]: nothing -> nothing {
     let file = $dir | path join tty.nu
     $"export def code [] {\n    ^sh -c 'exit 7'\n    print unreachable\n}\nexport def absent [] {\n    ^($ABSENT) -d 1050:\n}\n" | save --force $file
     let probe = $dir | path join tty-probe.nu
+
     [
         $"use ($file | to nuon) [code absent]"
         "use cause.nu [cause-from-error cause-text]"
@@ -103,9 +111,11 @@ def tty-cases [dir: path]: nothing -> nothing {
         "try { code } catch {|e| shown $e }"
         "try { absent } catch {|e| shown $e }"
     ] | str join "\n" | save --force $probe
+
     let run = ^script -qe -c $"($nu.current-exe) --no-config-file -I ($env.FILE_PWD) ($probe)" /dev/null | complete
     # a terminal title nushell sets can lead a line: the probe's lines are found by their markers
     let out = $run.stdout | ansi strip | lines
+
     assert equal ($out | where $it =~ 'fancy=true and true$' | length) 2 $"the probe did not render for a tty, exit ($run.exit_code): ($out | to nuon)"
     let causes = $out | parse --regex 'cause: (?<text>.*?)\s*$' | get text
     wants "tty exit" ($causes | get --optional 0 | default "") ["`sh -c 'exit 7'`" "exited 7" "tty.nu:2"]
@@ -118,6 +128,7 @@ def hint-cases []: nothing -> nothing {
     wants "linked, off PATH" (cause-text $linked) ["fence not on PATH" "~/.local/bin"]
     # nushell's own wording for a file it may not read
     let denied: string = try { open --raw /etc/shadow | ignore; "" } catch {|e| cause-text (cause-from-error $e) }
+
     let cases = [
         [text class fix];
         ["lsusb not installed (usbutils) (at configs/base/yubikey/yubikey.nu:242)" missing $PACKAGES_FIX]
@@ -147,6 +158,7 @@ def hint-cases []: nothing -> nothing {
         ["plain failure nobody classified" null null]
         ["`aa-status` exited 4 (at configs/base/apparmor/mod.nu:12)" null null]
     ]
+
     for c in $cases {
         let h = cause-hint $c.text
         assert equal ($h.class? | default null) $c.class $"hint of ($c.text | to nuon): class ($h.class? | to nuon), wants ($c.class | to nuon)"
@@ -166,7 +178,9 @@ def group-cases []: nothing -> nothing {
         "base/a link/exec x: a not installed (pkg-a); fix: dot apply --packages"
         "base/f"
     ]
+
     let got = failures-group $lines
+
     let expected = [
         "dot secrets unlock: secrets are locked; fix: dot secrets unlock (YubiKey)"
         "2 modules (base/a base/c): not installed: a (pkg-a), c (pkg-c); fix: dot apply --packages"
@@ -175,17 +189,22 @@ def group-cases []: nothing -> nothing {
         "base/f"
         "system layer config: sudo exited 1, root recorded no failure; fix: dot apply --system at a terminal"
     ]
+
     assert equal $got $expected "grouping"
+
     let units = failures-group [
         "base/b link/step y: Job for b.service failed; fix: journalctl -u b.service -b"
         "base/g link/step y: Job for g.service failed; fix: journalctl -u g.service -b"
     ]
+
     assert equal $units ["2 modules (base/b base/g): units failing to start: b.service, g.service; fix: journalctl -u <unit> -b"] $"unit group: ($units | to nuon)"
     let p = failure-parse "base/a link/update ~/.config/a: `x` exited 1: a: b; fix: do this"
     assert equal $p {subject: base/a, where: "link/update ~/.config/a", text: "`x` exited 1: a: b", fix: "do this"} $"parse: ($p | to nuon)"
+
     let systems = [
         ["base/boot system/step commit: x" true] ["system layer pacman the install pass: y" true] ["base/x link/eval: z" false] ["dot secrets unlock: w" false]
     ]
+
     for s in $systems { assert equal (failure-is-system $s.0) $s.1 $"failure-is-system ($s.0)" }
 }
 
@@ -193,6 +212,7 @@ def group-cases []: nothing -> nothing {
 def crash-cases [dir: path]: nothing -> nothing {
     let state = $dir | path join state
     let file = $dir | path join crashing.nu
+
     "export def crash [] {\n    ^sh -c 'echo the crash reason >&2; exit 4'\n    print unreachable\n}\n" | save --force $file
     let call = $"use ($file | to nuon) [crash]; use cli.nu [guarded]; guarded probe --read-only { crash }"
     # FORCE_COLOR: the rendered error as a terminal run gets it
@@ -219,21 +239,27 @@ export def reinstall-fixture [dir: path]: nothing -> record {
         "failures: FAILURES.config from 2026-10-30 18:39, 32: dot secrets unlock: External command failed system layer: config base/apparmor base/boot/sbctl base/fwupd base/lact base/networkmanager base/plymouth (+24 more)"
         "install pacman: the install pass failed"
     ]
+
     let file = $dir | path join yubikey.nu
     "export def yubikey-unlock [] {\n    if (^lsusb -d 1050: | complete).exit_code == 0 { print plugged }\n}\n" | save --force $file
+
     # PATH without lsusb, as on the fresh laptop
     let unlock = ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"use ($file | to nuon) [yubikey-unlock]; use cause.nu [cause-from-error cause-text failure-line]
 with-env {PATH: []} { try { yubikey-unlock } catch {|e| print \(failure-line 'dot secrets unlock' null \(cause-text \(cause-from-error $e\)\)\) } }" | str trim
+
     let missing = [
         [base/apparmor aa-enabled apparmor] [base/boot/sbctl sbctl sbctl] [base/fwupd fwupdmgr fwupd] [base/lact lact lact]
         [base/networkmanager nmcli networkmanager] [base/plymouth plymouth-set-default-theme plymouth]
     ] ++ (1..24 | each {|i| [$"desktop/m($i)" $"tool($i)" $"pkg($i)"] })
+
     let modules = $missing | each {|m|
         let text = cause-text (cause-from-output $"($m.1) --version" 127 $"setsid: failed to execute ($m.1): No such file or directory") | str replace "no package known" $m.2
         module-failure {id: $m.0, outcomes: [{ok: false, kind: exec, target: $"($m.1) setup", error: $text}], error: $text} system false
     }
+
     let install = pacman-failure "the install pass" [-Su --needed --noconfirm --ask 4 base linux sbctl fwupd] 1 "resolving dependencies...\nwarning: cannot resolve \"libjcat\", a dependency of \"fwupd\"\nerror: failed to prepare transaction (could not satisfy dependencies)\n:: unable to satisfy dependency 'libjcat' required by fwupd\n"
     let config = [$unlock ...$modules]
+
     {before: $before, config: $config, after_config: (failures-group $config), after_install: (failures-group [$install])}
 }
 
@@ -255,13 +281,16 @@ def reinstall-cases [dir: path]: nothing -> nothing {
 def files-db-seed [dir: path]: nothing -> path {
     let sync = $dir | path join pacman sync
     let package = $dir | path join pacman-src usbutils-018-1
+
     mkdir $sync $package
     "%NAME%\nusbutils\n\n%VERSION%\n018-1\n" | save ($package | path join desc)
     "%FILES%\nusr/\nusr/bin/\nusr/bin/lsusb\n" | save ($package | path join files)
+
     # pacman refuses an unsigned database of a repo wanting a signature (lsck0), so each gets the package
     for repo in (^pacman-conf --repo-list | lines) {
         ^tar --create --gzip --file ($sync | path join $"($repo).files") --directory ($package | path dirname) ($package | path basename)
     }
+
     $sync
 }
 
@@ -270,11 +299,13 @@ def main [--show] {
     $env.DOT_PACMAN_SYNC_DIR = files-db-seed $dir
     # command-package keeps its answers under the cache dir: the test's own, never the user's
     $env.XDG_CACHE_HOME = $dir | path join cache
+
     if $show {
         print (reinstall-fixture $dir | to yaml)
         rm --recursive --force $dir
         return
     }
+
     exec-cases $dir
     step-cases $dir
     caught-cases $dir

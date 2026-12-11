@@ -32,6 +32,7 @@ export def link [cfg: record] {
     let want = wine-keys $cfg.dpi
     let current = if ($file | path exists) { open $file | get --optional wine | default {} } else { {} }
     let set = $want | columns | all {|k| ($current | get --optional $k) == ($want | get $k) }
+
     step wine-dpi $file ($cfg.dpi | into string) --done=$set
 }
 

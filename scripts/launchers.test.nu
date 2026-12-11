@@ -2,6 +2,7 @@
 # Every argument arrives as typed: a nu `def --wrapped main` would run a --flag=(expr) value and requote others.
 
 use std/assert
+use checks.nu [stubs-save]
 
 const REPO = path self ..
 const PRINT = "#!/bin/sh\nprintf '%s\\n' \"$@\"\n"
@@ -30,11 +31,13 @@ def launcher [file: path, swap: list<string>, work: path]: nothing -> path {
     let source = $REPO | path join $file
     if ($swap | is-empty) { return $source }
     let copy = $work | path join ($file | path basename)
+
     $swap | reduce --fold (open --raw $source) {|target, text|
         assert str contains $text $target $"($file) no longer names ($target)"
         $text | str replace --all $target ($work | path join bin target)
     } | save --force $copy
     chmod +x $copy
+
     $copy
 }
 
@@ -49,14 +52,12 @@ def main [] {
     let work = mktemp --directory
     let marker = $work | path join evaluated
     let bin = $work | path join bin
-    mkdir $bin
-    for stub in ($STUBS | transpose name text) {
-        $stub.text | save ($bin | path join $stub.name)
-        chmod +x ($bin | path join $stub.name)
-    }
+    stubs-save $bin $STUBS
+
     let args = hostile $marker
     let command = [$COMMAND $COMMAND_FORMAT]
     let start = $REPO | path join configs creating blender scripts mcp-start.py
+
     let cases = [
         [file swap given tail env];
         [configs/core/yt-dlp/scripts/yt-dlp.sh [/usr/local/bin/yt-dlp] $args $args {}]
@@ -73,8 +74,10 @@ def main [] {
         [configs/desktop/ghostty/scripts/ghostty-window.sh [] $args $args {}]
         [configs/desktop/ghostty/scripts/ghostty-window.sh [] (["--title=two words" "--working-directory=/a b" -e] ++ $command ++ ["--title=kept" -e]) ([--title "two words" --directory "/a b"] ++ $command ++ ["--title=kept" -e]) {}]
     ]
+
     mkdir ($work | path join .ZAP)
     touch ($work | path join .ZAP mcp.properties)
+
     try {
         for case in $cases {
             let run = with-env ({PATH: $"($bin):/usr/bin", HOME: $work} | merge $case.env) {

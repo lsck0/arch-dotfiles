@@ -17,6 +17,7 @@ def check [work: path]: nothing -> nothing {
     let checkout = $work | path join checkout
     let copy = $work | path join copy
     let secrets = $checkout | path join $SECRETS_PREFIX
+
     mkdir ($checkout | path join ($ENTRY | path dirname)) ($secrets | path join shell)
     "" | save ($checkout | path join $ENTRY)
     "export def system [cfg: record] { [] }\n" | save ($secrets | path join shell mod.nu)
@@ -32,12 +33,14 @@ def check [work: path]: nothing -> nothing {
     "export use root.nu *\n" | save ($helped | path join mod.nu)
     "export def packages [cfg: record] { [] }\n" | save ($helped | path join root.nu)
     "x\n" | save ($helped | path join unit.conf)
+
     # a detect root needs only when a root-run module reads it: probed is, sensed is not
     for m in [sensed probed] {
         mkdir ($checkout | path join configs group $m)
         "export def detect [cfg: record] { {} }\nexport def link [cfg: record] { [] }\n" | save ($checkout | path join configs group $m mod.nu)
         "{}\n" | save ($checkout | path join configs group $m state.json)
     }
+
     let reader = $checkout | path join configs group reader
     mkdir $reader
     "export const meta = {reads: [group/probed]}\nexport def system [cfg: record] { [] }\n" | save ($reader | path join mod.nu)
@@ -48,6 +51,7 @@ def check [work: path]: nothing -> nothing {
     system-pack $checkout $copy | system-unpack $copy $head
     let modes = ^find ($copy | path join $SECRETS_PREFIX) -printf '%m %P\n' | lines
     let open = $modes | where {|m| ($m | str substring 1..2) != "00" }
+
     assert ($open | is-empty) $"($SECRETS_PREFIX) readable by others: ($open | str join ', ')"
     assert equal (^stat -c '%a' $copy | str trim) "755" "the copy is not 755"
 
@@ -70,6 +74,7 @@ def check [work: path]: nothing -> nothing {
     "{changed: true}\n" | save --force ($checkout | path join configs group sensed state.json)
     let ours = system-files $checkout "--cached" | where not ($it | str starts-with $SECRETS_PREFIX) | sort
     let theirs = cd $copy | ^find . -path $"./($SECRETS_PREFIX | str trim --right --char '/')" -prune -o -type f ! -name .source ! -name $SECRETS_DIGEST -printf '%P\n' | lines | sort
+
     assert equal $theirs $ours "the copy holds other files than the checkout packs"
     let differing = $ours | where {|f| (open --raw ($checkout | path join $f) | hash sha256) != (open --raw ($copy | path join $f) | hash sha256) }
     assert equal $differing [] "the copy differs from the checkout after a user-only module's backup"
@@ -114,10 +119,12 @@ def check [work: path]: nothing -> nothing {
 
 def secrets-cases [repo: path]: nothing -> nothing {
     let host = sys host | get hostname
+
     let declare = {|id: string, secrets: list<string>|
         mkdir ($repo | path join configs $id)
         $"export const meta = {secrets: ($secrets | to nuon)}\nexport def system [cfg: record] { [] }\n" | save --force ($repo | path join configs $id mod.nu)
     }
+
     let refused = {|wireguard: any| try { system-secrets $repo $wireguard | ignore; "" } catch {|e| $e.msg } }
     do $declare base/ssh ["ssh-host/{host}/ssh_host_ed25519_key" "shared/token"]
     do $declare base/plain []
@@ -125,9 +132,11 @@ def secrets-cases [repo: path]: nothing -> nothing {
     let got = system-secrets $repo ["wireguard/pc.conf" ""] | sort
     assert equal $got ["shared/token" $"ssh-host/($host)/ssh_host_ed25519_key" "wireguard/pc.conf"] $"declared secrets: ($got | to nuon)"
     assert equal (system-secrets $repo null | sort) ["shared/token" $"ssh-host/($host)/ssh_host_ed25519_key"] "no wireguard config"
+
     for outside in ["/etc/shadow" "../state/app/token" "wireguard/../../../.git/config"] {
         assert (do $refused $outside | str contains $"secrets outside keys/: ($outside)") $"wireguard ($outside) was not refused"
     }
+
     do $declare base/escapes ["ssh-host/{host}/../../../yubikey/u2f_keys"]
     assert (do $refused null | str contains "secrets outside keys/") "a module's meta.secrets left keys/"
 }
@@ -147,6 +156,7 @@ def acts-on-cases [repo: path]: nothing -> nothing {
     do $write "scripts/lib/helper.nu" "use ../../configs/desktop/shared/via.nu\n"
     do $write "configs/desktop/shell/key.asc" "key\n"
     do $write "bootstrap.sh" "SIGNING_KEY_FILE=configs/desktop/shell/key.asc\n"
+
     let cases = [
         [name paths acted];
         ["a quickshell-like module's files" [configs/desktop/shell/Bar.qml configs/desktop/shell/mod.nu configs/desktop/shell/widget.nu] []]
@@ -161,6 +171,7 @@ def acts-on-cases [repo: path]: nothing -> nothing {
         ["a module gone from the checkout" [configs/old/thing/mod.nu] [configs/old/thing/mod.nu]]
         ["the trust files, the key in a user-only module" [bootstrap.sh configs/desktop/shell/key.asc] [bootstrap.sh configs/desktop/shell/key.asc]]
     ]
+
     for c in $cases {
         let got = root-acts-on $repo [base/gone] $c.paths
         assert equal ($got | sort) ($c.acted | sort) $"acts on, ($c.name): ($got | to nuon)"

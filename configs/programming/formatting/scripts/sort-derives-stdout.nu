@@ -6,7 +6,9 @@ const DERIVE_ORDER = "Debug,Default,Clone,Copy,PartialEq,Eq,PartialOrd,Ord,Hash,
 def main []: string -> nothing {
     let source = $in
     let tmp = mktemp --tmpdir --suffix .rs
+
     $source | save --force $tmp
+
     try {
         ^cargo sort-derives --path $tmp --order $DERIVE_ORDER
         print --no-newline (open --raw $tmp)

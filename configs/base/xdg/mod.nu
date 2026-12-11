@@ -76,6 +76,7 @@ export def pam-env []: nothing -> nothing {
     let have = open --raw $PAM_ENV | lines
     let kept = $have | where {|l| $l in $PAM_LINES or ($l | split row --regex '\s+' | first) not-in $names }
     let missing = $PAM_LINES | where $it not-in $kept
+
     if ($missing | is-empty) and ($kept | length) == ($have | length) { return }
     $kept ++ $missing | to text | save --force $PAM_ENV
 }
@@ -172,6 +173,7 @@ def home [...parts: string]: nothing -> path {
 # The places panel's marks; gtk: a sidebar bookmark, which only relabels gtk's built-in dirs (Desktop is none of them).
 def places [nas: bool, projects: bool]: nothing -> list<record> {
     let h = $"file://($nu.home-dir)"
+
     let rows = [
         [href title icon gtk shown];
         [$h Home user-home false true] [$"($h)/desktop" Desktop user-desktop false true]
@@ -181,9 +183,11 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         [$"($h)/vault" Vault folder-locked true true] [$"($h)/sync" Sync folder-sync true true]
         [$"file://($NAS_MOUNT)" NAS folder-network true $nas] [trash:/ Trash user-trash false true]
     ]
+
     $rows | where shown | each {|r|
         let icon = $'<metadata owner="http://freedesktop.org"><bookmark:icon name="($r.icon)" /></metadata>'
         let system = '<metadata owner="http://www.kde.org"><isSystemItem>true</isSystemItem></metadata>'
+
         $r | insert xml $'<bookmark href="($r.href)"><title>($r.title)</title><info>($icon)($system)</info></bookmark>'
     }
 }
@@ -191,16 +195,20 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
 # The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
     let text = if ($file | path exists) { open --raw $file } else { "" }
+
     # rewritten in place, so a moved mark keeps the spot it has in the panel
     let live = $PLACES_MOVED | items {|name, to| [$name $to] } | reduce --fold $text {|move, acc|
         $acc | str replace --all $'href="file://($nu.home-dir)/($move.0)"' $'href="file://($move.1)"'
     }
+
     if not ($live | str contains $XBEL_END) {
         let head = $"<?xml version='1.0' encoding='UTF-8'?>\n<xbel xmlns:bookmark=\"($XBEL_NS)\">"
         return $"($head)($marks.xml | str join)($XBEL_END)"
     }
+
     let missing = $marks | where {|m| not ($live | str contains $'href="($m.href)"') }
     if ($missing | is-empty) { return $live }
+
     $live | str replace $XBEL_END $"($missing.xml | str join)($XBEL_END)"
 }
 
@@ -229,6 +237,7 @@ export def link [cfg: record] {
     let xbel = xdg data user-places.xbel
     let links = $RECLAIM | where mode != move
         | where {|r| (reclaim-wanted $r) and (home $r.name | path type) not-in [dir file] }
+
     [
         (if not (home-dirs-done) { step home-dirs })
         (file-render config/mimeapps.list ($config | path join mimeapps.list) (mimeapps-values $cfg))
@@ -264,12 +273,15 @@ export def link [cfg: record] {
 def desktop-database-stale []: nothing -> bool {
     let dir = xdg data applications
     let cache = $dir | path join mimeinfo.cache
+
     if not ($cache | path exists) { return true }
     let built = ls $cache | get 0.modified
     if (ls --directory $dir | get 0.modified) > $built + $DESKTOP_CACHE_SLACK { return true }
+
     # one stat call for every entry, not one ls --long each; update-desktop-database writes intent.cache after
     # mimeinfo.cache, so its own *.cache outputs are no entries
     let entries = glob ($dir | path join "**" "*") | where $it != $dir and ($it | path parse | get extension) != "cache"
+
     ($entries | is-not-empty) and ((ls --directory ...$entries | get modified | math max) > $built)
 }
 
@@ -296,31 +308,39 @@ def reclaim-parent [r: record]: nothing -> any {
 # Whether home-dirs has nothing left to do; a reclaim whose target already exists waits for a manual merge.
 def home-dirs-done []: nothing -> bool {
     let capitalized = $CAPITALIZED | each { home $in } | where { ($in | path type) == dir and (ls --all $in | is-empty) }
+
     let reclaim = $RECLAIM | where {|r|
         let target = reclaim-target $r
         let movable = ((home $r.name) | path type) in [dir file] and not ($target | path exists)
         let parent = reclaim-parent $r
+
         $movable or ($parent != null and ($parent | path type) != dir)
     }
+
     ($DIRS | all { (home $in | path type) == dir }) and ($capitalized | is-empty) and ($reclaim | is-empty)
 }
 
 export def home-dirs []: nothing -> nothing {
     mkdir ...($DIRS | each { home $in })
+
     for dir in $CAPITALIZED { ^rmdir (home $dir) | complete | ignore }
+
     for r in $RECLAIM {
         let src = home $r.name
         let target = reclaim-target $r
+
         if ($src | path type) in [dir file] {
             if ($target | path exists) {
                 print $"note: xdg: ($r.name): ($target) exists, left ($src) for a manual merge"
                 continue
             }
+
             mkdir ($target | path dirname)
             mv $src $target
             if $r.mode != move { ^ln -s $target $src }
             print $"xdg: moved ($src) -> ($target)"
         }
+
         let parent = reclaim-parent $r
         if $parent != null { mkdir $parent }
     }

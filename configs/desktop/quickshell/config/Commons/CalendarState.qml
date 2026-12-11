@@ -33,6 +33,7 @@ Singleton {
     const now = new Date(root.nowMs)
     const rolledOver = root.fetchedDate !== "" && now.toDateString() !== root.fetchedDate
     const todayKey = dateKey(now)
+
     for (let i = 0; i < root.all.length; i++) {
       let e = root.all[i]
       // never time-drop an all-day event: its date-only start parses as UTC midnight and would vanish mid-day
@@ -44,6 +45,7 @@ Singleton {
       out.push({ summary: String(e.summary || ""), when: root.whenText(e, today), allDay: !!e.all_day, today: today,
                  marker: root.sourceMarker(e), markerColor: root.sourceColors[e.source] || Colors.textDim })
     }
+
     return out
   }
 
@@ -64,6 +66,7 @@ Singleton {
     interval: 60000
     running: true
     repeat: true
+
     onTriggered: {
       root.nowMs = Date.now()
       if (new Date().toDateString() === root.fetchedDate) return

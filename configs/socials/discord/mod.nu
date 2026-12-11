@@ -91,11 +91,14 @@ export def link [cfg: record] {
     let plugin_states = $data | path join plugins.json
     let enabled = try { open $plugin_states } catch { {} }
     let disabled = $managed | where {|name| ($enabled | get --optional $name) != true }
+
     # betterdiscord reads plugins.json only at startup and rewrites it from memory: a running client keeps them off
     if ($disabled | is-not-empty) and (process-running Discord) {
         log-note $"discord: restart Discord or enable in BetterDiscord settings: ($disabled | str join ', ')"
     }
+
     let bootstrapping = process-running updater_bootstr
+
     [
         # on to debug the self-authored plugin in plugins/; the self-XSS risk is accepted on this own machine
         (json-merge ($config | path join settings.json) ({} | insert $DEVTOOLS_KEY $cfg.devtools | merge $SETTINGS))
@@ -140,6 +143,7 @@ export def theme [cfg: record, wallpaper: string] {
     let values = $colours ++ [
         {var: radius, value: $"($RADIUS_PX)px"} {var: font, value: $'"($font.family)"'} {var: font-scale, value: $font.scale}
     ]
+
     let text = $values | reduce --fold (open --raw $THEME) {|v, css|
         $css | str replace --regex --multiline ('^(\s*--' + $v.var + ':) .*$') $"${1} ($v.value);"
     }

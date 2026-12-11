@@ -16,6 +16,8 @@ use ($LIB | path join reexec.nu) [user-locked]
 def --wrapped main [...args]: nothing -> nothing {
     let pipeline = ($args | get --optional 0) in $PIPELINE_COMMANDS and not ($args | any { $in in $HELP_WORDS })
     let argv = [$nu.current-exe --no-config-file (if $pipeline { $PIPELINE_CLI } else { $CLI }) ...$args]
+
     if $pipeline and $args.0 == $LOCKED_COMMAND { user-locked --argv $argv }
+
     exec ...$argv
 }

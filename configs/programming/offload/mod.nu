@@ -65,6 +65,7 @@ export def packages [cfg: record]: nothing -> record {
 # The target's login half of the worker: the idle gate, the consent questions, the enforcement in this manager.
 def target-session []: nothing -> list<any> {
     let values = {DOTFILES: $env.DOTFILES}
+
     [
         (unit-file services/offload-gate.service --values $values --enable --now)
         (unit-file services/offload-consent.service --values $values)
@@ -77,14 +78,19 @@ def target-session []: nothing -> list<any> {
 export def link [cfg: record] {
     let role = $env.OFFLOAD? | default ""
     if $role == "" { return [] }
+
     if $role not-in $OFFLOAD_ROLES {
         error make {msg: $"offload: platform fact offload is '($role)', not one of ($OFFLOAD_ROLES | str join ', ')"}
     }
+
     let ssh = $cfg.deps."base/ssh"
+
     if $role == $OFFLOAD_ROLE_CLIENT and $ssh.wake_host == null {
         error make {msg: "offload: a client needs the target's address in base/ssh.wake_host"}
     }
+
     let homelab = platform-has homelab
+
     let config = {
         role: $role
         host: $ssh.wake_host
@@ -95,7 +101,9 @@ export def link [cfg: record] {
         forwards: (forwards-read)
         unlock_port: (open --raw $UNLOCK_CONF | parse --regex $UNLOCK_PORT | get 0.port | into int)
     }
+
     let user = $env.USER? | default (^id -un | str trim)
+
     [
         (file-text (xdg config offload config.nuon) ($config | to nuon --indent 4) --generated)
         (link-commands scripts/offload.nu)
@@ -139,6 +147,7 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
     let uid = uid-of $LABWORKER
     let linger = $"/var/lib/systemd/linger/($LABWORKER)"
     let manager = [systemctl --user -M $"($LABWORKER)@"]
+
     [
         (file-text $LAB_SYSUSERS $"u ($LABWORKER) - \"offload lab worker\" ($LAB_HOME) /usr/bin/sh\n" --then $setup)
         (file-copy config/labworker.tmpfiles $LAB_TMPFILES --then $setup)
@@ -170,6 +179,7 @@ export def system [cfg: record] {
     let builder = if (platform-has homelab) { $HOMELAB.builder? }
     let lab = $builder != null and $builder.key? != null
     let setup = [sh -c $"systemd-sysusers && systemd-tmpfiles --create ($TMPFILES)(if $lab { $' ($LAB_TMPFILES)' } else { '' })"]
+
     [
         (group-admins offload)
         (file-text $TMPFILES ((open --raw config/offload.tmpfiles) + (group-acls)) --then $setup)
@@ -185,9 +195,11 @@ export def system [cfg: record] {
 export def sshd-dropin []: nothing -> nothing {
     let before = if ($LAB_SSHD | path exists) { open --raw $LAB_SSHD }
     open --raw config/labworker-sshd.conf | ^install -Dm644 /dev/stdin $LAB_SSHD
+
     if (^sshd -t | complete).exit_code != 0 {
         if $before == null { rm $LAB_SSHD } else { $before | save --force $LAB_SSHD }
         error make {msg: "offload: sshd rejects 20-offload.conf, kept the previous config"}
     }
+
     ^systemctl try-reload-or-restart sshd.service
 }

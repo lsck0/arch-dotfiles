@@ -51,6 +51,7 @@ def --wrapped main [...args] {
 }
 
 use std/assert
+use checks.nu [stubs-save]
 
 const PAGE_SIZE = "A4"
 
@@ -58,6 +59,7 @@ const PAGE_SIZE = "A4"
 def sync-run [work: path]: nothing -> record<exit_code: int, stderr: string> {
     let sync = $work | path join printers-sync.nu
     if not ($sync | path exists) { open --raw $SYNC | str replace --all "@PAGE_SIZE@" $PAGE_SIZE | save $sync }
+
     with-env {PATH: ([($work | path join bin)] ++ $env.PATH), STUB_STATE: $work} {
         ^nu --no-config-file $sync | complete | select exit_code stderr
     }
@@ -66,12 +68,8 @@ def sync-run [work: path]: nothing -> record<exit_code: int, stderr: string> {
 def main [] {
     let work = mktemp --directory
     try {
-        mkdir ($work | path join bin)
-        $STUBS | items {|name, body|
-            let file = $work | path join bin $name
-            $"($SHEBANG)\n($body)\n" | save $file
-            ^chmod +x $file
-        } | ignore
+        stubs-save ($work | path join bin) $STUBS --shebang $SHEBANG
+
         $LPINFO | to text | save ($work | path join lpinfo.out)
         "" | save ($work | path join queues)
         "" | save ($work | path join calls)
@@ -114,6 +112,7 @@ def main [] {
         print --stderr $e.msg
         exit 1
     }
+
     rm --recursive --permanent $work
     print "printers-sync.test: ok"
 }

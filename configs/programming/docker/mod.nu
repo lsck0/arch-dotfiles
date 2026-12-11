@@ -9,12 +9,16 @@ export const options = {
 const HOURS_PER_DAY = 24
 
 export def link [cfg: record] {
-    shell-aliases docker
+    [
+        (shell-aliases docker)
+        (file-copy config/lazydocker.yml (xdg config lazydocker config.yml))
+    ]
 }
 
 export def system [cfg: record] {
     let days = $cfg.prune_age_days
     let age = {AGE_DAYS: $days, AGE_HOURS: ($days * $HOURS_PER_DAY)}
+
     [
         # forwarding policy lives in inet fw: docker's own FORWARD drop would also cut libvirt and lxc bridges
         (file-copy config/daemon.json /etc/docker/daemon.json --then (unit-restart docker.service --if-running))

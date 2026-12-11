@@ -20,9 +20,11 @@ def plan [spec: string, platform: any, profile: any]: nothing -> any {
 def logs-write [dir: path, facts: record, failures: record, stage: string, errors: int]: nothing -> nothing {
     rm --recursive --force $dir
     mkdir $dir
+
     let fixed = invariants-load | where want != "any"
         | reduce --fold {backup_roundtrip: ok, chain_stopped: no} {|i, acc| $acc | insert $i.key $i.want }
         | merge $facts
+
     $fixed | items {|k, v| $"($k)=($v)" } | str join "\n" | save ($dir | path join verify.log)
     $failures | items {|f, lines| $lines | str join "\n" | save ($dir | path join $f) } | ignore
     $stage | save ($dir | path join stage.log)
@@ -35,12 +37,14 @@ def verify-cases []: nothing -> nothing {
     let pkg_fail = (vm-scenario-plan pkg-fail null null).0
     let no_tor = (vm-scenario-plan no-tor null null).0
     let away = {home_network: no, mirror_reachable: yes}
+
     # stopped offline after install-stop's disarm: no next stage, disk key and passwordless sudo gone
     let stopped = {
         home_network: no, mirror_reachable: no, issue_escape: yes, chain_stopped: yes, stage_armed: no
         sudo_passwordless: no, keyfile_present: no, luks_keyslots: 1, secure_boot: pending, setup_mode: pending
         pdf_queue: n/a, sshd_installed: no
     }
+
     let stopped_failures = {"FAILURES.install": ["system layer: pacman: failed retrieving file 'core.db' from archlinux.org"]}
     # a wired nic is home on the vm platform and luca-pc (vm.nu home-expect), never on a laptop
     let planted = {home_network: yes, mirror_reachable: yes, planted_dropped: yes}
@@ -49,6 +53,7 @@ def verify-cases []: nothing -> nothing {
     let home_laptop = (vm-scenario-plan home luca-notebook null).0
     let unresolvable = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-unresolvable (a name new since the last weekly build arrives with the next one)"]}
     let no_tor_failures = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-no-tor (a name new since the last weekly build arrives with the next one)"]}
+
     let cases = [
         [name run facts failures stage errors problems];
         [finished $off_home $away {} $STAGES_OK 0 0]
@@ -72,11 +77,13 @@ def verify-cases []: nothing -> nothing {
         [no-tor $no_tor ($planted | merge {tor_installed: no}) $no_tor_failures $STAGES_PLANTED 1 0]
         [no-tor-installed $no_tor ($planted | merge {tor_installed: yes}) $no_tor_failures $STAGES_PLANTED 1 1]
     ]
+
     for c in $cases {
         logs-write $dir $c.facts $c.failures $c.stage $c.errors
         let found = vm-verify $dir $c.run | get problems
         assert equal ($found | length) $c.problems $"verify ($c.name): ($found | to nuon), wants ($c.problems) problems"
     }
+
     rm --recursive --force $dir
 }
 
@@ -85,6 +92,7 @@ def network-cases []: nothing -> nothing {
     let lab = vm-homelab [luca-notebook]
     assert ($lab.subnets == $HOMELAB.subnets and $lab.dns == $HOMELAB.router) $"vm-homelab: ($lab | to nuon)"
     assert equal (vm-homelab [vm]).subnets [] "vm-homelab [vm]: the vm platform names no lab"
+
     let cases = [
         [spec block dns forward ipv4_only];
         [home [] $HOMELAB.router true false]
@@ -92,14 +100,17 @@ def network-cases []: nothing -> nothing {
         [public-mirror $HOST.lab "9.9.9.9" false false]
         [notebook-2026-10-30 ($HOST.lan ++ $HOST.lab) "9.9.9.9" false true]
     ]
+
     for c in $cases {
         let net = vm-network (vm-scenario-plan $c.spec null null).0 $HOST | merge {host_port: 8765, socket: /s, pidfile: /p}
         let argv = vm-network-command $net
         let inner = $argv | last
+
         let got = {
             block: $net.block, dns: $net.dns, forward: ($inner | str contains $"--dns-host ($c.dns)")
             ipv4_only: ($inner | str contains " -4 ")
         }
+
         let want = {block: $c.block, dns: $c.dns, forward: $c.forward, ipv4_only: $c.ipv4_only}
         assert equal $got $want $"network ($c.spec): ($got | to nuon), wants ($want | to nuon)"
         for b in $c.block { assert ($inner | str contains $"unreachable ($b)") $"network ($c.spec): ($b) not unreachable" }
@@ -113,11 +124,14 @@ def processes-cases []: nothing -> nothing {
     let name = "vm-test-unit"
     let dir = xdg cache vm-test $name
     let procs = vm-processes $name
+
     assert equal ($procs | get what | sort) [passt pasta socat] $"vm-processes: ($procs | get what | to nuon)"
+
     for p in $procs {
         assert ($p.pattern | str contains $dir) $"vm-processes ($p.what): ($p.pattern) is not this vm's"
         assert ($p.pidfile == null or ($p.pidfile | str starts-with $dir)) $"vm-processes ($p.what): ($p.pidfile)"
     }
+
     assert not ($procs | where what in [socat pasta] | any { $in.pidfile == null }) "socat and pasta need pidfiles"
 }
 
@@ -134,9 +148,11 @@ def pool-cases []: nothing -> nothing {
     </permissions>
   </target>
 </pool>"
+
     assert equal (vm-pool-target $xml) "/home/u/.cache/vm-test" "vm-pool-target"
     assert equal (vm-pool-target "<pool type='rbd'><name>ceph</name><source/></pool>") "" "vm-pool-target, no target"
     assert equal (vm-pool-target "") "" "vm-pool-target, pool gone"
+
     let pools = [
         [name path];
         [vm-test /home/u/.cache/vm-test]
@@ -146,8 +162,10 @@ def pool-cases []: nothing -> nothing {
         [gnome-boxes /home/u/.local/share/gnome-boxes/images]
         [archlinux-test-1 /home/u/archlinux-test]
     ]
+
     let dirs = ["/home/u/.cache/vm-test/archlinux-test" "/home/u/.cache/vm-test"]
     let got = vm-pools-owned $pools archlinux-test $dirs
+
     assert equal $got [vm-test archlinux-test vm-test-archlinux-test-0] $"vm-pools-owned: ($got | to nuon)"
 }
 
@@ -156,6 +174,7 @@ def dry-cases []: nothing -> nothing {
     let name = $"vm-test-dry-(random chars --length 8)"
     let dir = xdg cache vm-test $name
     let lines = vm-scenario-plan "home,pkg-fail" null null | each { vm-plan-lines $in $name } | flatten
+
     assert ($lines | any { str contains "snapshot edits platforms/vm.nuon" }) $"dry run: ($lines | to nuon)"
     if ($dir | path exists) { rm --recursive --force $dir; error make {msg: $"dry run wrote ($dir)"} }
 }
@@ -175,33 +194,43 @@ def main [] {
         [bogus null null null null null null null null]
         ["" null null null null null null null null]
     ]
+
     for c in $cases {
         let runs = plan $c.spec $c.platform $c.profile
+
         if $c.runs == null {
             assert equal $runs null $"($c.spec | to nuon): planned, wants a refusal"
             continue
         }
+
         assert ($runs != null and ($runs | length) == $c.runs) $"($c.spec | to nuon): ($runs | length) runs, wants ($c.runs)"
         let r = $runs.0
         let got = [$r.label $r.platform $r.profile ($r.network.block | is-not-empty) $r.answers.home_network]
         let want = [$c.label $c.run_platform $c.run_profile $c.blocks $c.home_network]
+
         assert equal $got $want $"($c.spec | to nuon): ($got | to nuon), wants ($want | to nuon)"
     }
+
     let planted = (vm-scenario-plan "pkg-fail,no-tor" null null).0
     if $planted.stages != {install: failed} or ($planted.failures_allowed | length) != 3 { fail $"pkg-fail,no-tor: ($planted | select stages failures_allowed | to nuon)" }
     assert equal (vm-scenario-plan home null null).0.stages {} "home expects stages other than ok"
 
     let read = {|p| let f = $REPO | path join $p; if ($f | path exists) { open --raw $f } else { null } }
     let all = vm-scenario-plan all null null
+
     assert ($all | where label == home | is-not-empty) "all has no home run"
+
     for r in $all {
         let edits = try { vm-snapshot-edits $r $read } catch {|e| error make {msg: $"($r.label): ($e.msg)"} }
         let wanted = ($r.extra_packages | is-not-empty | into int) + ($r.replace | length)
+
         assert equal ($edits | length) $wanted $"($r.label): ($edits | length) edits, wants ($wanted)"
+
         for e in $edits {
             assert not equal $e.text (do $read $e.path) $"($r.label): ($e.path) unchanged"
         }
     }
+
     verify-cases
     network-cases
     processes-cases

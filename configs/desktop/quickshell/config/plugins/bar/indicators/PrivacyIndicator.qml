@@ -14,6 +14,7 @@ BarIndicator {
   // xdph's screencast node, a Video/Source to Pipewire; since 1.5 named after the portal, media.name xdph-streaming-<n>
   readonly property string screencastPrefix: "xdph-streaming-"
   readonly property string screencastNode: "xdg-desktop-portal-hyprland"
+
   function isScreencast(n) {
     return n.name === screencastNode || (n.properties?.["media.name"] ?? "").startsWith(screencastPrefix)
   }
@@ -23,20 +24,24 @@ BarIndicator {
 
   readonly property var readers: {
     var out = []
+
     for (let i = 0; i < devices.length; i++) {
       let targets = Audio.targetsOf(devices[i])
       for (let j = 0; j < targets.length; j++)
         if (out.indexOf(targets[j]) < 0) out.push(targets[j])
     }
+
     return out
   }
 
   readonly property var readerNames: {
     var names = []
+
     for (let i = 0; i < readers.length; i++) {
       let name = Audio.appName(readers[i])
       if (names.indexOf(name) < 0) names.push(name)
     }
+
     return names
   }
 

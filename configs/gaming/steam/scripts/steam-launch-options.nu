@@ -32,6 +32,7 @@ export def steam-root []: nothing -> path {
 def vdf-object [tokens: list, start: int]: nothing -> record {
     mut i = $start
     mut pairs = []
+
     while $i < ($tokens | length) and ($tokens | get $i | get b) != "}" {
         let key = $tokens | get $i | get s
         if ($tokens | get ($i + 1) | get b) == "{" {
@@ -43,6 +44,7 @@ def vdf-object [tokens: list, start: int]: nothing -> record {
             $i = $i + 2
         }
     }
+
     {pairs: $pairs, next: $i}
 }
 
@@ -76,6 +78,7 @@ def vdf-get [pairs: list, key: string]: nothing -> any {
 def vdf-update [pairs: list, path: list<string>, change: closure]: nothing -> list {
     if ($path | is-empty) { return (do $change $pairs) }
     let key = $path.0 | str lowercase
+
     $pairs | each {|p|
         if ($p.k | str lowercase) != $key or ($p.v | describe) == string { return $p }
         $p | update v (vdf-update $p.v ($path | skip 1) $change)
@@ -111,6 +114,7 @@ export def launch-options-fingerprint [wanted: string]: nothing -> string {
 
 def appids-installed []: nothing -> list<string> {
     let folders = steam-root | path join steamapps libraryfolders.vdf
+
     let libraries = try {
         # libraryfolders holds string keys (contentstatsid) besides the numbered libraries
         vdf-get (open --raw $folders | vdf-parse) libraryfolders | default []
@@ -120,6 +124,7 @@ def appids-installed []: nothing -> list<string> {
         if ($folders | path exists) { print --stderr $"steam-launch-options: cannot read ($folders): ($e.msg)" }
         []
     }
+
     $libraries | prepend (steam-root) | each { glob ($in | path join steamapps "appmanifest_*.acf") } | flatten
         | each {|manifest| app-manifest-game $manifest } | compact | uniq
 }
@@ -131,6 +136,7 @@ def app-manifest-game [manifest: path]: nothing -> any {
         null
     }
     let id = $manifest | path basename | parse "appmanifest_{id}.acf" | get 0.id
+
     if $state == null or not ($id =~ '^\d+$') { return null }
     if ((vdf-get $state installdir | default "") =~ $TOOL_INSTALLDIR) { return null }
     $id
@@ -144,10 +150,13 @@ def apps-fill [installed: list<string>, default: string, filled: list<string>]: 
         let wanted = $LAUNCH_OPTIONS_APPS | get --optional $app.k | default $default | vdf-escape
         let ours_all = $LAUNCH_OPTIONS_OURS ++ $filled | append $default | each { vdf-escape }
         let ours = $existing == null or ($existing | str trim) == "" or $existing in $ours_all
+
         if not $ours or $existing == $wanted { return $app }
+
         let options = if ($app.v | any { ($in.k | str lowercase) == "launchoptions" }) {
             $app.v | each { if ($in.k | str lowercase) == "launchoptions" { $in | update v $wanted } else { $in } }
         } else { $app.v | append {k: LaunchOptions, v: $wanted} }
+
         $app | update v $options
     }
 }
@@ -158,7 +167,9 @@ def localconfig-process [file: path, installed: list<string>, default: string, f
         null
     }
     if $config == null { return false }
+
     let updated = vdf-update $config $APPS_PATH {|apps| $apps | apps-fill $installed $default $filled }
+
     if $updated == $config { return true }
     let backup = $file + $BACKUP_SUFFIX
     if not ($backup | path exists) { cp --preserve [mode timestamps] $file $backup }
@@ -178,10 +189,12 @@ def main []: nothing -> nothing {
         print --stderr "steam-launch-options: Steam is open, skipping (it overwrites localconfig.vdf on exit; close Steam and rerun)"
         return
     }
+
     let configs = glob (steam-root | path join userdata "*" config localconfig.vdf)
     let installed = appids-installed
     let default = wanted-default
     let filled = filled-load
+
     if ($configs | is-not-empty) and ($installed | is-not-empty) {
         if not ($configs | each { localconfig-process $in $installed $default $filled } | all { $in }) { exit 1 }
         filled-add $default

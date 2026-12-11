@@ -1,2 +1,4 @@
 # managed by arch-dotfiles/apparmor
 include <abstractions/dotfiles/xdg-open>
+# firefox's and chromium's opener: videos too, the strict list already covers browsers, folders, pdfs and images
+@{bin}/mpv Px,

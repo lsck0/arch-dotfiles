@@ -77,12 +77,15 @@ def server-bare []: string -> string { split row "#" | first | split row "%" | f
 export def resolved-tls-server [status: string]: nothing -> any {
     let global = $status | lines | skip until { ($in | str trim) == "Global" } | skip 1 | take while { ($in | str trim) != "" }
         | parse --regex '^\s*(?<key>[^:]+?):\s+(?<value>.*)$'
+
     let protocols = $global | where key == Protocols | get --optional 0.value | default ""
     if "+DNSOverTLS" not-in ($protocols | split row " ") { return null }
     let current = $global | where key == "Current DNS Server" | get --optional 0.value
     let listed = $global | where key == "DNS Servers" | get --optional 0.value | default "" | split row " " | where $it != ""
     let server = $current | default ($listed | get --optional 0)
+
     if $server == null { return null }
+
     $server | server-bare
 }
 
@@ -130,6 +133,7 @@ def check [url: string]: nothing -> record {
     if $probed.exit_code == 0 { return {online: true, pending: ""} }
     let status = do { ^resolvectl status } | complete | get stdout
     let pending = offline-pending $probed $status {|address, port| reachable $address $port } {|address| answers $address } { portmaster-filtering }
+
     {online: false, pending: $pending}
 }
 
@@ -137,9 +141,11 @@ def check [url: string]: nothing -> record {
 export def remote-pending [error: string]: nothing -> any {
     let found = $error | parse --regex $REMOTE_TRANSIENT | get --optional 0
     if $found == null { return null }
+
     let what = if ($found.code | is-not-empty) {
         $"answered ($found.code)"
     } else if ($found.code3 | is-not-empty) { "timed out" } else { "did not resolve" }
+
     $"the remote ($what), ($RETRIED)"
 }
 
@@ -147,15 +153,19 @@ export def remote-pending [error: string]: nothing -> any {
 def network-check []: nothing -> record {
     let url = $env.DOT_NETWORK_PROBE_URL? | default $PROBE_URL
     let run = $env.DOT_RUN_ID? | default ""
+
     if $run == "" { return (check $url) }
     let cache = state-dir | path join $CACHE_FILE
     let known = try { open $cache } catch { null }
+
     if $known != null and $known.run? == $run and $known.url? == $url and $known.pending? != null {
         return ($known | select online pending)
     }
+
     let checked = check $url
     # an unwritable cache only means asking again
     try { {run: $run, url: $url, ...$checked} | to nuon | save-atomic $cache }
+
     $checked
 }
 

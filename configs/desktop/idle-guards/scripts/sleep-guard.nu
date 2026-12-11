@@ -37,7 +37,9 @@ def guard [who: string, why: string, events: closure, wanted: closure, --recheck
         do $events | each { job send 0 } | ignore
         $ENDED | job send 0
     }
+
     mut holder: any = null
+
     while (if $holder == null or $recheck == null { job recv } else { try { job recv --timeout $recheck } catch { $TIMEOUT } }) != $ENDED {
         if (do $wanted) {
             if $holder == null {
@@ -48,6 +50,7 @@ def guard [who: string, why: string, events: closure, wanted: closure, --recheck
             $holder = null
         }
     }
+
     # a failure, so Restart=on-failure brings the guard back
     error make {msg: $"($who) guard: its event stream ended"}
 }

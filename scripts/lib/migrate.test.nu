@@ -53,10 +53,12 @@ def check [work: path]: nothing -> nothing {
 
 def main []: nothing -> nothing {
     let work = mktemp --directory --tmpdir dot-migrate-test-XXXXXX
+
     let outcome = try {
         with-env {XDG_STATE_HOME: ($work | path join state), DOT_LAYER: user, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} { check $work }
         null
     } catch {|e| $e }
+
     rm --recursive --force $work
     if $outcome != null { error make $outcome }
 }

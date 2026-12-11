@@ -60,8 +60,10 @@ def cache-dir []: nothing -> path { xdg cache dotfiles cursor }
 def cursor-colors []: nothing -> record {
     let p = palette-load
     if $p == null { return ($SOURCE_COLORS | update cells { $"#($in.0)" }) }
+
     let body = $p.bg | hex-to-rgb
     let outline = $p.fg | hex-to-rgb | readable-on $body --ratio $FOREGROUND_RATIO
+
     $ACCENT_SLOTS | reduce --fold {body: ($body | rgb-to-hex --prefix "#"), outline: ($outline | rgb-to-hex --prefix "#")} {|slot, acc|
         $acc | insert $slot ($p | get $slot | hex-to-rgb | readable-on $outline --ratio $ACCENT_RATIO | rgb-to-hex --prefix "#")
     }
@@ -78,23 +80,28 @@ def svg-recolor [colors: record]: string -> string {
 def source-extract []: nothing -> path {
     let source = cache-dir | path join source
     let dir = $source | path join (package-version $SOURCE_PACKAGE)
+
     if ($dir | path exists) { return $dir }
     let next = cache-dir | path join stage-extract
     rm --recursive --force $next
+
     for hlc in (glob ($SOURCE_DIR | path join "*.hlc")) {
         let shape = $next | path join ($hlc | path parse | get stem)
         mkdir $shape
         ^bsdtar -xf $hlc -C $shape
     }
+
     rm --recursive --force $source
     mkdir $source
     mv $next $dir
+
     $dir
 }
 
 def meta-read [file: path]: nothing -> record {
     let rows = open --raw $file | lines | parse --regex '^\s*(?<key>\w+)\s*=\s*(?<value>.*?)\s*$'
     let get = {|key| $rows | where key == $key | get value | first }
+
     {
         hotspot_x: (do $get hotspot_x | into float)
         hotspot_y: (do $get hotspot_y | into float)
@@ -116,10 +123,12 @@ def shapes-recolor [shapes: path, colors: record, src: path]: nothing -> nothing
         let dest = $src | path join hyprcursors ($shape | path basename)
         mkdir $dest
         cp ($shape | path join meta.hl) $dest
+
         for svg in (glob ($shape | path join "*.svg")) {
             open --raw $svg | svg-recolor $colors | save ($dest | path join ($svg | path basename))
         }
     }
+
     let manifest = [
         $"name = ($CURSOR_THEME)" "description = rose-pine's cursors in the palette's colours" "version = 1"
         "cursors_directory = hyprcursors"
@@ -140,6 +149,7 @@ def xcursor-build [shapes: path, out: path, size: int]: nothing -> nothing {
     let pngs = cache-dir | path join stage-xcursor
     mkdir $cursors $pngs
     let names = ls $shapes | get name | path basename
+
     $names | par-each {|shape|
         let meta = meta-read ($shapes | path join $shape meta.hl)
         let svg = $shapes | path join $shape $meta.image
@@ -153,6 +163,7 @@ def xcursor-build [shapes: path, out: path, size: int]: nothing -> nothing {
         $config | to text | save $file
         ^xcursorgen $file ($cursors | path join $shape)
     } | ignore
+
     stock-names $names | where name != $it.shape | each {|a| ^ln -s $a.shape ($cursors | path join $a.name) } | ignore
     ["[Icon Theme]" $"Name=($CURSOR_THEME)" $"Inherits=($STOCK)"] | to text | save ($out | path join index.theme)
 }
@@ -163,16 +174,20 @@ export def build [colors_json: string, active: string, size: string]: nothing ->
     let src = cache-dir | path join stage-source
     let next = cache-dir | path join stage-theme
     let stages = [$src $next (cache-dir | path join stage-hyprcursor) (cache-dir | path join stage-xcursor)]
+
     rm --recursive --force ...$stages
     mkdir $src $next
+
     shapes-recolor $shapes ($colors_json | from json) $src
     hyprcursor-build $src $next
     xcursor-build ($src | path join hyprcursors) $next ($size | into int)
+
     let dest = theme-dir
     mkdir ($dest | path dirname)
     rm --recursive --force $dest
     mv $next $dest
     rm --recursive --force ...$stages
+
     if $active == "true" and (hyprland-live) {
         # dynamic-cursors caches the theme by name and size (highres.cpp): its hyprcursor off drops the stale copy
         ^hyprctl eval "hl.config({ plugin = { dynamic_cursors = { hyprcursor = { enabled = false } } } })" | ignore
@@ -188,6 +203,7 @@ export def cursor-name [active: bool]: nothing -> string { if $active { $CURSOR_
 # hyprland's environment, from a drop-in that only names a built theme
 def hyprland-dropin []: nothing -> string {
     let manifest = theme-dir | path join manifest.hl
+
     [
         $"local built = io.open\(($manifest | to json)\)"
         "if built then"
@@ -202,6 +218,7 @@ export def hypr-reload []: nothing -> nothing { reload }
 
 export def link [cfg: record] {
     if not $cfg.active { return [] }
+
     [
         (file-text ($nu.home-dir | path join .config hypr dropins cursor.lua) (hyprland-dropin) --then (then-step hypr-reload))
         # X11 apps started without XCURSOR_THEME take the default theme
@@ -212,9 +229,11 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     # off, gtk, plasma and hyprland all name the stock theme: nothing would read a build, its undo removes the old one
     if not $cfg.active { return [] }
+
     let colors = cursor-colors
     let active = $cfg.active | into string
     let size = $cfg.size_px | into string
     let key = [(package-version $SOURCE_PACKAGE) ($colors | to nuon) (open --raw $SELF | hash sha256) $active $size] | str join " "
+
     step build ($colors | to json --raw) $active $size --key $key --undo [rm --recursive --force (theme-dir)]
 }

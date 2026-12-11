@@ -22,6 +22,7 @@ export def link [cfg: record] {
     let home = $nu.home-dir | path join .copilot
     let guard = $nu.home-dir | path join $AGENT_GUARD
     let hooks = $GUARD_EVENTS | items {|event, action| {$event: [{type: command, command: $"($guard) ($action)", timeout: 10}]} }
+
     [
         (json-merge ($home | path join settings.json) [(json-set [model] $cfg.model) (json-set [theme] "default")])
         # its own file in copilot's hook dir, next to rtk's

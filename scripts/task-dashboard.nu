@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const SCRIPTS = path self | path expand | path dirname
-use ($SCRIPTS | path join lib state.nu) [xdg]
+use ($SCRIPTS | path join lib state.nu) [xdg command-exists]
 
 const HUMAN_TASKRC = [task taskrc]
 const AGENT_DB_GLOB = "projects/*/tasks/.taskrc"
@@ -41,7 +41,6 @@ const FOOTER_KEYS = "Tab h l: tabs  j k: scroll  r: refresh  q: quit"
 const SCREEN_ENTER = "\e[?1049h\e[?25l"
 const SCREEN_LEAVE = "\e[?25h\e[?1049l"
 
-def has [command: string]: nothing -> bool { which $command | is-not-empty }
 
 def --wrapped capture [...argv: string]: nothing -> string {
     do { ^$argv.0 ...($argv | skip 1) } | complete | get stdout | str trim --right --char "\n"
@@ -52,7 +51,7 @@ def run-json [...argv: string]: nothing -> list {
 }
 
 def tasks-fetch [...filters: string]: nothing -> list {
-    if (has task) { run-json task rc.verbose=nothing ...$filters export } else { [] }
+    if (command-exists task) { run-json task rc.verbose=nothing ...$filters export } else { [] }
 }
 
 def report [...args: string, --plain]: nothing -> string {
@@ -78,19 +77,25 @@ def is-ready [task: record]: nothing -> bool {
 def agent-db [taskrc: path]: nothing -> record {
     let root = $taskrc | path dirname --num-levels 2
     let name = $root | path basename
+
     # a cloned repo's taskrc can alias export to execute: never load it, only read its data dir
     let data = $taskrc | path dirname | path join .task
+
     let export = with-env {TASKRC: /dev/null} {
         do { ^task $"rc.data.location=($data)" rc.hooks=0 rc.verbose=nothing export } | complete
     }
+
     let all = try { $export.stdout | from json } catch { null }
     if $export.exit_code != 0 or $all == null { return {name: $name, note: "(unreadable db)"} }
+
     let open = $all | where { $in.status? == pending and "agent-task" in (tags-of $in) }
     if ($open | is-empty) { return {name: $name, note: "(no open agent tickets)"} }
+
     let gated = $open | where {|t| tags-of $t | any { $in in $HUMAN_INPUT_TAGS } }
     let waiting = $gated | where { "human-answered" not-in (tags-of $in) }
     let short = {|t| truncate (one-line $t.description) $AGENT_DESC_MAX }
     let annotations = {|t| $t.annotations? | default [] | get description }
+
     {
         name: $name
         note: ""
@@ -103,6 +108,7 @@ def agent-db [taskrc: path]: nothing -> record {
                 glob ($root | path join tasks context questions $"($t.uuid | str substring 0..<8)-*.md") | sort
                 | get --optional 0 | if $in == null { null } else { $in | path relative-to $root }
             }
+
             {id: $t.id, desc: (do $short $t), link: $link}
         })
         review: ($waiting | where { "human-review-ready" in (tags-of $in) } | each {|t|
@@ -111,6 +117,7 @@ def agent-db [taskrc: path]: nothing -> record {
             # a repo where agents never commit hands over a working tree instead (l-agent-task-db's tree: annotation)
             let tree = $notes | where { $in | str starts-with "tree: " } | get --optional 0
             let link = if $pr != null { $pr | split row "pr: " | last } else if $tree != null { $"working tree: ($tree | str substring 6..)" }
+
             {id: $t.id, desc: (do $short $t), link: $link}
         })
         answered: ($gated | where { "human-answered" in (tags-of $in) } | length)
@@ -145,6 +152,7 @@ def next-up [state: record]: nothing -> list {
 def project-stats [tasks: list]: nothing -> list {
     $tasks | where { $in.project? | is-not-empty } | group-by project | items {|name, rows|
         let pending = $rows | where status == pending
+
         {
             name: $name
             pending: ($pending | length)
@@ -158,6 +166,7 @@ def time-totals [entries: list]: nothing -> list {
     $entries | where start? != null | each {|e|
         let stop = if $e.end? == null { date now } else { $e.end | into datetime }
         let name = tags-of $e | str join ", " | if $in == "" { "(untagged)" } else { $in }
+
         {name: $name, secs: (($stop - ($e.start | into datetime)) / 1sec)}
     } | group-by name | items {|name, rows| {name: $name, secs: ($rows.secs | math sum)} } | sort-by --reverse secs
 }
@@ -165,8 +174,8 @@ def time-totals [entries: list]: nothing -> list {
 def refresh-slow [state: record]: nothing -> record {
     $state | merge {
         tasks: (tasks-fetch)
-        week: (if (has timew) { run-json timew export :week } else { [] })
-        burndown: (if (has task) { report burndown.daily --plain } else { "" })
+        week: (if (command-exists timew) { run-json timew export :week } else { [] })
+        burndown: (if (command-exists task) { report burndown.daily --plain } else { "" })
         agents: (agent-dbs)
         slow_at: (date now)
         updated: (date now | format date "%H:%M:%S")
@@ -174,7 +183,8 @@ def refresh-slow [state: record]: nothing -> record {
 }
 
 def refresh-fast [state: record]: nothing -> record {
-    let latest = if (has timew) { run-json timew export @1 } else { [] }
+    let latest = if (command-exists timew) { run-json timew export @1 } else { [] }
+
     $state | merge {
         active: (tasks-fetch +ACTIVE)
         timer: ($latest | get --optional 0 | if $in != null and $in.end? == null { $in })
@@ -191,6 +201,7 @@ def lines-github [issues: list, limit: int]: nothing -> list {
         let repo = [$t.githubrepo? $t.project? "-"] | where { is-not-empty } | first
         let ref = if ($t.githubnumber? | is-empty) { $repo } else { $"($repo)#($t.githubnumber | into int)" }
         let title = [$t.githubtitle? $t.description? ""] | where { is-not-empty } | first | str trim
+
         line $"  #($t.id | fill -w 4) ($ref | fill -w 28) ($title)"
     } | append (if ($issues | length) > $limit { line $"  ... and (($issues | length) - $limit) more" dim })
 }
@@ -214,7 +225,7 @@ def lines-agent-flow [projects: list]: nothing -> list {
     } | flatten
 }
 
-def heading [text: string]: nothing -> string { if (has gum) { capture gum style --bold --foreground 6 $">> ($text)" } else { $">> ($text)" } }
+def heading [text: string]: nothing -> string { if (command-exists gum) { capture gum style --bold --foreground 6 $">> ($text)" } else { $">> ($text)" } }
 
 def section [title: string, body: string]: nothing -> list<string> {
     [(heading $title) (if ($body | str trim) == "" { "  (none)" } else { $body })]
@@ -222,15 +233,19 @@ def section [title: string, body: string]: nothing -> list<string> {
 
 def page []: nothing -> string {
     let title = $"TASK DASHBOARD // (date now | format date '%Y-%m-%d %H:%M')"
-    let banner = if (has gum) { capture gum style --border double --border-foreground 5 --padding "0 2" --bold --foreground 6 $title } else { $title }
-    if not (has task) { return ([$banner "  taskwarrior not installed"] | str join "\n") }
+    let banner = if (command-exists gum) { capture gum style --border double --border-foreground 5 --padding "0 2" --bold --foreground 6 $title } else { $title }
+
+    if not (command-exists task) { return ([$banner "  taskwarrior not installed"] | str join "\n") }
+
     # bare timew exits 1 and says so on stdout when nothing is tracked
-    let timer = if (has timew) {
+    let timer = if (command-exists timew) {
         let tracked = do { ^timew } | complete
         if $tracked.exit_code != 0 { "  (no active timer)" } else { $tracked.stdout | str trim --right --char "\n" }
     }
+
     let active = [$timer (report +ACTIVE)] | where { is-not-empty } | str join "\n"
     let issues = lines-github (github-issues (tasks-fetch)) $GITHUB_LIMIT | get s | str join "\n"
+
     [
         $banner
         ...(section "ACTIVE (being worked now)" $active)
@@ -241,7 +256,7 @@ def page []: nothing -> string {
         ...(section "GITHUB ISSUES (bugwarrior)" $issues)
         ...(section PROJECTS (report summary))
         ...(section "BURNDOWN (daily)" (report burndown.daily))
-        ...(if (has timew) { section "TIME THIS WEEK" (capture timew summary :week) } else { [] })
+        ...(if (command-exists timew) { section "TIME THIS WEEK" (capture timew summary :week) } else { [] })
         (heading "AGENT FLOW (per project)")
         (lines-agent-flow (agent-dbs) | get s | str join "\n")
     ] | where { is-not-empty } | str join "\n"
@@ -263,12 +278,14 @@ def bar [filled: int, total: int]: nothing -> string {
 
 def elapsed [start: any]: nothing -> string {
     if $start == null { return "" }
+
     let secs = (date now) - ($start | into datetime) | $in / 1sec | into int
     let days = $secs // $SECONDS_PER_DAY
     let pad = {|n| $n | fill -a r -c 0 -w 2 }
     let clock = (
         $"($secs mod $SECONDS_PER_DAY // $SECONDS_PER_HOUR):(do $pad ($secs mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE)):(do $pad ($secs mod $SECONDS_PER_MINUTE))"
     )
+
     match $days { 0 => $clock, 1 => $"1 day, ($clock)", _ => $"($days) days, ($clock)" }
 }
 
@@ -279,8 +296,10 @@ def hours [secs: number]: nothing -> string {
 
 def due-relative [task: record]: nothing -> string {
     if $task.due? == null { return "" }
+
     # round, not truncate: across a DST boundary the gap between local midnights is 23h or 25h
     let days = ((local-date $task.due | into datetime) - (today | into datetime)) / 1day | math round | into int
+
     match $days {
         -1 => "yesterday"
         0 => "today"
@@ -309,21 +328,25 @@ def put-row [y: int, x: int, w: int, text: string, right: string]: nothing -> li
 def render-active [y0: int, x: int, w: int, rows: int, timer: any, tasks: list]: nothing -> record {
     mut ops = [(put $y0 $x ACTIVE dim)]
     mut y = $y0 + 1
+
     if $timer == null and ($tasks | is-empty) { return {y: ($y + 2), ops: ($ops | append (put $y $x "  -" dim))} }
     if $timer != null {
         let label = $"timew: (tags-of $timer | str join ' ' | if $in == '' { '(untagged)' } else { $in })"
         $ops = $ops ++ (put-row $y $x $w $label (elapsed $timer.start?))
         $y += 2
     }
+
     for task in $tasks {
         if $y >= $rows - 3 { break }
         let meta = [$"#($task.id? | default 0)" $task.priority? (urgency $task) (due-relative $task)
             (if ($task.project? | is-empty) { null } else { $"@($task.project)" })]
             | where { is-not-empty } | append (tags-of $task | first $ACTIVE_TAG_LIMIT | each { $"+($in)" })
+
         $ops = $ops ++ (put-row $y $x $w (desc-of $task) (elapsed $task.start?))
         $ops = $ops | append (put ($y + 1) $x (truncate ($meta | str join "  ") $w) dim)
         $y += 3
     }
+
     {y: $y, ops: $ops}
 }
 
@@ -331,10 +354,12 @@ def render-next [y0: int, x: int, w: int, rows: int, tasks: list]: nothing -> li
     if ($tasks | is-empty) { return [(put $y0 $x NEXT dim) (put ($y0 + 1) $x "  -" dim)] }
     let id_w = 5
     let due_w = 10
+
     $tasks | first ([($rows - 1 - $y0 - 1) 0] | math max) | enumerate | each {|row|
         let t = $row.item
         let y = $y0 + 1 + $row.index
         let due = due-relative $t
+
         [
             (put $y $x ($t.id? | default 0 | fill -a r -w 3) dim)
             (put $y ($x + $id_w) (truncate (desc-of $t) ($w - $id_w - $due_w - 1)) (priority-style $t))
@@ -346,19 +371,24 @@ def render-next [y0: int, x: int, w: int, rows: int, tasks: list]: nothing -> li
 def render-projects [y0: int, x: int, w: int, max_y: int, stats: list]: nothing -> record {
     mut ops = [(put $y0 $x PROJECTS dim)]
     mut y = $y0 + 1
+
     if ($stats | is-empty) { return {y: ($y + 2), ops: ($ops | append (put $y $x "  -" dim))} }
     let pct_w = 4
     let name_w = [1 ($w - $BAR_PROJECT_W - $pct_w - 2)] | math max
+
     for p in $stats {
         if $y >= $max_y - 1 { break }
+
         let percent = $p.completed / ($p.pending + $p.completed) * 100 | math round | into int
         let filled = $BAR_PROJECT_W * $percent / 100 | math round | into int
+
         $ops = $ops ++ [
             (put $y $x (truncate $p.name ($name_w - 1)))
             (put $y ($x + $name_w) (bar $filled $BAR_PROJECT_W) dim)
             (put $y ($x + $name_w + $BAR_PROJECT_W + 1) $"($percent | fill -a r -w 2)%" dim)
         ]
         $y += 1
+
         for t in $p.top {
             if $y >= $max_y - 1 { break }
             let desc = truncate (desc-of $t) ([1 ($w - 7)] | math max)
@@ -366,24 +396,29 @@ def render-projects [y0: int, x: int, w: int, max_y: int, stats: list]: nothing 
             $y += 1
         }
     }
+
     {y: ($y + 1), ops: $ops}
 }
 
 def render-time [y0: int, x: int, w: int, rows: int, label: string, totals: list]: nothing -> record {
     let head = put $y0 $x $label dim
     if ($totals | is-empty) { return {y: ($y0 + 3), ops: [$head (put ($y0 + 1) $x "  -" dim)]} }
+
     let max_secs = $totals.0.secs
     let label_w = [1 ($w - $BAR_TIME_W - 7)] | math max
     let shown = $totals | first ([($rows - 1 - $y0 - 1) 0] | math max)
     let y = $y0 + 1 + ($shown | length)
+
     let ops = $shown | enumerate | each {|row|
         let ty = $y0 + 1 + $row.index
         let share = if $max_secs > 0 { $BAR_TIME_W * $row.item.secs / $max_secs | math round | into int } else { 1 }
         let filled = [1 $share] | math max
+
         [(put $ty $x (truncate $row.item.name ($label_w - 1)))
             (put $ty ($x + $label_w) (bar $filled $BAR_TIME_W) dim)
             (put $ty ($x + $label_w + $BAR_TIME_W + 1) (hours $row.item.secs) bold)]
     } | flatten
+
     {y: ($y + 2), ops: ([$head] ++ $ops ++ [(put $y ($x + $w - 6) (hours ($totals.secs | math sum)))])}
 }
 
@@ -393,6 +428,7 @@ def render-dashboard [state: record, cols: int, rows: int]: nothing -> list {
     let right_w = $cols - $col_x - $COLUMN_PAD - 1
     let rx = $col_x + $COLUMN_PAD
     let day = today
+
     let active = render-active 2 1 $left_w $rows $state.timer $state.active
     let projects = render-projects 2 $rx $right_w ($rows // 2 + 1) (project-stats $state.tasks)
     let todays = $state.week | where { $in.start? != null and (local-date $in.start) == $day }
@@ -400,14 +436,17 @@ def render-dashboard [state: record, cols: int, rows: int]: nothing -> list {
     let week_time = render-time ($today_time.y + 1) $rx $right_w $rows "THIS WEEK" (time-totals $state.week)
     let next = render-next ($active.y + 1) 1 $left_w $rows (next-up $state)
     let divider = 2..<($rows - 1) | each { put $in $col_x "|" dim }
+
     $divider ++ $active.ops ++ $next ++ $projects.ops ++ $today_time.ops ++ $week_time.ops
 }
 
 def lines-task-table [tasks: list]: nothing -> list {
     if ($tasks | is-empty) { return [(line "  No tasks in this category." dim)] }
+
     let row = {|id, pri, urg, project|
         $" ($id | fill -a r -w 3)  ($pri | fill -a r -w 3)  ($urg | fill -a r -w 4)  ($project | fill -w 15) "
     }
+
     [(line $"(do $row ID PRI URG PROJECT)DESCRIPTION" dim)] ++ ($tasks | each {|t|
         let tags = if (tags-of $t | is-empty) { "" } else { $" [(tags-of $t | str join ',')]" }
         let project = truncate ($t.project? | default "-" | if $in == "" { "-" } else { $in }) 14
@@ -427,6 +466,7 @@ def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
         let when = do $describe $t | fill -a r -w 10
         line $"  #($t.id? | default 0 | fill -w 4) ($when)  (desc-of $t)" (priority-style $t)
     }
+
     [(line $label bold)] ++ (or-none $rows) ++ [(line "")]
 }
 
@@ -434,6 +474,7 @@ def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
 def human-items [state: record, tab: string]: nothing -> record {
     let spec = $HUMAN_TABS | get $tab
     let tagged = {|task| tags-of $task | any {|tag| $spec.words | any {|word| $tag | str lowercase | str contains $word } } }
+
     {
         spec: $spec
         tasks: ($state.tasks | where {|task| $task.status? == pending and (do $tagged $task) })
@@ -445,6 +486,7 @@ def tab-lines [state: record, tab: string]: nothing -> list {
     match $tab {
         Review | Clarify => {
             let items = human-items $state $tab
+
             ([(line $items.spec.tasks bold)] ++ (lines-task-table $items.tasks)
                 ++ [(line "") (line $items.spec.agents bold)] ++ (lines-agent-items $items.agents))
         }
@@ -453,6 +495,7 @@ def tab-lines [state: record, tab: string]: nothing -> list {
             ++ (lines-due (aging $state.tasks) "AGING (oldest pending)" {|t| age $t }))
         GitHub => {
             let issues = github-issues $state.tasks
+
             [(line "GITHUB ISSUES (bugwarrior)" bold)] ++ (or-none (lines-github $issues ($issues | length)))
         }
         Agents => ([(line "AGENT FLOW (per project)" bold)] ++ (lines-agent-flow $state.agents))
@@ -483,17 +526,21 @@ def frame [state: record, tab: int, scroll: int, cols: int, rows: int]: nothing 
         paint [(put 0 0 "terminal too small" bold)] $cols $rows
         return {scroll: $scroll}
     }
+
     let labels = $TABS | enumerate | each {|t|
         let bare = $" ($t.index + 1):($t.item)"
         let count = tab-count $state $t.item | if $in == null { " " } else { $" \(($in)\) " }
         {full: $"($bare)($count)", bare: $bare, style: (if $t.index == $tab { "reverse" } else { "dim" })}
     }
+
     # drop the counts and the per-tab gap when the full bar would overflow, so every tab fits a narrow tty
     let fits = ($labels.full | each { ($in | str length) + 1 } | math sum) + 1 <= $cols - 1
+
     let tab_ops = $labels | reduce --fold {x: 1, ops: []} {|l, acc|
         let text = if $fits { $l.full } else { $l.bare }
         {x: ($acc.x + ($text | str length) + 1), ops: ($acc.ops | append (put 0 $acc.x $text $l.style))}
     } | get ops
+
     let body = if $tab == 0 { {ops: (render-dashboard $state $cols $rows), scroll: $scroll} } else {
         let all = tab-lines $state ($TABS | get $tab)
         let visible = $rows - 3
@@ -501,37 +548,47 @@ def frame [state: record, tab: int, scroll: int, cols: int, rows: int]: nothing 
         let shown = $all | skip $top | first $visible | enumerate
         {ops: ($shown | each { put (2 + $in.index) 1 $in.item.s $in.item.style }), scroll: $top}
     }
+
     let updated = $"  updated ($state.updated) "
     let keys = $" 1-($TABS | length) ($FOOTER_KEYS)"
     let room = $cols - 1 - ($keys | str length)
     let footer = $keys + (if $room >= ($updated | str length) { $updated | fill -a r -w $room } else { "" })
+
     let body_ops = $body.ops | where y < $rows - 1
     let rule = put 1 0 ("" | fill -c "-" -w ($cols - 1)) dim
     paint ($tab_ops ++ [$rule] ++ $body_ops ++ [(put ($rows - 1) 0 $footer dim)]) $cols $rows
+
     {scroll: $body.scroll}
 }
 
 def tui []: nothing -> nothing {
     let never = 0 | into datetime
+
     mut state: record = {
         tasks: [], week: [], burndown: "", agents: [], active: [], timer: null
         slow_at: $never, fast_at: $never, updated: ""
     }
+
     mut tab = 0
     mut scroll = 0
+
     loop {
         if (date now) - $state.slow_at >= $SLOW_REFRESH {
             let rows = (term size).rows
             print --no-newline $"\e[($rows);1H\e[2K($STYLES.dim) refreshing...\e[0m"
             $state = refresh-slow $state
         }
+
         if (date now) - $state.fast_at >= $FAST_REFRESH { $state = refresh-fast $state }
+
         let size = term size
         $scroll = (frame $state $tab $scroll $size.columns $size.rows).scroll
         let event = try { input listen --types [key resize] --timeout $REDRAW_INTERVAL } catch { null }
+
         if $event == null or $event.type? != key { continue }
         let key = if $event.key_type == char { $event.code } else { $event.code | str lowercase }
         if $key in [q Q esc] or ($key == c and control in $event.modifiers) { break }
+
         match $key {
             r => { $state = $state | merge {slow_at: $never, fast_at: $never} }
             $d if $d =~ '^[1-9]$' and ($d | into int) <= ($TABS | length) => { $tab = ($d | into int) - 1; $scroll = 0 }
@@ -552,11 +609,13 @@ def main [
     $env.TASKRC = xdg config ...$HUMAN_TASKRC
     hide-env --ignore-errors TASKDATA TIMEWARRIORDB
     let tty = (is-terminal --stdout)
+
     if $print or $page or not $tty {
         let text = page
-        if $page and $tty and (has less) { $"($text)\n" | ^less -R } else { print $text }
+        if $page and $tty and (command-exists less) { $"($text)\n" | ^less -R } else { print $text }
         return
     }
+
     print --no-newline $SCREEN_ENTER
     try { tui } finally { print --no-newline $SCREEN_LEAVE }
 }

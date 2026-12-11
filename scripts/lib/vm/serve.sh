@@ -2,12 +2,15 @@
 # One request per socat fork: beacons append to $dir/beacons, uploads land in $dir/upload.
 set -euo pipefail
 dir=$1
+
 read -r method path _
 len=0
 while IFS= read -r line && [[ -n "${line%$'\r'}" ]]; do
     if [[ "${line,,}" == content-length:* ]]; then len=$(tr -dc 0-9 <<< "${line#*:}"); fi
 done
+
 reply() { printf 'HTTP/1.0 %s\r\nContent-Length: %s\r\n\r\n' "$1" "$2"; }
+
 case "$method $path" in
     "GET /beacon/"*)
         echo "${path#/beacon/}" >> "$dir/beacons"

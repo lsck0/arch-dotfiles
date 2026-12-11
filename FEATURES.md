@@ -1,6 +1,6 @@
 # Features
 
-Everything here is set up by the install (bootstrap, then `dot apply`) and kept current by `dot sync`.
+Everything here is set up by the install, bootstrap and then `dot apply`, and kept current by `dot sync`.
 `dot plan --modules`, `dot set` and `hyprctl binds` list modules, options and keybinds. SUPER is the mod key.
 
 ## dot
@@ -8,9 +8,9 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
 - `dot sync`: pull (signature-verified), migrate, install, apply, back up app state, signed `Generation: <n>` commit
   behind the formatter, linter and gitleaks gates, push.
 - `dot apply`, `dot plan`, `dot status`, `dot set`, `dot theme`, `dot module adopt|reset|unlink|remove|restore`,
-  `dot explain`, `dot log`, `dot secrets`, `dot test lint|check|fmt|bench|run`: see `dot --help`.
-- Platforms `luca-pc`, `luca-notebook`, `server`, `vm`, `wsl` or `custom` (answered at install); profile `luca`
-  (owner, with secrets) or `custom` (no capabilities).
+  `dot explain`, `dot log`, `dot secrets`, `dot test lint|check|fmt|bench|run|shot|destroy`: see `dot --help`.
+- Platforms `luca-pc`, `luca-notebook`, `server`, `vm`, `wsl` or `custom` (answered at install); profile `luca` (owner,
+  with secrets) or `custom` (no capabilities).
 - Install: the lsck0 iso (answer file optional) or `curl | sh` from the official Arch ISO or WSL.
 - `[lsck0]` package mirror built by the homelab from `mirror/`.
 
@@ -22,14 +22,14 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
   `dot sync` backs the header up into the secrets every 90 days.
 - sudo and polkit: YubiKey touch or fingerprint (fprintd), password fallback; sudo refuses a caller without a terminal;
   faillock locks for two minutes after six failures.
-- nftables lockdown by default, inbound opens on home networks, port-knocked sshd (host keys pinned across
-  reinstalls); with `untrusted_policy` lockdown-tor (luca-pc, luca-notebook) an egress kill switch off home.
+- nftables lockdown by default, inbound opens on home networks, port-knocked sshd (host keys pinned across reinstalls);
+  with `untrusted_policy` lockdown-tor (luca-pc, luca-notebook) an egress kill switch off home.
 - A per-source rate limit on the ssh port (fail2ban where a platform keeps it on), an endlessh tarpit on port 22, a
   Wazuh agent reporting journal, file integrity, rootcheck and the CIS Arch policy to the homelab's manager.
 - Untrusted networks: a MAC per network and boot, Avahi masked (IPv6 off too under lockdown-tor), ProtonVPN or tor;
   fail-closed VPN namespace for `vpn <cmd>`; Steam and its games bypass ProtonVPN as group `vpn-bypass` after a key
   touch; Portmaster.
-- DNS over TLS to Quad9 with DNSSEC, LLMNR and mDNS off (systemd-resolved).
+- DNS over TLS to Quad9 with opportunistic DNSSEC (allow-downgrade), LLMNR and mDNS off (systemd-resolved).
 - Audit timers (lynis, arch-audit, update and doctor checks, recovery drill); a failed unit notifies, and the login
   shows what the last run left in `FAILURES.*`.
 - Secrets in a git-crypt submodule unlocked with the YubiKey, `dot secrets audit` for what is due for rotation or a
@@ -43,8 +43,8 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
 - Hyprland (Lua config; the dynamic-cursors plugin, built per Hyprland commit), uwsm, ly; Plasma as a second session.
 - quickshell: bar with clock, weather, media, OBS, Discord, agents, homelab, system, network, display, audio and
   notification panels; launcher, clipboard (with OpenPGP), settings window, tasks and notes, overview, power menu, lock,
-  OSD, reminders, pomodoro, desktop agenda (sections now, all day, meetings, to do) with the quote of the day set on
-  the wallpaper, or the wallpaper's own (`wallpapers/quotes.json`).
+  OSD, reminders, pomodoro, desktop agenda (sections now, all day, meetings, to do) with the quote of the day set on the
+  wallpaper, or the wallpaper's own (`wallpapers/quotes.json`).
 - Toggles (`scripts/toggles/`; `prefix+m` in tmux and herdr, the bar, the settings window on `SUPER+comma`): route
   (direct, proton, tor, offline), homelab VPN, firewall, captive portal, radios, focus, night light, shaders, color
   grading, power mode, font, theme mode and more; a failure is one toast with its cause.
@@ -66,18 +66,17 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
 - Formal verification (cbmc, TLA+, z3, kani, flux) and debuggers (gdb, cgdb, nnd, raddbg, RenderDoc).
 - Mail (Thunderbird, Proton Mail), LibreOffice, zathura, sioyek, Obsidian, VeraCrypt; mpv, nsxiv, qBittorrent,
   JDownloader; KDE Connect as the phone link.
-- Browsers: Firefox, Chromium, qutebrowser, Tor Browser. Chat: Signal, Telegram, Element, Discord, TeamSpeak. Spotify
-  (spicetify).
+- Browsers: Firefox, Chromium, qutebrowser, Tor Browser. Chat: Signal, Telegram, Element, Discord, Fluxer, TeamSpeak,
+  WhatsApp (ZapZap), HexChat, chatuino, Proton Meet. Spotify (spicetify).
 - Homelab: ntfy pushes to the desktop, alloy ships metrics and the journal to its Grafana.
 - Taskwarrior with the homelab sync server, timewarrior, bugwarrior; homelab calendar on the desktop agenda.
-- LLMs: ollama and vLLM (ROCm), socket activated, models pinned (ollama's by digest, vLLM's by commit; abliterated
-  chat models, an embedding and a coding model), and only those (ollama drops any other model); ollama splits a model
-  too big for the GPU into RAM;
-  Alpaca as a desktop client.
+- LLMs: ollama and vLLM (ROCm), socket activated, models pinned (ollama's by digest, vLLM's by commit; abliterated chat
+  models, an embedding and a coding model), and only those (ollama drops any other model); ollama splits a model too big
+  for the GPU into RAM; Alpaca as a desktop client.
 - Generation: ComfyUI (Flux schnell, Hunyuan3D 2.1) behind `comfy-gen` and Blender's Generate sidebar.
-- Gaming: Steam, Proton, gamemode, MangoHud, FFXIV with Dalamud, Lutris, Diablo II (vanilla, Median XL, PD2 S3 and
-  S14), Path of Exile (Path of Building, Awakened PoE Trade), Path of Exile 2 (Exiled Exchange 2), Minecraft, VR,
-  emulators (RetroArch, melonDS, mGBA), NetHack, Heroic; Proton-GE, vkBasalt.
+- Gaming: Steam, Proton, gamemode, MangoHud, FFXIV with Dalamud, Lutris, Diablo II (vanilla, Median XL, PD2 S3 and S14),
+  Path of Exile (Path of Building, Awakened PoE Trade), Path of Exile 2 (Exiled Exchange 2), Minecraft, VR, emulators
+  (RetroArch, melonDS, mGBA), NetHack, Heroic; Proton-GE, vkBasalt.
 - Creating: OBS (streaming, recording, virtual cam), Blender, GIMP, Krita, Inkscape, kdenlive, Audacity, OpenSCAD,
   Godot, Unreal; MCP servers for OBS, Blender, Inkscape, Audacity, OpenSCAD, Godot and Unreal.
 - LaTeX, Zotero; libvirt, Waydroid, distrobox, qemu-user for foreign architectures; a pentesting toolkit.
@@ -87,52 +86,52 @@ Everything here is set up by the install (bootstrap, then `dot apply`) and kept 
 - Capture: `SUPER+i` opens the launcher on a new task, `SUPER+SHIFT+i` on a reminder. In the launcher, a leading `+`
   adds a task (taskwarrior syntax: `+ Dino letter project:dino scheduled:mon due:fri priority:H +uni`), `!` sets a
   reminder (`! 10m tea`, `! 1h30m stretch`, `! 15:00 dentist`; the row shows when it fires, the pending ones below it,
-  `DEL` cancels one), `#` appends a timestamped line to `~/sync/notes/inbox.md`. The same from a shell: `qs-capture
-  task|remind|note <words>`. A rejected task reopens the launcher on the typed line. `>` runs a shell
-  command (`SHIFT+ENTER` in kitty), notifies when it fails and lists recent commands; `=` calculates, `@` finds a
+  `DEL` cancels one), `#` appends a timestamped line to `~/sync/notes/inbox.md`. The same from a shell:
+  `qs-capture task|remind|note <words>`. A rejected task reopens the launcher on the typed line. `>` runs a shell
+  command (`SHIFT+ENTER` in a terminal), notifies when it fails and lists recent commands; `=` calculates, `@` finds a
   window, `:` searches the clipboard, `?` the keybinds; `CTRL+V` pastes.
-- Tasks: `scheduled:` is when a task can start, `due:` its deadline (`due:eod` ends the day; `due:tomorrow` is its
-  first minute), `priority:H|M|L`, `wait:` hides it until then. The agenda's to-do rows show priority in the marker
-  (`!` overdue), a pending start as `@14:00`, `@Tue` or `@Nov 20`, then the time left until due. `SUPER+o` for the full
+- Tasks: `scheduled:` is when a task can start, `due:` its deadline (`due:eod` ends the day; `due:tomorrow` is its first
+  minute), `priority:H|M|L`, `wait:` hides it until then. The agenda's to-do rows show priority in the marker (`!`
+  overdue), a pending start as `@14:00`, `@Tue` or `@Nov 20`, then the time left until due. `SUPER+o` for the full
   panel, sorted overdue first, then by urgency like `task next`: `e` edits a task, `u` undoes the last done, delete,
-  start or stop, and a rejected add or edit stays in the line with its error. An outside change (capture, sync, the
-  CLI) shows within a second.
+  start or stop, and a rejected add or edit stays in the line with its error. An outside change (capture, sync, the CLI)
+  shows within a second.
 - Notes: plain markdown in `~/sync/notes`, synced. `SUPER+ALT+n` opens nvim there on the inbox; `SUPER+SHIFT+n` is the
   scratch pad (also the desktop's notes card, and the panel's notes tab; its inbox tab shows the `#` notes). A
   scratch-pad edit that clashes with a change on disk is kept as `notes.conflict-<time>.md` when the panel closes.
 - Textures and meshes: `comfy-gen texture <prompt>` writes a seamless set (albedo, normal, roughness, height) to
-  `~/pictures/comfyui/textures/<name>/`; `comfy-gen 3d <image|prompt> [--open]` a `.glb` mesh (shape only, no
-  texture); `comfy-gen image <prompt>`; `--json` for scripts and agents. In Blender, the N sidebar's Generate tab
-  textures the selected meshes from a prompt (box projected, no UVs needed) or imports a generated mesh. The first run
-  after idle loads the model; a texture takes under a minute, a mesh a few.
+  `~/pictures/comfyui/textures/<name>/`; `comfy-gen 3d <image|prompt> [--open]` a `.glb` mesh (shape only, no texture);
+  `comfy-gen image <prompt>`; `--json` for scripts and agents. In Blender, the N sidebar's Generate tab textures the
+  selected meshes from a prompt (box projected, no UVs needed) or imports a generated mesh. The first run after idle
+  loads the model; a texture takes under a minute, a mesh a few.
 
 ## Backups
 
-- Config in git; app state in the secrets submodule (`keys/` encrypted, `state/` plain), backed up by `dot sync`;
-  Proton sign-ins carried across a reinstall.
+- Config in git; app state in the secrets submodule (`keys/` encrypted, `state/` plain), backed up by `dot sync`; Proton
+  sign-ins carried across a reinstall.
 - `~/sync` via syncthing with the NAS; NAS share at `/mnt/homelab`.
 
 ## Keybinds
 
-Keys are SUPER plus the named key unless written as a full chord; `hyprctl binds` prints every bind with its
+Keys are SUPER plus the named key unless written as a full chord. `hyprctl binds` prints every bind with its
 description.
 
-- Apps: terminal (`Return`, kitty on `SHIFT+Return`), Firefox (`a`), qutebrowser (`SHIFT+a`), file manager (`e`),
-  editor (`n`), notes pad (`SHIFT+n`), notes folder (`ALT+n`), system monitor (`SHIFT+t`), magnifier (`x`), desktop
-  mascots (`y`, `SHIFT+y` stops them).
-- Shell: launcher (`d`, `ALT+d` runs from `$PATH`), dismiss notifications (`SHIFT+d`), quick capture (`i`, `SHIFT+i`
-  a reminder), dictation (`ALT+v`, again to type it), clipboard (`v`), overview (`Tab`; while open `Tab` and
-  `SHIFT+Tab` step, `Return` goes there, `Escape` without SUPER closes), tasks (`o`), settings (`comma`), timer
-  (`t`), wallpaper picker (`CTRL+w`), theme picker (`SHIFT+w`), power menu (`SHIFT+e`), lock (`Escape`), restart
-  quickshell (`SHIFT+r`), discord mute (`m`), clipboard to the phone (`u`, `SHIFT+u` shares files, a link or text),
-  system agent with `hermes.system_agent` (`grave`, the key under Escape, shows it; `ALT+a` talks).
+- Apps: terminal (`Return`, kitty on `SHIFT+Return`), Firefox (`a`), qutebrowser (`SHIFT+a`), file manager (`e`), editor
+  (`n`), notes pad (`SHIFT+n`), notes folder (`ALT+n`), system monitor (`SHIFT+t`), magnifier (`x`), desktop mascots
+  (`y`, `SHIFT+y` stops them).
+- Shell: launcher (`d`, `ALT+d` runs from `$PATH`), dismiss notifications (`SHIFT+d`), quick capture (`i`, `SHIFT+i` a
+  reminder), dictation (`ALT+v`, again to type it), clipboard (`v`), overview (`Tab`; while open `Tab` and `SHIFT+Tab`
+  step, `Return` goes there, `Escape` without SUPER closes), tasks (`o`), settings (`comma`), timer (`t`), wallpaper
+  picker (`CTRL+w`), theme picker (`SHIFT+w`), power menu (`SHIFT+e`), lock (`Escape`), restart quickshell (`SHIFT+r`),
+  discord mute (`m`), clipboard to the phone (`u`, `SHIFT+u` shares files, a link or text), system agent with
+  `hermes.system_agent` (`grave`, the key under Escape, shows it; `ALT+a` talks).
 - Bar panels: `b` then a letter: `a` audio, `b` notifications, `c` clock, `d` display, `h` homelab, `i` agents, `m`
   media, `n` network, `o` obs, `s` system, `v` discord voice, `w` weather.
-- Windows: focus and move (`hjkl` or arrows, `SHIFT` moves), both walking through a tab group as in i3 (focus cycles
-  its tabs before leaving, a move enters and leaves it), close (`q`), float (`space`), fullscreen (`f`), previous
-  window (`s`), split (`g`), tabs (`w` tabs or untabs the window, `CTRL+hjkl` tabs it with that neighbour, `c` and
-  `SHIFT+c` next and previous tab, `SHIFT+h`/`l` reorder a tab before leaving the group; a titled tab bar), resize
-  mode (`r`), mouse move and resize.
+- Windows: focus and move (`hjkl` or arrows, `SHIFT` moves), both walking through a tab group as in i3 (focus cycles its
+  tabs before leaving, a move enters and leaves it), close (`q`), float (`space`), fullscreen (`f`), previous window
+  (`s`), split (`g`), tabs (`w` tabs or untabs the window, `CTRL+hjkl` tabs it with that neighbour, `c` and `SHIFT+c`
+  next and previous tab, `SHIFT+h`/`l` reorder a tab before leaving the group; a titled tab bar), resize mode (`r`),
+  mouse move and resize.
 - Workspaces: `1` to `0` focus, `SHIFT` moves the window there.
 - Capture: a region (`Print` alone or `SHIFT+s`), the monitor (`SHIFT+Print` without SUPER), the window (`Print` with
   SUPER), each saved to `~/pictures/screenshots` and copied; screen recording (`ALT+Print` starts and stops, into
@@ -165,7 +164,8 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 
 ## Options
 
-Every typed option besides `enable`. Detected: set from the hardware when the platform and profile leave it unset.
+Every typed option besides `enable`. A detected default is set from the hardware when the platform and profile leave it
+unset.
 
 <!-- options: generated by dot internal gen from each module's options -->
 | option | type | default | what it does |
@@ -362,7 +362,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `desktop/plasma.kwin_outputs` | `bool?` | detected | Ship the committed kwin output layout; detected: on when a connected monitor's EDID is one it describes |
 | `desktop/plasma.locale` | `bool` | `true` | Ship plasma-localerc with core/locale's language |
 | `desktop/printing.page_size` | `string` | `"A4"` | Default paper of every queue (PPD PageSize) |
-| `desktop/qbittorrent.interface` | `string?` | unset | Interface qBittorrent is bound to; empty, none; unset, proton/vpn's proton0 where the profile has secrets |
+| `desktop/qbittorrent.interface` | `string?` | unset | Interface qBittorrent is bound to; empty, none; unset, core/proton/vpn's proton0 where the profile has secrets |
 | `desktop/quickshell.pomodoro_focus_min` | `int` | `25` | Minutes of one focus block |
 | `desktop/quickshell.pomodoro_break_min` | `int` | `5` | Minutes of the short break after a focus block |
 | `desktop/quickshell.pomodoro_long_break_min` | `int` | `15` | Minutes of the long break after the last focus block of a round |
@@ -458,6 +458,7 @@ Every typed option besides `enable`. Detected: set from the hardware when the pl
 | `programming/claude.remote_control` | `bool` | `false` | Every session registers with the remote-control relay at start. It needs Claude's feature flags, so on, DO_NOT_TRACK is lifted for claude and usage telemetry is sent; off, telemetry is off |
 | `programming/copilot.model` | `string` | `"claude-sonnet-5.5"` | The model every session starts on |
 | `programming/debugging.raddbg_font_px` | `float` | `10.5` | raddbg's font size before the X11 scale; set once per value, a size picked in the app stays |
+| `programming/debugging.user_profiling` | `bool` | `true` | kernel.perf_event_paranoid=1, so rr, perf, samply and hotspot record as the user; off keeps the kernel's 2 |
 | `programming/docker.prune_age_days` | `int` | `7` | Age past which dangling images and build cache are pruned |
 | `programming/hermes.system_agent` | `bool` | `false` | An always-on Hermes session (profile system, unit hermes-system-agent) that drives the desktop and talks: SUPER+grave shows it, SUPER+ALT+a talks to it |
 | `programming/hermes.model` | `string` | `"claude-sonnet-5-5"` | The model every session starts on |

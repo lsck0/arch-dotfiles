@@ -14,10 +14,12 @@ export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
     let rules = open --raw $RULES
     let hermes = $nu.home-dir | path join .hermes
+
     # the orchestrator and system profiles are clones made once, so each gets its own copy
     let souls = if (which hermes | is-empty) { [] } else {
         [orchestrator system] | each {|p| $hermes | path join profiles $p } | where ($it | path exists) | prepend $hermes
     }
+
     [
         # claude: imported by configs/programming/claude/config/CLAUDE.md
         (files-into ($nu.home-dir | path join .claude) $RULES)

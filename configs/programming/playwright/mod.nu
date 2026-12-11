@@ -21,9 +21,11 @@ export def link [cfg: record] {
     let out = xdg cache playwright-mcp
     let has_chromium = $CHROMIUM | path exists
     let headless = if $cfg.headless { [--headless] } else { [] }
+
     mcp-servers {
         playwright: (if $has_chromium { playwright chromium $CHROMIUM $out $headless | update args { append "--sandbox" } })
         playwright-firefox: (if ($FIREFOX | path exists) { playwright moz-firefox $FIREFOX $out $headless })
+
         chrome-devtools: (if $has_chromium {
             {
                 type: stdio command: chrome-devtools-mcp

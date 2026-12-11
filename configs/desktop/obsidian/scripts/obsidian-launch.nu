@@ -22,6 +22,7 @@ def restrict-state []: nothing -> string {
 # Ends with the app: the job dies with this process, and a second launch returns at once beside a first that did it.
 def restrict-disable []: nothing -> nothing {
     mut state = ""
+
     for _ in 1..$WAIT_TRIES {
         if (instance-running) {
             $state = restrict-state
@@ -29,8 +30,10 @@ def restrict-disable []: nothing -> nothing {
         }
         sleep 1sec
     }
+
     if $state != on { return }
     let off = ^timeout $CLI_TIMEOUT $OBSIDIAN plugins:restrict off | complete
+
     if $off.exit_code != 0 {
         let reason = $off.stderr | str trim | default --empty $"exit ($off.exit_code)"
         notify obsidian "Obsidian kept restricted mode on" $"Community plugins stay off: ($reason)" | ignore
@@ -42,6 +45,7 @@ def --wrapped main [...args]: nothing -> nothing {
         print "usage: obsidian-launch [args...]: start obsidian with restricted mode off, so its community plugins load"
         return
     }
+
     job spawn { restrict-disable } | ignore
     ^$OBSIDIAN ...$args
 }

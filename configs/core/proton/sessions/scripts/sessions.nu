@@ -44,6 +44,7 @@ def keyring-ready []: nothing -> bool {
     let owned = try {
         busctl-json call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s $BUS | first
     } catch { false }
+
     if not $owned { return false }
     let collection = busctl-json call $BUS $SERVICE_PATH $SERVICE_IFACE ReadAlias s default | first
     if $collection == $NO_OBJECT { return false }
@@ -69,8 +70,10 @@ def tree-copy [src: path, dest: path]: nothing -> nothing {
     for file in ($files | where {|f| not (do $skipped $f) }) {
         let from = if $file == "" { $src } else { $src | path join $file }
         let to = if $file == "" { $dest } else { $dest | path join $file }
+
         mkdir ($to | path dirname)
         let head = open --raw $from | first ($SQLITE_MAGIC | bytes length) | into binary
+
         if $head == $SQLITE_MAGIC {
             sqlite-snapshot $from $to
             ^chmod $"--reference=($from)" $to
@@ -84,8 +87,10 @@ def tree-copy [src: path, dest: path]: nothing -> nothing {
 def stage-with [body: closure]: nothing -> any {
     let stage = mktemp --directory --tmpdir-path (xdg runtime)
     let outcome = try { {value: (do $body $stage)} } catch {|error| {error: $error} }
+
     ^rm -rf $stage
     if "error" in $outcome { error make $outcome.error.raw }
+
     $outcome.value
 }
 
@@ -101,9 +106,11 @@ export def session-backup [app: record, archive: path]: nothing -> bool {
     let dir = app-dir $app
     let files = if $dir == null { [] } else { $app.files | where {|f| $dir | path join $f | path exists } }
     let items = if $app.items == null { [] } else { ^python3 -I $ITEMS_HELPER load ($app.items | to json --raw) | from json }
+
     if ($files | is-empty) and ($items | is-empty) { return false }
     let built = $"($archive).new"
     mkdir ($archive | path dirname)
+
     stage-with {|stage|
         for file in $files { tree-copy ($dir | path join $file) ($stage | path join $FILES_DIR $file) }
         if ($items | is-not-empty) { $items | to json | save ($stage | path join $ITEMS_FILE) }
@@ -111,6 +118,7 @@ export def session-backup [app: record, archive: path]: nothing -> bool {
         ^chmod 600 $built
     }
     let same = ($archive | path exists) and ((open --raw $archive | hash sha256) == (open --raw $built | hash sha256))
+
     if $same { ^rm -f $built } else { ^mv -f $built $archive }
     true
 }
@@ -121,12 +129,14 @@ export def session-restore [app: record, archive: path]: nothing -> string {
     if not (secret-is-plaintext $archive) { return locked }
     if $app.items != null and not (keyring-ready) { return waiting }
     if (session-live $app) { return live }
+
     stage-with {|stage|
         ^tar --extract --file $archive --directory $stage --no-same-owner
         let items = $stage | path join $ITEMS_FILE
         if ($items | path exists) { open --raw $items | ^python3 -I $ITEMS_HELPER save }
         let files = $stage | path join $FILES_DIR
         let dir = app-dir $app
+
         if $dir != null and ($files | path exists) {
             mkdir $dir
             ^cp --recursive --no-clobber --preserve=mode $"($files)/." $dir
@@ -151,6 +161,7 @@ export def sessions-backup [archives: path]: nothing -> table {
         if $app.items != null and not (keyring-ready) {
             return {app: $app.name, status: "keyring locked, kept"}
         }
+
         let saved = session-backup $app ($archives | path join $"($app.name).tar")
         {app: $app.name, status: (if $saved { "saved" } else { $NOT_SIGNED_IN })}
     }

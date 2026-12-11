@@ -15,10 +15,12 @@ def current []: nothing -> string {
 def "main _apply" [state: string]: nothing -> nothing {
     let from = current
     let verb = if $state == default and $from == permissive { "raise-default" } else { $state }
+
     try { root-run firewall $verb } catch {|err|
         notify-failed Firewall $err.msg --to ($STATES | get $state) --now ($STATES | get (current))
         exit 1
     }
+
     let now = current
     if ($CYCLE | index-of $now) > ($CYCLE | index-of $from) {
         notify Firewall $"Lowered to ($STATES | get $now)" --critical
@@ -31,6 +33,7 @@ def "main _apply" [state: string]: nothing -> nothing {
 def "main get" [--json] {
     let state = current
     let portmaster = unit-active portmaster.service
+
     let suffix = if $state != permissive and not $portmaster {
         " (Portmaster off)"
     } else if $state == permissive and $portmaster {
@@ -38,11 +41,13 @@ def "main get" [--json] {
     } else {
         ""
     }
+
     let text = $"($STATES | get $state)($suffix)"
     status-print (status-record Firewall $state --text $text --states ($STATES | columns) --available=(unit-exists fw-lockdown.service)) $json
 }
 
 def "main toggle" [] { exclusive-run Firewall _apply ($CYCLE | cycle-next (current)) }
+
 def "main set" [state: string] {
     state-check "firewall state" $state ($STATES | columns)
     exclusive-run Firewall _apply $state
@@ -51,5 +56,6 @@ def "main set" [state: string] {
 def "main permissive" [] { main set permissive }
 def "main default" [] { main set default }
 def "main restrictive" [] { main set restrictive }
+
 # Firewall: get [--json], set <state> or permissive|default|restrictive, toggle (one step down; bare call).
 def main [] { main toggle }

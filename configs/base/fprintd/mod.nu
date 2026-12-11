@@ -23,14 +23,17 @@ def validity-udev-matches []: nothing -> string {
 
 export def system [cfg: record] {
     if not (unit-installed python3-validity.service) { return [] }
+
     if (validity-sensor-ids | is-empty) {
         # only while masked: each unmask reloads systemd, which warns about the bus name open-fprintd shares with it
         let masked = (^systemctl is-enabled fprintd.service | complete | get stdout | str trim) == "masked"
+
         return [
             ($VALIDITY_UNITS | each { unit-disable $in --now })
             (if $masked { exec "unmask fprintd" [systemctl unmask fprintd.service] })
         ]
     }
+
     [
         (dropin python3-validity.service services/override.conf --then (unit-restart python3-validity.service --if-running))
         (dropin open-fprintd-resume.service services/open-fprintd-resume.conf)

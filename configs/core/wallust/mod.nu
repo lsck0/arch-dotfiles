@@ -34,6 +34,7 @@ const STYLE_JSON = "dotfiles/style.json"
 export def link [cfg: record] {
     let dir = xdg config wallust
     let templates = glob config/templates/**/* --no-dir | each { path relative-to ($env.PWD | path join config) }
+
     [
         (shell-aliases wallust)
         (file-render config/wallust.toml ($dir | path join wallust.toml) {CACHE: (xdg cache), DATA: (xdg data), PALETTE: $cfg.palette})

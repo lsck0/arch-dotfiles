@@ -25,6 +25,7 @@ case ${1:-} in
         exit 0
         ;;
 esac
+
 if [ "${1:-}" = --cpu-quota ]; then
     case "${2:-}" in
         '' | *[!0-9]*)
@@ -35,10 +36,12 @@ if [ "${1:-}" = --cpu-quota ]; then
     cpu_quota=$2
     shift 2
 fi
+
 if [ $# -eq 0 ]; then
     echo "$USAGE" >&2
     exit 2
 fi
+
 # the user manager delegates no cpuset or io, so taskset and ionice do what AllowedCPUs= and IOWeight= cannot
 set -- nice "-n$NICENESS" "$@"
 build=$(cpus_build)
@@ -46,14 +49,18 @@ if [ -n "$build" ]; then
     set -- taskset -c "$build" "$@"
 fi
 set -- choom -n "$OOM_SCORE_ADJ" -- ionice -c "$IO_CLASS_IDLE" "$@"
+
 # the scope needs a reachable user manager, which a bare wsl root shell lacks
 if ! systemctl --user show-environment > /dev/null 2>&1; then
     echo "fence: no user manager, running without a memory cap" >&2
     exec "$@"
 fi
+
 set -- -p "MemoryMax=${FENCE_MEM:-$MEMORY_MAX_DEFAULT}" -p "MemorySwapMax=$MEMORY_SWAP_MAX" -p "CPUWeight=$CPU_WEIGHT" \
     -- "$@"
+
 if [ -n "$cpu_quota" ]; then
     set -- -p "CPUQuota=$cpu_quota%" "$@"
 fi
+
 exec systemd-run --user --scope --quiet --collect "$@"

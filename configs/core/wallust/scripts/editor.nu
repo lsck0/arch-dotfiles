@@ -27,10 +27,12 @@ const SYNTAX_APART_MIN_DEG = 18.0
 def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: float]: nothing -> list<float> {
     mut out = mix $bg $color $t
     mut step = $t
+
     while $step > $TINT_STEP and not (passes $fg $out $TEXT_RATIO) {
         $step = $step - $TINT_STEP
         $out = mix $bg $color $step
     }
+
     $out
 }
 
@@ -56,6 +58,7 @@ export def editor-roles [bg: list<float>]: record -> record {
     let gutter = {|c| $c | readable-on $bg --ratio $GUTTER_RATIO }
     let fg = $p.fg | readable-on $bg --ratio $FOREGROUND_RATIO
     let search = $p.c3 | readable-on $bg --ratio $GUTTER_RATIO
+
     let syntax = syntax-pick {
         function: [$p.c4 $p.c12 $p.c6]
         keyword: [$p.c5 $p.c13 $p.c6 $p.c1]
@@ -63,6 +66,7 @@ export def editor-roles [bg: list<float>]: record -> record {
         type: [$p.c3 $p.c11 $p.c6 $p.c5]
         constant: [(mix $p.c1 $p.c3 $MIX_CONSTANT) $p.c1 $p.c9 $p.c6]
     } $bg
+
     let roles = {
         bg: $bg
         fg: $fg
@@ -97,5 +101,6 @@ export def editor-roles [bg: list<float>]: record -> record {
         diff_delete_text: (tint-under $fg $bg $p.c1 $TINT_DIFF_TEXT)
         accent_text: (text-on (do $text $p.c4) $bg)
     }
+
     $roles | merge $syntax | update cells { rgb-to-hex --prefix "#" } | insert light ($bg | is-light)
 }

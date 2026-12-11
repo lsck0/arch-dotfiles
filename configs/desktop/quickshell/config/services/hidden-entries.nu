@@ -13,11 +13,13 @@ def entry-hidden [file: string, desktops: list<string>]: nothing -> bool {
         | skip 1
         | take until { $in =~ '^\[.*\]$' }
         | parse "{key}={value}"
+
     let value = {|key| $keys | where key == $key | get value | last 1 | get 0? | default "" }
     let listed = {|key| do $value $key | split row ";" | any { $in != "" and $in in $desktops } }
     let only_shown = do $value OnlyShowIn
     let not_shown = do $value NotShowIn
     let try_exec = do $value TryExec
+
     (
         ($keys | any { $in.key == Hidden and $in.value == "true" })
         or ($try_exec != "" and (if ($try_exec | str starts-with "/") { not ($try_exec | path exists) } else { which $try_exec | is-empty }))

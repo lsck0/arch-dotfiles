@@ -16,14 +16,18 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     # the lookup names our ip to a third party: from a trusted link only (70-home-network)
     let home = if ($TRUSTED_NETWORK | path exists) { open --raw $TRUSTED_NETWORK | lines } else { [] }
     let trusted = ($home | is-not-empty) and ($action != up or $iface in $home)
+
     if not $trusted and not ($ANY_NETWORK | path exists) { return }
     let listed = ^loginctl list-users --no-legend | complete
+
     if $listed.exit_code != 0 {
         print -e $"timezone-auto: loginctl list-users: ($listed.stderr | str trim)"
         exit 1
     }
+
     let users = $listed.stdout | lines | each { str trim | split row --regex '\s+' }
         | where { ($in | length) >= 4 and ($in | last) in $USER_STATES_STARTABLE } | each { get 1 }
+
     let failed = $users | each {|user|
         let start = ^systemctl --user -M $"($user)@" start --no-block timezone-auto.service | complete
         if $start.exit_code not-in [0 $EXIT_UNIT_NOT_FOUND] {

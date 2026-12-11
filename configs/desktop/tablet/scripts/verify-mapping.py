@@ -56,12 +56,15 @@ def find_pen():
     report the firmware's squeezed X; a laptop touchpad passes it too.
     """
     override = os.environ.get("TABLET_NODE")
+
     candidates = (
         [override]
         if override
         else sorted(glob.glob(EVENT_PREFIX + "*"), key=lambda p: int(p.removeprefix(EVENT_PREFIX)))
     )
+
     driver = []
+
     for path in candidates:
         try:
             with open(f"/sys/class/input/{os.path.basename(path)}/device/name") as fh:
@@ -69,24 +72,29 @@ def find_pen():
                     driver.append(path)
         except OSError:
             pass
+
     for path in driver + [c for c in candidates if c not in driver]:
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         except OSError:
             continue
+
         try:
             xmin, xmax, xres = abs_range(fd, ABS_X)
             ymin, ymax, yres = abs_range(fd, ABS_Y)
         except OSError:
             os.close(fd)
             continue
+
         if xmax <= xmin or ymax <= ymin or not xres or not yres:
             os.close(fd)
             continue
+
         width, height = (xmax - xmin) / xres, (ymax - ymin) / yres
         if not (80 <= width <= 600 and 50 <= height <= 400):
             os.close(fd)
             continue
+
         return path, fd, ioctl_name(fd), (xmin, xmax), (ymin, ymax), width, height
     return None
 
@@ -94,11 +102,13 @@ def find_pen():
 def hypr_socket():
     runtime = os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
     sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+
     if not sig:
         cands = [c for c in glob.glob(os.path.join(runtime, "hypr", "*")) if os.path.isdir(c)]
         if not cands:
             return None
         sig = os.path.basename(max(cands, key=os.path.getmtime))
+
     return os.path.join(runtime, "hypr", sig, ".socket.sock")
 
 
@@ -106,12 +116,14 @@ def hypr(sock_path, command):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock_path)
     s.sendall(command.encode())
+
     out = b""
     while True:
         chunk = s.recv(8192)
         if not chunk:
             break
         out += chunk
+
     s.close()
     return out.decode()
 
@@ -133,9 +145,11 @@ def summarise(axis, raw_lo, raw_hi, scr_lo, scr_hi, pairs):
         lo = raw_lo + (raw_hi - raw_lo) * i / BINS
         hi = raw_lo + (raw_hi - raw_lo) * (i + 1) / BINS
         label = f"{(lo - raw_lo) / (raw_hi - raw_lo):4.0%}-{(hi - raw_lo) / (raw_hi - raw_lo):4.0%}"
+
         if not vals:
             print(f"  {label:>12}   {'(not swept)':>21}")
             continue
+
         filled += 1
         mid = (lo + hi) / 2
         want = scr_lo + (scr_hi - scr_lo) * (mid - raw_lo) / (raw_hi - raw_lo)
@@ -144,6 +158,7 @@ def summarise(axis, raw_lo, raw_hi, scr_lo, scr_hi, pairs):
         if prev is not None and abs(got - prev) < (scr_hi - scr_lo) * 0.01:
             flat += 1
         prev = got
+
         pos = int((got - scr_lo) / (scr_hi - scr_lo) * 40)
         bar = " " * max(min(pos, 40), 0) + "#"
         print(f"  {label:>12}   {got:>9.0f}   {want:>9.0f}   {bar}")
@@ -174,16 +189,19 @@ def main():
         sys.exit("cannot reach the Hyprland socket")
 
     monitors = json.loads(hypr(sock, "j/monitors"))
+
     for m in monitors:
         w, h = m["width"], m["height"]
         if m.get("transform", 0) in ROTATED_TRANSFORMS:
             w, h = h, w
         m["rect"] = (m["x"], m["y"], m["x"] + w / m["scale"], m["y"] + h / m["scale"])
+
     if want is None:
         want = max(monitors, key=lambda m: m["x"])["name"]
     target = next((m for m in monitors if m["name"] == want), None)
     if target is None:
         sys.exit(f"no monitor named {want}")
+
     tx0, ty0, tx1, ty1 = target["rect"]
     print(f"target   : {want}  logical {tx0:.0f},{ty0:.0f} .. {tx1:.0f},{ty1:.0f}")
     print(f"\nsweep the whole tablet, corner to corner, for {seconds:.0f}s ...")
@@ -192,6 +210,7 @@ def main():
     xs, ys, offscreen = [], [], 0
     end = time.time() + seconds
     last = 0.0
+
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.02)
         if r:
@@ -202,6 +221,7 @@ def main():
                     px = val
                 elif typ == EV_ABS and code == ABS_Y:
                     py = val
+
         now = time.time()
         if px is not None and py is not None and now - last > 0.03:
             last = now

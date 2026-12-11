@@ -29,11 +29,13 @@ def parent-shared [linked: table]: nothing -> any {
 # Pick or create a branch's worktree with fzf; a new one goes where nvim's lua/lib/worktree.lua puts it.
 def main []: nothing -> nothing {
     let listed = do { ^git worktree list --porcelain } | complete
+
     if $listed.exit_code != 0 {
         print --stderr "not a git repo"
         hold
         exit 1
     }
+
     let trees = $listed.stdout | worktrees-parse
     let main = $trees.0
     let root = if ($main.path | path basename) == $BARE_DIR { $main.path | path dirname } else { $main.path }
@@ -43,13 +45,16 @@ def main []: nothing -> nothing {
         | each { str replace --regex '^refs/(heads|remotes/origin)/' "" } | where $it != HEAD | uniq
     let picked = $branches | str join "\n" | ^fzf "--prompt=worktree branch> " --print-query --height=100% | complete
         | get stdout | lines
+
     if ($picked | is-empty) or ($picked | last) == "" { return }
     let branch = $picked | last
 
     let existing = $trees | where branch == $"refs/heads/($branch)" | get --optional 0.path
+
     let wt = if $existing != null { $existing } else {
         let slug = $branch | str replace --all "/" "-"
         let parent = parent-shared ($trees | skip 1)
+
         let wt = if $parent != null {
             $parent | path join $slug
         } else if not $main.bare {
@@ -59,6 +64,7 @@ def main []: nothing -> nothing {
         } else {
             $main.path | path join $slug
         }
+
         let added = try {
             if (succeeds git show-ref --verify --quiet $"refs/heads/($branch)") {
                 ^git worktree add $wt $branch
@@ -69,15 +75,18 @@ def main []: nothing -> nothing {
             }
             true
         } catch { false }
+
         if not $added {
             print --stderr "worktree add failed"
             hold
             exit 1
         }
+
         $wt
     }
 
     let label = $"($repo)-($branch | str replace --all '/' '-')"
+
     if ($env.HERDR_SESSION? | default "") + ($env.HERDR_ENV? | default "") != "" {
         ^herdr-open $wt $label
     } else if ($env.TMUX? | default "") != "" {

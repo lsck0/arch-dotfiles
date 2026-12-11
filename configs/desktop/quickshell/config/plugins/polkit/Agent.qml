@@ -21,9 +21,11 @@ Item {
   // pam_u2f asks for a touch with no response, so the prompt only shows when pam wants one
   Connections {
     target: root.flow
+
     function onIsResponseRequiredChanged() {
       Qt.callLater(root.focusInput)
     }
+
     function onFailedChanged() {
       if (root.flow.failed) authShake.play()
     }

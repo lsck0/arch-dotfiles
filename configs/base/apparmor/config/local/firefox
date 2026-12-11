@@ -1,4 +1,6 @@
 # managed by arch-dotfiles/apparmor
+# upstream sends open requests to child-open-any, which runs any unprofiled binary (nu, nvim, ghostty) unconfined
+priority=1 @{open_path} rpx -> child-open-strict,
 @{lib}/python3.@{int}/site-packages/pywalfox/bin/main.sh rCx -> pywalfox,
 owner @{user_share_dirs}/dotfiles/pywalfox-host rCx -> pywalfox,
 owner @{user_share_dirs}/dotfiles/plasma-browser-integration-host rCx -> plasma-host,

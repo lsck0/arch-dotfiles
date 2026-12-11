@@ -24,8 +24,10 @@ def rank [mode: string, out: path]: nothing -> list<string> {
     } else {
         let countries = try { open --raw $COUNTRIES_FILE | str trim } catch { "" }
             | if $in == "" { $COUNTRIES } else { $in }
+
         ^ghostmirror -l $out -c $countries -L $MIRRORS_MAX -T https -S state,outofdate,morerecent,ping
     }
+
     # https only: the databases are unsigned, a plain-http mirror could replay a stale one and hold updates back.
     open --raw $out | lines | where {|l| not ($l | str starts-with "Server=http://") }
 }
@@ -39,6 +41,7 @@ export def mirrorlist-swap [lines: list<string>]: nothing -> nothing {
 def answers [line: string]: nothing -> bool {
     let probe = $line | str replace "Server=" "" | str replace '$repo' core | str replace '$arch' x86_64
         | $"($in)/core.db"
+
     (^curl -fs -m $PROBE_TIMEOUT_S -r 0-0 -o /dev/null $probe | complete).exit_code == 0
 }
 
@@ -57,6 +60,7 @@ def homelab-drop [lines: list<string>, keep: string]: nothing -> list<string> {
             [$l.index ($l.index + 1)] ++ $separator
         }
         | flatten
+
     $lines | enumerate | where index not-in $drop | get item
 }
 
@@ -66,6 +70,7 @@ def homelab-place [line: string]: nothing -> nothing {
     let kept = homelab-drop $current $line
     let missing = $line != "" and $line not-in $kept and (homelab-reachable $line)
     let placed = if $missing { [$HOMELAB_COMMENT $line ""] ++ $kept } else { $kept }
+
     if $placed != $current { mirrorlist-swap $placed }
 }
 
@@ -74,28 +79,37 @@ def main [mode: string, line: string = ""]: nothing -> nothing {
         print --stderr "usage: mirrorlist-update {sort|rebuild|homelab [Server=<url>]}"
         exit 2
     }
+
     if $env.MIRRORLIST_LOCKED? == null {
         with-env {MIRRORLIST_LOCKED: 1} { exec flock $PACMAN_DIR $SELF $mode $line }
     }
+
     if $mode == "homelab" {
         homelab-place $line
         return
     }
+
     let tmp = mktemp -d
     let ranked = try { rank $mode ($tmp | path join mirrorlist) } catch {|e| rm -rf $tmp; error make $e }
     rm -rf $tmp
+
     let homelab = try { open --raw $HOMELAB_FILE | str trim } catch { "" }
+
     # sort keeps the homelab line under the user-defined header; it is prepended again below
     let public = $ranked | where {|l|
         not ($l | str contains $USER_DEFINED) and ($homelab == "" or not ($l | str contains $homelab))
     }
+
     let count = $public | where ($it | str starts-with Server) | length
+
     if $count < $MIRRORS_MIN {
         print --stderr $"mirrorlist-update: only ($count) servers, keeping the current list"
         exit 1
     }
+
     # re-probed, so a network change since it was placed (away, wg0 down) does not leave pacman waiting on it
     let kept = $homelab != "" and $homelab in (open --raw $MIRRORLIST | lines) and (homelab-reachable $homelab)
     let first = if $kept { [$HOMELAB_COMMENT $homelab ""] } else { [] }
+
     mirrorlist-swap ($first ++ $public)
 }

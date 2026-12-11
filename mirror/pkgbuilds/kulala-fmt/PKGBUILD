@@ -3,7 +3,7 @@
 
 pkgname=kulala-fmt
 pkgver=2.11.0
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc="Formatter and converter for Kulala HTTP (.http/.rest) files"
 arch=(x86_64)
@@ -12,15 +12,28 @@ license=(MIT)
 depends=(nodejs)
 makedepends=(npm python)
 options=(!debug)
-source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@mistweaverco/kulala-fmt/-/kulala-fmt-$pkgver.tgz")
-# 2.11.0, 2025-11-24
-sha256sums=(081f8e4192cfe46fcdbec66fc447f3e33d5f5fa766a4ce6863fc6848a9e53ed8)
+# package-lock.json: the tarball's dependency tree, resolved by npm install --package-lock-only --before=2025-11-25
+source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@mistweaverco/kulala-fmt/-/kulala-fmt-$pkgver.tgz"
+    package-lock.json)
+sha256sums=(081f8e4192cfe46fcdbec66fc447f3e33d5f5fa766a4ce6863fc6848a9e53ed8 # 2.11.0, 2025-11-24
+    497a40c42fabac8f1cf9b79a0c053491b8f1308ea9742b951d1fbed13ef04306)        # package-lock.json, resolved 2025-11-24
+
+# only the two native bindings build; npm ci itself runs no lifecycle script
+build() {
+    cd package
+    cp "$srcdir/package-lock.json" .
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund --cache "$srcdir/npm-cache"
+    echo "allow-scripts=@mistweaverco/tree-sitter-kulala,tree-sitter" > .npmrc
+    npm rebuild --cache "$srcdir/npm-cache" @mistweaverco/tree-sitter-kulala tree-sitter
+    rm .npmrc
+}
 
 package() {
-    npm install -g --prefix "$pkgdir/usr" --allow-scripts=@mistweaverco/tree-sitter-kulala,tree-sitter \
-        "$srcdir/$pkgname-$pkgver.tgz"
-
     local mod="$pkgdir/usr/lib/node_modules/@mistweaverco/kulala-fmt"
+    install -d "$mod" "$pkgdir/usr/bin"
+    cp -a package/. "$mod"
+    ln -s ../lib/node_modules/@mistweaverco/kulala-fmt/dist/cli.cjs "$pkgdir/usr/bin/kulala-fmt"
+
     local grammar="$mod/node_modules/@mistweaverco/tree-sitter-kulala/build"
     find "$grammar" -mindepth 1 -maxdepth 1 ! -name Release -exec rm -rf {} +
     find "$grammar/Release" -mindepth 1 ! -name '*.node' -exec rm -rf {} +

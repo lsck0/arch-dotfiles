@@ -1,0 +1,5 @@
+gui:
+    theme:
+        # the default foreground on its built-in blue bar is near 1:1 on most themes
+        selectedLineBgColor:
+            - reverse

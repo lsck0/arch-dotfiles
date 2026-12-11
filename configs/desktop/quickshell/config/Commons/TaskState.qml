@@ -46,6 +46,7 @@ Singleton {
   // add and modify hand their text back, so the panel can put it into the input again
   signal inputFailed(string op, string uuid, string text)
   readonly property int pendingCount: tasks.length
+
   readonly property int overdueCount: {
     var n = 0
     for (let i = 0; i < tasks.length; i++) if (tasks[i].overdue) n++
@@ -80,11 +81,14 @@ Singleton {
   function commandText(task) {
     if (!task) return ""
     var out = [task.desc]
+
     for (let i = 0; i < root.editFields.length; i++) {
       let key = root.editFields[i]
       if (task.fields && task.fields[key]) out.push(key + ":" + task.fields[key])
     }
+
     for (let i = 0; i < task.tags.length; i++) out.push("+" + task.tags[i])
+
     return out.join(" ")
   }
 
@@ -103,26 +107,32 @@ Singleton {
     var end = list.length
     while (end > floor && root.editToken(list[end - 1])) end--
     var set = {}, tags = {}, untag = []
+
     for (let i = end; i < list.length; i++) {
       let w = list[i]
       if (w.charAt(0) === "+") tags[w.slice(1)] = true
       else if (w.charAt(0) === "-") untag.push(w)
       else set[w.match(/^([a-z]+):/)[1]] = w
     }
+
     var args = []
     var bare = list.slice(0, end).join(" ")
     if (bare !== "" && bare !== desc.join(" ")) args.push("description:" + bare)
+
     for (let key in set) {
       let full = root.editFields.find(function (f) { return f.indexOf(key) === 0 }) || key
       if (set[key] !== key + ":" + ((task.fields || {})[full] || "")) args.push(set[key])
     }
+
     for (let i = 0; i < root.editFields.length; i++) {
       let key = root.editFields[i]
       let given = Object.keys(set).some(function (k) { return key.indexOf(k) === 0 })
       if (!given && task.fields && task.fields[key]) args.push(key + ":")
     }
+
     for (let t in tags) if (task.tags.indexOf(t) < 0) args.push("+" + t)
     for (let i = 0; i < task.tags.length; i++) if (!tags[task.tags[i]]) args.push("-" + task.tags[i])
+
     return args.concat(untag)
   }
 
@@ -135,6 +145,7 @@ Singleton {
     if (days >= 1) return "in " + days + "d"
     var hours = Math.floor(diff / root.msPerHour)
     if (hours >= 1) return "in " + hours + "h"
+
     return "in " + Math.max(1, Math.floor(diff / root.msPerMinute)) + "m"
   }
 
@@ -166,6 +177,7 @@ Singleton {
     var closed = 0
     var openMs = 0
     var dayStartMs = new Date().setHours(0, 0, 0, 0)
+
     for (let i = 0; i < list.length; i++) {
       let iv = list[i]
       let start = twDate(iv.start)
@@ -179,9 +191,11 @@ Singleton {
       let tags = iv.tags || []
       for (let j = 0; j < tags.length; j++) byTag[tags[j]] = (byTag[tags[j]] || 0) + secs
     }
+
     root.openTags = list.length > 0 && !list[list.length - 1].end ? Array.prototype.slice.call(list[list.length - 1].tags || []) : []
     root.openStartMs = openMs
     root.closedSeconds = closed
+
     return byTag
   }
 
@@ -206,6 +220,7 @@ Singleton {
   }
 
   property real nowTick: Date.now()
+
   // the clock behind the elapsed and tracked texts: only the panel and a running task (the agenda's row) show one
   Timer {
     interval: 30000
@@ -235,6 +250,7 @@ Singleton {
   function buildTasks(data) {
     var list = (data && data.length) ? Array.prototype.slice.call(data) : []
     var out = []
+
     for (let i = 0; i < list.length; i++) {
       let t = list[i]
       if (!t || !t.uuid) continue
@@ -265,11 +281,13 @@ Singleton {
         urgency: Number(t.urgency) || 0
       })
     }
+
     // overdue first, then urgency: it already weighs due proximity, priority and the tag coefficients, like task next
     out.sort(function (a, b) {
       if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
       return b.urgency - a.urgency
     })
+
     return out
   }
 
@@ -327,6 +345,7 @@ Singleton {
 
   function markDone(task) { if (task) runVerb(task, "done") }
   function remove(task) { if (task) runVerb(task, "delete") }
+
   function toggleActive(task) {
     if (!task) return
     if (!task.active) root.stopOthers(task.uuid)
@@ -352,6 +371,7 @@ Singleton {
       if (item.op === "undo") root.undoStack = root.undoStack.concat([item.undone]).slice(-root.undoCountMax)
       return
     }
+
     root.actionError = ""
     if (["done", "delete", "start", "stop"].indexOf(item.op) >= 0)
       root.undoStack = root.undoStack.concat([{ uuid: item.uuid, desc: item.desc, op: item.op }]).slice(-root.undoCountMax)
@@ -364,6 +384,7 @@ Singleton {
     var now = Date.now()
     var next = ({})
     var fresh = []
+
     for (let i = 0; i < root.tasks.length; i++) {
       let t = root.tasks[i]
       if (t.dueMs === Infinity) continue
@@ -373,6 +394,7 @@ Singleton {
       next[key] = now
       fresh.push(t)
     }
+
     var changed = fresh.length > 0 || Object.keys(next).length !== Object.keys(root.notified).length
     root.notified = next
     if (changed) notifiedFile.setText(JSON.stringify(next) + "\n")
@@ -439,11 +461,13 @@ Singleton {
     mutateExited = false
     var exitCode = mutateExit
     var item = root.mutateItem
+
     if (exitCode !== 0 && !item.retried && /database is locked/.test(String(mutateErr.text || ""))) {
       item.retried = true
       lockRetry.start()
       return
     }
+
     root.mutateFinish(item, exitCode, mutateErr.text)
     timewProc.refresh()
     root.mutateQueue.done()
@@ -454,6 +478,7 @@ Singleton {
     interval: root.refreshMs
     running: !root.panelOpen && root.loaded
     repeat: true
+
     onTriggered: {
       root.tasks = root.buildTasks(root.exported)
       root.checkDue()
@@ -472,6 +497,7 @@ Singleton {
     preload: false
     watchChanges: true
     printErrors: false
+
     onFileChanged: {
       dbSettle.restart()
       Util.rearmWatch(this)
@@ -489,11 +515,13 @@ Singleton {
     path: root.notifiedPath
     atomicWrites: true
     printErrors: false
+
     onLoaded: {
       root.notified = Util.parseObject(text())
       root.notifiedReady = true
       root.checkDue()
     }
+
     onLoadFailed: {
       root.notified = ({})
       root.notifiedReady = true

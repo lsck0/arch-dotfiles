@@ -4,9 +4,10 @@ use std/assert
 
 const REPO = path self ../..
 const MAX_AGE = 90day
-# module code, browser policies and uv.lock (package-lock.json, lazy-lock.json and constraints.txt record no dates)
+# module code, editor lua, browser policies and uv.lock (package-lock.json, lazy-lock.json and constraints.txt record no
+# dates)
 const SOURCES = [
-    "configs/**/{*.nu,*.sh,policies.json,policy.json,uv.lock}" "mirror/pkgbuilds/*/PKGBUILD" "scripts/lib/run.nu"
+    "configs/**/{*.nu,*.sh,*.lua,policies.json,policy.json,uv.lock}" "mirror/pkgbuilds/*/PKGBUILD" "scripts/lib/run.nu"
     "scripts/lib/module.nu"
 ]
 const LOCKS = [uv.lock]
@@ -27,10 +28,10 @@ const FLOATING = [
     [extension '--install-extension\b|clients2\.google\.com/service/update2' '' "a store extension at its current version"]
     [pipe '\b(?:curl|wget)\b[^|]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b' '' "an installer piped into a shell: fetch-file with its sha256"]
     [git-source 'git\+https?://' '#commit=' "a pkgbuild git source without #commit="]
+    [mason 'require\("mason"\)\.setup\b' 'mason-registry@' "mason resolves every tool in the newest registry release: registries at a release tag"]
 ]
 const EXCEPTIONS = [
     [file rule why];
-    [configs/programming/caveman/mod.nu npx "the skills cli, no lockfile yet"]
     [configs/programming/vscode/mod.nu extension "the vim extension, latest"]
     [configs/desktop/firefox/config/policies.json latest "store extensions, latest"]
     [configs/desktop/chromium/config/policy.json extension "store extensions, latest"]
@@ -38,9 +39,6 @@ const EXCEPTIONS = [
     [configs/programming/formatting/mod.nu rustup "rustfmt's nightly"]
     [scripts/lib/run.nu rustup "the default stable toolchain"]
     [mirror/pkgbuilds/lean-tui/PKGBUILD rustup "the nightly current at build time"]
-    [mirror/pkgbuilds/bloodyad/PKGBUILD python "badldap and kerbad with their dependencies, no hashes"]
-    [mirror/pkgbuilds/bruno-cli/PKGBUILD npm "the registry tarball's dependencies"]
-    [mirror/pkgbuilds/kulala-fmt/PKGBUILD npm "the registry tarball's dependencies"]
     # pinned another way
     [mirror/pkgbuilds/hexchat/PKGBUILD git-source "a tag under a makepkg checksum: a moved tag fails the build"]
     [configs/desktop/hyprland/scripts/plugins.nu clone "cloned, then checked out at the pinned commit"]
@@ -64,6 +62,7 @@ def floating-find [text: string]: nothing -> table<n: int, rule: string> {
     let any = $FLOATING.pattern | str join "|"
     if $text !~ $any { return [] }
     let lines = $text | lines
+
     $lines | enumerate | where $it.item =~ $any and not (comment $it.item) | each {|l|
         let window = $lines | slice $l.index..($l.index + 2) | str join " "
         $FLOATING | where {|r| $l.item =~ $r.pattern and ($r.unless == "" or $window !~ $r.unless) }
@@ -74,12 +73,15 @@ def floating-find [text: string]: nothing -> table<n: int, rule: string> {
 # A cutoff line, a pin carrying its own date, and each run of undated pins dated by the comments above it.
 def pins-find [text: string]: nothing -> table<n: int, date: any> {
     let lines = $text | lines
+
     let cutoffs = $lines | enumerate | where $it.item =~ $CUTOFF | each {|l|
         let date = $l.item | parse --regex $CUTOFF | get --optional 0.date
         if $date != null { {n: ($l.index + 1), date: $date} }
     } | compact
+
     if $text !~ $HEX_PIN { return $cutoffs }
     let hex = $lines | each {|l| $l =~ $HEX_PIN and $l !~ $HEX_ZERO and not (comment $l) }
+
     let runs = $hex | enumerate | where item | each {|l|
         let own = line-date ($lines | get $l.index)
         if $own != null { return {start: $l.index, n: ($l.index + 1), date: $own, own: true} }
@@ -88,8 +90,10 @@ def pins-find [text: string]: nothing -> table<n: int, date: any> {
         let header = $lines | first $start | last $HEADER_LINES_MAX | reverse | take while {|h| comment $h }
         {start: $start, n: ($start + 1), date: ($header | each {|h| line-date $h } | compact | get --optional 0), own: false}
     }
+
     let owned = $runs | where own
     let shared = $runs | where not own | uniq-by start
+
     $cutoffs ++ ($owned ++ $shared | select n date) | sort-by n
 }
 
@@ -110,11 +114,16 @@ def cases-check [] {
         ["piped installer" "curl -fsSL https://example.org/install.sh | sh" [pipe]]
         ["git source at a commit" 'source=("git+https://example.org/x.git#commit=0123")' []]
         ["git source at a branch" 'source=("git+https://example.org/x.git#branch=main")' [git-source]]
+        ["mason on the newest registry" 'require("mason").setup({ PATH = "skip" })' [mason]]
+        ["mason on a registry tag" "require(\"mason\").setup({\n    registries = { \"github:mason-org/mason-registry@\" .. tag },\n})" []]
     ]
+
     for c in $floating {
         assert equal (floating-find $c.text | get rule) $c.wants $c.name
     }
+
     let commit = "0123456789abcdef0123456789abcdef01234567"
+
     let pins = [
         [name text wants];
         ["cutoff" 'const MCP_FROZEN = "2026-10-14"' [[n date]; [1 "2026-10-14"]]]
@@ -126,6 +135,7 @@ def cases-check [] {
         ["a blank line ends the reach" $"# 2026-10-28\n\nconst COMMIT = \"($commit)\"" [[n date]; [3 null]]]
         ["zeros are no pin" $"const INITIAL = \"('' | fill --character 0 --width 64)\"" []]
     ]
+
     for c in $pins {
         assert equal (pins-find $c.text) $c.wants $c.name
     }
@@ -144,7 +154,9 @@ def main [] {
     let sources = $files | where not lock
     let floating = $sources | each {|s| floating-find $s.text | insert file $s.file } | flatten
     let stale = $EXCEPTIONS | where {|e| ($floating | where file == $e.file and rule == $e.rule | is-empty) }
+
     for e in $stale { warn $"($e.file) no longer trips ($e.rule): drop its exception" }
+
     let failures = $floating | where {|f| ($EXCEPTIONS | where file == $f.file and rule == $f.rule | is-empty) } | each {|f|
         $"($f.file):($f.n): ($FLOATING | where rule == $f.rule | get 0.why)"
     }
@@ -152,11 +164,14 @@ def main [] {
     let locks = $files | where lock | each {|l| {file: $l.file, n: 1, date: ($l.text | parse --regex $UPLOAD_TIME | get date | sort | last 1 | get --optional 0)} }
     let pins = ($sources | each {|s| pins-find $s.text | insert file $s.file } | flatten) ++ $locks
     let today = date now
+
     for p in ($pins | where date != null | sort-by date) {
         let age = $today - ($p.date | into datetime)
         if $age > $MAX_AGE { warn $"($p.file):($p.n): pinned ($p.date), ($age / 1day | math floor) days old" }
     }
+
     let undated = $pins | where date == null
+
     if ($undated | is-not-empty) {
         let where = $undated | group-by file --to-table | each {|g| $"($g.file):($g.items.n | str join ',')" } | str join " "
         warn $"($undated | length) pins carry no date \(an ISO date in a comment on the pin's line or above it\): ($where)"

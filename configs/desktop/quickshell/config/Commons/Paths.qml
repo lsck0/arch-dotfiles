@@ -39,10 +39,12 @@ QtObject {
 
   function ipcCall(target, method) {
     var argv = ["quickshell", "ipc", "-p", shellDir, "call", String(target), String(method)]
+
     for (let i = 2; i < arguments.length; i++) {
       let arg = arguments[i]
       if (arg !== undefined && arg !== null) argv.push(String(arg))
     }
+
     return argv
   }
 }

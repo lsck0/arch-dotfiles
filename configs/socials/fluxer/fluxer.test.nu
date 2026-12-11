@@ -20,14 +20,17 @@ def listener-owners []: nothing -> nothing {
     # killed below once read: its SIGTERM exit is the expected end
     job spawn { ^python3 -I -c $LISTENER $file | complete | ignore } | ignore
     let start = date now
+
     while not ($file | path exists) or (open --raw $file | is-empty) {
         assert ((date now) - $start < $LISTENER_WAIT) "fluxer-voice test: the listener did not start"
         sleep 50ms
     }
+
     let l = open --raw $file | parse "{port} {pid}" | get 0
     rm $file
     let port = $l.port | into int
     let owned = listener-owner $port
+
     ^kill $l.pid
     assert equal $owned own "fluxer-voice: its own listener is not own"
     sleep 100ms

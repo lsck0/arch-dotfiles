@@ -94,6 +94,7 @@ BarWidget {
 
   function openTrayMenu(item, anchorItem, mouse) {
     if (!item) return
+
     if (!item.menu) {
       if (!anchorItem || !anchorItem.QsWindow) return
       const point = anchorItem.QsWindow.contentItem.mapFromItem(anchorItem, mouse.x, mouse.y)
@@ -160,6 +161,7 @@ BarWidget {
       root.openTrayMenu(item, anchorItem, mouse)
       return
     }
+
     item.activate()
     root.focusApp(item)
   }
@@ -225,6 +227,7 @@ BarWidget {
       anchors.verticalCenter: parent.verticalCenter
       spacing: root.trayItemGap
       leftPadding: root.pinnedItems.length > 0 && root.drawerCount > 0 ? Style.bar.groupGap : 0
+
       Repeater {
         model: ScriptModel { values: root.pinnedItems }
         TrayItem {}
@@ -412,6 +415,7 @@ BarWidget {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
+
             onClicked: {
               if (root.menuLevelSettling) return
               trayMenuFlick.contentY = 0

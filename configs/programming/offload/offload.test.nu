@@ -6,6 +6,7 @@ use scripts/offload.nu [
 ]
 
 use std/assert
+use checks.nu [stubs-save]
 
 const SCRIPT = path self scripts/offload.nu
 const COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -20,6 +21,7 @@ def pure-check [] {
         [[cargo build --detach] false false [cargo build --detach]]
         [[-- ls -la] false false [ls -la]]
     ]
+
     for c in $parses { assert equal (args-parse $c.argv) ($c | select untracked detach command) $"args-parse ($c.argv | to nuon)" }
     for bad in [[] [-d] [--] [-x make]] { assert error { args-parse $bad } $"args-parse ($bad | to nuon) passed" }
 
@@ -79,7 +81,6 @@ def pure-check [] {
 
 # ssh runs the line through sh in the scratch home (-O check: no shared connection); STUB_STOP_FAIL fails a stop.
 def stubs-write [bin: path] {
-    mkdir $bin
     let stubs = {
         systemd-run: '#!/bin/sh
 dir=.; log=/dev/null
@@ -120,16 +121,14 @@ done
 shift
 cd "$HOME" && exec sh -c "$*"'
     }
-    $stubs | items {|name, text|
-        let file = $bin | path join $name
-        $text | save --force $file
-        ^chmod 755 $file
-    } | ignore
+
+    stubs-save $bin $stubs
 }
 
 def config-write [scratch: path, role: string] {
     let dir = $scratch | path join config offload
     mkdir $dir
+
     {
         role: $role, host: "192.0.2.1", port: 2222, knock: [1 2 3], router: null, router_tunnel: null
         forwards: {ollama: 11434}
@@ -146,6 +145,7 @@ def offload-run [scratch: path, repo: path, args: list<string>, input: string = 
         OFFLOAD_ROOT: ($scratch | path join root)
         PATH: ([($scratch | path join bin)] ++ $env.PATH)
     }
+
     with-env $env_scratch {
         cd $repo
         $input | ^$nu.current-exe --no-config-file --stdin (if $worker { $WORKER } else { $SCRIPT }) ...$args | complete
@@ -168,6 +168,7 @@ def flow-check [scratch: path, repo: path, role: string] {
     let started = offload-run $scratch $repo [--detach -- sh -c 'cat tracked.txt staged.txt; test ! -e untracked.txt && echo clean; echo made > result.txt; exit 3']
     assert equal $started.exit_code 0 $"($role): start: ($started.stderr)"
     let job = $started.stdout | str trim
+
     assert (job-id-valid $job) $"($role): start printed ($job | to nuon)"
 
     let attached = offload-run $scratch $repo [attach $job]
@@ -228,6 +229,7 @@ def agent-check [scratch: path, repo: path] {
     "dirty\n" | save ($worktree | path join dirty.txt)
     let again = offload-run $scratch $repo [host start] ($request | update job $jobs.1 | to nuon)
     assert ($again.exit_code == 0 and ($again.stdout | from nuon | get note) != null) $"agent: second start: ($again.stderr)"
+
     for job in $jobs {
         let fetched = offload-run $scratch $repo [fetch $job]
         assert equal $fetched.exit_code 0 $"agent: fetch ($job): ($fetched.stderr)"
@@ -249,6 +251,7 @@ def enforce-check [scratch: path, repo: path] {
     let gate = $scratch | path join root run offload gate
     mkdir $gate
     let enforce = {|| offload-run $scratch $repo [enforce] --worker }
+
     with-env {STUB_ACTIVE: $unit, STUB_STOPS: $stops} {
         let idle = do $enforce
         assert equal $idle.exit_code 0 $"enforce: idle: ($idle.stderr)"
@@ -284,6 +287,7 @@ def main [] {
     let home_bin = $scratch | path join home .local bin
     mkdir $home_bin
     ^ln -s $SCRIPT ($home_bin | path join offload)
+
     mkdir ($scratch | path join run)
 
     let repo = $scratch | path join repo

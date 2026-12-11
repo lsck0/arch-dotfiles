@@ -7,5 +7,6 @@ export def desktop-core []: nothing -> any {
     if not ($host | path exists) { return null }
     let modules = $host | path expand | path dirname | path join modules
     let core = glob ($modules | path join discord_desktop_core-*) | sort --natural | last 1 | get --optional 0
+
     {modules: $modules, core: $core}
 }

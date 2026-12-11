@@ -34,6 +34,7 @@ def signature [status: list<string>]: nothing -> record {
     } else if (status-has $status GOODSIG) {
         if (status-has $status VALIDSIG) and (status-has $status 'TRUST_(FULLY|ULTIMATE)') { "good" } else { "untrusted" }
     } else { "none" }
+
     {state: $state, signer: $signer, fpr: $fpr}
 }
 
@@ -87,6 +88,7 @@ def "main encrypt" [...recipients: string, --trust-unverified]: string -> nothin
     let trust = if $trust_unverified { [--trust-model always] } else { [] }
     let run = $"($text)\n" | do { ^gpg --batch ...$trust --armor --local-user $me --sign --encrypt ...$to } | complete
     if $run.exit_code != 0 { return (json-emit {ok: false, error: (failure-of $run.stderr)}) }
+
     json-emit {ok: true, armored: ($run.stdout | str trim --right --char "\n")}
 }
 
@@ -95,6 +97,7 @@ def "main decrypt" []: string -> nothing {
     let run = $in | do { ^gpg --batch --status-fd 2 --decrypt } | complete
     let status = status-of $run.stderr
     let sig = signature $status
+
     if (status-has $status 'BEGIN_DECRYPTION') {
         if (status-has $status '(DECRYPTION_FAILED|BADMDC)') or not (status-has $status 'DECRYPTION_OKAY') {
             return (json-emit {ok: false, error: "decryption failed: no key for it, or the message was altered or cut short"})
@@ -108,5 +111,6 @@ def "main decrypt" []: string -> nothing {
     if ($run.stdout | describe) == binary {
         return (json-emit {ok: false, error: "decrypted plaintext is binary, not text"})
     }
+
     json-emit {ok: true, plaintext: $run.stdout, signature: $sig}
 }

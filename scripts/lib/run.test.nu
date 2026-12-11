@@ -1,17 +1,13 @@
 #!/usr/bin/env -S nu --no-config-file
 # Every apply branch's exit code, FAILURES after each kind of run, when to enter root, and old root copies' argv.
 use state.nu [EXIT_PENDING EXIT_ABORTED]
-use system.nu [ENTRY entry-run-form]
+use system.nu [ENTRY]
 use run.nu [failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined]
 use std/assert
 
 const REPO = path self ../..
 const SHA = "0123456789abcdef0123456789abcdef01234567"
 const RUN = "20261115T101010-abcd"
-# the last generation whose entry knows no `apply --run`: what every machine installed before it still holds as root
-const ENTRY_OLD_COMMIT = "d832fe855c3e5a2403d8483194ac9a762ebb315d"
-# the last generation whose entry takes `apply --run <id>`, before the run id became a positional
-const ENTRY_FLAG_COMMIT = "881f247d86ad04a89d3b6e6516b05ee88dbb50b3"
 const PKEXEC_DISMISSED = 126
 
 const EXIT_FAILED = 1
@@ -26,6 +22,7 @@ def publish-cases []: nothing -> nothing {
     let published = $dir | path join FAILURES.config
     let own = $dir | path join run.failures
     let earlier = [$USER_LINE $SYSTEM_LINE $OTHER_LINE]
+
     let cases = [
         [name full system_ran results new wants];
         ["partial keeps a passed module's system line" false false $PASSED [] [$SYSTEM_LINE $OTHER_LINE]]
@@ -34,15 +31,18 @@ def publish-cases []: nothing -> nothing {
         ["full user-only keeps only system lines" true false $PASSED [] [$SYSTEM_LINE]]
         ["full clean run removes the file" true true $PASSED [] null]
     ]
+
     for c in $cases {
         $earlier | to text | save --force $published
         $c.new | each { $"($in)\n" } | str join | save --force $own
         let env_run = {DOT_FAILURES_OWNED: true, FAILURES_FILE: $own, DOT_FULL_RUN: $c.full, DOT_SYSTEM_RAN: $c.system_ran, DOT_RUN_ID: test}
         let ok = with-env $env_run { failures-publish $c.results $published }
+
         assert equal $ok ($c.new | is-empty) $"publish ($c.name): returned ($ok)"
         let got = if ($published | path exists) { open --raw $published | lines } else { null }
         assert equal $got $c.wants $"publish ($c.name): left ($got | to nuon)"
     }
+
     rm --recursive --force $dir
 }
 
@@ -53,12 +53,15 @@ def tee-cases []: nothing -> nothing {
     let argv = log-tee-argv $log [sh -c "echo to-stdout; echo to-stderr >&2; ps -o sid= -p $$; echo \"marked=$DOT_PTY_LOG\"; exit 7"]
     let run = ^$argv.0 ...($argv | skip 1) | complete
     let logged = open --raw $log
+
     rm --recursive --force $dir
     assert equal $run.exit_code 7 $"tee: exit ($run.exit_code), wants the command's 7"
+
     for want in [to-stdout to-stderr marked=1] {
         assert ($run.stdout | str contains $want) $"tee: the terminal side lacks ($want): ($run.stdout)"
         assert ($logged | str contains $want) $"tee: the log lacks ($want): ($logged)"
     }
+
     assert ($logged | lines | first | str contains "sh -c") $"tee: the log does not start with its command: ($logged)"
     let own = ^ps -o sid= -p $nu.pid | str trim
     assert ($run.stdout | lines | any { ($in | str trim) == $own }) $"tee: the command left session ($own): ($run.stdout)"
@@ -69,6 +72,7 @@ def failures-system-cases []: nothing -> nothing {
     let dir = mktemp --directory
     let config = $dir | path join FAILURES.config
     let install = $dir | path join FAILURES.install
+
     assert equal (failures-system $config $install) [] "failures-system: no files"
     "creating/obs link/eval: obs runs, close it\n" | save $config
     assert equal (failures-system $config $install) [] "failures-system: a user layer line"
@@ -82,6 +86,7 @@ def failures-system-cases []: nothing -> nothing {
 def due-cases []: nothing -> nothing {
     let settled = [config pending snapshot packages] | each { {level: ok, check: $in, text: fine} }
     let facts = {waiting: [], differs: false, entry: null}
+
     let cases = [
         [name checks facts wants];
         ["everything settled" $settled $facts []]
@@ -93,11 +98,14 @@ def due-cases []: nothing -> nothing {
         ["a fact that holds" $settled ($facts | update differs true) ["differs"]]
         ["a text, as of an entry cut short after its unpack" $settled ($facts | update entry (stages-due null)) ["entry: left no report, it did not finish"]]
     ]
+
     for c in $cases {
         let got = system-due $c.checks $c.facts
         assert equal $got $c.wants $"due ($c.name): ($got | to nuon)"
     }
+
     let row = {|check, level, text| $settled | where check != $check | append {level: $level, check: $check, text: $text} }
+
     let awaiting = [
         [name checks awaited wants];
         ["packages the mirror's next build brings" (do $row packages note "not on the mirror yet: f") [] []]
@@ -106,14 +114,18 @@ def due-cases []: nothing -> nothing {
         ["a module waiting on packages root installs" (do $row pending note "a/mod: packages missing: g") [fonts/fonts] ["pending: a/mod: packages missing: g"]]
         ["one of two waiting on the mirror" ((do $row pending note "fonts/fonts: packages missing: f") | append {level: note, check: pending, text: "a/mod: waits on b (failed)"}) [fonts/fonts] ["pending: a/mod: waits on b (failed)"]]
     ]
+
     for c in $awaiting {
         let got = system-due $c.checks $facts $c.awaited
         assert equal $got $c.wants $"due ($c.name): ($got | to nuon)"
     }
+
     assert equal (upgrades-due 2) null "upgrades: checkupdates' 2 is not 'nothing to upgrade'"
+
     for code in [0 1 124 null] {
         assert ((upgrades-due $code) != null) $"upgrades: checkupdates ($code | to nuon) leaves root out"
     }
+
     # a wait on the mirror ends once a build carries the package, which no upgrade of an installed one need show
     assert equal (awaited-arrived [] null) null "arrived: nothing awaited"
     assert equal (awaited-arrived [f] [a b]) null "arrived: the mirror still lacks f"
@@ -121,23 +133,28 @@ def due-cases []: nothing -> nothing {
     assert ((awaited-arrived [f] null) != null) "arrived: an unreadable database leaves root out"
     let dir = mktemp --directory --tmpdir dot-run-platform-XXXXXX
     let file = $dir | path join platform.options.nuon
+
     "{}\n" | save $file
     let at = ls $file | get 0.modified
+
     let edited = [
         [name since wants];
         ["no clean entry yet" null [$file]]
         ["edited after the last clean entry" ($at - 1sec) [$file]]
         ["entered since" ($at + 1sec) []]
     ]
+
     for c in $edited {
         let got = platform-edited [$file ($dir | path join absent.nuon)] $c.since
         assert equal $got $c.wants $"platform ($c.name): ($got | to nuon)"
     }
+
     rm --recursive --force $dir
 }
 
 def report-cases []: nothing -> nothing {
     let step = {|stage, code| {stage: $stage, code: $code, failures: []} }
+
     let cases = [
         [name report vouches];
         ["a sync that went through" {stages: [(do $step install 0) (do $step packages 0) (do $step config 0)]} true]
@@ -151,12 +168,15 @@ def report-cases []: nothing -> nothing {
         ["a pending install" {stages: [(do $step install $EXIT_PENDING) (do $step packages 0) (do $step config 0)]} false]
         ["an aborted install" {stages: [(do $step install $EXIT_ABORTED)]} false]
     ]
+
     for c in $cases {
         let got = stages-due $c.report
         assert equal ($got == null) $c.vouches $"report ($c.name): ($got | to nuon)"
     }
+
     # awaited: root's ledger names packages only the mirror's next build brings, the one pending an install may end with
     let failed = {stage: install, code: $EXIT_PENDING, failures: ["x: broke"]}
+
     let awaited = [
         [name report vouches];
         ["an install pending on the mirror" {stages: [(do $step install $EXIT_PENDING) (do $step packages 0) (do $step config 0)]} true]
@@ -166,6 +186,7 @@ def report-cases []: nothing -> nothing {
         ["an install pending, no config" {stages: [(do $step install $EXIT_PENDING)]} false]
         ["a report without failures" {stages: [{stage: install, code: $EXIT_PENDING} {stage: config, code: 0}]} true]
     ]
+
     for c in $awaited {
         let got = stages-due $c.report true
         assert equal ($got == null) $c.vouches $"report, awaited, ($c.name): ($got | to nuon)"
@@ -175,9 +196,11 @@ def report-cases []: nothing -> nothing {
 def plan-cases []: nothing -> nothing {
     let dir = mktemp --directory --tmpdir dot-run-plan-XXXXXX
     let closed = $dir | path join closed
+
     mkdir $closed ($dir | path join open)
     ^chmod 000 $closed
     let act = {|kind, target, decl| {module: a/mod, kind: $kind, target: $target, reason: "", decl: $decl, before: null, after: null} }
+
     let planned = [
         {id: a/mod, error: null, actions: [
             (do $act skip /etc/same {})
@@ -193,7 +216,9 @@ def plan-cases []: nothing -> nothing {
         {id: b/broken, error: "mod.nu does not parse", actions: []}
         {id: c/fresh, error: null, actions: []}
     ]
+
     let got = plan-due $planned
+
     # a secreted module: what it no longer declares says nothing, what it declares still does
     let secreted = [{id: s/mod, error: null, actions: [
         (do $act remove /etc/s/gone {kind: file})
@@ -203,8 +228,10 @@ def plan-cases []: nothing -> nothing {
         (do $act update /etc/s/changed {kind: file})
         (do $act drift /etc/s/edited {kind: file})
     ]}]
+
     let shown = plan-due $secreted [s/mod]
     let plain = plan-due $secreted
+
     ^chmod 700 $closed
     rm --recursive --force $dir
     assert equal $got ["b/broken: mod.nu does not parse" "a/mod: update /etc/changed" "a/mod: drift /etc/edited" "a/mod: exec missing" "a/mod: exec rekeyed" "a/mod: disable old.service"] $"plan: ($got | to nuon)"
@@ -212,115 +239,56 @@ def plan-cases []: nothing -> nothing {
     assert equal ($plain | length) 6 $"plan, not secreted: ($plain | to nuon)"
 }
 
-# Logs each accepted call into <copy>/calls; older forms replace the copy before the stage unless FIXTURE_KEEP.
-def copy-fixture [copy: path, form: string]: nothing -> nothing {
-    let lib = $copy | path join ($ENTRY | path dirname)
-    mkdir $lib
-    let head = "#!/usr/bin/env -S nu --no-config-file\nconst COPY = path self ../..\ndef main [] {}\n"
-    let replace = '    if ($env.FIXTURE_KEEP? | is-empty) { open --raw ($COPY | path join new.nu) | save --force --raw ($COPY | path join ' + $ENTRY + ')}
+# A root copy whose entry logs each call into <copy>/calls and exits FIXTURE_EXIT.
+def copy-fixture [copy: path]: nothing -> nothing {
+    mkdir ($copy | path join ($ENTRY | path dirname))
+
+    '#!/usr/bin/env -S nu --no-config-file
+const COPY = path self ../..
+def main [] {}
+def "main apply" [sha: string, stage: string, run?: string, --unattended, --force, --yes] {
+    $"($stage) run=($run | default "") unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
     exit ($env.FIXTURE_EXIT? | default 0 | into int)
 }
-'
-    let entries = {
-        positional: ($head + 'def "main apply" [sha: string, stage: string, run?: string, --unattended, --force, --yes] {
-    $"new ($stage) run=($run | default "") unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
-    exit ($env.FIXTURE_NEW_EXIT? | default 0 | into int)
-}
-')
-        flag: ($head + 'def "main apply" [sha: string, stage: string, --run: string = "", --unattended, --force, --yes] {
-    $"flag ($stage) run=($run) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
-' + $replace)
-        none: ($head + 'def "main apply" [sha: string, stage: string, --unattended, --force, --yes] {
-    if $stage not-in [install config] { error make {msg: $"apply: ($stage) is neither install nor config"} }
-    $"old ($stage) unattended=($unattended) yes=($yes)\n" | save --append ($COPY | path join calls)
-' + $replace)
-    }
-    $entries.positional | save --force ($copy | path join new.nu)
-    $entries | get $form | save --force ($copy | path join $ENTRY)
+' | save --force ($copy | path join $ENTRY)
+
     ^chmod 755 ($copy | path join $ENTRY)
     rm --force ($copy | path join calls)
 }
 
-def bridge-cases []: nothing -> nothing {
-    let dir = mktemp --directory --tmpdir dot-run-bridge-XXXXXX
+def enter-cases []: nothing -> nothing {
+    let dir = mktemp --directory --tmpdir dot-run-enter-XXXXXX
     let copy = $dir | path join repo
     let decline = $dir | path join decline
     $"#!/bin/sh\nexit ($PKEXEC_DISMISSED)\n" | save $decline
     ^chmod 755 $decline
     let flags = [--unattended=false --yes]
-    let calls = {|| try { open --raw ($copy | path join calls) | lines } catch { [] } }
 
-    # what this guards against: each form rejects the others' run argv before its body, so nothing is ever unpacked
-    let rejected = [
-        [form argv];
-        [none [--run $RUN]]
-        [none [$RUN]]
-        [flag [$RUN]]
-        [positional [--run $RUN]]
-    ]
-    for r in $rejected {
-        copy-fixture $copy $r.form
-        let direct = ^env ($copy | path join $ENTRY) apply $SHA install ...$r.argv ...$flags | complete
-        assert ($direct.exit_code != 0 and (do $calls) == []) $"bridge: the ($r.form) fixture took ($r.argv | str join ' '): ($direct | to nuon)"
-    }
-
-    let old_install = "old install unattended=false yes=true"
-    let new_sync = $"new sync run=($RUN) unattended=false yes=true"
     let cases = [
-        [name form stage run runner vars code wants after];
-        ["a sync into an old copy" none sync $RUN env {} 0 [$old_install $new_sync] positional]
-        ["an apply into an old copy" none config $RUN env {} 0 ["old config unattended=false yes=true" $"new config run=($RUN) unattended=false yes=true"] positional]
-        ["a failed bridge stage still enters" none sync $RUN env {FIXTURE_EXIT: 1} 0 [$old_install $new_sync] positional]
-        ["an aborted bridge is the result" none sync $RUN env {FIXTURE_EXIT: $EXIT_ABORTED} $EXIT_ABORTED [$old_install] positional]
-        ["an interrupted bridge is the result" none sync $RUN env {FIXTURE_EXIT: 130} 130 [$old_install] positional]
-        ["a bridge that unpacked nothing fails" none sync $RUN env {FIXTURE_KEEP: 1} 1 [$old_install] none]
-        ["a dismissed prompt at the bridge" none sync $RUN $decline {} $PKEXEC_DISMISSED [] none]
-        ["a --run copy is entered once with it" flag sync $RUN env {} 0 [$"flag sync run=($RUN) unattended=false yes=true"] positional]
-        ["a --run copy's own code" flag config $RUN env {FIXTURE_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"flag config run=($RUN) unattended=false yes=true"] positional]
-        ["a --run copy without a run id" flag sync "" env {} 0 ["flag sync run= unattended=false yes=true"] positional]
-        ["a current copy is entered once" positional sync $RUN env {} 0 [$new_sync] positional]
-        ["a current copy's own code" positional config $RUN env {FIXTURE_NEW_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"new config run=($RUN) unattended=false yes=true"] positional]
-        ["a current copy without a run id" positional sync "" env {} 0 ["new sync run= unattended=false yes=true"] positional]
+        [name stage run runner vars code wants];
+        ["entered once with the run id" sync $RUN env {} 0 [$"sync run=($RUN) unattended=false yes=true"]]
+        ["the copy's own code" config $RUN env {FIXTURE_EXIT: $EXIT_PENDING} $EXIT_PENDING [$"config run=($RUN) unattended=false yes=true"]]
+        ["without a run id" sync "" env {} 0 ["sync run= unattended=false yes=true"]]
+        ["a dismissed prompt" sync $RUN $decline {} $PKEXEC_DISMISSED []]
     ]
+
     for c in $cases {
-        copy-fixture $copy $c.form
+        copy-fixture $copy
         let code = with-env ($c.vars | merge {DOT_RUN_FILE: "", DOT_NO_JOURNAL: 1}) { entry-enter $c.runner $copy $SHA $c.stage $c.run $flags 0x[00] }
-        assert equal $code $c.code $"bridge ($c.name): exit ($code)"
-        assert equal (do $calls) $c.wants $"bridge ($c.name): the entries called"
-        assert equal (entry-run-form $copy) $c.after $"bridge ($c.name): the copy afterwards"
+        let calls = try { open --raw ($copy | path join calls) | lines } catch { [] }
+        assert equal $code $c.code $"enter ($c.name): exit ($code)"
+        assert equal $calls $c.wants $"enter ($c.name): the calls"
     }
-    rm --recursive --force $dir
-}
 
-# Each real past entry rejects the next form's argv before its body and takes its own; one git lacks is skipped.
-def bridge-real-entry []: nothing -> nothing {
-    if (is-admin) { return }
-    let cases = [
-        [name commit form rejected taken];
-        ["no run id" $ENTRY_OLD_COMMIT none [apply $SHA sync --run $RUN --unattended=false] [apply $SHA install --unattended=false --yes]]
-        ["--run" $ENTRY_FLAG_COMMIT flag [apply $SHA sync $RUN --unattended=false] [apply $SHA sync --run $RUN --unattended=false --yes]]
-    ]
-    for c in $cases {
-        let has = with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO cat-file -e $"($c.commit):($ENTRY)" | complete }
-        if $has.exit_code != 0 { continue }
-        let dir = mktemp --directory --tmpdir dot-run-old-entry-XXXXXX
-        with-env {GIT_NO_LAZY_FETCH: 1} { ^git -C $REPO archive $c.commit ($ENTRY | path dirname) ":(glob)configs/**/*.nu" ":(glob)platforms/*.nu" | ^tar -x -C $dir -f - }
-        let entry = $dir | path join $ENTRY
-        let rejected = ^$nu.current-exe --no-config-file $entry ...$c.rejected | complete
-        let taken = ^$nu.current-exe --no-config-file $entry ...$c.taken | complete
-        let form = entry-run-form $dir
-        rm --recursive --force $dir
-        assert equal $form $c.form $"($c.name) entry: read as ($form)"
-        assert ($rejected.exit_code != 0 and not ($rejected.stderr | str contains "run as root")) $"($c.name) entry: took the next form's argv: ($rejected.stderr)"
-        assert ($taken.stderr | str contains "run as root") $"($c.name) entry: its own argv did not reach its body: ($taken.stderr)"
-    }
+    rm --recursive --force $dir
+
     let current = ^$nu.current-exe --no-config-file ($REPO | path join $ENTRY) apply $SHA sync $RUN --unattended=false | complete
     assert ($current.stderr | str contains "run as root") $"this checkout's entry: the positional argv did not reach its body: ($current.stderr)"
-    assert equal (entry-run-form $REPO) positional "this checkout's entry is not read as positional: the bridge would run on every entry"
 }
 
 def declined-cases []: nothing -> nothing {
     let silent = {|code| {code: $code, run: null, stages: []} }
+
     let cases = [
         [name ran runner wants];
         ["a dismissed pkexec prompt" (do $silent $PKEXEC_DISMISSED) pkexec true]
@@ -329,6 +297,7 @@ def declined-cases []: nothing -> nothing {
         ["an entry that failed without a report" (do $silent 1) pkexec false]
         ["a step root reported with that code" {code: 1, run: $RUN, stages: [{stage: config, code: $PKEXEC_DISMISSED, failures: []}]} pkexec false]
     ]
+
     for c in $cases {
         assert equal (entry-declined $c.ran $c.runner) $c.wants $"declined ($c.name)"
     }
@@ -340,6 +309,7 @@ def stage-cases []: nothing -> nothing {
         {stage: packages, code: 0, failures: []}
         {stage: config, code: 1, failures: ["a/mod system/step: broke" "ledger: disabling dropped units: x"]}
     ]}
+
     assert equal (stage-code $reported install) $EXIT_PENDING "stage: install's own code"
     assert equal (stage-code $reported config) 1 "stage: config's own code"
     assert equal (stage-failures $reported config sudo) ["a/mod system/step: broke" "system layer ledger: disabling dropped units: x"] "stage: root's lines, the layer named"
@@ -361,6 +331,7 @@ def due-line-cases []: nothing -> nothing {
         ["several" ["package upgrades are available" "migrations pending: 0042-x" "config: x"] "system layer: entering root for package upgrades are available, 2 more"]
         ["a multi-line reason" ["packages: a\nb"] "system layer: entering root for packages: a"]
     ]
+
     for c in $cases {
         let got = system-due-line $c.due
         assert equal $got $c.wants $"due line ($c.name)"
@@ -375,16 +346,17 @@ def main [] {
     due-cases
     report-cases
     plan-cases
-    bridge-cases
-    bridge-real-entry
+    enter-cases
     declined-cases
     stage-cases
     let state = mktemp --directory --tmpdir dot-run-test-XXXXXX
+
     let src = "use cli.nu [guarded]; use run.nu [apply-finish]
 def --env run-held [] { $env.DOT_SYSTEM_PENDING = true; [{id: t/held, ok: true, pending: 'packages missing: x', outcomes: [], log: ''}] }
 def --env run-clean [] { [{id: t/clean, ok: true, pending: null, outcomes: [], log: ''}] }
 def --env run-failed [] { $env.DOT_SYSTEM_PENDING = true; [{id: t/failed, ok: false, pending: null, outcomes: [], log: ''}] }
 "
+
     # each branch's shape in pipeline-cli.nu's main apply, the run standing in for link-run or apply-run
     let cases = [
         [name call wants];
@@ -393,12 +365,15 @@ def --env run-failed [] { $env.DOT_SYSTEM_PENDING = true; [{id: t/failed, ok: fa
         ["after --packages left something pending" "$env.DOT_SYSTEM_PENDING = true; guarded apply --read-only { run-clean | apply-finish $in }" $EXIT_PENDING]
         ["a failure wins over pending" "guarded apply --read-only { run-failed | apply-finish $in }" $EXIT_FAILED]
     ]
+
     for c in $cases {
         let run = with-env {XDG_STATE_HOME: $state, FAILURES_FILE: null} { ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"($src)($c.call)" | complete }
+
         if $run.exit_code != $c.wants {
             rm --recursive --force $state
             error make {msg: $"($c.name): exit ($run.exit_code), wants ($c.wants)\n($run.stdout)($run.stderr)"}
         }
     }
+
     rm --recursive --force $state
 }

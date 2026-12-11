@@ -34,9 +34,9 @@ A verb returns these, and the engine applies the difference.
 - Units, with sources in `services/`
     - `unit-file <src> [--name] [--values {KEY: v}] [--enable --now]`, like
       `unit-file services/foo.service --enable --now`.
-    - `unit-timer <name> <description> [--calendar] [--boot] [--startup] [--every] [--delay] [--accuracy] [--ac-power] [--enable --now]`.
-      A calendar adds `Persistent=true`. `--ac-power` adds `ConditionACPower` and emits `99-<timer>-ac.rules` stopping
-      it on battery, system layer only.
+    - `unit-timer <name> <description> [--calendar] [--boot] [--startup] [--every] [--delay] [--accuracy] [--ac-power] [--service [--values {KEY: v}]] [--enable --now]`.
+      A calendar adds `Persistent=true`. `--service` also installs `services/<stem>.service`, rendered with `--values`.
+      `--ac-power` adds `ConditionACPower` and emits `99-<timer>-ac.rules` stopping it on battery, system layer only.
     - `ac-power-rules <name> ...<units>` is that rule for any units, `99-<name>-ac.rules`.
     - `unit-enable|unit-disable|unit-mask <name> [--now]`
     - `unit-switch <name> <bool> [--now]`
@@ -44,6 +44,9 @@ A verb returns these, and the engine applies the difference.
     - `dropin <unit> <src> [--name] [--values]`, like `dropin x.service services/foo.conf`, installed as `foo.conf`
       unless `--name`.
     - `user-hook <name> <script> --watch [paths] [--permanent] [--no-brake]`
+    - `unit-sandbox <unit> [--then]` writes the `<unit>.d/sandbox.conf` hardening drop-in, read-only system, no home, no
+      privilege gain, kernel and cgroup state untouchable. A unit needing `ProtectHome=tmpfs` or `read-only` keeps its
+      block inline.
 - Groups
     - `group-system <group> [members]` writes a sysusers.d file.
     - `group-admins <group>` puts every wheel member in it.
@@ -51,8 +54,8 @@ A verb returns these, and the engine applies the difference.
 - Fetch
     - `fetch-file <url> <sha256> <dest> [--extract <member>]`
     - `fetch-git <url> <commit> <dir>`
-    - Both are recorded with `--creates <dest>` and a `--key` of the pin: a deleted dest or a new pin fetches again,
-      and an evaluation that finds a checkout off its commit checks it out again. `--network` only while due.
+    - Both are recorded with `--creates <dest>` and a `--key` of the pin: a deleted dest or a new pin fetches again, and
+      an evaluation that finds a checkout off its commit checks it out again. `--network` only while due.
 
 ## Actions
 
@@ -114,8 +117,8 @@ A failure reaches Luca once, and only when something is wrong. User services get
 base/failure-notify's global drop-in. Never set `OnFailure=` empty except for a test run. A failed system unit reaches
 him through `system-notify`.
 
-A health check is one closure in `checks` in `scripts/lib/doctor.nu`. `doctor-check` notifies it hourly, once per new
-set of findings. It reports `ok` on a healthy machine, and its `*.test.nu` tests that case. It reports `note` for
+A health check is one closure in `checks-run` in `scripts/lib/doctor.nu`. `doctor-check` notifies it hourly, once per
+new set of findings. It reports `ok` on a healthy machine, and its `*.test.nu` tests that case. It reports `note` for
 information, `todo` for a step that is due like an apply or a reboot, and `FAIL` only for a fault he must fix.
 
 Never swallow an error with `| complete | ignore` or `try {} catch {}` without logging it or raising it as pending. A

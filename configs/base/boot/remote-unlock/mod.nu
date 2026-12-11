@@ -51,7 +51,9 @@ export def system [cfg: record] {
         if not (teardown-needed [$HOOK_INSTALL $WIFI_CONF $AUTHORIZED_KEYS] $CMDLINE) { return [] }
         return ($UNITS | each { unit-disable $in } | append (step teardown))
     }
+
     if (which tinysshd | is-empty) or not ($HOOK_INSTALL | path exists) { return [] }
+
     [
         (step keys)
         (file-copy config/mkinitcpio-systemd-tool.conf $"($TOOL_DIR)/mkinitcpio-systemd-tool.conf")
@@ -75,6 +77,7 @@ export def teardown-needed [files: list<path>, cmdline: path]: nothing -> bool {
 def wifi [enabled: bool]: nothing -> list {
     if not $enabled { return [(step wifi-teardown)] }
     if not (($WIFI_CONF | path exists) or (system-secret wifi | path exists)) { return [(step wifi-conf)] }
+
     [
         (step wifi-conf)
         (file-copy config/initrd-wifi.rules $WIFI_RULES)
@@ -86,19 +89,25 @@ def wifi [enabled: bool]: nothing -> list {
 # The initrd wifi config from configs/secrets/keys/wifi (ssid, tab, passphrase); without secrets, what is there stays.
 export def wifi-conf []: nothing -> nothing {
     let wifi = system-secret wifi
+
     if not ($wifi | path exists) {
         if not ($WIFI_CONF | path exists) {
             print "note: remote-unlock: configs/secrets/keys/wifi not readable, unlock the secrets and rerun; the initramfs stays wired only"
         }
         return
     }
+
     let networks = file-lines $wifi | each {|line|
         let fields = $line | split row "\t"
+
         if ($fields | length) != 2 { error make {msg: "remote-unlock: configs/secrets/keys/wifi is not one ssid<tab>passphrase per line"} }
+
         # the passphrase goes in on stdin, never argv; wpa_passphrase's comments repeat it in plain, so they all go
         $fields.1 | ^wpa_passphrase $fields.0 | lines | where not ($it | str trim | str starts-with "#")
     } | flatten
+
     if not ($WIFI_CONF | path dirname | path exists) { ^install -dm700 ($WIFI_CONF | path dirname) }
+
     # create the file 0600 before writing the psk= lines; save --force keeps the mode of an existing file
     ^install -m600 /dev/null $WIFI_CONF
     ["ctrl_interface=/run/wpa_supplicant" ...$networks ""] | str join "\n" | save --force $WIFI_CONF
@@ -110,6 +119,7 @@ export def wifi-teardown []: nothing -> nothing {
 
 export def keys []: nothing -> nothing {
     let secret_key = host-file (system-secret initramfs-ssh) sshkeydir .ed25519.sk
+
     if ($secret_key | path exists) and (ls $secret_key | get 0.size | into int) == $ED25519_SK_BYTES {
         ^install -dm700 $KEYDIR
         ^install -m600 $secret_key $"($KEYDIR)/.ed25519.sk"
@@ -121,6 +131,7 @@ export def keys []: nothing -> nothing {
         print ("note: remote-unlock: generated a new initramfs host key; back it up: "
             + $"mkdir -p ($backup) && sudo cp -r ($KEYDIR) ($backup)/sshkeydir && sudo chown -R $USER: ($backup)")
     }
+
     let pubkey = system-secret ssh/public.asc
     if ($pubkey | path exists) and (open --raw $pubkey | str starts-with "ssh-") {
         ^install -Dm600 $pubkey $AUTHORIZED_KEYS
@@ -136,14 +147,19 @@ export def wire []: nothing -> nothing {
         unwire
         return
     }
+
     let hooks = hooks-read
+
     if $HOOK not-in $hooks {
         let anchor = [sd-encrypt filesystems] | where $it in $hooks | get --optional 0
+
         if $anchor == null {
             error make {msg: "remote-unlock: no sd-encrypt or filesystems hook to anchor systemd-tool"}
         }
+
         hooks-write (hooks-insert $hooks $HOOK $anchor --after=($anchor == sd-encrypt))
     }
+
     cmdline-set $NEEDNET
 }
 

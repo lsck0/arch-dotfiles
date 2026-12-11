@@ -37,6 +37,7 @@ export def flag-find [params: table, word: string]: nothing -> any {
 def words-command [table: table, words: list<string>, open: list<string>]: nothing -> any {
     let lead = $words | take while { not ($in | str starts-with "-") }
     let depth = seq 0 ($lead | length) | reverse | where {|n| ($lead | first $n | str join " ") in $table.name } | get --optional 0
+
     if $depth == null { return null }
     let name = $lead | first $depth | str join " "
     if $name in $open { return null }
@@ -53,6 +54,7 @@ export def words-misuse [table: table, words: list<string>, open: list<string>]:
     let help = $"dot ($name) --help"
     mut given = []
     mut pending: any = null
+
     for word in ($words | skip $depth) {
         if $pending != null { $pending = null; continue }
         if $word in [--help -h] { return null }
@@ -62,10 +64,12 @@ export def words-misuse [table: table, words: list<string>, open: list<string>]:
         if $flag == null { return $"dot ($name) has no flag ($typed.flag); ($help) lists them" }
         if $flag.parameter_type == named and ($typed.value | is-empty) { $pending = $typed.flag }
     }
+
     if $pending != null { return $"dot ($name): ($pending) needs a value; ($help) says which" }
     let positionals = $params | where parameter_type == positional
     let extra = if ($params | any { $in.parameter_type == rest }) { null } else { $given | get --optional ($positionals | length) }
     let missing = $positionals | where not is_optional | get --optional ($given | length)
+
     if $extra != null and ($table.name | any { $in | str starts-with $"($name) " }) {
         $"unknown command '($name) ($extra)'; ($help) lists them"
     } else if $extra != null {
@@ -75,11 +79,17 @@ export def words-misuse [table: table, words: list<string>, open: list<string>]:
     }
 }
 
-# The --help the words ask for, or null, naming `dot` where nushell would print the script's own name.
+# The help of `main <name>` as typed: `dot` (or `dot <script>`) where nushell prints `main` or the script's file name.
+export def command-help [name: string = ""]: nothing -> string {
+    let stem = $env.CURRENT_FILE | path parse | get stem
+    let typed = if $stem in $DOT_HALVES { "dot " } else { $"dot ($stem) " }
+    help ($"main ($name)" | str trim) | str replace --all "> main " $"> ($typed)" | str replace --all $"($stem).nu " $typed
+}
+
+# The --help the words ask for, or null, naming commands as typed.
 export def words-help [table: table, words: list<string>, open: list<string>]: nothing -> any {
     if not ($words | any { $in in [--help -h] }) { return null }
     let command = words-command $table $words $open
     if $command == null or $command.depth == 0 { return null }
-    let name = $command.name
-    help $"main ($name)" | str replace $"> main ($name)" $"> dot ($name)"
+    command-help $command.name
 }

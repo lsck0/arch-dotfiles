@@ -160,6 +160,7 @@ def location-resolve []: nothing -> any {
     if ($words | length) < 2 or $words.0 == "none" { return null }
     let coords = $words.1 | split row ","
     if ([$coords.0 ($coords | last)] | any {|c| try { $c | into float; false } catch { true } }) { return null }
+
     {source: $words.0, lat: $coords.0, lon: ($coords | last)}
 }
 
@@ -227,10 +228,12 @@ def forecast-get []: nothing -> record {
     let raw = http-fetch $url $FORECAST_TIMEOUT
     if ($raw | is-empty) { return (forecast-fallback "offline") }
     let d = try { $raw | from json } catch { return (forecast-fallback "bad response") }
+
     if ($d | describe -d | get type) != record or "current" not-in $d or "daily" not-in $d {
         let reason = try { $d.reason? | default "unexpected response" | into string } catch { "unexpected response" }
         return (forecast-fallback ($reason | str substring ..<$REASON_LENGTH_MAX))
     }
+
     let hourly = $d.hourly? | default {}
     let hours = $hourly.time? | default [] | enumerate | each {|it|
         {h: ($it.item | str substring 11..12)} | merge (series-pick $hourly $FORECAST_HOURLY $it.index)
@@ -302,6 +305,7 @@ export def radar-plan-dwd [lat: float, lon: float]: nothing -> table {
 def radar-plan-rainviewer [lat: float, lon: float]: nothing -> any {
     let body = http-fetch $RAINVIEWER_INDEX_URL $RADAR_INDEX_TIMEOUT
     if ($body | is-empty) { return "offline" }
+
     try {
         let index = $body | from json
         let radar = $index.radar? | default {}
@@ -331,6 +335,7 @@ def radar-mask [file: path, scale: record]: nothing -> bool {
         "(" mpr:snapped -fill black ...(do $opaque $scale.shade) ...$levels mpr:alpha -compose multiply -composite ")"
         -alpha off -compose copy-opacity -composite $file
     ]
+
     (^magick ...$args | complete).exit_code == 0
 }
 
@@ -369,6 +374,7 @@ def radar-get [lat: float, lon: float]: nothing -> record {
         [$stage]
     }
     $doomed | each { rm -rf $in }
+
     $reply
 }
 
@@ -434,6 +440,7 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     } $manifest
     # prune only after publishing, a failed run keeps the live mask
     if $reply.ok { ls $radar_dir | where name =~ '/base-[0-9a-f]+-[0-9a-f]+\.png$' and name != $file | each { rm -f $in.name } }
+
     $reply
 }
 
@@ -492,6 +499,7 @@ def field-get [lat0: float, lon0: float]: nothing -> record {
     let out = if ($pressures | is-empty) { $out } else {
         $out | insert pressureMin ($pressures | math min) | insert pressureMax ($pressures | math max)
     }
+
     reply-publish $out $cache
 }
 
@@ -548,11 +556,9 @@ def alert-info-pick [alert: record]: nothing -> any {
     $english | append $infos | get 0?
 }
 
-# A cached reply without the warnings that ended since it was written; one from before startsAt/endsAt is a miss.
+# A cached reply without the warnings that ended since it was written.
 export def alerts-current [now: int]: any -> any {
-    let reply = $in
-    if ($reply.alerts? | default [] | any {|alert| 'endsAt' not-in ($alert | columns) }) { return null }
-    $reply | upsert alerts { $in | where {|alert| $alert.endsAt == null or $alert.endsAt > $now } }
+    $in | upsert alerts { $in | where {|alert| $alert.endsAt == null or $alert.endsAt > $now } }
 }
 
 # The 0.1 degree cell a reverse geocode was made in, hashed so no coordinates reach disk.
@@ -586,6 +592,7 @@ def alerts-get []: nothing -> record {
     if $current != null { return $current }
 
     let place_cache = cache-path weather-place.json
+
     # a place from another cell, or a full reverse geocode cached before the filter, is a miss
     if (cache-load $place_cache $PLACE_MAX_AGE | place-current $key) == null {
         let url = {lat: $location.lat, lon: $location.lon} | format pattern $NOMINATIM_URL
@@ -598,6 +605,7 @@ def alerts-get []: nothing -> record {
         }
         if ($region | is-not-empty) { {address: $region, key: $key} | to json | file-save-atomic $place_cache }
     }
+
     let place = try { open --raw $place_cache | from json | place-current $key } catch { null }
     let address = if ($place | describe -d | get type) == record { $place.address? | default {} } else { {} }
     if ($address.country_code? | is-empty) { return (failure "no region") }
@@ -605,10 +613,12 @@ def alerts-get []: nothing -> record {
     if $slug == null { return {ok: true, supported: false, alerts: [], countryOthers: 0} }
 
     let feed_cache = cache-path $"weather-alerts-feed-($slug).json"
+
     if (cache-load $feed_cache $FEED_MAX_AGE) == null {
         let body = http-fetch ({slug: $slug} | format pattern $FEED_URL) $FEED_TIMEOUT
         if not ($body | is-empty) { $body | file-save-atomic $feed_cache }
     }
+
     let feed = try { open --raw $feed_cache | from json } catch { null }
     if ($feed | describe -d | get type) != record { return (failure "offline") }
 

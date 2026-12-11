@@ -5,9 +5,11 @@ use std/assert
 
 def corrupt-cases []: nothing -> nothing {
     let dir = mktemp --directory --tmpdir dot-ledger-test.XXXXXX
+
     with-env {XDG_STATE_HOME: $dir, DOT_LAYER: user} {
         let file = ledger-file
         mkdir ($file | path dirname)
+
         let cases = [
             [name bytes wants];
             ["whole" ("migration a\nmigration b\npkg x\n" | into binary) [a b]]
@@ -15,11 +17,13 @@ def corrupt-cases []: nothing -> nothing {
             ["no utf-8" (0x[00 ff 7b 0a] | bytes add --end ("migration a\n" | into binary)) [a]]
             ["empty" 0x[] []]
         ]
+
         for c in $cases {
             $c.bytes | save --force --raw $file
             let got = ledger-get migration
             assert equal $got $c.wants $"ledger ($c.name): got ($got | to nuon)"
         }
+
         "migration a\nmigration b-cut" | save --force $file
         ledger-set pkg [x]
         assert equal (open --raw $file) "migration a\npkg x\n" "ledger: a set after a cut-off line wrote it back"
@@ -31,6 +35,7 @@ def corrupt-cases []: nothing -> nothing {
         rm $file
         assert equal (ledger-get migration) [] "ledger: no file, nothing recorded"
     }
+
     rm --recursive --force $dir
 }
 
@@ -38,27 +43,33 @@ def units-cases []: nothing -> nothing {
     let dir = mktemp --directory --tmpdir dot-ledger-test.XXXXXX
     let repo = $dir | path join repo
     let module = $repo | path join configs g m
+
     mkdir $module ($repo | path join scripts) ($repo | path join skills) ($dir | path join bin)
     "unit-enable foo.service" | save ($module | path join mod.nu)
     "systemctl start bar.timer" | save ($repo | path join scripts run.nu)
     let records = $dir | path join state dotfiles modules
     mkdir ($records | path join skills)
+
     {outputs: [{kind: unit, target: hook-x.service, state: enabled} {kind: unit, target: off.service, state: disabled}]} | to nuon
     | save ($records | path join skills link.nuon)
+
     # is-enabled answers enabled for each unit; nothing is enabled outside dot
     "#!/bin/sh
 [ "$2" = is-enabled ] || exit 0
 shift 2
 for u in "$@"; do echo enabled; done
 " | save ($dir | path join bin systemctl)
+
     ^chmod +x ($dir | path join bin systemctl)
     let modules = [[id dir]; [g/m $module] [skills ($repo | path join skills)]]
+
     with-env {XDG_STATE_HOME: ($dir | path join state), DOT_LAYER: user, DOTFILES_UNATTENDED: 1, PATH: ($env.PATH | prepend ($dir | path join bin))} {
         let got = ledger-units $repo $modules user
         assert equal $got.owned [bar.timer foo.service hook-x.service] $"ledger-units: owned ($got.owned | to nuon)"
         assert equal $got.dropped [] $"ledger-units: dropped ($got.dropped | to nuon)"
         assert equal (ledger-get unit) ["user bar.timer" "user foo.service" "user hook-x.service"] "ledger-units: ledger written"
     }
+
     rm --recursive --force $dir
 }
 

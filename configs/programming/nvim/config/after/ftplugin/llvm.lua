@@ -18,6 +18,7 @@ end
 vim.api.nvim_buf_create_user_command(0, "Llc", function(o)
     scratch(vim.list_extend({ "llc", "-o", "-" }, o.fargs))
 end, { nargs = "*", desc = "llc the buffer (extra args: -O2, -mtriple=...), assembly in a split" })
+
 vim.api.nvim_buf_create_user_command(0, "Opt", function(o)
     local args = #o.fargs > 0 and o.fargs or { "-O2" }
     scratch(vim.list_extend(vim.list_extend({ "opt", "-S" }, args), { "-o", "-" }))

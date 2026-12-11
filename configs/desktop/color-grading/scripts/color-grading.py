@@ -228,10 +228,13 @@ def wire_string(text: str) -> bytes:
 def wire_string_decode(payload: bytes, offset: int) -> tuple[str, int]:
     if offset + 4 > len(payload):
         raise ProtocolError("string length past end of message")
+
     (length,) = struct.unpack_from("=I", payload, offset)
     start, end = offset + 4, offset + 4 + length
+
     if length == 0 or end > len(payload) or payload[end - 1] != 0:
         raise ProtocolError("malformed string")
+
     return payload[start : end - 1].decode(errors="replace"), start + length + (-length % 4)
 
 
@@ -247,6 +250,7 @@ def file_write(path: str, text: str) -> None:
     dirname = os.path.dirname(path)
     os.makedirs(dirname, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dirname)
+
     try:
         with os.fdopen(fd, "w") as fh:
             fh.write(text + "\n")
@@ -277,6 +281,7 @@ def client_request(client: Client, object_id: int, opcode: int, payload: bytes =
     size = HEADER_SIZE_BYTES + len(payload)
     assert size % 4 == 0 and size <= 0xFFFF
     message = wire_uint(object_id) + wire_uint(size << 16 | opcode) + payload
+
     if fd is None:
         client.sock.sendall(message)
     else:
@@ -294,6 +299,7 @@ def client_bind(client: Client, global_name: int, interface: str, version: int) 
 def curve_apply(x: float, curve: Curve) -> float:
     """Contrast around mid grey, black point, gamma, then squeeze into [floor, ceiling]."""
     assert 0.0 <= x <= 1.0
+
     y = (x - MID_GREY) * curve.contrast + MID_GREY
     y = max(y - curve.blackpoint, 0.0) / (1.0 - curve.blackpoint)
     y = min(y, 1.0) ** curve.gamma
@@ -316,6 +322,7 @@ def matrix_for_kelvin(kelvin: int) -> Matrix:
     """Tanner Helland's blackbody fit exactly as hyprsunset computes it, integer hundreds included."""
     assert KELVIN_MIN <= kelvin <= KELVIN_MAX
     t = kelvin // 100
+
     if t <= 66:
         r = 255.0
         g = min(max(99.4708025861 * math.log(t) - 161.1195681661, 0.0), 255.0)
@@ -324,15 +331,18 @@ def matrix_for_kelvin(kelvin: int) -> Matrix:
         r = min(max(329.698727446 * (t - 60) ** -0.1332047592, 0.0), 255.0)
         g = min(max(288.1221695283 * (t - 60) ** -0.0755148492, 0.0), 255.0)
         b = 255.0
+
     return (r / 255, 0.0, 0.0, 0.0, g / 255, 0.0, 0.0, 0.0, b / 255)
 
 
 def ctm_compose(settings: Settings) -> Matrix:
     kelvins = [k for k in (settings.preset.kelvin, NIGHT_KELVIN if settings.nightlight else None) if k is not None]
     whitepoint = matrix_for_kelvin(min(kelvins)) if kelvins else IDENTITY
+
     ctm = matrix_multiply(
         matrix_scale(settings.brightness_percent / 100), matrix_multiply(whitepoint, settings.preset.matrix)
     )
+
     assert all(v >= 0 and math.isfinite(v) for v in ctm)
     return ctm
 
@@ -360,17 +370,20 @@ def brightness_parse(text: str, current_percent: int) -> int:
 def settings_load() -> Settings:
     """Missing files are defaults; a corrupt one is logged and replaced by its default, never fatal."""
     values = {}
+
     for key, path, parse, default in (
         ("preset", PRESET_PATH, preset_parse, PRESET_DEFAULT),
         ("nightlight", NIGHTLIGHT_PATH, nightlight_parse, False),
         ("brightness_percent", BRIGHTNESS_PATH, lambda t: brightness_parse(t, 0), BRIGHTNESS_PERCENT_DEFAULT),
     ):
         text = file_read(path)
+
         try:
             values[key] = default if text is None else parse(text)
         except ValueError as error:
             log(f"{path}: {error}, using the default")
             values[key] = default
+
     return Settings(**values)
 
 
@@ -385,12 +398,15 @@ def settings_texts(settings: Settings) -> dict[str, str]:
 
 def output_attach(client: Client, global_name: int, version: int) -> None:
     assert client.synced and global_name not in client.outputs
+
     bound = min(version, WL_OUTPUT_VERSION_NAME)
     output = Output(
         global_name=global_name, output_id=client_bind(client, global_name, WL_OUTPUT, bound), version=bound
     )
+
     client.outputs[global_name] = output
     client.objects[output.output_id] = output
+
     if client.gamma_manager_id is not None:
         output.control_id = client_id_allocate(client)
         client_request(
@@ -415,15 +431,19 @@ def output_detach(client: Client, global_name: int) -> None:
     output = client.outputs.pop(global_name)
     output_control_destroy(client, output)
     client.objects.pop(output.output_id, None)
+
     if output.version >= WL_OUTPUT_VERSION_RELEASE:
         client_request(client, output.output_id, WL_OUTPUT_RELEASE)
+
     log(f"{output.name}: gone")
 
 
 def output_lut_upload(client: Client, output: Output) -> None:
     """Hand the ramp over in a memfd; Hyprland read()s it from the shared file offset, hence the rewind."""
     assert output.control_id is not None and output.gamma_size is not None
+
     fd = os.memfd_create("color-grading", os.MFD_CLOEXEC)
+
     try:
         table = ramp_create(output.gamma_size, client.settings.preset.curve)
         assert os.write(fd, table) == len(table)
@@ -437,10 +457,13 @@ def ctm_commit(client: Client) -> None:
     """Every output in one commit: the protocol resets any output left out to identity."""
     if client.ctm_manager_id is None or client.ctm_blocked:
         return
+
     ctm = ctm_compose(client.settings)
+
     for output in client.outputs.values():
         payload = wire_uint(output.output_id) + b"".join(wire_fixed(v) for v in ctm)
         client_request(client, client.ctm_manager_id, CTM_MANAGER_SET_CTM_FOR_OUTPUT, payload)
+
     client_request(client, client.ctm_manager_id, CTM_MANAGER_COMMIT)
 
 
@@ -448,6 +471,7 @@ def client_apply(client: Client) -> None:
     for output in client.outputs.values():
         if output.gamma_size is not None:
             output_lut_upload(client, output)
+
     ctm_commit(client)
     texts = settings_texts(client.settings)
     log(f"preset {texts['preset']}, nightlight {texts['nightlight']}, brightness {texts['brightness']}%")
@@ -457,13 +481,16 @@ def client_synced(client: Client) -> None:
     """The initial registry burst is complete: every global the compositor had is known."""
     assert not client.synced
     client.synced = True
+
     if client.gamma_manager_id is None:
         log(f"compositor does not offer {GAMMA_MANAGER}, no tone curve")
     if client.ctm_manager_id is None:
         log(f"compositor does not offer {CTM_MANAGER}, no matrix, whitepoint or brightness")
+
     for global_name, version in client.outputs_pending:
         output_attach(client, global_name, version)
     client.outputs_pending.clear()
+
     ctm_commit(client)
 
 
@@ -479,6 +506,7 @@ def event_dispatch(client: Client, object_id: int, opcode: int, payload: bytes) 
             (global_name,) = struct.unpack_from("=I", payload)
             interface, offset = wire_string_decode(payload, 4)
             (version,) = struct.unpack_from("=I", payload, offset)
+
             if interface == GAMMA_MANAGER and client.gamma_manager_id is None:
                 client.gamma_manager_id = client_bind(client, global_name, GAMMA_MANAGER, 1)
             elif interface == CTM_MANAGER and client.ctm_manager_id is None:
@@ -532,13 +560,16 @@ def client_connect(settings: Settings) -> Client:
     display = os.environ.get("WAYLAND_DISPLAY")
     if not display:
         raise ProtocolError("WAYLAND_DISPLAY is unset, not inside a wayland session")
+
     path = display if display.startswith("/") else os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), display)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+
     try:
         sock.connect(path)
     except OSError as error:
         sock.close()
         raise ProtocolError(f"cannot connect to {path}: {error.strerror}") from error
+
     client = Client(
         sock=sock,
         registry_id=WL_DISPLAY_ID + 1,
@@ -546,8 +577,10 @@ def client_connect(settings: Settings) -> Client:
         id_next=WL_DISPLAY_ID + 3,
         settings=settings,
     )
+
     client_request(client, WL_DISPLAY_ID, WL_DISPLAY_GET_REGISTRY, wire_uint(client.registry_id))
     client_request(client, WL_DISPLAY_ID, WL_DISPLAY_SYNC, wire_uint(client.sync_id))
+
     return client
 
 
@@ -556,13 +589,16 @@ def client_receive(client: Client) -> None:
     if not data:
         raise ProtocolError("compositor closed the connection")
     client.inbox += data
+
     while len(client.inbox) >= HEADER_SIZE_BYTES:
         object_id, word = struct.unpack_from("=II", client.inbox)
         size, opcode = word >> 16, word & 0xFFFF
+
         if size < HEADER_SIZE_BYTES or size % 4:
             raise ProtocolError(f"malformed message size {size}")
         if len(client.inbox) < size:
             break
+
         payload = bytes(client.inbox[HEADER_SIZE_BYTES:size])
         del client.inbox[:size]
         event_dispatch(client, object_id, opcode, payload)
@@ -573,6 +609,7 @@ def daemon_run(client: Client, wake: socket.socket) -> None:
     selector = selectors.DefaultSelector()
     selector.register(client.sock, selectors.EVENT_READ)
     selector.register(wake, selectors.EVENT_READ)
+
     while True:
         for key, _ in selector.select():
             if key.fileobj is wake:
@@ -588,6 +625,7 @@ def command_run() -> int:
     wake_write.setblocking(False)
     signal.set_wakeup_fd(wake_write.fileno())
     signal.signal(signal.SIGHUP, lambda *_: None)
+
     try:
         client = client_connect(settings_load())
         log(f"preset {client.settings.preset.name}")
@@ -597,6 +635,7 @@ def command_run() -> int:
         return 1
     except KeyboardInterrupt:
         return 0
+
     raise AssertionError("daemon_run only returns by raising")
 
 
@@ -605,6 +644,7 @@ def command_set(key: str, value: str) -> int:
     with open(SET_LOCK_PATH, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         settings = settings_load()
+
         try:
             if key == "preset":
                 settings = dataclasses.replace(settings, preset=preset_parse(value))
@@ -618,8 +658,10 @@ def command_set(key: str, value: str) -> int:
         except ValueError as error:
             log(str(error))
             return 2
+
         # only the key set: rewriting the others from this snapshot would undo a concurrent set of theirs
         file_write(SETTING_PATHS[key], settings_texts(settings)[key])
+
     subprocess.run(["systemctl", "--user", "--quiet", "try-reload-or-restart", UNIT], check=False)
     return 0
 
@@ -651,6 +693,7 @@ def main() -> int:
     set_.add_argument("key", choices=tuple(SETTING_PATHS))
     set_.add_argument("value", help="preset name, on|off, or brightness N|+N|-N percent")
     args = parser.parse_args()
+
     if args.command == "run":
         return command_run()
     if args.command == "list":
@@ -661,6 +704,7 @@ def main() -> int:
     if args.command == "get":
         print(settings_texts(settings_load())[args.key])
         return 0
+
     assert args.command == "set"
     return command_set(args.key, args.value)
 

@@ -58,7 +58,8 @@ no longer matches stops the run, and fails `vm.test.nu` in lint, so a refactor c
 A pass cleans up after itself. A failure keeps the VM for you to read.
 
 - Pass prints `dot test: <scenario>: chain succeeded` and destroys the VM. A failure keeps the VM and prints its
-  `dot test destroy --name <name>` line. In a series only the last failure keeps its VM.
+  `dot test destroy --name <name>` line. In a series only the last run keeps its VM, and only when it fails. An earlier
+  failed run's VM is destroyed before the next run reuses its name, so read its report in `logs/<scenario>`.
 - The report is in `$XDG_CACHE_HOME/vm-test/<name>/logs/<scenario>`, with `status.json`, journals, `FAILURES.*` and
   invariants.
 - If the install failed, read `host/upload/bootstrap.log` in the cache dir. A power-off without `bootstrap-ok`, or a

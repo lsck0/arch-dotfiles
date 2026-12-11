@@ -40,9 +40,11 @@ def manifest-get-pinned [entry: record]: nothing -> record {
 # The manifest the registry served, parsed only when it is the pinned one.
 export def manifest-pinned [entry: record, manifest: string]: nothing -> record {
     let served = $manifest | hash sha256
+
     if $served != $entry.pin {
         error make {msg: $"ollama: the registry serves ($entry.model) as ($served), pinned ($entry.pin); not pulling, bump the pin"}
     }
+
     $manifest | from json
 }
 
@@ -55,6 +57,7 @@ export def pull-pinned [entry: record, digest: closure, manifest: closure]: noth
     if (do $digest $entry.model) == $entry.pin { return }
     do $manifest $entry
     ^ollama pull $entry.model
+
     if (do $digest $entry.model) != $entry.pin {
         ^ollama rm $entry.model | ignore
         error make {msg: $"ollama: pulled ($entry.model) does not match its pin ($entry.pin), removed"}
@@ -67,6 +70,7 @@ def variant-is-current [variant: record, base: string]: nothing -> bool {
     if $parameters.exit_code != 0 { return false }
     let expected = [num_ctx ($variant.tokens | into string)]
     let from_base = ^ollama show $variant.name --modelfile | lines | any { $in starts-with "FROM " and $in ends-with $base }
+
     $from_base and ($parameters.stdout | lines | any { ($in | str trim | split row --regex '\s+') == $expected })
 }
 
@@ -87,18 +91,23 @@ export def models-stale [installed: list<string>]: nothing -> list<string> {
 def context-variants-ensure []: nothing -> nothing {
     let base = $"/(($SMALL.layer | str replace ':' '-'))"
     let missing = $CONTEXT_VARIANTS | where {|v| not (variant-is-current $v $base) }
+
     if ($missing | is-empty) { return }
     let layer = manifest-get-pinned $SMALL | get layers | where mediaType == $MODEL_LAYER_TYPE | get 0.digest
+
     if $layer != $SMALL.layer {
         error make {msg: $"ollama: ($SMALL.model)'s pinned manifest has model layer ($layer), pinned ($SMALL.layer); fix the pin"}
     }
+
     model-pull-pinned $SMALL
+
     for variant in $missing {
         let modelfile = mktemp --tmpdir
         $"FROM ($SMALL.model)\nPARAMETER num_ctx ($variant.tokens)\n" | save --force $modelfile
         try { ^ollama create $variant.name -f $modelfile } catch {|e| rm --force $modelfile; error make $e }
         rm $modelfile
     }
+
     ^ollama rm $SMALL.model
 }
 
@@ -106,10 +115,12 @@ def main [
     --keep-unpinned  # keep models no pin names (llm/ollama's prune_unpinned off)
 ]: nothing -> nothing {
     if (which ollama | is-empty) { return }
+
     for _ in 1..$START_TRIES {
         if (do { ^ollama list } | complete).exit_code == 0 { break }
         sleep 1sec
     }
+
     for entry in [$LARGE $EMBEDDING $CODING] { model-pull-pinned $entry }
     context-variants-ensure
     if not $keep_unpinned { models-prune }

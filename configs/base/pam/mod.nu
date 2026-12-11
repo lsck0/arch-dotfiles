@@ -51,15 +51,20 @@ export def system [cfg: record] {
     for dropin in $SUDOERS_DROPINS {
         if (^visudo -cf $"config/($dropin)" | complete).exit_code != 0 { error make {msg: $"sudo: ($dropin) does not parse"} }
     }
+
     let sudoers = $SUDOERS_DROPINS | each {|dropin| file-copy $"config/($dropin)" $"/etc/sudoers.d/($dropin)" --mode 440 }
+
     # WSLg is graphical too, so dot's root-runner can pick pkexec there
     let entry = $SYSTEM_REPO | path join $ENTRY
     let policy = file-render $"config/($SYSTEM_POLICY)" ($POLKIT_ACTIONS | path join $SYSTEM_POLICY) {ENTRY: $entry}
+
     if $env.FORM_FACTOR? == "wsl" { return [$sudoers $policy] }
+
     let line = u2f-line $cfg.fido_origin
     let u2f = $U2F_MODULE | path exists
     let homed = (^systemctl is-enabled systemd-homed.service | complete | get stdout | str trim) == "enabled"
     let fprint = has-fprint
+
     [
         $sudoers
         $policy
@@ -96,25 +101,30 @@ def has-fprint []: nothing -> bool {
     if not ($FPRINT_MODULE | path exists) { return false }
     if (unit-installed python3-validity.service) and (validity-sensor-ids | is-not-empty) { return true }
     if (which fprintd-list | is-empty) { return false }
+
     human-logins | any {|name| ^fprintd-list $name | complete | get stdout | str contains "Fingerprints for user" }
 }
 
 # Drops homed's lines while homed is off (each a failing home1 activation); enabling homed restores the backup.
 export def system-auth-homed [homed: string]: nothing -> nothing {
     let backup = $"($SYSTEM_AUTH).pre-homed.bak"
+
     if $homed == "true" {
         if ($backup | path exists) { ^mv -f $backup $SYSTEM_AUTH }
         return
     }
+
     if not ($SYSTEM_AUTH | path exists) { return }
     let before = open --raw $SYSTEM_AUTH | lines
     let after = system-auth-lines $before
+
     if $after == $before {
         if ($before | any { $in =~ $HOMED_LINE }) {
             print $"note: pam: a jump in ($SYSTEM_AUTH) crosses a homed line, left as it is"
         }
         return
     }
+
     if not ($backup | path exists) { ^cp -a $SYSTEM_AUTH $backup }
     $after | to text | save --force $SYSTEM_AUTH
 }
@@ -126,18 +136,22 @@ export def system-auth-lines [before: list<string>]: nothing -> list<string> {
         let type = $l.item | parse --regex '^-?(?<t>[a-z]+)' | get 0.t
         {at: $l.index, type: $type, homed: ($l.item =~ $HOMED_LINE), jump: $jump}
     }
+
     let crossed = $rules | where {|r| not $r.homed and $r.jump != null } | any {|r|
         $rules | where {|o| $o.type == $r.type and $o.at > $r.at } | first ($r.jump | into int) | any { $in.homed }
     }
+
     if $crossed { $before } else { $before | where not ($it =~ $HOMED_LINE) }
 }
 
 # The terminal gate first, then the yubikey line, so a changed one also drops the fprintd line, reinserted under it.
 export def sudo-stack [u2f: string, line: string, fprint: string]: nothing -> nothing {
     if not ($SUDO | path exists) { return }
+
     let before = open --raw $SUDO | lines
     let after = sudo-lines $before ($u2f == "true") $line ($fprint == "true")
     if $after == $before or not ($after | any { $in =~ system-auth }) { return }
+
     if not ($"($SUDO).pre-auth.bak" | path exists) { ^cp -a $SUDO $"($SUDO).pre-auth.bak" }
     $after | to text | save --force $SUDO
 }
@@ -147,10 +161,12 @@ export def sudo-lines [before: list<string>, u2f: bool, line: string, fprint: bo
     let with_u2f = if not $u2f or $line in $before { $before } else {
         auth-insert ($before | where not ($it =~ 'pam_(u2f|fprintd)[.]so')) $line
     }
+
     let after = if $fprint and $FPRINT_LINE not-in $with_u2f {
         auth-insert ($with_u2f | where not ($it =~ 'pam_fprintd[.]so')) $FPRINT_LINE
     } else if not $fprint {
         $with_u2f | where not ($it =~ '^auth\s+sufficient\s+pam_fprintd\.so')
     } else { $with_u2f }
+
     auth-insert ($after | where $it != $TTY_LINE) $TTY_LINE $AUTH_ANY
 }

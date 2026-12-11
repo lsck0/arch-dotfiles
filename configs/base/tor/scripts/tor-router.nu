@@ -91,13 +91,16 @@ def home-fill []: nothing -> nothing {
     let ifaces = file-lines $TRUSTED_NETWORK
     let lab = homelab
     let home_lab = if (file-lines $HOME_NETWORK | is-empty) { [] } else { $lab.nets }
+
     let sets = {
         trusted_links: $ifaces
         lan4: ($home_lab ++ ($ifaces | each { routes $in scope link proto kernel } | flatten))
         wg4: ($lab.nets ++ [$lab.dns] ++ ($WG_HOSTS | split row " ") ++ (routes $WG_IFACE))
     }
+
     $sets | items {|set, elements|
         ^nft flush set inet $TABLE $set
+
         let unique = $elements | where $it != "" | uniq | sort
         if ($unique | is-not-empty) { ^nft add element inet $TABLE $set $"{ ($unique | str join ',') }" }
     } | ignore
@@ -108,12 +111,15 @@ def "main start" []: nothing -> nothing {
         print --stderr "tor-router: tor.service is not active, start it first"
         exit 1
     }
+
     let dns = (homelab).dns
+
     $RULESET | text-render {
         TABLE: $TABLE TRANS_PORT: $TRANS_PORT DNS_PORT: $DNS_PORT TUNNEL_MARKS: $TUNNEL_MARKS
         TOR_UID: (^id -u tor | str trim) LAB_DNS: (if $dns == "" { "" } else { $"elements = { ($dns) }" })
     }
     | ^nft -f -
+
     try { home-fill } catch { print --stderr "tor-router: trusted links not filled in, the lan goes through tor" }
 }
 

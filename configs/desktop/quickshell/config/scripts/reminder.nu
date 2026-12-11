@@ -54,14 +54,17 @@ def remaining-format [seconds: int]: nothing -> string {
     let reached = $REMAINING_UNITS | enumerate | where item.seconds <= $seconds
     let index = $reached | get 0?.index | default (($REMAINING_UNITS | length) - 1)
     let major = $REMAINING_UNITS | get $index
+
     let text = $"($seconds // $major.seconds)($major.suffix)"
     let minor = $REMAINING_UNITS | get --optional ($index + 1)
     let rest = if $minor == null { 0 } else { ($seconds mod $major.seconds) // $minor.seconds }
+
     if $rest > 0 { $"($text) ($rest)($minor.suffix)" } else { $text }
 }
 
 def reminder-list []: nothing -> table {
     let now = epoch-now
+
     systemctl --user list-timers --all --output=json $"($UNIT_PREFIX)*.timer" | from json
     | each {|timer| {timer: $timer.unit, at: (($timer.next | default 0) // 1_000_000)} }
     | where at > $now
@@ -70,9 +73,11 @@ def reminder-list []: nothing -> table {
         let minutes = unit-minutes $unit
         let record = record-load $unit
         let at_time = epoch-to-date $timer.at | format date "%-H:%M"
+
         let label = if $record.message != "" { $record.message } else if $record.clock { $"reminder at ($at_time)" } else {
             $"($minutes)-min reminder"
         }
+
         {
             unit: $unit, timer: $timer.timer, minutes: $minutes, message: $record.message, label: $label,
             remaining: (remaining-format ($timer.at - $now)), remainingSeconds: ($timer.at - $now), at: $timer.at,
@@ -84,17 +89,21 @@ def reminder-list []: nothing -> table {
 def index-write []: nothing -> nothing { json-save-atomic {reminders: (reminder-list)} (index-path) }
 
 # wall-clock, so a suspend neither delays it nor drops it: a time passed while asleep fires on resume
+# RemainAfterElapse=no: a fired timer unloads, so rearm sees it gone and arms a missed reminder again
 def timer-arm [unit: string, at: int]: nothing -> record {
-    (systemd-run --user --quiet --collect $"--on-calendar=(epoch-to-calendar $at)" --timer-property=AccuracySec=1s $"--unit=($unit)"
+    (systemd-run --user --quiet --collect $"--on-calendar=(epoch-to-calendar $at)" --timer-property=AccuracySec=1s
+        --timer-property=RemainAfterElapse=no $"--unit=($unit)"
         ($env.CURRENT_FILE | path expand) _fire $unit) | complete
 }
 
 # the minutes in the unit name are reminder-list's "<n>-min reminder" label; --clock labels it by the time of day
 def reminder-set [at: int, message: string, --clock]: nothing -> nothing {
     let minutes = [1 ((($at - (epoch-now)) / 60) | math round)] | math max
+
     # nanoseconds: two reminders of the same length set in one second would share a unit
     let unit = $"($UNIT_PREFIX)($minutes)m-(date now | into int)"
     record-save {unit: $unit, at: $at, message: $message, clock: $clock}
+
     let armed = timer-arm $unit $at
     if $armed.exit_code != 0 {
         rm -f (record-path $unit)
@@ -102,6 +111,7 @@ def reminder-set [at: int, message: string, --clock]: nothing -> nothing {
         if ($env | get --optional $CALLER_NOTIFIES_ENV) == "1" { print -e $reason } else { action-notify $BELL_GLYPH "Reminder not set" $reason }
         exit 1
     }
+
     index-write
 }
 
@@ -115,11 +125,14 @@ def --wrapped main [...words]: nothing -> nothing {
         shell-call shell summon panel.reminders "{}"
         return
     }
+
     let minutes = try { $words.0 | into int } catch { 0 }
     if $minutes <= 0 { error make {msg: "want <minutes> [-- message], or -i for the panel"} }
+
     let message = message-from-words ($words | skip 1)
     let at = (epoch-now) + $minutes * 60
     reminder-set $at $message
+
     let unit_label = if $minutes == 1 { "1 minute" } else { $"($minutes) minutes" }
     let title = if $message != "" { $"($message) in ($unit_label)" } else { $"Reminder set for ($unit_label)" }
     action-notify $BELL_GLYPH $title $"Due at (epoch-format-time $at)"
@@ -129,9 +142,12 @@ def --wrapped main [...words]: nothing -> nothing {
 def --wrapped "main at" [epoch, ...words]: nothing -> nothing {
     let epoch = $epoch | into int
     let now = epoch-now
+
     if $epoch <= $now + $ARM_MARGIN_S { error make {msg: $"($epoch) is not in the future"} }
+
     let message = message-from-words $words
     reminder-set $epoch $message --clock
+
     let time = epoch-format-time $epoch
     let title = if $message != "" { $"($message) at ($time)" } else { $"Reminder set for ($time)" }
     action-notify $BELL_GLYPH $title $"Due in (remaining-format ($epoch - $now))"
@@ -148,10 +164,13 @@ def "main list" [--json (-j)]: nothing -> nothing { main show --json=$json }
 def "main cancel" [target: string]: nothing -> nothing {
     let unit = unit-from-target $target cancel
     let pending = reminder-list | where unit == $unit | get --optional 0
+
     if $pending == null { error make {msg: $"no pending reminder ($unit)"} }
+
     # 5: a unit no longer loaded, a timer that fired or one a reboot dropped before the rearm
     let stop = do { ^systemctl --user stop $"($unit).timer" $"($unit).service" } | complete
     if $stop.exit_code not-in [0 5] { error make {msg: $"stopping ($unit) failed: ($stop.stderr | str trim)"} }
+
     rm -f (record-path $unit)
     index-write
     action-notify $BELL_GLYPH "Reminder cancelled" $pending.label
@@ -162,6 +181,7 @@ def --wrapped "main rename" [target, ...words]: nothing -> nothing {
     let unit = unit-from-target ($target | into string) rename
     let pending = reminder-list | where unit == $unit | get --optional 0
     if $pending == null { error make {msg: $"no pending reminder ($unit)"} }
+
     # the record's own time, not the timer's: a rearmed missed reminder fires later than it was due
     let record = record-load $unit
     record-save ($record | merge {at: (if $record.at > 0 { $record.at } else { $pending.at }), message: (message-from-words $words)})
@@ -171,6 +191,7 @@ def --wrapped "main rename" [target, ...words]: nothing -> nothing {
 def "main clear" []: nothing -> nothing {
     let units = systemctl --user list-timers --all --output=json $"($UNIT_PREFIX)*.timer" | from json
     if ($units | is-not-empty) { systemctl --user stop ...($units | each { [$in.unit $in.activates] } | flatten) }
+
     rm -f ...(glob (record-dir | path join $"($UNIT_PREFIX)*.json"))
     index-write
     action-notify $LIST_GLYPH "Reminders cleared"
@@ -182,16 +203,20 @@ def "main clear" []: nothing -> nothing {
 def "main _fire" [unit: string]: nothing -> nothing {
     let record = record-load $unit
     let title = if $record.message != "" { $record.message } else { "Time's up" }
+
     let body = if ($record.missed? | default false) { $"missed at (epoch-format-time $record.at)" } else if $record.clock {
         $"reminder for (epoch-format-time $record.at)"
     } else { $"(unit-minutes $unit) minute reminder" }
+
     let shown = do { ^$ALERT ({title: $title, body: $body, glyph: $BELL_GLYPH, kind: reminder, message: $record.message} | to json -r) } | complete
+
     if $shown.exit_code != 0 {
         record-save ($record | merge {missed: true})
         index-write
         print -e $"($unit) not shown, kept for the next rearm: ($shown.stderr | str trim)"
         exit 1
     }
+
     rm -f (record-path $unit)
     index-write
 }
@@ -199,16 +224,20 @@ def "main _fire" [unit: string]: nothing -> nothing {
 # once a session (quickshell-reminders-rearm.service): a reboot or logout took the timers, the records survived
 def "main rearm" []: nothing -> nothing {
     let now = epoch-now
+
     for path in (glob (record-dir | path join $"($UNIT_PREFIX)*.json")) {
         let record = record-load ($path | path parse | get stem)
         if (systemctl --user is-active --quiet $"($record.unit).timer" | complete | get exit_code) == 0 { continue }
+
         let missed = $record.at <= $now + $ARM_MARGIN_S
         if $missed { record-save ($record | merge {missed: true}) }
+
         let armed = timer-arm $record.unit (if $missed { $now + $MISSED_DELAY_S } else { $record.at })
         if $armed.exit_code != 0 {
             let label = if $record.message != "" { $record.message } else { $"reminder at (epoch-format-time $record.at)" }
             action-notify $BELL_GLYPH "Reminder not restored" $"($label)\n($armed.stderr | str trim)"
         }
     }
+
     index-write
 }

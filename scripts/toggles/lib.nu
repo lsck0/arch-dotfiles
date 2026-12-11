@@ -48,6 +48,7 @@ def raise-failed [what: string]: record -> nothing {
     let run = $in
     if $run.stdout != "" { print --no-newline $run.stdout }
     if $run.stderr != "" { print --stderr --no-newline $run.stderr }
+
     $run | failure-raise $what
 }
 
@@ -56,12 +57,14 @@ export def root-run [...args: string]: nothing -> nothing {
     if not (admin) {
         error make {msg: $"refused, this user is not in group ($ADMIN_GROUP): switch it from an admin login"}
     }
+
     let run = ^pkexec $ROOT_HELPER ...$args | complete
     # 126: the dialog was dismissed; pkexec's own refusals (127) name themselves on stderr
     if $run.exit_code == 126 {
         if $run.stderr != "" { print --stderr --no-newline $run.stderr }
         error make {msg: "authorization cancelled"}
     }
+
     $run | raise-failed $"toggle-root ($args | str join ' ')"
 }
 
@@ -72,6 +75,7 @@ export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
         ^flock --nonblock --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
         0
     } catch {|err| $err.exit_code? | default 1 }
+
     if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
     if $code != 0 { exit $code }
 }
@@ -101,7 +105,9 @@ export def hyprland-instance []: nothing -> string { $env.HYPRLAND_INSTANCE_SIGN
 # Also pings the bar, so nothing polls; TOGGLES_QUIET=1 (a combined toggle's parts) drops only the success toast.
 export def notify [summary: string, body: string, --critical]: nothing -> nothing {
     shell-call toggles changed ($env.PROCESS_PATH | path basename) | complete | ignore
+
     if not $critical and $env.TOGGLES_QUIET? == "1" { return }
+
     let urgency = if $critical { [-u critical] } else { [] }
     ^timeout $IPC_TIMEOUT_S notify-send -a toggles ...$urgency $summary $body | complete | ignore
 }
@@ -149,7 +155,9 @@ export def status-print [status: record, json: bool]: nothing -> any {
 def lock-take [lock: path]: nothing -> bool {
     # the holder may drop it between the check and the stat: gone counts as not stale
     let age = try { (date now) - (ls --directory $lock | get 0.modified) } catch { 0sec }
+
     if $age > $LOCK_STALE { rm --force --recursive $lock }
+
     (^mkdir $lock | complete).exit_code == 0
 }
 
@@ -157,6 +165,7 @@ def lock-take [lock: path]: nothing -> bool {
 export def switch-run [switch: record, action: string, --json]: nothing -> any {
     let available_get = {|| if "available" in $switch { do $switch.available } else { true } }
     let state_get = {|available| if $available and (do $switch.is-on) { "on" } else { "off" } }
+
     match $action {
         get => {
             let status = try {
@@ -166,38 +175,46 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
                 # a probe that fails cannot say the switch is missing: shown, as an error
                 status-record $switch.label error --available=(try { do $available_get } catch { true })
             }
+
             status-print $status $json
         }
         on | off | toggle => {
             let lock = state-file $"($env.PROCESS_PATH | path basename).lock" --volatile
+
             if not (lock-take $lock) {
                 notify $switch.label "Still switching"
                 return
             }
+
             let fail = {|cause, to|
                 rm --force --recursive $lock
                 notify-failed $switch.label $cause --to $to
                 with-env {LOG_TAG: ($env.PROCESS_PATH | path basename)} { log-err $cause }
                 exit 1
             }
+
             # an explicit on/off whose state cannot be read runs anyway
             let current = try { do $state_get (do $available_get) } catch {|err|
                 if $action == toggle { do $fail $"its state cannot be read: ($err.msg)" null }
                 null
             }
+
             if $action == $current {
                 rm --force --recursive $lock
                 notify $switch.label $"Already ($action)"
                 return
             }
+
             let action = if $action != toggle { $action } else if $current == on { "off" } else { "on" }
             let result = try { do ($switch | get $action) } catch {|err| do $fail $err.msg $action }
             rm --force --recursive $lock
+
             # anything else it returned is an external's captured stdout, passed on as it would have streamed
             let said = if ($result | describe) =~ '^record' { $result.said? } else {
                 if ($result | is-not-empty) { print $result }
                 null
             }
+
             notify $switch.label ($said | default $"Turned ($action)")
         }
         _ => {
@@ -212,6 +229,7 @@ def systemctl-ask []: nothing -> list<string> { if (admin) { [] } else { [--no-a
 # A system service switched by start and stop, with its activating sockets, or the next client starts it again.
 export def service-switch [label: string, unit: string, ...sockets: string]: nothing -> record {
     let units = [$unit ...$sockets]
+
     {
         label: $label
         available: {|| unit-exists $unit }
@@ -232,6 +250,7 @@ export def --wrapped nmcli-read [...args: string]: nothing -> string {
 export def radio-switch [label: string, radio: string]: nothing -> record {
     let hardware = $"($radio | str uppercase)-HW"
     let types = if $radio == wwan { [gsm wwan] } else { [$radio] }
+
     {
         label: $label
         available: {|| (which nmcli | is-not-empty) and (nmcli-read -t -f TYPE device | lines | any { $in in $types }) }

@@ -22,9 +22,11 @@ def shortlist []: nothing -> list<string> { let installed = families-installed; 
 def font-set [changes: record, title: string, value: string]: nothing -> nothing {
     font-save $changes
     let wallpaper = wallpaper-get
+
     if ($wallpaper | path exists) { wallpaper-set $wallpaper } else {
         print -e "no theme yet: the font applies with the first dot theme"
     }
+
     notify $title $value
 }
 
@@ -32,6 +34,7 @@ def size-parse [size: string, min: int, max: int]: nothing -> int {
     if $size !~ '^[0-9]+$' or ($size | into int) not-in $min..$max {
         error make {msg: $"usage: toggle-font.nu set-size|set-ui-size <n>, n between ($min) and ($max)"}
     }
+
     $size | into int
 }
 
@@ -39,6 +42,7 @@ def "main get" [--json] {
     let font = font-load
     status-print (status-record Font $font.family --text $"($font.family) ($font.size)") $json
 }
+
 def "main size" [] { (font-load).size }
 def "main ui-size" [] { (font-load).ui_size }
 def "main list" [] { print (families-installed | str join "\n") }
@@ -47,6 +51,7 @@ def "main shortlist" [] { print (shortlist | str join "\n") }
 # rows shaped like `dot set --json`, each with the verb that sets it, for the settings window
 def "main options" [] {
     let font = font-load
+
     [
         {
             key: family, label: Family, type: string, choices: (families-installed), value: $font.family, set: set
@@ -65,8 +70,10 @@ def "main options" [] {
 
 def "main set" [...family: string] {
     let family = $family | str join " "
+
     if ($family | is-empty) { error make {msg: "usage: toggle-font.nu set <family>"} }
     if $family not-in (families-installed) { error make {msg: $"no font family ($family) installed; toggle-font.nu list lists them"} }
+
     font-set {family: $family} Font $family
 }
 
@@ -82,10 +89,12 @@ def "main set-ui-size" [size: string] {
 
 def "main toggle" [] {
     let available = shortlist
+
     if ($available | is-empty) {
         print -e "no shortlist font installed"
         return
     }
+
     let next = $available | cycle-next (font-load).family
     font-set {family: $next} Font $next
 }

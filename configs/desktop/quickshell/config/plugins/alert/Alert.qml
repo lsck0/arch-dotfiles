@@ -65,6 +65,7 @@ Item {
     root.snoozingUid = alert.uid
     snoozeProc.command = argv
     snoozeProc.running = true
+
     return true
   }
 
@@ -114,6 +115,7 @@ Item {
   Timer {
     id: closeTimer
     interval: Style.motion.exit
+
     onTriggered: {
       alerts.clear()
       root.closing = false

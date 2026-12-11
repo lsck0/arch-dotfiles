@@ -13,7 +13,9 @@ def main [...prompt: string]: nothing -> nothing {
         let keyring = do { ^secret-tool lookup ssh-key ssh_privatekey } | complete
         if $keyring.exit_code == 0 { print --no-newline $keyring.stdout; return }
     }
+
     let file = $REPO | path join $PASSPHRASE
     if not (secret-is-plaintext $file) { exit 1 }
+
     print (open --raw $file | lines | get --optional 0 | default "")
 }

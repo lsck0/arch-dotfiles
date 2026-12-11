@@ -26,6 +26,7 @@ def fixture []: nothing -> path {
     {capabilities: [secrets]} | to nuon | save ($repo | path join profiles luca.nuon)
     {hostname: vm, groups: [base core]} | to nuon | save ($repo | path join platforms vm.nuon)
     for g in [base core desktop gaming programming secrets] { mkdir ($repo | path join configs $g) }
+
     $repo
 }
 
@@ -50,11 +51,13 @@ def platform-cases [repo: path]: nothing -> nothing {
         assert equal $vm {platform: vm, generic: false, server: false} "platform: a named platform"
         assert (dies {|| bootstrap-platform-resolve $repo $PLATFORM_E nonexistent false }) "platform: an unknown name must die"
     }
+
     with-env {BOOTSTRAP_SERVER: "1"} {
         let server = bootstrap-platform-resolve $repo $PLATFORM_E custom false
         assert equal $server {platform: server, generic: true, server: true} "platform: custom plus BOOTSTRAP_SERVER=1 becomes server"
         assert (dies {|| bootstrap-platform-resolve $repo $PLATFORM_E custom true }) "platform: server on wsl must die"
     }
+
     with-env {BOOTSTRAP_SERVER: "2"} {
         assert (dies {|| bootstrap-platform-resolve $repo $PLATFORM_E custom false }) "platform: a bad BOOTSTRAP_SERVER must die"
     }
@@ -64,6 +67,7 @@ def platform-cases [repo: path]: nothing -> nothing {
 def groups-cases [repo: path]: nothing -> nothing {
     let e = open $QUESTIONS | get questions | where $it.id? == groups | first
     let c = {repo: $repo, server: false, groups: []}
+
     let cases = [
         [name env c wants];
         ["assume takes the preset" "" $c [base core desktop programming]]
@@ -71,23 +75,28 @@ def groups-cases [repo: path]: nothing -> nothing {
         ["env repeats base" "base gaming" $c [base gaming]]
         ["server keeps its own" "gaming" ($c | merge {server: true, groups: [base core]}) [base core]]
     ]
+
     for t in $cases {
         let got = with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_TUI: "", BOOTSTRAP_GROUPS: $t.env} { answer-groups $e $t.c }
         assert equal $got $t.wants $"groups ($t.name): got ($got | to nuon)"
     }
+
     let unknown = {|| with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_GROUPS: "nonexistent"} { answer-groups $e $c } }
     assert (dies $unknown) "groups: an unknown group must die"
     let universe = platform-groups-all $REPO
     let stale = $e.default | where $it not-in $universe
+
     assert ($stale | is-empty) $"groups: the preset names ($stale | str join ', '), which configs/ does not have"
     let tag = $e.options.value | each { str length } | math max
     let room = $TUI_WIDTH - $CHECKLIST_FRAME - $CHECKLIST_BOX - $tag - 1
     let cut = $e.options | where {|o| ($o.label | str length) > $room } | get value
+
     assert ($cut | is-empty) $"groups: the labels of ($cut | str join ', ') exceed ($room) characters, the checklist cuts them"
 }
 
 def marker-cases [repo: path]: nothing -> nothing {
     let marker = $repo | path join marker
+
     let cases = [
         [name content wants];
         ["no marker" null ""]
@@ -95,6 +104,7 @@ def marker-cases [repo: path]: nothing -> nothing {
         ["stopped" $"($STAGE_ESP_STOPPED)\n" stopped]
         ["empty" "" running]
     ]
+
     for t in $cases {
         rm --force $marker
         if $t.content != null { $t.content | save $marker }
@@ -106,6 +116,7 @@ def marker-cases [repo: path]: nothing -> nothing {
 # The lab is probed only when [lsck0] is there; down, a machine off the lab drops the section, a homelab one dies.
 def pacman-conf-cases []: nothing -> nothing {
     let unprobed = {|| error make {msg: "probed without an [lsck0] section"} }
+
     let cases = [
         [name conf homelab reachable wants];
         ["no section" $PACMAN_PLAIN false $unprobed $PACMAN_PLAIN]
@@ -113,18 +124,22 @@ def pacman-conf-cases []: nothing -> nothing {
         ["lab up, homelab" $PACMAN_LSCK0 true {|| true } $PACMAN_LSCK0]
         ["lab down" $PACMAN_LSCK0 false {|| false } $PACMAN_PLAIN]
     ]
+
     for t in $cases {
         let got = pacman-conf-lsck0 $t.conf $t.homelab $t.reachable
         assert equal $got $t.wants $"pacman.conf ($t.name): got ($got | to nuon)"
     }
+
     assert (dies {|| pacman-conf-lsck0 $PACMAN_LSCK0 true {|| false } }) "pacman.conf: a homelab machine with the lab down must die"
     let parallel = open --raw ($REPO | path join configs base pacman config pacman.conf) | lines | where $it =~ '^ParallelDownloads' | first
+
     let widths = [
         [name conf];
         ["set" "[options]\nParallelDownloads = 5\n"]
         ["commented" "[options]\n#ParallelDownloads = 5\n"]
         ["absent" "[options]\n"]
     ]
+
     for t in $widths {
         let got = pacman-conf-parallel $t.conf $REPO
         assert equal $got $"[options]\n($parallel)\n" $"pacman.conf parallel ($t.name): got ($got | to nuon)"
@@ -148,6 +163,7 @@ def zram-cases []: nothing -> nothing {
         ["machine option" {repo: $REPO, options: {"base/zram": {size: "ram / 2"}}}
             "zram-size = ram / 2\ncompression-algorithm = zstd\n"]
     ]
+
     for c in $cases {
         let got = zram-config-render $c.c
         assert ($got | str contains $c.wants) $"zram ($c.name): ($got)"
@@ -161,6 +177,7 @@ def hostname-cases []: nothing -> nothing {
     let e = $q.questions | where $it.id? == hostname | first
     let c = {platform: custom, platforms: [luca-pc server vm]}
     let label_63 = "a123456789-b123456789-c123456789-d123456789-e123456789-f1234567"
+
     let cases = [
         [name value wants];
         ["63 characters" $label_63 true]
@@ -172,9 +189,11 @@ def hostname-cases []: nothing -> nothing {
         ["another platform" "luca-pc" false]
         ["server on custom" "server" false]
     ]
+
     for t in $cases {
         assert equal (answer-valid $e $t.value $c) $t.wants $"hostname ($t.name)"
     }
+
     let refused = answer-invalid-text $q.messages $e $"($label_63)8" $c
     assert ($refused | str contains "63") $"hostname: the refusal names no length: ($refused)"
     assert ($refused | str contains "luca-pc") $"hostname: the refusal names no platforms: ($refused)"
@@ -184,10 +203,12 @@ def hostname-cases []: nothing -> nothing {
 def secure-boot-cases []: nothing -> nothing {
     let q = open $QUESTIONS
     let e = $q.questions | where $it.id? == secure_boot | first
+
     assert equal (question-default $e {setup_mode: true}) microsoft "secure boot: setup mode"
     assert equal (question-default $e {setup_mode: false}) off "secure boot: no setup mode"
     let current = questions-with-current $q {secure_boot: microsoft} | get questions | where $it.id? == secure_boot | first
     assert equal (question-default $current {setup_mode: false}) microsoft "secure boot: the current answer wins"
+
     for setup_mode in [true false] {
         let shown = $e.options | where {|o| $o.when? == null or $o.when.setup_mode == $setup_mode } | get value
         assert equal ($shown | sort) [microsoft off own] $"secure boot: the options with setup_mode ($setup_mode)"
@@ -197,6 +218,7 @@ def secure-boot-cases []: nothing -> nothing {
 def memory-cases []: nothing -> nothing {
     let m = (open $QUESTIONS).messages
     let meminfo = "MemTotal:        2014520 kB\nMemFree:          800000 kB\nMemAvailable:    1200000 kB\n"
+
     assert equal (meminfo-kib $meminfo MemTotal) 2014520 "meminfo: MemTotal"
     assert equal (meminfo-kib $meminfo MemAvailable) 1200000 "meminfo: MemAvailable"
     assert equal (meminfo-kib $meminfo SwapTotal) 0 "meminfo: an absent field"
@@ -211,6 +233,7 @@ def memory-cases []: nothing -> nothing {
 def dialog-fake [dir: path, replies: list<string>]: nothing -> nothing {
     mkdir ($dir | path join bin)
     $replies | to text | save ($dir | path join replies)
+
     let script = [
         "#!/bin/sh"
         $"d=($dir)"
@@ -220,6 +243,7 @@ def dialog-fake [dir: path, replies: list<string>]: nothing -> nothing {
         'printf %s "${line#* }"'
         'exit "${line%% *}"'
     ]
+
     $script | to text | save ($dir | path join bin dialog)
     "#!/bin/sh\n" | save ($dir | path join bin clear)
     ^chmod +x ($dir | path join bin dialog) ($dir | path join bin clear)
@@ -228,14 +252,17 @@ def dialog-fake [dir: path, replies: list<string>]: nothing -> nothing {
 def walk-cases [repo: path]: nothing -> nothing {
     let dir = $repo | path join walk
     let text = {kind: text, title: "{id}", text: "?", default: "", pattern: '^[a-z]{1,3}$', invalid: "'{value}': 1 to 3 letters"}
+
     let q = {
         questions: [($text | merge {id: first, env: BOOTSTRAP_TEST_FIRST}) ($text | merge {id: second, env: BOOTSTRAP_TEST_SECOND})]
         messages: (open $QUESTIONS).messages
     }
+
     # first: abcd refused then x; second: Esc, back; first again (prefilled x): y; second: z
     dialog-fake $dir ["0 abcd" "0 x" "255 " "0 back" "0 y" "0 z"]
     let env_test = {PATH: ([($dir | path join bin)] ++ $env.PATH), BOOTSTRAP_TUI: "1", BOOTSTRAP_ASSUME_YES: "", TERM: xterm}
     let got = with-env $env_test { questions-walk $q {first: "", second: ""} }
+
     assert equal ($got | select first second) {first: y, second: z} $"walk: got ($got | to nuon)"
     let calls = open --raw ($dir | path join calls) | split row (char record_sep) | where $it != "" | each { split row (char unit_sep) | where $it != "" }
     assert equal ($calls | length) 6 $"walk: dialog calls ($calls | to nuon)"
@@ -247,9 +274,11 @@ def walk-cases [repo: path]: nothing -> nothing {
 
 def main [] {
     let repo = fixture
+
     try {
         profile-cases $repo; platform-cases $repo; groups-cases $repo; marker-cases $repo; pacman-conf-cases; timezone-cases $repo; zram-cases
         hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo
     } catch {|e| rm --recursive --force $repo; error make $e }
+
     rm --recursive --force $repo
 }

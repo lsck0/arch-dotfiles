@@ -106,10 +106,12 @@ def rendered-parse [colored: string]: nothing -> record {
     let rows = $rendered | lines
     let at = $rendered | parse --regex $ERROR_AT | where file not-in $SOURCES_UNNAMED | get --optional 0
     let code = if $at == null { null } else { $rows | parse --regex ('^\s*' + $at.line + ' ' + $ERROR_GUTTER + ' (?<code>.*)$') | get --optional 0.code }
+
     let call = if $code == null { null } else {
         $code | str substring ([(($at.col | into int) - 1) 0] | math max).. | parse --regex $CALL | get 0.call
         | str trim | str trim --left --char '^' | if ($in | is-empty) { null } else { $in }
     }
+
     {
         call: $call
         missing: ($rendered | parse --regex $NOT_FOUND | get --optional 0.name)
@@ -125,10 +127,12 @@ def rendered-parse [colored: string]: nothing -> record {
 def owners-cache [sync_dir: path]: nothing -> path {
     let cache = cache-dir $OWNERS_CACHE
     let refreshed = ls ...(glob ($sync_dir | path join $FILES_DB_GLOB)) | get modified | math max
+
     if not ($cache | path exists) or (ls $cache | get 0.modified) < $refreshed {
         mkdir ($cache | path dirname)
         "" | save --force $cache
     }
+
     $cache
 }
 
@@ -140,19 +144,23 @@ export def command-package [name: string]: nothing -> any {
     let command = $name | path basename
     # a cache that cannot be written (a read-only home, a full disk) costs the query, never the cause
     let cache = try { owners-cache $sync_dir } catch { null }
+
     let cached = if $cache != null {
         open --raw $cache | lines | parse "{command} {package}" | where command == $command | get --optional 0.package
     }
+
     let package = if $cached != null { $cached } else {
         let found = try { ^$PACMAN -Fq --dbpath ($sync_dir | path dirname) $"($PACKAGE_BIN_DIR)($command)" | complete } catch { {stdout: ""} }
         $found.stdout | lines | get --optional 0 | default $OWNER_NONE | split row "/" | last
     }
+
     if $cache != null and $cached == null { try { $"($command) ($package)\n" | save --append $cache } }
     if $package == $OWNER_NONE { null } else { $package }
 }
 
 def cause-make [message: string, command: any, name: any, exit_code: any, stderr: list<string>, at: any]: nothing -> record {
     let missing = $name != null
+
     {
         message: $message
         command: $command
@@ -170,11 +178,14 @@ def from-rendered [found: record, message: any, fallback: string, command: any, 
     # an error make's text may quote a cause already: it is the message, never parsed again
     let external = not $found.made and ($found.missing != null or $found.exit_code != null or $exit_code != null)
     let message = message-join ($message | default $found.message | default $fallback) $found.label
+
     if not $external {
         return (cause-make $message null null null $stderr (if $found.made { null } else { $found.at }))
     }
+
     let name = $found.missing
     let command = $found.call | default $name | default $command
+
     cause-make $message $command $name ($found.exit_code | default $exit_code) $stderr $found.at
 }
 
@@ -189,6 +200,7 @@ def exec-missing [command: string, exit_code: int, output: string]: nothing -> a
     if $named != null or $exit_code != $EXIT_EXEC_MISSING { return $named }
     let said = $output | lines | parse --regex $EXEC_FAILED | get --optional 0.said
     let first = $command | split row --regex '\s+' | get --optional 0 | default ""
+
     if $said != null and $first != "" and $first in ($said | split row --regex '\s+') { $first }
 }
 
@@ -199,10 +211,12 @@ export def cause-from-output [command: string, exit_code: int, output: string]: 
     let split = if $head == null { null } else { $head.item | parse --regex $"^\(?<lead>.*?\)\(?<rest>($ERROR_HEAD).*\)$" | first }
     let before = if $head == null { $rows } else { ($rows | first $head.index) ++ [$split.lead] }
     let stderr = $before | where ($it | str trim) != "" and $it !~ $STACK_FRAME | last $STDERR_LINES | each { str trim }
+
     if $head != null {
         let found = rendered-parse ([$split.rest] ++ ($rows | skip ($head.index + 1)) | str join "\n")
         return (from-rendered $found null $command $command null $stderr)
     }
+
     let missing = exec-missing $command $exit_code $output
     cause-make $"($command) exited ($exit_code)" $command $missing $exit_code (if $missing == null { $stderr } else { [] }) null
 }
@@ -211,6 +225,7 @@ export def cause-from-output [command: string, exit_code: int, output: string]: 
 export def cause-text [cause: record]: nothing -> string {
     let where = if $cause.at == null { "" } else { $" \(at ($cause.at)\)" }
     let stderr = if ($cause.stderr | is-empty) { "" } else { $": ($cause.stderr | str join ' / ')" }
+
     let text = if $cause.missing and $cause.package == $LINKED_OFF_PATH {
         $"($cause.name) not on PATH \(($LINKED_OFF_PATH)\)"
     } else if $cause.missing {
@@ -220,6 +235,7 @@ export def cause-text [cause: record]: nothing -> string {
     } else {
         $"($cause.message)($stderr)"
     }
+
     $"($text)($where)" | str replace --all --regex '\s*\n\s*' ' / '
 }
 
@@ -230,6 +246,7 @@ export def cause-hint [text: string]: nothing -> any {
         if $m == null { continue }
         let captures = $m | values | compact | where ($it | is-not-empty)
         let first = $captures | get --optional 0 | default ""
+
         return {
             class: $h.class
             label: $h.label
@@ -238,6 +255,7 @@ export def cause-hint [text: string]: nothing -> any {
             fix_each: ($h.fix | str replace --all "<1>" $h.each)
         }
     }
+
     null
 }
 
@@ -257,6 +275,7 @@ export def failure-line [subject: string, where: any, text: string, --fix: strin
 export def failure-parse [line: string]: nothing -> record {
     let p = $line | parse --regex $LINE_FORM | get 0
     let head = $p.head | parse --regex $MODULE_HEAD | get --optional 0
+
     {
         subject: ($head.subject? | default $p.head)
         where: $head.where?
@@ -285,20 +304,26 @@ export def failures-group [lines: list<string>]: nothing -> list<string> {
         # modules group with modules, a phase (the secrets unlock) with its own kind, a line with no text with itself
         let kind = if $p.where != null { "modules" } else { $p.subject }
         let key = if $hint != null { $"class ($hint.class) ($kind)" } else if ($p.text | is-empty) { $"line ($l.item)" } else { $"text ($p.text)($p.fix) ($kind)" }
+
         $p | merge {index: $l.index, line: $l.item, key: $key, hint: $hint, wrapper: ($p.subject | str starts-with $SYSTEM_SUBJECT)}
     }
+
     let groups = $parsed | group-by key | values | sort-by {|g| $g.0.index }
+
     ($groups | where {|g| not ($g | all { $in.wrapper }) }) ++ ($groups | where {|g| $g | all { $in.wrapper } }) | each {|g|
         if ($g | length) == 1 { return $g.0.line }
         let subjects = $g.subject | uniq
         let noun = if ($g | all { $in.where != null }) { "modules" } else { "failures" }
         let hint = $g.0.hint
+
         let text = if $hint == null { $g.0.text } else {
             let details = $g.hint.detail | where ($it | is-not-empty) | uniq
             if ($details | is-empty) { $hint.label } else { $"($hint.label): ($details | first $GROUP_DETAILS_SHOWN | str join ', ')(if ($details | length) > $GROUP_DETAILS_SHOWN { ', ...' } else { '' })" }
         }
+
         let fixes = $g.fix | compact | uniq
         let fix = if ($fixes | length) == 1 { $fixes.0 } else if $hint != null { $hint.fix_each } else { null }
+
         $"($g | length) ($noun) \((names-shown $subjects $GROUP_SUBJECTS_SHOWN)\): ($text)(fix-suffix $fix)"
     }
 }

@@ -25,6 +25,7 @@ const IFNAME = '^[A-Za-z0-9_.-]{1,15}$'
 def policy []: nothing -> string {
     let policy = untrusted-policy
     let policy = if $policy in [firewall-only off] { $policy } else { "lockdown-tor" }
+
     # tor would carry every download of the install through a few slow exits that some hosts refuse; inbound stays shut
     if $policy == lockdown-tor and ($STAGE_UNIT | path exists) { "firewall-only" } else { $policy }
 }
@@ -40,11 +41,14 @@ def connected []: nothing -> table<type: string, state: string, dev: string> {
 def foreign [policy: string]: nothing -> bool {
     if $policy == off { return false }
     let links = connected
+
     # a modem's or a phone's DEVICE is not its interface; mobile data is never trusted
     if ($links | any { $in.type in [gsm bt] }) { return true }
+
     let physical = $links | where { link-physical $in.dev } | get dev
     # fail closed
     let trusted = file-lines $TRUSTED_NETWORK
+
     ($physical | is-empty) or ($physical | any { $in not-in $trusted })
 }
 
@@ -61,12 +65,14 @@ def tor-on [policy: string, gone: string = ""]: nothing -> nothing {
     if $policy != lockdown-tor or (tor-missing) or ($VM_GUEST | path exists) { return }
     if ([$VPN_IFACE $WG_IFACE] | any {|t| $t != $gone and (ok ip link show $t) }) { return }
     if (ok systemctl is-active -q tor-router.service) { return }
+
     touch $TOR_MARKER
     ok systemctl start --no-block tor-router.service | ignore
 }
 
 def tor-off []: nothing -> nothing {
     if not ($TOR_MARKER | path exists) { return }
+
     rm --force $TOR_MARKER
     ok systemctl stop --no-block tor-router.service | ignore
 }
@@ -75,10 +81,12 @@ def tor-off []: nothing -> nothing {
 def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
     let locked = $policy == lockdown-tor and (foreign $policy)
     let mark_read = $locked or (ok systemctl is-active -q tor-router.service)
+
     if ($locked and (tor-missing)) or ($mark_read and (ok ip -n $NETNS link show $NETNS_IFACE)) {
         ok systemctl stop portmaster.service | ignore
         return
     }
+
     if $VPN_IFACE != $gone and (ok ip link show $VPN_IFACE) { return }
     if (ok systemctl is-active -q fw-inbound.service fw-lockdown.service) { ok systemctl start portmaster.service | ignore }
 }
@@ -94,7 +102,9 @@ def foreign-dns [iface: string]: nothing -> nothing {
 def link-tls [iface: string, trusted: bool]: nothing -> string {
     if (ok systemctl is-active -q portmaster.service) { return "no" }
     if not $trusted { return "yes" }
+
     let lab = $iface in (file-lines $HOME_NETWORK) and ((lab-env).HOMELAB_DNS? | default "") != ""
+
     if $lab { "no" } else { "opportunistic" }
 }
 
@@ -126,6 +136,7 @@ def vpn-event [policy: string, action: string]: nothing -> nothing {
 def wg-event [policy: string, action: string]: nothing -> nothing {
     let lab = lab-env
     let metric = $lab.HOMELAB_UNREACHABLE_METRIC? | default ""
+
     match $action {
         "up" => {
             tor-off
@@ -137,6 +148,7 @@ def wg-event [policy: string, action: string]: nothing -> nothing {
             for net in (lab-nets $lab) { ok ip route replace unreachable $net metric $metric | ignore }
         }
     }
+
     # a running tor route bypasses wg0's own subnet and lans
     ok $TOR_ROUTER home | ignore
 }
@@ -145,24 +157,31 @@ def wg-event [policy: string, action: string]: nothing -> nothing {
 def portal [iface: string]: nothing -> nothing {
     if $iface in (file-lines $TRUSTED_NETWORK) or (portal-open $iface) { return }
     let seconds = portal-seconds
+
     # fw_egress is loaded only under lockdown-tor; strict dot still hides the portal's names without it
     let egress = ok nft list table inet fw_egress
+
     if $egress and not (ok nft add element inet fw_egress portal $"{ ($iface) timeout ($seconds)s }") {
         print --stderr $"portal: could not open fw_egress for ($iface)"
         exit 1
     }
+
     let domains = out resolvectl domain $iface | split row ":" | skip 1 | str join ":" | split row --regex '\s+'
         | where $it != ""
     let back = [--quiet --collect $"--unit=($PORTAL_UNIT)-($iface)" $"--on-active=($seconds)s" $SELF $iface portal-end]
+
     if not (ok systemd-run ...$back ...$domains) {
         if $egress { ok nft delete element inet fw_egress portal $"{ ($iface) }" | ignore }
         print --stderr $"portal: could not schedule its end for ($iface)"
         exit 1
     }
+
     tor-off
+
     # portmaster's dns intercept answers from its own dot upstream, never the link's dhcp resolver the portal needs
     ok systemctl stop portmaster.service | ignore
     ok resolvectl dnsovertls $iface no | ignore
+
     # the global ~. claims every name, so the link's dhcp resolver is asked only with a ~. of its own
     ok resolvectl domain $iface "~." | ignore
 }
@@ -170,6 +189,7 @@ def portal [iface: string]: nothing -> nothing {
 def portal-end [policy: string, iface: string, domains: list<string>]: nothing -> nothing {
     # gone by its own timeout unless toggle-portal ended the window early
     ok nft delete element inet fw_egress portal $"{ ($iface) }" | ignore
+
     # the window may have seen the network become trusted: only then are its own domains and resolver wanted back
     let trusted = $policy == off or $iface in (file-lines $TRUSTED_NETWORK)
     if $trusted {
@@ -177,18 +197,22 @@ def portal-end [policy: string, iface: string, domains: list<string>]: nothing -
     } else {
         foreign-dns $iface
     }
+
     if (foreign $policy) { tor-on $policy }
     portmaster-on $policy
+
     ok resolvectl dnsovertls $iface (link-tls $iface $trusted) | ignore
 }
 
 def link-event [policy: string, iface: string, action: string]: nothing -> nothing {
     let uuid = $env.CONNECTION_UUID? | default ""
+
     if $policy != lockdown-tor {
         ok systemctl stop fw-egress.service | ignore
     } else if not ($VM_GUEST | path exists) {
         ok systemctl start fw-egress.service | ignore
     }
+
     # off treats every network as trusted; a down decides over the links still up, 70-home-network dropped the gone one
     let foreign = foreign $policy
     if not $foreign {
@@ -199,8 +223,10 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
             # a trusted link that came up beside a foreign one got ipv6 off; the foreign one's down lifts it here
             for dev in (connected | get dev | where { link-physical $in }) { ipv6-set $dev true }
         }
+
         ok systemctl unmask --runtime avahi-daemon.service | ignore
         ok systemctl start avahi-daemon.socket | ignore
+
         if $action == up {
             ipv6-set $iface true
             ok nmcli connection modify $uuid ipv6.method auto | ignore
@@ -212,7 +238,9 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
         ok systemctl stop avahi-daemon.socket | ignore
         ok systemctl mask --runtime --now avahi-daemon.service | ignore
         let untrusted = $iface not-in (file-lines $TRUSTED_NETWORK)
+
         if $action == up and $untrusted { foreign-dns $iface }
+
         if $action == up and $policy == lockdown-tor {
             ipv6-set $iface false
             if $untrusted { ok nmcli connection modify $uuid ipv6.method disabled | ignore }
@@ -221,11 +249,14 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
             if $untrusted { ok nmcli connection modify $uuid ipv6.method auto | ignore }
         }
     }
+
     # only on an up: a down at home has no route left, and the cifs umount would hang into the unit's timeout
     let away = (file-lines $HOME_NETWORK | is-empty) and not ($"/sys/class/net/($WG_IFACE)" | path exists)
+
     if $action == up and $away {
         ok systemctl stop --no-block mnt-homelab.mount mnt-labtokens.mount | ignore
     }
+
     if $foreign { tor-on $policy } else { tor-off }
     portmaster-on $policy
 }
@@ -234,26 +265,32 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
 def tor-arrived [policy: string]: nothing -> nothing {
     let portals = out systemctl list-units --type timer --state active --plain --no-legend $"($PORTAL_UNIT)-*.timer"
     if ($portals | str trim) != "" or not (foreign $policy) { return }
+
     tor-on $policy
     portmaster-on $policy
 }
 
 def main [iface: string = "", action: string = "", ...domains: string]: nothing -> nothing {
     let policy = policy
+
     if $iface == $VPN_IFACE or $env.VPN_IP_IFACE? == $VPN_IFACE { return (vpn-event $policy $action) }
     if $iface == $WG_IFACE { return (wg-event $policy $action) }
     if $action == portal-end { return (portal-end $policy $iface $domains) }
     if $action == tor-arrived { return (tor-arrived $policy) }
+
     # toggle-firewall's way back to portmaster, decided here like on every link event
     if $action == portmaster { return (portmaster-on $policy) }
     if $action not-in [up down portal dhcp4-change dhcp6-change] or not ($iface =~ $IFNAME) { return }
+
     # an unplugged link's node is gone by its down, which under lockdown still re-decides over the links left
     let unplugged = $action == down and ($LOCKDOWN_MARKER | path exists)
     if not (link-physical $iface) and not $unplugged { return }
+
     if $action in [dhcp4-change dhcp6-change] {
         # NM pushes the link's resolved config again with every lease; an open portal keeps its own
         if $policy != off and $iface not-in (file-lines $TRUSTED_NETWORK) and not (portal-open $iface) { foreign-dns $iface }
         return
     }
+
     if $action == portal { portal $iface } else { link-event $policy $iface $action }
 }

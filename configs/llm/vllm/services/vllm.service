@@ -15,17 +15,6 @@ Environment=HOME=%S/vllm
 Environment=XDG_CACHE_HOME=%C/vllm
 # systemd mounts a dynamic user's state and cache dirs noexec; triton and inductor dlopen the launchers they build there
 ExecPaths=%S/private/vllm %C/private/vllm
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-NoNewPrivileges=yes
-ProtectKernelTunables=yes
-ProtectKernelLogs=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictSUIDSGID=yes
-RestrictRealtime=yes
-LockPersonality=yes
 Nice=10
 CPUWeight=20
 Environment=HF_HUB_DISABLE_TELEMETRY=1

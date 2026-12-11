@@ -25,9 +25,12 @@ def main [interface?: string, --meta, --password] {
                 | where type == wifi and ($it.state | str starts-with connected) | get 0?.device
         }
     }
+
     if $interface == null { fail "No active Wi-Fi connection" }
+
     let device = ^nmcli --get-values GENERAL.CON-UUID device show $interface
     let uuid = $device | lines | get 0?
+
     if $uuid in [null "" "--"] { fail "No active Wi-Fi connection" }
 
     let fields = ^nmcli --show-secrets --escape no --get-values $FIELDS connection show uuid $uuid | lines
@@ -37,15 +40,19 @@ def main [interface?: string, --meta, --password] {
     let wep_key = $fields.4? | default ""
 
     if ($key_management =~ "eap|ieee8021x") { fail "Enterprise Wi-Fi has no shareable password" }
+
     let security = if $key_management not-in ["" "none" "owe"] { "WPA" } else if $wep_key != "" { "WEP" } else { "nopass" }
     let secret = match $security { WPA => $psk, WEP => $wep_key, _ => "" }
+
     if $password {
         if $secret == "" { fail (if $security == "nopass" { "This network has no password" } else { "Could not read the Wi-Fi password" }) }
         print $secret
         return
     }
+
     if $ssid == "" { fail "Could not read the Wi-Fi name" }
     if $security == "WPA" and $secret == "" { fail "Could not read the Wi-Fi password" }
+
     let hidden = if ($fields.3? | default no) == "yes" { "H:true;" } else { "" }
 
     if $meta { print $"meta\t($interface)\t($security)\t($ssid)" }

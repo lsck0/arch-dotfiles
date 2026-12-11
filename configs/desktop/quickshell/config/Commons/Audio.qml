@@ -25,6 +25,7 @@ Singleton {
   function isPeakMonitor(node) { return !!node && node.name === peakMonitorName }
   function isLoopback(node) { return !!node && node.name.startsWith(loopbackPrefix) }
   function isLoopbackSink(node) { return isLoopback(node) && !node.isStream }
+
   function isSilentStream(node) {
     return silentStreamPattern.test(String((node.properties || {})["application.name"] || "")) || silentStreamPattern.test(node.name)
   }
@@ -32,6 +33,7 @@ Singleton {
   readonly property var sinks: nodes.filter(n => n.audio && n.isSink && !n.isStream && !isChain(n) && !isLoopback(n))
   readonly property var sources: nodes.filter(n => n.audio && !n.isSink && !n.isStream)
   readonly property var loopbackOuts: nodes.filter(n => n.audio && n.isStream && isLoopback(n))
+
   readonly property var appStreams: {
     var seen = []
     return nodes.filter(n => {
@@ -44,6 +46,7 @@ Singleton {
       return true
     })
   }
+
   readonly property var eq: nodes.find(n => n.name === eqName) || null
   readonly property var eqOut: nodes.find(n => n.name === eqName + ".out") || null
 
@@ -65,12 +68,14 @@ Singleton {
 
   function sinkOf(node) {
     var targets = targetsOf(node)
+
     for (let i = 0; i < targets.length; i++) {
       if (targets[i].isStream) continue
       if (targets[i] === eq) return sinkOf(eqOut)
       if (isLoopbackSink(targets[i])) return sinkOf(loopbackOutOf(node))
       return targets[i]
     }
+
     return null
   }
 
@@ -78,23 +83,27 @@ Singleton {
     var streams = targetsOf(Pipewire.defaultAudioSource).filter(t => t.isStream && !isPeakMonitor(t))
     var names = []
     var out = []
+
     for (let i = 0; i < streams.length; i++) {
       let name = appName(streams[i])
       if (names.indexOf(name) >= 0) continue
       names.push(name)
       out.push(streams[i])
     }
+
     return out
   }
 
   function appEntry(node) {
     var p = node.properties || {}
     var keys = [p["application.process.binary"], p["application.name"], node.name]
+
     for (let i = 0; i < keys.length; i++) {
       if (!keys[i]) continue
       let entry = DesktopEntries.heuristicLookup(String(keys[i]))
       if (entry) return entry
     }
+
     return null
   }
 
@@ -104,6 +113,7 @@ Singleton {
     var entry = appEntry(node)
     if (entry) return entry.name
     var p = node.properties || {}
+
     return p["application.name"] || node.nickname || node.description || node.name
   }
 
@@ -120,11 +130,13 @@ Singleton {
   }
 
   function db(cubic) { return cubic > 0 ? 60 * Math.log(cubic) / Math.LN10 : -Infinity }
+
   function dbText(cubic) {
     var d = db(cubic)
     if (d <= floorDb) return "-inf"
     return (d > 0 ? "+" : "") + d.toFixed(1)
   }
+
   // a volume as the bar tooltip, the faders and the OSD read it: 45% -20.8 dB
   function levelText(cubic) { return Math.round(cubic * 100) + "% " + dbText(cubic) + " dB" }
   function meterPosition(peak) { return Math.max(0, Math.min(1, 1 - db(peak) / floorDb)) }

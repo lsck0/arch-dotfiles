@@ -4,6 +4,7 @@ use module.nu *
 const VERSION = "2.1.27"
 const SHA256 = "3ca246c74dd46225cc9c1e708a06a50529aa0b554cd5bff93324bf5e6fe065a6" # released 2026-11-18
 const URL = $"https://github.com/coursier/coursier/releases/download/v($VERSION)/coursier"
+
 # standalone launchers embed their jars, so they start offline and survive a cleaned coursier cache
 const TOOLS = [
     [name coordinate main];
@@ -14,12 +15,14 @@ const TOOLS = [
     # 2026-11-11
     [scala-cli org.virtuslab.scala-cli:cli_3:1.19.0 scala.cli.ScalaCli]
 ]
+
 const FETCH_TIMEOUT = 30min
 
 export def link [cfg: record] {
     # coursier's own default install dir, which bootstrap does not create; nvim calls the tools by this path
     let bin = xdg data coursier bin
     let launcher = $bin | path join coursier
+
     [
         (fetch-file $URL $SHA256 $launcher --mode 755)
         ($TOOLS | each {|t|

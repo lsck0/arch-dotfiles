@@ -44,6 +44,7 @@ export def link [cfg: record] {
     let linked = $xtst | str starts-with $"/run/host($MILLENNIUM_LIB)/"
     # off: the links into millennium go, so this login's steam starts the stock client
     let bootstrap = [nu --no-config-file scripts/steam-bootstrap.nu] ++ (if $cfg.millennium { [] } else { [--no-millennium] })
+
     [
         (desktop-override steam.desktop {
             $in | str replace --all "/usr/bin/steam" ($env.PWD | path join scripts steam-launch.nu)
@@ -73,6 +74,7 @@ export def theme [cfg: record, wallpaper: string] {
     let family = font-load | get family
     let css = $":root {\n    --cp-font: \"($family)\", \"JetBrainsMono Nerd Font\", sans-serif;\n}\n"
     let palette = xdg cache wal colors-steam.css
+
     [
         (file-text (theme-dir | path join font.css) $css --generated)
         (exec steam-palette [cp $palette (theme-dir | path join colors.css)] --requires $palette)

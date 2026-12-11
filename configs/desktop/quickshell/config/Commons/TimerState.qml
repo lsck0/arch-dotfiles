@@ -29,6 +29,7 @@ Singleton {
 
   property var pomoSetQueued: ({})
   readonly property bool pomoSaving: pomoSetProc.running
+
   function setPomoConfig(changes) {
     root.pomoSetQueued = Object.assign({}, root.pomoSetQueued, changes)
     if (!pomoSetProc.running) pomoSetNext()
@@ -41,6 +42,7 @@ Singleton {
     if (argv.length === 2) return false
     pomoSetProc.command = argv
     pomoSetProc.running = true
+
     return true
   }
 
@@ -65,6 +67,7 @@ Singleton {
     if (i < 0 || i === units.length - 1) return s + "s"
     var big = Math.floor(s / units[i][0]) + units[i][1]
     var rest = Math.floor(s % units[i][0] / units[i + 1][0])
+
     return rest > 0 ? big + " " + rest + units[i + 1][1] : big
   }
 
@@ -103,6 +106,7 @@ Singleton {
   readonly property var reminders: {
     var out = []
     var list = reminderList || []
+
     for (let i = 0; i < list.length; i++) {
       let at = Number(list[i].at || 0)
       if (at <= nowSec) continue
@@ -112,6 +116,7 @@ Singleton {
         atTime: list[i].atTime, remaining: remainingText(at - nowSec)
       })
     }
+
     return out
   }
 
@@ -119,12 +124,15 @@ Singleton {
 
   // remainingText shows seconds only below this; a reminder further out needs a tick a minute, not a second
   readonly property int secondsShownBelowS: 3600
+
   readonly property real soonestReminderS: {
     var soonest = Infinity
+
     for (const reminder of reminderList || []) {
       const left = Number(reminder.at || 0) - nowSec
       if (left > 0) soonest = Math.min(soonest, left)
     }
+
     return soonest
   }
 

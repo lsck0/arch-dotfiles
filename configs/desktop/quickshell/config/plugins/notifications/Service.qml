@@ -79,12 +79,14 @@ Item {
       }
       return
     }
+
     if (settings[holder] && !settings[other]) settings.dnd = false // qmllint disable unqualified
     settings[holder] = false // qmllint disable unqualified
   }
 
   function obsSync() {
     if (!ObsProcess.probed) return
+
     if (ObsProcess.running && !persisted.obsSession) {
       persisted.obsSession = true
       service.dndHold("dndByObs", "dndByShare", true)
@@ -102,6 +104,7 @@ Item {
 
   Connections {
     target: Hyprland
+
     function onRawEvent(event) {
       if (!event || String(event.name) !== "screencast") return
       service.shareSync(String(event.data).split(",")[0] === "1")
@@ -122,6 +125,7 @@ Item {
   property int historyLimit: historyLimitDefault
 
   property double popupNowMs: Date.now()
+
   Timer {
     interval: 20000
     running: popupModel.count > 0
@@ -140,6 +144,7 @@ Item {
   WatchedFile {
     path: service.optionsPath
     blockLoading: true
+
     onLoaded: {
       const options = Util.parseObject(text())
       const positive = (value, fallback) => Number(value) > 0 ? Math.round(Number(value)) : fallback
@@ -200,6 +205,7 @@ Item {
     const recent = recentAlerts.filter(r => now - r.at < NotificationLogic.ALERT_TWIN_MS)
     const twin = recent.find(r => r.source !== source && NotificationLogic.alertTwins(r.phrases, phrases))
     recentAlerts = recent.concat([{ id: notification.id, source: source, phrases: phrases, at: now }])
+
     if (source === "telegram") {
       if (twin) {
         const held = heldAlerts.find(h => h.notification.id === twin.id)
@@ -212,10 +218,12 @@ Item {
       }
       return false
     }
+
     if (twin) {
       notification.dismiss()
       return true
     }
+
     telegramProbe.waiting = telegramProbe.waiting.concat([notification])
     // closed while it waits: never shown, so no live ref outlives it
     notification.closed.connect(function() {
@@ -223,6 +231,7 @@ Item {
       service.heldAlerts = service.heldAlerts.filter(h => h.notification !== notification)
     })
     telegramProbe.running = true
+
     return true
   }
 
@@ -246,6 +255,7 @@ Item {
     interval: 1000
     repeat: true
     running: service.heldAlerts.length > 0
+
     onTriggered: {
       const now = Date.now()
       const due = service.heldAlerts.filter(h => h.until <= now)
@@ -331,6 +341,7 @@ Item {
       let signal = notification[updateSignals[i]]
       if (signal && typeof signal.connect === "function") signal.connect(refresh)
     }
+
     // the buttons are read from the live notification, not a role: a replacement with new actions redraws them
     notification.actionsChanged.connect(function() { service.popupRevision++ })
   }
@@ -366,6 +377,7 @@ Item {
   Timer {
     id: persistTimer
     interval: 500
+
     onTriggered: {
       const due = service.pendingPersists
       service.pendingPersists = ({})
@@ -392,6 +404,7 @@ Item {
 
   function closePopupsByOriginalId(originalId) {
     if (service.liveRefs[originalId]) return
+
     for (let i = popupModel.count - 1; i >= 0; i--) {
       let row = popupModel.get(i)
       if (!row || row.originalId !== originalId || isRestoredRow(row)) continue
@@ -408,6 +421,7 @@ Item {
     retirePopupFileFor(entry)
     if (restored) delete restoredPopups[NotificationLogic.popupFileName(entry)]
     popupModel.remove(index)
+
     try {
       if (ref && ref.tracked) {
         if (reason === "expire" && typeof ref.expire === "function") ref.expire()
@@ -445,6 +459,7 @@ Item {
       console.warn("invoke " + identifier + " failed:", e)
       return false
     }
+
     return !!action
   }
 
@@ -500,6 +515,7 @@ Item {
   Process {
     id: fileJobProc
     stdout: StdioCollector { id: fileJobOut; waitForEnd: true }
+
     onExited: {
       var done = service.fileJob.done
       var touchedFiles = !service.fileJob.quiet && service.fileJob.command.some(function(arg) {
@@ -556,6 +572,7 @@ Item {
 
   function materializeImage(snapshot, done) {
     var url = String((snapshot && snapshot.image) || "")
+
     // an image:// url lives only as long as its notification: once closed, its handle is gone
     if (url.indexOf("image://") !== 0 || !service.liveRefs[snapshot.originalId] || service.grabs.length >= service.grabsMax) {
       done(snapshot)
@@ -564,10 +581,12 @@ Item {
 
     // grabbed once the grab window is mapped
     var saver = imageSaverComponent.createObject(service, { source: url })
+
     if (!saver) {
       done(snapshot)
       return
     }
+
     service.grabs = service.grabs.concat([{ snapshot: snapshot, done: done, saver: saver, started: false }])
     service.grabsStart()
   }
@@ -634,6 +653,7 @@ Item {
 
   Component {
     id: imageSaverComponent
+
     // loaded at once, while its notification still holds the image: an app often closes it right after sending
     Image {
       visible: false
@@ -768,18 +788,21 @@ Item {
   readonly property var popupBar: shell && popupScreen ? shell.barFor(popupScreen) : null
   // notification_position in mod.nu: the toast column's corner below the bar
   readonly property bool toastsLeft: Prefs.notificationPosition === "left"
+
   readonly property bool panelOverToasts: {
     var panel = popupBar ? popupBar.activePanelWindow : null
     if (!panel || !panel.visible) return false
     if (service.toastsLeft) return panel.screenRect.x < Style.gapsOut + toastWidth
     return panel.screenRect.x + panel.screenRect.width > popupBar.width - Style.gapsOut - toastWidth
   }
+
   property int popupRevision: 0
   // a toast's delegate is rebuilt with its window, so its countdown lives here
   property var toastClocks: ({})
 
   Connections {
     target: popupModel
+
     function onCountChanged() {
       service.popupRevision++
       if (popupModel.count > 0) {

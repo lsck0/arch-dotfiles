@@ -29,6 +29,7 @@ export def update [cfg: record]: nothing -> nothing {
 
 def main []: nothing -> nothing {
     let work = mktemp --directory
+
     let rows = try {
         let files = metadata-load | sort-by { $in.name | str lowercase }
         $files | each {|f|
@@ -36,11 +37,14 @@ def main []: nothing -> nothing {
             http get --raw $"($S14_URL)/($f.name | url encode)" | save --force $dest
             let md5 = open --raw $dest | hash md5
             if $md5 != $f.md5 { error make {msg: $"($f.name): md5 ($md5), the manifest says ($f.md5)"} }
+
             {name: $f.name, sha256: (open --raw $dest | hash sha256), md5: $f.md5}
         }
     } catch {|e| rm -rf $work; error make $e }
+
     rm -rf $work
     let body = $rows | each { $"    [($in.name | to json) \"($in.sha256)\" \"($in.md5)\"]" } | str join "\n"
+
     [
         $"# Season 14 Alliance client files from ($S14_URL)/, pinned by sha256; md5 is the"
         "# official metadata.json's. Regenerate with pd2-pin.nu when PD2 patches the client."
@@ -49,5 +53,6 @@ def main []: nothing -> nothing {
         $body
         "]"
     ] | to text | save --force $OUT
+
     print $"($rows | length) files pinned in ($OUT)"
 }

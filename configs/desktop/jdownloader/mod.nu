@@ -14,6 +14,7 @@ const SETTINGS = {
 export def link [cfg: record] {
     let java = {JDK_JAVA_OPTIONS: $"-Dsun.java2d.uiScale=(xwayland-scale-for $cfg)"}
     let dir = $nu.home-dir | path join .jd cfg
+
     [
         ([jdownloader.desktop jd-containers.desktop] | each { desktop-exec $in JDownloader --env-vars $java })
         ($SETTINGS | items {|file, keys| json-merge ($dir | path join $file) $keys })

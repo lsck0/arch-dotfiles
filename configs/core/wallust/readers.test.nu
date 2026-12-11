@@ -23,6 +23,7 @@ def written []: nothing -> list<string> {
 
 def main [] {
     let have = written
+
     let missing = $READERS | where {|r|
         let path = $REPO | path join $r.present
         ($path | path exists) and (open --raw $path | str contains $r.needle) and $r.file not-in $have
@@ -31,6 +32,7 @@ def main [] {
         let lines = $missing | each { $"($in.file) for ($in.reader)" } | str join ", "
         error make {msg: $"readers.test: no wallust template writes ($lines)"}
     }
+
     let keyless = $KEYS | where {|r|
         let path = $REPO | path join $r.present
         let template = $TEMPLATES | path join $r.file

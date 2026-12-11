@@ -11,8 +11,10 @@ def main [device: path, share: float]: nothing -> nothing {
         print --stderr $"vram-check: cannot read ($device)'s vram: ($e.msg)"
         exit $EXIT_FAIL
     }
+
     let free = ($vram.total - $vram.used) | into filesize
     let need = ($vram.total * $share) | math floor | into filesize
+
     if $free < $need {
         print --stderr $"vram-check: ($free) vram free, vllm needs ($need); not starting now"
         exit $EXIT_SKIP

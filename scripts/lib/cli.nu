@@ -42,6 +42,7 @@ export def build []: nothing -> record {
     let head = if $rev.exit_code == 0 { $rev.stdout | str trim } else { "none" }
     let status = ^git -C $REPO status --porcelain --ignore-submodules=all | complete
     let dirty = $status.exit_code == 0 and ($status.stdout | str trim | is-not-empty)
+
     {commit: $head, dirty: $dirty, nu: (version | get version)}
 }
 
@@ -91,6 +92,7 @@ export def guarded [name: string, body: closure, --read-only, --background]: not
     run-begin $name --read-only=($read_only or $background) | ignore
     $env.DOTFILES = $REPO
     $env.LOG_TAG = "dot"
+
     try {
         let value = span $name {} $body
         crash-retire $name --read-only=$read_only
@@ -109,6 +111,7 @@ export def crash-capture [name: string, err: record, --read-only]: nothing -> re
         log-err $err.msg
         return {code: 1, text: $err.msg}
     }
+
     # the reader went away (`dot status | head`): nothing failed, so no crash record; 141 is a SIGPIPE exit
     if ($err.debug | str contains "BrokenPipe") { return {code: 141, text: null} }
     # ctrl+c is no crash: the supervisor logs the interrupt, nothing goes to crash.json
@@ -119,6 +122,7 @@ export def crash-capture [name: string, err: record, --read-only]: nothing -> re
     let cause = cause-from-error $err
     let brief = if $cause.command != null or $cause.at != null or $cause.exit_code != null { cause-text $cause } else { error-brief $err.rendered --root $REPO }
     let record = {run: $env.DOT_RUN_ID, command: $name, read_only: $read_only, error: $err.msg, cause: $cause, debug: ($err.debug | ansi strip), rendered: ($err.rendered | ansi strip), build: (build), log: $tail}
+
     # one file per layer: a crash of one command must not overwrite another's that is still unresolved
     crash-save $crash ([$record] ++ (crash-list (crash-read $crash) | where {|c| not (crash-resolves $c $name $read_only) }))
     log-record PANIC $"($brief); the full error is in ($crash)" {msg_detail: $err.msg, cause: $cause}

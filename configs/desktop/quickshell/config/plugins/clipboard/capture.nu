@@ -35,9 +35,11 @@ def text-emit []: binary -> nothing {
             "utf-16be"
         }
     }
+
     # encoding_rs sniffs a bom itself, so utf-16le stands for either byte order then
     let utf16 = if $encoding != null { $raw | decode $encoding }
     let text = if $utf16 != null and ($has_bom or $utf16 !~ $CONTROL_CHARS) { $utf16 } else { $raw | decode utf-8 }
+
     {type: text, text: $text} | to json -r | print
 }
 

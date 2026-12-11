@@ -216,6 +216,7 @@ gameconqueror
 gamemode
 gamescope
 gap
+gap-packages
 gau
 gcc
 gcc-fortran

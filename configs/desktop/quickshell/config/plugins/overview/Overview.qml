@@ -75,6 +75,7 @@ Item {
     id: switchDelay
     // the overview has closed before the workspace slides
     interval: Style.motion.exit
+
     onTriggered: {
       if (root.pendingWorkspace !== "") Hyprland.dispatch("hl.dsp.focus({ workspace = \"" + root.pendingWorkspace + "\" })")
       root.pendingWorkspace = ""
@@ -100,14 +101,18 @@ Item {
 
     readonly property int columns: Math.min(root.maxColumns, Math.max(1, root.workspaces.length))
     readonly property int rowCount: Math.ceil(Math.max(1, root.workspaces.length) / columns)
+
     readonly property real aspectMax: {
       var out = 0
+
       for (let i = 0; i < root.workspaces.length; i++) {
         let s = root.screenFor(root.workspaces[i].monitor)
         if (s) out = Math.max(out, s.height / Math.max(1, s.width))
       }
+
       return out > 0 ? out : 9 / 16
     }
+
     readonly property real tileWidth: {
       var budgetW = (width * root.screenShare - chromeWidth - Style.spacing.xl * 2 - grid.spacing * (columns - 1)) / columns
       var budgetH = (height * root.screenShare - chromeHeight - Style.spacing.xl * 2 - grid.spacing * (rowCount - 1)) / rowCount

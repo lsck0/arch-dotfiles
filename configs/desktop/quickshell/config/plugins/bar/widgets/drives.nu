@@ -25,6 +25,7 @@ def volumes-from [node: record]: nothing -> list<record> {
     let inner = $children | each {|child| volumes-from $child } | flatten
     if $node.fstype == null or ($node.fstype == $LOCKED_FSTYPE and ($children | is-not-empty)) { return $inner }
     let mountpoint = node-mountpoint $node
+
     [{
         path: $node.path
         name: $node.name
@@ -58,11 +59,13 @@ export def drives-from [tree: record]: nothing -> list<record> {
 
 export def error-from [stderr: string]: nothing -> string {
     mut text = $stderr | str trim
+
     loop {
         let stripped = $ERROR_PREFIXES | reduce --fold $text {|prefix, acc| $acc | str replace -r $prefix "" }
         if $stripped == $text { break }
         $text = $stripped
     }
+
     $text
 }
 
@@ -93,5 +96,6 @@ def "main eject" [drive: string] {
         | where {|n| $n.fstype == $LOCKED_FSTYPE and ($n.children? | default [] | is-not-empty) }
         | reverse
     for container in $open_containers { udisks-run lock $container.path }
+
     udisks-run power-off $drive
 }

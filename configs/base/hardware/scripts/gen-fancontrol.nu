@@ -31,20 +31,27 @@ def bios [why: string]: nothing -> nothing {
 
 def main []: nothing -> nothing {
     if (sysfs-read $BOARD_NAME_FILE) != $BOARD { return (bios $"not the ($BOARD)") }
+
     # its force_id and ignore_resource_conflict come from /etc/modprobe.d/it87.conf
     ^modprobe -q it87 | complete | ignore
+
     let it87 = hwmon-find '^it8'
     if $it87 == null { return (bios "it87 did not load (check dmesg for the force_id)") }
     let k10 = hwmon-find '^k10temp$'
     if $k10 == null { return (bios "no k10temp sensor") }
+
     let tctl = glob $"($HWMON)/($k10)/temp*_label" | where { (sysfs-read $in) == "Tctl" }
         | each { path basename | str replace "_label" "_input" } | get --optional 0 | default temp1_input
+
     let pwms = glob $"($HWMON)/($it87)/pwm[0-9]" | path basename | sort
     if ($pwms | is-empty) { return (bios "it87 exposes no pwm channels") }
+
     let every = {|value| $pwms | each { $"($it87)/($in)=($value)" } | str join " " }
     let devpath = {|h| $"($HWMON)/($h)/device" | path expand | str replace $"($SYS)/" "" }
+
     let original = $"($CONFIG).pre-dotfiles"
     if ($CONFIG | path exists) and not ($original | path exists) { ^cp -a $CONFIG $original }
+
     [
         "# managed by arch-dotfiles/fancontrol; regenerated each boot by fancontrol-gen.service"
         $"INTERVAL=($INTERVAL_S)"
@@ -60,6 +67,7 @@ def main []: nothing -> nothing {
         $"MAXPWM=(do $every $PWM_MAX)"
         $"AVERAGE=(do $every $AVERAGE)"
     ] | to text | save --force $CONFIG
+
     # no systemctl here: fancontrol.service must not be touched while it starts
     let curve = $"($PWM_FLOOR)/($PWM_MAX) floor to ($TEMP_MIN_C)C, full by ($TEMP_MAX_C)C"
     print --stderr $"fancontrol: ($pwms | length) fan channel\(s\) on ($it87) now follow Tctl \(($curve)\)"

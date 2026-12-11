@@ -7,10 +7,12 @@ const TERM_GRACE = 2sec
 def main [] {
     let window = ^hyprctl -j activewindow | from json
     if ($window | is-empty) { return }
+
     if $window.class not-in $FORCE_CLASSES {
         ^hyprctl dispatch "hl.dsp.window.close()" | ignore
         return
     }
+
     ^kill -TERM $window.pid
     sleep $TERM_GRACE
     if ($"/proc/($window.pid)" | path exists) { ^kill -KILL $window.pid }

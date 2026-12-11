@@ -10,8 +10,10 @@ const SYSTEM_LAYER = 'export const layer = "system"'
 def migrations-list [repo: path]: nothing -> table<id: string, file: path, layer: string> {
     let dir = $repo | path join migrations
     if not ($dir | path exists) { return [] }
+
     ls $dir | where ($it.name | path basename) =~ $MIGRATION_FILE | sort-by name | each {|f|
         let text = open --raw $f.name
+
         {
             id: ($f.name | path basename | str replace ".nu" "")
             file: $f.name
@@ -37,11 +39,15 @@ export def migrations-run [repo: path, layer: string, --baseline]: nothing -> li
     let pending = migrations-pending $repo $layer
     let initialised = ledger-get initialised
     let fresh = $layer not-in $initialised and (ledger-get migration | is-empty)
+
     if $layer not-in $initialised { ledger-set initialised ($initialised | append $layer) }
+
     if $baseline or $fresh {
         ledger-set migration (ledger-get migration | append $pending.id)
         return $pending.id
     }
+
     for m in $pending { migration-run $m }
+
     $pending.id
 }

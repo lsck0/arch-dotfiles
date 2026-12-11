@@ -1,6 +1,6 @@
 # NM dispatchers' helpers, also used by gaming/vpn-bypass's games-route; a missing binary fails, never crashes.
 
-export use state.nu [file-lines]
+export use state.nu [file-lines save-atomic]
 use state.nu [env-file-load]
 
 const LAB_ENV = "/etc/NetworkManager/homelab.env"

@@ -53,31 +53,38 @@ def coords-format [lat: float, lon: float]: nothing -> string {
 
 def geoclue-coords []: nothing -> any {
     if not ($GEOCLUE_DEMO | path exists) or not ($GEOCLUE_AGENT | path exists) { return null }
+
     let agent = job spawn { ^$GEOCLUE_AGENT o+e> /dev/null }
     let output = ^timeout $GEOCLUE_TIMEOUT_S $GEOCLUE_DEMO -a $GEOCLUE_ACCURACY_CITY -t $GEOCLUE_FIX_TIMEOUT_S | complete | get stdout
     job kill $agent
+
     let found = $output | parse --regex 'Latitude:\s*(?<lat>-?[0-9.]+)[\s\S]*?Longitude:\s*(?<lon>-?[0-9.]+)' | get 0?
     if $found != null { coords-format ($found.lat | into float) ($found.lon | into float) }
 }
 
 def timezone-coords []: nothing -> any {
     let zone = ^timedatectl show -p Timezone --value | complete | get stdout | str trim
+
     let coord = $ZONE_TABS | where ($it | path exists) | each {|tab|
         open --raw $tab | lines | where not ($it starts-with "#") | split column "\t" code coord zones
             | where ($it.zones | split row "," | any { $in == $zone }) | get coord.0?
     } | compact | get 0?
+
     let parts = $coord | default "" | parse --regex '^(?<lat>[+-]\d{2})(?<lat_min>\d{2})(?<lat_sec>\d{2})?(?<lon>[+-]\d{3})(?<lon_min>\d{2})(?<lon_sec>\d{2})?$' | get 0?
     if $parts == null { return null }
+
     let degrees = {|deg, min, sec|
         let magnitude = ($deg | into int | math abs) + ($min | into int) / 60 + ($sec | default "0" | into int) / 3600
         if ($deg starts-with "-") { 0 - $magnitude } else { $magnitude }
     }
+
     coords-format (do $degrees $parts.lat $parts.lat_min $parts.lat_sec) (do $degrees $parts.lon $parts.lon_min $parts.lon_sec)
 }
 
 def ipgeo-coords []: nothing -> any {
     let reply = try { http get --max-time $IPGEO_TIMEOUT $IPGEO_URL } catch { {} }
     if $reply.latitude? == null or $reply.longitude? == null { return null }
+
     # a whole-number coordinate parses as an int, which a float parameter refuses
     try { coords-format ($reply.latitude | into float) ($reply.longitude | into float) } catch { null }
 }
@@ -90,33 +97,42 @@ def sources []: nothing -> list<string> {
 def resolve []: nothing -> string {
     let manual = manual-coords
     if $manual != null { return $"manual ($manual)" }
+
     let sources = sources
     let cache = state-file weather-location.auto --volatile
+
     # a cached fix from a source since taken off the list is a miss
     if ($cache | path exists) and ((date now) - (ls $cache | get 0.modified)) < $AUTO_CACHE_MAX_AGE {
         let cached = open --raw $cache | str trim
         if ($cached | split row " " | first) in $sources { return $cached }
     }
+
     for source in $sources {
         let coords = match $source { geoclue => (geoclue-coords), timezone => (timezone-coords), ipgeo => (ipgeo-coords) }
+
         if $coords != null {
             $"($source) ($coords)" | save --force $cache
             return $"($source) ($coords)"
         }
     }
+
     "none"
 }
 
 def --wrapped "main set" [...coords] {
     let parts = if ($coords | length) == 1 { $coords.0 | split row "," } else { $coords | first 2 }
+
     if ($parts | length) != 2 or ($parts | any { $in !~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' }) {
         error make {msg: "usage: toggle-weather-location.nu set <lat> <lon> (decimal degrees)"}
     }
+
     let lat = $parts.0 | into float
     let lon = $parts.1 | into float
+
     if ($lat | math abs) > 90 or ($lon | math abs) > 180 {
         error make {msg: "lat must be in [-90, 90], lon in [-180, 180]"}
     }
+
     let coords = coords-format $lat $lon
     $coords | save --force (manual-file)
     notify "Weather location" "Set manually"

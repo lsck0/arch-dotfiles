@@ -28,7 +28,9 @@ def "main allow" [dir: path]: nothing -> nothing {
     if not ($create | path exists) { error make {msg: $"no ($create)"} }
     let trust = trust-file
     let kept = if ($trust | path exists) { open --raw $trust | lines | where { not ($in | str ends-with $"  ($create)") } } else { [] }
+
     mkdir ($trust | path dirname)
+
     $kept | append (create-line $create) | to text | save --force $trust
 }
 
@@ -36,17 +38,22 @@ def "main allow" [dir: path]: nothing -> nothing {
 def main [dir: path, label?: string]: nothing -> nothing {
     let label = $label | default ($dir | path basename)
     let listed = do { ^herdr workspace list } | complete
+
     let existing = if $listed.exit_code == 0 {
         $listed.stdout | from json | get result.workspaces | where label == $label | get --optional 0.workspace_id
     }
+
     if $existing != null {
         ^herdr workspace focus $existing | ignore
         return
     }
+
     let create = $dir | path join .herdr-create | path expand
+
     if ($create | path exists) and (ls --long $create | get 0.mode | str contains x) {
         if (create-allowed $create) { exec $create $label }
         let refused = $"($create)\nread it, then: herdr-open allow ($dir)"
+
         if not (notify herdr ".herdr-create not allowed" $refused) {
             print --stderr $"herdr-open: .herdr-create not allowed: ($refused)"
         }
@@ -54,13 +61,16 @@ def main [dir: path, label?: string]: nothing -> nothing {
 
     let created = ^herdr workspace create --cwd $dir --label $label --focus | from json | get result
     let first_tab = $created.tab.tab_id
+
     pane-run $created.root_pane.pane_id env NVIM_TMS=1 nvim
     ^herdr tab rename $first_tab nvim | ignore
+
     for app in [claude zsh] {
         let tab = ^herdr tab create --workspace $created.workspace.workspace_id --cwd $dir --no-focus
             | from json | get result
         ^herdr tab rename $tab.tab.tab_id $app | ignore
         if $app == claude { pane-run $tab.root_pane.pane_id claude }
     }
+
     ^herdr tab focus $first_tab | ignore
 }

@@ -42,9 +42,11 @@ def family-up [iface: string, family: string]: nothing -> bool {
     let via = gateway $iface $family
     if $via == "" { return false }
     attempt ip $family route replace default via $via dev $iface table $TABLE
+
     if not (out ip $family rule list priority $PRIORITY | str contains $"fwmark ($GAME_MARK)") {
         attempt ip $family rule add fwmark $GAME_MARK lookup $TABLE priority $PRIORITY
     }
+
     true
 }
 
@@ -64,10 +66,13 @@ def routes-sync [family: string]: nothing -> nothing {
     let wanted = $connected | append (routes $family $HOMELAB_TABLE) | append $unreachable
     let keys = $wanted | each { route-key $in }
     let present = routes $family $TABLE | where $it.dst != "default"
+
     for r in ($present | where (route-key $it) not-in $keys) {
         attempt ip $family route del ...(route-args $r) table $TABLE
     }
+
     let have = $present | each { route-key $in }
+
     for r in ($wanted | where (route-key $it) not-in $have) {
         attempt ip $family route append ...(route-args $r) table $TABLE
     }
@@ -85,6 +90,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
 
     # virbr0, docker bridges and tunnels only change the mirrored routes; an unplugged link's node is gone by its down
     let physical = link-physical $iface
+
     if $action == down {
         if $physical {
             for family in $FAMILIES { out ip $family route flush table $TABLE dev $iface | ignore }
@@ -92,8 +98,10 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     } else if $physical {
         for family in $FAMILIES { family-up $iface $family | ignore }
     }
+
     # a family without a default takes the first link with a gateway now: an RA default after up raises no event
     let missing = $FAMILIES | where {|f| default-missing $f }
+
     if ($missing | is-not-empty) {
         let links = links-physical | where {|l| $action != down or $l != $iface }
         for family in $missing {
@@ -108,5 +116,6 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
         }
         return
     }
+
     for family in $FAMILIES { routes-sync $family }
 }

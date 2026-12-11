@@ -25,6 +25,7 @@ BarWidget {
       var item = loader ? loader.item : null
       return !!item && item.visible && !loader.dropped && item.moduleName !== "separator" && item.implicitWidth > 0
     }
+
     return siblings.slice(0, index).some(solid) && siblings.slice(index + 1).some(solid)
   }
 

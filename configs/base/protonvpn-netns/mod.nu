@@ -15,14 +15,19 @@ const HOOKS = '(?im)^\s*(PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*='
 export def system [cfg: record] {
     # a run without secrets never undoes it; the unit stands in for the config the unprivileged plan cannot read
     let configured = [(system-secret protonvpn-netns.conf) $CONF $"/etc/systemd/system/($UNIT)"] | any { path exists }
+
     # netns up brings the tunnel up with wg and wg-quick
     if $env.FORM_FACTOR? == "wsl" or not $configured or (which wg-quick | is-empty) { return [] }
+
     let restart = unit-restart $UNIT
     let shims = $SHIMS ++ ($VPN_FORCED | where { $"/usr/bin/($in)" | path exists })
+
     # validated first, a broken drop-in would lock every admin out
     if (^visudo -cf config/sudoers | complete).exit_code != 0 { error make {msg: "protonvpn-netns: sudoers does not parse"} }
+
     let nsswitch = open --raw /etc/nsswitch.conf
         | str replace --regex --multiline '^hosts:.*$' "hosts: files myhostname dns"
+
     [
         (step tunnel)
         (file-copy scripts/netns.nu $"($LIB)/netns" --mode 755 --then $restart)
@@ -39,19 +44,25 @@ export def system [cfg: record] {
 export def tunnel []: nothing -> nothing {
     let secret = system-secret protonvpn-netns.conf
     if not ($secret | path exists) { return }
+
     let text = open --raw $secret
+
     if not ($text =~ '(?m)^\[Interface\]') or ($text =~ $HOOKS) or not ($text | lines | any { $in =~ $PRIVATE_KEY }) {
         let why = "is no wireguard config with a real PrivateKey (hooks are refused)"
         error make {msg: $"protonvpn-netns: configs/secrets/keys/protonvpn-netns.conf ($why)"}
     }
+
     let dns = $text | lines | parse --regex '^\s*DNS\s*=\s*(?<v>.*)$' | get --optional 0.v | default ""
         | split row "," | str trim | where { $in != "" and not ($in | str contains ":") } | get --optional 0
         | default $DNS_DEFAULT
+
     mkdir $NS_ETC
     let resolv = $"nameserver ($dns)\n"
     let changed = not ($CONF | path exists) or (open --raw $CONF) != $text
     let resolv_file = $"($NS_ETC)/resolv.conf"
+
     if not ($resolv_file | path exists) or (open --raw $resolv_file) != $resolv { $resolv | save --force $resolv_file }
+
     if $changed {
         ^install -Dm600 -o root -g root $secret $CONF
         if (^systemctl cat $UNIT | complete).exit_code == 0 { ^systemctl restart $UNIT }

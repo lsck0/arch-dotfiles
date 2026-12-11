@@ -23,6 +23,7 @@ def --wrapped main [...args] {
 }
 
 use std/assert
+use checks.nu [stubs-save]
 
 const TARGET_CASES = [
     [name target exists kind value];
@@ -99,25 +100,25 @@ const RUN_CASES = [
 
 let work = mktemp --directory
 try {
-    mkdir ($work | path join bin)
-    $STUBS | items {|name, body|
-        let file = $work | path join bin $name
-        $"($SHEBANG)\n($body)\n" | save $file
-        ^chmod +x $file
-    } | ignore
+    stubs-save ($work | path join bin) $STUBS --shebang $SHEBANG
+
     for c in $RUN_CASES {
         let state = $work | path join state
         rm --recursive --force $state
         mkdir $state
+
         $c.types | save ($state | path join types)
         $c.devices | save ($state | path join devices)
         $c.clipboard | items {|type, body| $body | save ($state | path join $type) } | ignore
+
         let out = with-env {PATH: ([($work | path join bin)] ++ $env.PATH), STUB_STATE: $state} {
             cd $work
             ^nu --no-config-file $PHONE ...$c.args | complete
         }
+
         let calls_file = $state | path join calls
         let calls = if ($calls_file | path exists) { open --raw $calls_file | lines } else { [] }
+
         assert equal $out.exit_code $c.exit_code $"($c.name): exit, stderr ($out.stderr | str trim)"
         assert equal $calls $c.calls $"($c.name): calls"
     }

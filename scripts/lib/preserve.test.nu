@@ -23,10 +23,12 @@ def move-cases [dir: path]: nothing -> nothing {
 def copy-cases [dir: path]: nothing -> nothing {
     let file = $dir | path join copied
     let link = $dir | path join copied-link
+
     "old" | save $file
     ^ln $file $link
     let before = inode $file
     let first = preserve-aside $file --copy
+
     assert equal (inode $file) $before "copy: the original changed its inode"
     assert equal (open --raw $first) "old" "copy: the preserved copy lost its content"
     ^sh -c 'printf new > "$1"' sh $file

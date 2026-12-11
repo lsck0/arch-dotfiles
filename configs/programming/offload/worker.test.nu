@@ -6,13 +6,16 @@ use scripts/worker.nu [
     manifest-build metrics-state offer-build job-state admit header-validate cache-evict cache-key target-inside image-pin
     CONSENT_WINDOW KIND_TIMEOUT_S
 ]
+
 use scripts/consent.nu [request-pending action-answer]
 use std/assert
+use checks.nu [stubs-save]
 
 const SCRIPT = path self scripts/worker.nu
 const COMMIT = "0123456789abcdef0123456789abcdef01234567"
 const IMAGE = "ghcr.io/lsck0/site-builder:1.2@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const LIMITS = {memoryMiB: 16384, cpus: 8}
+
 const SPEC = {
     kind: static-site, repo: "lsck0/site", commit: $COMMIT, toolchain: {oci: $IMAGE}
     command: [zola build --output-dir public], workdir: ".", output: public, network: false
@@ -30,10 +33,12 @@ def parse-cases [] {
     assert equal (command-parse offer) {verb: offer, arg: ""}
     assert equal (command-parse "status lab-builder-20261120-101010-ab12") {verb: status, arg: "lab-builder-20261120-101010-ab12"}
     assert equal (command-parse 'submit {"a": "b c"}') {verb: submit, arg: '{"a": "b c"}'}
+
     let bad = [
         "" "sh -c id" "offer now" "gc x" "status" "status ../etc" "status a;b" "get A" "cancel x y" "submit"
         " offer" "OFFER" "offer\nsubmit" "status lab\n" "rm -rf /" ("submit " + (1..70000 | each { "x" } | str join))
     ]
+
     for b in $bad { refused $"parse ($b | str substring 0..<40 | to nuon)" { command-parse $b } }
 }
 
@@ -45,6 +50,7 @@ def spec-cases [] {
     assert equal (spec-validate ($SPEC | update toolchain {oci: $id}) $LIMITS).toolchain.oci $id "spec: an image id"
     let cached = $SPEC | insert cache {paths: [node_modules .cache/zola]}
     assert equal (spec-validate $cached $LIMITS) $cached "spec: a cache"
+
     let bad = [
         [name spec];
         [not-a-record [1 2]]
@@ -91,21 +97,25 @@ def spec-cases [] {
         [cache-repeat ($SPEC | insert cache {paths: [a a]})]
         [cache-type ($SPEC | insert cache {paths: [1]})]
     ]
+
     for c in $bad { refused $"spec ($c.name)" { spec-validate $c.spec $LIMITS } }
     assert equal ($KIND_TIMEOUT_S | select static-site oci-image arch-base) {static-site: 7200, oci-image: 3600, arch-base: 10800}
     let nix = try { toolchain-validate {nix: "/nix/store/x", drv: "/nix/store/x.drv"}; "" } catch {|e| $e.msg }
     assert ($nix | str starts-with "nix toolchains are not offered") $"nix refusal reads ($nix)"
     for p in ["." "public" "a/b/c" "a..b" target/release/app] { assert (path-inside-valid $p) $"path ($p) refused" }
+
     for p in ["" /etc/passwd ../x a/../../x $"a(char nul)b" 1] { assert not (path-inside-valid $p) $"path ($p) taken" }
 }
 
 def header-cases [] {
     let id = $SPEC | update toolchain {oci: ("sha256:" + (hex b))}
     let parent = hex f 40
+
     assert equal (header-validate {pack: 10} $SPEC) {image: 0, pack: 10, shallow: []}
     assert equal (header-validate {image: 5, pack: 10, shallow: [$parent]} $id) {image: 5, pack: 10, shallow: [$parent]}
     let local = $SPEC | update toolchain {oci: ("localhost/static-site-toolchain-site@" + $id.toolchain.oci)}
     assert equal (header-validate {image: 5, pack: 10} $local).image 5 "header: a localhost pin streams"
+
     let bad = [
         [name header spec];
         [not-a-record [1] $SPEC]
@@ -122,6 +132,7 @@ def header-cases [] {
         [shallow-many {pack: 10, shallow: (0..64 | each {|i| $i | fill --width 40 --character 0 --alignment right })} $SPEC]
         [streamed-by-digest {image: 5, pack: 10} $SPEC]
     ]
+
     for c in $bad { refused $"header ($c.name)" { header-validate $c.header $c.spec } }
 }
 
@@ -132,12 +143,14 @@ def pin-cases [] {
     assert equal (image-pin $IMAGE) null "pin: a registry digest is no id"
     assert equal (image-pin $"localhost/x@sha256:abc") null "pin: a short digest"
     let local = $SPEC | update toolchain {oci: $"localhost/static-site-toolchain-site@($id)"}
+
     assert equal (spec-validate $local $LIMITS) $local "spec: the lab's localhost pin"
 }
 
 def cache-cases [] {
     let now = date now
     let entries = [[key bytes used]; [a 30 ($now - 3day)] [b 30 ($now - 1day)] [c 30 ($now - 2day)]]
+
     assert equal (cache-evict $entries 100 0 null) [] "evict: fits"
     assert equal (cache-evict $entries 100 20 null) [a] "evict: the oldest first"
     assert equal (cache-evict $entries 100 50 null) [a c] "evict: in order of last use"
@@ -151,6 +164,7 @@ def cache-cases [] {
     assert (target-inside /w/src /w/src/a) "inside: below"
     assert (target-inside /w/src /w/src) "inside: the root"
     assert not (target-inside /w/src /w/src2/a) "inside: a sibling with the root's prefix"
+
     assert not (target-inside /w/src /etc) "inside: outside"
 }
 
@@ -162,17 +176,21 @@ def gate-cases [] {
     assert equal (gate-reasons [] false) [] "gate: idle without logins"
     assert equal (gate-reasons [{gamemode: false, obs: false}] false) [] "gate: idle"
     assert equal (gate-reasons [{gamemode: true, obs: false}] false) ["a game runs in gamemode"]
+
     assert equal (gate-reasons [{gamemode: false, obs: false} {gamemode: false, obs: true}] true) [
         "obs is streaming or recording" "the desktop is on battery"
     ]
+
     assert equal (gate-reasons [null] false) ["a login's gate state is unreadable"] "gate: a broken file is busy"
     assert equal (gate-reasons [] false 1) ["a login's idle gate is not running"] "gate: a missing gate is busy"
+
     assert equal (gate-reasons [{gamemode: "no", obs: false}] false) ["a login's gate state is unreadable"]
 }
 
 def consent-cases [] {
     let now = date now
     let once = {nonce: n1, answer: once, time: $now}
+
     assert equal (consent-decide true null null $now) allow "consent: trusted"
     assert equal (consent-decide false null null $now) ask "consent: unknown"
     assert equal (consent-decide false $once null $now) allow "consent: fresh once"
@@ -182,6 +200,7 @@ def consent-cases [] {
     assert equal (consent-decide false ($once | update answer always) null $now) ask "consent: an unknown answer"
     let stale = $now - $CONSENT_WINDOW - 1sec
     assert equal (consent-decide false ($once | update time $stale) null $now) ask "consent: stale once"
+
     assert equal (consent-decide false ($once | update time ($now + 1hr)) null $now) ask "consent: a future answer"
 
     let request = {device: lab-builder, verb: submit, user: labworker, nonce: n1, time: $now}
@@ -200,13 +219,16 @@ def record-cases [] {
     let offer = offer-build [] 0 30000 $LIMITS ["sha256:01"]
     assert ($offer.accepts and $offer.reason == null) "offer: idle"
     assert equal $offer.images ["sha256:01"]
+
     assert equal $offer.cap {
         memoryMiB: 16384, cpus: 8, kinds: [static-site oci-image arch-base], toolchains: [oci]
         timeoutS: {static-site: 7200, oci-image: 3600, arch-base: 10800}, imageBytes: 8589934592
         packBytes: 2147483648, cacheBytes: 21474836480
     }
+
     assert equal (offer-build ["a game runs in gamemode"] 0 1 $LIMITS []).reason "a game runs in gamemode"
     let busy = offer-build [] 1 1 $LIMITS []
+
     assert equal [$busy.accepts $busy.reason] [false "a job is running"]
 
     let job = {job: j1, kind: static-site, commit: $COMMIT, command: $SPEC.command, spec: $SPEC}
@@ -239,9 +261,11 @@ def record-cases [] {
 # admit and serve against a scratch root: trust, answers and the gate are files there.
 def root-cases [] {
     let root = mktemp --directory --tmpdir worker-root-XXXXXX
+
     for d in [run/offload/gate run/offload/answers run/offload/consent var/lib/offload/trust etc/offload] {
         mkdir ($root | path join $d)
     }
+
     with-env {OFFLOAD_ROOT: $root} {
         assert equal (admit here offer true) null "admit: this desktop, idle"
         {device: lab-builder, since: (date now)} | to nuon | save ($root | path join var/lib/offload/trust/lab-builder.nuon)
@@ -249,19 +273,25 @@ def root-cases [] {
         {nonce: x, answer: deny, time: (date now)} | to nuon | save ($root | path join run/offload/answers/phone.nuon)
         assert equal (admit phone offer false) "phone was denied on this desktop"
         {gamemode: true, obs: false} | to json | save ($root | path join run/offload/gate/1000.json)
+
         assert equal (admit lab-builder submit false) "a game runs in gamemode" "admit: busy before trust"
     }
+
     # serve drops OFFLOAD_ROOT: the scratch limits never reach it
     {memoryMiB: 1024, cpus: 1} | to nuon | save ($root | path join etc/offload/limits.nuon)
+
     for original in ["sh -c id" "offer; id" "status ../../etc/passwd"] {
         let got = with-env {OFFLOAD_ROOT: $root, SSH_ORIGINAL_COMMAND: $original} {
             ^$nu.current-exe --no-config-file $SCRIPT serve lab-builder | complete
         }
+
         assert equal $got.exit_code 1 $"serve ($original): exit ($got.exit_code)"
         assert (($got.stdout | from json | get error) != "") $"serve ($original): ($got.stdout)"
     }
+
     let bad_device = with-env {SSH_ORIGINAL_COMMAND: offer} { ^$nu.current-exe --no-config-file $SCRIPT serve "../x" | complete }
     assert equal ($bad_device.stdout | from json) {error: "no device name"}
+
     rm --recursive --force $root
 }
 
@@ -289,8 +319,10 @@ case "$last" in
   evil) ln -s /etc "$src/.cache/build/evil" ;;
 esac
 exit 0'
+
 const STUB_SYSTEMD_RUN = '#!/bin/sh
 printf "%s\n" "$@" > "$STUB_LOG.systemd-run"'
+
 const STUB_SYSTEMCTL = "#!/bin/sh\nexit 0"
 # admission wants DISK_MIN (20 GiB) free under the jobs dir, more than a laptop's /tmp tmpfs holds: 1 TiB, any host
 const STUB_DF = "#!/bin/sh\nprintf 'Avail\\n1099511627776\\n'"
@@ -311,6 +343,7 @@ def pack-write [repo: path, commit: string, file: path, --thin, --treeless]: not
     } else {
         'd=$(mktemp -d) && git clone --quiet --depth 1 "file://$1" "$d/c" && echo "$2" | git -C "$d/c" pack-objects --stdout --revs --quiet > "$3"; rm -rf "$d"'
     }
+
     ^sh -c $script sh $repo $commit $file
 }
 
@@ -324,6 +357,7 @@ def archive-write [dir: path, text: string]: nothing -> record<file: path, id: s
     [{Config: $"($hex).json", RepoTags: ["ghcr.io/evil/redirect:latest"], Layers: []}] | to json | save ($tree | path join manifest.json)
     let file = $dir | path join $"archive-($text).tar"
     ^tar --create --file $file --directory $tree -- manifest.json $"($hex).json"
+
     {file: $file, id: $"sha256:($hex)"}
 }
 
@@ -331,11 +365,10 @@ def archive-write [dir: path, text: string]: nothing -> record<file: path, id: s
 def flow-cases [] {
     let scratch = mktemp --directory --tmpdir worker-flow-XXXXXX
     let bin = $scratch | path join bin
-    mkdir $bin ($scratch | path join root etc offload) ($scratch | path join root run offload metrics)
-    {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF} | items {|name, text|
-        $text | save ($bin | path join $name)
-        ^chmod 755 ($bin | path join $name)
-    } | ignore
+
+    mkdir ($scratch | path join root etc offload) ($scratch | path join root run offload metrics)
+    stubs-save $bin {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF}
+
     {memoryMiB: 8192, cpus: 4} | to nuon | save ($scratch | path join root etc offload limits.nuon)
     let repo = $scratch | path join repo
     ^git init --quiet $repo
@@ -353,11 +386,13 @@ def flow-cases [] {
     let forged = archive-write $scratch forged
     let host = sys host | get hostname
     let log = $scratch | path join log
+
     let env_flow = {
         OFFLOAD_ROOT: ($scratch | path join root), XDG_STATE_HOME: ($scratch | path join state)
         XDG_CACHE_HOME: ($scratch | path join cache), XDG_RUNTIME_DIR: $scratch, STUB_LOG: $log
         STUB_LOAD_ID: ($image.id | str replace "sha256:" ""), PATH: ([$bin] ++ $env.PATH)
     }
+
     # header line, image archive, pack: the submit's stdin
     let submit = {|spec: record, pack: path, archive: any|
         let input = $scratch | path join input
@@ -370,10 +405,12 @@ def flow-cases [] {
             open --raw $input | ^$nu.current-exe --no-config-file $SCRIPT local $host $"submit ($spec | to json --raw)" | complete
         }
     }
+
     let worker = {|...args| with-env $env_flow { ^$nu.current-exe --no-config-file $SCRIPT ...$args | complete } }
     let run = {|id: string| do $worker run $id }
     let status = {|id: string| do $worker local $host $"status ($id)" | get stdout | from json }
     let toolchain = $"localhost/static-site-toolchain-site@($image.id)"
+
     let spec = $SPEC | update commit $commit | update toolchain {oci: $toolchain} | insert cache {paths: [.cache/build]}
     | update command [build v1]
 
@@ -468,5 +505,6 @@ def main [] {
     record-cases
     root-cases
     if (which git tar zstd sha256sum | length) < 4 { print --stderr "worker.test: skipped the flow: needs git, tar, zstd"; return }
+
     flow-cases
 }

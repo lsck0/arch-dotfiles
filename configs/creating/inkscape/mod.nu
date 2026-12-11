@@ -24,6 +24,7 @@ def start-screen-set [file: path]: nothing -> bool {
 export def link [cfg: record] {
     if (which inkscape | is-empty) { return [] }
     let preferences = xdg config inkscape preferences.xml
+
     [
         (step start-screen-off $preferences --done=(start-screen-set $preferences))
         (if $cfg.mcp {
@@ -36,6 +37,7 @@ export def link [cfg: record] {
 # inkscape reads the first group of an id, so the boot group goes into an options group the file already has
 export def start-screen-off [file: path]: nothing -> nothing {
     let text = if ($file | path exists) { open --raw $file } else { $PREFERENCES_EMPTY }
+
     let edited = if $text =~ 'id="boot"' {
         $text | str replace --regex '(id="boot")' '$1 enabled="0"'
     } else if $text =~ $OPTIONS_OPEN {
@@ -43,5 +45,6 @@ export def start-screen-off [file: path]: nothing -> nothing {
     } else {
         $text | str replace --regex '(</inkscape>\s*)$' $"  <group id=\"options\">\n    ($START_SCREEN_OFF)\n  </group>\n$1"
     }
+
     $edited | save --force $file
 }

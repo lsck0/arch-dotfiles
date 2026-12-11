@@ -124,6 +124,7 @@ BarWidget {
 
   Connections {
     target: panel
+
     function onVisibleChanged() {
       root.alertsShowAll = false
       root.clientsShowAll = false
@@ -137,6 +138,7 @@ BarWidget {
 
   // the devices offload lets in without asking (offload trust), read while the panel shows; a row revokes its device
   property var offloadTrusted: []
+
   JsonProcess {
     id: trustProc
     command: [Paths.bin("offload"), "trust", "--json"]
@@ -147,6 +149,7 @@ BarWidget {
   property var vpn: ({ available: false, state: "off" })
   readonly property bool vpnUp: vpn.available === true && vpn.state === "on"
   readonly property bool vpnOffered: vpn.available === true && vpn.state === "off"
+
   JsonProcess {
     id: vpnProc
     command: [Paths.toggle("toggle-vpn.nu"), "get", "--json"]
@@ -158,6 +161,7 @@ BarWidget {
 
   Connections {
     target: ToggleEvents
+
     function onChanged(script) {
       if (script !== "toggle-vpn.nu") return
       // wg0 came or went: the closed panel's next poll may be minutes off
@@ -166,20 +170,13 @@ BarWidget {
     }
   }
 
-  Row {
+  BarTrigger {
     id: trigger
-    anchors.centerIn: parent
-    spacing: Style.spacing.xs
+    glyph: root.ok || !root.received ? "\u{f048d}" : "\u{f048e}"
+    glyphColor: root.ok && root.problemCount > 0 ? Colors.urgent : Colors.textDim
+    glyphGlow: root.ok && root.problemCount > 0
+    glowColor: Colors.urgent
 
-    Label {
-      anchors.verticalCenter: parent.verticalCenter
-      text: root.ok || !root.received ? "\u{f048d}" : "\u{f048e}"
-      color: root.ok && root.problemCount > 0 ? Colors.urgent : Colors.textDim
-      icon: true
-      font.pixelSize: Style.font.icon
-      layer.enabled: Style.fx.glow > 0 && root.ok && root.problemCount > 0
-      layer.effect: Glow { shadowColor: Colors.urgent }
-    }
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.ok && root.problemCount > 0
@@ -188,6 +185,7 @@ BarWidget {
       layer.enabled: Style.fx.glow > 0
       layer.effect: Glow { shadowColor: Colors.urgent }
     }
+
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.ok && root.mcPlayers > 0
@@ -196,6 +194,7 @@ BarWidget {
       icon: true
       font.pixelSize: Style.font.icon
     }
+
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.ok && root.mcPlayers > 0
@@ -303,13 +302,11 @@ BarWidget {
           width: (serviceGrid.width - serviceGrid.columnSpacing * (serviceGrid.columns - 1)) / serviceGrid.columns
           height: tileName.implicitHeight + Style.spacing.xs * 2
 
-          Rectangle {
-            anchors.fill: parent
-            anchors.leftMargin: -Style.spacing.xs
-            radius: Style.shape.data
-            color: tile.activeFocus ? Style.focusFill
-              : tileMouse.containsMouse && tile.modelData.url ? Style.hoverFill : "transparent"
-            Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+          RowHighlight {
+            owner: tile
+            clickable: !!tile.modelData.url
+            rightMargin: 0
+            onClicked: root.open(tile.modelData.url)
           }
           Row {
             anchors.left: parent.left
@@ -330,13 +327,6 @@ BarWidget {
               elide: Text.ElideRight
               color: tile.down ? Colors.urgentText : tile.asleep ? Colors.textDim : Colors.menu.text
             }
-          }
-          MouseArea {
-            id: tileMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: tile.modelData.url ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: root.open(tile.modelData.url)
           }
         }
       }
@@ -369,18 +359,22 @@ BarWidget {
           : root.labFault ? root.error : root.vpnUp ? "VPN up, lab unreachable" : "Unreachable"
         alert: root.received
       }
+
       LinkStat {
         visible: !root.ok && root.updatedMs > 0
         label: "Last answer"
         value: Qt.formatDateTime(new Date(root.updatedMs), Util.dayFormat + " " + Util.timeFormat)
       }
+
       PanelSeparator { visible: vpnRow.visible }
+
       PanelRow {
         id: vpnRow
         width: parent.width
         visible: root.received && !root.ok && root.error !== "source" && !root.labFault && root.vpnOffered
         glyph: "\u{f0582}"   // md-vpn
         label: "Connect homelab VPN"
+
         onActivated: {
           Quickshell.execDetached([Paths.toggle("toggle-vpn.nu"), "on"])
           root.closePanel()
@@ -400,6 +394,7 @@ BarWidget {
           spacing: Style.spacing.sm
 
           PanelSectionHeader { text: "Alerts"; foreground: Colors.urgent }
+
           Repeater {
             model: root.alertsShown
             delegate: LinkStat {
@@ -411,6 +406,7 @@ BarWidget {
               alert: true
             }
           }
+
           PanelRow {
             visible: root.alertsShown.length < root.lab.alerts.length
             width: parent.width
@@ -418,6 +414,7 @@ BarWidget {
             trailing: "+" + (root.lab.alerts.length - root.alertsShown.length)
             onActivated: root.alertsShowAll = true
           }
+
           PanelSeparator {}
         }
 
@@ -425,6 +422,7 @@ BarWidget {
           text: "Host"
           suffix: root.lab.host.uptimeH === null || root.lab.host.uptimeH === undefined ? "" : ":: up " + Util.span(root.lab.host.uptimeH * 60)
         }
+
         GaugeRow {
           label: "CPU"
           value: root.num(root.lab.host.cpuPct, "%")
@@ -433,6 +431,7 @@ BarWidget {
           tint: Util.level(Number(root.lab.host.cpuPct) || 0, Util.loadThresholds)
           url: root.lab.links.proxmox
         }
+
         GaugeRow {
           label: "Memory"
           value: root.memKnown ? Math.round(root.memFraction * 100) + "%" : "--"
@@ -444,6 +443,7 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "Storage" }
+
         GaugeRow {
           label: "NAS free"
           value: root.sizeOf(root.lab.storage.nasFreeGb, root.lab.storage.nasTotalGb)
@@ -451,6 +451,7 @@ BarWidget {
           alert: root.nasKnown && 1 - root.nasUsedFraction < root.nasFreeAlertBelow
           url: root.lab.links.nas
         }
+
         GaugeRow {
           label: "Disks OK"
           value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
@@ -460,6 +461,7 @@ BarWidget {
           alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
           url: root.lab.links.dashboard
         }
+
         LinkStat {
           label: "Last backup"
           value: root.lab.storage.backupAgeMin === null || root.lab.storage.backupAgeMin === undefined
@@ -470,11 +472,13 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "Traffic" }
+
         LinkStat {
           label: "Internal / public"
           value: root.num(root.lab.traffic.internalRps) + " / " + root.num(root.lab.traffic.externalRps, " req/s")
           url: root.lab.links.dashboard
         }
+
         LinkStat {
           label: "Server errors"
           value: root.num(root.lab.traffic.errorRps, " req/s")
@@ -500,6 +504,7 @@ BarWidget {
             ClientList { width: clientGrid.cellWidth; title: "Asking for"; rows: root.lab.clients.hosts || [] }
             ClientList { width: clientGrid.cellWidth; title: "How it went"; rows: root.lab.clients.traffic || [] }
           }
+
           PanelRow {
             visible: !root.clientsShowAll && root.clientRowsMax > root.rowsShownMax
             width: parent.width
@@ -516,6 +521,7 @@ BarWidget {
 
           PanelSeparator {}
           PanelSectionHeader { text: "Minecraft" }
+
           Repeater {
             model: root.mcAwake
             delegate: Item {
@@ -573,6 +579,7 @@ BarWidget {
               }
             }
           }
+
           Label {
             visible: root.mcAsleep > 0
             text: root.mcAsleep + " sleeping"
@@ -582,11 +589,13 @@ BarWidget {
         }
 
         PanelSeparator {}
+
         PanelSectionHeader {
           text: "Services"
           suffix: ":: " + root.upCount + "/" + root.monitored.length + " up"
             + (root.asleepCount > 0 ? ", " + root.asleepCount + " asleep" : "")
         }
+
         LinkStat {
           visible: root.downServices.length > 0
           label: "Down"
@@ -608,6 +617,7 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "Offload :: trusted" }
+
         Repeater {
           model: root.offloadTrusted
           delegate: PanelRow {

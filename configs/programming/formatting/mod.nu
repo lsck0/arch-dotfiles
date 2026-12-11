@@ -9,6 +9,7 @@ export const meta = {
 export def link [cfg: record] {
     let latexindent = xdg config latexindent latexindent.yaml
     let rustup = $env.RUSTUP_HOME? | default ($nu.home-dir | path join .rustup)
+
     [
         (exec rustfmt-nightly [rustup toolchain install nightly --profile minimal --component rustfmt]
             --creates ($rustup | path join toolchains nightly-x86_64-unknown-linux-gnu bin rustfmt) --network)

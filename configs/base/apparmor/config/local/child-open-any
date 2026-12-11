@@ -7,3 +7,5 @@ deny @{ldd_path} x,
 deny @{bin}/{systemd-run,run0,sudo,sudoedit,doas,pkexec,su,runuser,setpriv,setsid,nohup,nice,ionice,chrt} x,
 deny @{bin}/{taskset,timeout,stdbuf,flock,script,xargs,find,watch,unshare,nsenter,bwrap,flatpak-spawn} x,
 deny @{bin}/{systemctl,busctl,gdbus,hyprctl,uwsm,app2unit,gdb,strace,ltrace,ssh} x,
+# firefox and chromium go to child-open-strict; these close the same escape for the rest reaching this profile
+deny @{bin}/{nu,nvim,vim,vi,tmux,git,make,cmake,ninja,sqlite3,ghostty,kitty,alacritty,foot,neovide,xdg-terminal-exec} x,

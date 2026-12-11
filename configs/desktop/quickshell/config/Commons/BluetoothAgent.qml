@@ -26,6 +26,7 @@ Singleton {
   readonly property var requestDevice: request && !needsAnswer
     ? Bluetooth.devices.values.find(d => d.dbusPath === request.device) || null // qmllint disable missing-property
     : null
+
   Connections {
     target: root.requestDevice
     ignoreUnknownSignals: true
@@ -59,6 +60,7 @@ Singleton {
         if (root.viewers === 0) Quickshell.execDetached(Paths.ipcCall("bar", "open", "network"))
       }
     }
+
     onExited: {
       root.request = null
       if (root.wanted) restart.restart()

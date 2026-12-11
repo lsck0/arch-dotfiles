@@ -18,6 +18,7 @@ QtObject {
 
   function handle(event) {
     var key = event.key, modifiers = event.modifiers
+
     if (key === Qt.Key_Escape) root.escaped()
     else if (key === Qt.Key_Up || Util.isPrev(key, modifiers)) root.stepped(-1)
     else if (key === Qt.Key_Down || Util.isNext(key, modifiers)) root.stepped(1)
@@ -31,6 +32,7 @@ QtObject {
     else if (key === Qt.Key_Backspace) root.filterEdited(root.filter.slice(0, -1))
     else if (Util.printable(event.text)) root.filterEdited(root.filter + event.text)
     else return false
+
     return true
   }
 }

@@ -15,18 +15,23 @@ def --wrapped main [target, ...args]: nothing -> nothing {
     # untyped: a wrapped main gets a leading - word (--help) as a glob, which a string parameter refuses
     let target = $target | into string
     if $target in ["-h" "--help"] { print $"usage: sshk [user@]<host> [ssh args...]: knock, then ssh to the hidden port ($PORT)"; return }
+
     let config = ^ssh -G $target | lines | split column --number 2 " " key value
     let host = $config | where key == hostname | get 0.value
+
     # a host with its own Port in ~/.ssh/config keeps it; ssh -G cannot tell an explicit 22 from the default
     let own_port = $config | where key == port | get 0.value
     let port = if $own_port == $SSH_DEFAULT_PORT { $PORT } else { $own_port }
+
     for _ in 1..$KNOCK_TRIES {
         ^knock -4 $host ...($KNOCK | each { into string })
         if (do { ^nc -4 -z -w $PROBE_TIMEOUT_S $host $port } | complete).exit_code == 0 { break }
     }
+
     let keys = [($REPO | path join configs secrets keys ssh/private.asc) ($nu.home-dir | path join .ssh id_ed25519_sk)]
         | where { secret-is-plaintext $in }
     let ids = $keys | each { [-i $in] } | flatten
     let only = if ($keys | is-empty) { [] } else { [-o IdentitiesOnly=yes] }
+
     exec ssh -4 -p $port ...$ids ...$only $target ...$args
 }

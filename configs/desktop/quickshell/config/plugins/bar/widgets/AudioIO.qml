@@ -16,6 +16,7 @@ BarWidget {
   readonly property bool live: panel.shown
   property int routingStreamId: -1
   readonly property bool deafened: muted && micMuted
+
   function toggleMute() {
     if (sink && sink.audio) sink.audio.muted = !sink.audio.muted
   }
@@ -192,6 +193,7 @@ BarWidget {
         width: parent.width
         glyph: "\u{f1049}"
         label: "Patchbay (qpwgraph)"
+
         onActivated: {
           root.closePanel()
           Quickshell.execDetached(["uwsm-app", "--", "qpwgraph"])

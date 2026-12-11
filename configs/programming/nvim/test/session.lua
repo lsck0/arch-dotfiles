@@ -163,8 +163,10 @@ local function push_start()
 end
 
 local ok, err = xpcall(checks_run, debug.traceback)
+
 if not ok then
     report("session: runs", false, "no error", err)
     finish()
 end
+
 push_start()

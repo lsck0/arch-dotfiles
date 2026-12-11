@@ -44,14 +44,17 @@ export def theme-custom [p: record]: nothing -> list<list<string>> {
     let bg = if $p.light == "1" { $p.bg_conditioned } else {
         $p.bg_conditioned | hex-to-rgb | tone-map --lo $DARK_FLOOR --hi 1.0 | rgb-to-hex --prefix "#"
     }
+
     let bg_rgb = $bg | hex-to-rgb
     let fg_rgb = $p.fg | hex-to-rgb
     let surface = mix $bg_rgb $fg_rgb $BLENDS.selection_bg
+
     let rgb = $BLENDS | items {|k, t|
         let floor = $TEXT_FLOORS | get --optional $k
         [$k (if $floor == null { mix $bg_rgb $fg_rgb $t } else { text-blend $bg_rgb $fg_rgb $surface $t $floor })]
     } | into record
     let s = $rgb | update cells { rgb-to-hex --prefix "#" | str lowercase }
+
     [
         [sidebar_bg reset] [panel_bg reset] [active_row_bg $s.active_row_bg] [selection_bg $s.selection_bg]
         [accent $p.c4] [red $p.c1] [green $p.c2] [surface_dim $s.surface_dim] [surface0 $s.surface0]
@@ -63,6 +66,7 @@ export def theme-custom [p: record]: nothing -> list<list<string>> {
 def config-text [cfg: record]: nothing -> string {
     let source = open --raw config/config.toml | text-render {PREFIX: $cfg.prefix, SIDEBAR_WIDTH: $cfg.sidebar_width}
     let p = palette-load
+
     if $p == null { return $source }
     let block = theme-custom $p | each {|kv| $'($kv.0) = "($kv.1)"' } | prepend "[theme.custom]" | str join "\n"
     $source | str replace --regex $BLOCK $"${1}($block)\n${2}"

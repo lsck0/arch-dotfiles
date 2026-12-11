@@ -17,6 +17,7 @@ def flux-toolchain []: nothing -> any {
     let channel = $spec.channel
     let rustup = $env.RUSTUP_HOME? | default ($nu.home-dir | path join .rustup)
     let marker = $rustup | path join toolchains $"($channel)-($TRIPLE)" lib rustlib $"manifest-llvm-tools-preview-($TRIPLE)"
+
     (exec $"flux-toolchain ($channel)" [rustup toolchain install $channel --profile minimal --component ($spec.components | str join ',')]
         --creates $marker --undo [rustup toolchain uninstall $channel] --network)
 }
@@ -24,6 +25,7 @@ def flux-toolchain []: nothing -> any {
 export def link [cfg: record] {
     # cargo-kani would run its whole first-time setup just to print its version
     let kani = package-version kani
+
     [
         (desktop-override tla-toolbox.desktop {
             desktop-set {Version: "1.5", Categories: "Development;IDE;"}

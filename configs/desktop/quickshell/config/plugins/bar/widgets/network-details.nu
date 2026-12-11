@@ -21,6 +21,7 @@ def main [] {
         | where state == connected and type in $DEVICE_TYPES
         | get name
     let device = default-route-device $devices
+
     if $device == null {
         {connected: false, connectivity: $connectivity} | to json -r | print
         return

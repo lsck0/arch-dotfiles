@@ -11,6 +11,8 @@ Item {
   id: root
 
   property bool opened: false
+  // the window runs without the shell (settings-only.qml): closing quits it, and shell panels cannot open
+  property bool standalone: false
   property bool picking: false
   property string query: ""
   property string pane: "sections"
@@ -32,6 +34,11 @@ Item {
   property var dotStatus: null
   property var driftChoice: ({})
   property string confirmId: ""
+  // closing the standalone window with unapplied changes asks first
+  property bool discardArmed: false
+  // a confirm this soon after its arm is the same double click, not a decision
+  property double armedAtMs: 0
+  readonly property int armSettleMs: 400
 
   property var pending: ({})
   property var errors: ({})
@@ -43,7 +50,7 @@ Item {
   readonly property int exitSystemPending: 3
   // what can raise a password prompt: the panel lets go of the keyboard for these only, a plain dot set keeps it
   readonly property bool promptPossible: (setProc.running && setProc.prompts) || systemApplyProc.running || toggleProc.running
-    || systemProc.running
+    || (systemProc.running && systemProc.prompts)
   property string notice: ""
   property bool noticeIsError: false
   property bool updateArmed: false
@@ -52,7 +59,7 @@ Item {
 
   readonly property string dot: Paths.bin("dot")
   // the query scored once, shared by the section counts and the rows
-  readonly property var found: Schema.search(modules, toggles, query, dotStatus, machine)
+  readonly property var found: Schema.search(modules, toggles, query, dotStatus, machine, standalone)
   readonly property var sections: Schema.sections(modules, toggles, query, dotStatus, machine, found)
   // room beside each list for its scroll bar, kept when the list fits so the rows never jump
   readonly property int barGutter: Style.spacing.xs + Style.spacing.xxs * 3
@@ -73,10 +80,12 @@ Item {
     if (cursorRow.kind === "action") return "run"
     if (cursorRow.kind === "drift") return root.choiceOf(cursorRow)
     if (cursorRow.kind === "option" && cursorRow.option.type !== "fixed") return root.expandedId ? "pick" : "edit"
+
     return ""
   }
 
   readonly property var hints: {
+    if (root.discardArmed) return [["Y/ENTER", "discard " + root.queued.length + " changes"], ["CTRL+S", "apply"], ["N/ESC", "keep"]]
     var out = [["TAB", "pane"], ["TYPE", root.expandedId ? "filter" : "search"]]
     if (root.enterHint) out.push(["ENTER", root.enterHint])
     if (root.pane === "rows" && cursorRow && root.adjustable(cursorRow)) out.push(["</>", "change"])
@@ -87,6 +96,7 @@ Item {
     else if (root.systemPending) out.push(["CTRL+S", root.systemFull ? "apply" : "apply system"])
     out.push(["CTRL+SHIFT+U", root.updateArmed ? "confirm sync" : "update"])
     out.push(["ESC", root.confirmId ? "cancel" : root.editingId || root.expandedId ? "back" : root.query ? "clear" : "close"])
+
     return out
   }
 
@@ -106,8 +116,15 @@ Item {
     Qt.callLater(function () { keyCatcher.forceActiveFocus() })
   }
 
-  function close() {
-    root.endEdit(false)
+  // a draft left open counts as typed, as a click on another row keeps it; discard: the confirmed close of unapplied changes
+  function close(discard) {
+    root.endEdit(true)
+    if (root.standalone && root.queued.length > 0 && !discard) {
+      root.discardArmed = true
+      return
+    }
+
+    root.discardArmed = false
     root.expandedId = ""
     root.query = ""
     root.opened = false
@@ -215,17 +232,24 @@ Item {
     else root.setQuery(root.query + text)
   }
 
+  function arm() { root.armedAtMs = Date.now() }
+
+  function armSettled() { return Date.now() - root.armedAtMs >= root.armSettleMs }
+
   function update() { root.runSystem(Object.assign({ kind: "action" }, Schema.systemActions[0]), "") }
 
   // Ctrl+Shift+U runs a full sync only on a second press, so one stray keystroke never starts one
   function armOrUpdate() {
     if (root.updateArmed) {
+      if (!root.armSettled()) return
       root.updateArmed = false
       updateDisarm.stop()
       root.update()
       return
     }
+
     root.updateArmed = true
+    root.arm()
     root.say(root.updateArmedNotice, false)
     updateDisarm.restart()
   }
@@ -233,6 +257,7 @@ Item {
   Timer {
     id: updateDisarm
     interval: root.updateArmedMs
+
     onTriggered: {
       root.updateArmed = false
       if (root.notice === root.updateArmedNotice) root.notice = ""
@@ -250,26 +275,51 @@ Item {
 
   // a terminal action leaves the window for its terminal; reset overwrites a hand edit, so it asks twice
   function runSystem(row, choice) {
-    if (row.kind === "drift" && choice === "reset" && root.confirmId !== row.id) {
-      root.confirmId = row.id
-      return
+    if (row.kind === "drift" && choice === "reset") {
+      if (root.confirmId !== row.id) {
+        root.confirmId = row.id
+        root.arm()
+        return
+      }
+      if (!root.armSettled()) return
     }
+
     root.confirmId = ""
     var argv = Schema.systemCommand(root.dot, row, choice)
+
     if (row.terminal) {
       Quickshell.execDetached(Schema.terminalCommand(argv, argv.slice(1).join(" ")))
       root.close()
       return
     }
+
     if (systemProc.running) return
     systemProc.label = row.kind === "drift" ? choice + " " + row.target : row.name
+    // dot apply --user never asks for a password; dot module reset or adopt may write a system file
+    systemProc.prompts = row.kind === "drift"
     systemProc.command = argv
     systemProc.running = true
   }
 
-  function handleKey(key, text, modifiers) {
+  function handleKey(key, text, modifiers, autoRepeat) {
     var ctrl = (modifiers & Qt.ControlModifier) !== 0
     var row = root.pane === "rows" ? root.cursorRow : null
+
+    // a held key repeats into the second press of an armed confirm
+    if (autoRepeat && (root.confirmId || root.updateArmed || root.discardArmed)) return true
+
+    if (root.discardArmed) {
+      if (key === Qt.Key_Y || key === Qt.Key_Return || key === Qt.Key_Enter) {
+        root.revertQueued()
+        root.close(true)
+      } else if (ctrl && key === Qt.Key_S) {
+        root.discardArmed = false
+        root.applyQueued()
+      } else if (key !== Qt.Key_Shift) {
+        root.discardArmed = false
+      }
+      return true
+    }
 
     if (key === Qt.Key_Escape) {
       if (root.confirmId) root.confirmId = ""
@@ -280,20 +330,25 @@ Item {
       else root.close()
       return true
     }
+
     if (root.editingId) {
       if (key !== Qt.Key_Up && key !== Qt.Key_Down && key !== Qt.Key_Tab && key !== Qt.Key_Backtab) return false
       root.endEdit(true)
     }
+
     if (Util.isWordDelete(key, modifiers)) {
       if (root.expandedId) root.filterChoices(Util.wordDelete(root.choiceQuery))
       else if (root.query) root.setQuery(Util.wordDelete(root.query))
       return true
     }
+
     if ((ctrl && key === Qt.Key_V) || (key === Qt.Key_Insert && (modifiers & Qt.ShiftModifier))) {
       root.paste()
       return true
     }
+
     var step = key === Qt.Key_Up || Util.isPrev(key, modifiers) ? -1 : key === Qt.Key_Down || Util.isNext(key, modifiers) ? 1 : 0
+
     if (ctrl && step === 0) {
       if (key === Qt.Key_S) root.applyQueued()
       else if (key === Qt.Key_Z) root.revertQueued()
@@ -305,6 +360,7 @@ Item {
       else return false
       return true
     }
+
     if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
       root.expandedId = ""
       root.pane = root.pane === "rows" ? "sections" : "rows"
@@ -336,6 +392,7 @@ Item {
       else return false
       return true
     }
+
     if (vertical !== 0) {
       root.expandedId = ""
       root.moveRow(vertical)
@@ -352,6 +409,7 @@ Item {
     } else {
       return root.typeKey(key, text)
     }
+
     return true
   }
 
@@ -360,10 +418,12 @@ Item {
       if (root.query) root.setQuery(root.query.slice(0, -1))
       return true
     }
+
     if (Util.printable(text)) {
       root.setQuery(root.query + text)
       return true
     }
+
     return false
   }
 
@@ -380,10 +440,12 @@ Item {
   // a switch toggle goes on with Right and off with Left, as a bool option does; a multi-state one steps to its next
   function adjust(row, direction) {
     if (!root.adjustable(row)) return false
+
     if (row.kind === "toggle") {
       if (!Schema.toggleIsSwitch(row.toggle) || row.toggle.on !== direction > 0) root.runToggle(row.toggle)
       return true
     }
+
     if (row.kind === "drift") {
       let at = Schema.driftChoices.indexOf(root.choiceOf(row))
       let n = Schema.driftChoices.length
@@ -391,7 +453,9 @@ Item {
       root.confirmId = ""
       return true
     }
+
     root.change(row, Schema.adjusted(row.option, root.valueOf(row), direction))
+
     return true
   }
 
@@ -426,16 +490,19 @@ Item {
     if (!root.editingId) return
     var row = root.rowById(root.editingId)
     root.editingId = ""
+
     if (commit && row && row.option.type !== "list") {
       let value = Schema.fromText(row.option, root.draft)
       if (value !== undefined) root.change(row, value)
       else root.errors = Util.mapSet(root.errors, row.id, "not a valid " + row.option.type + ": " + root.draft)
     }
+
     keyCatcher.forceActiveFocus()
   }
 
   function submitEdit() {
     var row = root.rowById(root.editingId)
+
     if (row && row.option.type === "list" && root.draft.trim() !== "") {
       let entry = Schema.listEntry(row.option, root.draft)
       if (entry === undefined) {
@@ -457,10 +524,12 @@ Item {
     if (root.expandedId === row.id && option.type !== "multi" && option.type !== "sequence") root.expandedId = ""
     if (Schema.equal(value, root.valueOf(row)) && !(row.id in root.errors)) return
     root.errors = Util.mapWithout(root.errors, row.id)
+
     if (option.apply !== "live" && Schema.equal(value, option.value)) {
       root.pending = Util.mapWithout(root.pending, row.id)
       return
     }
+
     root.pending = Util.mapSet(root.pending, row.id, { value: value, option: option })
     if (option.apply === "live") root.enqueue([row.id])
   }
@@ -511,6 +580,7 @@ Item {
       root.finishBatch()
       return
     }
+
     var id = root.queue[0]
     root.queue = root.queue.slice(1)
     var entry = root.pending[id]
@@ -532,12 +602,14 @@ Item {
     var entry = root.pending[id]
     if (!entry) return
     var current = entry.reset === true || Schema.equal(entry.value, value)
+
     // a user option's module waiting on its packages ends 3 as well, and no system apply settles that
     if (exitCode === root.exitSystemPending && entry.option.scope === "machine") {
       root.systemPending = true
       root.batch.system = true
       if (entry.option.apply === "apply") root.systemFull = true
     }
+
     if (exitCode === 0 || exitCode === root.exitSystemPending) {
       entry.option.value = value
       if (current) root.pending = Util.mapWithout(root.pending, id)
@@ -558,11 +630,13 @@ Item {
     else if (done.applied.length > 0) dotStatusProc.run()
     if (done.applied.length === 0 && done.failed === 0 && done.notes.length === 0) return
     var parts = []
+
     if (done.applied.length > 0) {
       let needs = Schema.strongestApply(done.applied)
       parts.push("applied " + done.applied.length
         + (needs === "relogin" ? ", log out and back in to finish" : needs === "reboot" ? ", reboot to finish" : ""))
     }
+
     if (done.failed > 0) parts.push(done.failed + " failed, see the marked options")
     root.say(parts.concat(done.notes).join("; "), done.failed > 0)
   }
@@ -575,6 +649,7 @@ Item {
       toggleProc.running = true
     }
   }
+
   function runToggle(toggle) {
     root.busyToggles = Util.mapSet(root.busyToggles, toggle.name, true)
     if ((toggleProc.running && toggle.name === toggleProc.name) || root.toggleQueue.items.indexOf(toggle.name) >= 0) return
@@ -664,6 +739,7 @@ Item {
   CollectedProcess {
     id: systemProc
     property string label: ""
+    property bool prompts: false
     onExited: function (exitCode) {
       root.systemSay(systemProc, exitCode, systemProc.label + " done", systemProc.label)
     }
@@ -761,7 +837,7 @@ Item {
       focus: true
 
       Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) { event.accepted = root.handleKey(event.key, event.text, event.modifiers) }
+      Keys.onPressed: function (event) { event.accepted = root.handleKey(event.key, event.text, event.modifiers, event.isAutoRepeat) }
 
       FadedList {
         id: sectionList

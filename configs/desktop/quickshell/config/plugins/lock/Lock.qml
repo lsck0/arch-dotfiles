@@ -38,6 +38,7 @@ Item {
   readonly property int fprintRoundsMax: 5
   // desktop/hyprland's dpms.nu reports the outputs through the lock IPC target
   property bool screensOn: true
+
   readonly property string keyStatus: {
     if (pamU2f.active) return root.keyCue !== "" ? root.keyCue : "waiting for key"
     if (pamPw.active) return "verifying"
@@ -47,8 +48,10 @@ Item {
     if (root.keyMode) return retries !== "" ? "security key PIN :: " + retries : "security key PIN"
     // a finger round that timed out, or was stopped by typing, is no longer listening; past the last round it stays off
     if (root.fprintAvailable) return root.fprintPaused ? "fingerprint paused" : "fingerprint off"
+
     return ""
   }
+
   // ESC rearms it: the hints name the key, the status only the state
   readonly property bool fprintPaused: root.fprintAvailable && !pamFprint.active && root.fprintRounds < root.fprintRoundsMax
   property string statsText: ""
@@ -56,6 +59,7 @@ Item {
   readonly property string notesDir: Paths.state + "/notifications"
   readonly property int notesShown: 3
   property var notes: []
+
   // a playing player only, the bar's first, then from its list so a plasma-browser-integration twin matches the bar
   readonly property var player: {
     var shown = MediaState.player
@@ -83,10 +87,12 @@ Item {
       root.fprintArm()
       return
     }
+
     if (root.locked) {
       if (sessionLock.locked) return
       root.locked = false
     }
+
     root.lockedAtMs = Date.now()
     root.notes = []
     root.authError = false
@@ -156,11 +162,13 @@ Item {
   function submitPin() {
     if (!root.locked || !root.keyMode || pamU2f.active || retriesProc.running) return
     if (!root.activeField || root.activeField.text.length === 0) return
+
     if (root.activeField.text.length < root.pinLengthMin) {
       root.keyNote = "PIN too short"
       root.clearFields()
       return
     }
+
     root._pin = root.activeField.text
     root.clearFields()
     root.keyNote = ""
@@ -185,13 +193,16 @@ Item {
     root.keyNote = ""
     root.fprintRounds = 0
     root.fprintDisarm()
+
     if (root.locked) {
       root.screensOn = true
       keyProbe.running = true
       fprintProbe.running = true
     }
+
     Quickshell.execDetached(root.locked ? ["install", "-D", "-m", "600", "/dev/null", root.lockMarker] : ["rm", "-f", root.lockMarker])
   }
+
   Component.onCompleted: markerProbe.running = true
 
   Process {
@@ -227,12 +238,14 @@ Item {
     id: pamPw
     config: "quickshell-lock"
     onResponseRequiredChanged: if (responseRequired) respond(root._pw)
+
     // pam_faillock says why a right password is refused (locked, minutes left), as info and in two messages
     onPamMessage: {
       if (responseRequired || message === "") return
       var line = String(message).replace(/\s+/g, " ").trim()
       root.keyNote = root.keyNote !== "" ? root.keyNote + " " + line : line
     }
+
     onCompleted: function(result) {
       if (result === PamResult.Success) root.unlock()
       else root.fail()
@@ -249,19 +262,23 @@ Item {
   PamContext {
     id: pamU2f
     config: "quickshell-lock-u2f"
+
     onPamMessage: {
       if (!responseRequired) {
         if (messageIsError) root.keyNote = message
         else root.keyCue = message
         return
       }
+
       if (root._pin === "") {
         root.keyFail("security key asked twice")
         return
       }
+
       respond(root._pin)
       root._pin = ""
     }
+
     onCompleted: function(result) {
       if (result === PamResult.Success) root.unlock()
       else if (root.keyMode) root.keyFail("security key failed")
@@ -276,12 +293,14 @@ Item {
   PamContext {
     id: pamFprint
     config: "quickshell-lock-fprint"
+
     // fprintd's prompt is a help sentence: the status already says the finger is ready; other cues as terse states
     onPamMessage: {
       if (responseRequired) return
       var cue = String(message).trim()
       root.fprintCue = /^(place|swipe)\b/i.test(cue) ? "" : cue.toLowerCase().replace(/[.!]+$/, "")
     }
+
     onCompleted: function(result) {
       active = false
       if (result === PamResult.Success) root.unlock()
@@ -355,6 +374,7 @@ Item {
     running: root.locked && root.screensOn
     repeat: true
     triggeredOnStart: true
+
     onTriggered: {
       if (!statsProc.running) statsProc.running = true
       notesProc.run()
@@ -376,6 +396,7 @@ Item {
     running: root.locked && root.screensOn
     repeat: true
     triggeredOnStart: true
+
     onTriggered: {
       var now = new Date()
       root.clockText = Qt.formatDateTime(now, root.clockFormat)
@@ -516,15 +537,18 @@ Item {
               enabled: root.locked
               readOnly: pamPw.active
               background: null
+
               onTextEdited: {
                 root.authError = false
                 root.fprintDisarm()
               }
+
               onAccepted: {
                 root.activeField = pwField
                 if (root.keyMode) root.submitPin()
                 else root.submit()
               }
+
               Keys.onEscapePressed: {
                 if (root.keyMode) root.keyModeLeave()
                 else {

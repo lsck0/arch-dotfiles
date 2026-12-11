@@ -62,22 +62,28 @@ const DROPINS = "/etc/tlp.d"
 
 export def system [cfg: record] {
     if $cfg.charge_start >= $cfg.charge_stop { error make {msg: "tlp: charge_start must be below charge_stop"} }
+
     let restart = unit-restart tlp.service
+
     let conf = if $env.FORM_FACTOR? == "laptop" {
         let values = {
             START: $cfg.charge_start, STOP: $cfg.charge_stop, USB_DENYLIST: (validity-sensor-ids | str join ' ')
             MAX_PERF_ON_BAT: $cfg.battery_max_perf_percent, PROFILE_ON_AC: $cfg.platform_profile_ac
             PROFILE_ON_BAT: $cfg.platform_profile_battery
         }
+
         file-render config/bat.tlp.conf /etc/tlp.conf $values --then $restart
     } else {
         file-render config/ac-only.tlp.conf /etc/tlp.conf {ENERGY_PERF_POLICY: $cfg.energy_perf_policy} --then $restart
     }
+
     # bat.tlp.conf sets BAT0; any other battery (a second one, or a laptop whose only one is BAT1) gets the same
     let batteries = if $env.FORM_FACTOR? == "laptop" {
         glob /sys/class/power_supply/BAT* | path basename | where $it != BAT0 | sort
     } else { [] }
+
     let thresholds = $batteries | each {|b| $"START_CHARGE_THRESH_($b)=($cfg.charge_start)\nSTOP_CHARGE_THRESH_($b)=($cfg.charge_stop)\n" }
+
     [
         (unit-enable tlp.service --now)
         $conf

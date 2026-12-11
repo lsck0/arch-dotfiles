@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Fluxer's voice call for the quickshell widget, pushed by a page script over CDP, in the Discord plugin's shape.
 
+const REPO = path self | path expand | path dirname --num-levels 5
+use ($REPO | path join scripts lib state.nu) [save-atomic]
+
 export const DEVTOOLS_PORT = 9234
 const BINDING = "qsFluxerVoice"
 const STATE_FILE = "quickshell-fluxer-voice.json"
@@ -93,12 +96,6 @@ const PAGE_SCRIPT = '
 })();
 '
 
-def state-write [path: path, text: string]: nothing -> nothing {
-    let tmp = $"($path).tmp"
-    $text | save --force --raw $tmp
-    mv --force $tmp $path
-}
-
 # Who listens on DEVTOOLS_PORT: none, own (ss names the process, which it does only for this uid's), or foreign.
 export def listener-owner [port: int]: nothing -> string {
     let r = ^ss -ltnpH $"sport = :($port)" | complete
@@ -121,16 +118,20 @@ def refuse [mark: path, why: string]: nothing -> nothing {
 def debugger-url [mark: path]: nothing -> any {
     let owner = listener-owner $DEVTOOLS_PORT
     if $owner == foreign { refuse $mark $"127.0.0.1:($DEVTOOLS_PORT) is held by another user's process" }
+
     if $owner == none {
         rm --force $mark
         return null
     }
+
     let pages = try { http get --max-time 3sec $"http://127.0.0.1:($DEVTOOLS_PORT)/json/list" } catch { null }
     let page = $pages | default [] | where type == "page" | get --optional 0
+
     if $page == null { return null }
     let url = $page.webSocketDebuggerUrl? | default ""
     if not ($url | str starts-with $DEBUGGER_PREFIX) { refuse $mark $"its debugger url ($url | to nuon) is not on ($DEBUGGER_PREFIX)" }
     rm --force $mark
+
     $url
 }
 
@@ -150,19 +151,22 @@ def main [] {
     let state = $runtime | path join $STATE_FILE
     let mark = $runtime | path join $FOREIGN_MARK
     let url = debugger-url-wait $mark
+
     if $url == null { return }
+
     # the binding survives reloads; the new-document script covers later documents, the evaluate the open one
     let init = [
         {id: 1, method: "Runtime.addBinding", params: {name: $BINDING}}
         {id: 2, method: "Page.addScriptToEvaluateOnNewDocument", params: {source: $PAGE_SCRIPT}}
         {id: 3, method: "Runtime.evaluate", params: {expression: $PAGE_SCRIPT}}
     ] | each { to json --raw } | str join "\n"
+
     # -n keeps the socket open after the init lines; it ends when Fluxer closes it
     $"($init)\n" | ^websocat -n -B $FRAME_BYTES --text $url | lines | each {|line|
         let msg = try { $line | from json } catch { null }
         if $msg != null and $msg.method? == "Runtime.bindingCalled" and $msg.params?.name? == $BINDING {
-            state-write $state $msg.params.payload
+            $msg.params.payload | save-atomic $state
         }
     } | ignore
-    state-write $state '{"inVoice":false}'
+    '{"inVoice":false}' | save-atomic $state
 }

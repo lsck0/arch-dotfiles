@@ -112,6 +112,7 @@ def recolor [file: path, palette: string]: nothing -> bool {
     mkdir (wal)
     ^ln -sfn $file (wal wallpaper)
     $"($file)\n" | save --force (wal wallpaper_path)
+
     # a shell that is down shows the wal/wallpaper link when it starts
     if (which quickshell | is-not-empty) {
         let set = shell-call background set $file | complete
@@ -119,6 +120,7 @@ def recolor [file: path, palette: string]: nothing -> bool {
             print --stderr $"theme: quickshell background set: ($set.stderr | str trim)"
         }
     }
+
     if $palette == $DERIVED { derived-apply $file } else {
         # by path: wallust matches a name as a prefix, gruvbox-dark would also match gruvbox-dark-soft
         let theme = $THEMES | path join $"($palette).json"
@@ -126,6 +128,7 @@ def recolor [file: path, palette: string]: nothing -> bool {
         let font = open $theme | get font? | default ""
         if $switched and $font != "" { font-save {family: $font} }
     }
+
     $"($palette)\n" | save --force (wal $RECORD)
     not (request-pending)
 }
@@ -136,6 +139,7 @@ export def theme-serve []: nothing -> nothing {
     if $request == "" { return }
     let file = $request | lines | first
     let palette = $request | lines | get 1
+
     # a failed verb is the theme apply's own report; the run still succeeds, so dot-theme.service keeps a newer request
     try {
         if (recolor $file $palette) { ^nu --no-config-file $INTERNAL theme apply $file }
@@ -162,20 +166,26 @@ def request [wallpaper: string, palette: string, sync: bool, --pick]: nothing ->
     let file = if ($wallpaper | str contains "/") { $wallpaper } else {
         wallpaper-resolve $wallpaper | default { error make {msg: $"no wallpaper named ($wallpaper)"} }
     } | path expand
+
     if not ($file | path exists) { error make {msg: $"wallpaper not found: ($file)"} }
     if $pick { recent-record $file $palette }
     $"($file)\n($palette)\n(random uuid)\n" | save-atomic (request-file)
+
     if (do { ^systemctl --user cat $UNIT } | complete).exit_code != 0 {
         theme-serve
         return
     }
+
     # a start joins a running run and returns when it ends
     if not $sync { return }
+
     loop {
         let started = do { ^systemctl --user start $UNIT } | complete
+
         if $started.exit_code != 0 {
             error make {msg: $"wallpaper: switching to ($file) failed, journalctl --user -u ($UNIT)"}
         }
+
         if not (request-pending) { break }
     }
 }
@@ -201,9 +211,11 @@ export def wallpaper-pick []: nothing -> nothing {
     let picked = do { wallpaper-list | str join "\n" | ^$PICK } | complete
     if $picked.exit_code != 0 { error make {msg: ($picked.stderr | str trim | default --empty "no eligible wallpaper")} }
     let file = $picked.stdout | str trim
+
     if $file == "" {
         print "wallpaper: none picked"
         return
     }
+
     request --pick $file $DERIVED false
 }

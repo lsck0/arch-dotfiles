@@ -65,25 +65,30 @@ def parse(line: str) -> dict:
 
 def offline(app: str, name: str) -> None:
     note = f"{app} is not running, so this server has no tools. Start {app}, then reconnect this MCP server."
+
     empty = {
         "tools/list": {"tools": []},
         "resources/list": {"resources": []},
         "prompts/list": {"prompts": []},
         "ping": {},
     }
+
     for line in sys.stdin:
         request = parse(line)
         if "id" not in request:
             continue
         method = request.get("method", "")
+
         if method == "initialize":
             version = request.get("params", {}).get("protocolVersion", "2025-03-26")
+
             result = {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": name, "version": "offline"},
                 "instructions": note,
             }
+
             reply(request["id"], result=result)
         elif method in empty:
             reply(request["id"], result=empty[method])
@@ -99,9 +104,11 @@ def relay(url: str, headers: dict[str, str]) -> None:
 
     def post(line: str, quiet: bool = False) -> None:
         session = state["session"]
+
         request = urllib.request.Request(
             url, data=line.encode(), method="POST", headers=base | ({"Mcp-Session-Id": session} if session else {})
         )
+
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:
             state["session"] = response.headers.get("Mcp-Session-Id", state["session"])
             if response.status == 202:
@@ -164,8 +171,10 @@ def main() -> None:
     parser.add_argument("--name", default="gated")
     parser.add_argument("--url")
     parser.add_argument("command", nargs=argparse.REMAINDER)
+
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
+
     if not up(args.probe):
         offline(args.app, args.name)
     elif args.url:

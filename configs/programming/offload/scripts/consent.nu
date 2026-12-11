@@ -49,13 +49,17 @@ export def trust-revoke [device: string]: nothing -> nothing {
 
 def ask [request: record]: nothing -> nothing {
     let wait_ms = $CONSENT_WAIT / 1ms | into int
+
     let action = do {
         (^timeout ($CONSENT_WAIT / 1sec | into int) notify-send -a Offload -u critical -t $wait_ms
             -h $"string:lsck0-glyph:($GLYPH)" -A "once=Allow once" -A "always=Always allow this device" -A "deny=Deny"
             $"($request.device) wants to offload work" $"($request.verb) as ($request.user? | default '?')")
     } | complete | get stdout | str trim
+
     let decided = action-answer $action
+
     if $decided.trust { trust-add $request.device }
+
     {nonce: $request.nonce, answer: $decided.answer, time: (date now)} | to nuon | save-atomic (answer-file $request.device)
 }
 
@@ -67,6 +71,7 @@ def "main ask" []: nothing -> nothing {
             let answer = try { open (answer-file $request.device) } catch { null }
             if (request-pending $request $answer (date now)) { $request }
         } | compact
+
         if ($pending | is-empty) { return }
         for request in $pending { ask $request }
     }

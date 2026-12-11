@@ -3,27 +3,25 @@
 
 pkgname=bloodyad
 pkgver=2.5.7
-pkgrel=1
+pkgrel=2
 pkgdesc="Active Directory privilege escalation swiss army knife"
 arch=(x86_64)
 url="https://github.com/CravateRouge/bloodyAD"
 license=(MIT)
 depends=(python python-cryptography)
-makedepends=(python-build python-pip python-hatchling)
+makedepends=(python-build python-hatchling uv)
 optdepends=("krb5: For Kerberos authentication")
-source=("$pkgname-$pkgver.tar.gz::https://github.com/CravateRouge/bloodyAD/archive/v$pkgver.tar.gz")
-# v2.5.7, 2026-10-25
-sha256sums=(3d33e20ce3e21002709ccbf33d007af359a7eb6bf9c6d1c516eaf877ee97f319)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/CravateRouge/bloodyAD/archive/v$pkgver.tar.gz"
+    requirements.txt)
+sha256sums=(3d33e20ce3e21002709ccbf33d007af359a7eb6bf9c6d1c516eaf877ee97f319 # v2.5.7, 2026-10-25
+    6af5bb6cd07a821ec39eac16f6330d1591305c311118d3a42d02c287b0dea816)        # requirements.txt, resolved 2026-10-25
+
+# requirements.txt's resolve date; its hashes pin the files, this bounds what uv considers
+_exclude_newer="2026-10-25"
 
 _pyver=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 _pkgroot="/opt/bloodyad"
 _pylib="$_pkgroot/lib/python$_pyver/site-packages"
-_deps=(
-    "badldap>=0.7.7"
-    "winacl==0.1.9"
-    "asn1crypto==1.5.1"
-    "kerbad>=0.5.12"
-)
 
 build() {
     cd "$srcdir/bloodyAD-$pkgver"
@@ -34,15 +32,10 @@ package() {
     cd "$srcdir/bloodyAD-$pkgver"
     install -d "$pkgdir$_pylib"
 
-    python -m pip install \
-        --target="$pkgdir$_pylib" \
-        --no-compile \
-        "${_deps[@]}"
-    python -m pip install \
-        --target="$pkgdir$_pylib" \
-        --no-deps \
-        --no-compile \
-        dist/*.whl
+    export UV_CACHE_DIR="$srcdir/uv-cache"
+    uv pip install --python /usr/bin/python --target "$pkgdir$_pylib" --require-hashes --no-deps \
+        --only-binary :all: --exclude-newer "$_exclude_newer" -r "$srcdir/requirements.txt"
+    uv pip install --python /usr/bin/python --target "$pkgdir$_pylib" --no-index --no-deps dist/*.whl
 
     install -Dm755 /dev/stdin "$pkgdir/usr/bin/bloodyad" << EOF
 #!/bin/bash

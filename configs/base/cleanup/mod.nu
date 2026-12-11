@@ -30,6 +30,7 @@ def fetch-cache-rule [dir: string]: nothing -> string { $"e ($dir) - - - ($FETCH
 
 export def system [cfg: record] {
     let journal = {MAX_USE: $cfg.journal_max_use, RETENTION: $cfg.journal_retention}
+
     [
         (file-render config/journald-size.conf /etc/systemd/journald.conf.d/00-size.conf $journal
             --then (unit-restart systemd-journald.service))
@@ -43,12 +44,12 @@ export def link [cfg: record] {
     [
         (link-commands scripts/home-sweep.nu)
         (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule (cache-dir fetch)))
-        (unit-file services/home-sweep.service)
-        (unit-timer home-sweep.timer "Weekly home directory log sweep" --calendar weekly --delay 1h --enable --now)
+        (unit-timer home-sweep.timer "Weekly home directory log sweep" --service
+            --calendar weekly --delay 1h --enable --now)
         (if (which nix-collect-garbage | is-not-empty) {
             [
-                (unit-file services/nix-gc.service --values {DAYS: $cfg.nix_gc_days})
-                (unit-timer nix-gc.timer "Weekly nix store garbage collection" --calendar weekly --delay 1h --enable --now)
+                (unit-timer nix-gc.timer "Weekly nix store garbage collection" --service --values {DAYS: $cfg.nix_gc_days}
+                    --calendar weekly --delay 1h --enable --now)
             ]
         })
     ]

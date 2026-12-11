@@ -39,9 +39,12 @@ def vcp-read [bus: string]: nothing -> record {
 def vcp-max [connector: string, bus: string]: nothing -> int {
     let file = vcp-max-file $connector $bus
     let cached = try { open --raw $file | decode utf-8 | str trim | into int } catch { null }
+
     if $cached != null { return $cached }
+
     let got = vcp-read $bus
     if $got.exit_code != 0 { return $VCP_MAX_DEFAULT }
+
     let max = (vcp-parse $got.stdout).max
     vcp-max-save $connector $bus $max
     $max
@@ -51,10 +54,13 @@ def bus-map-refresh []: nothing -> table {
     let map = ^flock (ddc-lock) ddcutil detect --brief e> /dev/null | complete | get stdout
         | parse -r 'I2C bus:\s+\S*i2c-(?<bus>\d+)\s+DRM connector:\s+card\d+-(?<connector>\S+)'
         | select connector bus
+
     let file = bus-map-file
     $map | to tsv --noheaders | file-save-atomic $file
+
     let stale = glob ($file | path dirname | path join "ddc-vcp-max.*")
     if ($stale | is-not-empty) { rm -f ...$stale }
+
     $map
 }
 
@@ -80,8 +86,10 @@ def "main get" [connector: string] {
         print (backlight-percent)
         return
     }
+
     mut bus = bus-find $connector
     if $bus == null { exit 1 }
+
     mut vcp = vcp-read $bus
     if $vcp.exit_code != 0 {
         $bus = bus-map-refresh | where connector == $connector | get 0?.bus
@@ -89,6 +97,7 @@ def "main get" [connector: string] {
         $vcp = vcp-read $bus
         if $vcp.exit_code != 0 { exit 1 }
     }
+
     let got = vcp-parse $vcp.stdout
     vcp-max-save $connector $bus $got.max
     print (if $got.max > 0 { $got.cur * $PERCENT_MAX // $got.max } else { 0 })
@@ -96,12 +105,15 @@ def "main get" [connector: string] {
 
 def "main set" [connector: string, percent: int] {
     let percent = [0 ([$percent $PERCENT_MAX] | math min)] | math max
+
     if (backlight $connector) {
         ^brightnessctl -q -c backlight set $"($percent)%" o+e> /dev/null
         return
     }
+
     let bus = bus-find $connector
     if $bus == null { exit 1 }
+
     let raw = $percent * (vcp-max $connector $bus) // $PERCENT_MAX
     ^flock (ddc-lock) ddcutil --bus $bus --noverify --sleep-multiplier $SLEEP_MULTIPLIER setvcp $VCP_BRIGHTNESS $raw o+e> /dev/null
 }

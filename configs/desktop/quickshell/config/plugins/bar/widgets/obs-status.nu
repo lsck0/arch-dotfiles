@@ -63,6 +63,7 @@ export def request [socket: int, type: string, data: record = {}]: nothing -> an
     let id = random uuid
     socket-send $socket {op: $OP_REQUEST, d: {requestType: $type, requestId: $id, requestData: $data}}
     let deadline = (date now) + $REQUEST_TIMEOUT
+
     loop {
         let remaining = $deadline - (date now)
         if $remaining <= 0sec { return null }
@@ -105,6 +106,7 @@ export def socket-identify [socket: int, password: string]: nothing -> nothing {
     let reply = try { socket-recv } catch {|e|
         error make {msg: (if $e.msg == $ERROR_CLOSED { "obs-websocket closed the connection at identify (wrong password?)" } else { $e.msg })}
     }
+
     if $reply.op != $OP_IDENTIFIED { error make {msg: "identify rejected"} }
 }
 
@@ -174,16 +176,19 @@ def snapshot [socket: int]: nothing -> record {
 def command-apply [socket: int, line: string]: nothing -> bool {
     let message = try { $line | from json | into record } catch { return false }
     let cmd = $message.cmd? | default ""
+
     if $cmd in [toggleMute setInputVolume] {
         let source = $message.source? | default ""
         if $source == "" { return false }
         let input = $MUTE_SOURCES | get -o $source | default $source
+
         if $cmd == toggleMute {
             if (request $socket ToggleInputMute {inputName: $input}) == null {
                 print -e $"obs-status: ToggleInputMute\(($input)) rejected"
             }
             return true
         }
+
         let volume = try { $message.volume | into float } catch { return false }
         let volume = [([$volume 0.0] | math max) 1.0] | math min
         if (request $socket SetInputVolume {inputName: $input, inputVolumeMul: $volume}) == null {
@@ -192,6 +197,7 @@ def command-apply [socket: int, line: string]: nothing -> bool {
         # the widget already moved its fader; a re-poll would fight a live drag
         return false
     }
+
     let entry = $COMMANDS | get -o $cmd
     if $entry == null { return false }
     if $cmd == toggleRecord { recording-profile $socket }
@@ -200,6 +206,7 @@ def command-apply [socket: int, line: string]: nothing -> bool {
         {($entry.1): ($message.scene | into string)}
     }
     if (request $socket $entry.0 $data) == null { print -e $"obs-status: ($entry.0) rejected" }
+
     true
 }
 
@@ -213,12 +220,15 @@ def recording-profile [socket: int]: nothing -> nothing {
     if $record.outputActive? == true { return }
     let profile = request $socket GetProfileList | get -o currentProfileName | default ""
     if $profile != $PROFILE_VIRTUALCAM { return }
+
     if (request $socket SetCurrentProfile {profileName: $PROFILE_RECORDING}) == null {
         print -e $"obs-status: SetCurrentProfile\(($PROFILE_RECORDING)) rejected, recording on ($PROFILE_VIRTUALCAM)"
         return
     }
+
     let path = restore-path
     mkdir ($path | path dirname)
+
     $PROFILE_VIRTUALCAM | save -f $path
 }
 
@@ -228,10 +238,12 @@ def profile-restore [socket: int]: nothing -> nothing {
     let profile = try { open --raw $path | str trim } catch { return }
     let record = request $socket GetRecordStatus | default {}
     if $record.outputActive? == true { return }
+
     if (request $socket SetCurrentProfile {profileName: $profile}) == null {
         print -e $"obs-status: SetCurrentProfile\(($profile)) rejected, staying on ($PROFILE_RECORDING)"
         return
     }
+
     rm -f $path
 }
 
@@ -248,13 +260,16 @@ def main [] {
     }
     mut last = emit {connected: false} ""
     mut backoff = $RECONNECT_MIN
+
     loop {
         let config = config-read
+
         if $config == null {
             $last = emit {connected: false, error: "obs-websocket disabled"} $last
             sleep $RECONNECT_MAX
             continue
         }
+
         let socket = socket-open $config.port
         let failure = try {
             socket-identify $socket $config.password

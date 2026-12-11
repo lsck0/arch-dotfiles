@@ -16,6 +16,7 @@ const XCU_TAIL = "</oor:items>"
 export def link [cfg: record] {
     let xcu = xdg config libreoffice 4 user registrymodifications.xcu
     let text = if ($xcu | path exists) { open --raw $xcu } else { "" }
+
     step xcu-update $xcu --done=($text !~ $OVERRIDE and $text =~ $TIPS_KEY and $text =~ $VERSION_KEY)
 }
 
@@ -24,16 +25,20 @@ export def xcu-update [xcu: path] {
         log-warn "libreoffice: running, registry update skipped"
         return
     }
+
     let lines = if ($xcu | path exists) { open --raw $xcu | lines } else { $XCU_HEAD ++ [$XCU_TAIL] }
     let kept = $lines | where $it !~ $OVERRIDE
     let version = package-version libreoffice-fresh | default "" | split row "." | first 2 | str join "."
+
     let seeds = [
         (if ($kept | any { $in =~ $TIPS_KEY }) { null } else { $TIPS })
         (if ($kept | any { $in =~ $VERSION_KEY }) or ($version | is-empty) { null } else {
             $'<item oor:path="/org.openoffice.Setup/Product"><prop ($VERSION_KEY) oor:op="fuse"><value>($version)</value></prop></item>'
         })
     ] | compact
+
     let seeded = $kept | each {|line| if $line == $XCU_TAIL { $seeds | append $line } else { [$line] } } | flatten
+
     mkdir ($xcu | path dirname)
     $seeded | to text | save --force $xcu
 }

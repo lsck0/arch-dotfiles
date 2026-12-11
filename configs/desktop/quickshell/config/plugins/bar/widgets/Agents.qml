@@ -73,37 +73,34 @@ BarWidget {
   // the 5h window ends on its own clock, not on the next poll: zero the session and fetch the fresh window then
   Timer {
     id: sessionResetTimer
+
     function arm() {
       const at = Number(root.usage.u_reset_at) || 0
       stop()
       if (at <= 0) return
       const leftMs = at * 1000 + root.sessionResetGraceMs - Date.now()
+
       // a reset already past at the fetch: that window is over, and fetching again at once would loop on the answer
       if (leftMs <= 0) {
         root.sessionResetPassed = true
         return
       }
+
       interval = leftMs
       start()
     }
+
     onTriggered: {
       root.sessionResetPassed = true
       usageProc.run()
     }
   }
 
-  Row {
+  BarTrigger {
     id: trigger
-    anchors.centerIn: parent
-    spacing: Style.spacing.xs
+    glyph: "\u{ee0d}"
+    glyphColor: root.tight ? Colors.urgent : Colors.bar.text
 
-    Label {
-      anchors.verticalCenter: parent.verticalCenter
-      text: "\u{ee0d}"
-      color: root.tight ? Colors.urgent : Colors.bar.text
-      icon: true
-      font.pixelSize: Style.font.icon
-    }
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.hasUsage
@@ -113,6 +110,7 @@ BarWidget {
       layer.enabled: Style.fx.glow > 0
       layer.effect: Glow { shadowColor: root.tight ? Colors.urgent : Style.fx.glowColor }
     }
+
     DataState {
       anchors.verticalCenter: parent.verticalCenter
       loading: usageProc.running
@@ -125,10 +123,12 @@ BarWidget {
   HoverPanel {
     anchorWidget: root
     title: "CLAUDE CODE"
+
     onOpened: {
       root.today = new Date().toDateString()
       usageProc.refresh()
     }
+
     implicitWidth: Style.panelWidth.normal
 
     Column {
@@ -150,11 +150,13 @@ BarWidget {
 
         // the bar's worst figure is the larger of these two rows
         PanelSectionHeader { text: "Limits" }
+
         StatRow {
           visible: !!root.usage.sub
           label: "Plan"
           value: root.usage.sub ? root.usage.sub + " " + (root.usage.tier || "") : ""
         }
+
         MetricRow {
           visible: root.hasSession
           valueBeside: true
@@ -164,6 +166,7 @@ BarWidget {
           fraction: Math.min(1, root.sessionPct / 100)
           tint: root.sessionPct >= root.tightPct ? Colors.urgent : Colors.accent
         }
+
         MetricRow {
           valueBeside: true
           label: "7D"
@@ -177,11 +180,13 @@ BarWidget {
         StatRow { label: "Tokens"; value: root.usage.t_total || "--"; note: root.usage.t_cost || "" }
         StatRow { label: "In / out"; value: (root.usage.t_input || "--") + " / " + (root.usage.t_output || "--") }
         StatRow { label: "Cache r/w"; value: (root.usage.t_cache_r || "--") + " / " + (root.usage.t_cache_w || "--") }
+
         StatRow {
           label: "Messages"
           value: String(root.usage.t_messages === undefined ? "--" : root.usage.t_messages)
           note: Util.count(root.usage.t_sessions || 0, "session")
         }
+
         StatRow {
           visible: (root.usage.active || 0) > 0
           label: "Active now"
@@ -196,17 +201,20 @@ BarWidget {
           PanelSeparator {}
           PanelSectionHeader { text: "Week" }
           StatRow { label: "Tokens"; value: root.usage.w_tokens || "--"; note: root.usage.w_cost || "" }
+
           StatRow {
             label: "Messages"
             value: String(root.usage.w_messages === undefined ? "--" : root.usage.w_messages)
             note: Util.count(root.usage.w_sessions || 0, "session")
           }
+
           StatRow {
             visible: String(root.usage.spark || "").length > 1
             label: "Daily"
             value: root.usage.spark || ""
             note: (root.usage.streak || 0) + "d streak"
           }
+
           StatRow {
             visible: !!root.usage.top_project
             label: "Top project"
@@ -221,6 +229,7 @@ BarWidget {
 
           PanelSeparator {}
           PanelSectionHeader { text: "Models"; suffix: root.usage.m_days ? ":: " + root.usage.m_days + "d" : "" }
+
           Repeater {
             model: root.models
             delegate: StatRow {

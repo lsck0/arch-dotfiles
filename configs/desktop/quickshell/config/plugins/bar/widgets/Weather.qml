@@ -82,10 +82,12 @@ BarWidget {
   function alertColor(level) {
     return [Colors.semantic.warn, Colors.semantic.recording, Colors.semantic.live][Number(level) - 2] || Colors.menu.text
   }
+
   function alertTextColor(level) {
     const c = alertColor(level)
     return Colors.textOnFill(c, Util.alpha(c, Style.tintFillAlpha))
   }
+
   function alertLabel(level) { return ["YELLOW", "ORANGE", "RED"][Number(level) - 2] || "MINOR" }
 
   property var field: ({})
@@ -98,6 +100,7 @@ BarWidget {
   // weather.nu's topography mask, shown only under frames made at its exact extent, so the two always align
   property var base: ({})
   readonly property bool baseShown: !!base.file && !!radar.extent && base.extent === radar.extent
+
   readonly property string radarAttribution: {
     var names = [String(radar.attribution || "")].concat(baseShown ? base.attribution || [] : [])
     return names.filter((n, i) => n !== "" && names.indexOf(n) === i).join(", ")
@@ -112,6 +115,7 @@ BarWidget {
     var chosen = nice[0]
     for (let i = 0; i < nice.length; i++)
       if (nice[i] <= target) chosen = nice[i]
+
     return chosen
   }
 
@@ -122,6 +126,7 @@ BarWidget {
       out.push(km)
     return out
   }
+
   // the map is centred on home, so it stays off the stream: hidden while OBS is live or its state unknown
   readonly property bool radarShown: !ObsProcess.live
   property int radarIndex: 0
@@ -195,10 +200,12 @@ BarWidget {
       } catch (e) {}
     }
   }
+
   RadarCacheFile {
     path: Paths.cache + "/radar/frames.json"
     onPublished: reply => { if (root.radarFrames.length === 0) root.radar = reply }
   }
+
   RadarCacheFile {
     path: Paths.cache + "/radar/base.json"
     onPublished: reply => { if (!root.base.file) root.base = reply }
@@ -206,6 +213,7 @@ BarWidget {
 
   // the radar refreshes while the panel shows, at most every radarRefreshMs, so reopening reuses the last frames
   readonly property int radarRefreshMs: 10 * 60 * 1000
+
   Timer {
     interval: 60 * 1000
     running: panel.visible
@@ -243,6 +251,7 @@ BarWidget {
       layer.effect: Glow { shadowColor: root.topAlert ? root.alertColor(root.topAlert.level) : Colors.urgent }
 
       readonly property int flashCount: 3
+
       SequentialAnimation on opacity {
         id: alertFlash
         running: false
@@ -250,6 +259,7 @@ BarWidget {
         NumberAnimation { to: Style.emphasis.faint; duration: Style.motion.base; easing.type: Style.motion.ambientEasing }
         NumberAnimation { to: 1.0; duration: Style.motion.base; easing.type: Style.motion.ambientEasing }
       }
+
       Connections {
         target: root
         function onAlertProminentChanged() { if (root.alertProminent && Style.motion.enabled) alertFlash.restart() }
@@ -263,6 +273,7 @@ BarWidget {
       icon: true
       font.pixelSize: Style.font.icon
     }
+
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.current !== null
@@ -270,6 +281,7 @@ BarWidget {
       color: Colors.bar.text
       opacity: Style.emphasis.strong
     }
+
     DataState {
       anchors.verticalCenter: parent.verticalCenter
       loading: forecastProc.running
@@ -415,6 +427,7 @@ BarWidget {
         Column {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.spacing.xxs
+
           Label {
             text: root.current ? root.t(root.current.temp) : "--"
             color: Colors.menu.text
@@ -423,6 +436,7 @@ BarWidget {
             layer.enabled: Style.fx.glow > 0
             layer.effect: Glow {}
           }
+
           Label {
             text: root.current
               ? root.labelFor(root.current.code) + " :: feels " + root.t(root.current.feelsLike)
@@ -453,13 +467,16 @@ BarWidget {
           // an inch takes two decimals for what a millimetre shows in one
           value: root.current ? root.precip(root.current.precip) + " " + root.precipUnits : "--"
         }
+
         StatCell {
           visible: root.hourly.length > 0 && Number(root.hourly[0].pop) > 0
           glyph: "\u{f054a}"; label: "Rain chance"
           value: root.hourly.length > 0 ? root.n0(root.hourly[0].pop) + "%" : "--"
         }
+
         StatCell { glyph: "\u{f058e}"; label: "HUMIDITY"; value: root.current ? root.n0(root.current.humidity) + "%" : "--" }
         StatCell { glyph: "\u{f0590}"; label: "CLOUD"; value: root.current ? root.n0(root.current.cloud) + "%" : "--" }
+
         StatCell {
           glyph: "\u{f0390}"; glyphRotation: root.current ? Number(root.current.windDir) + 180 : 0
           label: "WIND"
@@ -467,11 +484,14 @@ BarWidget {
             ? root.n0(root.current.wind) + " " + root.windUnits + " " + root.compass(root.current.windDir)
             : "--"
         }
+
         StatCell { glyph: "\u{f059d}"; label: "GUSTS"; value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--" }
+
         StatCell {
           glyph: "\u{f029a}"; label: "PRESSURE"
           value: root.current ? root.n0(root.current.pressure) + " " + root.pressureUnits : "--"
         }
+
         StatCell {
           visible: root.current !== null && Number(root.current.uv) >= 0.5
           glyph: "\u{f0599}"; label: "UV"
@@ -542,12 +562,14 @@ BarWidget {
           y: plot.height + Style.spacing.xs
           width: parent.width
           height: tickProbe.implicitHeight
+
           Column {
             id: tickProbe
             visible: false
             Text { text: "0"; font.family: Style.font.iconFamily; font.pixelSize: Style.font.iconSmall }
             Text { text: "0"; font.family: Style.font.family; font.pixelSize: Style.font.caption }
           }
+
           Repeater {
             model: root.hourly
             delegate: Column {
@@ -744,6 +766,7 @@ BarWidget {
 
             var values = []
             var hasPressure = true
+
             for (let i = 0; i < cells.length; i++) {
               if (cells[i].hpa === undefined) { hasPressure = false; break }
               values.push(Number(cells[i].hpa))
@@ -796,6 +819,7 @@ BarWidget {
             }
 
             var ux = [], vy = []
+
             for (let ci = 0; ci < cells.length; ci++) {
               let sp = Number(cells[ci].wind) || 0
               let rr0 = (Number(cells[ci].dir) + 180) * Math.PI / 180
@@ -850,6 +874,7 @@ BarWidget {
                 ctx.fill()
               }
             }
+
             ctx.globalAlpha = 1
 
             var centreX = px(0.5), centreY = py(0.5)
@@ -857,6 +882,7 @@ BarWidget {
             var rings = root.radarRingsKm
             ctx.textAlign = "center"
             ctx.font = fieldCanvas.labelFont
+
             for (let r = 0; r < rings.length; r++) {
               let km = rings[r]
               let rad = S / 2 * (Number(km) / Math.max(1, reachKm))
@@ -878,6 +904,7 @@ BarWidget {
               ctx.globalAlpha = 0.5
               ctx.fillText(label, centreX, centreY - rad + Style.font.caption * 0.28)
             }
+
             ctx.globalAlpha = 1
 
             var markerR = Math.max(2, (Number(S) || 0) * 0.006)
@@ -910,6 +937,7 @@ BarWidget {
             ctx.stroke()
 
             ctx.globalAlpha = 0.4
+
             for (let q = 0; q < 4; q++) {
               let qa = q * Math.PI / 2
               let inner = rr - (q === 0 ? rr * 0.45 : rr * 0.2)

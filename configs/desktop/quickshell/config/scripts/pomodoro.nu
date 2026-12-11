@@ -71,9 +71,12 @@ def phase-start [state: record, phase: string, seconds: int]: nothing -> nothing
 
 def phase-advance [--chime]: nothing -> nothing {
     let state = state-load
+
     if not $state.running { return }
+
     let config = config-load
     let lengths = lengths-of $config
+
     if $state.phase == work {
         let next = if $state.cycle mod $config.cycles == 0 { "long" } else { "break" }
         let minutes = $lengths | get $next
@@ -84,19 +87,24 @@ def phase-advance [--chime]: nothing -> nothing {
         phase-start ($state | merge $lengths | merge {cycle: $cycle}) work ($config.focus * 60)
         action-notify $GLYPH "Break over" $"Focus for ($config.focus) min, pomodoro ($cycle)" --urgency normal
     }
+
     if $chime { chime-play }
 }
 
 # a running timer takes the new lengths: the current phase keeps its elapsed time against its new length
 def retime []: nothing -> nothing {
     let state = state-load
+
     if not $state.running { return }
+
     let config = config-load
     let lengths = lengths-of $config
+
     let total = ($state | get $state.phase) * 60
     let left = if $state.paused { $state.remaining } else { [($state.endsAt - (epoch-now)) 0] | math max }
     let left = ($lengths | get $state.phase) * 60 - ($total - $left)
     let state = $state | merge $lengths
+
     if $left <= 0 {
         state-save $state
         phase-advance
@@ -117,21 +125,25 @@ def "main skip" []: nothing -> nothing { with-lock skip }
 # set <key> <value> ...: focus, break, long (minutes) or cycles, stored as the module's options
 def "main set" [...pairs: string]: nothing -> nothing {
     if ($pairs | is-empty) or ($pairs | length) mod 2 != 0 { error make {msg: "want <key> <value> pairs, keys: focus break long cycles"} }
+
     for pair in ($pairs | chunks 2) {
         let option = $OPTION_NAMES | get --optional $pair.0
         if $option == null { error make {msg: $"($pair.0): want one of ($OPTION_NAMES | columns | str join ', ')"} }
+
         let saved = ^$DOT set $"desktop/quickshell.($option)" $pair.1 --no-system | complete
         if $saved.exit_code != 0 {
             action-notify $GLYPH "Pomodoro" $"Could not save ($pair.0): ($saved.stderr | str trim | lines | last 1 | str join)"
             exit 1
         }
     }
+
     with-lock retime
 }
 
 def "main status" [--json (-j)]: nothing -> nothing {
     let state = state-load
     let config = config-load
+
     let status = if not $state.running {
         {
             running: false, paused: false, phase: idle, label: Pomodoro, remainingSeconds: 0, remaining: "", cycle: 0,
@@ -141,6 +153,7 @@ def "main status" [--json (-j)]: nothing -> nothing {
         let remaining = [(if $state.paused { $state.remaining } else { $state.endsAt - (epoch-now) }) 0] | math max
         let label = $PHASE_LABELS | get $state.phase
         let paused_note = if $state.paused { " (paused)" } else { "" }
+
         {
             running: true, paused: $state.paused, phase: $state.phase, label: $label, remainingSeconds: $remaining,
             remaining: (clock $remaining), cycle: $state.cycle,
@@ -149,6 +162,7 @@ def "main status" [--json (-j)]: nothing -> nothing {
             tooltip: $"($label) :: (clock $remaining) left :: pomodoro ($state.cycle)($paused_note)"
         }
     }
+
     print (if $json { $status | to json -r } else { $status.tooltip })
 }
 
@@ -172,16 +186,21 @@ def "main locked stop" []: nothing -> nothing {
 
 def "main locked pause" []: nothing -> nothing {
     let state = state-load
+
     if not $state.running or $state.paused { return }
+
     let remaining = [($state.endsAt - (epoch-now)) 0] | math max
     timer-cancel
     state-save ($state | merge {paused: true, endsAt: 0, remaining: $remaining})
+
     action-notify $GLYPH "Pomodoro paused" $"(clock $remaining) left"
 }
 
 def "main locked resume" []: nothing -> nothing {
     let state = state-load
+
     if not $state.paused { return }
+
     let remaining = if $state.remaining > 0 { $state.remaining } else { 60 }
     phase-start $state $state.phase $remaining
     action-notify $GLYPH "Pomodoro resumed" $"(clock $remaining) left"

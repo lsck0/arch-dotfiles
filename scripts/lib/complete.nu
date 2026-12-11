@@ -41,15 +41,18 @@ export def module-ids [words: list<string>]: nothing -> list<record> {
 
 export def option-keys [words: list<string>]: nothing -> list<record> {
     let platform = platform-cells | each {|cell| {value: ($cell | prepend $PLATFORM_TARGET | str join "."), description: (platform-spec $cell).doc} }
+
     let modules = complete-modules | each {|m|
         options-schema $m | items {|key, spec| {value: $"($m.id).($key)", description: ($spec.doc? | default "")} }
     } | flatten
+
     $platform ++ $modules
 }
 
 export def option-values [words: list<string>]: nothing -> list<record> {
     let word = $words | get --optional 0 | default ""
     let cell = platform-target $word
+
     let spec = if $cell != null { platform-spec $cell } else {
         let target = option-target-parse $word
         if $target == null { return [] }
@@ -57,8 +60,10 @@ export def option-values [words: list<string>]: nothing -> list<record> {
         if $m == null { return [] }
         options-schema $m | get --optional $target.key
     }
+
     if $spec == null { return [] }
     let values = if ($spec.choices? | is-not-empty) { $spec.choices } else if $spec.type == "bool" { [true false] } else { [] }
+
     $values | each { {value: ($in | to nuon), description: (if $in == $spec.default? { "default" } else { "" })} }
 }
 
@@ -74,6 +79,7 @@ export def run-ids [words: list<string>]: nothing -> list<record> {
 
 def complete-values [completion: any, shape: any, words: list<string>]: nothing -> list<record> {
     if ($completion | describe | str starts-with "list") { return ($completion | each { {value: ($in | into string), description: ""} }) }
+
     match $completion {
         "module-ids" => (module-ids $words)
         "option-keys" => (option-keys $words)
@@ -89,21 +95,25 @@ export def complete-run [table: table, words: list<string>]: nothing -> nothing 
     let current = $words | last | default ""
     let before = $words | drop 1
     let lead = $before | take while { not ($in | str starts-with "-") }
+
     let depth = seq 0 ($lead | length) | reverse | where {|n|
         let prefix = $lead | first $n | str join " "
         $n == 0 or ($table.name | any {|t| $t == $prefix or ($t | str starts-with $"($prefix) ") })
     } | first
+
     let name = $lead | first $depth | str join " "
     let params = $table | where name == $name | get --optional 0.params | default []
     let rest = $before | skip $depth
     mut positionals = []
     mut pending: any = null
+
     for word in $rest {
         if $pending != null { $pending = null; continue }
         let flag = flag-find $params $word
         if $flag != null { if $flag.parameter_type == "named" { $pending = $flag }; continue }
         $positionals = $positionals | append $word
     }
+
     let candidates = if $pending != null {
         complete-values $pending.completion $pending.syntax_shape $positionals
     } else if ($current | str starts-with "-") {
@@ -117,17 +127,21 @@ export def complete-run [table: table, words: list<string>]: nothing -> nothing 
                 {value: $word, description: ($table | where name == $full | get --optional 0.description | default "")}
             }
         }
+
         let fixed = $params | where parameter_type == positional
         let index = $positionals | length
         let param = if $index < ($fixed | length) { $fixed | get $index } else { $params | where parameter_type == rest | get --optional 0 }
         let values = if $param == null { [] } else { complete-values $param.completion $param.syntax_shape $positionals }
+
         if ($values | any { $in.value == $COMPLETE_FILES }) and ($subs | is-empty) { $values } else { $subs ++ ($values | where value != $COMPLETE_FILES) }
     }
+
     $candidates | each { $"($in.value)\t($in.description | str replace --all "\n" ' ')\n" } | str join | print --no-newline
 }
 
 def completions-nu-param [p: record]: nothing -> string {
     let shape = if $p.syntax_shape == "path" { "path" } else { $COMPLETE_NU_SHAPE }
+
     let completer = if $p.completion == null {
         ""
     } else if ($p.completion | describe | str starts-with "list") {
@@ -135,7 +149,9 @@ def completions-nu-param [p: record]: nothing -> string {
     } else {
         $"@'($COMPLETE_NU_COMPLETER)'"
     }
+
     let short = if $p.short_flag == null { "" } else { $"\(-($p.short_flag)\)" }
+
     match $p.parameter_type {
         "positional" => $"($p.parameter_name)(if $p.is_optional { '?' } else { '' }): ($shape)($completer)"
         "rest" => $"...($p.parameter_name): ($shape)($completer)"
@@ -158,6 +174,7 @@ export def completions-run [table: table, shell: string]: nothing -> nothing {
                 let params = $c.params | each { completions-nu-param $in } | append "--help(-h)" | str join ", "
                 [(if $c.description != "" { $"# ($c.description)" }) $"extern \"dot ($c.name)\" [($params)]"] | compact | str join "\n"
             }
+
             [
                 "# generated by `dot internal completions nu` from dot's command table"
                 $"def \"($COMPLETE_NU_COMPLETER)\" [context: string] {"

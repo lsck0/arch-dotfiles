@@ -57,9 +57,11 @@ def bat-theme [roles: record]: nothing -> string {
         background: $roles.bg, foreground: $roles.fg, caret: $roles.fg, selection: $roles.selection
         lineHighlight: $roles.current, gutterForeground: $roles.line_number
     }
+
     let rules = $BAT_SCOPES | each {|r|
         $"<dict><key>scope</key><string>($r.scope)</string><key>settings</key><dict>(tm-dict {foreground: ($roles | get $r.role)})(if $r.role == comment { '<key>fontStyle</key><string>italic</string>' } else { '' })</dict></dict>"
     } | str join "\n"
+
     [
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
@@ -75,6 +77,7 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null { return [] }
     let roles = $p | editor-roles $p.bg
     let file = xdg config bat themes $"($BAT_THEME).tmTheme"
+
     [
         (file-text $file $"(bat-theme $roles)\n" --generated --then [bat cache --build])
         # cppcheck-gui's code view ignores the qt palette: its custom style takes the editor colors

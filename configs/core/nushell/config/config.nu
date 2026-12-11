@@ -44,6 +44,7 @@ $env.config = {
             if $export.exit_code != 0 or ($export.stdout | str trim | is-empty) { return }
             let vars = ($export.stdout | from json)
             let pairs = ($vars | transpose key value)
+
             for name in ($pairs | where value == null | get key) { hide-env -i $name }
             let set = ($pairs | where value != null)
             # load-env errors on an empty record

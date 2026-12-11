@@ -15,10 +15,12 @@ def "main json-update" []: string -> nothing {
     let current = if ($raw | str trim | is-empty) { {} } else { $raw | from json }
     let keys = json-keys $current $args.edits $args.known
     let merged = $current | json-keys-restore ($args.drop? | default []) | json-edits-apply $args.edits
+
     if $merged == $current and ($raw | str trim | is-not-empty) {
         print ({changed: false, owned: false, keys: $keys} | to json --raw)
         return
     }
+
     let owned = ($raw | is-not-empty) and ($raw | hash sha256) == $args.recorded_sum
     $merged | to json --indent 2 | $"($in)\n" | save-atomic $args.file
     print ({changed: true, owned: $owned, keys: $keys} | to json --raw)
@@ -29,6 +31,7 @@ def "main ini-update" []: string -> nothing {
     let args = $in | from json
     let raw = if ($args.file | path exists) { open --raw $args.file } else { "" }
     let merged = $args.edits | reduce --fold $raw {|e, text| $text | ini-apply $e.values $e.missing_only }
+
     if $merged == $raw { return }
     $merged | save-atomic $args.file
     print changed

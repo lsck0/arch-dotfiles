@@ -9,9 +9,11 @@ local function in_math()
     local ok, res = pcall(vim.fn["vimtex#syntax#in_mathzone"])
     return ok and res == 1
 end
+
 local function not_math()
     return not in_math()
 end
+
 local function math_not_command(line_to_cursor, trigger)
     return in_math() and not line_to_cursor:sub(1, -#trigger - 1):match("\\%a*$")
 end

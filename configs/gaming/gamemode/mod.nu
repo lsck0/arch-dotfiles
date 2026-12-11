@@ -60,6 +60,7 @@ export def link [cfg: record] {
 export def system [cfg: record] {
     let vendor = gpu-list | where index == $cfg.gpu_device | get --optional 0.vendor
     let gpu = gpu-section $cfg.gpu_device $vendor $cfg.amd_performance_level
+
     [
         (if $gpu != "" { file-text /etc/gamemode.ini $gpu })
         (file-copy scripts/split-lock-mitigate.nu /usr/local/bin/split-lock-mitigate --mode 755)

@@ -4,10 +4,11 @@ gui:
         activeBorderColor:
             - blue
             - bold
+        # the terminal's own colours: white vanishes on light themes, and the default foreground on blue is near 1:1
         inactiveBorderColor:
-            - white
+            - default
         selectedLineBgColor:
-            - blue
+            - reverse
         optionsTextColor:
             - blue
 git:

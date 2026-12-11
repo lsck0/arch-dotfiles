@@ -49,19 +49,23 @@ BarWidget {
   readonly property real batteryFraction: BatteryModel.batteryFraction(batteryDevice)
   readonly property bool batteryLow: batteryPresent && onBattery && batteryFraction * 100 <= Util.batteryLowPercent
   readonly property string batteryIcon: BatteryModel.batteryIcon(batteryDevice, onBattery, upowerStates)
+
   readonly property string batteryTime: {
     if (!batteryPresent) return ""
     return BatteryModel.formatDuration(onBattery ? batteryDevice.timeToEmpty : batteryDevice.timeToFull)
   }
+
   readonly property int statsIntervalS: onBattery ? 15 : 5
   // top lists only while the panel shows and topLingerMs after, so hovering in and out does not respawn system-stats.nu
   readonly property int topLingerMs: 30000
   property bool topWanted: false
+
   // with the new arguments at once: quickshell starts a Process again when its old one has exited
   onTopWantedChanged: {
     statsProc.running = false
     statsProc.running = true
   }
+
   // the board's memory as one line: size, type, speed and channels
   readonly property string memSpec: stats.memTotalGb > 0 ? [stats.memTotalGb.toFixed(0) + "G", stats.memType,
     stats.memSpeedMts > 0 ? stats.memSpeedMts + " MT/s" : "", stats.memChannels > 0 ? stats.memChannels + "-CH" : ""]
@@ -101,6 +105,7 @@ BarWidget {
   }
 
   implicitWidth: label.implicitWidth + Style.bar.itemPaddingX * 2
+
   onStatsIntervalSChanged: {
     statsProc.running = false
     statsRestart.restart()
@@ -137,6 +142,7 @@ BarWidget {
       }
       statsRestart.restart()
     }
+
     Component.onDestruction: {
       statsRestart.stop()
       running = false
@@ -228,6 +234,7 @@ BarWidget {
     anchorWidget: root
     title: "SYSTEM"
     implicitWidth: Style.panelWidth.normal
+
     onVisibleChanged: {
       if (!visible) return topLinger.restart()
       topLinger.stop()

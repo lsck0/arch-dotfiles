@@ -14,19 +14,24 @@ def main [unit: string, url: string, timeout: duration, port: int, --user]: noth
     let scope = if $user { [--user] } else { [] }
     # who woke the backend: the clients on the socket's port besides the proxy
     let sockets = do { ^ss -Htnp $"\( sport = :($port) or dport = :($port) \)" } | complete | get stdout | lines
+
     $sockets | where $it !~ systemd-socket-proxyd | each { print --stderr $"unit-wait-ready: ($in)" } | ignore
     try { ^systemctl ...$scope start $unit } catch { give-up $scope $unit }
     let deadline = (date now) + $timeout
+
     while (date now) < $deadline {
         if (try { http get --max-time $REQUEST_TIMEOUT $url | ignore; true } catch { false }) { return }
         # inactive: its ExecCondition skipped the start or a restart, or someone stopped it
         let state = do { ^systemctl ...$scope is-active $unit } | complete | get stdout | str trim
+
         if $state == inactive {
             print --stderr $"unit-wait-ready: ($unit) is inactive, not waiting; its journal says why"
             exit 1
         }
+
         if $state == failed { give-up $scope $unit }
         sleep $POLL_INTERVAL
     }
+
     give-up $scope $unit
 }

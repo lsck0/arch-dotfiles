@@ -27,6 +27,7 @@ def status []: nothing -> string {
 export def system [cfg: record] {
     if (which waydroid | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
     let current = file-trim ($IMAGES | path join $PINS_FILE)
+
     let images = if $current != $PINS {
         [
             # about 1 GiB from sourceforge, slower than STEP_TIMEOUT allows on a throttled mirror
@@ -35,9 +36,12 @@ export def system [cfg: record] {
             (step images-swap --requires ($STAGED | path join vendor.img))
         ]
     }
+
     let status = status
     let up = $status | lines | any { $in =~ '^Session:.*RUNNING' }
+
     if not $up { log-note "waydroid: for freeform windows, apply again while a session runs (waydroid session start)" }
+
     [
         $images
         (if ($status | str contains "not initialized") {
@@ -65,6 +69,7 @@ export def images-swap []: nothing -> nothing {
             exit $EXIT_PENDING
         }
     }
+
     $PINS | save --force ($STAGED | path join $PINS_FILE)
     rm --recursive --force $IMAGES
     mv $STAGED $IMAGES

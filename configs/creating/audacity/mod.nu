@@ -19,6 +19,7 @@ export def link [cfg: record] {
     let built = ls $SCRIPT_PIPE | get 0.modified | format date "%Y-%m-%dT%H:%M:%S"
     let cfg_file = xdg config audacity audacity.cfg
     let version = package-version audacity | parse --regex '(?<Major>\d+)\.(?<Minor>\d+)\.(?<Micro>\d+)' | first
+
     [
         (ini-merge $cfg_file {"": {PrefsVersion: $PREFS_VERSION}, Version: $version} --missing-only)
         (ini-merge $cfg_file {

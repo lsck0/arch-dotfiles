@@ -21,11 +21,14 @@ plain() {
 user=${SUDO_USER:-}
 [ -n "$user" ] || fail 1 "run through sudo"
 [ $# -gt 0 ] || fail 2 "usage: run <command> [args...]"
+
 uid=$(id -u "$user")
 gid=$(id -g "$user")
+
 # fail closed: never fall back onto the real link
 ip -n "$NS" link show "$IFACE" > /dev/null 2>&1 ||
     fail 1 "namespace '$NS' is down (systemctl status protonvpn-netns), not starting $1"
+
 home=$(getent passwd "$user" | cut -d: -f6)
 
 exec ip netns exec "$NS" setpriv --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all --bounding-set=-all \

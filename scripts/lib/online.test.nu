@@ -67,6 +67,7 @@ def pending-cases []: nothing -> nothing {
     let dhcp = {|address| $address == "10.0.2.3" }
     let silent = {|address| false }
     let unfiltered = {|| false }
+
     let cases = [
         [name probe status reach answers wants];
         ["853 dropped, 443 through" $UNRESOLVED $STRICT $only_853 $silent $DNS_TLS_PENDING]
@@ -79,9 +80,11 @@ def pending-cases []: nothing -> nothing {
         ["refused" $REFUSED $VM_DHCP $only_853 $dhcp $OFFLINE_PENDING]
         ["dot off" $UNRESOLVED $PLAIN $only_853 $dhcp $OFFLINE_PENDING]
     ]
+
     for c in $cases {
         assert equal (offline-pending $c.probe $c.status $c.reach $c.answers $unfiltered) $c.wants $c.name
     }
+
     # VM runs l2, l3: portmaster's drop-in turned resolved's DoT off and it eats the dhcp resolver's answers too
     let filtering = {|| true }
     assert equal (offline-pending $RESOLVE_TIMEOUT $PLAIN $none $silent $filtering) $PORTMASTER_PENDING "portmaster up, no name resolves"
@@ -92,6 +95,7 @@ def pending-cases []: nothing -> nothing {
     # the probe's offline cost: no connect unless the lookup failed under strict dot, no lookup once 853 took one
     let refused = {|address, port| error make {msg: "connected"} }
     let looked = {|address| error make {msg: "looked up"} }
+
     assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked $unfiltered) $OFFLINE_PENDING "a connect asked for a failure that was no lookup"
     assert equal (offline-pending $UNRESOLVED $VM_DHCP $all $looked $unfiltered) $OFFLINE_PENDING "a lookup asked with 853 open"
 }
@@ -111,6 +115,7 @@ def network-cases []: nothing -> nothing {
     for text in [$OFFLINE_PENDING $DNS_TLS_PENDING $PORTMASTER_PENDING (remote-pending "returned error: 503") (remote-pending "Could not resolve host: x")] {
         assert (pending-is-network $text) $"not the network's: ($text)"
     }
+
     for text in ["packages missing: tor" "waits on core/cli (pending)" "waits on /x, not there yet"] {
         assert not (pending-is-network $text) $"the network's: ($text)"
     }

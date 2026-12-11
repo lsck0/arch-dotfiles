@@ -20,6 +20,9 @@ const DEVTOOLS_RULESET = $HERE | path join config fw-devtools.nft
 const DEVTOOLS_LOAD = $HERE | path join scripts fw-devtools-load.sh
 const DEVTOOLS_LOAD_TARGET = "/usr/local/bin/fw-devtools-load"
 const DEVTOOLS_PORT = 9234
+# a socket-activated proxy's port and the backend it forwards to (llm/ollama's 11434 and 11435)
+const PROXY_PORT = 9235
+const BACKEND_PORT = 9236
 # a uid no login has, standing in for a service user
 const FOREIGN_UID = 4242
 # the login uid range the unit falls back to without an owner record
@@ -44,7 +47,9 @@ def load-command [trusted_network: path, ruleset: path]: nothing -> string {
     let lines = open --raw $UNIT | lines
     let start = $lines | where ($it | str starts-with "ExecStart=") | get 0 | str replace "ExecStart=" ""
     let reload = $lines | where ($it | str starts-with "ExecReload=") | get 0 | str replace "ExecReload=" ""
+
     assert equal $reload $start "ExecReload is not ExecStart's load"
+
     $start | str replace "/bin/sh -c '" "" | str substring 0..-2
     | str replace --all '$$' '$' | str replace --all '%%' '%'
     | str replace --all /etc/nftables.d/fw-egress.nft $ruleset | str replace --all /usr/sbin/nft nft
@@ -58,6 +63,7 @@ def set-elements [ruleset: list, name: string]: nothing -> list {
 def load [command: string, path_dirs: list<path>]: nothing -> list {
     let r = with-env {PATH: ($path_dirs ++ $env.PATH)} { ^unshare -rn sh -c $"($command)\nnft -j list table inet fw_egress" | complete }
     assert ($r.exit_code == 0) $"load failed: ($r.stderr)"
+
     $r.stdout | from json | get nftables
 }
 
@@ -65,8 +71,10 @@ def load [command: string, path_dirs: list<path>]: nothing -> list {
 def inbound-rules [pentest_links: string]: nothing -> string {
     let file = mktemp --tmpdir dot-nftables-test-XXXXXX.nft
     open --raw $INBOUND | text-render ($INBOUND_VALUES | merge {PENTEST_LINKS: $pentest_links}) | save --force $file
+
     let r = ^unshare -rn sh -c $"nft -f ($file) && nft list table inet fw" | complete
     rm --force $file
+
     assert ($r.exit_code == 0) $"fw-inbound does not load \(pentest '($pentest_links)'\): ($r.stderr)"
     $r.stdout
 }
@@ -94,14 +102,18 @@ nft -j list table inet fw'
 def peer-probe [values: record, ports: list<int>, --trusted]: nothing -> record {
     let rules = mktemp --tmpdir dot-nftables-test-XXXXXX.nft
     open --raw $INBOUND | text-render $values | save --force $rules
+
     let script = $PEER_PROBE | text-render {
         HOST: $HOST_ADDRESS PEER: $PEER_ADDRESS RULES: $rules PORTS: ($ports | str join " ") T: $CONNECT_TIMEOUT
         TRUSTED: (if $trusted { 'nft add element inet fw trusted_links { "va" }' } else { "" })
     }
+
     let r = ^unshare -rn bash -c $script | complete
     rm --force $rules
+
     assert ($r.exit_code == 0) $"peer probe failed: ($r.stderr)"
     let through = $r.stderr | lines | parse "{port} {rc}" | each { ($in.rc | into int) != $EXIT_TIMEOUT }
+
     {through: $through, ruleset: ($r.stdout | from json | get nftables)}
 }
 
@@ -110,6 +122,7 @@ def inbound-knock []: nothing -> nothing {
     let v = $INBOUND_VALUES | merge {PENTEST_LINKS: "", SSH_RATE: $PROBE_RATE}
     let ssh = $v.SSH_PORT | into int
     let k = [$v.KNOCK_1 $v.KNOCK_2 $v.KNOCK_3] | each { into int }
+
     let cases = [
         [what knocks through];
         ["no knock" [] false]
@@ -118,19 +131,25 @@ def inbound-knock []: nothing -> nothing {
         ["two of three" ($k | first 2) false]
         ["the last two" ($k | skip 1) false]
     ]
+
     for c in $cases {
         let got = peer-probe $v ($c.knocks ++ [$ssh]) | get through | last
         assert equal $got $c.through $"fw-inbound: ($c.what): sshd's port (if $got { 'reached' } else { 'dropped' })"
     }
+
     let off = peer-probe ($v | merge {SSH_RULE_PREFIX: "# "}) ($k ++ [$ssh]) | get through | last
     assert not $off "fw-inbound: the knock reached sshd's port with base/ssh.server off"
+
     let lan = peer-probe --trusted $v [$ssh 22]
     assert equal $lan.through [true false] "fw-inbound: a trusted link must reach sshd's port unknocked and not 22"
+
     let lan_off = peer-probe --trusted ($v | merge {SSH_RULE_PREFIX: "# "}) [$ssh] | get through | last
     assert not $lan_off "fw-inbound: a trusted link reached sshd's port with base/ssh.server off"
+
     let flood = peer-probe $v ($k ++ (1..8 | each { $ssh }))
     let attempts = $flood.through | skip 3
     assert (($attempts | first) and not ($attempts | last)) $"fw-inbound: knocked source past ssh_rate: ($attempts | to nuon)"
+
     let flooded = set-elements $flood.ruleset ssh_flood | each { if ($in | describe) =~ record { $in.elem.val } else { $in } }
     assert ($PEER_ADDRESS in $flooded) "fw-inbound: the knocked source is not in ssh_flood"
 }
@@ -141,27 +160,35 @@ def lockdown-default []: nothing -> nothing {
         ssh_knock_window: "1h", ssh_rate: "30/minute burst 30 packets", pentest_listeners: false
         deps: {"base/ssh": {server: true, port: 2222, knock: [7001 7002 7003]}, "base/networkmanager": {untrusted_policy: lockdown-tor}}
     }
+
     # the engine runs a verb in its module dir, where its sources are
     let units = with-env {FORM_FACTOR: desktop} { cd $HERE; system $cfg } | decls-flatten | where kind == unit
+
     # sshd's flood, accept and three knock rules, as the system verb renders them with base/ssh.server
     let ssh_rules = {|server|
         with-env {FORM_FACTOR: desktop} { cd $HERE; system ($cfg | upsert deps."base/ssh".server $server) }
         | decls-flatten | where target == $INBOUND_TARGET | get 0.content | lines
         | where { $in =~ 'dport (2222|7001|7002|7003) ' } | each { str trim }
     }
+
     let on = do $ssh_rules true
     assert (($on | length) == $SSH_RULES and not ($on | any { str starts-with "#" })) $"sshd's rules with the server on: ($on | to nuon)"
+
     let off = do $ssh_rules false
     assert (($off | length) == $SSH_RULES and ($off | all { str starts-with "# " })) $"sshd's rules with the server off: ($off | to nuon)"
+
     let state = {|u| $units | where target == $u | get --optional 0.state }
     assert equal (do $state fw-lockdown.service) enabled "fw-lockdown.service is not enabled"
     assert equal (do $state fw-inbound.service) disabled "fw-inbound.service is not disabled"
+
     let unit = open --raw $LOCKDOWN_UNIT
     assert ($unit =~ '(?m)^WantedBy=multi-user\.target$' and $unit =~ '(?m)^Conflicts=fw-inbound\.service$') (
         "fw-lockdown.service is not wanted at boot or does not displace fw-inbound"
     )
+
     let r = ^unshare -rn sh -c $"nft -f ($LOCKDOWN) && nft -j list chain inet fw input" | complete
     assert ($r.exit_code == 0) $"fw-lockdown does not load: ($r.stderr)"
+
     let policy = $r.stdout | from json | get nftables | where { $in.chain? != null } | get 0.chain.policy
     assert equal $policy drop "fw-lockdown's input policy is not drop"
 }
@@ -169,16 +196,21 @@ def lockdown-default []: nothing -> nothing {
 # fw-devtools' ruleset copied with the include pointed at dir; ExecStart and ExecReload must both run it.
 def devtools-load [dir: path, owners: path]: nothing -> list {
     let lines = open --raw $DEVTOOLS_UNIT | lines
+
     for key in [ExecStart ExecReload] {
         assert ($"($key)=($DEVTOOLS_LOAD_TARGET)" in $lines) $"fw-devtools: ($key) is not ($DEVTOOLS_LOAD_TARGET)"
     }
+
     let ruleset = $dir | path join fw-devtools.nft
     open --raw $DEVTOOLS_RULESET | str replace /etc/nftables.d/devtools.d ($dir | path join ports) | save --force $ruleset
+
     let command = open --raw $DEVTOOLS_LOAD
         | str replace --all /etc/nftables.d/fw-devtools.nft $ruleset | str replace --all /usr/sbin/nft nft
         | str replace --all /var/lib/dotfiles/owners $owners
+
     let r = ^unshare -rn sh -c $"($command)\nnft -j list table inet fw_devtools" | complete
     assert ($r.exit_code == 0) $"fw-devtools does not load: ($r.stderr)"
+
     $r.stdout | from json | get nftables
 }
 
@@ -204,27 +236,44 @@ def devtools []: nothing -> nothing {
     let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
     let ports = $dir | path join ports
     mkdir $ports
+
     let guard = with-env {FORM_FACTOR: desktop} { devtools-guard fluxer $DEVTOOLS_PORT } | decls-flatten | get 0
     assert equal $guard.target /etc/nftables.d/devtools.d/fluxer.nft "devtools-guard writes outside fw-devtools' include"
     $guard.content | save ($ports | path join fluxer.nft)
     assert equal (with-env {FORM_FACTOR: wsl} { devtools-guard fluxer $DEVTOOLS_PORT }) null "devtools-guard declares on wsl"
+
     let me = ^id -u | str trim | into int
     let owners = $dir | path join owners
     $"(^id -un | str trim)\nno-such-login-dot-test\n" | save $owners
+
     let rules = devtools-load $dir $owners
     assert equal (set-elements $rules ports) [$DEVTOOLS_PORT] "fw-devtools ports did not take devtools-guard's file"
     assert equal (set-elements $rules owner_uid) [$me] "fw-devtools owner_uid is not the owners' uids"
+
+    # a proxy's backend port: guarded too, with one accept for the proxy's user ahead of the owners' reset
+    let proxied = with-env {FORM_FACTOR: desktop} {
+        devtools-guard proxied $PROXY_PORT --backend $BACKEND_PORT --backend-user root
+    } | decls-flatten | get 0
+    $proxied.content | save ($ports | path join proxied.nft)
+    let with_backend = devtools-load $dir $owners
+    let first = $with_backend | where { $in.rule? != null } | get 0.rule.expr | to json --raw
+    assert equal (set-elements $with_backend ports | sort) ([$DEVTOOLS_PORT $PROXY_PORT $BACKEND_PORT] | sort) "backend ports"
+    assert ($first =~ $'"right":($BACKEND_PORT)\b' and $first =~ '"right":0\b' and $first =~ '"accept"') $"backend accept: ($first)"
+    rm ($ports | path join proxied.nft)
+
     "" | save --force $owners
     let fallback = set-elements (devtools-load $dir $owners) owner_uid
     assert ($me in $fallback and ($fallback | all { $in >= $LOGIN_UID_MIN })) $"fw-devtools without an owner: ($fallback | to nuon)"
     rm --force $owners
     assert ($me in (set-elements (devtools-load $dir $owners) owner_uid)) "fw-devtools without an owners file"
+
     if (which python3 | is-not-empty) {
         let ruleset = $dir | path join fw-devtools.nft
         # inside the namespace this process is uid 0
         assert (devtools-reaches $ruleset 0) "fw-devtools resets the owner"
         assert not (devtools-reaches $ruleset $FOREIGN_UID) "fw-devtools lets another uid onto the port"
     }
+
     rm --recursive --force $dir
 }
 
@@ -233,6 +282,7 @@ def main [] {
         print --stderr "nftables.test: skipped: needs nft and unprivileged user namespaces"
         return
     }
+
     let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
     let trusted_network = $dir | path join trusted-network
     "eth9\n" | save $trusted_network
@@ -240,10 +290,12 @@ def main [] {
     open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE} | save $ruleset
     let command = load-command $trusted_network $ruleset
     let rules = load $command []
+
     for e in ($ESCAPES | transpose set user) {
         let uid = ^id -u $e.user | str trim | into int
         assert equal (set-elements $rules $e.set) [$uid] $"($e.set) is not ($e.user)'s uid ($uid)"
     }
+
     assert equal (set-elements $rules trusted_links) [eth9] "trusted_links did not take /run/trusted-network"
 
     # a fresh install: no tor user, the switch still loads and pacman still gets out
@@ -253,6 +305,7 @@ def main [] {
     chmod +x ($shim | path join id)
     let fresh = load $command [$shim]
     rm --recursive --force $dir
+
     assert (set-elements $fresh tor_uid | is-empty) "tor_uid filled without a tor user"
     assert (set-elements $fresh fetch_uid | is-not-empty) "no fetch_uid without a tor user"
 

@@ -17,6 +17,7 @@ def lock-cases [dir: path]: nothing -> nothing {
     let state = $dir | path join state
     let lock = $state | path join dotfiles run.lock
     let run = hold $state (probe $lock)
+
     assert equal $run.exit_code 0 $run.stderr
     assert equal ($run.stdout | lines) [$lock held] "the argv did not run under run.lock with DOT_LOCK naming it"
     let nested = hold $state (probe $lock) --held $lock
@@ -25,9 +26,11 @@ def lock-cases [dir: path]: nothing -> nothing {
 
 def main [] {
     let dir = mktemp --directory --tmpdir dot-reexec-test-XXXXXX
+
     try { lock-cases $dir } catch {|e|
         rm --recursive --force $dir
         error make $e
     }
+
     rm --recursive --force $dir
 }

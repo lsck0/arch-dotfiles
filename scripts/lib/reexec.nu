@@ -13,11 +13,13 @@ export def self-argv []: nothing -> list<string> {
 # Re-execs under interruptible.sh so ctrl+c ends the run; --lock holds a flock that nested runs skip.
 export def supervise [--lock: path, --argv: list<string>]: nothing -> nothing {
     let argv = $argv | default (self-argv)
+
     if $lock == null {
         if not (is-terminal --stdin) { return }
         if ($env.DOT_INTERRUPTIBLE? | default "") == (^ps -o sid= -p $nu.pid | str trim) { return }
         exec $SUPERVISOR ...$argv
     }
+
     let held = locks-held
     if $lock in $held { return }
     mkdir ($lock | path dirname)
@@ -32,9 +34,11 @@ export def locks-held []: nothing -> list<string> {
 # Holds <state dir>/name for the rest of the run, re-execing argv under it; says "dot: <busy>" while waiting.
 export def state-lock-hold [name: string, busy: string, --argv: list<string>]: nothing -> nothing {
     let lock = state-dir | path join $name
+
     if $lock not-in (locks-held) and ($lock | path exists) and not (succeeds flock --nonblock $lock true) {
         print -e $"dot: ($busy), waiting for it"
     }
+
     supervise --lock $lock --argv=$argv
 }
 

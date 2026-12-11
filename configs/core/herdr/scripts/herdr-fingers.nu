@@ -21,13 +21,16 @@ def main []: nothing -> nothing {
     let pane = $env.HERDR_ACTIVE_PANE_ID? | default ""
     if $pane == "" { error make {msg: "HERDR_ACTIVE_PANE_ID unset: run from a herdr key command"} }
     let text = ^herdr pane read $pane --source visible
+
     let tokens = $text | lines | reverse
         | each {|line| $PATTERNS | each {|p| $line | parse --regex $"\(?<m>($p)\)" | get m } | flatten }
         | flatten
         | reduce --fold [] {|t, kept| if ($kept | any { str contains $t }) { $kept } else { $kept | append $t } }
+
     if ($tokens | is-empty) { return }
     let picked = try { $tokens | str join "\n" | ^fzf ...$FZF_ARGS } catch { "" } | str trim --right
     if $picked == "" { return }
     if (which wl-copy | is-empty) { print $picked; return }
+
     $picked | ^wl-copy --trim-newline
 }

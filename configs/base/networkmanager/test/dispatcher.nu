@@ -1,6 +1,7 @@
 # The dispatcher tests' scratch copy: a dispatcher run with its own paths and every program it calls stubbed.
 
 use std/assert
+use checks.nu [stubs-save]
 
 const SCRIPTS = path self ../scripts
 
@@ -9,23 +10,24 @@ const SCRIPTS = path self ../scripts
 export def dispatcher-stage [dir: path, script: string, iface: string, moved: list<string>, stubs: record]: nothing -> path {
     let root = $dir | path join root
     let sources = [$script lib/dispatch.nu] | each {|f| {file: $f, text: (open --raw ($SCRIPTS | path join $f))} }
+
     let staged = $moved | reduce --fold $sources {|p, acc|
         let quoted = $"\"($p)\""
         assert ($acc | any { $in.text | str contains $quoted }) $"($p) is no longer a path of the dispatcher"
         $acc | update text { str replace --all $quoted $"\"($root)($p)\"" }
     }
+
     let copy = $dir | path join dispatcher
     mkdir ($copy | path join lib)
+
     for f in $staged {
         $f.text | str replace --all "/sys/class/net/" $"($root)/sys/class/net/" | save ($copy | path join $f.file)
     }
+
     mkdir ($root | path join sys class net $iface device) ($root | path join run) ($root | path join etc NetworkManager)
-    let bin = $dir | path join bin
-    mkdir $bin
-    for stub in ($stubs | transpose name body) {
-        $"#!/bin/sh\necho \"($stub.name) $*\" >> \"($dir)/calls\"\n($stub.body)\n" | save ($bin | path join $stub.name)
-        chmod +x ($bin | path join $stub.name)
-    }
+    let logging = $stubs | items {|name, body| {$name: $"echo \"($name) $*\" >> \"($dir)/calls\"\n($body)"} } | into record
+    stubs-save ($dir | path join bin) $logging --shebang "#!/bin/sh"
+
     $copy | path join $script
 }
 

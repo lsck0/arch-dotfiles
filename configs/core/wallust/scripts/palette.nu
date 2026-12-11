@@ -90,6 +90,7 @@ def cmp [a: number, b: number]: nothing -> int {
     let d = ($a - $b) * $EXACT_SCALE
     if $d > 0 { 1 } else if $d < 0 { -1 } else { 0 }
 }
+
 def max2 [a: number, b: number]: nothing -> number { if (cmp $b $a) > 0 { $b } else { $a } }
 def min2 [a: number, b: number]: nothing -> number { if (cmp $b $a) < 0 { $b } else { $a } }
 def clamp [lo: float, hi: float]: float -> float { max2 $lo (min2 $hi $in) }
@@ -118,6 +119,7 @@ export def rgb-to-hsv []: list<float> -> list<float> {
     let hi = max2 (max2 $r $g) $b
     let d = $hi - (min2 (min2 $r $g) $b)
     let h = if (cmp $d 0) == 0 { 0.0 } else if (cmp $hi $r) == 0 { (($g - $b) / $d) mod 6 } else if (cmp $hi $g) == 0 { ($b - $r) / $d + 2 } else { ($r - $g) / $d + 4 }
+
     [($h / 6) (if (cmp $hi 0) == 0 { 0.0 } else { $d / $hi }) $hi]
 }
 
@@ -127,6 +129,7 @@ export def hsv-to-rgb [h: float, s: float, v: float]: nothing -> list<float> {
     let p = $v * (1 - $s)
     let q = $v * (1 - $f * $s)
     let t = $v * (1 - (1 - $f) * $s)
+
     [[$v $t $p] [$q $v $p] [$p $v $t] [$p $q $v] [$t $p $v] [$v $p $q]] | get ($whole mod 6)
 }
 
@@ -196,11 +199,13 @@ export def blend-floor [bg: list<float>, fg: list<float>, on: list<float>, from:
 # Steps until stop returns non-null, at most count_max times.
 def search-until [count_max: int, start: any, step: closure, stop: closure]: nothing -> record {
     mut out = $start
+
     for _ in 1..$count_max {
         let found = do $stop $out
         if $found != null { return {ok: true, out: $out, found: $found} }
         $out = do $step $out
     }
+
     {ok: false, out: $out, found: null}
 }
 
@@ -230,6 +235,7 @@ export def semantic [role: string, bg: list<float>, --ratio: float = $TEXT_RATIO
     let h = $SEMANTIC_HUES | get $role
     let light = $bg | is-light
     let start = hsv-to-rgb $h ($hsv.1 | clamp 0.45 0.85) (max2 0.55 $hsv.2)
+
     let step = {|out|
         let o = $out | rgb-to-hsv
         let v = if $light { $o.2 / 1.07 } else { min2 1.0 ($o.2 * 1.07) }
@@ -241,6 +247,7 @@ export def semantic [role: string, bg: list<float>, --ratio: float = $TEXT_RATIO
 # A selection background darkened from the input and the light text readable on it.
 export def selection-pair [fg: list<float>]: list<float> -> list<list<float>> {
     let hsv = $in | rgb-to-hsv
+
     let stop = {|v|
         let cand = hsv-to-rgb $hsv.0 $hsv.1 $v
         if (passes $fg $cand $TEXT_RATIO) or (passes $WHITE $cand $TEXT_RATIO) {
@@ -249,6 +256,7 @@ export def selection-pair [fg: list<float>]: list<float> -> list<list<float>> {
         }
     }
     let r = search-until $SELECTION_COUNT_MAX $hsv.2 {|v| $v * $SELECTION_DARKEN } $stop
+
     if $r.ok { $r.found } else { [(hsv-to-rgb $hsv.0 $hsv.1 $r.out) $WHITE] }
 }
 
@@ -285,7 +293,9 @@ def hue-share [picture: table<rgb: list<float>, count: int>]: list<float> -> flo
         {near: ((cmp (hue-apart $rgb $p.rgb) $HUE_NEAR_DEG) <= 0), chroma: ($p.count * $hsv.1 * $hsv.2)}
     }
     let sum = {|rows| $rows | reduce --fold 0.0 {|w, sum| $sum + $w.chroma } }
+
     let total = do $sum $weighted
+
     if (cmp $total 0) == 0 { 1.0 } else { (do $sum ($weighted | where near)) / $total }
 }
 
@@ -306,13 +316,16 @@ export def condition-derived [picture: table<rgb: list<float>, count: int>]: rec
     let fg = $wal.special.foreground | hex-to-rgb | readable-on $bg
     let slots = 0..15 | each {|i| $wal.colors | get $"color($i)" | hex-to-rgb }
     let accent = accent-slot $slots $picture
+
     let slots = 0..15 | each {|i|
         let from = if $i mod 8 == 4 { $i - 4 + $accent } else if $i mod 8 == $accent { $i - $accent + 4 } else { $i }
         $slots | get $from
     }
     let floors = contrast-floors ($bg | is-light) | transpose --header-row --as-record
+
     let colors = 0..15 | each {|i|
         let slot = $"color($i)"
+
         let hex = if $i == 0 { $wal.special.background } else {
             let rgb = if $i == 8 { $bg | readable-on $bg --ratio $ACCENT_RATIO } else {
                 let ratio = $floors | get --optional $slot
@@ -320,6 +333,7 @@ export def condition-derived [picture: table<rgb: list<float>, count: int>]: rec
             }
             $rgb | rgb-to-hex --prefix "#"
         }
+
         {slot: $slot, hex: $hex}
     } | transpose --header-row --as-record
     $wal | merge {special: ($wal.special | merge {foreground: ($fg | rgb-to-hex --prefix "#")}), colors: $colors}
@@ -330,6 +344,7 @@ def wal-slots []: record -> list<string> {
     let wal = $in
     let slots = [$wal.special.background $wal.special.foreground] ++ (0..15 | each {|i| $wal.colors | get $"color($i)" })
     let bad = $slots | where not ($it =~ '^#[0-9A-Fa-f]{6}$')
+
     if ($bad | is-not-empty) { error make {msg: $"not a #rrggbb colour: ($bad | str join ', ')"} }
     $slots
 }
@@ -397,6 +412,7 @@ export def palette-js-sync [--write]: nothing -> bool {
     if $text !~ $JS_BLOCK { error make {msg: $"palette.nu: ($PALETTE_JS) has no generated block, restore its BEGIN/END markers"} }
     let fresh = $text | str replace --regex $JS_BLOCK (js-constants)
     if $write and $fresh != $text { $fresh | save --force ($PALETTE_JS | path expand) }
+
     $write or $fresh == $text
 }
 

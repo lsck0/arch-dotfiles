@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # Offline on a copy of config/: tier A without plugins, tier B with them bound read-only (skipped off their pins).
 
+use checks.nu [check checks-exit sandbox-dirs env-args]
+
 const HERE = path self .
 const REPO = path self ../../..
 const LIB = path self ../../../scripts/lib
@@ -22,6 +24,7 @@ const FALLBACK_SCHEME = "wal"
 const MARKER_THEME = "nord"
 const PUSH_THEME = "dracula"
 const CLONE_FAILED = "Failed to clone lazy.nvim"
+
 # tex is vimtex's own syntax, every other one treesitter's
 const FIXTURES = [
     [name body highlight];
@@ -33,26 +36,16 @@ const FIXTURES = [
     ["run.sh" "#!/bin/sh\necho 1\n" true]
 ]
 
-def check [case: string, want: any, got: any]: nothing -> record {
-    {case: $case, ok: ($want == $got), want: $want, got: $got}
-}
-
 # No terminal so a cond reading one (image.nvim) sees the same everywhere; a copy, as lazy and zg write back.
 def sandbox-create [root: path]: nothing -> record {
-    let dirs = {HOME: home, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data, XDG_STATE_HOME: state, XDG_CACHE_HOME: cache, XDG_RUNTIME_DIR: runtime, TMPDIR: tmp}
-    let env_dirs = $dirs | items {|k, d| {$k: ($root | path join $d)} } | into record
-    $env_dirs | values | each { mkdir $in }
-    ^chmod 700 $env_dirs.XDG_RUNTIME_DIR
+    let env_dirs = sandbox-dirs $root
     ^cp --recursive ($HERE | path join config) ($env_dirs.XDG_CONFIG_HOME | path join nvim)
+
     $env_dirs | insert PATH ($env.PATH | str join ":") | insert LANG C.UTF-8 | insert DOTFILES $REPO
 }
 
-def sandbox-env [sandbox: record]: nothing -> list<string> {
-    $sandbox | items {|k, v| $"($k)=($v)" }
-}
-
 def offline [sandbox: record, command: list<string>]: nothing -> record {
-    ^env -i ...(sandbox-env $sandbox) unshare --user --map-current-user --net ...$command | complete
+    ^env -i ...($sandbox | env-args) unshare --user --map-current-user --net ...$command | complete
 }
 
 # a1, a2, a3: the link eval, the plan-time probe and a plain start, on a fresh install off the network
@@ -69,6 +62,7 @@ def fresh-install [root: path]: nothing -> list<record> {
     let clone_start = date now
     let clone = offline $sandbox [timeout $"($CLONE_FAIL_WAIT_MAX / 1sec)" nvim --headless]
     let clone_took = (date now) - $clone_start
+
     [
         (check "link: evaluates" {exit: 0, stderr: ""} {exit: $link.exit_code, stderr: ($link.stderr | str trim)})
         (check $"link: within ($EVAL_WAIT_MAX)" true ($link_took <= $EVAL_WAIT_MAX))
@@ -86,6 +80,7 @@ def python-stub [dir: path]: nothing -> path {
     let python = $dir | path join bin python
     "#!/bin/sh\n" | save $python
     ^chmod +x $python
+
     $python
 }
 
@@ -101,6 +96,7 @@ def python-model [case: record]: nothing -> any {
     if $case.venv.python != null { return $case.venv.python }
     if $case.root.dotvenv != null { return $case.root.dotvenv }
     if $case.root.pyproject and $case.poetry.env != null { return $case.poetry.env }
+
     null
 }
 
@@ -108,41 +104,50 @@ def python-model [case: record]: nothing -> any {
 def python-cases [root: path]: nothing -> list<record> {
     let sandbox = sandbox-create $root
     let tools = $root | path join tools
+
     mkdir $tools
     ^ln -s (which timeout | get 0.path) ($tools | path join timeout)
     let poetry_env = $root | path join poetry-env bin python
     script-save ($root | path join poetry-ok poetry) $"echo ($poetry_env)"
     script-save ($root | path join poetry-fail poetry) "exit 1"
+
     let projects = [[dotvenv pyproject]; [false false] [false true] [true false] [true true]] | each {|p|
         let dir = $root | path join $"project-($p.dotvenv)-($p.pyproject)"
         mkdir $dir
         if $p.pyproject { "" | save ($dir | path join pyproject.toml) }
         {name: ($dir | path basename), path: $dir, pyproject: $p.pyproject, dotvenv: (if $p.dotvenv { python-stub ($dir | path join .venv) })}
     }
+
     let roots = [
         {name: null, path: null, pyproject: false, dotvenv: null}
         {name: empty, path: "", pyproject: false, dotvenv: null}
         {name: missing, path: ($root | path join missing), pyproject: false, dotvenv: null}
         ...$projects
     ]
+
     let venvs = [
         {name: unset, path: null, python: null}
         {name: active, path: ($root | path join active), python: (python-stub ($root | path join active))}
         {name: bare, path: ($root | path join bare), python: null}
     ]
+
     mkdir ($root | path join bare)
+
     let poetries = [
         {name: absent, path: [$tools], env: null}
         {name: ok, path: [($root | path join poetry-ok) $tools], env: $poetry_env}
         {name: fails, path: [($root | path join poetry-fail) $tools], env: null}
     ]
+
     let cases = $roots | each {|r| $venvs | each {|v| $poetries | each {|p| {root: $r, venv: $v, poetry: $p} } } } | flatten | flatten
     | each { insert case $"python root=($in.root.name) VIRTUAL_ENV=($in.venv.name) poetry=($in.poetry.name)" }
+
     let input = $root | path join cases.json
     $cases | each {|c| {case: $c.case, root: $c.root.path, virtual_env: $c.venv.path, path: ($c.poetry.path | str join ":")} } | to json | save $input
-    let run = ^env -i ...(sandbox-env $sandbox) nvim --clean --headless -l $PYTHON_LUA ($HERE | path join config lua) $input | complete
+    let run = ^env -i ...($sandbox | env-args) nvim --clean --headless -l $PYTHON_LUA ($HERE | path join config lua) $input | complete
     let answers = $run.stdout | lines | each { from json } | reduce --fold {} {|a, acc| $acc | insert $a.case $a.got }
     let run_row = check "python: nvim runs every case" {exit: 0, stderr: ""} {exit: $run.exit_code, stderr: ($run.stderr | str trim)}
+
     $cases | each {|c| check $c.case (python-model $c) ($answers | get --optional $c.case) } | prepend $run_row
 }
 
@@ -172,7 +177,8 @@ def plugins-data []: nothing -> path {
 def bound [sandbox: record, root: path, command: list<string>]: nothing -> record {
     let data = $sandbox.XDG_DATA_HOME | path join nvim
     mkdir $data
-    (^env -i ...(sandbox-env $sandbox) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root
+
+    (^env -i ...($sandbox | env-args) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root
         --overlay-src (plugins-data) --tmp-overlay $data --overlay-src (plugins-data) --tmp-overlay (plugins-data)
         --unshare-net --unshare-pid --die-with-parent --chdir $HERE ...$command) | complete
 }
@@ -202,23 +208,30 @@ def plugins-start [root: path]: nothing -> list<record> {
     $MARKER_THEME | save $marker
     ^cp ($THEMES | path join $"($MARKER_THEME).json") ($marker | path dirname | path join colors.json)
     let prepare = bound $sandbox $root [nu --no-config-file -I $LIB -c $PREPARE_NU]
+
     if $prepare.exit_code != 0 {
         return (themes-mapped | prepend (check "theme verb and plugins-stale run" "" ($prepare.stderr | str trim)))
     }
+
     let stale = $prepare.stdout | from nuon
+
     if ($stale | is-not-empty) {
         return (plugins-skip $"plugins off their lazy-lock.json pins \(dot apply programming/nvim\): ($stale | str join ' ')")
     }
+
     let project = $sandbox.HOME | path join project
     mkdir $project
+
     let fixtures = $FIXTURES | each {|f|
         let file = $project | path join $f.name
         $f.body | save $file
         {path: $file, highlight: $f.highlight}
     }
+
     let schemes = colorschemes
     let results = $root | path join results.json
     let input = $root | path join input.json
+
     {
         drain_ms: $DRAIN_WAIT_MS
         fixtures: $fixtures
@@ -235,8 +248,10 @@ def plugins-start [root: path]: nothing -> list<record> {
         }
         results: $results
     } | to json | save $input
+
     let run = bound ($sandbox | insert DOT_TEST_INPUT $input) $root [timeout $"($SESSION_WAIT_MAX / 1sec)" nvim --headless --cmd $"luafile ($HOOK_LUA)" -c $"luafile ($SESSION_LUA)"]
     let rows = if ($results | path exists) { open $results } else { [] }
+
     [
         (check "session: exits quietly" {exit: 0, stderr: ""} {exit: $run.exit_code, stderr: ($run.stderr | str trim)})
         (check "session: reports" true ($rows | is-not-empty))
@@ -245,13 +260,16 @@ def plugins-start [root: path]: nothing -> list<record> {
 
 def main [] {
     if (which nvim unshare | length) < 2 { print --stderr "nvim.test: warn: skipped, needs nvim and unshare"; return }
+
     if (do { ^unshare --user --map-current-user --net true } | complete).exit_code != 0 {
         print --stderr "nvim.test: warn: skipped, no user namespaces"
         return
     }
+
     let lock = open --raw $LAZY_LOCK | hash sha256
     let root = mktemp --directory --tmpdir dot-nvim-test-XXXXXX
     let start = date now
+
     let rows = try {
         [{|| fresh-install ($root | path join fresh) } {|| python-cases ($root | path join python) } {|| plugins-start ($root | path join plugins) }]
         | par-each {|tier| do $tier } | flatten
@@ -259,15 +277,10 @@ def main [] {
         rm --recursive --force $root
         error make {msg: $"nvim.test: ($e.rendered)"}
     }
+
     let took = (date now) - $start
     rm --recursive --force $root
-    let failed = $rows ++ [
-        (check "lazy-lock.json unchanged" $lock (open --raw $LAZY_LOCK | hash sha256))
-    ] | where not ok
-    # a loaded machine (lint runs every test at once) is no defect in the config
-    if $took > $TEST_TIME_MAX { print --stderr $"nvim.test: warn: took ($took), over its ($TEST_TIME_MAX) budget" }
-    if ($failed | is-empty) { return }
-    $failed | each { print --stderr $"($in.case): want ($in.want | to nuon), got ($in.got | to nuon)" }
-    print --stderr $"nvim.test: ($failed | length) of ($rows | length) checks failed"
-    exit 1
+
+    let lock_row = check "lazy-lock.json unchanged" $lock (open --raw $LAZY_LOCK | hash sha256)
+    checks-exit nvim.test ($rows | append $lock_row) --took $took --budget $TEST_TIME_MAX
 }

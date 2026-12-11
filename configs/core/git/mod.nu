@@ -50,10 +50,6 @@ const MERGIRAF_DRIVER = "mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -
 const GH_HELPER = "!/usr/bin/gh auth git-credential"
 const GH_HOSTS = [github.com gist.github.com]
 
-def has [tool: string]: nothing -> bool {
-    which $tool | is-not-empty
-}
-
 # Renders [section, record] pairs as git ini; a list value repeats its key, one line per item.
 def ini [sections: list<list>]: nothing -> string {
     $sections | each {|s|
@@ -74,6 +70,7 @@ export def link [cfg: record] {
     let own = {name: ($cfg.user_name | default $fallback.name), email: ($cfg.user_email | default $fallback.email)}
     let identity = if (owner-unlocked) { $profile } else if $own.name != "" and $own.email != "" { $own } else { null }
     let template = $dir | path join template
+
     let sections = [
         (if $identity != null { [user $identity] })
         [init {defaultBranch: $cfg.default_branch, templateDir: $template}]
@@ -83,19 +80,20 @@ export def link [cfg: record] {
         [interactive {diffFilter: "delta --color-only"}]
         [delta {syntax-theme: wal, line-numbers: true, navigate: true, side-by-side: $cfg.side_by_side}]
         [merge {conflictStyle: zdiff3}]
-        (if (has mergiraf) { ['merge "mergiraf"' {name: mergiraf, driver: $MERGIRAF_DRIVER}] })
-        (if (has git-lfs) {
+        (if (command-exists mergiraf) { ['merge "mergiraf"' {name: mergiraf, driver: $MERGIRAF_DRIVER}] })
+        (if (command-exists git-lfs) {
             ['filter "lfs"' {clean: "git-lfs clean -- %f", smudge: "git-lfs smudge -- %f", process: "git-lfs filter-process", required: true}]
         })
         [include {path: [(xdg cache $DELTA_THEME) ($dir | path join forgejo.inc)]}]
         # the empty helper clears any inherited one, then gh answers
-        ...(if (has gh) { $GH_HOSTS | each {|host| [$'credential "https://($host)"' {helper: ["" $GH_HELPER]}] } } else { [] })
+        ...(if (command-exists gh) { $GH_HOSTS | each {|host| [$'credential "https://($host)"' {helper: ["" $GH_HELPER]}] } } else { [] })
     ] | compact
+
     [
         (file-text ($dir | path join config) (ini $sections))
         (file-copy config/template/hooks/pre-commit ($template | path join hooks pre-commit) --mode 755)
-        (if (has mergiraf) { file-text ($dir | path join attributes) $"(^mergiraf languages --gitattributes)\n" })
-        (if (has jj) { file-text (xdg config jj config.toml) (jj-config $identity) })
+        (if (command-exists mergiraf) { file-text ($dir | path join attributes) $"(^mergiraf languages --gitattributes)\n" })
+        (if (command-exists jj) { file-text (xdg config jj config.toml) (jj-config $identity) })
         (link-commands scripts/wtree.nu)
         (shell-aliases git)
     ]
@@ -106,6 +104,7 @@ export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb git
     if $p == null { return [] }
     let r = $p | editor-roles $p.bg
+
     let keys = {
         light: $r.light
         plus-style: $"syntax ($r.diff_add)"
@@ -128,6 +127,8 @@ export def theme [cfg: record, wallpaper: string] {
         merge-conflict-ours-diff-header-style: $"($r.added) bold"
         merge-conflict-theirs-diff-header-style: $"($r.changed) bold"
     }
+
     let body = $keys | items {|k, v| $"    ($k) = ($v | to json)" } | str join "\n"
+
     file-text (xdg cache $DELTA_THEME) $"[delta]\n($body)\n" --generated
 }

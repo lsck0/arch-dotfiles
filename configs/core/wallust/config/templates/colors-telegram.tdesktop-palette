@@ -12,7 +12,7 @@ windowSubTextFgOver: {{color4}}; // darker gray: fallback for additional text wi
 windowBoldFg: {{foreground}}; // dark gray: fallback for bold text
 windowBoldFgOver: {{foreground}}; // dark gray: fallback for bold text with mouse over
 windowBgActive: {{color4}}; // bright blue: fallback for blue filled active areas
-windowFgActive: {{foreground}}; // white: fallback for text on active areas
+windowFgActive: {{background}}; // white: fallback for text on active areas
 windowActiveTextFg: {{color4}}; // online blue: fallback for active text like online status
 windowShadowFg: {{color0}}; // black: fallback for shadow
 windowShadowFgFallback: {{color0}}; // gray: fallback for shadow without opacity
@@ -57,7 +57,7 @@ scrollBg: {{foreground}}1a; // default scroll bar background
 scrollBgOver: {{foreground}}2c; // default scroll bar background with mouse over the scroll bar
 smallCloseIconFg: {{color8}}; // small X icon (like in Show all sessions box to the right for sessions termination)
 smallCloseIconFgOver: {{color8}}; // small X icon with mouse over
-radialFg: windowFgActive; // default radial loader line (like in Media Viewer when loading a photo)
+radialFg: {{foreground}}; // default radial loader line (like in Media Viewer when loading a photo)
 radialBg: {{color0}}56; // default radial loader background (like in Media Viewer when loading a photo)
 placeholderFg: {{color8}}; // default input field placeholder when field is not focused (like in phone input field when you log in)
 placeholderFgActive: {{color8}}; // default input field placeholder when field is focused
@@ -188,7 +188,7 @@ emojiPanCategories: {{ bg_alt }}; // emoji panel categories background
 emojiPanHeaderFg: {{color8}}; // emoji panel section header text
 emojiPanHeaderBg: {{foreground}}f2; // emoji panel section header background
 stickerPanDeleteBg: {{color0}}cc; // delete X button background for custom sent stickers in stickers panel (legacy)
-stickerPanDeleteFg: windowFgActive; // delete X button icon for custom sent stickers in stickers panel (legacy)
+stickerPanDeleteFg: {{foreground}}; // delete X button icon for custom sent stickers in stickers panel (legacy)
 stickerPreviewBg: {{color0}}b0; // sticker and GIF preview background (when you press and hold on a sticker)
 historyTextInFg: windowFg; // inbox message text
 historyTextInFgSelected: {{foreground}}; // inbox message selected text or text in a selected message
@@ -218,7 +218,7 @@ historyUnreadBarBg: {{ bg_alt }}; // new unread messages bar background
 historyUnreadBarBorder: {{color0}}00; // new unread messages bar shadow
 historyUnreadBarFg: {{foreground}}; // new unread messages bar text
 historyForwardChooseBg: {{color0}}4c; // forwarding messages in a large window size "choose recipient" background
-historyForwardChooseFg: windowFgActive; // forwarding messages in a large window size "choose recipient" text
+historyForwardChooseFg: {{foreground}}; // forwarding messages in a large window size "choose recipient" text
 historyPeer1NameFg: {{color1}}; // red group member name
 historyPeer1NameFgSelected: {{foreground}}; // red group member name in a selected message
 historyPeer1UserpicBg: {{color1}}; // red userpic background
@@ -275,7 +275,7 @@ msgInDateFg: {{color8}}; // inbox message time text
 msgInDateFgSelected: {{foreground}}85; // inbox selected message time text
 msgOutDateFg: {{color4}}ad; // outbox message time text
 msgOutDateFgSelected: {{color4}}ad; // outbox selected message time text
-msgServiceFg: windowFgActive; // service message text (like date dividers or service message about the group title being changed)
+msgServiceFg: {{foreground}}; // service message text (like date dividers or service message about the group title being changed)
 msgServiceBg: {{ bg_alt }}d5; // service message background (like in a service message about group title being changed) (adjusted)
 msgServiceBgSelected: {{color4}}; // service message selected text background (like in a service message about group title being changed) (adjusted)
 msgInReplyBarColor: {{color4}}; // inbox message reply outline
@@ -350,7 +350,7 @@ youtubePlayIconFg: windowFgActive; // youtube play icon arrow (when a link to a 
 videoPlayIconBg: {{color0}}7f; // other video play icon background (like when a link to a vimeo video with a webpage preview is sent)
 videoPlayIconFg: {{foreground}}; // other video play icon arrow (like when a link to a vimeo video with a webpage preview is sent)
 toastBg: {{ bg_alt }}b2; // toast notification background (like when you click on your t.me link when editing your username)
-toastFg: windowFgActive; // toast notification text (like when you click on your t.me link when editing your username)
+toastFg: {{foreground}}; // toast notification text (like when you click on your t.me link when editing your username)
 reportSpamBg: {{background}}; // report spam panel background (like a non contact user writes your for the first time)
 reportSpamFg: windowFg; // report spam panel text (when you send a report from that panel)
 historyToDownBg: {{background}}; // arrow button background (to scroll to the end of the viewed chat)
@@ -410,11 +410,11 @@ mediaviewFileExtFg: activeButtonFg; // file extension text in file thumbnail pla
 mediaviewMenuBg: {{background}}; // context menu in Media Viewer background
 mediaviewMenuBgOver: {{color4}}1f; // context menu item background with mouse over
 mediaviewMenuBgRipple: {{color4}}2b; // context menu item ripple effect
-mediaviewMenuFg: windowFgActive; // context menu item text
+mediaviewMenuFg: {{foreground}}; // context menu item text
 mediaviewBg: {{color0}}eb; // Media Viewer background
 mediaviewVideoBg: imageBg; // Media Viewer background when viewing a video in full screen
 mediaviewControlBg: {{color0}}3c; // controls background (like next photo / previous photo)
-mediaviewControlFg: windowFgActive; // controls icon (like next photo / previous photo)
+mediaviewControlFg: {{foreground}}; // controls icon (like next photo / previous photo)
 mediaviewCaptionBg: {{color0}}80; // caption text background (when viewing photo with caption)
 mediaviewCaptionFg: mediaviewControlFg; // caption text
 mediaviewTextLinkFg: {{color4}}; // caption text link

@@ -55,6 +55,7 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let escape = {|family| $family | str replace --all "&" "&amp;" | str replace --all "<" "&lt;" }
+
     # strong: fontconfig scores a monospace ui font's genericfamily above a weak alias
     let conf = [
         '<?xml version="1.0"?>'
@@ -67,6 +68,7 @@ export def theme [cfg: record, wallpaper: string] {
         '  </match>'
         '</fontconfig>'
     ] | to text
+
     [(file-text (xdg config fontconfig conf.d 49-dotfiles-font.conf) $conf --generated)]
 }
 

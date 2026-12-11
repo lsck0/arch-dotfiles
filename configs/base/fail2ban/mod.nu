@@ -27,6 +27,7 @@ export def system [cfg: record] {
     let values = {
         BANTIME: $cfg.bantime, FINDTIME: $cfg.findtime, MAXRETRY: $cfg.maxretry, SSH_PORT: $cfg.deps."base/ssh".port
     }
+
     [
         # a restart, not a reload: 1.1.1's reload drops a changed banaction
         (file-render config/jail.local /etc/fail2ban/jail.local $values --then (unit-restart fail2ban.service))

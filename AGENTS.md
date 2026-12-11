@@ -1,7 +1,7 @@
 # arch-dotfiles
 
 Every machine and user setting is reproducible from this repo through `dot` (`scripts/dot.nu`, linked to
-`~/.local/bin/dot`, ahead of graphviz's `dot`): a thin entry that hands plan, apply and status to
+`~/.local/bin/dot`, ahead of graphviz's `dot`): a thin entry that hands plan, apply, status and set to
 `scripts/lib/pipeline-cli.nu` and every other command to the whole CLI, `scripts/lib/dot-cli.nu`.
 
 ## Skills
@@ -25,9 +25,10 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 | `l-dotfiles-desktop-control`  | acting on the live desktop for Luca: urls, apps, windows, media, toggles, typing           |
 | `l-homelab`                   | homelab services, reaching them, their secrets, requesting lab changes                     |
 
-`skills/mod.nu` links every `skills/l-*` into each agent's skill dir; a new one appears after
-`dot apply skills programming/hermes`. The owner's other skills (style, personas, workflows, `l-homelab`) are the module
-`secrets/skills` (`configs/secrets/skills/`).
+`skills/mod.nu` links every `skills/l-*` into each installed agent's skill dir, for a login with the `secrets`
+capability only (they name the owner's machine); a new one appears after `dot apply skills programming/hermes`. The
+owner's other skills (style, personas, workflows, `l-homelab`) are the module `secrets/skills`
+(`configs/secrets/skills/`).
 
 ## Commands
 
@@ -38,8 +39,9 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
   median, p95 and spread, the delta to each bench's last run, results in `$XDG_STATE_HOME/dotfiles/bench`; exit 1 when a
   p95 misses its budget. Run it before and after a change that claims speed; `--slow` times `dot test lint`. Its applies
   are real, into this home: it refuses any checkout but the one `~/.local/bin/dot` links, so never from a worktree.
-- `dot apply [mod...] [--user|--system] [--packages] [--force]`, `dot plan [mod...] [--system] [--order|--modules]`,
-  `dot status [--brief|--json]`, `dot set [mod[.key] [value]] [--default] [--machine] [--json] [--no-system]`,
+- `dot apply [mod...] [--user|--system] [--packages [--yes]] [--force] [--no-system]`,
+  `dot plan [mod...] [--system] [--force] [--order|--modules [--json]]`, `dot status [--brief|--json]`,
+  `dot set [mod[.key] [value]] [--default] [--machine] [--json] [--no-system]`,
   `dot set platform[.key] [value] [--default]` (the platform file's keys, `platform.facts.<fact>` too),
   `dot module adopt|reset|unlink|remove|restore`, `dot explain <path|package>`, `dot log [--trace]`,
   `dot theme [theme|wallpaper|random]`, `dot secrets audit`; `dot secrets unlock|lock` are Luca's (YubiKey), never an
@@ -79,7 +81,7 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
   `dot apply` across boots (`l-dotfiles-install`).
 - `migrations/<NNNN>-<slug>.nu`: one-time `up` changes; fresh installs mark existing ones as run.
 - `scripts/` (commands in `~/.local/bin`), `scripts/lib/` (the engine: `module.nu` API, `pipeline-cli.nu` the process
-  `dot plan|apply|status` run in, `pipeline.nu` one layer's run, `converge.nu` plan/apply, `system-apply.nu` root
+  `dot plan|apply|status|set` run in, `pipeline.nu` one layer's run, `converge.nu` plan/apply, `system-apply.nu` root
   entry), `scripts/toggles/`. `scripts/identity/envrc`: per-repo credential isolation, installed into a repo's
   git-ignored `.identity/` by `identity-init`.
 - `configs/secrets/`: private submodule, pulled only with the profile's `secrets` capability. `keys/` is git-crypt
@@ -113,7 +115,8 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 - Native over bolt-on: the tool's own mechanism (Hyprland rules, systemd units, pipewire config, pacman hooks, udev),
   never a wrapper or polling script.
 - A nushell script that runs as root on arguments its caller chose takes neither `def --wrapped main` nor a value-taking
-  flag: nu evaluates `--flag=(expr)` in argv before main runs. Pass-through helpers are sh or bash.
+  flag: nu evaluates `--flag=(expr)` in argv before main runs. Pass-through helpers are sh or bash. A rest positional or
+  `--` lets it in too: an unprompted nu pkexec target's polkit rule matches all of `command_line`.
 - MCP servers: `mcp-servers` in the owning module registers them with Claude Code, Gemini, Copilot and Hermes; only when
   the tool is installed, pinned when third-party, local (stdio or loopback).
 - One extension pattern: a new capability is a new file following the convention (module, option, package, migration,

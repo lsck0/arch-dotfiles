@@ -136,11 +136,13 @@ def vm-for [instance: string, src: record]: nothing -> record {
     let vm = $src.by_ip | get -o $ip
     if $vm != null { return $vm }
     let zone = $src.subnets | transpose zone prefix | where {|z| $ip | str starts-with $"($z.prefix)." } | get 0?.zone
+
     {id: $UNKNOWN_VM_ID, name: $ip, url: "", onDemand: false, type: ($zone | default "")}
 }
 
 def count-human []: number -> string {
     let n = $in
+
     if $n < 1000 { $n | into int | into string } else if $n < 10000 {
         $"($n / 1000 | into string --decimals 1)k"
     } else if $n < 1000000 { $"($n / 1000 | into string --decimals 0)k" } else {
@@ -184,6 +186,7 @@ def clients [src: record]: nothing -> record {
     | append ($STATUS_CLASSES | each {|c| {name: $c, count: ($by_status | get -o $c | default 0.0)} })
     | bars $total
     let traffic = $traffic | first 2 | update pct 0 | append ($traffic | skip 2)
+
     {window: $CLIENT_WINDOW, countries: $countries, agents: $agents, hosts: $hosts, traffic: $traffic}
 }
 
@@ -331,6 +334,7 @@ def source-open [lab_path: path]: nothing -> record {
     let lab = $opened.lab
     if ($lab | describe) !~ '^record' { return {error: "lab.json: not a record"} }
     if $lab.schema? != $LAB_SCHEMA { return {error: $"lab.json schema ($lab.schema? | default none), want ($LAB_SCHEMA)"} }
+
     try { source-load $lab } catch {|error| {error: $"lab.json: ($error.msg)"} }
 }
 
@@ -342,14 +346,17 @@ def main [interval_s: int = 30, --clients, --clients-age-s: int] {
     mut src: record = {error: source}
     mut breakdown: any = null
     mut breakdown_at: any = if $clients_age_s == null { null } else { (date now) - $clients_age_s * 1sec }
+
     loop {
         let stamp = try { ls -l $lab_path | get 0.modified } catch { null }
+
         if $stamp == null or $stamp != $modified {
             $src = source-open $lab_path
             $modified = $stamp
             # once per lab.json change, into the journal: stdout is the panel's json
             for warning in ($src.warnings? | default []) { ^logger --tag homelab-status --priority user.warning $warning }
         }
+
         let line = try { sample $src } catch {|error| {ok: false, error: $error.msg} }
         let line = if $clients and $line.ok {
             if $breakdown_at == null or (date now) - $breakdown_at >= $CLIENT_REFRESH {

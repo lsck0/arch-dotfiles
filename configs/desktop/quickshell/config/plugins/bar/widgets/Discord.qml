@@ -29,11 +29,13 @@ BarWidget {
   property var participants: []
   // the repeaters follow the ids, so a speaking change rebinds the rows instead of making them anew
   readonly property var participantIds: participants.map(p => String(p.id))
+
   readonly property var participantById: {
     var byId = {}
     for (const p of participants) byId[String(p.id)] = p
     return byId
   }
+
   readonly property int avatarCountMax: 5
 
   readonly property int staleAfterMs: 50000
@@ -51,10 +53,12 @@ BarWidget {
 
   function armStale(updatedAt) {
     staleTimer.stop()
+
     if (updatedAt <= 0) {
       stale = false
       return
     }
+
     var leftMs = staleAfterMs - (Date.now() - updatedAt)
     stale = leftMs <= 0
     if (stale) return
@@ -68,10 +72,12 @@ BarWidget {
     var d = Util.parseObject(text)
     root.inVoice = d.inVoice === true
     root.armStale(Number(d.updatedAt) || 0)
+
     if (!root.inVoice) {
       root.participants = []
       return
     }
+
     root.channelName = String(d.channel || "")
     root.guildName = String(d.guild || "")
     root.selfMute = d.selfMute === true
@@ -230,6 +236,7 @@ BarWidget {
         width: parent.width
         implicitHeight: Math.max(voiceHero.implicitHeight, voiceMeta.implicitHeight)
         height: implicitHeight
+
         Hero {
           id: voiceHero
           anchors.left: parent.left
@@ -237,12 +244,14 @@ BarWidget {
           value: String(root.participants.length)
           unit: "in call"
         }
+
         Column {
           id: voiceMeta
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: parent.width * 0.56
           spacing: Style.spacing.xxs
+
           Label {
             width: parent.width
             horizontalAlignment: Text.AlignRight
@@ -253,6 +262,7 @@ BarWidget {
             caption: true
             elide: Text.ElideRight
           }
+
           Label {
             width: parent.width
             horizontalAlignment: Text.AlignRight
@@ -279,16 +289,19 @@ BarWidget {
           danger: root.selfMute
           onClicked: DiscordControl.send("toggleSelfMute")
         }
+
         ActionButton {
           iconText: root.selfDeaf ? "\u{f0581}" : "\u{f02cb}"
           text: root.selfDeaf ? "Undeafen" : "Deafen"
           danger: root.selfDeaf
           onClicked: DiscordControl.send("toggleSelfDeaf")
         }
+
         ActionButton {
           iconText: "\u{f03f5}"   // md-phone_hangup
           text: "Leave"
           danger: true
+
           onClicked: {
             DiscordControl.send("disconnect")
             root.closePanel()

@@ -4,17 +4,17 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
-use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin]
+use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin]
 use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE flatpak-installed nix-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
+use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
 use converge.nu [state-read observe-outputs plan-module recorded-hashes outputs-hashes apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
-use ledger.nu [ledger-units ledger-get ledger-set ledger-diff ledger-remove packages-convergence awaited-names LEDGER_AWAITED LSCK0_DB]
+use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence awaited-names LEDGER_AWAITED LSCK0_DB]
 use migrate.nu [migrations-run migrations-pending]
 use ../../configs/base/yubikey/scripts/yubikey.nu [yubikey-unlock]
-use system.nu [system-pack system-archive system-secrets-digest entry-parses entry-run-form ENTRY SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
+use system.nu [system-pack system-archive system-secrets-digest entry-parses ENTRY SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-set]
 use cause.nu [cause-from-error cause-text failure-line failure-is-system names-shown SYSTEM_FIX]
 use online.nu [network-offline]
@@ -52,8 +52,6 @@ const UNDO_KINDS = [remove unmask unmerge undo forget]
 const IDLE_CHECKS = [config pending snapshot packages]
 # what a sync names of one reason to enter root before it counts the rest
 const DUE_SHOWN = 5
-# the stage a root copy whose `apply` takes no run id is replaced through; sync uses install, so no config precedes it
-const BRIDGE_STAGES = {install: install, config: config, sync: install}
 # sudo's pty can take the interrupt alone; the exit code (130, or -2) carries it
 const EXIT_INTERRUPTED = [130 -2]
 # pkexec's own codes: the prompt was dismissed, the caller is not authorized
@@ -78,6 +76,7 @@ def summary [results: table]: nothing -> nothing {
     let total = $results.id | uniq | length
     let skipped = $total - ($busy ++ $waiting | uniq | length)
     let held = if ($waiting | is-empty) { "" } else { $", ($waiting | length) pending" }
+
     log-info $"(counted $total module), ($skipped) unchanged($held)(if ($counts | is-empty) { '' } else { $', ($counts)' })" {kind: summary}
     let slow = $results | sort-by ms --reverse | first $SLOWEST_SHOWN | each { $"($in.ms / 1000 | math round --precision 1)s ($in.id)" } | str join ", "
     log-debug $"slowest: ($slow)"
@@ -85,6 +84,7 @@ def summary [results: table]: nothing -> nothing {
 
 export def plan-print [planned: table, verb: string, modules: table = [], mods: list<string> = []]: nothing -> nothing {
     let busy = $planned | where {|m| $m.pending? != null or $m.error != null or ($m.actions | any { $in.kind != skip }) }
+
     for m in $busy {
         if $m.pending? != null {
             print $"($m.id): pending, ($m.pending)(if $m.error == null { '' } else { $'; error: ($m.error)' })"
@@ -95,11 +95,14 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
             $m.actions | where kind != skip | each {|a| print $"  ($a.kind | fill --width 8) ($a.target)(if ($a.reason | is-empty) { '' } else { $'  (($a.reason))' })" } | ignore
         }
     }
+
     let layer = if $verb == "system" { "system" } else { "user" }
+
     let absent = $mods | where $it not-in $planned.id | each {|id|
         let m = $modules | where id == $id | first
         if not $m.cfg.enable { $"($id): disabled on this machine" } else { $"($id): no ($layer) layer" }
     }
+
     $absent | each { print $in } | ignore
     if ($busy | is-empty) and ($absent | is-empty) { print (if $verb == "unlink" { "nothing to undo" } else { "nothing to apply" }) }
 }
@@ -109,6 +112,7 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     let full = $mods | is-empty
     let ctx = if $ctx != null { $ctx } else { pipeline-load $REPO user --progress=$full --only=(if $full { null } else { $mods }) }
     let planned = pipeline-plan $ctx link $mods $force --progress=$full
+
     $env.DOT_FULL_RUN = $full
     failures-open
     let results = pipeline-apply $ctx $planned link (jobs)
@@ -119,16 +123,19 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     # a gone module's revert row has no module left to theme, and pipeline-plan rejects its id
     let broken = $ctx.modules | where broken | get id
     let ids = $planned | where native and id in $ctx.modules.id and id not-in $broken and id not-in $waiting | get id
+
     # an empty id list means every module to pipeline-plan: a run that planned no link rows themes none
     let themed = if ($wallpaper | path exists) and ($ids | is-not-empty) {
         let real_wallpaper = ^readlink -f $wallpaper | str trim
         pipeline-plan $ctx theme $ids false [$real_wallpaper] --revert-all=$full | where native
         | pipeline-apply $ctx $in theme (jobs) [$real_wallpaper] --timeout $THEME_VERB_TIMEOUT
     } else { [] }
+
     if $full {
         for dir in [$nu.home-dir ($nu.home-dir | path join .local bin)] {
             ls -a $dir | where type == symlink | where {|l| not ($l.name | path exists) and ((^readlink $l.name) | str starts-with $"($REPO)/") } | each { rm $in.name } | ignore
         }
+
         let units = ledger-units $REPO ($ctx.modules | where cfg.enable) user
         $units.by_hand | each { log-info $"enabled by hand, not managed: ($in)" } | ignore
         # the theme is wallust's: a machine without it (a base install) has no palette and no ~/.cache/wal to theme
@@ -137,20 +144,25 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
         # a changed template is rendered by this run, not by the next theme switch
         theme-init
     }
+
     summary ($results ++ $themed)
     let system_left = $ctx.modules | where {|m| $m.id in $mods and "system" in $m.native } | get id
+
     if $user_only and ($system_left | is-not-empty) and $env.DOT_SYSTEM? != "skip" {
         log-note $"system part not applied: ($system_left | str join ' '); dot apply --system converges it"
     }
+
     $results ++ $themed
 }
 
 def theme-init []: nothing -> nothing {
     let files = ^git -C $REPO ls-files --cached --others --exclude-standard ...$THEME_STAMP_PATHS | lines | where $it != ""
         | each {|f| $REPO | path join $f } | where ($it | path exists) | uniq
+
     let stamp = ^sha1sum ...$files | ^sha1sum | str trim
     let cache = xdg cache wal
     let link = $cache | path join wallpaper
+
     if ($link | path exists) and (file-trim ($cache | path join .theme-stamp)) == $stamp { return }
     let wallpaper = if ($link | path exists) { ^readlink -f $link | str trim } else { open $THEME_DEFAULT | get wallpaper }
     wallpaper-set $wallpaper --sync
@@ -163,7 +175,6 @@ def --env failures-open []: nothing -> nothing {
         $env.DOT_FAILURES_OWNED = true
     }
 }
-
 
 # The modules a run carried through: every result of theirs ok and none pending, so their earlier failures are over.
 def failures-cleared [results: table]: nothing -> list<string> {
@@ -180,24 +191,30 @@ export def failures-publish [results: table, published: path = $FAILURES_PUBLISH
     let system_ran = $env.DOT_SYSTEM_RAN? == true
     let lines = file-lines $published
     let earlier = $lines | where {|l| ($l | split row " " | first) not-in $cleared or ((failure-is-system $l) and not $system_ran) }
+
     if ($failures | is-not-empty) {
         let kept = if not $full { $earlier } else if not $system_ran { $earlier | where {|l| failure-is-system $l } } else { [] }
         let failures = $kept | append ($failures | lines) | where ($it | str trim) != "" | uniq | str join "\n"
+
         $"($failures)\n" | save-atomic $published
         print "=== FAILED ==="
         print $failures
         return false
     }
+
     if ($results | any { not $in.ok }) { return false }
+
     if $owned and not $full and ($published | path exists) {
         if ($earlier | is-empty) { rm --force $published } else if ($earlier | length) != ($lines | length) { $earlier | to text | save-atomic $published }
         return true
     }
+
     if $owned and $full {
         # a user-only run cannot vouch for the system layer: the user layer passed in full, only its system lines stay
         let system = if $system_ran { [] } else { $lines | where {|l| failure-is-system $l } }
         if ($system | is-empty) { rm --force $published } else { $system | to text | save-atomic $published }
     }
+
     true
 }
 
@@ -242,6 +259,7 @@ export def --env log-tee [name: string, argv: list<string>]: nothing -> nothing 
         $env.config.use_ansi_coloring = true
         return
     }
+
     if (is-terminal --stdout) { exec ...(log-tee-argv ($REPO | path join $"($name).log") $argv) }
 }
 
@@ -268,23 +286,10 @@ def stages-read [run: string]: nothing -> any {
     if $report != null and $report.run? == $run and $run != "" { $report } else { null }
 }
 
-# Enters copy's `apply` for stage, archive on stdin, in the argv form copy's entry takes the run id in. A copy that takes
-# `--run` gets it as two literal words, run already a RUN_ID, and its apply unpacks this checkout's positional entry; a
-# copy that takes no run id is first replaced through BRIDGE_STAGES.
+# Enters copy's `apply` for stage, archive on stdin, the run id as its third positional.
 export def entry-enter [runner: string, copy: path, head: string, stage: string, run: string, flags: list<string>, archive: binary]: nothing -> int {
-    let entry = $copy | path join $ENTRY
-    let enter = {|argv| try { $archive | ^$runner $entry apply $head ...$argv; 0 } catch {|e| $e.exit_code? | default 1 } }
-    mut form = entry-run-form $copy
-    if $form == "none" {
-        let carrier = $BRIDGE_STAGES | get $stage
-        log-note $"($copy) predates this entry protocol: replacing it through its own ($carrier) stage, then entering it again"
-        let code = do $enter [$carrier ...$flags]
-        $form = entry-run-form $copy
-        if $form == "none" { return (if $code == 0 { 1 } else { $code }) }
-        if $code in ($EXIT_INTERRUPTED ++ [$EXIT_ABORTED]) { return $code }
-    }
-    let run_argv = if $run == "" { [] } else if $form == "flag" { [--run $run] } else { [$run] }
-    do $enter [$stage ...$run_argv ...$flags]
+    let run_argv = if $run == "" { [] } else { [$run] }
+    try { $archive | ^$runner ($copy | path join $ENTRY) apply $head $stage ...$run_argv ...$flags; 0 } catch {|e| $e.exit_code? | default 1 }
 }
 
 # One root entry for a stage of system-apply.nu's `apply`: {code, stages: [{stage, code, failures}], run: root's id}.
@@ -292,18 +297,21 @@ def system-run [stage: string, --force, --yes]: nothing -> record {
     let runner = system-runner
     let head = ^git -C $REPO rev-parse HEAD | str trim
     let entry = $SYSTEM_REPO | path join $ENTRY
+
     if not ($entry | path exists) { system-seed $runner $head $"has no ($ENTRY) yet" }
     let run = $env.DOT_RUN_ID? | default "" | if $in =~ $RUN_ID { $in } else { "" }
     let flags = [--unattended=($env.DOTFILES_UNATTENDED? == "1")] ++ (flag force $force) ++ (flag yes $yes)
     let archive = system-archive $REPO (platform-load $REPO).facts.wireguard?
     let enter = {|| entry-enter $runner $SYSTEM_REPO $head $stage $run $flags $archive }
     mut code = do $enter
+
     # an entry that stopped parsing (a nushell upgrade, a broken tree shipped earlier) cannot unpack its own replacement
     if $code != 0 and (stages-read $run) == null and not (entry-parses $SYSTEM_REPO) {
         log-warn $"($entry) does not parse any more, replacing the root copy from this checkout"
         system-seed $runner $head $"holds an ($ENTRY) that does not parse"
         $code = do $enter
     }
+
     interrupted-exit $code
     let report = stages-read $run
     if $report != null { log-debug $"system ($stage): root's run ($report.root_run)" {kind: system-run, target: $report.root_run} }
@@ -361,6 +369,7 @@ export def stage-failures [ran: record, stage: string, runner: string]: nothing 
     if ($lines | is-not-empty) { return ($lines | each {|l| if (failure-is-system $l) { $l } else { $"system layer ($l)" } }) }
     let log = if $ran.run == null { $SYSTEM_STATE | path join runs } else { $SYSTEM_STATE | path join runs $"($ran.run).jsonl" }
     let fix = $"($SYSTEM_FIX) at a terminal; root's run log: ($log)"
+
     [(failure-line $"system layer ($stage)" null $"($runner) ($ENTRY) exited (stage-code $ran $stage), root recorded no failure" --fix $fix)]
 }
 
@@ -390,17 +399,21 @@ def secrets-ready []: nothing -> nothing {
 # git lfs pull under its bound, retried after each of LFS_PULL_WAITS while it fails short of it.
 def lfs-pull []: nothing -> nothing {
     let argv = [timeout $"--kill-after=($LFS_PULL_KILL_AFTER)" $LFS_PULL_TIMEOUT git -C $REPO ...$GIT_STALL_LIMITS ...$LFS_FILTER lfs pull]
+
     for wait in ($LFS_PULL_WAITS | append null) {
         let failed = try { run-external ...$argv; null } catch {|e| $e }
         if $failed == null { return }
+
         if $failed.exit_code? == $EXIT_TIMED_OUT {
             fail (failure-line "git lfs pull" null $"ran past its ($LFS_PULL_TIMEOUT) bound, killed")
             return
         }
+
         if $wait == null {
             fail (failure-line "git lfs pull" null (cause-text (cause-from-error $failed)))
             return
         }
+
         log-note $"git lfs pull failed, again in ($wait)"
         sleep $wait
     }
@@ -409,58 +422,52 @@ def lfs-pull []: nothing -> nothing {
 export def --env apply-run [system: bool, user: bool, force: bool]: nothing -> table {
     failures-open
     secrets-ready
+
     if $system and (system-allowed) {
         $env.DOT_SYSTEM_RAN = true
         config-report (system-run config --force=$force)
     } else if $system and (admin) {
         system-skipped "system layer" true
     }
+
     if $user { link-run [] $force } else { [] }
 }
 
 export def --env unlink-run [mod: string]: nothing -> table {
     let ctx = pipeline-load $REPO user
     let m = module-get $ctx $mod
+
     if ($m.native | is-empty) { error make {msg: $"($mod) only declares packages, there is nothing to unlink"} }
     failures-open
+
     let rows = [link theme] | each {|verb|
         let prev = (state-read $mod $verb).outputs
         let seen = observe-outputs $prev user
         let actions = plan-module $mod [] $prev $seen (recorded-hashes) $REPO false
         {verb: $verb, prev: $prev, actions: $actions}
     }
+
     plan-print ($rows | each {|r| {id: $"($mod) ($r.verb)", native: true, error: null, actions: $r.actions} }) unlink
+
     let outcomes = $rows | each {|r|
         let done = apply-module $r.actions $m.dir user
         state-write $mod $r.verb "" $r.actions $done $r.prev
         $done
     } | flatten
+
     let kept = $rows | get actions | flatten | where kind == drift
     if ($kept | is-not-empty) { log-warn $"left in place, changed since the last apply: ($kept.target | str join ' ')" }
     [{id: $mod, ok: ($outcomes | all { $in.ok }), outcomes: $outcomes, ms: 0, log: "", error: null}]
 }
 
-# An incomplete run removes nothing but still records what it installed, so undeclaring it later counts as dropped.
-def ledger-record [kind: string, declared: list<string>, installed: list<string>]: nothing -> nothing {
-    ledger-set $kind (ledger-get $kind | append ($declared | where $it in $installed))
-}
-
-# What the kind's installed closure lists, null when its tool is absent or the query fails (warned with --read-only).
-def user-installed [kind: string, installed: closure, --read-only]: nothing -> any {
-    if (which $kind | is-empty) { return null }
-    try { do $installed } catch {|e|
-        let message = $"($kind): listing installed packages: ($e.msg)"
-        if $read_only { log-warn $message } else { fail $message }
-        null
-    }
-}
-
 # Flatpak and nix packages apply --packages offers to remove: dropped (recorded, undeclared) and by_hand (unkept).
 export def user-packages-undeclared [declared: record, platform: record]: nothing -> record {
     let none = {dropped: [], by_hand: []}
+
     with-env {DOT_LAYER: user} {
-        let flatpaks = user-installed flatpak { flatpak-installed } --read-only
-        let nix = user-installed nix { nix-installed } --read-only
+        let flatpaks = user-installed flatpak --read-only
+        let nix = user-installed nix --read-only
+
         {
             flatpak: (if $flatpaks == null { $none } else { ledger-diff (ledger-get flatpak) ($declared.flatpak | columns) $flatpaks $platform.flatpak_keep })
             nix: (if $nix == null { $none } else { ledger-diff (ledger-get nix) $declared.nix $nix $platform.nix_keep })
@@ -471,6 +478,7 @@ export def user-packages-undeclared [declared: record, platform: record]: nothin
 # What it could not install offline (online false): those downloads wait for the next apply --packages.
 def install-user [declared: record, platform: record, yes: bool, offer_by_hand: bool, online: bool]: nothing -> list<string> {
     mut waiting = []
+
     if (which rustup | is-not-empty) {
         if $online {
             try { ^rustup default stable } catch { fail "rustup default stable" }
@@ -478,15 +486,19 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
             $waiting = $waiting | append "rustup stable"
         }
     }
+
     let complete = $declared.incomplete | is-empty
     if not $complete { fail $"ledger: not removing undeclared flatpak and nix packages, these modules declare none: ($declared.incomplete | str join ' ')" }
     let apps = $declared.flatpak | transpose app commit
+
     if (which flatpak | is-not-empty) {
         let exports = [($nu.home-dir | path join $FLATPAK_USER_EXPORTS) $FLATPAK_SYSTEM_EXPORTS]
         let dirs = $exports ++ ($env.XDG_DATA_DIRS? | default $DATA_DIRS_DEFAULT | split row ":") | uniq | str join ":"
         let deployed = {|app| ^flatpak info --user --show-commit $app | complete | if $in.exit_code == 0 { $in.stdout | str trim } else { "" } }
         let behind = with-env {XDG_DATA_DIRS: $dirs} { $apps | where {|a| (do $deployed $a.app) != $a.commit } | get app }
+
         if not $online and ($behind | is-not-empty) { $waiting = $waiting | append $"flatpak ($behind | str join ' ')" }
+
         with-env {XDG_DATA_DIRS: $dirs} {
             if ($apps | is-not-empty) and $online {
                 if not (succeeds flatpak remote-add --user --if-not-exists flathub $FLATHUB) {
@@ -495,52 +507,60 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
                     for a in $apps {
                         if not ($a.commit =~ '^[0-9a-f]{64}$') { fail $"flatpak ($a.app): no pinned commit"; continue }
                         let now = do $deployed $a.app
+
                         if $now != $a.commit {
                             if $a.app in (^flatpak mask --user | lines | str trim) { ^flatpak mask --user --remove $a.app }
                             if $now == "" and (try { ^flatpak install --user --noninteractive flathub $a.app; false } catch { true }) { fail $"flatpak install --user ($a.app)"; continue }
                             try { ^flatpak update --user --noninteractive $"--commit=($a.commit)" $a.app } catch { fail $"flatpak update --user --commit=($a.commit) ($a.app)" }
                         }
+
                         try { ^flatpak mask --user $a.app } catch { fail $"flatpak mask --user ($a.app)" }
                     }
                 }
             }
-            let installed = user-installed flatpak { flatpak-installed }
+
+            let installed = user-installed flatpak
+
             if $installed != null {
-                if not $complete { ledger-record flatpak ($declared.flatpak | columns) $installed } else {
-                    ledger-remove flatpak ($declared.flatpak | columns) $installed $platform.flatpak_keep $yes --offer-by-hand=$offer_by_hand {|dropped|
-                        let masked = ^flatpak mask --user | lines | str trim
-                        $dropped | where $it in $masked | each { ^flatpak mask --user --remove $in } | ignore
-                        ^flatpak uninstall --user --noninteractive ...$dropped
-                        ^flatpak uninstall --user --noninteractive --unused
-                    }
+                ledger-remove flatpak ($declared.flatpak | columns) $installed $platform.flatpak_keep $yes --offer-by-hand=$offer_by_hand --incomplete=(not $complete) {|dropped|
+                    let masked = ^flatpak mask --user | lines | str trim
+                    $dropped | where $it in $masked | each { ^flatpak mask --user --remove $in } | ignore
+                    ^flatpak uninstall --user --noninteractive ...$dropped
+                    ^flatpak uninstall --user --noninteractive --unused
                 }
             }
         }
     }
-    let before = user-installed nix { nix-installed }
+
+    let before = user-installed nix
+
     if $before != null {
         let missing = $declared.nix | where $it not-in $before
         if ($missing | is-not-empty) and not $online { $waiting = $waiting | append $"nix ($missing | str join ' ')" }
+
         if ($missing | is-not-empty) and $online {
             try { ^nix ...$NIX_FLAGS profile add ...($missing | each { $"($NIXPKGS)#($in)" }) } catch { fail $"nix profile add ($missing | str join ' ')" }
         }
+
         # a pin bump re-adds from the new commit; one that fails to add is missing next run, which adds it again
         let stale = if $online { try { nix-stale $NIXPKGS | where $it in $declared.nix } catch {|e| log-warn $"nix pin check: (cause-text (cause-from-error $e))"; [] } } else { [] }
+
         if ($stale | is-not-empty) {
             try {
                 ^nix ...$NIX_FLAGS profile remove ...$stale
                 ^nix ...$NIX_FLAGS profile add ...($stale | each { $"($NIXPKGS)#($in)" })
             } catch { fail $"nix profile move to ($NIXPKGS): ($stale | str join ' ')" }
         }
-        let installed = if ($missing | is-empty) { $before } else { user-installed nix { nix-installed } }
+
+        let installed = if ($missing | is-empty) { $before } else { user-installed nix }
+
         if $installed != null {
-            if not $complete { ledger-record nix $declared.nix $installed } else {
-                ledger-remove nix $declared.nix $installed $platform.nix_keep $yes --offer-by-hand=$offer_by_hand {|dropped|
-                    ^nix ...$NIX_FLAGS profile remove ...$dropped
-                }
+            ledger-remove nix $declared.nix $installed $platform.nix_keep $yes --offer-by-hand=$offer_by_hand --incomplete=(not $complete) {|dropped|
+                ^nix ...$NIX_FLAGS profile remove ...$dropped
             }
         }
     }
+
     $waiting
 }
 
@@ -560,6 +580,7 @@ def --env install-report [ran: record]: nothing -> int {
 def --env install-user-run [ctx: record, yes: bool, offer_by_hand: bool]: nothing -> nothing {
     let offline = network-offline
     let waiting = install-user (modules-packages $REPO $ctx.modules $ctx.platform) $ctx.platform $yes $offer_by_hand ($offline == null)
+
     if ($waiting | is-not-empty) {
         log-note $"packages pending, ($offline) --packages: ($waiting | str join ', ')"
         $env.DOT_SYSTEM_PENDING = true
@@ -570,6 +591,7 @@ def --env install-user-run [ctx: record, yes: bool, offer_by_hand: bool]: nothin
 def --env install-end [status: int = 0]: nothing -> int {
     let failed = failures-take
     let published = $REPO | path join $FAILURES_INSTALL
+
     if ($failed | is-empty) and $status != $EXIT_ABORTED { rm --force $published; return 0 }
     $"($failed)\n" | save --force $published
     if $status == $EXIT_ABORTED { return $EXIT_ABORTED }
@@ -598,6 +620,7 @@ export def pending-read []: nothing -> list<string> {
 export def --env system-part [target: string]: nothing -> nothing {
     let runner = if $env.DOT_SYSTEM? == "skip" { null } else { root-runner }
     let ok = $runner != null and (with-env {DOTFILES_ROOT_RUNNER: $runner} { system-run config }).code in [0 $EXIT_PENDING]
+
     if $ok { return }
     pending-add $target
     log-note $"($target): system part pending, runs on the next dot apply"
@@ -607,9 +630,11 @@ export def --env system-part [target: string]: nothing -> nothing {
 export def stages-due [report: any, awaited: bool = false]: nothing -> any {
     let stages = try { $report.stages | select stage code } catch { return "left no report, it did not finish" }
         | merge ($report.stages | each {|s| {failures: ($s.failures? | default [])} })
+
     let unsettled = $stages | where {|s|
         $s.code != 0 and not ($awaited and $s.stage == install and $s.code == $EXIT_PENDING and ($s.failures | is-empty))
     }
+
     if ($unsettled | is-not-empty) { return $"ended ($unsettled | each { $'($in.stage) with ($in.code)' } | str join ', ')" }
     if "config" not-in $stages.stage { return $"ran no config step \(($stages.stage | str join ', ')\)" }
 }
@@ -617,13 +642,17 @@ export def stages-due [report: any, awaited: bool = false]: nothing -> any {
 # What an unprivileged system plan shows root has to do; a secreted module's undos are silent, its secrets are root's.
 export def plan-due [planned: table, secreted: list<string> = []]: nothing -> list<string> {
     let errors = $planned | where error != null | each { $"($in.id): ($in.error)" }
+
     let actions = $planned | each {|m| $m.actions | each {|a|
         let d = $a.decl
+
         let silent = $a.kind in [skip unreadable] or ($a.kind in [exec step] and (
             not (action-recorded $d) or ($d.creates? != null and (dir-hidden ($d.creates | path dirname)))
         )) or ($m.id in $secreted and ($a.kind in $UNDO_KINDS or ($a.kind == disable and $d.state? != disabled)))
+
         if not $silent { $"($m.id): ($a.kind) ($a.target)" }
     } } | flatten
+
     $errors ++ $actions
 }
 
@@ -633,11 +662,14 @@ export def system-due [checks: list<record>, facts: record, settled_elsewhere: l
     let unsettled = $IDLE_CHECKS | each {|name|
         let rows = $checks | where check == $name
         if ($rows | is-empty) { return $"($name): not checked" }
+
         let open = $rows | where {|r|
             $r.level != ok and not ($name == packages and $r.level == note) and not ($name == pending and (pending-id $r.text) in $settled_elsewhere)
         }
+
         $open | get --optional 0 | if $in != null { $"($name): ($in.text)" }
     } | compact
+
     $unsettled ++ ($facts | items {|reason, found|
         if $found == true { $reason } else if $found not-in [false null []] { $"($reason): (names-shown ([$found] | flatten) $DUE_SHOWN)" }
     } | compact)
@@ -659,10 +691,14 @@ def pending-awaited [ctx: record, awaited: list<string>]: nothing -> list<string
     if ($awaited | is-empty) { return [] }
     let ids = pending-recorded | each {|l| pending-id $l } | uniq
     let modules = $ctx.modules | where id in $ids
+
     if ($modules | is-empty) { return [] }
+
     let declared = with-env {DOT_LAYER: system} { modules-packages-each $modules $ctx.platform }
         | where {|p| $p.ok and ($p.flatpak | is-empty) and ($p.nix | is-empty) }
+
     let absent = (packages-absent ($declared | select id pacman | insert flatpak [] | insert nix [])).pacman
+
     $declared | where {|p|
         let missing = $p.pacman | where $it in $absent
         ($missing | is-not-empty) and ($missing | all { $in in $awaited })
@@ -689,9 +725,11 @@ def system-inputs-read []: nothing -> record {
 # Keeps a converged system plan's inputs, each with root's record now, for the next plan's --converged.
 def system-inputs-save [inputs: any]: nothing -> nothing {
     if $inputs == null { return }
+
     let kept = with-env {DOT_LAYER: system} {
         $inputs | items {|id, input| {id: $id, input: $input, root: (state-read $id system).input} } | where root != ""
     } | each {|r| [$r.id {input: $r.input, root: $r.root}] } | into record
+
     let file = system-inputs-file
     mkdir ($file | path dirname)
     $kept | to nuon | save-atomic $file
@@ -710,6 +748,7 @@ def system-facts [ctx: record]: nothing -> record {
     let awaited = mirror-awaits
     let declared = modules-packages $REPO $ctx.modules $ctx.platform
     let planned = pipeline-plan $ctx system [] false --converged (system-inputs-read)
+
     let facts = {
         "system part pending": (with-env {DOT_LAYER: user} { pending-read })
         "migrations pending": (migrations-pending $REPO system | get id)
@@ -724,6 +763,7 @@ def system-facts [ctx: record]: nothing -> record {
             [$PLATFORM_NAME_FILE $ctx.platform.file? $ctx.platform.options_file?] | compact | where ($it | str starts-with "/etc/")
         ) (try { ls (system-inputs-file) | get 0.modified } catch { null }))
     }
+
     {
         facts: $facts, awaiting: $awaited
         # a module that waits only on the mirror's next build, or on what only the user layer settles (steam open)
@@ -739,15 +779,18 @@ def system-due-now []: nothing -> record {
         let both = [{|| doctor-checks --system-ctx $ctx } {|| system-facts $ctx }] | par-each --keep-order {|c| do $c }
         {due: (system-due $both.0 $both.1.facts $both.1.settled_elsewhere), inputs: $both.1.inputs, awaiting: $both.1.awaiting}
     } catch {|e| {due: [$"the system layer's state could not be read: ($e.msg)"], inputs: null, awaiting: []} }
+
     if ($read.due | is-not-empty) { return ($read | reject awaiting) }
     let code = if (which checkupdates | is-empty) { null } else { (^timeout $CHECKUPDATES_TIMEOUT_S checkupdates | complete).exit_code }
     let upgrade = upgrades-due $code
+
     # root's own database is as old as its last entry: only the copy checkupdates just synced shows a newer build
     let arrived = if $upgrade != null or ($read.awaiting | is-empty) { null } else {
         let db = $env.CHECKUPDATES_DB? | default --empty $"($env.TMPDIR? | default --empty /tmp)/checkup-db-(^id -u)/"
         let listed = do { ^pacman -Slq --dbpath $db } | complete
         awaited-arrived $read.awaiting (if $listed.exit_code == 0 { $listed.stdout | lines } else { null })
     }
+
     $read | reject awaiting | update due ([$upgrade $arrived] | compact)
 }
 
@@ -781,11 +824,13 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
     secrets-ready
     let config_failures = $env.FAILURES_FILE
     install-begin
+
     if (system-allowed) {
         let due = if $system { {due: ["dot sync --system"], inputs: null} } else {
             pipeline-progress "system layer: checking what is due"
             system-due-now
         }
+
         if ($due.due | is-empty) {
             log-info "system layer: nothing to do, root not entered; dot sync --system enters it anyway"
             system-inputs-save $due.inputs
@@ -794,16 +839,19 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
             pipeline-progress (system-due-line $due.due)
             $env.DOT_SYSTEM_RAN = true
             let ran = system-run sync --yes=$yes
+
             if (install-report $ran) == $EXIT_ABORTED {
                 let code = install-end $EXIT_ABORTED
                 run-journal
                 exit $code
             }
+
             # now, not after the user's installs: an interrupt in those must not lose a failed config step
             let installing = $env.FAILURES_FILE
             $env.FAILURES_FILE = $config_failures
             config-report $ran
             $env.FAILURES_FILE = $installing
+
             # pending only on the mirror's next build is settled; config ended 0, so no system verb waits
             if $ran.code in [0 $EXIT_PENDING] and (stages-due {stages: $ran.stages} (mirror-awaits | is-not-empty)) == null {
                 system-inputs-save $due.inputs
@@ -813,6 +861,7 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
         system-skipped "packages" false
         system-skipped "system layer" true
     }
+
     # loaded once for both: root is done, and the user's flatpak and nix installs change no module's detect
     let ctx = pipeline-load $REPO user --progress
     install-user-run $ctx $yes false
@@ -824,17 +873,17 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
 }
 
 export def managed-drift []: nothing -> table {
-    let base = state-dir | path join modules
-    let records = glob ($base | path join **/*.nuon) | par-each --keep-order {|f|
-        {id: ($f | path dirname | path relative-to $base), outs: (try { open $f | get outputs } catch { [] })}
-    }
+    let records = module-records | each { {id: $in.id, outs: ($in.record.outputs? | default [])} }
+
     # one observation for every record: one stat, one readlink and one systemctl for the lot
     let every = $records | get outs | flatten
     let written = $every | outputs-hashes
     let seen = observe-outputs $every user
+
     $records | each {|r|
         $r.outs | each {|o|
             let obs = $seen.paths | get --optional $o.target
+
             let state = match $o.kind {
                 "file" => (output-file-state $o $obs $REPO ($written | get --optional $o.target))
                 "link" => (if ($obs.type? | default "") == "" { "missing" } else if $obs.link != $o.source { "relinked" } else { null })
@@ -844,6 +893,7 @@ export def managed-drift []: nothing -> table {
                 }
                 _ => null
             }
+
             if $state == null { null } else { {module: $r.id, target: $o.target, drift: $state, pending: ($o.kind == "unit" or $state == "missing")} }
         } | compact
     } | flatten

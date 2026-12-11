@@ -82,8 +82,17 @@ export const SOCKET_UNIT = "/etc/systemd/system/vllm.socket"
 const PROXY_IDLE_DOWN = "10s"
 const STUB_SOURCE = "scripts/mpi-cxx-stub.c"
 const UV_EXCLUDES = "scripts/uv-excludes.txt"
-# the only sdists root may build (rocm: the ROCm wheels' meta package); any new one fails the step by name
+# the only sdists the build may build (rocm: the ROCm wheels' meta package); any new one fails the step by name
 const SDIST_ONLY = [openai-whisper rocm]
+# what vllm takes from the rocm index, the only names it may: the index is explicit, so it shadows nothing else
+const ROCM_PACKAGES = [
+    vllm torch torchvision torchaudio triton amd-aiter amdsmi flash-attn rocm rocm-bootstrap rocm-sdk-core
+    rocm-sdk-libraries amd-torch-device-gfx110x amd-torch-device-gfx115x amd-torch-device-gfx12-0
+]
+# the gpu targets vllm's wheels pull a torch, torchvision and rocm sdk device package for
+const ROCM_TARGETS = [gfx90a gfx942 gfx950 gfx1100 gfx1101 gfx1150 gfx1151 gfx1200 gfx1201]
+# the build's own state dir, bound over PREFIX in its sandbox so every baked-in path is already the final one
+const STAGE = "/var/lib/private/vllm-build"
 
 export def detect [cfg: record]: nothing -> record {
     let gpu = gpu-list | where vendor == amd | get --optional 0
@@ -117,11 +126,13 @@ export def system [cfg: record] {
     if not (rocm-gpu) or $cfg.gpu_memory_utilization == null { return [] }
     let share = $cfg.gpu_memory_utilization | into string --decimals 2
     let gpu = gpu-list | where vendor == amd | get --optional 0
+
     # address the card by its stable PCI id, not cardN, which depends on probe order across boots
     let device = if $gpu == null { "/nonexistent" } else {
         let pci = $gpu.by_path | path basename | str replace --regex '^pci-(.+)-render$' '$1'
         $"/sys/bus/pci/devices/($pci)"
     }
+
     let values = {
         MODEL: $cfg.model, MODEL_REVISION: $cfg.model_revision, GPU_MEMORY_UTILIZATION: $share
         TOOL_CALL_PARSER: $cfg.tool_call_parser, REASONING_PARSER: $cfg.reasoning_parser, DEVICE_PATH: $device
@@ -129,8 +140,10 @@ export def system [cfg: record] {
         KV_CACHE_DTYPE: $cfg.kv_cache_dtype, MAX_MODEL_LEN: $cfg.context, ROPE_ARGS: (rope-args $cfg)
         ROCM_LIBS: (rocm-libs)
     }
+
     let stamp = venv-stamp
     let python = $PREFIX | path join venv bin python
+
     [
         (step prefix-own --done=(prefix-root-owned $PREFIX))
         (step venv --network --timeout 60min --creates $python --key ($stamp | hash sha256))
@@ -143,6 +156,8 @@ export def system [cfg: record] {
         (unit-file services/vllm.service --values $values --then [
             systemctl try-restart vllm.service
         ])
+        (unit-sandbox vllm-proxy.service)
+        (unit-sandbox vllm.service --then [systemctl try-restart vllm.service])
         (unit-file services/vllm.socket --enable --now)
     ]
 }
@@ -178,32 +193,74 @@ export def prefix-own []: nothing -> nothing {
 
 # Everything the venv is built from.
 def venv-stamp []: nothing -> string {
-    [$VERSION $OMNI_VERSION $WHEELS_URL $EXCLUDE_NEWER $PYTHON_VERSION (open --raw $STUB_SOURCE | hash sha256)
-        (open --raw $UV_EXCLUDES | hash sha256)] | to text
+    [(venv-project) $EXCLUDE_NEWER (open --raw $STUB_SOURCE | hash sha256) (open --raw $UV_EXCLUDES | hash sha256)]
+    | to text
 }
 
+# The requirements uv resolves: sources only apply to direct dependencies, so every rocm-index package is one.
+export def venv-project []: nothing -> string {
+    let devices = [amd-torch-device amd-torchvision-device rocm-sdk-device]
+    let rocm = $ROCM_PACKAGES | append ($devices | each {|d| $ROCM_TARGETS | each {|t| $"($d)-($t)" } } | flatten)
+    let pins = [$"vllm==($VERSION)" $"vllm-omni==($OMNI_VERSION)"]
+
+    {
+        project: {
+            name: vllm-venv, version: "0", requires-python: $"==($PYTHON_VERSION).*"
+            dependencies: ($pins | append ($rocm | where $it != vllm))
+        }
+        # the rocm index has no upload times, so --exclude-newer is pinned off for it alone
+        tool: {uv: {
+            sources: ($rocm | each {|p| {$p: {index: vllm-rocm}} } | into record)
+            index: [{name: vllm-rocm, url: $WHEELS_URL, explicit: true, exclude-newer: false}]
+        }}
+    } | to toml
+}
+
+# Runs one build command as a throwaway dynamic user, writing only its state dir, which it sees as PREFIX.
+def build-run [input: path, command: list<string>]: nothing -> nothing {
+    (^systemd-run --wait --pipe --collect --quiet --unit vllm-venv-build
+        -p DynamicUser=yes -p StateDirectory=vllm-build -p $"BindPaths=($STAGE):($PREFIX)"
+        -p $"WorkingDirectory=($input)" -p $"Environment=HOME=($PREFIX)"
+        -p $"Environment=UV_CACHE_DIR=($PREFIX | path join uv-cache)"
+        -p $"Environment=UV_PYTHON_INSTALL_DIR=($PREFIX | path join python)" ...$command)
+}
+
+# Builds the venv unprivileged into STAGE, moves it into PREFIX and restarts a running server; root runs no build code.
 export def venv []: nothing -> nothing {
     let venv = $PREFIX | path join venv
-    # the rocm index has no upload times, so --exclude-newer is pinned off for it alone
-    let uv_config = mktemp --tmpdir --suffix .toml
-    try {
-        $"[[index]]\nname = \"vllm-rocm\"\nurl = \"($WHEELS_URL)\"\nexclude-newer = false\n" | save --force $uv_config
-        with-env {UV_PYTHON_INSTALL_DIR: ($PREFIX | path join python)} {
-            ^uv venv --allow-existing --python $PYTHON_VERSION $venv
-            # --excludes: mooncake's bundled glog clashes with the system's and aborts the import
-            (^uv pip install --only-binary ":all:" ...($SDIST_ONLY | each {|p| [--no-binary $p] } | flatten) --python $venv --config-file $uv_config
-                --exclude-newer $EXCLUDE_NEWER --excludes $UV_EXCLUDES $"vllm==($VERSION)" $"vllm-omni==($OMNI_VERSION)")
-            ^uv pip uninstall --python $venv -r $UV_EXCLUDES
-        }
-        rm --force $uv_config
-    } catch {|e| rm --force $uv_config; error make $e }
-    # torch's RUNPATH is $ORIGIN, so the libmpi_cxx stub goes beside it; the path is built, so root runs no venv code
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
-    let build = mktemp --directory
+    # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
+    let input = mktemp --directory --tmpdir-path /run vllm-build-XXXXXX
+
     try {
-        let stub = $build | path join libmpi_cxx.so.40
-        ^cc -shared -fPIC -O2 -Wall -Werror -Wl,-soname,libmpi_cxx.so.40 -o $stub $STUB_SOURCE
-        ^install -m755 $stub ($platlib | path join torch lib libmpi_cxx.so.40)
-        rm --recursive $build
-    } catch {|e| rm --recursive --force $build; error make $e }
+        venv-project | save ($input | path join pyproject.toml)
+        cp $UV_EXCLUDES ($input | path join uv-excludes.txt)
+        cp $STUB_SOURCE ($input | path join mpi-cxx-stub.c)
+        ^chmod -R a+rX $input
+
+        build-run $input [uv venv --allow-existing --python $PYTHON_VERSION $venv]
+        # --excludes: mooncake's bundled glog clashes with the system's and aborts the import
+        build-run $input [
+            uv pip install --only-binary ":all:" ...($SDIST_ONLY | each {|p| [--no-binary $p] } | flatten) --python $venv
+            --exclude-newer $EXCLUDE_NEWER --excludes uv-excludes.txt -r pyproject.toml
+        ]
+        build-run $input [uv pip uninstall --python $venv -r uv-excludes.txt]
+        # torch's RUNPATH is $ORIGIN, so the libmpi_cxx stub goes beside it
+        build-run $input [
+            cc -shared -fPIC -O2 -Wall -Werror -Wl,-soname,libmpi_cxx.so.40
+            -o ($platlib | path join torch lib libmpi_cxx.so.40) mpi-cxx-stub.c
+        ]
+        rm --recursive $input
+    } catch {|e| rm --recursive --force $input; error make $e }
+
+    # a failed build keeps STAGE, its download cache included, for the retry
+    for dir in [venv python] {
+        rm --recursive --force ($PREFIX | path join $dir)
+        ^mv ($STAGE | path join $dir) $PREFIX
+    }
+
+    rm --recursive --force $STAGE /var/lib/vllm-build
+    prefix-own
+    # a running server still maps the replaced tree
+    ^systemctl try-restart vllm.service
 }

@@ -7,5 +7,6 @@ export def link [cfg: record] {
     let shells = glob *.sh | where {|s|
         not ($s | str ends-with ".test.sh") and not ($s | str replace --regex '\.sh$' '.nu' | path exists)
     }
+
     link-commands ...($nus ++ $shells | sort)
 }

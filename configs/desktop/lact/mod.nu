@@ -9,6 +9,7 @@ const VENDORS = [amd nvidia]
 export def link [cfg: record] {
     let vendors = gpu-list | get vendor
     let hide = { desktop-set {NoDisplay: true} }
+
     [
         (if "amd" not-in $vendors { desktop-override amdgpu_top.desktop $hide })
         (if ($vendors | where $it in $VENDORS | is-empty) { desktop-override io.github.ilya_zlobintsev.LACT.desktop $hide })

@@ -16,6 +16,7 @@ def current []: nothing -> string {
     if not ($TLP_MANUAL | path exists) { return "auto" }
     let code = try { open --raw $TLP_MANUAL | str trim } catch { "" }
     if $code in $TLP_PROFILES { return ($TLP_PROFILES | get $code) }
+
     state-get powermode --volatile | if $in in $MODES and $in != auto { $in } else { "auto" }
 }
 
@@ -37,18 +38,23 @@ def saver-log-err [saver: string, msg: string]: nothing -> nothing {
 # Reloads ghostty, hyprland (with the monitor layout and the shader) and the bar, only when the saver state flips.
 def saver-sync []: nothing -> nothing {
     let saver = if (saver) { "on" } else { "off" }
+
     if (state-get powersaver --volatile) == $saver { return }
     state-set powersaver $saver --volatile
+
     let ghostty_conf = state-file ghostty-powersave.conf --volatile
     if $saver == on { "cursor-style-blink = false\n" | save --force $ghostty_conf } else { rm --force $ghostty_conf }
+
     # desktop/ghostty links it, and complete does not catch a command that is not there
     if (which ghostty-reload | is-not-empty) {
         try { ^ghostty-reload | complete | failure-raise ghostty-reload } catch {|err|
             saver-log-err $saver $"ghostty-reload failed: ($err.msg)"
         }
     }
+
     # outside a Hyprland session (a tty, a unit) there is nothing to reload
     if (hyprland-instance) != "" { try { hyprland-reload } catch {|err| saver-log-err $saver $err.msg } }
+
     shell-call shell reloadPowerMode | complete | ignore
 }
 
@@ -57,27 +63,33 @@ def "main _apply" [mode: string]: nothing -> nothing {
         notify-failed "Power mode" $err.msg --to ($MODES | get $mode) --now ($MODES | get (current))
         exit 1
     }
+
     if $mode == auto { state-clear powermode --volatile } else { state-set powermode $mode --volatile }
     saver-sync
+
     notify "Power mode" ($MODES | get $mode)
 }
 
 def "main get" [--json] {
     let mode = current
     let available = which tlp | is-not-empty
+
     status-print (status-record "Power mode" $mode --text ($MODES | get $mode) --states ($MODES | columns) --available=$available) $json
 }
 
 # auto is a stop of its own: else the first press leaves it for good
 def "main toggle" [] { main set ($MODES | columns | cycle-next (current)) }
+
 def "main set" [mode: string] {
     state-check "power mode" $mode ($MODES | columns)
     exclusive-run "Power mode" _apply $mode
 }
+
 def "main auto" [] { main set auto }
 def "main balanced" [] { main set balanced }
 def "main performance" [] { main set performance }
 def "main power-saver" [] { main set power-saver }
 def "main sync" [] { saver-sync }
+
 # Power mode: get [--json], set <mode> or auto|balanced|performance|power-saver, toggle (next; bare call).
 def main [] { main toggle }

@@ -41,6 +41,7 @@ def identity [fpr: string]: nothing -> list {
     let has_secret = gpg-ok --list-secret-keys $fpr
     let trusted = ^gpg --export-ownertrust | lines | any { $in == $"($fpr):6:" }
     let listed = gpg-ok --list-keys $fpr
+
     [
         (public-key $fpr | each { exec $"gpg-import ($in | path basename)" [gpg --batch --import $in] --done=$listed })
         (step gpg-trust $fpr --done=$trusted)
@@ -69,6 +70,7 @@ export def link [cfg: record] {
     # the owner's key is present only when unlocked: no default-key on profile selection alone
     let fpr = if (owner-unlocked) { (profile-load).gpg_fingerprint } else { "" }
     let default_key = if $fpr == "" { "" } else { $"default-key ($fpr)\n" }
+
     [
         (exec gnupg-dir [install -d -m 700 $dir] --creates $dir)
         # reload keeps cached keys; scdaemon reads its config only at start

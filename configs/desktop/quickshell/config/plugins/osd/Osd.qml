@@ -85,6 +85,7 @@ Item {
 
   Connections {
     target: Colors
+
     function onPaletteSynced(p) {
       root.log(["> SYNC PALETTE", "  bg " + root.hex(p.background) + " :: acc " + root.hex(p.accent), "  " + p.verdict])
     }
@@ -94,6 +95,7 @@ Item {
     id: typer
     interval: root.typeStepMs
     repeat: true
+
     onTriggered: {
       root.typedChars++
       if (root.typedChars >= root.logChars) stop()
@@ -171,9 +173,11 @@ Item {
 
   IpcHandler {
     target: "osd"
+
     function present(payloadJson: string): string {
       return root.open(payloadJson) ? "ok" : "bad payload"
     }
+
     function close(): string { root.close(); return "ok" }
   }
 
@@ -223,6 +227,7 @@ Item {
 
           Repeater {
             model: root.lines.length
+
             Label {
               required property int index
               width: parent.width
@@ -243,6 +248,7 @@ Item {
           Item {
             width: root.iconWidth
             height: parent.height
+
             Label {
               x: Math.round((root.iconWidth - root.iconInkWidth) / 2 - iconMetrics.tightBoundingRect.x)
               anchors.verticalCenter: parent.verticalCenter
@@ -251,6 +257,7 @@ Item {
               color: root.launching ? Colors.accentText : Colors.popups.text
             }
           }
+
           BarGauge {
             visible: root.hasProgress
             anchors.verticalCenter: parent.verticalCenter
@@ -260,6 +267,7 @@ Item {
             value: root.maxValue > 0 ? root.value / root.maxValue : 0
             color: Colors.accent
           }
+
           Label {
             visible: root.message !== ""
             width: root.hasProgress ? root.valueWidth : root.messageWidth
@@ -273,6 +281,7 @@ Item {
             style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
             styleColor: Util.alpha(Colors.accent, 0.35)
           }
+
           BlinkCaret {
             visible: root.launching
             anchors.verticalCenter: parent.verticalCenter
@@ -288,6 +297,7 @@ Item {
         anchors.fill: card
         source: card
       }
+
       Connections {
         target: root
         function onLaunchGlitch() { launchGlitch.play() }

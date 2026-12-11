@@ -15,9 +15,11 @@ case ${1:-} in
         exit 2
         ;;
 esac
+
 if [ "$(ip netns identify 2> /dev/null)" = "$NS" ]; then
     exec "$@"
 fi
+
 # the netns PATH is the system one: resolve here, where ~/.local/bin counts, and fail as a shell would
 cmd=$(command -v "$1") || {
     echo "vpn: $1: command not found" >&2

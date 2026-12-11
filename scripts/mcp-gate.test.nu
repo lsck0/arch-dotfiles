@@ -50,24 +50,31 @@ def main [] {
     let work = mktemp --directory
     let port_file = $work | path join port
     let server = job spawn { ^python3 -c $SERVER $port_file }
+
     try {
         let deadline = (date now) + $SERVER_WAIT
+
         while not ($port_file | path exists) or (open --raw $port_file | is-empty) {
             assert ((date now) <= $deadline) "the test server never came up"
             sleep 50ms
         }
+
         let address = $"127.0.0.1:(open --raw $port_file)"
+
         let lines = [
             (request 1 initialize)
             ({jsonrpc: "2.0", method: "notifications/initialized"} | to json --raw)
             (request 2 slow)
             (request 3 ping)
         ]
+
         let run = $lines | str join "\n" | ^python3 $GATE --probe $address --app test --url $"http://($address)/mcp" | complete
         assert equal $run.exit_code 0 $"the relay failed: ($run.stderr | str trim)"
+
         let answers = $run.stdout | lines | each { from json }
         assert (not ($answers | any { $in.error? != null })) $"a request failed after the session was dropped: ($run.stdout | str trim)"
         assert equal ($answers.id | sort) [1 2 3] "answers for the wrong ids"
+
         # the dropped session was opened again, once, with the client's handshake
         assert equal ($answers | where id != 1 | get result.sessions | uniq) [2] $"sessions: ($run.stdout | str trim)"
         assert equal $answers.id [1 3 2] "ping waited behind the slow call"

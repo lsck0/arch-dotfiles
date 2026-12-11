@@ -25,6 +25,7 @@ def zip-version [name: string]: nothing -> string {
 
 def desktop-text [version: string]: nothing -> string {
     let icon = engine-dir | path join $ICON
+
     [
         "[Desktop Entry]" "Type=Application" "Name=Unreal Engine" $"Comment=Unreal Editor ($version)"
         "# the launcher (unreal-editor.nu) starts the mcp server"
@@ -47,6 +48,7 @@ export def unreal-install [zip: string]: nothing -> nothing {
     let engine = engine-dir
     # not /tmp: ~60 GB and /tmp is tmpfs; the old engine goes only once the new one is whole
     let staging = $"($engine).new"
+
     rm --recursive --force $staging
     mkdir $staging
     let totals = ^unzip -Zt $zip | complete
@@ -54,32 +56,41 @@ export def unreal-install [zip: string]: nothing -> nothing {
     if $totals.exit_code != 0 or $unpacked == null { fail $staging $"cannot read ($name)" }
     let unpacked = $unpacked | into int
     let disk = ^df --output=avail,size --block-size=1 $staging | lines | last | str trim | split row --regex '\s+' | into int
+
     if $disk.0 - $unpacked < $disk.1 * $FREE_MIN_PERCENT // 100 {
         fail $staging $"($name) unpacks to ($unpacked | into filesize), which would leave less than ($FREE_MIN_PERCENT)% of the disk free"
     }
+
     # unzip fails only after tens of GB, and apparmor's deny-sensitive-home refuses every Private dir
     let canary = ^zipinfo -1 $zip | lines | where $it =~ $CANARY | get --optional 0
+
     if $canary != null {
         if (^unzip -q $zip $canary -d $staging | complete).exit_code != 0 {
             fail $staging $"cannot unpack ($canary) into ($staging), check the unzip apparmor profile"
         }
+
         rm --recursive --force $staging
         mkdir $staging
     }
+
     if (^unzip -q $zip -d $staging | complete).exit_code != 0 {
         fail $staging $"cannot unpack ($name) into ($staging)"
     }
+
     let root = [$staging] ++ (ls $staging | where type == dir | get name)
         | where {|d| ($d | path join Engine | path type) == dir } | get --optional 0
+
     if $root == null or not ($root | path join $EDITOR | path exists) {
         fail $staging $"no ($EDITOR) in ($name)"
     }
+
     $"($name)\n" | save --force ($root | path join $NAS_VENDOR_STAMP)
     nas-vendor-set-aside $engine
     rm --recursive --force $engine
     mv $root $engine
     rm --recursive --force $staging
     try { ^$PLUGINS_INSTALL } catch { print -e "unreal: plugins not installed, rerun unreal-install-plugins" }
+
     ^notify-send -a unreal "Unreal Engine installed" $"Version (zip-version $name) in ($engine)" | complete | ignore
 }
 
@@ -90,6 +101,7 @@ export def link [cfg: record] {
     let installed = file-trim $stamp
     let plan = nas-vendor-plan (nas-vendor-dir) $installed $ZIP_GLOB
     if $plan.note != null { log-note $"unreal: ($plan.note)" }
+
     [
         (link-commands scripts/unreal-editor.nu scripts/unreal-install-plugins.nu)
         (file-copy config/uproject.xml ($mime | path join packages uproject.xml) --then [update-mime-database $mime])

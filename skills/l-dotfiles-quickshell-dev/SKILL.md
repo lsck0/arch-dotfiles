@@ -14,11 +14,12 @@ Layout, UI copy rules, launcher prefixes, reminders and IPC summons are in `conf
 Apply, watch the log, fix, repeat.
 
 1. `dot apply desktop/quickshell`. The shell hot-reloads and logs `Configuration Loaded`, but not while the lock is
-   held. A new type file or a changed library script restarts the shell instead, so ask first.
+   held. A new type file, a changed library script, a changed set of inline components or a last reload that failed
+   makes the apply restart the shell instead, so ask first.
 2. `journalctl --user -u quickshell -f -o cat` names file and line of a QML error. Fix, back to 1.
-3. With no fresh `Configuration Loaded`, or a shell still broken or crashed, the fix is
-   `~/.config/quickshell/restart.nu`. It restarts the unit, kills strays and bakes shaders, and it is Luca's
-   `SUPER+SHIFT+r`. It flickers his live bar, so ask first, see `l-resources`, Luca's live session.
+3. A failed reload is restarted by the next `dot apply desktop/quickshell`. When the shell is still broken or crashed
+   after that, the fix is `~/.config/quickshell/restart.nu`. It restarts the unit, kills strays and bakes shaders, and
+   it is Luca's `SUPER+SHIFT+r`. It flickers his live bar, so ask first, see `l-resources`, Luca's live session.
 
 ## IPC
 
@@ -64,8 +65,8 @@ New types get tested offscreen, away from Luca's bar.
 
 - Never start a second quickshell in Luca's session. It takes over notifications, and a test lock locks the real screen.
   A test shell runs only in the nested Hyprland, see `l-dotfiles-gui-testing`.
-- A QML type file new to the tree or any changed `.pragma library` script, `type-file` and `library-js` in `mod.nu`,
-  makes `dot apply desktop/quickshell` restart `quickshell.service` itself through `shell-restart` in `mod.nu`. So ask
-  Luca before applying it to his live shell. An inline component like `component X: ...` added to an existing file still
-  fails hot reload with "<Name> is not a type". Then run `restart.nu`, after his yes.
+- A QML type file new to the tree, any changed `.pragma library` script, or a changed set of inline `component X:` names
+  in a file, `type-file`, `library-js` and `components-changed` in `mod.nu`, makes `dot apply desktop/quickshell`
+  restart `quickshell.service` itself through `shell-restart`. So ask Luca before applying it to his live shell. A shell
+  whose last reload failed is restarted by the next apply too, `reload-failed`.
 - Helper processes keep old code. cava keeps it until a shell restart, `obs-status.nu` until OBS restarts.

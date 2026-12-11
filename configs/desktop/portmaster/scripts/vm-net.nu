@@ -22,9 +22,11 @@ def main [
 ]: nothing -> nothing {
     let uid = $env.PKEXEC_UID? | default ""
     if $uid !~ '^[0-9]+$' { error make {msg: "vm-net: run it through pkexec"} }
+
     if $host_port < $PORT_UNPRIVILEGED_MIN or $host_port > $PORT_MAX {
         error make {msg: $"vm-net: bad port: ($host_port)"}
     }
+
     let net = {
         socket: (checked $socket $PATH_SAFE socket)
         pidfile: (checked $pidfile $PATH_SAFE pidfile)
@@ -35,7 +37,9 @@ def main [
         ipv6: $ipv6
         block: ($block | each { checked $in $CIDR cidr })
     }
+
     let argv = vm-network-command $net
+
     # the log is opened after the drop, so it is the caller's file
     ^setsid -f setpriv $"--reuid=($uid)" $"--regid=($GROUP)" --init-groups -- sh -c 'exec "$@" > "$0" 2>&1' $net.log ...$argv
 }

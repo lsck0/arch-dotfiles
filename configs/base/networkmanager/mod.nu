@@ -132,25 +132,32 @@ def has-modem []: nothing -> bool {
 # Read as root by the dispatchers, tor-router and portmaster-bypass: only values of the shapes they expect.
 def homelab-env [cfg: record]: nothing -> any {
     if not (platform-has homelab) or $cfg.homelab_dns == null or $cfg.homelab_domain == null { return null }
+
     let shaped = [[$cfg.homelab_dns $IPV4] [$cfg.homelab_router $IPV4] [$cfg.homelab_domain $DOMAIN]]
     let bad = $shaped ++ ($cfg.homelab_subnets | each { [$in $CIDR4] })
         | where {|v| not ($v.0 =~ $v.1) }
+
     if ($bad | is-not-empty) { error make {msg: $"networkmanager: homelab value ($bad.0.0) is not of its shape"} }
+
     let nets = $cfg.homelab_subnets | str join ' '
     let lab = $"HOMELAB_DNS=($cfg.homelab_dns)\nHOMELAB_ROUTER=($cfg.homelab_router)\nHOMELAB_DOMAIN=($cfg.homelab_domain)\n"
+
     $"($lab)HOMELAB_NETS=\"($nets)\"\nHOMELAB_UNREACHABLE_METRIC=($HOMELAB_UNREACHABLE_METRIC)\n"
 }
 
 export def system [cfg: record] {
     let home_wired = $cfg.home_wired
+
     for key in [[name shape what]; [home_gateways $HOME_LINE "a home gateway line"] [trusted_gateways $MAC "a mac"]] {
         let bad = $cfg | get $key.name | where not ($it =~ $key.shape)
         if ($bad | is-not-empty) { error make {msg: $"networkmanager: ($key.name) has ($bad | str join ', '), not ($key.what)"} }
     }
+
     let homelab = homelab-env $cfg
     let online = $"nm-online -q --timeout=($ONLINE_TIMEOUT_S) || echo 'networkmanager: still offline' >&2"
     let restart = [sh -c $"systemctl restart NetworkManager.service && ($online)"]
     let dispatcher = {|src, name| file-copy $src $"($DISPATCHERS)/($name)" --mode 755 }
+
     [
         (if (which ModemManager | is-not-empty) and (has-modem) { unit-enable ModemManager.service --now })
         # before the dispatchers: a missing policy means lockdown-tor, cutting this run's egress
@@ -196,11 +203,14 @@ def lines-of [file: path, shape: string]: nothing -> list<string> {
 def secret-import [name: string, shape: string, dest: path, what: string, --nonempty]: nothing -> nothing {
     let secret = system-secret $name
     if not ($secret | path exists) { return }
+
     let lines = open --raw $secret | lines
     let good = $lines | where $it =~ $shape
+
     if ($lines | any {|l| not ($l =~ $shape or $l =~ '^(#.*)?$') }) or ($nonempty and ($good | is-empty)) {
         error make {msg: $"networkmanager: ($name) is not ($what) per line, keeping ($dest)"}
     }
+
     links-save $dest ($good | each { gateway-line })
 }
 
@@ -209,13 +219,17 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     let secret_gateways = $"($NM)/home-gateways.secret"
     let secret_trusted = $"($NM)/trusted-gateways.secret"
     let secret_ssids = $"($NM)/home-ssids.secret"
+
     secret-import home-gateways $HOME_LINE $secret_gateways "one '<mac> <gateway> <dhcp server>'" --nonempty
+
     # may be empty: every trusted network can be dropped again
     secret-import trusted-gateways $MAC $secret_trusted "one mac address"
+
     let wifi = system-secret wifi
     if ($wifi | path exists) {
         links-save $secret_ssids (open --raw $wifi | lines | each { split row "\t" | first } | where $it != "")
     }
+
     let local = lines-of $"($NM)/home-gateways.local" $HOME_LINE
     let want = (lines-of $secret_gateways $HOME_LINE) ++ $local ++ ($gateways | each { gateway-line }) | uniq
     links-save $"($NM)/home-gateways" $want
@@ -225,25 +239,33 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     let ssids = file-lines $secret_ssids
     let profiles = ^nmcli -g UUID,TYPE connection show | lines | parse "{uuid}:{type}"
     let active = ^nmcli -g UUID connection show --active | lines
+
     for p in ($profiles | where type == 802-11-wireless) {
         let mac = ^nmcli -g 802-11-wireless.cloned-mac-address connection show $p.uuid | str trim
+
         if (^nmcli -g 802-11-wireless.ssid connection show $p.uuid | str trim) in $ssids and $mac != "permanent" {
             ^nmcli connection modify $p.uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
             if $p.uuid in $active { ^nmcli connection up $p.uuid | ignore }
         }
     }
+
     if $home_wired == "true" {
         for p in ($profiles | where type == 802-3-ethernet) { ^nmcli connection modify $p.uuid ipv6.method auto }
     }
+
     let connected = ^nmcli -g DEVICE,STATE device | lines | parse "{dev}:{state}" | where state == connected | get dev
     let home_gateways = gateways-parse $want
     for dev in $connected { trusted-wifi-mac $dev $home_gateways $trusted_want $ssids }
+
     # 90 only on a newly trusted link: any other 90 up restarts tor and portmaster, undoing an open portal
     for link in $connected {
         ^$"($DISPATCHERS)/70-home-network" $link up
+
         # its routes and split dns follow a changed script now, not at the link's next lease
         if ($"($DISPATCHERS)/80-homelab-routes" | path exists) { ^$"($DISPATCHERS)/80-homelab-routes" $link up }
+
         if not ($LOCKDOWN_MARKER | path exists) or $link not-in (file-lines $TRUSTED_NETWORK) { continue }
+
         let uuid = ^nmcli -g GENERAL.CON-UUID device show $link | str trim
         with-env {CONNECTION_UUID: $uuid} { ^$"($DISPATCHERS)/90-anonymous-persona" $link up }
     }
@@ -253,22 +275,28 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
 def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssids: list<string>]: nothing -> nothing {
     let uuid = ^nmcli -g GENERAL.CON-UUID device show $dev | str trim
     if $uuid == "" or (^nmcli -g connection.type connection show $uuid | str trim) != "802-11-wireless" { return }
+
     let gateway = route-gateway (^ip -4 route show default dev $dev)
     if $gateway == null { return }
+
     let seen = {
         mac: (gateway-mac $dev $gateway | str lowercase)
         gateway: $gateway
         dhcp_server: (dhcp-server (out nmcli -t -f DHCP4.OPTION device show $dev))
     }
+
     # no arp reply says nothing about the network: keep the mac it has
     if $seen.mac == "" { return }
+
     let trusted = (link-tier $home $trusted_macs $seen) != $TIER_NONE
     let permanent = (^nmcli -g 802-11-wireless.cloned-mac-address connection show $uuid | str trim) == "permanent"
     let ssid = ^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim
+
     if $trusted and not $permanent {
         ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
     } else if not $trusted and $permanent and $ssid not-in $ssids {
         ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address ""
     } else { return }
+
     ^nmcli connection up $uuid | ignore
 }

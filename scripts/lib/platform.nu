@@ -19,6 +19,7 @@ export const PLATFORM_FACTS = {
     lsck0_snapshot: {type: "string?", default: null, pattern: '^\d{4}-\d{2}-\d{2}$', label: "lsck0 snapshot", doc: "Pins [lsck0] to a dated snapshot, YYYY-MM-DD"}
     offload: {type: "string?", default: null, choices: [target client], label: "Offload role", doc: "Runs offloaded jobs (target) or sends them (client)"}
 }
+
 # Every key of a platform file but facts, typed like module options. hostname names the platform and stays fixed.
 const PLATFORM_KEYS = {
     hostname: {type: string, default: null, label: "Hostname", doc: "Set at install, /etc/hostname when unset", fixed: true}
@@ -50,12 +51,15 @@ export def platform-files [repo: path]: nothing -> list<path> {
 export def platform-file [repo: path]: nothing -> any {
     let name = file-trim $PLATFORM_NAME_FILE
     let named = if $name != "" { $repo | path join platforms $"($name).nuon" }
+
     let found = [$PLATFORM_LOCAL_FILES.0 ($repo | path join $PLATFORM_REPO_LOCAL.0) $named]
         | compact | where ($it | path exists) | get --optional 0
+
     if $found == null and $named != null {
         let known = platform-files $repo | each { path parse | get stem } | str join ', '
         error make {msg: $"($PLATFORM_NAME_FILE) names '($name)', but there is no ($named) \(platforms: ($known)\); fix it with: echo <platform> | sudo tee ($PLATFORM_NAME_FILE)"}
     }
+
     $found
 }
 
@@ -73,6 +77,7 @@ export def platform-spec [cell: list<string>]: nothing -> any {
     } else if ($cell | length) == 1 and $cell.0 != $PLATFORM_FACTS_KEY {
         $PLATFORM_KEYS | get --optional $cell.0
     }
+
     if $spec == null { return null }
     {group: "", fixed: false, apply: live} | merge $spec
 }
@@ -88,6 +93,7 @@ export def platform-target [target: string]: nothing -> any {
 export def platform-update [repo: path, file: path, cell: list<string>, value: any]: nothing -> record {
     let target = $cell | prepend $PLATFORM_TARGET | str join "."
     let spec = platform-spec $cell
+
     if $spec == null { error make {msg: $"the platform has no key ($cell | str join '.'); dot set ($PLATFORM_TARGET) lists them"} }
     if $spec.fixed { error make {msg: $"($target) names the platform, it is set at install"} }
     let bad = if $value == null { [] } else { platform-value-errors $repo $cell $value "dot set" }
@@ -95,6 +101,7 @@ export def platform-update [repo: path, file: path, cell: list<string>, value: a
     let text = open --raw $file
     let updated = $text | options-nuon-set $cell $value --remove=($value == null)
     let errors = platform-errors $repo ($updated | from nuon) $file
+
     if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
     {spec: $spec, text: $text, updated: $updated}
 }
@@ -108,15 +115,19 @@ export def platform-cells []: nothing -> list<list<string>> {
 export def platform-errors [repo: path, raw: record, file: string]: nothing -> list<string> {
     let known = ($PLATFORM_KEYS | columns) ++ [$PLATFORM_FACTS_KEY]
     let unknown = $raw | columns | where $it not-in $known
+
     if ($unknown | is-not-empty) { return [$"($file): unknown keys ($unknown | str join ', '), known: ($known | str join ', ')"] }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
     if not ($facts | describe | str starts-with record) { return [$"($file): facts is ($facts | describe), wants a record"] }
     let unknown_facts = $facts | columns | where $it not-in $PLATFORM_FACTS
+
     if ($unknown_facts | is-not-empty) {
         return [$"($file): unknown facts ($unknown_facts | str join ', '); a per-module setting is a module option"]
     }
+
     let keys = $raw | reject --optional $PLATFORM_FACTS_KEY | items {|key, value| platform-value-errors $repo [$key] $value $file } | flatten
     let typed = $facts | items {|fact, value| platform-value-errors $repo [$PLATFORM_FACTS_KEY $fact] $value $file } | flatten
+
     $keys ++ $typed
 }
 
@@ -126,16 +137,21 @@ export def platform-value-errors [repo: path, cell: list<string>, value: any, fi
     let id = $cell | drop | prepend $PLATFORM_TARGET | str join "."
     let name = $cell | last
     let typed = option-value-errors $id $name $spec $value $file
+
     if ($typed | is-not-empty) or not ($spec.type | str starts-with "list<") { return $typed }
     let where = $"($file): ($id).($name)"
     let malformed = $value | where {|v| ($v | describe) != "string" or not ($v =~ $PACKAGE_NAME) }
+
     if ($malformed | is-not-empty) { return [$"($where): ($malformed | to nuon) are no names"] }
+
     if ($spec.nonempty? | default false) and ($value | is-empty) {
         return [$"($where): empty, unset it with dot set --default ($id).($name) instead"]
     }
+
     if $cell != [groups] { return [] }
     let all = platform-groups-all $repo
     let bad = $value | where {|g| $g not-in $all and not ($repo | path join configs $g mod.nu | path exists) }
+
     if ($bad | is-not-empty) { [$"($where): ($bad | str join ', ') not a group or module in configs/"] } else { [] }
 }
 
@@ -144,15 +160,19 @@ export def platform-load [repo: path]: nothing -> record {
     let file = platform-file $repo
     let raw = if $file == null { {} } else { open $file }
     let errors = platform-errors $repo $raw ($file | default "platform")
+
     if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
     let all = platform-groups-all $repo
     let groups = $raw.groups? | default [] | if ($in | is-empty) { $all } else { $in }
+
     let form_factor = $env.FORM_FACTOR? | default ($raw.form_factor? | default "")
         | if ($in | is-empty) { platform-probe-form-factor } else { $in }
+
     let source = if ($env.FORM_FACTOR? | is-not-empty) { "FORM_FACTOR" } else { $file | default "platform" }
     if $form_factor not-in $FORM_FACTORS { error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
     let options_file = if $file != null { let p = $file | path parse; $p.parent | path join $"($p.stem).options.nuon" }
+
     {
         file: $file
         hostname: ($raw.hostname? | default { open --raw /etc/hostname | str trim })
@@ -171,16 +191,20 @@ export def platform-load [repo: path]: nothing -> record {
 # Each platform key as the settings window shows it: spec, value in effect and source (platform or default).
 export def platform-rows [repo: path, platform: record]: nothing -> table {
     let raw = if $platform.file == null { {} } else { open $platform.file }
+
     platform-cells | each {|cell|
         let spec = platform-spec $cell
         let set = $raw | get --optional ($cell | into cell-path)
+
         let fallback = match $cell {
             [hostname] => (open --raw /etc/hostname | str trim)
             [form_factor] => ($env.FORM_FACTOR? | default --empty (platform-probe-form-factor))
             [groups] => (platform-groups-all $repo)
             _ => $spec.default
         }
+
         let choices = if $cell == [groups] { $fallback ++ ($set | default [] | where $it not-in $fallback) } else { $spec.choices? }
+
         $spec | merge {
             key: ($cell | str join ".")
             default: $fallback
@@ -198,6 +222,7 @@ export def platform-env [platform: record]: nothing -> record {
             "nothing" => ""
             _ => ($value | into string)
         }
+
         {name: ($name | str uppercase), value: $text}
     } | transpose -r -d
 }
@@ -219,11 +244,14 @@ export const INTERNAL_PANEL = '^(eDP|LVDS|DSI)-'
 export def monitors-main [monitors: list<record>]: nothing -> any {
     let internal = $monitors | where output =~ $INTERNAL_PANEL
     if ($internal | is-not-empty) { return $internal.0.output }
+
     let sized = $monitors | each {|m|
         let size = $m.mode | parse --regex '(?<w>\d+)x(?<h>\d+)' | into int w h | get --optional 0 | default {w: 0, h: 0}
         {output: $m.output, area: ($size.w * $size.h)}
     }
+
     if ($sized | is-empty) { return null }
+
     $sized | where area == ($sized.area | math max) | first | get output
 }
 
@@ -239,6 +267,7 @@ def nvidia-vram []: nothing -> record {
     if not ("/proc/driver/nvidia/version" | path exists) or (which nvidia-smi | is-empty) { return {} }
     let run = do { ^timeout 5 nvidia-smi --query-gpu=pci.bus_id,memory.total --format=csv,noheader,nounits } | complete
     if $run.exit_code != 0 { return {} }
+
     # its bus id carries an 8-digit domain where sysfs has 4
     $run.stdout | lines | parse --regex '^0*(?<bus>[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9]), *(?<mib>\d+)'
         | reduce --fold {} {|r, acc| $acc | insert ($r.bus | str lowercase) (($r.mib | into int) * 1MiB) }
@@ -247,11 +276,13 @@ def nvidia-vram []: nothing -> record {
 # The DRM cards, best first: most vram, then the one the firmware booted on.
 export def gpu-list []: nothing -> table {
     let nvidia = nvidia-vram
+
     glob /sys/class/drm/card[0-9]* | where ($it | path basename) =~ '^card\d+$' | each {|card|
         let dev = $card | path join device
         let read = {|f| file-trim ($dev | path join $f) }
         let pci = ^readlink -f $dev | path basename
         let render = ls ($dev | path join drm) | get name | path basename | where ($it | str starts-with renderD) | get --optional 0
+
         {
             index: ($card | path basename | str replace card "" | into int)
             vendor: ($GPU_VENDORS | get --optional (do $read vendor) | default other)

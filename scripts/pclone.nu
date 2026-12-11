@@ -16,14 +16,17 @@ def popup-fail [message: string]: nothing -> nothing {
 def main []: nothing -> nothing {
     let typed = try { ^gum input --prompt "\u{276f} " --placeholder "git url or user/repo" --width 60 } catch { "" }
     if $typed == "" { return }
+
     let url = repository-url $typed
     if $url == null { popup-fail "need a full URL or user/repo" }
     let name = repository-name $url
     let dest = $nu.home-dir | path join $PROJECTS $name
     if ($dest | path exists) { popup-fail $"($dest) already exists" }
+
     try {
         ^gum spin --title $"cloning ($name)..." -- git clone --recurse-submodules $url $dest
     } catch { popup-fail "clone failed" }
+
     if ($env.TMUX? | is-not-empty) {
         let session = $name | str replace --all --regex '[.:]' '_'
         if (do { ^tmux has-session -t $"=($session)" } | complete).exit_code != 0 {

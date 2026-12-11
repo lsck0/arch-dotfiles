@@ -18,15 +18,18 @@ def packages-every-check [] {
     {capabilities: [secrets]} | save ($repo | path join profiles owner.nuon)
     {"x/mod": {port: 2}} | save ($repo | path join platforms box.options.nuon)
     $HOOK_MODULE | save ($repo | path join mod mod.nu)
+
     let m = {
         id: x/mod, dir: ($repo | path join mod), native: [packages]
         meta: {packages: {pacman: [base-tool], native: [], flatpak: {}, nix: []}}
         options: {driver: {type: "string?", default: null, choices: [open legacy]}, port: {type: int, default: 1}, audio: {type: "bool?", default: null}}
         cfg: {enable: false, driver: legacy, port: 9, audio: null}
     }
+
     let every = packages-every-context $repo
     let as_owner = with-env {PROFILE_FILE: ($repo | path join profiles owner.nuon)} { module-packages-every $m $every }
     let as_nobody = with-env {PROFILE_FILE: "", XDG_CONFIG_HOME: ($repo | path join none)} { module-packages-every $m $every }
+
     rm --recursive --force $repo
     let wants = [audio-tool base-tool driver- driver-legacy driver-open owner-tool plain-tool port-1 port-2]
     assert equal ($as_owner | sort) $wants $"packages every: got ($as_owner | sort | to nuon), wants ($wants | to nuon)"
@@ -41,6 +44,7 @@ def graph-cases [] {
     "mid unordered  # reached for code\n" | save ($repo | path join configs side dependencies.txt)
     assert equal (names-read ($repo | path join configs side dependencies.txt)) [mid] "names: an unordered group is still named"
     assert equal (names-read ($repo | path join configs side dependencies.txt) --ordered) [] "names: an unordered group is waited on"
+
     let modules = [
         {id: base/a, group: base, meta: {deps: []}}
         {id: mid/a, group: mid, meta: {deps: []}}
@@ -53,13 +57,16 @@ def graph-cases [] {
         {id: side/b, group: side, meta: {deps: [mid/b]}}
         {id: root/x, group: "", meta: {deps: []}}
     ]
+
     let levels = modules-graph $repo $modules | select id level | reduce --fold {} {|r, acc| $acc | insert $r.id $r.level }
     let wants = {base/a: 0, mid/a: 1, mid/b: 1, top/a: 2, beta/a: 2, beta/b: 1, side/a: 1, side/b: 2, root/x: 3}
+
     assert equal $levels $wants $"graph levels: got ($levels | to nuon), wants ($wants | to nuon)"
     rm --recursive --force $repo
 
     let cyclic = [{id: g/a, group: g, meta: {deps: [g/b]}} {id: g/b, group: g, meta: {deps: [g/a]}}]
     let repo = mktemp --directory --tmpdir dot-modules-test-XXXXXX
+
     mkdir ($repo | path join configs g)
     assert error { modules-graph $repo $cyclic } "graph: a meta.deps cycle is not caught"
     rm --recursive --force $repo
@@ -68,9 +75,11 @@ def graph-cases [] {
 def discover-cache-cases [] {
     let work = mktemp --directory --tmpdir dot-modules-test-XXXXXX
     let repo = $work | path join repo
+
     mkdir ($repo | path join configs g m)
     "export def link [cfg: record] { [] }\n" | save ($repo | path join configs g m mod.nu)
     let caches = {|| glob ($work | path join cache dotfiles discover*) }
+
     let cases = [
         [name content];
         ["none" null]
@@ -78,9 +87,11 @@ def discover-cache-cases [] {
         ["cut off" "{key: \"abc\", modules: [{id: "]
         ["a list" "[1 2]"]
     ]
+
     let discover_in = {|r| with-env {XDG_CACHE_HOME: ($work | path join cache)} { modules-discover $r [g] } }
     do $discover_in $repo
     let cache = do $caches | first
+
     for c in $cases {
         rm --force $cache
         if $c.content != null { $c.content | save $cache }
@@ -89,6 +100,7 @@ def discover-cache-cases [] {
         assert equal (open $cache | get modules.id) [g/m] $"discover cache ($c.name): not written anew"
         assert equal (^stat -c "%a" $cache | str trim) "600" $"discover cache ($c.name): readable by others"
     }
+
     # a second checkout keeps its own cache; a miss prunes the one of a removed checkout and the older single cache
     let other = $work | path join other
     mkdir ($other | path join configs g n)
@@ -104,8 +116,10 @@ def discover-cache-cases [] {
     assert equal (do $caches) [$cache] $"discover cache: stale caches kept: (do $caches | to nuon)"
     let shared = $repo | path join configs g shared.nu
     "export const V = \"old\"\n" | save $shared
+
     "use ../shared.nu [V]\nexport const options = {v: {type: string, default: $V}}\nexport def link [cfg: record] { [] }\n"
         | save --force ($repo | path join configs g m mod.nu)
+
     let discover = {|| with-env {XDG_CACHE_HOME: ($work | path join cache)} { modules-discover $repo [g] } }
     assert equal (do $discover | get 0.options.v.default) old "discover cache: imported const not read"
     "export const V = \"newer\"\n" | save --force $shared
@@ -115,6 +129,7 @@ def discover-cache-cases [] {
 
 def root-run-cases [] {
     let row = {|id, native, meta = {deps: []}, broken = false| {id: $id, native: $native, meta: $meta, broken: $broken} }
+
     let modules = [
         (do $row a/system [system detect])
         (do $row a/packages [packages])
@@ -126,6 +141,7 @@ def root-run-cases [] {
         (do $row a/user [link] {deps: [a/sensed]})
         (do $row a/broken [] {deps: []} true)
     ]
+
     let got = modules-root-run $modules | sort
     assert equal $got [a/broken a/dep a/packages a/read a/reader a/system] $"root-run: got ($got | to nuon)"
 }

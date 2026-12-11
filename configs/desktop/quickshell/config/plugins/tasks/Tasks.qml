@@ -128,6 +128,7 @@ Item {
   function listKey(event) {
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+
     if (key === Qt.Key_Tab || key === Qt.Key_Backtab) root.cycleView(key)
     else if (ctrl && key === Qt.Key_S) TaskState.toggleActive(root.selectedTask)
     else if (key === Qt.Key_Delete) TaskState.remove(root.selectedTask)
@@ -136,6 +137,7 @@ Item {
     else if (event.text === "+" && !ctrl) root.startInput("add")
     else if ((ctrl || (event.modifiers & Qt.AltModifier)) && Util.printable(event.text)) return false
     else return listKeys.handle(event)
+
     return true
   }
 
@@ -168,6 +170,7 @@ Item {
     } else {
       return false
     }
+
     return true
   }
 
@@ -193,10 +196,13 @@ Item {
     var start = head.search(/\S*$/)
     var word = head.slice(start)
     var value = word.match(/^([+-]|pro(?:ject)?:|due:|sch(?:eduled)?:|wait:|until:|recur:|prio(?:rity)?:)(.*)$/)
+
     if (value) return root.completeValue(start, value[1], value[2])
     if (!word) return false
+
     var field = Util.completion(word, root.fieldKeywords)
     if (field === word) return false
+
     input.remove(start, input.cursorPosition)
     input.insert(start, field)
     return true
@@ -209,8 +215,10 @@ Item {
       : root.dateKeywords.indexOf(keyword) >= 0 ? root.namedDates
       : keyword === "recur:" ? root.recurPeriods
       : root.known("project")
+
     var done = Util.completion(partial, pool)
     var unique = pool.filter(function (c) { return c.indexOf(done) === 0 }).length === 1
+
     input.remove(start, input.cursorPosition)
     input.insert(start, keyword + done + (unique ? " " : ""))
     return true
@@ -236,14 +244,18 @@ Item {
 
   function metaText(task) {
     var parts = []
+
     if (task.project) parts.push(task.project)
     if (task.priority) parts.push("priority:" + task.priority)
     if (task.recur) parts.push("recur:" + task.recur)
     if (task.until) parts.push(task.until)
     if (task.blocked) parts.push("blocked")
+
     for (let i = 0; i < task.tags.length; i++) parts.push("+" + task.tags[i])
+
     var tracked = TaskState.trackedText(task.desc)
     if (tracked) parts.push(tracked + " today")
+
     return parts.join(" ")
   }
 
@@ -730,6 +742,7 @@ Item {
               else if (event.text === "g") inboxFlick.contentY = 0
               else if (event.text === "G") inboxFlick.scrollBy(inboxFlick.contentHeight)
               else return
+
               event.accepted = true
             }
 

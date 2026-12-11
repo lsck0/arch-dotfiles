@@ -22,6 +22,7 @@ Item {
       root.finished()
       return
     }
+
     effect.u_seed = Math.random() * 100
     anim.restart()
   }

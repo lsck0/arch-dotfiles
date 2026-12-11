@@ -48,6 +48,7 @@ autocmd("BufReadPost", {
 for _, name in ipairs({ "signs", "underline", "virtual_text", "virtual_lines" }) do
     local handler = vim.diagnostic.handlers[name]
     local show = handler.show
+
     handler.show = function(namespace, bufnr, diagnostics, opts)
         if vim.api.nvim_buf_is_loaded(bufnr) then
             show(namespace, bufnr, diagnostics, opts)
@@ -87,6 +88,7 @@ autocmd({ "FocusGained", "TermClose", "TermLeave" }, {
 })
 
 local NUMBERTOGGLE_ACTIVE = { BufEnter = true, FocusGained = true, InsertLeave = true, WinEnter = true }
+
 autocmd({ "BufEnter", "FocusGained", "InsertLeave", "WinEnter", "BufLeave", "FocusLost", "InsertEnter", "WinLeave" }, {
     desc = "Relative line numbers when active, absolute when inactive",
     group = group("numbertoggle", { clear = true }),
@@ -195,13 +197,16 @@ local function no_secret_history()
         vim.opt.shada:prepend("<0")
     end
 end
+
 local secret_history = group("no-secret-history", { clear = true })
+
 autocmd({ "BufReadPre", "BufNewFile" }, {
     desc = "No undo/shada registers for secret files",
     group = secret_history,
     pattern = { "*/secrets/*", "*.sops.*", "*.env", "*.env.*", ".envrc", "*.gpg", "*.age", "*.asc" },
     callback = no_secret_history,
 })
+
 -- privymd decrypts ```gpg fences in place on read (scheduled, so this sees them first) and has no event of its own
 autocmd("BufReadPost", {
     desc = "No undo/shada registers for markdown with privymd blocks",
@@ -218,6 +223,7 @@ autocmd("BufReadPost", {
 
 -- the buffer, not the file: gpg and sops buffers hold the decrypted text
 local BINARY_PROBE_BYTES = 8192
+
 local function buffer_has_nul(buf)
     local bytes = 0
     for row = 0, vim.api.nvim_buf_line_count(buf) - 1 do
@@ -248,20 +254,26 @@ autocmd("BufReadPost", {
 
 vim.api.nvim_create_user_command("Hex", function()
     local path = vim.api.nvim_buf_get_name(0)
+
     if path == "" or vim.bo.buftype ~= "" then
         return vim.notify("Hex: not a file buffer", vim.log.levels.ERROR)
     end
+
     -- a second :Hex goes to the open dump: its buffer name is taken while it is shown
     local name = "xxd://" .. path
+
     for _, win in ipairs(vim.api.nvim_list_wins()) do
         if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)) == name then
             return vim.api.nvim_set_current_win(win)
         end
     end
+
     local dump = vim.system({ "xxd", path }, { text = true }):wait()
+
     if dump.code ~= 0 then
         return vim.notify("Hex: " .. vim.trim(dump.stderr), vim.log.levels.ERROR)
     end
+
     vim.cmd.vnew()
     local buf = vim.api.nvim_get_current_buf()
     vim.bo[buf].buftype = "nofile"
@@ -270,5 +282,6 @@ vim.api.nvim_create_user_command("Hex", function()
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(dump.stdout, "\n", { trimempty = true }))
     vim.api.nvim_buf_set_name(buf, name)
     vim.bo[buf].modifiable = false
+
     vim.bo[buf].filetype = "xxd"
 end, { desc = "Hex dump of the file (xxd) in a read-only split" })

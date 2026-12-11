@@ -4,6 +4,7 @@ export const meta = {packages: {native: [endlessh-git]}, volatile: true, deps: [
 
 export def system [cfg: record] {
     let ssh = $cfg.deps."base/ssh"
+
     [
         (file-copy config/config /etc/endlessh/config)
         (dropin endlessh.service services/override.conf)

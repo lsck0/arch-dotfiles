@@ -13,6 +13,7 @@ if ! { [[ -d /run/archiso ]] && grep -q 'archisobasedir=' /proc/cmdline; } &&
 fi
 
 [[ -z "${BOOTSTRAP_KEYMAP:-}" ]] || loadkeys "$BOOTSTRAP_KEYMAP"
+
 if [[ -d /run/archiso ]]; then
     (($(df --output=size -BM /run/archiso/cowspace | tail -1 | tr -dc 0-9) >= COW_MIN_MIB)) ||
         mount -o "remount,size=${COW_MIN_MIB}M" /run/archiso/cowspace
@@ -56,6 +57,7 @@ if [[ ! -f "$repo/scripts/dot.nu" ]]; then
         trap - EXIT
     fi
 fi
+
 if [[ "${LSCK0_INSTALL:-0}" == 1 ]]; then entry=iso-install; else entry=bootstrap; fi
 if { : < /dev/tty; } 2> /dev/null; then exec nu --no-config-file "$repo/scripts/dot.nu" internal "$entry" "$@" < /dev/tty; fi
 exec nu --no-config-file "$repo/scripts/dot.nu" internal "$entry" "$@" < /dev/null

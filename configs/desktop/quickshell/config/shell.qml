@@ -144,10 +144,12 @@ ShellRoot {
 
   function summon(id, payloadJson) {
     var loader = Array.from(plugins.instances).find(l => l.modelData === id)
+
     if (!loader) {
       console.warn("summon: no plugin", id)
       return false
     }
+
     var payload
     try {
       payload = JSON.parse(payloadJson || "{}")
@@ -155,11 +157,13 @@ ShellRoot {
       console.warn("summon: bad payload for", id, e)
       return false
     }
+
     // the panels read fields off the payload: null, numbers and lists would throw there
     if (!Util.isPlainObject(payload)) {
       console.warn("summon: payload for", id, "is no object")
       return false
     }
+
     return loader.summon(payload)
   }
 

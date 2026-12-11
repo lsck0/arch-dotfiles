@@ -15,11 +15,13 @@ def traffic-worker [direction: string, urls: list<string>] {
     mut index = random int 0..<($urls | length)
     loop {
         let url = $urls | get ($index mod ($urls | length))
+
         if $direction == down {
             ^setpriv --pdeathsig KILL curl ...$CURL_ARGS $url
         } else {
             ^dd if=/dev/zero bs=1M $"count=($UPLOAD_MB)" status=none | ^setpriv --pdeathsig KILL curl ...$CURL_ARGS -X POST --data-binary @- $url
         }
+
         $index += 1
     }
 }
@@ -27,25 +29,31 @@ def traffic-worker [direction: string, urls: list<string>] {
 def measure [direction: string, counter: path, urls: list<string>] {
     let workers = 1..$PARALLEL | each { job spawn { traffic-worker $direction $urls } }
     mut before = open $counter | into int
+
     for _ in 1..$PHASE_SECONDS {
         if (job list | where id in $workers | is-empty) { break }
+
         sleep 1sec
         let after = open $counter | into int
         json-emit {$direction: (($after - $before) * 8 / 1_000_000 | math round --precision 1)}
+
         $before = $after
     }
+
     if (jobs-stop $workers) == 0 { json-fail $"Network ($direction) test failed before finishing" }
 }
 
 def main [] {
     let iface = route-device
     let stats = $"/sys/class/net/($iface)/statistics"
+
     if $iface == null or not ($stats | path join rx_bytes | path exists) {
         json-fail "No active network interface"
     }
 
     let name = ^nmcli -g GENERAL.CONNECTION device show $iface | complete | get stdout | str trim
     json-emit {name: ($name | default -e $iface)}
+
     job spawn {
         ^ping -c 1 -W 2 $ROUTE_PROBE | complete | get stdout | parse -r 'time[=<](?<ms>[0-9.]+) ms' | each { json-emit {ping: ($in.ms | into float)} }
     } | ignore
@@ -54,6 +62,7 @@ def main [] {
     if ($urls | is-empty) {
         json-fail "Failed to fetch speed test endpoints"
     }
+
     measure down ($stats | path join rx_bytes) $urls
     measure up ($stats | path join tx_bytes) $urls
 }

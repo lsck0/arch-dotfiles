@@ -31,6 +31,7 @@ export def nas-vendor-plan [vendor: any, installed: string, pattern: string]: no
     let zip = nas-vendor-newest $vendor $pattern
     let name = if $zip == null { "" } else { $zip | path basename }
     let kept = if $installed == "" { "nothing installed" } else { $"keeping ($installed)" }
+
     {
         zip: $zip
         name: $name

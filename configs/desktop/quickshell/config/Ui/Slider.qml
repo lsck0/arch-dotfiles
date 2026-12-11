@@ -43,6 +43,7 @@ Item {
   }
   Keys.onPressed: function(event) {
     var scale = event.modifiers & Qt.ShiftModifier ? root.coarseScale : event.modifiers & Qt.ControlModifier ? root.fineScale : 1
+
     if (event.key === Qt.Key_Left || event.key === Qt.Key_H) root.nudge(-1, scale)
     else if (event.key === Qt.Key_Right || event.key === Qt.Key_L) root.nudge(1, scale)
     else if (event.key === Qt.Key_PageDown) root.nudge(-1, root.coarseScale)
@@ -50,6 +51,7 @@ Item {
     else if (event.key === Qt.Key_Home) root.setTo(root.minimum)
     else if (event.key === Qt.Key_End) root.setTo(root.maximum)
     else return
+
     event.accepted = true
   }
 

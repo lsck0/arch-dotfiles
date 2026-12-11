@@ -48,20 +48,24 @@ def cargo-config [cfg: record] {
     let cargo = $nu.home-dir | path join .cargo
     let secret = secret-path keys sccache.env
     let shared = $cfg.sccache_redis and (profile-has secrets) and (secret-is-plaintext $secret)
+
     if not $shared { return (files-into $cargo config/config.toml) }
     let s = env-file-load $secret
     let url = $s.SCCACHE_REDIS_ENDPOINT | url parse
     let port = $url.port | default --empty $REDIS_PORT
+
     if $url.scheme != redis or $port == $REDIS_CI_PORT {
         error make {msg: (
             $"cargo: sccache.env's endpoint is ($url.scheme)://($url.host):($port), not the workstation's cache: "
             + $"redis://<the lab's sccache route>:($REDIS_PORT); the lab has no tls redis, and ($REDIS_CI_PORT) is the ci's"
         )}
     }
+
     let wrapper = $nu.home-dir | path join .local bin rustc-wrapper
     # a json string is a valid toml basic string
     let endpoint = $s.SCCACHE_REDIS_ENDPOINT | to json
     let password = $s.SCCACHE_REDIS_PASSWORD | to json
+
     [
         (file-text (xdg config sccache config) $"[cache.redis]\nendpoint = ($endpoint)\npassword = ($password)\n" --mode 600)
         (file-render scripts/rustc-wrapper.sh $wrapper {HOST: $url.host, PORT: $port} --mode 755)
@@ -75,27 +79,35 @@ def afl-runtimes []: nothing -> list<record> {
     if not ($AFL_SOURCES | path exists) or (which rustup llvm-config | length) < 2 { return [] }
     let toolchains = ^rustup toolchain list --quiet | lines | where $it != "" and $it != $RUSTUP_NONE
     if ($toolchains | is-empty) { return [] }
+
     let llvm_max = open --raw ($AFL_SOURCES | path join GNUmakefile.llvm)
         | parse --regex 'LLVM_TOO_NEW_DEFAULT := (?<major>\d+)' | get 0?.major
+
     if $llvm_max == null {
         log-warn $"cargo: no LLVM_TOO_NEW_DEFAULT in ($AFL_SOURCES)/GNUmakefile.llvm, afl runtimes skipped"
         return []
     }
+
     if (^llvm-config --version | split row "." | first | into int) > ($llvm_max | into int) { return [] }
+
     let version = try { ^cargo afl --version | str trim | split row " " | last } catch {|e|
         log-warn $"cargo: cargo afl --version failed, afl runtimes skipped: ($e.msg)"
     }
+
     if $version == null { return [] }
+
     $toolchains | each {|toolchain|
         let meta = try {
             ^rustc $"+($toolchain)" -vV | lines | parse "{key}: {value}" | transpose --header-row --as-record
         } catch {|e|
             log-warn $"cargo: rustc +($toolchain) -vV failed, its afl runtime skipped: ($e.msg)"
         }
+
         if $meta == null { return null }
         let hash = $meta."commit-hash"? | default "" | str substring 0..<($SHORT_HASH_LEN)
         let rustc = [$"rustc-($meta.release)" $hash] | where $it != "" | str join "-"
         let runtime = xdg data afl.rs $rustc $"afl.rs-($version)" afl-llvm $AFL_RUNTIME
+
         exec $"afl-runtime ($toolchain)" [cargo $"+($toolchain)" afl config --build] --creates $runtime --timeout 30min
     } | compact
 }

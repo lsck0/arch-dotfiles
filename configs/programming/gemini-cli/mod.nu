@@ -15,17 +15,21 @@ const GUARD_EVENTS = {BeforeAgent: turn-start, AfterTool: turn-start, AfterAgent
 def guard-hooks [settings: path]: nothing -> list<record> {
     let guard = $nu.home-dir | path join $AGENT_GUARD
     let current = try { open $settings | get --optional hooks | default {} } catch { {} }
+
     $GUARD_EVENTS | items {|event, action|
         let kept = $current | get --optional $event | default []
             | where { not ($in | guard-hook) }
+
         let own = if ($guard | path exists) { [{hooks: [{type: command, name: agent-guard, command: $"($guard) ($action)"}]}] } else { [] }
         let groups = $kept ++ $own
+
         if ($groups | is-empty) { json-delete [hooks $event] } else { json-set [hooks $event] $groups }
     }
 }
 
 export def link [cfg: record] {
     let settings = $nu.home-dir | path join .gemini settings.json
+
     json-merge $settings ([
         (json-set [privacy usageStatisticsEnabled] false)
         (json-set [telemetry enabled] false)

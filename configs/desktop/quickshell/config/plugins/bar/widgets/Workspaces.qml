@@ -39,6 +39,7 @@ BarWidget {
       && (w.toplevels.values.length > 0 || w.id === root.activeWorkspaceId)).map(w => w.id)
     return [...new Set(ids)].sort((left, right) => left - right).join(" ")
   }
+
   readonly property var workspaceIds: workspaceKey === "" ? [] : workspaceKey.split(" ").map(Number)
 
   function focusWorkspace(id) {
@@ -72,14 +73,17 @@ BarWidget {
 
   Behavior on pillX {
     enabled: root.pillShown
+
     NumberAnimation {
       duration: root.movingRight ? Style.motion.slow : Style.motion.fast
       easing.type: Easing.BezierSpline
       easing.bezierCurve: Style.motion.enter
     }
   }
+
   Behavior on pillRight {
     enabled: root.pillShown
+
     NumberAnimation {
       duration: root.movingRight ? Style.motion.fast : Style.motion.slow
       easing.type: Easing.BezierSpline

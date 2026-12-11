@@ -25,32 +25,34 @@ const UPDATE_TIMEOUT_S = 600
 
 export def system [cfg: record] {
     let homelab = if (platform-has homelab) and $cfg.homelab_mirror != null { $"Server=($cfg.homelab_mirror)" }
+
     [
         (file-copy scripts/mirrorlist-update.nu /usr/local/bin/mirrorlist-update --mode 755)
         (if $homelab != null { file-text $HOMELAB_FILE $"($homelab)\n" })
         (if ($cfg.mirror_countries | is-not-empty) { file-text $COUNTRIES_FILE $"($cfg.mirror_countries | str join ',')\n" })
         (step place ($homelab | default ""))
-        (unit-file services/ghostmirror.service)
-        (unit-timer ghostmirror.timer "Weekly ghostmirror sorting" --calendar weekly --delay 30m
+        (unit-timer ghostmirror.timer "Weekly ghostmirror sorting" --service --calendar weekly --delay 30m
             --ac-power --enable --now)
-        (unit-file services/ghostmirror-refresh.service)
-        (unit-timer ghostmirror-refresh.timer "Monthly ghostmirror mirror pool rebuild" --calendar monthly --delay 1h
-            --ac-power --enable --now)
+        (unit-timer ghostmirror-refresh.timer "Monthly ghostmirror mirror pool rebuild" --service
+            --calendar monthly --delay 1h --ac-power --enable --now)
     ]
 }
 
 # homelab exits 0 when the lab mirror does not answer (away), so any failure here is a real one
 def mirrorlist-run [mode: string, ...args: string]: nothing -> bool {
     let run = ^timeout $UPDATE_TIMEOUT_S /usr/local/bin/mirrorlist-update $mode ...$args | complete
+
     if $run.exit_code != 0 {
         print --stderr $"mirrorlist-update ($mode) failed \(exit ($run.exit_code)\): ($run.stderr | str trim)"
     }
+
     $run.exit_code == 0
 }
 
 # homelab: the wanted Server line or empty; not HOMELAB_FILE, stale until the orphan removal after this step.
 export def place [homelab: string]: nothing -> nothing {
     let linked = ($MIRRORLIST | path type) == "symlink"
+
     if $linked or not (open --raw $MIRRORLIST | lines | any { str starts-with "# lastsync" }) {
         if (mirrorlist-run rebuild) {
             mirrorlist-run sort | ignore
@@ -58,5 +60,6 @@ export def place [homelab: string]: nothing -> nothing {
             mirrorlist-swap (open --raw config/mirrorlist | lines)
         }
     }
+
     mirrorlist-run homelab $homelab | ignore
 }

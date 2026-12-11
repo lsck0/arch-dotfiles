@@ -158,6 +158,7 @@ def prefs-config [cfg: record]: nothing -> record {
 # the fx section in theme.json's key order; the repo copy holds the knobs that are no option
 def theme-config [cfg: record]: nothing -> record {
     let theme = open config/theme.json
+
     let fx = {
         glowStrength: $cfg.fx_glow
         scanlineOpacity: $cfg.fx_scanlines
@@ -167,6 +168,7 @@ def theme-config [cfg: record]: nothing -> record {
         matrixRain: $cfg.fx_matrix_rain
         opacityBoost: (opacity-boost $cfg)
     }
+
     file-text (shell-path theme.json) $"($theme | update fx $fx | to json --indent 2)\n" --in-place
 }
 
@@ -192,9 +194,12 @@ def components-changed [src: path, dest: path]: nothing -> bool {
 # own files unchanged (no restart above) would never reach it
 def reload-failed []: nothing -> bool {
     let since = ^systemctl --user show --property ActiveEnterTimestamp --value $UNIT | str trim
+
     if $since == "" { return false }
+
     let last = ^journalctl --user --unit $UNIT --since $since --output cat --no-pager --quiet | lines
         | where {|l| $l =~ 'Configuration Loaded|Failed to load configuration' } | last 1
+
     ($last | is-not-empty) and ($last.0 =~ 'Failed to load')
 }
 
@@ -208,6 +213,7 @@ export def link [cfg: record] {
     let files = ls --long ...(glob --no-dir config/**/*) | update name { path relative-to ($env.PWD | path join config) }
         | where {|f| ($f.name | path basename) not-in $SKIP and $f.name !~ $SKIP_PATTERN }
     let restart = then-step shell-restart
+
     [
         # in place: quickshell's watcher follows the inode; a new type file, changed library script or renamed inline
         # component needs a restart
@@ -236,6 +242,7 @@ export def shell-restart []: nothing -> nothing {
         log-note $"quickshell: new QML files, changed library scripts or renamed inline components, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
         return
     }
+
     if (do { ^systemctl --user is-active --quiet $UNIT } | complete).exit_code != 0 { return }
     ^systemctl --user restart $UNIT
 }

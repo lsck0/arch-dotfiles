@@ -25,17 +25,21 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb "oomox theme"
     if $p == null { return [] }
+
     let bg = $p.bg | condition-bg
     let fg = $p.fg
     let accent = $p.c4 | accent-app
     let selection = $accent | selection-pair $fg
+
     let hex = {|c| $c | rgb-to-hex }
     let on = {|c| $fg | readable-on $c | rgb-to-hex }
+
     let menu = $bg | shade $SHADE_CHROME
     let txt = $bg | shade $SHADE_TXT
     let btn = $bg | shade $SHADE_BTN
     let hdr_btn = $bg | shade $SHADE_HDR_BTN
     let caret = do $on $txt
+
     let values = {
         NAME: wal, BG: (do $hex $bg), FG: (do $on $bg), MENU_BG: (do $hex $menu), MENU_FG: (do $on $menu)
         SEL_BG: (do $hex $selection.0), SEL_FG: (do $hex $selection.1), TXT_BG: (do $hex $txt), TXT_FG: (do $on $txt)
@@ -43,7 +47,9 @@ export def theme [cfg: record, wallpaper: string] {
         CARET1_FG: $caret, CARET2_FG: $caret, CARET_SIZE: $CARET_SIZE
         GTK3_GENERATE_DARK: (if ($bg | is-light) { "False" } else { "True" }), ROUNDNESS: $RADIUS_PX, SPACING: $SPACING_PX, GRADIENT: "0.0"
     }
+
     let text = $values | items {|k, v| $"($k)=($v)" } | str join "\n"
+
     [(file-text (xdg cache $COLORS) $"($text)\n" --generated --then (then-step themix-export))]
 }
 
@@ -51,15 +57,20 @@ export def theme [cfg: record, wallpaper: string] {
 export def themix-export []: nothing -> nothing {
     # xvfb-run sleeps a fixed 3s for Xvfb to come up; it is listening in well under one
     let argv = $THEMIX_TIMEOUT ++ [xvfb-run -a -w 1 -e /dev/stderr themix-multi-export]
+
     let out = with-env {GDK_BACKEND: x11, WAYLAND_DISPLAY: null} {
         run-external ...$argv ($nu.home-dir | path join $EXPORT_DIR $EXPORT_CONFIG) (xdg cache $COLORS) o+e>| complete
     }
+
     if $out.exit_code != 0 {
         error make {msg: $"themix export ($EXPORT_CONFIG) exited ($out.exit_code): ($out.stdout | lines | last 6 | str join ' ')"}
     }
+
     # running gtk3 apps reread the exported theme only on a theme name change, so it is flipped away and back
     let theme = ^gsettings get $INTERFACE gtk-theme | complete | get stdout | str trim | str trim --char "'"
+
     if ($theme | is-empty) { return }
+
     # a failed flip away only leaves running apps on the old export; the flip back must land, or gtk has no theme
     ^gsettings set $INTERFACE gtk-theme "" | complete | ignore
     let back = ^gsettings set $INTERFACE gtk-theme $theme | complete

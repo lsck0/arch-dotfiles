@@ -21,11 +21,13 @@ BarWidget {
   readonly property var upcomingEvents: CalendarState.events
   // the open panel counts as a viewer of the calendar, which then fetches at its full rate
   property bool calendarHeld: false
+
   function calendarHold(wanted) {
     if (wanted === calendarHeld) return
     calendarHeld = wanted
     CalendarState.viewers += wanted ? 1 : -1
   }
+
   Component.onDestruction: calendarHold(false)
 
   readonly property var pomo: TimerState.pomo
@@ -45,6 +47,7 @@ BarWidget {
   readonly property string calendarKey: Qt.formatDate(travelledNow, "yyyy-MM-dd") + Qt.formatDate(now, "yyyy-MM-dd")
   property var calendarModel: []
   onCalendarKeyChanged: calendarModel = calendarWeeks()
+
   Component.onCompleted: {
     calendarModel = calendarWeeks()
     offsetsProc.run()
@@ -61,6 +64,7 @@ BarWidget {
 
     var cells = []
     for (let i = 0; i < leading; i++) cells.push(null)
+
     for (let day = 1; day <= daysInMonth; day++) {
       cells.push({
         day: day,
@@ -68,10 +72,12 @@ BarWidget {
         isToday: today.getFullYear() === year && today.getMonth() === month && today.getDate() === day,
       })
     }
+
     while (cells.length % 7 !== 0) cells.push(null)
 
     var weeks = []
     for (let w = 0; w < cells.length; w += 7) weeks.push(cells.slice(w, w + 7))
+
     return weeks
   }
 
@@ -83,6 +89,7 @@ BarWidget {
     for (let i = 1; i < list.length; i++)
       if (list[i].fromMs <= travelled.getTime()) offsetSec = list[i].offsetSec
     var wall = new Date(travelled.getTime() + offsetSec * 1000)
+
     return Qt.formatTime(new Date(2000, 0, 1, wall.getUTCHours(), wall.getUTCMinutes()), Util.timeFormat)
   }
 
@@ -142,10 +149,12 @@ BarWidget {
     onOpened: { offsetsProc.run(); TimerState.reload() }
     // a travel lasts while the panel shows: reopened, it shows the real time again
     onShownChanged: if (!shown) root.travelHours = 0
+
     onVisibleChanged: {
       root.calendarHold(visible)
       root.upcomingAll = false
     }
+
     implicitWidth: Style.panelWidth.normal
 
     Column {
@@ -188,8 +197,10 @@ BarWidget {
 
           Row {
             width: parent.width
+
             Repeater {
               model: root.weekdayLetters
+
               Label {
                 required property string modelData
                 width: calGrid.width / 7
@@ -203,12 +214,15 @@ BarWidget {
 
           Repeater {
             model: root.calendarModel
+
             Row {
               id: week
               required property var modelData
               width: calGrid.width
+
               Repeater {
                 model: week.modelData
+
                 Rectangle {
                   id: dayCell
                   required property var modelData
@@ -218,6 +232,7 @@ BarWidget {
                   color: modelData && modelData.isTravelled ? Style.selectedFillFor(Colors.menu.text, Colors.accent) : "transparent"
                   border.width: modelData && modelData.isToday && !modelData.isTravelled ? Style.normalBorderWidth : 0
                   border.color: Util.alpha(Colors.accent, Style.hoverBorderAlpha)
+
                   Label {
                     anchors.centerIn: parent
                     text: dayCell.modelData ? dayCell.modelData.day : ""
@@ -235,6 +250,7 @@ BarWidget {
       }
 
       PanelSeparator { visible: root.upcomingEvents.length > 0 }
+
       PanelSectionHeader {
         text: "Next 3 days"
         suffix: CalendarState.stale ? ":: offline" : ""
@@ -243,12 +259,14 @@ BarWidget {
 
       Repeater {
         model: root.upcomingAll ? root.upcomingEvents : root.upcomingEvents.slice(0, root.upcomingMax)
+
         Item {
           id: eventRow
           required property var modelData
           width: content.width
           implicitHeight: eventWhen.implicitHeight
           height: implicitHeight
+
           Label {
             id: eventMark
             anchors.left: parent.left
@@ -256,6 +274,7 @@ BarWidget {
             text: eventRow.modelData.marker
             color: eventRow.modelData.markerColor
           }
+
           Label {
             anchors.left: eventMark.right
             anchors.leftMargin: Style.spacing.xs
@@ -266,6 +285,7 @@ BarWidget {
             color: Colors.menu.text
             elide: Text.ElideRight
           }
+
           Label {
             id: eventWhen
             anchors.right: parent.right
@@ -289,6 +309,7 @@ BarWidget {
 
       Repeater {
         model: root.zoneOffsets
+
         StatRow {
           required property var modelData
           label: modelData.zone

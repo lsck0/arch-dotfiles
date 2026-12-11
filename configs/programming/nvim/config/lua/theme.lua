@@ -82,6 +82,7 @@ local COLORSCHEMES = {
     ["zenbones"] = "zenbones",
     ["zenbones-light"] = "zenbones",
 }
+
 -- the plugin keeps the last variant set, so every theme of that colorscheme sets its own
 local EVERFOREST_BACKGROUND = {
     ["everforest-dark"] = "medium",
@@ -89,12 +90,14 @@ local EVERFOREST_BACKGROUND = {
     ["everforest-light"] = "medium",
     ["everforest-light-soft"] = "soft",
 }
+
 local GRUVBOX_CONTRAST = {
     ["gruvbox-dark"] = "",
     ["gruvbox-dark-soft"] = "soft",
     ["gruvbox-light"] = "",
     ["gruvbox-light-soft"] = "soft",
 }
+
 -- no marker (or an empty one) means the stock theme; a bad name or a failed apply falls back to FALLBACK
 local DEFAULT = "ayu-dark"
 local FALLBACK = "wal"
@@ -134,6 +137,7 @@ local CLEAR_BG = {
     "TabLineFill",
     "WinSeparator",
 }
+
 local CLEAR_BG_PREFIX = "^Buffer"
 -- neovide shows its window through only where a cell takes Normal's bg, so there the bars clear and Normal keeps its own
 local NEOVIDE_KEEP = { Normal = true, NormalNC = true }
@@ -142,6 +146,7 @@ local SIDEBAR_NORMAL = { NeoTreeNormal = "Normal", NeoTreeNormalNC = "NormalNC",
 local CLEAR_FG_BG = { "BufferCurrent", "BufferOffset", "BufferVisible", "StatusLine" }
 -- fg-only frame and picker groups (ayu's FloatBorder, gruvbox's TelescopeNormal) take NormalFloat's opaque bg
 local FLOAT_FILL = { "FloatBorder", "FloatTitle", "FloatFooter", "TelescopeNormal", "TelescopeBorder" }
+
 -- snacks defines these at the first notification with Normal and a fg-only frame, so they are set here
 local NOTIFIER_LEVEL_FG = {
     Error = "DiagnosticError",
@@ -150,6 +155,7 @@ local NOTIFIER_LEVEL_FG = {
     Debug = "NonText",
     Trace = "NonText",
 }
+
 local NOTIFIER_PARTS = { "Border", "Title", "Footer", "Icon" }
 
 local function luminance(rgb)
@@ -179,6 +185,7 @@ local style = json_read(STYLE_JSON) or {}
 
 -- links by hand: with link = false nvim resolves through the current window's winhighlight (the dashboard's bg)
 local LINK_DEPTH_MAX = 100
+
 local function hl_get(name)
     local hl = vim.api.nvim_get_hl(0, { name = name })
     for _ = 1, LINK_DEPTH_MAX do
@@ -219,6 +226,7 @@ end
 
 -- the completion menu is a float like the rest: kanagawa's and others' tinted Pmenu stood out among them
 local MENU_FILL = { "Pmenu", "PmenuSbar" }
+
 local function menu_apply()
     local float_bg = hl_get("NormalFloat").bg
     if not float_bg then
@@ -296,7 +304,9 @@ local function overrides_apply()
 end
 
 local group = vim.api.nvim_create_augroup("theme-overrides", { clear = true })
+
 vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = overrides_apply })
+
 -- barbar and lualine load after the first colorscheme
 vim.api.nvim_create_autocmd("User", {
     group = group,

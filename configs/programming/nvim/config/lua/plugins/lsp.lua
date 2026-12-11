@@ -45,6 +45,7 @@ local PRETTIER_CONFIGS = {
     "prettier.config.mjs",
     "prettier.config.ts",
 }
+
 -- the personal prettier config rewraps prose and tables, and the dotfiles gate leaves these alone
 local PROJECT_FORMAT_FILETYPES = { json = true, jsonc = true, markdown = true }
 -- lazy writes it one entry per line and rewrites it on every update
@@ -115,7 +116,10 @@ return {
                 },
             })
 
-            require("mason").setup({ PATH = "skip" })
+            require("mason").setup({
+                PATH = "skip",
+                registries = { "github:mason-org/mason-registry@" .. mason_packages.registry },
+            })
             -- uv setenv, scoped to installs: the events fire in a fast context and :terminal keeps the system luarocks
             local registry = require("mason-registry")
             local luarocks_config = vim.fn.stdpath("config") .. "/luarocks.lua"

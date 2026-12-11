@@ -22,6 +22,7 @@ export def link [cfg: record] {
     let config = xdg config
     let apps = xdg data applications
     let scale = xwayland-scale-for $cfg
+
     [
         (file-render config/config ($config | path join ghostty config) {
             CACHE: (xdg cache), CONFIG: $config, CURSOR_STYLE: $cfg.cursor_style, CURSOR_BLINK: $cfg.cursor_blink
@@ -44,12 +45,16 @@ export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let fragment = $"font-family = ($font.mono)\nfont-family = Symbols Nerd Font Mono\nfont-size = ($font.size)\n"
     let p = palette-load
+
     let faint = if $p == null { "" } else {
         let bg = $p.bg | hex-to-rgb
         let a = blend-floor $bg ($p.fg | hex-to-rgb) $bg $FAINT_OPACITY_MIN $FAINT_OPACITY_STEP $ACCENT_RATIO | default 1.0
+
         $"faint-opacity = ($a | math round --precision 2)\n"
     }
+
     let style = $"background-opacity = (opacity-shell (opacity-boost $cfg))\n($faint)"
+
     [
         (file-text ($config | path join dotfiles ghostty-font.conf) $fragment --generated)
         (file-text ($config | path join dotfiles ghostty-style.conf) $style --generated)

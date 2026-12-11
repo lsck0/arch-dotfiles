@@ -46,10 +46,12 @@ BarWidget {
   }
 
   function volumeTitle(volume) { return volume.label !== "" ? volume.label : volume.name }
+
   function volumeUsage(volume) {
     if (volume.mountpoint === "" || !volume.fsSizeBytes) return Util.bytes(volume.sizeBytes)
     return Util.bytesOf(volume.usedBytes, volume.fsSizeBytes) + " :: " + Math.round(volume.usedBytes / volume.fsSizeBytes * 100) + "%"
   }
+
   function volumeNote(volume) {
     if (volume.locked) return "locked"
     return volume.fstype + (volume.readOnly ? " :: ro" : "")
@@ -69,18 +71,22 @@ BarWidget {
     }
     onFailed: root.listError = "bad json"
   }
+
   Component.onCompleted: refresh()
 
   // the exit code and stderr's end come in either order: the result applies once both are in
   property int actionExitCode: 0
   property bool actionExited: false
   property bool actionStderrDone: false
+
   function actionFinish() {
     if (!actionExited || !actionStderrDone) return
+
     if (actionExitCode !== 0) {
       let text = actionStderr.text.trim()
       actionErrors = Util.mapSet(actionErrors, actionDevice, text !== "" ? text : "failed (" + actionExitCode + ")")
     }
+
     refresh()
   }
 
@@ -105,18 +111,10 @@ BarWidget {
     onFired: root.refresh()
   }
 
-  Row {
+  BarTrigger {
     id: trigger
-    anchors.centerIn: parent
-    spacing: Style.spacing.xs
+    glyph: "\u{f129a}"
 
-    Label {
-      anchors.verticalCenter: parent.verticalCenter
-      text: "\u{f129a}"
-      color: Colors.bar.text
-      icon: true
-      font.pixelSize: Style.font.icon
-    }
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.drives.length > 1
@@ -124,6 +122,7 @@ BarWidget {
       color: Colors.bar.text
       caption: true
     }
+
     DataState {
       anchors.verticalCenter: parent.verticalCenter
       loading: listProc.running

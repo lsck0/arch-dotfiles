@@ -16,7 +16,8 @@ export const meta = {packages: {pacman: [btop], native: [], flatpak: {"org.app.I
 1. Declare it in the module that needs it, like above. `native` is hardware-only, skipped on WSL. flatpak is pinned to a
    commit, installed `--user` and masked. Bump it with `flatpak remote-info --log flathub <app>`. nix is pinned by
    `NIXPKGS` in `scripts/lib/run.nu`. A package for one machine only goes in `extra_packages` in
-   `platforms/<name>.nuon`.
+   `platforms/<name>.nuon`. One only where an owner logs in, for his lab or on `[lsck0]` alone, goes in
+   `owner_packages: {pacman: [], native: []}` in the meta.
 2. `dot internal gen` rewrites `mirror/packages.txt`, and lint fails when it is stale.
    `dot internal packages [kind] [--groups g,g --form-factor f]` prints what is declared.
 3. Check the mirror serves it, nothing is built on the machine. `pacman -Sp --print-format '%n %r' <pkg>` must print

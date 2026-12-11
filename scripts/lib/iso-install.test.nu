@@ -12,11 +12,14 @@ def handed-check [] {
         ["none scans nothing" "none" null {scan: false, answers: null}]
         ["a file is its answers" "/run/lsck0/a/lsck0.nuon" "{disk: /dev/vda}" {scan: false, answers: {disk: /dev/vda, origin: "usb:lsck0.nuon"}}]
     ]
+
     for c in $cases {
         let got = answers-handed $c.handed "usb:lsck0.nuon" $c.text
         assert equal $got $c.wants $"handed, ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
     }
+
     let broken = [[name text]; ["not nuon" "{disk: "] ["not a record" "[1 2]"] ["unreadable" null]]
+
     for c in $broken {
         let got = try { answers-handed "/run/lsck0/a/lsck0.nuon" "usb:lsck0.nuon" $c.text; "no error" } catch {|e| $e.msg }
         assert ($got =~ '^usb:lsck0\.nuon: .*nothing installed') $"handed, ($c.name): ($got), wants a stop naming the file"
@@ -32,6 +35,7 @@ def check-check [] {
         ["list" "[1]" '^not a record$']
         ["empty" "" '^not a record$']
     ]
+
     for c in $cases {
         let got = answers-check $c.text
         assert ($got =~ $c.wants) $"check, ($c.name): got ($got | to nuon), wants ($c.wants)"
@@ -44,6 +48,7 @@ def found [origin: string, real: string, hash: string]: nothing -> record {
 
 def dedupe-check [] {
     let boot = found /run/archiso/bootmnt/lsck0.nuon /run/archiso/bootmnt/lsck0.nuon h1
+
     let cases = [
         [name found wants];
         ["the boot medium scanned again" [$boot (found /dev/sda1:lsck0.nuon /run/archiso/bootmnt/lsck0.nuon h1)] [$boot.origin]]
@@ -51,6 +56,7 @@ def dedupe-check [] {
         ["two files" [$boot (found /dev/sdb1:lsck0.vm.nuon /run/lsck0/mnt/sdb1/lsck0.vm.nuon h2)] [$boot.origin /dev/sdb1:lsck0.vm.nuon]]
         ["none" [] []]
     ]
+
     for c in $cases {
         let got = answers-dedupe $c.found | get --optional origin | default []
         assert equal $got $c.wants $"dedupe, ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
@@ -65,6 +71,7 @@ def menu-timeout-check [] {
         ["none unattended" [{unattended: false} {unattended: false}] 0sec]
         ["two unattended, one stick for two machines" [{unattended: true} {unattended: true}] 0sec]
     ]
+
     for c in $cases {
         let got = answers-menu-timeout $c.usable
         assert equal $got $c.wants $"menu timeout, ($c.name): got ($got), wants ($c.wants)"
@@ -88,12 +95,15 @@ def stage-plan-check [] {
     let b = picked iso/lsck0.vm.nuon "{source: {bundle: repo.bundle, lfs: \"https://x/lfs.tar\"}}"
     let pa = answers-stage-plan $a /run/lsck0 /media/a
     let pb = answers-stage-plan $b /run/lsck0 /media/b/iso
+
     assert not equal $pa.dir $pb.dir $"stage plan: two files share ($pa.dir)"
     assert equal $pa.copy ($pa.dir | path join lsck0.nuon) $"stage plan: copy ($pa.copy)"
+
     let want_a = [
         {key: bundle, path: repo.bundle, from: /media/a/repo.bundle, to: ($pa.dir | path join repo.bundle)}
         {key: lfs, path: /abs/lfs.tar, from: /abs/lfs.tar, to: ($pa.dir | path join lfs.tar)}
     ]
+
     assert equal $pa.sources $want_a $"stage plan: sources ($pa.sources | to nuon), wants ($want_a | to nuon)"
     assert equal ($pb.sources | get from) [/media/b/iso/repo.bundle] $"stage plan: a url is staged or the bundle missed: ($pb.sources | to nuon)"
     # checkout-bundle looks where staging put it
@@ -115,6 +125,7 @@ def dlg-kind-check [] {
         ["error code" 6 "" 0sec 0sec error]
         ["unknown code" 3 "" 0sec 0sec error]
     ]
+
     for c in $cases {
         let got = dlg-kind $c.code $c.err $c.timeout $c.elapsed
         assert equal $got $c.wants $"dlg kind, ($c.name): got ($got), wants ($c.wants)"

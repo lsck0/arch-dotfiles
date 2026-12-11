@@ -129,6 +129,7 @@ def lod-detect []: nothing -> any {
     let lutris = glob ($games | path join *.yml)
         | each {|f| try { open $f | get --optional game.prefix } catch { null } } | compact
     let synced = glob (games-dir | path join * drive_c) | path dirname
+
     $lutris ++ $synced | each { path expand | path join $BASE_IN_PREFIX }
         | where { path join $BASE_MARKER | path exists } | get --optional 0
 }
@@ -143,6 +144,7 @@ export def detect [cfg: record]: nothing -> record {
     let pd2_game = glob (games-dir | path join * $PD2_MARKER) | get --optional 0 | if $in == null { null } else { path dirname }
     let pd2_save = if $pd2_game == null { null } else { $pd2_game | path dirname | path join Save }
     let s14 = games-dir | path join $S14_SAVE
+
     {
         base_dir: (lod-detect)
         resolution: (if $monitor == null { null } else { $"($monitor.width)x($monitor.height)" })
@@ -165,12 +167,15 @@ export def link [cfg: record] {
     let copied = $VENDOR_LINKED | all {|d| ($vendor | path join $d | path type) == dir }
     let want = if $source == null { "" } else { patch-version $source }
     let behind = not $copied or (nas-vendor-newer (patch-version $vendor) $want)
+
     if not $own and $source == null and not $copied {
         log-note "d2launcher: the NAS vendor dir is not reachable and there is no local copy yet; apply again at home"
     }
+
     if $cfg.base_dir != null and $base == null {
         log-note $"d2launcher: base_dir ($cfg.base_dir) holds no ($BASE_MARKER); plain Diablo II and pd2 are skipped"
     }
+
     [
         (fetch-git $URL $COMMIT $dir)
         (file-link $script ($nu.home-dir | path join .local bin d2launcher))
@@ -276,6 +281,7 @@ def vanilla-decls [cfg: record, base: path]: nothing -> list {
     let tree = wine-tree diablo2
     let save = games-dir | path join $VANILLA_SAVE
     let title = "Diablo II: Lord of Destruction"
+
     [
         (wine-tree-decls $tree $base)
         (if ($save | path exists) { save-path-decl $tree.prefix $save })
@@ -299,6 +305,7 @@ def season-launcher [cfg: record, season: record, exe: string, id: string, title
 def s14-decls [cfg: record, base: path]: nothing -> list {
     let season = wine-tree pd2-s14
     let game = $season.lod | path join $PD2_DIR
+
     [
         (wine-tree-decls $season $base)
         (open config/s14-client.nuon | each {|f|
@@ -315,6 +322,7 @@ def s14-decls [cfg: record, base: path]: nothing -> list {
 def s3-decls [cfg: record, base: path]: nothing -> list {
     if $cfg.pd2_game_dir == null { return [] }
     let season = wine-tree pd2
+
     [
         (wine-tree-decls $season $base)
         (file-link $cfg.pd2_game_dir ($season.lod | path join $PD2_DIR))
@@ -356,13 +364,17 @@ def render-size [cfg: record]: nothing -> record {
     if $cfg.render_size != null {
         return (parse-wxh $cfg.render_size)
     }
+
     let script = home-dir | path join gamescope.sh
+
     let kept = if $cfg.resolution == null and ($script | path exists) {
         open --raw $script | parse --regex 'gamescope -w (?<w>\d+) -h (?<h>\d+)' | get --optional 0
     }
+
     if $kept != null {
         return {w: ($kept.w | into int), h: ($kept.h | into int)}
     }
+
     let h = (resolution $cfg).h | $in - ($in mod 12)
     {w: ($h // 3 * 4), h: $h}
 }
@@ -394,6 +406,7 @@ def d2gl-window-decl [cfg: record]: nothing -> list<record> {
     let have = ini-rows (d2gl-ini-text) | where section == Screen and key != null
         | reduce --fold {} {|r, acc| $acc | upsert ($r.key | str trim) ($r.value | str trim) }
     let set = $want | columns | all {|k| ($have | get --optional $k) == ($want | get $k) }
+
     [(step d2gl-window $width $height --done=$set)]
 }
 
@@ -407,6 +420,7 @@ def patch-version [dir: path]: nothing -> string { file-trim ($dir | path join b
 export def vendor-copy [source: string]: nothing -> nothing {
     let vendor = vendor-dir
     mkdir $vendor
+
     for d in $VENDOR_LINKED {
         let part = $vendor | path join $"($d).part"
         rm --recursive --force $part
@@ -441,21 +455,28 @@ export def game-seed [base: string]: nothing -> nothing {
 export def mxl-install []: nothing -> nothing {
     let game = game-dir
     let manifest = http get $MXL_MANIFEST
+
     # the manifest names the files and the host they come from, so neither may point anywhere else
     if not ($manifest.location | str starts-with $MXL_FILES) {
         error make {msg: $"mxl: manifest location ($manifest.location) is not on ($MXL_FILES)"}
     }
+
     let bad = $manifest.files.name | where {|f| ($f | path basename) != $f or $f in [. ..] }
+
     if ($bad | is-not-empty) {
         error make {msg: $"mxl: manifest file names leave the download dir: ($bad | str join ', ')"}
     }
+
     if $manifest.tag !~ '^[A-Za-z0-9._-]+$' {
         error make {msg: $"mxl: manifest tag '($manifest.tag)' is no plain name"}
     }
+
     let name = $"d2launcher-mxl-($manifest.tag)"
     let zip = home-dir | path join patches $"($name).zip"
+
     if not ($zip | path exists) {
         let tmp = mktemp --directory --tmpdir d2launcher-mxl.XXXXXX
+
         try {
             for file in $manifest.files {
                 let out = $tmp | path join $file.name
@@ -463,19 +484,24 @@ export def mxl-install []: nothing -> nothing {
                     --data-urlencode $"tag=($manifest.tag)" --data-urlencode $"file=($file.name)" -o $out)
                 # the manifest carries a sha1 per file: catches a truncated or swapped download, not a hostile server
                 let sum = ^sha1sum $out | split row " " | first
+
                 if $file.sha1? != null and $sum != $file.sha1 {
                     error make {msg: $"mxl: ($file.name) has sha1 ($sum), the manifest says ($file.sha1)"}
                 }
             }
+
             do { cd $tmp; ^zip -q -r -0 $"($zip).part" . }
             mv $"($zip).part" $zip
         } catch {|e|
             rm -rf $tmp
             error make $e
         }
+
         rm -rf $tmp
     }
+
     ^unzip -q -o (install-dir | path join res d2-patch.zip) -d $game
     ^unzip -q -o $zip -d $game
+
     $name | save -f ($game | path join $PATCH_VERSION)
 }

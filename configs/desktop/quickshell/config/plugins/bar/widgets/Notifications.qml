@@ -33,6 +33,7 @@ BarWidget {
     var want = String(name || "").trim().toLowerCase()
     if (!want) return null
     var list = DesktopEntries.applications.values || []
+
     for (let i = 0; i < list.length; i++) {
       let e = list[i]
       if (!e) continue
@@ -42,6 +43,7 @@ BarWidget {
       let tail = id.indexOf(".") >= 0 ? id.substring(id.lastIndexOf(".") + 1) : id
       if (tail === want) return e
     }
+
     return null
   }
 
@@ -49,12 +51,14 @@ BarWidget {
     if (!entry) return
     var argv = NotificationLogic.parseExecArgv(entry.execArgv)
     var candidates = [entry.appIcon, entry.app]
+
     for (let i = 0; !argv && i < candidates.length; i++) {
       let id = String(candidates[i] || "").trim()
       if (!id) continue
       let de = DesktopEntries.byId(id) || DesktopEntries.heuristicLookup(id) || root.findEntry(id)
       if (de) argv = ["gtk-launch", de.id + ".desktop"]
     }
+
     if (!argv) return
     Quickshell.execDetached(["uwsm-app", "--"].concat(argv))
     root.closePanel()
@@ -122,6 +126,7 @@ BarWidget {
       Item {
         width: parent.width
         implicitHeight: Math.max(notifHeader.implicitHeight, clearButton.implicitHeight)
+
         PanelSectionHeader {
           id: notifHeader
           anchors.left: parent.left
@@ -129,6 +134,7 @@ BarWidget {
           text: "History"
           suffix: root.history.length > 0 ? "[" + root.history.length + "]" : ""
         }
+
         // a control in the panel's focus chain, so the keyboard reaches it too
         Button {
           id: clearButton
@@ -140,6 +146,7 @@ BarWidget {
           // destructive: the first press arms, a second one past the arm delay clears
           text: root.clearArmed ? "CONFIRM CLEAR" : "CLEAR"
           selected: root.clearArmed
+
           onClicked: {
             if (!root.clearArmed) {
               root.clearArmed = true

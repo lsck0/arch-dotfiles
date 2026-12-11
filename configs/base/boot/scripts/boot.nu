@@ -3,6 +3,8 @@
 export const ESP = "/boot"
 export const EFI_SYSFS = "/sys/firmware/efi"
 export const CMDLINE = "/etc/kernel/cmdline"
+# keys the kernel takes more than once; the last console= is /dev/console, the others (a serial line) still get output
+const CMDLINE_REPEATABLE = [console]
 export const MKINITCPIO = "/etc/mkinitcpio.conf"
 export const PRESETS = "/etc/mkinitcpio.d"
 # the headers of both kernels base/boot/systemd-boot installs: a module with a dkms package declares them beside it
@@ -36,6 +38,7 @@ export def cmdline-words []: nothing -> list<string> {
         open --raw /proc/cmdline | str trim | split row " " | where {|w| not ($w =~ '^(BOOT_IMAGE|initrd)=') }
         | str join " " | $"($in)\n" | save $CMDLINE
     }
+
     backup-once $CMDLINE
     open --raw $CMDLINE | str trim | split row " " | where $it != ""
 }
@@ -49,11 +52,22 @@ export def key-of [token: string]: nothing -> string {
     $token | split row "=" | first
 }
 
+# Each token replaces its key's other values; a repeatable key (console=) keeps them and puts the token last.
 export def cmdline-set [...tokens: string]: nothing -> nothing {
     if not (esp-supported) { return }
-    cmdline-save ($tokens | reduce --fold (cmdline-words) {|t, words|
-        $words | where {|w| (key-of $w) != (key-of $t) or $w == $t } | if $t in $in { $in } else { $in | append $t }
-    })
+    cmdline-save (cmdline-words | cmdline-merge $tokens)
+}
+
+export def cmdline-merge [tokens: list<string>]: list<string> -> list<string> {
+    let current = $in
+
+    $tokens | reduce --fold $current {|token, words|
+        if (key-of $token) in $CMDLINE_REPEATABLE {
+            $words | where $it != $token | append $token
+        } else {
+            $words | where {|w| (key-of $w) != (key-of $token) or $w == $token } | if $token in $in { $in } else { $in | append $token }
+        }
+    }
 }
 
 export def cmdline-unset [...keys: string]: nothing -> nothing {
@@ -71,6 +85,7 @@ export def hooks-read []: nothing -> list<string> {
 export def hooks-write [hooks: list<string>]: nothing -> nothing {
     if $hooks == (hooks-read) { return }
     backup-once $MKINITCPIO
+
     open --raw $MKINITCPIO | lines
     | each {|l| if ($l =~ '^HOOKS=\(') { $"HOOKS=\(($hooks | str join ' ')\)" } else { $l } }
     | collect | to text | save --force $MKINITCPIO
@@ -111,21 +126,27 @@ export def hooks-sweep []: nothing -> nothing {
     let hooks = hooks-read
     let kept = $hooks | where {|h| $HOOK_DIRS | any {|d| $d | path join $h | path exists } }
     let dropped = $hooks | where $it not-in $kept
+
     if ($dropped | is-not-empty) { print $"boot: HOOKS dropped ($dropped | str join ' '), no install script left" }
+
     hooks-write $kept
 }
 
 # The boot barrier: one uki rebuild, then every boot file signed.
 export def boot-commit []: nothing -> nothing {
     if (which mkinitcpio | is-empty) { return }
+
     hooks-sweep
     ^mkinitcpio -P
+
     if not (sbctl-ready) { return }
+
     # -s lists each uki in sbctl's database, so its pacman hook re-signs it after every kernel upgrade
     sbctl-sign ...(glob $"($PRESETS)/*.preset" | each { uki-path ($in | path parse | get stem) })
     sbctl-quiet sign -s -o $"($SDBOOT_EFI).signed" $SDBOOT_EFI
     sbctl-sign ...$SDBOOT_ESP_FILES
     sbctl-quiet sign-all
+
     let unsigned = sbctl-unsigned | str join " "
     if $unsigned != "" {
         error make {msg: $"boot: unsigned with secure boot keys enrolled, the next boot may fail: ($unsigned)"}

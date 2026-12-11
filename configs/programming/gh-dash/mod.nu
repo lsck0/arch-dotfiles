@@ -9,14 +9,17 @@ const SELECTED_MIX = 0.12
 def config-render []: nothing -> record {
     let base = open config/config.yml
     let p = palette-load
+
     let merged = if $p == null { $base } else {
         let c = $p | update cells { str lowercase }
+
         $base | upsert theme.colors {
             text: {primary: $c.fg, secondary: $c.c4, inverted: $c.bg, faint: $c.c8, warning: $c.c3, success: $c.c2}
             background: {selected: (mix ($c.bg | hex-to-rgb) ($c.c4 | hex-to-rgb) $SELECTED_MIX | rgb-to-hex --prefix '#')}
             border: {primary: $c.c4, secondary: $c.c8, faint: $c.c0}
         }
     }
+
     file-text (xdg config gh-dash config.yml) ($merged | to yaml)
 }
 

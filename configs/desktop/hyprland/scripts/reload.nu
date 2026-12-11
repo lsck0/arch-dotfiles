@@ -9,6 +9,7 @@ export def hyprland-reload []: nothing -> nothing {
         {what: "monitor-scale reapply", run: [nu --no-config-file ($TOGGLES | path join toggle-monitor-scale.nu) reapply]}
         {what: "shader reapply", run: [nu --no-config-file ($TOGGLES | path join toggle-shader.nu) reapply]}
     ]
+
     let failed = $steps | each {|step|
         let run = run-external ...$step.run | complete
         if $run.exit_code != 0 {
@@ -16,5 +17,6 @@ export def hyprland-reload []: nothing -> nothing {
             $"($step.what): ($cause)"
         }
     }
+
     if ($failed | is-not-empty) { error make --unspanned {msg: $"hyprland reload failed: ($failed | str join '; ')"} }
 }

@@ -109,6 +109,7 @@ BarWidget {
   // bluez through Quickshell.Bluetooth; the section shows only while the default adapter is powered
   readonly property BluetoothAdapter btAdapter: Bluetooth.defaultAdapter // qmllint disable unresolved-type
   readonly property bool btOn: !!btAdapter && btAdapter.enabled
+
   // connected, then paired, then what a scan found; a discovered device without a name is noise
   readonly property var btDevices: {
     if (!btOn) return []
@@ -116,6 +117,7 @@ BarWidget {
     function rank(d) { return d.connected ? 0 : d.paired ? 1 : 2 }
     return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
   }
+
   // shares the panel with the Wi-Fi list: the first few, the rest behind "All devices"
   readonly property int btShownCountMax: 4
   property bool btShowAll: false
@@ -125,6 +127,7 @@ BarWidget {
   readonly property int btScanMaxMs: 60 * 1000
   property BluetoothAdapter btScanAdapter: null // qmllint disable unresolved-type
   readonly property bool btScanning: !!btAdapter && btAdapter.discovering
+
   function btScan(on) {
     if (on && btOn && !btScanAdapter) {
       btScanAdapter = btAdapter
@@ -141,23 +144,29 @@ BarWidget {
   property var btPending: []
   // address -> true: the last pair asked for here ended without a bond (rejected, timed out, wrong code)
   property var btFailed: ({})
+
   function btPair(device) {
     btFailed = Util.mapWithout(btFailed, device.address)
     if (btPending.indexOf(device) < 0) btPending = btPending.concat([device])
     device.pair()
   }
+
   function btPairDone(device, ok) {
     btPending = btPending.filter(d => d !== device)
+
     if (!ok) {
       btFailed = Util.mapSet(btFailed, device.address, true)
       return
     }
+
     device.trusted = true
     device.connect()
   }
+
   readonly property string btRequestText: {
     var r = BluetoothAgent.request
     if (!r) return ""
+
     switch (r.type) {
     case "confirm": return "Does " + r.name + " show " + r.passkey + "?"
     case "authorize": return "Allow " + r.name + " to pair?"
@@ -169,6 +178,7 @@ BarWidget {
     default: return ""
     }
   }
+
   readonly property bool btRequestInput: !!BluetoothAgent.request
     && (BluetoothAgent.request.type === "pin" || BluetoothAgent.request.type === "passkey")
 
@@ -180,6 +190,7 @@ BarWidget {
     if (icon.indexOf("gaming") >= 0) return "\u{f0297}"
     if (icon.indexOf("phone") >= 0) return "\u{f011c}"
     if (icon.indexOf("computer") >= 0) return "\u{f0322}"
+
     return "\u{f00af}"
   }
 
@@ -290,7 +301,9 @@ BarWidget {
     }
     onFailed: root.togglesError = "bad json"
   }
+
   Component.onCompleted: refreshAll()
+
   JsonProcess {
     id: detailsProc
     command: [Paths.barWidget("network-details.nu")]
@@ -304,10 +317,12 @@ BarWidget {
       root.ratesPush(d.rxKbps || 0, d.txKbps || 0)
     }
   }
+
   JsonProcess {
     id: wifiScanProc
     onParsed: function(data) { root.wifiNetworks = data }
   }
+
   Process {
     id: connectProc
     stdout: StdioCollector { waitForEnd: true }
@@ -333,6 +348,7 @@ BarWidget {
 
   Connections {
     target: ToggleEvents
+
     function onChanged(script) {
       var name = script.replace(/^toggle-(.*)\.nu$/, "$1")
       if (root.toggleBusy(name)) root.busyToggles = Util.mapWithout(root.busyToggles, name)
@@ -345,6 +361,7 @@ BarWidget {
     refreshWifiList(true)
     wifiSettleScan.restart()
   }
+
   Timer {
     id: wifiSettleScan
     interval: 3000
@@ -356,17 +373,21 @@ BarWidget {
     interval: root.btScanMaxMs
     onTriggered: root.btScan(false)
   }
+
   Connections {
     target: panel
+
     function onShownChanged() {
       if (!panel.shown) root.btScan(false)
       BluetoothAgent.viewers += panel.shown ? 1 : -1
     }
   }
+
   Component.onDestruction: {
     btScan(false)
     if (panel.shown) BluetoothAgent.viewers -= 1
   }
+
   Instantiator {
     model: root.btPending
     delegate: Connections {
@@ -413,6 +434,7 @@ BarWidget {
   }
 
   readonly property bool onEthernet: detailsDevice.indexOf("en") === 0 || detailsDevice.indexOf("eth") === 0
+
   readonly property string statusIcon: {
     if (offlineModeOn) return "\u{f072}"
     // tor has its own glyph (md-incognito): the accent alone does not tell it from a vpn
@@ -420,8 +442,10 @@ BarWidget {
     if (vpnOn) return "\u{f023}"
     if (!detailsConnected || connectivity === "none") return "\u{f0319}"
     if (connectivity === "limited" || connectivity === "portal") return "\u{f071}"
+
     return onEthernet ? "\u{f0318}" : "\u{f1eb}"
   }
+
   readonly property string connectivityLabel: {
     switch (connectivity) {
     case "full": return "online"
@@ -432,20 +456,12 @@ BarWidget {
     }
   }
 
-  Row {
+  BarTrigger {
     id: trigger
-    anchors.centerIn: parent
-    spacing: Style.spacing.xs
+    glyph: root.statusIcon
+    glyphColor: root.tunnelled ? Colors.accentText : Colors.bar.text
+    glyphGlow: root.tunnelled
 
-    Label {
-      anchors.verticalCenter: parent.verticalCenter
-      text: root.statusIcon
-      color: root.tunnelled ? Colors.accentText : Colors.bar.text
-      icon: true
-      font.pixelSize: Style.font.icon
-      layer.enabled: Style.fx.glow > 0 && root.tunnelled
-      layer.effect: Glow {}
-    }
     DataState {
       anchors.verticalCenter: parent.verticalCenter
       loading: togglesProc.running
@@ -468,23 +484,28 @@ BarWidget {
       spacing: Style.spacing.xs
 
       PanelSectionHeader { visible: root.detailsConnected; text: "DETAILS" }
+
       Column {
         width: content.width
         spacing: Style.spacing.xs
         visible: root.detailsConnected
+
         StatRow {
           label: "Status"
           value: root.connectivityLabel + (root.onEthernet ? " :: LAN" : " :: Wi-Fi")
           valueColor: root.reallyOnline ? Colors.menu.text : Colors.accentText
         }
+
         StatRow {
           label: "Device"
           value: root.detailsDevice + (root.detailsConnection ? " (" + root.detailsConnection + ")" : "")
           valueElide: Text.ElideLeft
         }
+
         StatRow { label: "IP"; value: root.detailsIp4 || "--" }
         StatRow { label: "MAC"; value: root.detailsMac || "--" }
       }
+
       PanelSeparator { visible: root.detailsConnected }
       PanelSectionHeader { visible: root.detailsConnected; text: "THROUGHPUT" }
 
@@ -511,7 +532,8 @@ BarWidget {
         spacing: Style.spacing.xxs
 
         Repeater {
-          model: root.wifiShown
+          // keyed by ssid: a rescan keeps the row whose password field is open, typed text and focus included
+          model: ScriptModel { values: root.wifiShown; objectProp: "ssid" }
           delegate: Column {
             id: wifiNet
             required property var modelData
@@ -636,6 +658,7 @@ BarWidget {
             text: root.btRequestText
             color: Colors.accentText
           }
+
           Row {
             width: parent.width
             spacing: Style.spacing.xs
@@ -649,6 +672,7 @@ BarWidget {
               inputMethodHints: BluetoothAgent.request && BluetoothAgent.request.type === "passkey" ? Qt.ImhDigitsOnly : Qt.ImhNone
               onAccepted: btAccept.clicked()
             }
+
             Button {
               id: btAccept
               visible: BluetoothAgent.needsAnswer
@@ -656,17 +680,20 @@ BarWidget {
               variant: "action"
               focusable: true
               text: root.btRequestInput ? "Pair" : "Accept"
+
               onClicked: {
                 BluetoothAgent.respond(true, btCodeInput.text)
                 btCodeInput.text = ""
               }
             }
+
             Button {
               id: btReject
               anchors.verticalCenter: parent.verticalCenter
               variant: "action"
               focusable: true
               text: BluetoothAgent.needsAnswer ? "Reject" : "Dismiss"
+
               onClicked: {
                 BluetoothAgent.respond(false)
                 btCodeInput.text = ""
@@ -753,12 +780,14 @@ BarWidget {
       PanelSeparator {}
       ToggleSectionHeader { title: "FIREWALL"; toggles: ["firewall", "trust-network", "portal"] }
       ModeGroup { width: content.width; options: root.firewallModes; toggle: "firewall" }
+
       // trusting lifts the lockdown on this link: the gateway joins networkmanager's trusted_gateways (home stays home)
       SwitchRow {
         visible: root.toggleAvailable("trust-network")
         label: root.toggleLabel("trust-network", "Trusted network")
         toggle: "trust-network"
       }
+
       // offered while NM reports a portal or one is open: tor and strict dot keep its login page out of reach
       SwitchRow {
         visible: root.toggleAvailable("portal") && (root.connectivity === "portal" || root.portalOpen)
@@ -768,6 +797,7 @@ BarWidget {
 
       PanelSeparator {}
       ToggleSectionHeader { title: "ROUTE"; toggles: ["route", "vpn", "anonymous-socks"] }
+
       // the homelab chip toggles alone: wg0 is a full tunnel (AllowedIPs 0.0.0.0/0), so the internet goes out home
       Row {
         width: content.width
@@ -786,15 +816,18 @@ BarWidget {
           toggle: "vpn"
         }
       }
+
       // the SOCKS pool listens on lo, beside any route
       SwitchRow { label: "Anonymous SOCKS"; toggle: "anonymous-socks" }
 
       PanelSeparator { visible: radios.visibleChildren.length > 0 }
+
       ToggleSectionHeader {
         visible: radios.visibleChildren.length > 0
         title: "RADIOS"
         toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
+
       // one chip per radio, lit while it is on: four toggle rows took a row each; a radio the machine lacks has none
       Flow {
         id: radios
@@ -809,6 +842,7 @@ BarWidget {
 
       PanelSeparator {}
       PanelSectionHeader { text: "TOOLS" }
+
       ToggleRow {
         label: "Internet speed test"
         glyph: "\u{f04c5}"

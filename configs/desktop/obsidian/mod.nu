@@ -28,6 +28,7 @@ def json-read [file: path]: nothing -> any {
 export def plugin-enable [vault: path]: nothing -> nothing {
     let list = $vault | path join .obsidian community-plugins.json
     let enabled = json-read $list | default [] | where $it != $REST_ID
+
     mkdir ($list | path dirname)
     $enabled | append $REST_ID | to json | save --force $list
 }
@@ -38,18 +39,21 @@ export def link [cfg: record] {
     let plugin = $vault | path join .obsidian plugins $REST_ID
     let settings = $plugin | path join data.json
     let vaults = json-read $config | get --optional vaults | default {}
+
     # declared every run: a key declared only while missing is deleted by the next run, which sees it present
     let registered = $vaults | transpose id entry | where entry.path? == $vault | get --optional 0
     let vault_id = $registered.id? | default ($vault | hash sha256 | str substring 0..<$VAULT_ID_LENGTH)
     let vault_entry = $registered.entry? | default {path: $vault, ts: (date now | into int | $in // 1_000_000), open: ($vaults | is-empty)}
     let enabled = json-read ($vault | path join .obsidian community-plugins.json) | default [] | any { $in == $REST_ID }
     let key = json-read $settings | get --optional apiKey | default ""
+
     # plain http on loopback only: nothing here trusts its self-signed ca
     let server = [
         (json-set [bindingHost] "127.0.0.1") (json-set [enableInsecureServer] true) (json-set [insecurePort] $REST_PORT)
         (json-set [enableSecureServer] false)
     ]
     let api_key = if ($key | is-empty) { random binary $API_KEY_BYTES | encode hex --lower } else { $key }
+
     [
         # native: Hyprland's server-side frame instead of Obsidian's own window buttons in the tab bar
         (json-merge $config [(json-set [cli] true) (json-set [frame] native) (json-set [vaults $vault_id] $vault_entry)])

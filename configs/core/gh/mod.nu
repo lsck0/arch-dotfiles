@@ -28,9 +28,11 @@ export def gh-login []: nothing -> nothing {
 
 export def backup [cfg: record]: nothing -> nothing {
     let token = gh-owner auth token -h github.com | str trim
+
     if $token !~ $TOKEN_SHAPE {
         error make {msg: "gh auth token returned no token, run gh auth login first"}
     }
+
     mkdir (token-file | path dirname)
     $"($token)\n" | save --force (token-file)
 }

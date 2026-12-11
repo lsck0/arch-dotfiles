@@ -61,10 +61,16 @@ local packages = {
     "yaml-language-server",
     "zls",
 }
+
 -- versions held back: omnisharp v2.0.0 dropped the -net6.0 assets mason's registry still names;
 -- jdtls v1.64.0's url keeps v1.62.0's snapshot stamp 202610191322, which eclipse serves only for 1.63.0
+-- the mason-registry release every version above resolves in, 2026-12-03; the update verb moves it to the newest a
+-- week old (mod.nu UPDATE_COOLDOWN), so a hijacked tool release has that long to be caught before it installs
+packages.registry = "2026-12-03-yearly-pink"
+
 packages.pins = {
     jdtls = "v1.63.0",
     omnisharp = "v1.39.15",
 }
+
 return packages

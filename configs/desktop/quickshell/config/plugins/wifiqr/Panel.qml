@@ -38,6 +38,7 @@ Item {
     root.ssid = payload.ssid !== undefined ? String(payload.ssid) : ""
     generate(String(payload.iface || ""))
     root.opened = true
+
     Qt.callLater(function() {
       if (root.opened) keyCatcher.forceActiveFocus()
     })
@@ -46,10 +47,12 @@ Item {
   function close() {
     root.opened = false
     root.pendingShow = false
+
     if (qrProc.running) {
       root.expectedStop = true
       qrProc.running = false
     }
+
     root.reset()
     root.loading = false
     root.ssid = ""
@@ -61,6 +64,7 @@ Item {
       root.pwExpectedStop = true
       pwProc.running = false
     }
+
     root.qrSize = 0
     root.qrRows = []
     root.error = ""
@@ -81,17 +85,21 @@ Item {
       }
       return
     }
+
     reset()
     loading = true
     expectedStop = false
+
     qrProc.command = [Paths.script("network-qr.nu"), "--meta"].concat(requestedIface ? [requestedIface] : [])
     qrProc.running = true
   }
 
   function updateQr(raw) {
     var parsed = WifiQrModel.parseQrOutput(raw)
+
     qrRows = parsed.matrix.rows
     qrSize = parsed.matrix.size
+
     if (parsed.meta.ssid !== "") ssid = parsed.meta.ssid
     if (parsed.meta.iface !== "") iface = parsed.meta.iface
     secured = parsed.meta.security !== "" && parsed.meta.security !== "nopass"
@@ -106,6 +114,7 @@ Item {
     if (passwordVisible) { passwordVisible = false; return }
     if (password !== "") { passwordVisible = true; return }
     if (pwProc.running || !iface) return
+
     passwordError = ""
     pwExpectedStop = false
     pwProc.command = [Paths.script("network-qr.nu"), "--password", iface]
@@ -124,11 +133,13 @@ Item {
     }
     onExited: function(exitCode) {
       root.loading = false
+
       if (root.pendingShow) {
         root.pendingShow = false
         Qt.callLater(function() { root.generate(root.pendingIface) })
         return
       }
+
       if (root.expectedStop) return
       if (exitCode !== 0 || root.qrSize === 0) {
         root.qrSize = 0

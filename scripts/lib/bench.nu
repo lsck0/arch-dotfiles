@@ -56,18 +56,22 @@ def process-run [argv: list<string>, scratch: path]: nothing -> record {
     let start = date now
     let reply = with-env {DOT_SYSTEM: skip, DOT_RUN_POINTER: $pointer} { run-external ...$argv | complete }
     let ms = ms-from ((date now) - $start)
+
     run-forget $pointer
     rm --force $pointer
+
     $reply | insert ms $ms
 }
 
 # One timed run of argv; an exit outside ok fails the bench with the command's own last lines.
 def process-time-ms [argv: list<string>, ok: list<int>, scratch: path]: nothing -> float {
     let reply = process-run $argv $scratch
+
     if $reply.exit_code not-in $ok {
         let tail = $reply.stderr + $reply.stdout | lines | last 5 | str join "\n"
         error make {msg: $"`($argv | str join ' ')` exited ($reply.exit_code), want one of ($ok | str join ' ')\n($tail)"}
     }
+
     $reply.ms
 }
 
@@ -78,6 +82,7 @@ def settings-data-js [scratch: path]: nothing -> string {
         if ($reply.stdout | str trim | is-empty) { error make {msg: $"`($argv | str join ' ')` printed nothing: ($reply.stderr | str trim)"} }
         $reply.stdout | from json | to json --raw
     }
+
     [
         ".pragma library"
         $"var options = (do $capture [$DOT set --json])"
@@ -89,6 +94,7 @@ def settings-data-js [scratch: path]: nothing -> string {
 # Schema.js sections() and rows() per keystroke as Settings.qml runs them; QML's Date.now() has whole milliseconds only.
 def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<float> {
     settings-data-js $scratch | save --force ($scratch | path join data.js)
+
     $"import QtQuick
 import QtTest
 import \"file://($SCHEMA)\" as Schema
@@ -119,8 +125,10 @@ TestCase {
   }
 }
 " | save --force ($scratch | path join tst_bench.qml)
+
     let run = with-env {QT_QPA_PLATFORM: offscreen} { ^$QML_RUNNER -input ($scratch | path join tst_bench.qml) | complete }
     if $run.exit_code != 0 { error make {msg: $"qmltestrunner failed\n($run.stdout)($run.stderr)"} }
+
     $run.stdout + $run.stderr | lines | parse --regex 'qml: SAMPLE (?<ms>\d+) ' | get ms | into float
 }
 
@@ -140,6 +148,7 @@ def benches []: nothing -> list<record> {
     let toggles = glob ($TOGGLES_DIR | path join toggle-*.nu) | sort | each {|script|
         process-bench ($script | path parse | get stem) 200 [$script get --json] $EXITS_OK $RUNS_DEFAULT
     }
+
     [
         # the no-op user layer, 5 s; first, so its warmup records new inputs and plan below times the steady state
         (process-bench apply-user 5000 [$DOT apply --user] $EXITS_APPLY $RUNS_SLOW)
@@ -181,6 +190,7 @@ export def percentile [fraction: float]: list<float> -> float {
 export def samples-summary [budget_ms: int]: list<float> -> record {
     let samples = $in
     let p95 = $samples | percentile $PERCENTILE_TAIL
+
     {
         runs: ($samples | length)
         budget_ms: $budget_ms
@@ -197,6 +207,7 @@ export def samples-summary [budget_ms: int]: list<float> -> record {
 export def results-delta [earlier: list<record>]: list<record> -> list<record> {
     $in | each {|now|
         let before = $earlier | where name == $now.name | get --optional 0
+
         if $before == null or $before.median_ms == 0 or $before.p95_ms == 0 {
             {name: $now.name, median: null, p95: null}
         } else {
@@ -222,8 +233,10 @@ def results-earlier []: nothing -> list<record> {
 def results-print [results: list<record>, deltas: list<record>]: nothing -> nothing {
     let line = {|row| $COLUMNS | each {|c| $row | get $c.key | into string | fill --width $c.width } | str join "" | str trim --right }
     print (do $line ($COLUMNS | reduce --fold {} {|c, acc| $acc | insert $c.key ($c.key | str replace "_" " ") }))
+
     $results | each {|r|
         let delta = $deltas | where name == $r.name | get 0
+
         print (do $line {
             bench: $r.name
             budget: $r.budget_ms
@@ -238,6 +251,7 @@ def results-print [results: list<record>, deltas: list<record>]: nothing -> noth
             p95_delta: (percent $delta.p95)
         })
     } | ignore
+
     print "times in ms; spread: standard deviation; delta: against the newest earlier run of the bench"
 }
 
@@ -253,16 +267,21 @@ def runs-restore [snapshot: path]: nothing -> nothing {
 export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
     # its applies land in this home's files and links: from a second checkout (a worktree) they relink the machine to it
     let linked = $nu.home-dir | path join .local bin dot | path expand
+
     if $linked != ($DOT | path expand) {
         error make {msg: $"dot bench applies to this home, so it runs only from the linked checkout ($linked), not ($DOT | path expand)"}
     }
+
     let group = if $slow { $GROUP_SLOW } else { $GROUP_DEFAULT }
     let chosen = benches | where {|b| if $only != null { $b.name | str starts-with $only } else { $b.group == $group } }
+
     if ($chosen | is-empty) { error make {msg: $"no bench named ($only)*; one of: (benches | get name | str join ' ')"} }
     let scratch = mktemp --directory --tmpdir dot-bench.XXXXXX
     let snapshot = $scratch | path join runs
+
     mkdir $snapshot
     glob (runs-dir | path join "*") | each { cp $in $snapshot } | ignore
+
     let outcome = try {
         let results = $chosen | each {|b|
             let count = $runs | default $b.runs
@@ -270,19 +289,24 @@ export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
             let samples = do $b.measure $count $WARMUP_RUNS $scratch
             {name: $b.name} | merge ($samples | samples-summary $b.budget_ms)
         }
+
         {ok: true, results: $results}
     } catch {|e| {ok: false, error: $e} }
+
     runs-restore $snapshot
     rm --recursive --force $scratch
     if not $outcome.ok { error make $outcome.error }
     let deltas = $outcome.results | results-delta (results-earlier)
     results-print $outcome.results $deltas
+
     $deltas | where {|d| $d.median != null and $d.median > $DELTA_NOTABLE } | each {|d|
         print $"dot bench: ($d.name) median (percent $d.median) against its last run"
     } | ignore
+
     let now = date now
     mkdir (results-dir)
     let file = results-dir | path join $"($now | format date '%Y%m%dT%H%M%S').json"
+
     {
         time: ($now | format date '%+')
         build: (build)
@@ -290,8 +314,10 @@ export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
         cpus: (^nproc | into int)
         results: $outcome.results
     } | to json | save --force $file
+
     print $"dot bench: saved ($file)"
     let missed = $outcome.results | where not within
     $missed | each { print $"dot bench: ($in.name) p95 (ms-text $in.p95_ms) ms over its ($in.budget_ms) ms budget" } | ignore
+
     $missed | is-empty
 }

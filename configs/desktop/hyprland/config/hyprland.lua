@@ -27,6 +27,7 @@ local function dropins()
     table.sort(names)
     return names
 end
+
 for _, name in ipairs(dropins()) do
     table.insert(MODULES, #MODULES, name)
 end
@@ -42,9 +43,11 @@ end
 for _, module in ipairs({ "platform", "wal_colors", "style" }) do
     package.loaded[module] = nil
 end
+
 for _, module in ipairs(MODULES) do
     package.loaded[module] = nil
 end
+
 for _, module in ipairs(MODULES) do
     optional(module)
 end

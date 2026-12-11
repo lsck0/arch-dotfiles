@@ -20,11 +20,13 @@ def fail [msg: string]: nothing -> nothing {
 def token-check [url: string, file: path]: nothing -> nothing {
     let token = try { open --raw $file | decode utf-8 | str trim } catch {|e| "" }
     if $token == "" { fail $"($file) is missing or empty: is ($HOMELAB.nas.tokens) mounted \(mnt-labtokens.automount\)?" }
+
     # the token goes to curl on stdin: on the command line every local user could read it with ps
     let code = (
         $"Authorization: Bearer ($token)\n" | ^curl --silent --output /dev/null --write-out "%{http_code}"
             --max-time $PROBE_TIMEOUT_S --header @- $"($url)($PROBE)" | complete | get stdout | str trim
     )
+
     match $code {
         "200" => {}
         "401" | "403" => { fail $"($url) rejects the token in ($file) \(HTTP ($code)\): the lab rotated or revoked it, ask homelab-*" }
@@ -35,13 +37,16 @@ def token-check [url: string, file: path]: nothing -> nothing {
 def --wrapped main [...args]: nothing -> nothing {
     let url = $HOMELAB.monitoring.grafana
     let file = $TOKEN_MOUNT | path join $TOKEN_NAME
+
     token-check $url $file
+
     load-env {
         GRAFANA_URL: $url
         GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE: $file
         GRAFANA_USAGE_STATS: disabled
         DO_NOT_TRACK: "1"
     }
+
     (exec (xdg data mcp-grafana mcp-grafana) -t stdio --usage-stats disabled
         --disable-write --disable-admin --disable-docs ...$args)
 }

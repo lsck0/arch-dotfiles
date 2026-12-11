@@ -11,9 +11,11 @@ const ENABLED = "enabled=PackedStringArray("
 def ini-add [lines: list<string>, section: string, line: string]: nothing -> list<string> {
     let header = $"[($section)]"
     let at = $lines | enumerate | where item == $header | get --optional 0.index
+
     if $at == null { return ($lines ++ ["" $header "" $line]) }
     let rest = $lines | skip ($at + 1)
     let rest = if ($rest | get --optional 0) == "" { $rest | skip 1 } else { $rest }
+
     ($lines | take ($at + 1)) ++ ["" $line] ++ $rest
 }
 
@@ -22,16 +24,21 @@ def main [project: path = "."]: nothing -> nothing {
     let project = $project | path expand
     let conf = $project | path join project.godot
     let addon = xdg data godot-mcp addons godot_mcp
+
     if not ($conf | path exists) { print -e $"godot-mcp-addon: no project.godot in ($project)"; exit 1 }
+
     if not ($addon | path join plugin.cfg | path exists) {
         print -e $"godot-mcp-addon: no addon at ($addon) \(dot apply --user programming/godot\)"
         exit 1
     }
+
     mkdir ($project | path join addons)
     ^rsync -a --delete $"($addon)/" ($project | path join addons godot_mcp/)
     mut lines = open --raw $conf | lines
+
     if not ($lines | any { str contains $'"($PLUGIN)"' }) {
         let at = $lines | enumerate | where { $in.item | str starts-with $ENABLED } | get --optional 0.index
+
         $lines = if $at == null {
             ini-add $lines editor_plugins $'($ENABLED)"($PLUGIN)")'
         } else {
@@ -40,7 +47,9 @@ def main [project: path = "."]: nothing -> nothing {
             $lines | update $at $'($ENABLED)"($PLUGIN)"($sep)($tail)'
         }
     }
+
     if not ($lines | any { str starts-with "MCPRuntime=" }) { $lines = ini-add $lines autoload $RUNTIME }
     $lines | to text | save --force $conf
+
     print $"godot-mcp-addon: enabled in ($project)"
 }

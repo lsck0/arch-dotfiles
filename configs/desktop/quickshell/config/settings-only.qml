@@ -7,6 +7,7 @@ ShellRoot {
   Settings {
     id: settings
 
+    standalone: true
     Component.onCompleted: settings.open()
     onOpenedChanged: if (!settings.opened) Qt.quit()
   }

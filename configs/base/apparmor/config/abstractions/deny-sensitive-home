@@ -41,6 +41,9 @@
   deny @{user_share_dirs}/kwalletd/{,**}  mrwkl,
   deny @{HOME}/.kde{,4}/share/apps/kwallet/{,**} mrwkl,
 
+  # the lab's service-account tokens over CIFS, mode 0440 group wheel; grafana-mcp reads them unconfined
+  deny /mnt/labtokens/{,**} mrwkl,
+
   deny @{DOTFILES}/.git/git-crypt/{,**} mrwkl,
   deny @{DOTFILES}/.git/modules/configs/secrets/git-crypt/{,**} mrwkl,
   deny @{DOTFILES}/configs/secrets/{,**} mrwkl,

@@ -24,6 +24,7 @@ def glide [target: record]: nothing -> record {
         nudge (($target.x - $now.x) / $left | math round) (($target.y - $now.y) / $left | math round)
         sleep $STEP_DELAY
     }
+
     let now = cursor
     nudge ($target.x - $now.x) ($target.y - $now.y)
     cursor
@@ -42,15 +43,18 @@ def main [
         mut last = $centre
         loop {
             let now = cursor
+
             if (($now.x - $last.x) | math abs) > $USER_MOVE_PX or (($now.y - $last.y) | math abs) > $USER_MOVE_PX {
                 $centre = $now
             }
+
             let angle = random float 0..$FULL_TURN_RAD
             let dist = random float 0..($radius | into float)
             let target = {
                 x: ($centre.x + ($angle | math cos) * $dist | math round)
                 y: ($centre.y + ($angle | math sin) * $dist | math round)
             }
+
             $last = glide $target
             # a --pause under PAUSE_MIN_MS would make a descending range
             let hi = [$PAUSE_MIN_MS ($pause / 1ms | into int)] | math max

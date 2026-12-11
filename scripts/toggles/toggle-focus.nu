@@ -9,8 +9,10 @@ const GRADING_PRESET = "grayscale"
 # At session start (toggles-reapply.service): the volatile parts a focus left on turns on again.
 def "main reapply" [] {
     if (state-get focus) != on { return }
+
     let states = try { open --raw (state-file focus-previous) | from nuon } catch { [] }
     let parts = $PARTS_VOLATILE | where {|name| ($states | where name == $name | get state.0? | default off) != on }
+
     with-env {TOGGLES_QUIET: "1"} {
         for part in $parts { try { toggle-run $part on o+e> /dev/null } catch { print -e $"focus mode: ($part) stays off" } }
     }
@@ -26,7 +28,9 @@ def main [action: string = "toggle", --json] {
             let states = $PARTS | append color-grading | each {|name|
                 {name: $name, state: (try { toggle-run $name get | str trim } catch { "off" })}
             }
+
             $states | to nuon | save --force $previous
+
             # quiet: each part's toast would land in history under the dnd it turns on, then all pop up on leaving
             let failed = with-env {TOGGLES_QUIET: "1"} {
                 let parts = $states | where name in $PARTS and state != on | get name
@@ -34,6 +38,7 @@ def main [action: string = "toggle", --json] {
                 let grading = try { toggle-run color-grading set $GRADING_PRESET o+e> /dev/null; [] } catch { [color-grading] }
                 $parts ++ $grading
             }
+
             # focus is on with the parts that switched; off restores them all from the record above
             state-set focus on
             if ($failed | is-not-empty) { {said: $"Turned on, without ($failed | str join ', ')"} }
@@ -41,12 +46,14 @@ def main [action: string = "toggle", --json] {
         off: {||
             let states = try { open --raw $previous | from nuon } catch { [] }
             let preset = $states | where name == color-grading | get state.0? | default off
+
             let stuck = with-env {TOGGLES_QUIET: "1"} {
                 let failed = $PARTS | where {|name| ($states | where name == $name | get state.0? | default off) != on }
                     | where {|name| try { toggle-run $name off o+e> /dev/null; false } catch { true } }
                 let grading = try { toggle-run color-grading set $preset o+e> /dev/null; [] } catch { [color-grading] }
                 $failed ++ $grading
             }
+
             # a part that stayed on keeps focus on and its restore record, so the next off tries it again
             if ($stuck | is-not-empty) { error make {msg: $"focus mode: still on: ($stuck | str join ', ')"} }
             rm --force $previous

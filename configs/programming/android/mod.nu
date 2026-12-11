@@ -28,6 +28,7 @@ const CMDLINE_TOOLS_SHA256 = "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e
 const TOR_ROUTER = "tor-router.service"
 const SYSTEM_IMAGE = "system-images;android-35;google_apis;x86_64"
 const SYSTEM_IMAGE_FILE = "system-images/android-35/google_apis/x86_64/system.img"
+
 const PACKAGES = [
     [package created];
     [platform-tools platform-tools/adb]
@@ -46,7 +47,9 @@ export def link [cfg: record] {
     # adb and the emulator on PATH for the session (systemd's environment.d) and zsh (zshenv sources the same dir)
     let path = $"PATH=${PATH}:($sdk)/platform-tools:($sdk)/emulator\n"
     let tor = unit-active $TOR_ROUTER
+
     if $tor { log-note "android: the sdk downloads wait for a network off tor, dl.google.com refuses tor exits" }
+
     [
         (file-text (xdg config environment.d android.conf) $path)
         (if not $tor {

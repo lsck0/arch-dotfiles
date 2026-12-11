@@ -30,9 +30,11 @@ def main []: nothing -> nothing {
             | each { rm $in.name } | ignore
         }
     }
+
     for app in ($APP_LOGS | where not (app-running $it.process)) {
         logs-in $app.dir $LOG_EXTENSIONS | where modified < ((date now) - $LOG_AGE_MAX) | each { rm $in.name } | ignore
     }
+
     # clear the failed state of user units so an old failure does not mask a fresh one
     ^systemctl --user reset-failed | complete | ignore
 }

@@ -28,12 +28,14 @@ local function pending_read()
     if not f then
         return out
     end
+
     for line in f:lines() do
         local i = tonumber(line)
         if i and platform.autostart[i] then
             table.insert(out, i)
         end
     end
+
     f:close()
     return out
 end
@@ -43,10 +45,12 @@ local function pending_write(indexes)
     if not path then
         return
     end
+
     if #indexes == 0 then
         os.remove(path)
         return
     end
+
     local f = io.open(path, "w")
     if f then
         f:write(table.concat(indexes, "\n"), "\n")
@@ -60,6 +64,7 @@ local function pending_watch()
     if #waiting == 0 then
         return
     end
+
     -- read again each time: should a reload keep the old state, a second subscription finds the entry gone
     local function release(class)
         local kept = {}
@@ -73,12 +78,15 @@ local function pending_watch()
         waiting = kept
         pending_write(waiting)
     end
+
     for _, window in ipairs(hl.get_windows()) do
         release(window.class)
     end
+
     if #waiting == 0 then
         return
     end
+
     local subscription
     subscription = hl.on("window.open", function(window)
         release(window.class)
@@ -110,6 +118,7 @@ hl.on("hyprland.start", function()
 
     -- quickshell's unit waits for the finalize above
     hl.exec_cmd("systemctl --user start quickshell.service")
+
     -- Qt image copies offer image/jxr, whose encoder segfaults; -f must match every offered type, hence the prefixes
     hl.exec_cmd(
         "uwsm-app -s b -- wl-clip-persist --clipboard regular -f '^((text|application|chromium|x-special)/.*|[^/]*|image/(png|jpeg|gif|webp|bmp|tiff|avif|svg\\+xml))$'"
@@ -119,10 +128,12 @@ hl.on("hyprland.start", function()
     if platform.cursor.shake then
         hl.exec_cmd("uwsm-app -s b -- $DOTFILES/configs/desktop/hyprland/scripts/plugins.nu")
     end
+
     -- desktop/shimoji's mascots, only while that module is enabled: its package stays when the module is turned off
     if platform.mascots then
         hl.exec_cmd("uwsm-app -s b -- $DOTFILES/configs/desktop/shimoji/scripts/packs.nu")
     end
+
     -- monitors a crash or power loss left dimmed keep the low level in their own firmware
     hl.exec_cmd("~/.config/hypr/screen-dim.nu restore")
     -- the screen_shader option's shader, when set
@@ -137,7 +148,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(
         'for f in "${XDG_CACHE_HOME:-$HOME/.cache}"/wal/colors-*.Xresources; do [ -f "$f" ] && xrdb -nocpp -merge "$f"; done'
     )
+
     autostart()
+
     -- in the monitors' own firmware: a monitor reset or a new one would undo it
     if platform.monitor_speaker_volume then
         -- the shared ddc lock: ddcutil's own i2c flock does not wait, and a bus lost to the bar drops the monitor

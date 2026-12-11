@@ -16,6 +16,7 @@ def --wrapped main [...args]: nothing -> nothing {
     let fg = $p.fg | readable-on $surface | rgb-to-hex --prefix "#"
     let accent = $accent_rgb | rgb-to-hex --prefix "#"
     let highlight_fg = $surface | readable-on $accent_rgb | rgb-to-hex --prefix "#"
+
     (exec bemenu --ignorecase --list $LIST_LINES
         --fn $"($font.mono) ($font.size)"
         --tb $bg --tf $accent --fb $bg --ff $fg --nb $bg --nf $fg --hb $accent --hf $highlight_fg --scb $bg --scf $accent

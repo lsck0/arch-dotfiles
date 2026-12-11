@@ -19,6 +19,7 @@ def wg-hosts [ssh: record]: nothing -> string {
 export def system [cfg: record] {
     # no tor-router without the tor it routes into
     if $env.FORM_FACTOR? == "wsl" or (which tor | is-empty) { return [] }
+
     [
         (file-copy config/torrc /etc/tor/torrc)
         # vendored from edu4rdshl/tor-router: no package upgrade can restore its fail-open unit

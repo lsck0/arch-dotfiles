@@ -43,6 +43,7 @@ clients_om = ObjectManager({
 function stream_key(props)
     -- obs's monitoring and its browser sources' own playback are for the streamer's ears: never muted with loopbacks
     local binary = props["application.process.binary"]
+
     if
         props["node.link-group"]
         or props["stream.monitor"] == "true"
@@ -54,22 +55,27 @@ function stream_key(props)
     then
         return nil
     end
+
     local name = props["application.name"] or binary or props["node.name"]
     if not name then
         return nil
     end
+
     local key = name:lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
     if key == "" then
         return nil
     end
+
     return key, name
 end
 
 function out_key(node)
     local name = node.properties["node.name"] or ""
+
     if name:sub(1, #PREFIX) ~= PREFIX or name:sub(-#OUT_SUFFIX) ~= OUT_SUFFIX then
         return nil
     end
+
     return name:sub(#PREFIX + 1, -#OUT_SUFFIX - 1)
 end
 
@@ -78,6 +84,7 @@ function loopback_create(key, name)
         return
     end
     local channels = Json.Array({ "FL", "FR" })
+
     local args = Json.Object({
         -- distinct from the app: port aliases are "<description>:<port>", and pw-link resolves those
         ["node.description"] = name .. " (system)",
@@ -96,11 +103,14 @@ function loopback_create(key, name)
             ["audio.position"] = channels,
         }),
     })
+
     loopbacks[key] = LocalModule("libpipewire-module-loopback", args:get_data(), {})
+
     if known[key] ~= name then
         known[key] = name
         state:save_after_timeout(known)
     end
+
     Log.info("loopback " .. PREFIX .. key .. " for " .. name)
 end
 
@@ -132,6 +142,7 @@ function retry(fn, retries, label)
         Log.warning("gave up " .. label .. " after " .. RETRY_COUNT_MAX .. " retries")
         return
     end
+
     Core.timeout_add(RETRY_MS, function()
         fn(retries + 1)
         return false
@@ -147,6 +158,7 @@ function level_get(node, fn)
             )
             return
         end
+
         for p in it:iterate() do
             local props = p:parse().properties
             if props and props.channelVolumes then
@@ -163,9 +175,11 @@ end
 
 function level_set(node, levels, mute)
     local list = { "Spa:Float" }
+
     for _, v in ipairs(levels) do
         table.insert(list, v)
     end
+
     node:set_param(
         "Props",
         Pod.Object({
@@ -180,25 +194,31 @@ end
 
 function level_mean(levels)
     local sum = 0
+
     for _, v in ipairs(levels) do
         sum = sum + v
     end
+
     return #levels > 0 and sum / #levels or VOLUME_FULL
 end
 
 function level_scale(levels, factor)
     local scaled = {}
+
     for i, v in ipairs(levels) do
         scaled[i] = v * factor
     end
+
     return scaled
 end
 
 function level_fill(levels, value)
     local filled = {}
+
     for i in ipairs(levels) do
         filled[i] = value
     end
+
     return filled
 end
 
@@ -213,24 +233,30 @@ end
 
 function own_parse(record)
     local fields = {}
+
     for field in (record or ""):gmatch("%S+") do
         fields[#fields + 1] = field
     end
+
     if #fields < 4 then
         return nil
     end
+
     local owns = {}
     for i = 4, #fields do
         owns[#owns + 1] = tonumber(fields[i])
     end
+
     return { key = fields[1], epoch = tonumber(fields[2]) or 0, loop = tonumber(fields[3]) or VOLUME_FULL, owns = owns }
 end
 
 function own_format(record)
     local owns = {}
+
     for i, own in ipairs(record.owns) do
         owns[i] = tostring(own)
     end
+
     return record.key .. " " .. record.epoch .. " " .. record.loop .. " " .. table.concat(owns, " ")
 end
 
@@ -242,6 +268,7 @@ end
 function epoch_advance()
     local epoch = epoch_current() + 1
     local changes = {}
+
     for mark, value in pairs(known) do
         if mark:sub(1, #STATE_OWN) == STATE_OWN then
             local record = own_parse(value)
@@ -258,10 +285,12 @@ function epoch_advance()
             end
         end
     end
+
     -- applied after the walk: a table must not grow while pairs() walks it
     for mark, value in pairs(changes) do
         known[mark] = value or nil
     end
+
     known[STATE_EPOCH] = tostring(epoch)
     state:save_after_timeout(known)
 end
@@ -272,25 +301,30 @@ function level_reclaim(stream_id, sink_id, out_id, retries)
     if not (stream and out) then
         return
     end
+
     local key = stream_key(stream.properties)
     if not key then
         return
     end
+
     local mark = own_mark(stream.properties, key)
     local record = own_parse(known[mark])
     if not record or record.key ~= key then
         return
     end
+
     if not link_contains(stream_id, sink_id) then
         retry(function(r)
             level_reclaim(stream_id, sink_id, out_id, r)
         end, retries, "reclaiming the level of " .. stream.properties["node.name"])
         return
     end
+
     -- each stream of that name takes one own level; the loopback gets the level the stop recorded, the same for all
     local own = table.remove(record.owns, 1)
     known[mark] = #record.owns > 0 and own_format(record) or nil
     state:save_after_timeout(known)
+
     level_get(stream, function(handed)
         level_get(out, function(loop)
             level_set(out, level_fill(loop.levels, record.loop), handed.mute)
@@ -305,21 +339,26 @@ function stream_attach(id, retries, reclaim)
     if not stream then
         return
     end
+
     local key = stream_key(stream.properties)
     if not key then
         return
     end
+
     local sink = node_find(PREFIX .. key)
     local out = node_find(PREFIX .. key .. OUT_SUFFIX)
     local metadata = metadata_om:lookup()
+
     if not (sink and out and metadata) then
         retry(function(r)
             stream_attach(id, r, reclaim)
         end, retries, "attaching " .. (stream.properties["node.name"] or key) .. " to " .. PREFIX .. key)
         return
     end
+
     local serial = sink.properties["object.serial"]
     local current = metadata:find(id, "target.object")
+
     if current ~= serial and current ~= sink.properties["node.name"] then
         local target = target_node(current)
         local target_name = target and target.properties["node.name"] or ""
@@ -328,6 +367,7 @@ function stream_attach(id, retries, reclaim)
         end
         metadata:set(id, "target.object", "Spa:Id", serial)
     end
+
     if reclaim then
         level_reclaim(id, sink["bound-id"], out["bound-id"], 0)
     end
@@ -339,8 +379,10 @@ function input_unloop(id)
     if not metadata then
         return
     end
+
     local target = target_node(metadata:find(id, "target.object"))
     local name = target and target.properties["node.name"] or ""
+
     if name:sub(1, #PREFIX) == PREFIX then
         metadata:set(id, "target.object", nil, nil)
     end
@@ -354,8 +396,10 @@ end
 -- Mutes every loopback while obs listens; only the ones muted here are recorded, so a user's own mute stays.
 function listen_apply()
     local active = listen_active()
+
     for node in nodes_om:iterate({ Constraint({ "node.name", "matches", OUT_PATTERN }) }) do
         local mark = STATE_LISTEN .. out_key(node)
+
         if not active and known[mark] then
             mute_set(node, false)
             known[mark] = nil
@@ -375,6 +419,7 @@ end
 -- Stop: streams take loopback level times their own, loopbacks go to full, own levels recorded.
 function release_all()
     local pending = 0
+
     local function done()
         pending = pending - 1
         if pending == 0 then
@@ -384,7 +429,9 @@ function release_all()
             end)
         end
     end
+
     pending = 1
+
     for out in nodes_om:iterate({ Constraint({ "node.name", "matches", OUT_PATTERN }) }) do
         local key = out_key(out)
         local sink = node_find(PREFIX .. key)
@@ -395,15 +442,19 @@ function release_all()
                 local mute = loop.mute and not listened
                 local level = level_mean(loop.levels)
                 local handed = false
+
                 local into_sink = {
                     Constraint({ "link.input.node", "=", sink["bound-id"], type = "pw-global" }),
                 }
+
                 -- one link per channel: each stream once
                 local seen = {}
+
                 for link in links_om:iterate(into_sink) do
                     local stream_id = tonumber(link.properties["link.output.node"])
                     local stream = not seen[stream_id] and node_get(stream_id) or nil
                     seen[stream_id] = true
+
                     -- only the app's own streams: another loopback's .out or the eq's output can be linked in too
                     if stream and not stream.properties["node.link-group"] then
                         handed = true
@@ -411,9 +462,11 @@ function release_all()
                         level_get(stream, function(own)
                             local mark = own_mark(stream.properties, key)
                             local record = own_parse(known[mark])
+
                             if not record or record.epoch ~= epoch_current() then
                                 record = { key = key, epoch = epoch_current(), loop = level, owns = {} }
                             end
+
                             record.owns[#record.owns + 1] = level_mean(own.levels)
                             known[mark] = own_format(record)
                             level_set(stream, level_scale(own.levels, level), mute)
@@ -421,16 +474,19 @@ function release_all()
                         end)
                     end
                 end
+
                 if handed then
                     level_set(out, level_fill(loop.levels, VOLUME_FULL), false)
                 elseif listened then
                     mute_set(out, false)
                 end
+
                 known[STATE_LISTEN .. key] = nil
                 done()
             end)
         end
     end
+
     done()
 end
 
@@ -438,14 +494,17 @@ if release then
     nodes_om:connect("installed", function()
         Core.sync(release_all)
     end)
+
     Core.timeout_add(RELEASE_TIMEOUT_MS, function()
         -- an unreadable node keeps pending above 0, so done() never saves; save here or the next start cannot reclaim
         state:save(known)
         Core.quit()
         return false
     end)
+
     links_om:activate()
     nodes_om:activate()
+
     return
 end
 
@@ -455,18 +514,22 @@ metadata_om:connect("object-added", function(_, metadata)
             listen_apply()
             return
         end
+
         if key ~= "target.object" or not installed then
             return
         end
+
         local node = node_get(subject)
         if node and node.properties["media.class"] == "Stream/Input/Audio" then
             input_unloop(subject)
             return
         end
+
         if node and node.properties["media.class"] == "Stream/Output/Audio" and stream_key(node.properties) then
             stream_attach(subject, 0, false)
         end
     end)
+
     listen_apply()
 end)
 clients_om:connect("object-added", listen_apply)
@@ -477,6 +540,7 @@ nodes_om:connect("object-added", function(_, node)
         listen_apply()
         return
     end
+
     if node.properties["media.class"] == "Stream/Input/Audio" then
         local id = node["bound-id"]
         Core.timeout_add(SETTLE_MS, function()
@@ -485,34 +549,42 @@ nodes_om:connect("object-added", function(_, node)
         end)
         return
     end
+
     if node.properties["media.class"] ~= "Stream/Output/Audio" then
         return
     end
+
     local key, name = stream_key(node.properties)
     if not key then
         return
     end
+
     loopback_create(key, name)
     local epoch = tostring(epoch_current())
+
     if known[STATE_SEEN .. key] ~= epoch then
         known[STATE_SEEN .. key] = epoch
         state:save_after_timeout(known)
     end
+
     local id = node["bound-id"]
     if not installed then
         stream_attach(id, 0, true)
         return
     end
+
     -- state-stream restores the target at node-added; act after it
     Core.timeout_add(SETTLE_MS, function()
         stream_attach(id, 0, true)
         return false
     end)
 end)
+
 nodes_om:connect("installed", function()
     installed = true
     listen_apply()
 end)
+
 epoch_advance()
 
 for key, name in pairs(known) do
@@ -520,6 +592,7 @@ for key, name in pairs(known) do
         loopback_create(key, name)
     end
 end
+
 links_om:activate()
 clients_om:activate()
 metadata_om:activate()

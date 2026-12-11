@@ -16,11 +16,13 @@ def "main get" [--json] {
     let states = [off] | append ($status.presets.name | where $it != off)
     status-print (status-record "Color grading" $status.preset --text $text --states $states) $json
 }
+
 def "main list" [] { print (grading | get presets.name | str join "\n") }
 
 def "main on" [] { apply default }
 def "main off" [] { apply off }
 def "main set" [preset: string] { apply $preset }
 def "main toggle" [] { let status = grading; apply ($status.presets.name | cycle-next $status.preset) }
+
 # Color grading: get [--json], list, set <preset>, on (default preset), off, toggle (next preset; bare call).
 def main [] { main toggle }

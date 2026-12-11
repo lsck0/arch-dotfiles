@@ -37,6 +37,7 @@ def trust-write [dir: path]: nothing -> nothing {
 def keyring-write [dir: path]: nothing -> nothing {
     let key = $REPO | path join $LSCK0_KEY
     let fingerprint = tmp-dir-run {|gnupg| ^gpg --homedir $gnupg --show-keys --with-colons $key | lines | parse "fpr:{rest}" | get 0.rest | split row ":" | get 8 }
+
     if $fingerprint != $HOMELAB.mirror.isoSigner { error make {msg: $"iso: ($LSCK0_KEY) is ($fingerprint), the lab's signer is ($HOMELAB.mirror.isoSigner)"} }
     mkdir $dir
     cp $key ($dir | path join lsck0.gpg)
@@ -54,12 +55,16 @@ def profile-write [profile: path, mirror: any]: nothing -> nothing {
     cp --recursive $RELENG $profile
     mv ($profile | path join profiledef.sh) ($profile | path join profiledef.releng.sh)
     cp ($overlay | path join profiledef.sh) ($profile | path join profiledef.sh)
+
     let packages = open --raw ($profile | path join packages.x86_64) | lines | append (open --raw ($overlay | path join packages.x86_64) | lines)
         | where {|l| $l != "" and not ($l | str starts-with "#") } | uniq | sort
+
     $packages | to text | save --force ($profile | path join packages.x86_64)
     let root = $profile | path join airootfs
+
     for f in (glob ($overlay | path join airootfs "**" "*") --no-dir) {
         let rel = $f | path relative-to ($overlay | path join airootfs)
+
         if ($rel | str ends-with $APPEND_SUFFIX) {
             let target = $root | path join ($rel | str substring 0..<(($rel | str length) - ($APPEND_SUFFIX | str length)))
             $"(open --raw $target | str trim --right)\n\n(open --raw $f)" | save --force $target
@@ -68,9 +73,11 @@ def profile-write [profile: path, mirror: any]: nothing -> nothing {
             cp $f ($root | path join $rel)
         }
     }
+
     pacman-live ($profile | path join pacman.conf) | save --force ($root | path join etc pacman.conf)
     keyring-write ($root | path join $KEYRING_DIR)
     trust-write ($root | path join $TRUST_DIR)
+
     if $mirror != null {
         let list = $profile | path join mirrorlist
         $"Server = ($mirror)\n" | save --force $list
@@ -109,6 +116,7 @@ export def iso-build [out: any, work: any, mirror: any, keep: int]: nothing -> n
     let build = $work | path join build
     let staging = $work | path join staging
     let owner = $"(^id -u | str trim):(^id -g | str trim)"
+
     mkdir $work
     profile-write $profile $mirror
     log-info "iso: mkarchiso (several minutes)"
@@ -117,6 +125,8 @@ export def iso-build [out: any, work: any, mirror: any, keep: int]: nothing -> n
     as-root sh -c $root_part sh $build $staging $profile $owner
     let built = glob ($staging | path join $"($ISO_NAME)-*-($ISO_ARCH).iso") | get 0
     let outputs = outputs-publish $built $out $keep
+
     rm --recursive --force $staging $profile
+
     $outputs | each { print $in } | ignore
 }

@@ -29,6 +29,7 @@ export def system [cfg: record] {
     if (which virsh | is-empty) or $env.FORM_FACTOR? in [vm wsl] { return [] }
     let vendor = open /proc/cpuinfo | lines | parse --regex '^vendor_id\s*:\s*(?<v>\S+)' | get --optional 0.v
     let module = $NESTED | get --optional ($vendor | default "")
+
     [
         (unit-enable libvirtd.service --now)
         (step network)
@@ -42,11 +43,13 @@ export def system [cfg: record] {
 # Starts libvirt's NAT network unless its subnet is taken (a nested guest); slirp would give guest dns to portmaster.
 export def network []: nothing -> nothing {
     let taken = ^ip -j -4 route | from json | where dst == $DEFAULT_SUBNET and dev != $DEFAULT_BRIDGE | get --optional 0.dev
+
     if $taken != null {
         virsh-system net-autostart --disable default | ignore
         log-note $"libvirt: ($DEFAULT_SUBNET) is already this machine's network on ($taken), the default network stays off"
         return
     }
+
     virsh-system net-autostart default | ignore
     if (virsh-system net-info default | lines | any { $in =~ '^Active:.*yes' }) { return }
     virsh-system net-start default

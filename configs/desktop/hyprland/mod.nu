@@ -247,13 +247,17 @@ def instance-alive [dir: path]: nothing -> bool {
 export def --env hyprland-live []: nothing -> bool {
     let hypr = xdg runtime hypr
     let sig = $env.HYPRLAND_INSTANCE_SIGNATURE? | default ""
+
     if $sig != "" and (instance-alive ($hypr | path join $sig)) { return true }
     let live = try { ls $hypr } catch { [] } | where type == dir and (instance-alive $it.name) | sort-by modified
         | get --optional name | default [] | last
+
     if $live == null { return false }
     let display = try { open --raw ($live | path join hyprland.lock) | lines | get 1 | str trim } catch { "" }
+
     $env.HYPRLAND_INSTANCE_SIGNATURE = $live | path basename
     if $display != "" { $env.WAYLAND_DISPLAY = $display }
+
     true
 }
 
@@ -268,11 +272,13 @@ def mode-best [modes: list<string>]: nothing -> string {
     let parsed = $modes | parse --regex '(?<w>\d+)x(?<h>\d+)@(?<hz>[\d.]+)Hz' | into int w h | into float hz
     let fluid = $parsed | where hz >= $REFRESH_FLUID_HZ
     let best = if ($fluid | is-empty) { $parsed } else { $fluid } | sort-by --reverse {|m| [($m.w * $m.h) $m.hz] } | first
+
     if $best == null { "preferred" } else { $"($best.w)x($best.h)@($best.hz | math round)" }
 }
 
 def scale-for [output: record, width: int]: nothing -> float {
     if $output.physicalWidth <= 0 { return 1.0 }
+
     let target = if $env.FORM_FACTOR == laptop { $TARGET_DPI.laptop } else { $TARGET_DPI.desktop }
     let wanted = $width / ($output.physicalWidth / $MM_PER_INCH) / $target
     $SCALES | sort-by {|s| $s - $wanted | math abs } | first
@@ -283,6 +289,7 @@ def monitors-detect []: nothing -> list<record> {
         let mode = mode-best $o.availableModes
         let width = if $mode == "preferred" { $o.width? | default $WIDTH_FALLBACK_PX } else { $mode | split row x | first | into int }
         let scale = scale-for $o $width
+
         {
             x: ($acc.x + ($width / $scale | math round))
             rows: ($acc.rows | append {output: $o.name, mode: $mode, position: $"($acc.x)x0", scale: $scale})
@@ -292,9 +299,11 @@ def monitors-detect []: nothing -> list<record> {
 
 def workspaces-split [outputs: list<string>, main: any]: nothing -> record {
     if ($outputs | length) < 2 { return {} }
+
     let others = $outputs | where $it != $main
     let on_main = $WORKSPACE_COUNT / ($outputs | length) | math ceil
     let per_other = ($WORKSPACE_COUNT - $on_main) / ($others | length) | math ceil
+
     1..$WORKSPACE_COUNT | each {|ws|
         let output = if $ws <= $on_main { $main } else { $others | get (($ws - $on_main - 1) // $per_other) }
         {ws: ($ws | into string), output: $output}
@@ -305,6 +314,7 @@ def workspaces-split [outputs: list<string>, main: any]: nothing -> record {
 def keyboard-read []: nothing -> record {
     let conf = if ($KEYBOARD_CONF | path exists) { open --raw $KEYBOARD_CONF } else { "" }
     let field = {|xkb| $conf | parse --regex ('"' + $xkb + '"\s+"(?<v>[^"]*)"') | get --optional 0.v }
+
     {
         layout: (do $field XkbLayout | default us)
         variant: (do $field XkbVariant | default "")
@@ -334,6 +344,7 @@ def app-default [entries: list<string>]: nothing -> any {
     let dirs = [(xdg data applications) (xdg data flatpak exports share applications) ...$DESKTOP_DIRS]
     let id = $entries | where {|e| $dirs | any {|d| $d | path join $e | path exists } } | get --optional 0
     if $id == null { return null }
+
     {desktop: $id, name: ($id | str replace --regex '\.desktop$' '' | split row . | last)}
 }
 
@@ -343,6 +354,7 @@ def platform-lua [cfg: record]: nothing -> string {
     let monitors = $cfg.monitors | default []
     let main = $cfg.main_monitor | default (monitors-main $monitors)
     let xdg = $cfg.deps."base/xdg"
+
     let facts = {
         xwayland_scale: ($cfg.xwayland_scale | default (monitors-xwayland-scale $monitors $main $env.FORM_FACTOR) | into string)
         main_monitor: $main
@@ -369,6 +381,7 @@ def platform-lua [cfg: record]: nothing -> string {
         apps: {browser: (app-default $xdg.browser), file_manager: (app-default $xdg.file_manager), editor: (app-default $xdg.editor)}
         kbd_backlight: $backlight
     }
+
     $"return (lua-from $facts)\n"
 }
 
@@ -379,8 +392,10 @@ const BLUR_BRIGHTNESS = {dark: 0.75, light: 1.3}
 def bar-colors []: nothing -> record {
     let p = palette-rgb "hyprland bars"
     if $p == null { return {} }
+
     let active = $p.bg | shade $SHADE_HOVER
     let hex = {|c| $c | rgb-to-hex | $"rgb\(($in)\)" }
+
     {
         bar_bg: (do $hex $p.bg), bar_text: (do $hex ($p.fg | readable-on $p.bg))
         tab_active_bg: (do $hex $active), tab_active_text: (do $hex ($p.fg | readable-on $active))
@@ -391,6 +406,7 @@ def bar-colors []: nothing -> record {
 def style-record [cfg: record]: nothing -> record {
     let font = font-load
     let boost = opacity-boost $cfg
+
     {
         rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: (opacity-lift $cfg.window_opacity $boost)
         opacity_steam: (opacity-lift $OPACITY_STEAM $boost)
@@ -406,7 +422,9 @@ def hypridle-conf [cfg: record]: nothing -> string {
         DPMS_SAVER_S: $cfg.idle_dpms_saver_s SUSPEND_SAVER_S: $cfg.idle_suspend_saver_s
         DIM_FLAGS: (if $cfg.idle_dim_monitors { "" } else { " --no-ddc" })
     }
+
     if $cfg.idle_suspend { return $text }
+
     $text | parse --regex '(?ms)(?<block>^listener \{\n.*?^\}\n\n?)' | get block
         | where $it =~ 'on-timeout = systemctl suspend' | reduce --fold $text {|block, acc| $acc | str replace $block "" }
         | str trim --right | $"($in)\n"
@@ -414,6 +432,7 @@ def hypridle-conf [cfg: record]: nothing -> string {
 
 export def link [cfg: record] {
     let dir = $nu.home-dir | path join $CONFIG_DIR
+
     let files = [
         (files-into $dir ...($CONFIG_FILES | each { $"config/($in)" }))
         (glob config/shaders/* | each {|f| file-copy $f ($dir | path join shaders ($f | path basename)) })
@@ -425,9 +444,11 @@ export def link [cfg: record] {
         # read by toggle-shader.nu's reapply when this login has picked none
         (if $cfg.screen_shader != null { file-text ($dir | path join shader) $"($cfg.screen_shader)\n" --generated })
     ] | decls-flatten
+
     # hyprland's own reload on a write drops the shader: one reload after every changed file restores it
     let reload = then-step reload
     let files = $files | each {|d| if $d.kind == file { $d | merge {then: $reload} } else { $d } }
+
     # hypridle never rereads its config: a restart applies new idle times, no hyprland reload needed
     let idle = file-text ($dir | path join hypridle.conf) (hypridle-conf $cfg) --then (unit-restart hypridle.service --if-running)
     let build = $cfg.cursor_shake and (plugins-missing | is-not-empty)
@@ -435,6 +456,7 @@ export def link [cfg: record] {
     # its idle policy drives hyprctl and the quickshell lock, so it stays out of the plasma session
     let idle_unit = dropin hypridle.service services/10-hyprland.conf
     let uwsm = xdg config uwsm
+
     [
         $files
         $idle
@@ -461,6 +483,7 @@ def share-picker-colors []: nothing -> any {
     let p = palette-rgb "share picker"
     if $p == null { return null }
     let hex = {|c| $c | rgb-to-hex --prefix "#" }
+
     {
         mode: (if ($p.bg | is-light) { "light" } else { "dark" })
         background: (do $hex $p.bg), foreground: (do $hex $p.fg), muted: (do $hex $p.c8), accent: (do $hex $p.c4)

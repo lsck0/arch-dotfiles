@@ -18,19 +18,25 @@ def dump [image: path, tokens: list<string>]: nothing -> list<record> {
     for id in (^cryptsetup luksDump --dump-json-metadata $image | from json | get tokens | columns) {
         ^cryptsetup token remove --token-id $id $image | complete | ignore
     }
+
     for t in $tokens { $t | ^cryptsetup token import $image | complete | ignore }
+
     ^cryptsetup luksDump --dump-json-metadata $image | from json | get tokens | values
 }
 
 def main [] {
     crypttab-check
     if (which cryptsetup | is-empty) { print --stderr "luks.test: skipped: needs cryptsetup"; return }
+
     let dir = mktemp --directory --tmpdir dot-luks-test-XXXXXX
     let image = $dir | path join root.img
     ^truncate -s 20M $image
+
     "pw" | ^cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - $image | complete | ignore
+
     let pin = $TPM2 | str replace "@PIN@" "true"
     let pinless = $TPM2 | str replace "@PIN@" "false"
+
     let cases = [
         [what tokens changed options notes];
         ["no token" [] true $BASE [$NOTE_FIDO $NOTE_TPM2 $NOTE_HEADER]]
@@ -44,6 +50,7 @@ def main [] {
         ["tpm2 with pin after fido2" [$FIDO2 $pin] false $"tpm2-device=auto,fido2-device=auto,($BASE)" []]
         ["tpm2 without pin after fido2" [$FIDO2 $pinless] false $"tpm2-device=auto,fido2-device=auto,($BASE)" [$NOTE_PINLESS]]
     ]
+
     let failed = $cases | each {|c| case-check $image $c } | flatten
     rm --recursive --force $dir
     assert ($failed | is-empty) ($failed | str join "\n")
@@ -54,6 +61,7 @@ def case-check [image: path, c: record]: nothing -> list<string> {
     let plan = unlock-plan (dump $image $c.tokens) $PART $c.changed
     let kinds = $plan.notes | each {|n| [$NOTE_FIDO $NOTE_TPM2 $NOTE_PINLESS $NOTE_HEADER] | where {|k| $n | str contains $k } | first }
     let pinless_enrol = $plan.notes | where ($it | str contains "systemd-cryptenroll --tpm2") | where not ($it | str contains "--tpm2-with-pin=yes")
+
     [
         (if $plan.cmdline != $"rd.luks.options=($c.options)" { $"($c.what): ($plan.cmdline), wants rd.luks.options=($c.options)" })
         (if $kinds != $c.notes { $"($c.what): notes ($kinds | to nuon), wants ($c.notes | to nuon)" })
@@ -64,6 +72,7 @@ def case-check [image: path, c: record]: nothing -> list<string> {
 # A partition a kept crypttab line opens, by luks-<uuid> or by its device under any name, gets no second entry.
 def crypttab-check []: nothing -> nothing {
     let parts = [[name uuid]; [sda1 u1] [sda2 u2] [sda3 u3] [sda4 u4] [sda5 u5]]
+
     let kept = [
         "# comment UUID=u5"
         ""
@@ -72,6 +81,7 @@ def crypttab-check []: nothing -> nothing {
         "  scratch\t/dev/disk/by-uuid/u3  none luks"
         "swap /dev/sda4 /dev/urandom swap"
     ]
+
     let got = luks-unlisted $kept $parts | get name
     assert equal $got [sda5] $"crypttab: unlisted ($got | to nuon), wants [sda5]"
 }

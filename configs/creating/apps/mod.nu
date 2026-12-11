@@ -91,17 +91,22 @@ export def lmms-paths [workdir: string]: nothing -> nothing {
     let rc = xdg config lmms lmmsrc.xml
     let doc = lmms-rc
     let dir = $"($workdir)/"
+
     let content = if ($doc.content | any {|e| $e.tag? == paths }) {
         $doc.content | each {|e| if $e.tag? == paths { $e | upsert attributes.workingdir $dir } else { $e } }
     } else {
         $doc.content | append {tag: paths, attributes: {workingdir: $dir}, content: []}
     }
+
     # the fallback lmms made, or an earlier run did before user-dirs.dirs landed, goes once empty
     let fallback = lmms-fallback | str trim --right --char "/"
+
     if ($doc | lmms-rc-workdir) == (lmms-fallback) and ($fallback | path exists) and (ls --all $fallback | is-empty) {
         rm $fallback
     }
+
     mkdir ($rc | path dirname)
+
     $"<?xml version=\"1.0\"?>\n<!DOCTYPE lmms-config-file>\n($doc | update content $content | to xml)\n" | save --force $rc
 }
 
@@ -113,14 +118,18 @@ def krita-data-dir []: nothing -> path {
 export def krita-resource-db []: nothing -> nothing {
     let tmp = mktemp --directory
     let scratch = {XDG_DATA_HOME: ($tmp | path join data), XDG_CONFIG_HOME: ($tmp | path join config)}
+
     try {
         with-env ($scratch | merge {QT_QPA_PLATFORM: offscreen, PYTHONPATH: ($HERE | path join scripts)}) {
             ^timeout $KRITA_BUILD_TIMEOUT_S kritarunner -s warm | ignore
         }
+
         let built = $tmp | path join data kritarunner
+
         if not ($built | path join resourcecache.sqlite | path exists) {
             error make {msg: "krita: kritarunner built no resource db"}
         }
+
         mkdir (krita-data-dir)
         ^cp -an $"($built)/." (krita-data-dir)
         rm --recursive $tmp
@@ -135,6 +144,7 @@ def gimp-decls []: nothing -> list {
     let release = ^gimp --version | parse --regex '(?<v>\d+\.\d+\.\d+)' | get 0.v
     let version = $release | split row "." | first 2 | str join "."
     let config = xdg config GIMP $version
+
     [
         (fetch-file $PHOTOGIMP_URL $PHOTOGIMP_SHA256 (photogimp-dir) --extract .)
         # once per PhotoGIMP release and gimp config dir; run before the download landed, it would copy nothing
@@ -154,14 +164,17 @@ def gimp-welcome-seen-done [config: path, release: string]: nothing -> bool {
 export def gimp-welcome-seen [config: path, release: string]: nothing -> nothing {
     let gimprc = $config | path join gimprc
     let raw = if ($gimprc | path exists) { open --raw $gimprc } else { "" }
+
     let versioned = if ($raw | str contains "(config-version ") {
         $raw | str replace --regex '\(config-version "[^"]*"\)' $"\(config-version \"($release)\"\)"
     } else {
         $"($raw)\(config-version \"($release)\"\)\n"
     }
+
     let text = if ($versioned | str contains $GIMP_WELCOME_OFF) { $versioned } else {
         $versioned | str replace --regex '\(show-welcome-dialog [a-z]+\)\n?' "" | $"($in)($GIMP_WELCOME_OFF)\n"
     }
+
     $text | save --force $gimprc
 }
 
@@ -176,13 +189,17 @@ def gimp-config-migrate [dir: path]: nothing -> nothing {
 export def photogimp-seed [config: path, version: string, release: string]: nothing -> nothing {
     let src = photogimp-dir | path join PhotoGIMP-linux .config GIMP $PHOTOGIMP_GIMP
     if $version != $PHOTOGIMP_GIMP { gimp-config-migrate $src }
+
     for file in (glob ($src | path join **/*) --no-dir) {
         let dest = $config | path join ($file | path relative-to $src)
+
         if ($dest | path exists) and (open --raw $dest | hash sha256) != (open --raw $file | hash sha256) {
             preserve-aside $dest | ignore
         }
+
         mkdir ($dest | path dirname)
         cp --force $file $dest
     }
+
     gimp-welcome-seen $config $release
 }

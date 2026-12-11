@@ -15,6 +15,7 @@ export def preserve-dir []: nothing -> path {
 export def sync-guard [path: path, --link]: nothing -> nothing {
     let sync_dir = (^realpath -m ($nu.home-dir | path join sync))
     let target = if $link { ^realpath -m ($path | path dirname) | path join ($path | path basename) } else { ^realpath -m $path }
+
     if $target == $sync_dir or ($target | str starts-with $"($sync_dir)/") or $target =~ $SYNC_ANY {
         error make {msg: $"refusing to write ($path), ~/sync belongs to syncthing"}
     }
@@ -26,18 +27,23 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
     let base = $"(preserve-dir)(^realpath -ms $path).(clock-now | format date $STAMP_FORMAT)"
     mut dest = $base
     mut n = 0
+
     while (path-kind $dest) != "" {
         $n += 1
         $dest = $"($base).($n)"
     }
+
     mkdir ($dest | path dirname)
+
     if $copy {
         let tmp = $"($dest).dot-new.($nu.pid)"
         let copied = ^cp -a $path $tmp | complete
+
         if $copied.exit_code != 0 {
             rm --force --recursive $tmp
             error make {msg: $"($path): could not preserve to ($dest): ($copied.stderr | str trim)"}
         }
+
         ^mv -n $tmp $dest
         if (path-kind $tmp) != "" { rm --force --recursive $tmp; error make {msg: $"($path): preserve raced, ($dest) already existed"} }
     } else {
@@ -46,7 +52,9 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
         # `mv -n` exits 0 and moves nothing when dest raced into existence: only a gone source proves the move
         if (path-kind $path) != "" { error make {msg: $"($path): preserve raced, ($dest) already existed"} }
     }
+
     log-info $"($path): the earlier copy kept as ($dest)"
+
     $dest
 }
 
@@ -54,7 +62,9 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
 export def preserve-copies [path: path]: nothing -> list<string> {
     let base = $"(preserve-dir)(^realpath -ms $path)"
     let dir = $base | path dirname
+
     if not ($dir | path exists) { return [] }
+
     # listed, never globbed: a path with [ ] * ? { would match nothing
     ls --all --full-paths $dir | where type != dir | get name
     | where ($it | str starts-with $"($base).") and ($it | str substring ($base | str length).. | $in =~ $"^($STAMP)") | sort
@@ -73,12 +83,14 @@ export def preserve-report []: nothing -> string {
     let oldest = $entries | first
     let day = $oldest.stamp | str substring 0..7 | into datetime --format "%Y%m%d" | format date "%Y-%m-%d"
     let original = $oldest.path | str replace (preserve-dir) "" | str replace --regex $STAMP ""
+
     $"preserved: ($entries | length) in (preserve-dir), (du (preserve-dir) | get 0.physical), oldest ($day) ($original)"
 }
 
 export def preserve-prune [days: int]: nothing -> nothing {
     let cutoff = (clock-now) - ($days * 1day) | format date $STAMP_FORMAT
     let old = preserve-entries | where stamp < $cutoff
+
     if ($old | is-empty) { log-info $"nothing in (preserve-dir) is older than ($days) days"; return }
     log-warn $"preserved more than ($days) days ago, to delete:\n  ($old.path | str join "\n  ")"
     if not (tty-confirm $"preserve: delete these ($old | length)?") { return }
@@ -92,6 +104,7 @@ export def tty-confirm [question: string]: nothing -> bool {
         log-warn "unattended, nothing done"
         return false
     }
+
     let asked = ^bash -c 'exec 3<>/dev/tty 2>/dev/null || exit 1; printf "%s [y/N] " "$1" >&3; read -r a <&3 && printf %s "$a"' confirm $question | complete
     if $asked.exit_code != 0 { log-warn $"($question) no terminal to ask on, nothing done" }
     ($asked.stdout | str trim | str lowercase) in ["y" "yes"]

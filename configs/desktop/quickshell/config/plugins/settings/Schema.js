@@ -14,7 +14,8 @@ const systemActions = [
   { name: "apply system", detail: "dot apply --system", args: ["apply", "--system"], terminal: true },
   { name: "packages", detail: "dot apply --packages", args: ["apply", "--packages"], terminal: true }
 ]
-// shell panels the window opens, under their keys (hyprland_keybindings.lua); words: what a newcomer searches by
+// shell panels the window opens, under their keys (hyprland_keybindings.lua); words: what a newcomer searches by;
+// an ipc one needs the shell running, so the standalone window (settings-only.qml) leaves it out
 const launchers = [
   { name: "keybinds", detail: "SUPER+F1", words: ["keybindings", "shortcuts", "hotkeys", "keys", "help"],
     ipc: ["appsearch", "openWith", "? "] },
@@ -156,16 +157,14 @@ function toggleOptionMatches(needle, toggle, option, fuzzy) {
   return contains(needle, fields([option.label, option.key], [toggle.name, togglesLabel], [option.doc], valueWords(option)), fuzzy)
 }
 
-function launchEntries(needle, fuzzy) {
+function launchEntries(needle, fuzzy, standalone) {
   var hits = launchers.filter(function (l) {
-    return !needle || contains(needle, fields([l.name].concat(l.words), [togglesLabel], [l.detail]), fuzzy)
+    return !(standalone && l.ipc) && (!needle || contains(needle, fields([l.name].concat(l.words), [togglesLabel], [l.detail]), fuzzy))
   }).map(function (l) { return Object.assign({ kind: "launch", id: togglesId + ".open." + l.name }, l) })
   return hits.length > 0 ? [{ kind: "header", id: "#" + togglesId + "/open", text: "open" }].concat(hits) : []
 }
 
 // QUICK TOGGLES: open rows first; plain toggles get their own header, else they read as part of "open"
-function togglesSection(toggles, needle, fuzzy) { return togglesJoined(launchEntries(needle, fuzzy), toggleEntries(toggles, needle, fuzzy)) }
-
 function togglesJoined(open, rows) {
   if (open.length > 0 && rows.length > 0 && rows[0].kind !== "header")
     rows = [{ kind: "header", id: "#" + togglesId + "/toggles", text: "toggles" }].concat(rows)
@@ -175,9 +174,10 @@ function togglesJoined(open, rows) {
 function machineLabelled(machine) { return Object.assign({}, machine, { label: machineLabel }) }
 
 // scored once for sections() and rows(); fuzzy letters count only when no word or substring fits ("dpi": Wine dpi)
-function search(modules, toggles, query, status, machine) {
+// standalone: the window runs without the shell, kept in the result for current() to score again with
+function search(modules, toggles, query, status, machine, standalone) {
   var needle = query.trim().toLowerCase()
-  if (!needle) return { needle: "", fuzzy: true }
+  if (!needle) return { needle: "", fuzzy: true, standalone: standalone, open: launchEntries("", true, standalone) }
   var scores = function (module, fuzzy) {
     return (module.options || []).map(function (o) { return optionScore(needle, module, o, fuzzy) })
   }
@@ -185,7 +185,8 @@ function search(modules, toggles, query, status, machine) {
     return {
       needle: needle,
       fuzzy: fuzzy,
-      open: launchEntries(needle, fuzzy),
+      standalone: standalone,
+      open: launchEntries(needle, fuzzy, standalone),
       toggles: toggleEntries(toggles, needle, fuzzy),
       system: systemEntries(status, needle, fuzzy),
       machine: machine ? scores(machine, fuzzy) : [],
@@ -206,7 +207,7 @@ function search(modules, toggles, query, status, machine) {
 // the found binding catches up, and scores of the old list would index past its end
 function current(found, modules, toggles, query, status, machine) {
   var fits = found && (!found.needle || (found.modules || []).length === modules.length)
-  return fits ? found : search(modules, toggles, query, status, machine)
+  return fits ? found : search(modules, toggles, query, status, machine, found ? found.standalone : false)
 }
 
 // the entries that match, best first; equal scores keep their order
@@ -234,7 +235,7 @@ function sections(modules, toggles, query, status, machine, found) {
   var section = function (id, label, count) { return { kind: "section", id: id, label: label, count: count } }
   var out = machine ? [section(machineId, machineLabel, needle ? hits(found.machine) : (machine.options || []).length)] : []
   out.push(section(togglesId, togglesLabel,
-    (needle ? togglesJoined(found.open, found.toggles) : togglesSection(toggles, "", true)).filter(entry).length))
+    togglesJoined(found.open, needle ? found.toggles : toggleEntries(toggles, "", true)).filter(entry).length))
   if (status) out.push(section(systemId, systemLabel, (needle ? found.system : systemEntries(status, "", true)).filter(entry).length))
   // a module outside any group (scripts, skills) comes first, under no header, beside MACHINE and the others
   var group = ""
@@ -391,7 +392,7 @@ function rows(modules, toggles, sectionId, query, status, machine, found) {
     return out
   }
   if (sectionId === machineId) return machine ? moduleRows(machine) : []
-  if (sectionId === togglesId) return togglesSection(toggles, "")
+  if (sectionId === togglesId) return togglesJoined(found.open, toggleEntries(toggles, ""))
   if (sectionId === systemId) return systemEntries(status, "")
   var module = modules.find(function (m) { return m.name === sectionId })
   return module ? moduleRows(module) : []

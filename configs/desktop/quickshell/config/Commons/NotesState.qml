@@ -30,11 +30,13 @@ Singleton {
   function save() {
     saveTimer.stop()
     if (!root.loaded || !root.edited) return
+
     if (root.text === root.disk) {
       root.base = root.disk
       root.edited = false
       return
     }
+
     if (root.conflict) return
     root.write()
   }
@@ -107,10 +109,12 @@ Singleton {
     preload: false
     blockWrites: true
     printErrors: false
+
     onSaved: {
       root.takeDisk()
       Util.actionNotify(root.glyph, "Notes changed on disk", "your edits are in " + path.replace(Paths.home, "~"))
     }
+
     onSaveFailed: error => {
       console.warn("NotesState: conflict copy " + path + " failed:", FileViewError.toString(error))
       Util.actionNotify(root.glyph, "Notes conflict not saved", "your edits stay in the panel; writing " + path.replace(Paths.home, "~") + " failed")

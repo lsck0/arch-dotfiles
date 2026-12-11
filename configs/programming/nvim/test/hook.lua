@@ -16,20 +16,25 @@ local notify = notify_wrap(vim.notify)
 rawset(vim, "notify", nil)
 local meta = getmetatable(vim)
 local index = meta.__index
+
 meta.__index = function(t, key)
     if key == "notify" then
         return notify
     end
+
     if type(index) == "function" then
         return index(t, key)
     end
+
     return index and index[key]
 end
+
 meta.__newindex = function(t, key, value)
     if key == "notify" then
         notify = notify_wrap(value)
         return
     end
+
     rawset(t, key, value)
 end
 
@@ -38,6 +43,7 @@ vim.api.nvim_create_autocmd("ColorScheme", {
         _G.dot_test.colorscheme = event.match
     end,
 })
+
 vim.api.nvim_create_autocmd("User", {
     pattern = "VeryLazy",
     once = true,

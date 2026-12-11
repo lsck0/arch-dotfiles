@@ -15,6 +15,7 @@ export def share-target [target: string, exists: bool]: nothing -> record<kind: 
     if $exists { return {kind: file, value: ($target | path expand)} }
     let trimmed = $target | str trim
     if $trimmed =~ $URL_PATTERN { return {kind: url, value: $trimmed} }
+
     {kind: text, value: $target}
 }
 
@@ -33,6 +34,7 @@ export def clipboard-source [types: list<string>]: nothing -> string {
 # The one paired, reachable device in `kdeconnect-cli --list-available --id-name-only`'s output.
 export def device-pick [listing: string]: nothing -> record<id: string, name: string> {
     let devices = $listing | lines | parse --regex '^(?<id>\S+) (?<name>.*)$'
+
     match ($devices | length) {
         0 => { error make --unspanned {msg: "phone not reachable"} }
         1 => { $devices | first }
@@ -47,6 +49,7 @@ def device-reachable []: nothing -> record<id: string, name: string> {
 def clipboard-targets []: nothing -> list<string> {
     let types = ^wl-paste --list-types | complete
     let source = if $types.exit_code == 0 { clipboard-source ($types.stdout | lines) } else { "none" }
+
     match $source {
         "uri-list" => { uri-list-parse (^wl-paste --no-newline --type $URI_LIST) }
         "text" => { [(^wl-paste --no-newline)] }
@@ -79,8 +82,10 @@ def "main share" [...targets: string, --notify]: nothing -> nothing {
         # copied text is a file only as an absolute path: a copied word would resolve against wherever phone runs
         let items = $raw | each {|t| share-target $t ((not $clipboard or ($t | str starts-with "/")) and ($t | path exists)) }
         let urls = $items | where kind != text | get value
+
         if ($urls | is-not-empty) { kdeconnect $device --share ($urls | first) ...($urls | skip 1) }
         for text in ($items | where kind == text | get value) { kdeconnect $device --share-text $text }
+
         report $notify $"Sent to ($device.name)" ($items | length | $"($in) item(if $in != 1 { 's' })")
     }
 }

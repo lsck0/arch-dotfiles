@@ -19,8 +19,7 @@ export def link [cfg: record] {
         (shell-aliases cli)
         (file-text (xdg config tealdeer config.toml)
             ((open --raw config/tealdeer.toml) + $"\n[directories]\ncache_dir = \"(tldr-dir)\"\n"))
-        (unit-file services/tldr-update.service)
-        (unit-timer tldr-update.timer "Weekly tldr pages refresh" --calendar weekly --delay 1h --enable --now)
+        (unit-timer tldr-update.timer "Weekly tldr pages refresh" --service --calendar weekly --delay 1h --enable --now)
         # the first fetch here, so the pages are there before the timer's first run
         (if (which tldr | is-not-empty) {
             exec tldr-pages [tldr --update] --creates (tldr-dir | path join tldr-pages) --network

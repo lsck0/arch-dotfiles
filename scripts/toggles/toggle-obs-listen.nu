@@ -17,6 +17,7 @@ def obs-connect []: nothing -> int {
     if $config == null { error make {msg: "obs-websocket disabled"} }
     let socket = socket-open $config.port
     socket-identify $socket $config.password
+
     $socket
 }
 
@@ -31,9 +32,11 @@ def stream-track-inputs [socket: int]: nothing -> list<string> {
 # The "For Me" items in every scene shown when shown is true, hidden else.
 def for-me-sync [socket: int, shown: bool]: nothing -> nothing {
     let scenes = request $socket GetSceneList | get --optional scenes | default [] | get sceneName
+
     for scene in $scenes {
         let items = request $socket GetSceneItemList {sceneName: $scene} | get --optional sceneItems | default []
             | where {|i| ($i.sourceName | str ends-with $FOR_ME_SUFFIX) and $i.sceneItemEnabled != $shown }
+
         for item in $items {
             let set = {sceneName: $scene, sceneItemId: $item.sceneItemId, sceneItemEnabled: $shown}
             if (request $socket SetSceneItemEnabled $set) == null {
@@ -47,10 +50,12 @@ def for-me-sync [socket: int, shown: bool]: nothing -> nothing {
 def monitor-sync [socket: int, on: bool]: nothing -> nothing {
     let type = if $on { $MONITOR_AND_OUTPUT } else { $MONITOR_NONE }
     for-me-sync $socket (not $on)
+
     let names = stream-track-inputs $socket | where {|name|
         let monitored = request $socket GetInputAudioMonitorType {inputName: $name} | get --optional monitorType | default $MONITOR_NONE
         ($monitored == $MONITOR_NONE) == $on
     }
+
     for name in $names {
         if (request $socket SetInputAudioMonitorType {inputName: $name, monitorType: $type}) == null {
             print -e $"toggle-obs-listen: SetInputAudioMonitorType\(($name)) rejected"
@@ -66,6 +71,7 @@ def listen-set [on: bool]: nothing -> nothing {
         ^pw-metadata -d 0 $LISTEN_KEY | complete | failure-raise pw-metadata
         state-clear $STATE
     }
+
     let socket = try { obs-connect } catch { return }
     monitor-sync $socket $on
     job kill $socket
@@ -75,6 +81,7 @@ def listen-set [on: bool]: nothing -> nothing {
 def reconcile []: nothing -> nothing {
     let on = (state-get $STATE) == on
     let socket = obs-connect
+
     monitor-sync $socket $on
     if $on { ^pw-metadata 0 $LISTEN_KEY 1 | complete | failure-raise pw-metadata }
     job kill $socket
@@ -86,6 +93,7 @@ def main [action: string = "toggle", --json] {
         reconcile
         return
     }
+
     switch-run {
         label: "Hear OBS output"
         is-on: {|| (state-get $STATE) == on }

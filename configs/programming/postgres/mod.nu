@@ -11,6 +11,7 @@ const DATA = "/var/lib/postgres/data"
 export def system [cfg: record] {
     let admins = group-members wheel | where $it =~ '^[a-z_][a-z0-9_-]*$'
     let init = $"cd / && install -d -o postgres -g postgres -m 700 ($DATA) && runuser -u postgres -- initdb -D ($DATA) --encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256 > /dev/null"
+
     [
         (exec initdb [sh -c $init] --creates ($DATA | path join PG_VERSION))
         (unit-enable postgresql.service --now)
@@ -21,6 +22,7 @@ export def system [cfg: record] {
 def sql [query: string]: nothing -> string {
     # postgres can not read the module dir
     cd /
+
     if (unit-active postgresql) {
         ^runuser -u postgres -- psql -XqtA -v ON_ERROR_STOP=1 -c $query
     } else {
@@ -32,6 +34,7 @@ export def role-ensure [admin: string]: nothing -> nothing {
     if not (sql $"SELECT 'yes' FROM pg_roles WHERE rolname = '($admin)'" | str contains yes) {
         sql $"CREATE ROLE \"($admin)\" LOGIN CREATEDB" | ignore
     }
+
     if not (sql $"SELECT 'yes' FROM pg_database WHERE datname = '($admin)'" | str contains yes) {
         sql $"CREATE DATABASE \"($admin)\" OWNER \"($admin)\"" | ignore
     }
@@ -41,6 +44,7 @@ export def link [cfg: record] {
     if (which postgres | is-empty) { return (shell-aliases postgres) }
     let root = xdg data pgedge-postgres-mcp
     let old = if ($root | path exists) { ls $root | where type == dir and ($it.name | path basename) != $VERSION | get name } else { [] }
+
     [
         (fetch-file $URL $SHA256 ($root | path join $VERSION $BINARY) --mode 755 --extract $BINARY)
         ($old | each {|dir| exec $"drop ($dir)" [rm -rf $dir] })

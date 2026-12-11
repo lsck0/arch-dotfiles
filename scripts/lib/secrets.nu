@@ -67,8 +67,10 @@ export def secret-seed-mark [dir: path]: nothing -> nothing {
 export def secret-seed-guard [dir: path, witness: path]: nothing -> nothing {
     let marker = $dir | path join $SECRET_SEED_MARKER
     if ($marker | path exists) { return }
+
     if ($witness | path exists) {
         error make {msg: $"($dir) was not seeded from secrets; dot apply --user seeds it, or touch ($marker) to keep the live state"}
     }
+
     secret-seed-mark $dir
 }

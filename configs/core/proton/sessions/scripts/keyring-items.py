@@ -21,6 +21,7 @@ def items_load(attributes: dict) -> list:
         }
         for item in collection.search_items(attributes)
     ]
+
     # the search order varies between runs; a stable one keeps an unchanged backup byte-identical
     return sorted(items, key=lambda item: json.dumps(item["attributes"], sort_keys=True))
 

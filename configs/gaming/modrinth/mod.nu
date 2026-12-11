@@ -8,6 +8,7 @@ const LOGIN_TABLES = [minecraft_users modrinth_users minecraft_device_tokens]
 def paths []: nothing -> record {
     let data = xdg data ModrinthApp
     let saved = secret-path keys modrinth
+
     {
         data: $data, db: ($data | path join app.db), seed: (host-seed $saved app.db), saved: (host-file $saved app.db)
         saves: ($nu.home-dir | path join sync games mc saves)
@@ -27,6 +28,7 @@ export def link [cfg: record] {
     let p = paths
     let busy = process-running 'java|modrinth-app'
     let relocate = (profile-has secrets) and (platform-has homelab) and ($p.saves | path exists) and not $busy and (unlinked $p | is-not-empty)
+
     [
         # seeded once: modrinth rewrites app.db in place
         (if (secret-is-plaintext $p.seed) { step seed --creates $p.db })

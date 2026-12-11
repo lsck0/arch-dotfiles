@@ -103,6 +103,7 @@ BarWidget {
   // focus mode, settings and the menu change them too: re-read now while shown, else on the next open
   Connections {
     target: ToggleEvents
+
     function onChanged(script) {
       if (["toggle-nightlight.nu", "toggle-color-grading.nu", "toggle-shader.nu"].indexOf(script) < 0) return
       if (panel.visible) root.refreshColor()
@@ -112,10 +113,12 @@ BarWidget {
 
   // layout changes run through toggle-monitor-scale.nu one at a time, each reading the layout the last one left
   readonly property string monitorScript: Paths.toggle("toggle-monitor-scale.nu")
+
   CommandQueue {
     id: monitorQueue
     onIdle: monitorsProc.run()
   }
+
   function monitorRun(args) { monitorQueue.enqueue([root.monitorScript].concat(args)) }
 
   function setMonitorLayout(name, action) {
@@ -128,6 +131,7 @@ BarWidget {
   // saved like mode and position: set persists the scale hyprland settled on
   function setMonitorScale(name, scale) { root.monitorRun(["set", String(scale), name]) }
   function setMonitorMode(name, mode) { root.monitorRun(["mode", name, mode]) }
+
   function setMonitorPosition(name, placement) {
     const parts = placement.split(":")
     root.monitorRun(["position", name, parts[0], parts[1]])
@@ -177,6 +181,7 @@ BarWidget {
   // "<relation>:<other>" when the monitor sits exactly where position <relation> <other> would put it
   function monitorPlacement(monitor) {
     const size = root.monitorLogicalSize(monitor)
+
     for (const other of root.activeMonitors) {
       if (other.name === monitor.name || !root.monitorActive(other)) continue
       const beside = root.monitorLogicalSize(other)
@@ -185,6 +190,7 @@ BarWidget {
       if (monitor.x === other.x && monitor.y + size.h === other.y) return "above:" + other.name
       if (monitor.x === other.x && monitor.y === other.y + beside.h) return "below:" + other.name
     }
+
     return ""
   }
 
@@ -194,6 +200,7 @@ BarWidget {
     for (const other of others)
       for (const relation of root.monitorRelations)
         opts.push({ value: relation.value + ":" + other.name, label: relation.label + (others.length > 1 ? " " + other.name : "") })
+
     return opts
   }
 
@@ -201,6 +208,7 @@ BarWidget {
 
   Component {
     id: brightnessGetComponent
+
     Process {
       id: proc
       property string monitorName: ""
@@ -230,6 +238,7 @@ BarWidget {
 
   Connections {
     target: Hyprland
+
     function onRawEvent(event) {
       if (event.name === "monitoradded" || event.name === "monitorremoved") monitorsProc.run()
     }
@@ -290,6 +299,7 @@ BarWidget {
       // one row per monitor; its settings open under it, one monitor at a time, a lone monitor always
       Repeater {
         model: root.monitors
+
         Column {
           id: monitorRow
           required property var modelData
@@ -387,6 +397,7 @@ BarWidget {
         width: parent.width
         label: "Screens off"
         trailing: "until input"
+
         onActivated: {
           root.closePanel()
           Quickshell.execDetached(["sh", "-c", "sleep 1.5; exec \"$0\" off", Paths.home + "/.config/hypr/dpms.nu"])
@@ -432,6 +443,7 @@ BarWidget {
         // no "Off" row: the active shader's own row turns it off
         Repeater {
           model: root.shaders.shaders || []
+
           Column {
             id: shaderItem
             required property var modelData

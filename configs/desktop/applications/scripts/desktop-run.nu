@@ -57,14 +57,17 @@ def main [
     --notify
 ]: nothing -> nothing {
     let command = $command | each { into string }
+
     if ($command | is-empty) or ([$file $files $dir] | where $it | length) > 1 {
         print --stderr $USAGE
         exit $EXIT_USAGE
     }
+
     let pick = if $file { "file" } else if $files { "files" } else if $dir { "dir" }
     let title = $command | skip while {|c| $c in $PREFIX_WORDS or $c =~ $ENV_ASSIGNMENT } | get --optional 0 | default $command.0
         | path basename
     let extra = if $pick != null { picked $pick $title } else if $ask != null { asked $ask $title } else { [] }
+
     if $extra == null { return }
     if $in_dir {
         let workdir = zenity-ask --file-selection --directory $"--title=($title): run in"
@@ -74,31 +77,40 @@ def main [
         mkdir $cd
         cd $cd
     }
+
     if $open != null { open-when-up $open }
+
     let sudo = $group != null and $group not-in (^id -nG | complete | get stdout | str trim | split row " ")
     let command = (if $sudo { [sudo] } else { [] }) ++ $command ++ $extra
 
     if $notify and not (is-terminal --stdin) {
         let started = date now
         let tailfile = mktemp --tmpdir "desktop-run-XXXXXX"
+
         # the last stderr lines are saved: a failing command's error drops the pipeline's value
         let exit_code = try {
             run-external ...$command e>| lines | each {|line| print --stderr $line; $line }
             | last $NOTIFY_LINES | save --force $tailfile
             0
         } catch {|err| $err.exit_code? | default 1 }
+
         let stderr_tail = open --raw $tailfile | str trim
         rm --force $tailfile
         let early = ((date now) - $started) < $NOTIFY_EARLY
+
         if $exit_code != 0 or ($early and ($stderr_tail | is-not-empty)) {
             try { ^notify-send -a $title $"($title) did not start" $stderr_tail }
         }
+
         exit $exit_code
     }
+
     let status = try { run-external ...$command; 0 } catch { $env.LAST_EXIT_CODE }
+
     if (is-terminal --stdin) and ($hold or ($status != 0 and $status != $EXIT_INTERRUPTED)) {
         print $"\n[($title) exited with ($status), any key closes]"
         try { input listen --types [key] | ignore }
     }
+
     exit $status
 }

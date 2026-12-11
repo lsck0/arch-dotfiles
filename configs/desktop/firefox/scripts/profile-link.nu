@@ -7,9 +7,11 @@ def main []: nothing -> nothing {
     # mirrors mod.nu HOME_DIR and its profiles parsing; a standalone hook cannot import the module
     let ini = $nu.home-dir | path join .config mozilla firefox profiles.ini
     if not ($ini | path exists) { return }
+
     let bare = open --raw $ini | lines | parse "Path={path}" | get path
         | each {|p| $ini | path dirname | path join $p }
         | where {|dir| ($dir | path exists) and not ($dir | path join user.js | path exists) }
     if ($bare | is-empty) { return }
+
     ^$DOT apply --user desktop/firefox
 }

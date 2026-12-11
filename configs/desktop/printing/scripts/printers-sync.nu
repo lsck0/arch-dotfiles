@@ -27,11 +27,14 @@ def main []: nothing -> nothing {
     $env.LC_ALL = "C"
     let discovered = ^lpinfo --timeout $DISCOVERY_TIMEOUT_S --include-schemes dnssd -v | complete | get stdout | lines
     let existing = ^lpstat -v | complete | get stdout
+
     mut seen = []
     mut created = ""
     mut failed = false
+
     for svc in $SERVICES {
         let pattern = '^dnssd://(?<instance>[^/?]+)\._' + $svc + '\._tcp\.local/(\?uuid=(?<uuid>[0-9A-Za-z-]+))?$'
+
         for line in $discovered {
             let uri = $line | split row --number 2 " " | get --optional 1 | default "" | str trim
             let found = $uri | parse --regex $pattern | get --optional 0
@@ -42,8 +45,10 @@ def main []: nothing -> nothing {
             if ($existing | str contains $key) { continue }
             let name = queue-name $found.instance
             if ($name | is-empty) { continue }
+
             # permanent queues only (lpstat -p also lists cups' temporary one); avahi may rename the resolved host
             let queue = $existing | parse --regex $"\(?m\)^device for ($name): \(?<uri>\\S+\)$" | get --optional 0
+
             if $queue != null {
                 let answer = device-uuid $queue.uri
                 if ($answer | is-empty) {
@@ -57,14 +62,18 @@ def main []: nothing -> nothing {
                 } else if ($found.uuid | is-not-empty) and $answer != ($found.uuid | str lowercase) {
                     warn $"a queue named ($name) exists for another device, not adding ($uri)"
                 }
+
                 continue
             }
+
             if (^lpadmin -p $name -E -v $uri -m everywhere -o printer-is-shared=false | complete).exit_code == 0 {
                 warn $"added ($name) \(($uri)\)"
+
                 # a second call: lpadmin edits PageSize in the PPD cups generated for the new queue
                 if (^lpadmin -p $name -o $"PageSize=($PAGE_SIZE)" | complete).exit_code != 0 {
                     warn $"($name) keeps the printer's default paper, it takes no PageSize=($PAGE_SIZE)"
                 }
+
                 if ($created | is-empty) { $created = $name }
             } else {
                 warn $"($uri) does not take an IPP Everywhere queue"
@@ -72,8 +81,10 @@ def main []: nothing -> nothing {
             }
         }
     }
+
     if ($created | is-not-empty) and not ((^lpstat -d | complete | get stdout) | str contains $DEFAULT_SET) {
         if (^lpadmin -d $created | complete).exit_code != 0 { $failed = true }
     }
+
     if $failed { exit 1 }
 }

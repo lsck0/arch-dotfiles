@@ -3,18 +3,22 @@ local ROLES = (vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/n
 
 local fd = io.open(ROLES, "r")
 local ok, c = false, nil
+
 if fd then
     ok, c = pcall(vim.json.decode, fd:read("*a"))
     fd:close()
 end
+
 if not ok or type(c) ~= "table" then
     error("wal: cannot read " .. ROLES .. ", run dot apply programming/nvim")
 end
 
 vim.cmd.highlight("clear")
+
 if vim.g.syntax_on then
     vim.cmd.syntax("reset")
 end
+
 vim.g.colors_name = "wal"
 
 for i = 0, 15 do

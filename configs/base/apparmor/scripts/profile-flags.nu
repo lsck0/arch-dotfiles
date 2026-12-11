@@ -21,7 +21,9 @@ export def profile-mode [mode: string]: string -> string {
     let bare = $in
         | str replace --regex '\s*flags=\((complain|unconfined)\)' ''
         | str replace --regex 'flags=\((complain|unconfined),' 'flags=('
+
     if $mode not-in [complain unconfined] { return $bare }
+
     if ($bare =~ 'flags=\(') {
         $bare | str replace 'flags=(' $"flags=\(($mode),"
     } else {

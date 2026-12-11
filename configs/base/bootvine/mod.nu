@@ -37,7 +37,9 @@ export def hooks []: nothing -> nothing {
     if "systemd" not-in $hooks {
         print "note: bootvine: HOOKS has no systemd hook, so bootvine starts after the initrd"
     }
+
     hooks-write (hooks-placed $hooks ($HOOK_INSTALL | path exists))
+
     # console=tty1 keeps /dev/console off bootvine's VT, so the console agent and an emergency shell open on tty1
     cmdline-set quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto console=tty1 ...(palette-cmdline $CONSOLE_PALETTE)
 }

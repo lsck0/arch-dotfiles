@@ -150,30 +150,35 @@ Item {
     var to = Object.keys(root.gpgPicked)
     if (to.length === 0) { root.gpgError = "pick at least one recipient (space)"; return }
     var unverified = root.gpgKeys.filter(function (k) { return root.gpgPicked[k.fpr] && !k.valid })
+
     if (unverified.length > 0 && !root.gpgUnverifiedArmed) {
       root.gpgUnverifiedArmed = true
       root.gpgError = "not certified: " + unverified.map(function (k) { return k.uid }).join(", ")
         + "; check the fingerprint, ENTER again encrypts to it anyway"
       return
     }
+
     var flags = unverified.length > 0 ? ["--trust-unverified"] : []
     root.gpgRun(gpgEncryptProc, [root.gpgHelper, "encrypt"].concat(flags).concat(to), root.gpgText)
   }
 
   function gpgKey(event) {
     if (event.key === Qt.Key_Escape) { root.gpgReset(); return true }
+
     if (root.gpgMode === "decrypt") {
       const step = event.key === Qt.Key_Up ? -Style.row.list : event.key === Qt.Key_Down ? Style.row.list
         : event.key === Qt.Key_PageUp ? -plainList.height : event.key === Qt.Key_PageDown ? plainList.height : 0
       plainList.contentY = Math.max(0, Math.min(plainList.contentY + step, plainList.contentHeight - plainList.height))
       return true
     }
+
     if (root.gpgMode !== "encrypt" || root.gpgBusy) return true
     var n = root.gpgKeys.length
     if (event.key === Qt.Key_Up && n > 0) root.gpgKeyIndex = Math.max(0, root.gpgKeyIndex - 1)
     else if (event.key === Qt.Key_Down && n > 0) root.gpgKeyIndex = Math.min(n - 1, root.gpgKeyIndex + 1)
     else if (event.key === Qt.Key_Space) root.gpgToggleKey(root.gpgKeyIndex)
     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.encryptPicked()
+
     return true
   }
 
@@ -408,6 +413,7 @@ Item {
   Timer {
     interval: 600
     running: gpgEncryptProc.running || gpgDecryptProc.running
+
     onTriggered: {
       root.gpgHidden = true
       Util.actionNotify("", "Waiting for gpg", "pinentry or a key touch; the clipboard window comes back after")
@@ -433,6 +439,7 @@ Item {
 
   WatchedFile {
     path: root.configPath
+
     onLoaded: {
       var hours = Number(Util.parseObject(text()).max_age_h)
       root.maxAgeMs = (hours > 0 ? hours : root.maxAgeHoursDefault) * root.msPerHour
@@ -450,11 +457,13 @@ Item {
     id: historyFile
     path: root.historyPath
     atomicWrites: true
+
     onLoaded: {
       if (!root.imagesSwept) { root.imagesSwept = true; imageSweepTimer.start() }
       const raw = text()
       if (raw !== root.savedText) root.loadHistory(raw)
     }
+
     onLoadFailed: root.loadHistory("[]")
   }
 
@@ -462,6 +471,7 @@ Item {
     id: initProc
     // only this tree's watchers: a test shell from another tree must not reap the live ones
     command: ["pkill", "-f", "wl-paste .*--watch " + (root.pluginDir + "/capture.nu").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")]
+
     onExited: {
       currentProc.running = true
       textWatchProc.running = true
@@ -495,6 +505,7 @@ Item {
   Timer {
     id: watchRestartTimer
     interval: 1000
+
     onTriggered: {
       if (!textWatchProc.running) textWatchProc.running = true
       if (!imageWatchProc.running) imageWatchProc.running = true

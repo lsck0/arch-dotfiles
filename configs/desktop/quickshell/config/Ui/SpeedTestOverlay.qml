@@ -38,6 +38,7 @@ OverlayCard {
         return
       }
     }
+
     fullScale = scaleStops[scaleStops.length - 1]
   }
 

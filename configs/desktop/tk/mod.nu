@@ -16,6 +16,7 @@ def resources [p: record]: nothing -> string {
     let bg = $p.bg
     let control = $bg | shade $CONTROL_SHADE
     let fg = $p.fg | readable-on $bg
+
     {
         background: $bg, foreground: $fg
         activeBackground: $control, activeForeground: ($fg | readable-on $control)
@@ -42,11 +43,13 @@ def idle-theme [r: record]: nothing -> record {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb tk
     if $p == null { return [] }
+
     let roles = $p | editor-roles $p.bg
     let tk = {bg: $roles.bg, fg: $roles.fg, selection: $roles.selection, dim: $roles.comment, accent: $roles.info}
     let file = xdg cache $RESOURCES
     let then = if (process-running Xwayland) { [xrdb -nocpp -merge $file] } else { [] }
     let idlerc = xdg config idlerc
+
     [
         (file-text $file $"(resources $tk)\n" --generated --then $then)
         (ini-merge ($idlerc | path join config-highlight.cfg) {$IDLE_THEME: (idle-theme $roles)})

@@ -105,10 +105,12 @@ BarWidget {
   function apply(payload) {
     connected = payload.connected === true
     errorText = String(payload.error || "")
+
     if (!connected) {
       clearSession()
       return
     }
+
     if (!ObsProcess.connected) Quickshell.execDetached([ObsProcess.listenScript, "reconcile"])
     for (const key of flagKeys) root[key] = payload[key] === true
     // outputActive before connected: the other order lifts the censor for a moment on every reconnect mid-stream
@@ -128,12 +130,14 @@ BarWidget {
       if (prev < 0 || now < prev || deltaS <= 0.2) return -1
       return Math.max(0, (now - prev) * 8 / 1000 / deltaS)
     }
+
     if (streaming) {
       let sRate = rate(sBytes, prevStreamBytes)
       if (sRate >= 0) bitrateKbps = sRate
     } else {
       bitrateKbps = 0
     }
+
     if (recording && !recordPaused) {
       let rRate = rate(rBytes, prevRecordBytes)
       if (rRate >= 0) recordKbps = rRate
@@ -177,6 +181,7 @@ BarWidget {
   hoverFill: true
   visible: connected || faulted
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
+
   onObsSeenChanged: {
     if (!obsSeen) {
       connected = false
@@ -462,18 +467,21 @@ BarWidget {
         PanelSeparator { visible: root.streaming }
         PanelSectionHeader { visible: root.streaming; text: "STREAM" }
         StatRow { visible: root.streaming; label: "Sent"; value: Util.bytes(root.streamBytes) }
+
         StatRow {
           visible: root.streaming
           label: "Dropped frames"
           value: root.droppedFrames + " (" + root.dropPct.toFixed(2) + "%)"
           valueColor: root.dropPct >= 1 ? Colors.warnText : Colors.menu.text
         }
+
         StatRow {
           visible: root.streaming
           label: "Congestion"
           value: Math.round(root.congestion * 100) + "%"
           valueColor: root.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
         }
+
         Sparkline {
           width: parent.width
           height: Style.space(28)
@@ -490,6 +498,7 @@ BarWidget {
         StatRow { visible: root.streaming && root.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
         StatRow { visible: root.recording; label: "Written"; value: Util.bytes(root.recordBytes) }
         StatRow { label: "Disk free"; value: root.mibText(root.freeDiskMb) }
+
         StatRow {
           visible: root.recording && root.diskSecondsLeft > 0
           label: "Disk headroom"
@@ -499,11 +508,13 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "SKIPPED FRAMES" }
+
         StatRow {
           label: "Rendering"
           value: root.renderSkipped + "/" + root.renderTotal
           valueColor: root.skippedColor(root.renderSkipped, root.renderTotal)
         }
+
         StatRow {
           label: "Encoding"
           value: root.encoderSkipped + "/" + root.encoderTotal

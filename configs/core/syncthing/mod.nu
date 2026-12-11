@@ -5,6 +5,7 @@ use scripts/pairing.nu [pairing-read]
 export const meta = {
     backup: {secrets: true}
     inputs: [~/.local/state/syncthing/cert.pem ~/.local/state/syncthing/key.pem ~/sync/.stignore]
+    owner_packages: {pacman: [syncthing]}
 }
 
 export const options = {
@@ -21,10 +22,6 @@ export const options = {
         label: "Version retention (days)"
         min: 1
     }
-}
-
-export def packages [cfg: record]: nothing -> record {
-    {pacman: (if (profile-owner) { [syncthing] } else { [] })}
 }
 
 const IDENTITY = [[file mode]; [config.xml 600] [cert.pem 644] [key.pem 600]]
@@ -81,6 +78,7 @@ export def identity-install []: nothing -> nothing {
     let state = xdg state syncthing
     ^systemctl --user stop syncthing.service
     for f in $IDENTITY { ^install -D -m $f.mode (secret-dir | path join $f.file) ($state | path join $f.file) }
+
     # unit-enable --now starts only a unit it enables; an enabled one comes back up here, on the new identity
     if (^systemctl --user is-enabled syncthing.service | complete | get stdout | str trim) == "enabled" {
         ^systemctl --user start syncthing.service
@@ -102,10 +100,12 @@ def gui-version []: nothing -> string {
 
 def gui-password []: nothing -> string {
     let file = gui-password-file
+
     if $file != (gui-secret) and (not ($file | path exists) or (open --raw $file | str trim | is-empty)) {
         ^bash -c 'umask 077 && head -c 24 /dev/urandom | base64 > "$1"' gui $file
         log-warn $"syncthing: no (gui-secret), generated the gui password into ($file)"
     }
+
     open --raw $file | str trim
 }
 
@@ -113,9 +113,11 @@ def gui-password []: nothing -> string {
 def gui-login-accepted [user: string, password: string]: nothing -> bool {
     let url = $"http://(st config gui raw-address get)/($GUI_LOGIN_PATH)"
     let login = {username: $user, password: $password}
+
     let response = try {
         http post --full --allow-errors --max-time $GUI_LOGIN_TIMEOUT --content-type application/json $url $login
     } catch { null }
+
     $response != null and $response.status in $GUI_LOGIN_OK
 }
 
@@ -137,6 +139,7 @@ def gui-login [user: string, password: string]: nothing -> nothing {
 
 export def api-config [paired: string, versions_max_age_s: string, nas: string = ""]: nothing -> nothing {
     api-wait
+
     if $nas != "" {
         for id in (st config devices list | lines) {
             if (st config devices $id name get) =~ $NAS_NAME and (try { st config devices $id addresses 0 get } catch { "" }) != $nas {
@@ -144,20 +147,25 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
             }
         }
     }
+
     for option in [local-ann-enabled global-ann-enabled relays-enabled natenabled crenabled] {
         ^syncthing cli config options $option set false
     }
+
     ^syncthing cli config options reconnect-intervals set ($RECONNECT_INTERVAL_S | into string)
     ^syncthing cli config options uraccepted set -- -1
     gui-login (^id -un | str trim) (gui-password)
     let sync = $nu.home-dir | path join sync
+
     if $paired != "true" and "sync" not-in (st config folders list | lines) {
         let folder = {id: sync, label: sync, path: $sync, type: sendreceive, fsWatcherEnabled: true, ignorePerms: true}
         ^syncthing cli config folders add-json ($folder | to json --raw)
     }
+
     if "sync" in (st config folders list | lines) {
         ^syncthing cli config folders sync versioning type set staggered
         ^syncthing cli config folders sync versioning params set maxAge $versions_max_age_s
+
         if (st config folders sync versioning type get) != "staggered" {
             error make {msg: "syncthing: staggered versioning on sync did not stick"}
         }
@@ -176,6 +184,7 @@ export def link [cfg: record] {
     # a new identity replaces config.xml, so its secrets are part of what api-config last set
     let identity = if $paired { $IDENTITY.file | each {|f| open --raw ($secrets | path join $f) | hash sha256 } } else { [] }
     let api_key = [(gui-version) $nas ($paired | into string) $versions_max_age_s ($RECONNECT_INTERVAL_S | into string) ...$identity] | str join "\n" | hash sha256
+
     [
         (step stignore --done=($STIGNORE_LINES | all {|l| $l in (stignore-lines) }))
         (step identity-install --done=(not $changed))
@@ -191,13 +200,17 @@ export def backup [cfg: record]: nothing -> nothing {
     let state = xdg state syncthing
     let secrets = secret-dir
     let live = $IDENTITY.file | each {|f| $state | path join $f }
+
     if not ($live | all { path exists }) { return }
     let stored = $IDENTITY.file | where {|f| $secrets | path join $f | path exists }
+
     if "cert.pem" in $stored and (open --raw ($secrets | path join cert.pem)) != (open --raw ($state | path join cert.pem)) {
         error make {msg: $"syncthing: the running identity is not the one in ($secrets), dot apply --user core/syncthing installs it"}
     }
+
     let pairing = {|dir| open --raw ($dir | path join config.xml) | pairing-read }
     let paired = "config.xml" in $stored and (do $pairing $secrets) == (do $pairing $state)
+
     for f in ($IDENTITY | where {|f| $f.file not-in $stored or ($f.file == "config.xml" and not $paired) }) {
         ^install -D -m $f.mode ($state | path join $f.file) ($secrets | path join $f.file)
     }

@@ -44,6 +44,7 @@ const ORCHESTRATOR_SETTINGS = {compression.threshold_tokens: 500000}
 const REQUIRED_EXTRAS = [anthropic audio-io stt-whisper piper]
 # rewritten by every hermes-agent package update, which may need a venv sync
 const HERMES_LOCK = "/opt/hermes-agent/uv.lock"
+
 const GUARD_EVENTS = {
     pre_llm_call: turn-start
     post_llm_call: turn-end
@@ -124,7 +125,9 @@ export def required-extras []: nothing -> nothing {
     let receipt = if ($parsed | describe | str starts-with record) { $parsed } else { {} }
     let features = $receipt.feature_list? | default []
     let fresh = try { ($receipt.finished_at | into datetime) > (ls $HERMES_LOCK | get 0.modified) } catch { false }
+
     if $receipt.outcome? == ok and ($REQUIRED_EXTRAS | all {|e| $e in $features }) and $fresh { return }
+
     ^hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)
 }
 
@@ -132,10 +135,13 @@ export def required-extras []: nothing -> nothing {
 def anthropic-key [home: path]: nothing -> list<record> {
     let secret = secret-path keys hermes-anthropic.env
     let file = $home | path join .env
+
     if not (secret-is-plaintext $secret) {
         return (if ($file | path exists) { [(file-text $file (open --raw $file) --mode 600)] } else { [] })
     }
+
     let merged = env-file-load $file | merge (env-file-load $secret) | items {|k, v| $"($k)=($v)" } | str join "\n"
+
     [(file-text $file $"($merged)\n" --mode 600)]
 }
 
@@ -145,19 +151,24 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
     let have = try { open ($home | path join config.yaml) } catch { {} }
     # through a mode-600 file, not argv: the mcp specs carry the gated servers' bearer headers
     let input = $home | path join .dot-configure.json
+
     # a server dropped from mcp-servers.json is removed only if the last input set it; hand-added ones stay
     let gone = try { open $input | get mcp | columns } catch { [] }
         | where $it not-in ($mcp | columns) and $it in ($have.mcp_servers? | default {} | columns)
+
     let mcp = $gone | each {|name| {$name: null} } | into record | merge $mcp
     let want = {settings: $settings, remove: $remove, skin: $SKIN, hooks: $hooks, mcp: $mcp}
     let set = $settings | items {|key, value| ($have | get --optional ($key | split row "." | into cell-path)) == $value }
     let hooked = $hooks | items {|event, command| $command in ($have.hooks? | get --optional $event | default [] | get --optional command | default []) }
+
     # a guard hook left from when the guard existed keeps hermes calling a deleted script
     let stale = $have.hooks? | default {} | values | compact | flatten
         | any {|h| ($h | guard-hook) and $h.command? not-in ($hooks | values) }
+
     let removed = $remove | each {|key| ($have | get --optional ($key | split row "." | into cell-path)) == null }
     let served = $mcp | items {|name, spec| ($have.mcp_servers? | get --optional $name) == $spec }
     let current = $set ++ $removed ++ $hooked ++ $served ++ [($have.display?.skin? == $SKIN) (not $stale)] | all { $in }
+
     [
         (file-text $input ($want | to json --raw) --mode 600 --generated)
         (exec $"configure ($home)" [env $"HERMES_HOME=($home)" $PYTHON scripts/configure.py $input] --done=$current)
@@ -167,6 +178,7 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
 # hermes gets a vllm provider only where llm/vllm installed its socket
 def vllm-settings [vllm: any]: nothing -> record {
     if not (served $vllm) { return {} }
+
     {
         model_aliases.vllm: {model: $vllm.model, provider: custom, base_url: $VLLM_BASE_URL, api_key: null}
         providers.vllm: {base_url: $VLLM_BASE_URL, model: $vllm.model}
@@ -176,6 +188,7 @@ def vllm-settings [vllm: any]: nothing -> record {
 # hermes offers ollama's long-context model only where llm/ollama pulls it
 def ollama-settings [ollama: any]: nothing -> record {
     if $ollama == null or $ollama.enable? != true or not (models-pulled $ollama) { return {} }
+
     {
         model_aliases.ollama: {model: $LONG_CONTEXT, provider: custom, base_url: $OLLAMA_BASE_URL, api_key: null}
         providers.ollama: {base_url: $OLLAMA_BASE_URL, model: $LONG_CONTEXT}
@@ -192,6 +205,7 @@ export def link [cfg: record] {
     let skills = $roots | each {|root| skill-dirs ($env.DOTFILES | path join $root) } | flatten
     let home = homes | get default
     let mcp = try { open ($home | path join mcp-servers.json) } catch { {} }
+
     [
         (step required-extras --key (extras-key) --network)
         (profile orchestrator "Orchestrator. Not for interactive chat." ($settings | merge $ORCHESTRATOR_SETTINGS) $remove $mcp $skills)
@@ -221,6 +235,7 @@ def skin []: nothing -> any {
     let removed = mix $urgent [1.0 1.0 1.0] 0.88
     let on = {|surface, colour, ratio| $colour | readable-on $surface --ratio $ratio | rgb-to-hex --prefix "#" }
     let hex = {|c| $c | rgb-to-hex --prefix "#" }
+
     let colors = [
         # no background key: the tui would paint it opaque through osc 11
         [banner_border (do $on $bg $accent 3.0)] [banner_title (do $on $bg $accent 4.5)]
@@ -242,6 +257,7 @@ def skin []: nothing -> any {
         [completion_menu_current_bg (do $hex $current)] [completion_menu_meta_bg (do $hex $status)]
         [completion_menu_meta_current_bg (do $hex $current)]
     ]
+
     [
         "# generated by configs/programming/hermes on every wallpaper switch, do not edit"
         $"name: ($SKIN)"

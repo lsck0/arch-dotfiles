@@ -14,15 +14,20 @@ const PROFILE_OWNERS_FILE = $SYSTEM_STATE | path join owners
 export def profile-load []: nothing -> record {
     if (is-admin) { error make {msg: "the system layer never reads a user fact"} }
     let dir = xdg config dotfiles
+
     let file = [($env.PROFILE_FILE? | default "") ($dir | path join profile.nuon)]
         | where {|f| $f != "" and ($f | path exists) } | get --optional 0
+
     let raw = if $file == null { {} } else { open $file }
     let unknown = $raw | columns | where $it not-in $PROFILE_KEYS
+
     if ($unknown | is-not-empty) { error make {msg: $"($file): unknown keys ($unknown | str join ', ')"} }
     let caps = $raw.capabilities? | default []
     let bad = $caps | where $it not-in $PROFILE_CAPABILITIES
+
     if ($bad | is-not-empty) { error make {msg: $"($file): unknown capabilities ($bad | str join ', ')"} }
     let options_file = $dir | path join options.nuon
+
     {
         file: $file
         capabilities: $caps

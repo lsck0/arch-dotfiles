@@ -28,6 +28,7 @@ local ANIMATIONS = {
     { leaf = "specialWorkspace", speed = 2.4, bezier = "enter", style = "slidefadevert 15%" },
     { leaf = "zoomFactor", speed = 1.6, bezier = "enter" },
 }
+
 for _, animation in ipairs(ANIMATIONS) do
     animation.enabled = true
     hl.animation(animation)

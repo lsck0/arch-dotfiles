@@ -207,13 +207,16 @@ local function bind_all(binds)
     for _, bind in ipairs(binds) do
         if bind then
             local options = { description = bind[3] }
+
             for key, value in pairs(bind[4] or {}) do
                 options[key] = value
             end
+
             hl.bind(bind[1], bind[2], options)
         end
     end
 end
+
 bind_all(BINDS)
 
 local DIRECTIONS = {
@@ -222,12 +225,14 @@ local DIRECTIONS = {
     { keys = { "k", "Up" }, focus = "up", move = "u", x = 0, y = -1 },
     { keys = { "j", "Down" }, focus = "down", move = "d", x = 0, y = 1 },
 }
+
 hl.config({ binds = { movefocus_cycles_groupfirst = true } })
 
 -- i3 tabs: left/right reorder within the group, then leave it at its edge
 local function move_through_tabs(direction)
     local window = hl.get_active_window()
     local group = window and window.group
+
     if group and group.size > 1 then
         if direction.move == "l" and group.current_index > 1 then
             return hl.dsp.group.move_window({ forward = false })
@@ -235,8 +240,10 @@ local function move_through_tabs(direction)
             return hl.dsp.group.move_window({ forward = true })
         end
     end
+
     return hl.dsp.window.move({ direction = direction.move, group_aware = true })
 end
+
 for _, direction in ipairs(DIRECTIONS) do
     for _, key in ipairs(direction.keys) do
         hl.bind(
@@ -285,6 +292,7 @@ hl.bind(
 )
 
 local RESIZE_STEP = 30
+
 hl.bind(mod .. " + r", hl.dsp.submap("resize"), { description = "resize mode" })
 hl.define_submap("resize", function()
     for _, direction in ipairs(DIRECTIONS) do
@@ -316,6 +324,7 @@ local PANELS = {
     { key = "v", panel = "discord", name = "discord voice" },
     { key = "w", panel = "weather", name = "weather" },
 }
+
 hl.bind(mod .. " + b", hl.dsp.submap("panels"), { description = "bar panel: then a letter (a n s c ...)" })
 hl.define_submap("panels", "reset", function()
     for _, entry in ipairs(PANELS) do

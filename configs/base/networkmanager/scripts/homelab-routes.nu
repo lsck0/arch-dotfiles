@@ -30,6 +30,7 @@ def lab-next-hop [router: string, iface: string, gateway: string]: nothing -> st
     if $router != "" and ($path | str contains $" dev ($iface) ") and not ($path | str contains " via ") {
         return $router
     }
+
     print --stderr $"homelab-routes: lab router '($router)' is not on ($iface)'s lan, the lab goes via ($gateway)"
     $gateway
 }
@@ -40,6 +41,7 @@ def mirror-line []: nothing -> string {
 
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
     if $action not-in [up dhcp4-change down] { return }
+
     let lab = lab-env
     let nets = lab-nets $lab
     if ($lab.HOMELAB_DNS? | default "") == "" or ($nets | is-empty) { return }
@@ -53,6 +55,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
         for net in $nets { out ip rule del to $net lookup $TABLE priority $PRIORITY | ignore }
         return
     }
+
     if $iface == $WG_IFACE and $action == up { return (mirror-place (mirror-line)) }
     if not (link-physical $iface) { return }
 
@@ -61,11 +64,13 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     if not $wg {
         for net in $nets { attempt ip route replace unreachable $net metric $metric }
     }
+
     let home = file-lines $HOME_NETWORK
     if $iface not-in $home {
         # the runtime dns override below outlives the link's home status; a reapply puts the profile's dns back
         let dns = out nmcli -g IP4.DNS device show $iface | lines | where $it != ""
         if $dns == [$lab.HOMELAB_DNS] { out nmcli device reapply $iface | ignore }
+
         # away with no tunnel the lab mirror only stalls pacman; an empty line drops it until home or wg0 is back
         if ($home | is-empty) and not $wg and $action == up { mirror-place "" }
         return
@@ -74,28 +79,34 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     # NM resolves its connectivity probe on the link
     let domains = [($lab.HOMELAB_DOMAIN? | default '') (probe-host)] | where $it != "" | each { $"~($in)" }
     # NM re-pushes the link's resolved config on every ip change; the reapply re-enters here, so skip it
+
     let dns = out nmcli -g IP4.DNS,IP6.DNS device show $iface | lines | where $it != ""
     let current = out resolvectl domain $iface | split row ":" | get --optional 1 | default "" | split row " "
         | where $it != ""
+
     if $dns != [$lab.HOMELAB_DNS] or ($domains | any { $in not-in $current }) {
         (
             out nmcli device modify $iface ipv4.dns $lab.HOMELAB_DNS ipv4.dns-search ($domains | str join ",")
                 ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes
         ) | ignore
+
         # a probe that failed before the domains were in keeps LIMITED until NM's next periodic check
         attempt busctl call --expect-reply=false $NM $NM_PATH $NM CheckConnectivity
     }
+
     # NM's push right behind the reapply's own can still carry the router's yes
     out resolvectl default-route $iface no | ignore
 
     let gateway = route-gateway (out ip -4 route show default dev $iface)
     if $gateway == null { return }
     let hop = lab-next-hop ($lab.HOMELAB_ROUTER? | default "") $iface $gateway
+
     for net in $nets {
         attempt ip route replace $net via $hop dev $iface table $TABLE
         if (out ip rule list to $net lookup $TABLE | is-empty) {
             attempt ip rule add to $net lookup $TABLE priority $PRIORITY
         }
     }
+
     mirror-place (mirror-line)
 }

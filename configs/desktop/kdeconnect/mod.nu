@@ -52,12 +52,15 @@ def device-plugins-reload [id: string]: nothing -> list<string> {
 export def link [cfg: record] {
     let config = xdg config kdeconnect
     let trusted = $config | path join trusted_devices
+
     # one section per paired device
     let ids = if ($trusted | path exists) {
         ini-rows (open --raw $trusted) | get section | uniq | where $it != ""
     } else { [] }
+
     let clipboard = {General: {autoShare: ($cfg.clipboard_auto | into string), sendPassword: "false"}}
     let plugins = {Plugins: ($PLUGINS_GOVERNED | each {|p| {$"($p)Enabled": ($p not-in $cfg.plugins_off | into string)} } | into record)}
+
     [
         (link-commands scripts/phone.nu)
         (unit-file services/kdeconnectd.service)

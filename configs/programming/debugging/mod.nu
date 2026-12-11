@@ -24,7 +24,17 @@ export const options = {
         max: 32
         step: 0.5
     }
+    user_profiling: {
+        type: bool
+        default: true
+        doc: "kernel.perf_event_paranoid=1, so rr, perf, samply and hotspot record as the user; off keeps the kernel's 2"
+        label: "Profiling as the user"
+    }
 }
+
+const PERF_SYSCTL = "/etc/sysctl.d/60-debugging-perf.conf"
+# AMD family 0x17 on is Zen, where rr records only once the packaged unit has cleared the SpecLockMap bit
+const ZEN_FAMILY_MIN = 23
 
 # a renderdoc config without its magic key is rejected with an error dialog and replaced by the defaults
 const RENDERDOC_MAGIC = "rdocConfigData"
@@ -35,10 +45,24 @@ const NIETZSCHIAN_URL = "https://github.com/DilawarShafiq/nietzschian-debugger"
 const NIETZSCHIAN_COMMIT = "b71b3c7f00652159d689fdcaa2ebc06bb6aeca55" # v0.5.2, 2026-10-28
 const NIETZSCHIAN_FROZEN = "2026-10-28"
 
+export def system [cfg: record] {
+    let cpu = open /proc/cpuinfo | lines | where $it =~ '^(vendor_id|cpu family)' | first 2 | parse "{key}\t: {value}"
+        | transpose --header-row --as-record
+    let zen = $cpu.vendor_id? == "AuthenticAMD" and ($cpu."cpu family"? | default "0" | into int) >= $ZEN_FAMILY_MIN
+
+    [
+        (if $cfg.user_profiling {
+            file-text $PERF_SYSCTL "kernel.perf_event_paranoid = 1\n" --then [/usr/lib/systemd/systemd-sysctl $PERF_SYSCTL]
+        })
+        (if $zen { unit-enable zen_workaround.service --now })
+    ] | compact
+}
+
 export def link [cfg: record] {
     let user = xdg config raddbg default.raddbg_user
     let scale = xwayland-scale-for $cfg
     let font = $cfg.raddbg_font_px * $scale | math round | into string
+
     [
         (file-copy config/gdbinit (xdg config gdb gdbinit))
         (files-into ($nu.home-dir | path join .cgdb) config/cgdbrc)

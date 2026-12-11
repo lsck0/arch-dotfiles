@@ -13,6 +13,7 @@ def main [] {
         [battery-lid-closed-docked true true true [sleep]]
         [battery-lid-closed-undocked true true false []]
     ]
+
     for c in $cases {
         let got = inhibits-wanted ($c | select on_battery lid_closed docked)
         assert equal $got $c.want $c.name

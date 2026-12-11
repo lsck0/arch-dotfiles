@@ -200,6 +200,7 @@ def pressure_for(tip_down: bool, raw: int) -> int:
 
 def load_calibration(path: str) -> dict:
     calib = dict(DEFAULT_CALIB)
+
     try:
         with open(path) as fh:
             stored = json.load(fh)
@@ -211,6 +212,7 @@ def load_calibration(path: str) -> dict:
         log(f"calibration: {path} absent, using defaults {calib}")
     except (OSError, ValueError) as exc:
         log(f"calibration: ignoring unreadable {path}: {exc}")
+
     return calib
 
 
@@ -245,6 +247,7 @@ def read_pen_reports(fd: int, duration: float):
 def calibrate(node: str, duration: float, path: str) -> int:
     log(f"calibration: sweep the whole pad for {duration:.0f}s, edges included")
     fd = os.open(node, os.O_RDONLY | os.O_NONBLOCK)
+
     xs: list[int] = []
     ys: list[int] = []
     try:
@@ -255,19 +258,24 @@ def calibrate(node: str, duration: float, path: str) -> int:
             ys.append(y)
     finally:
         os.close(fd)
+
     if len(xs) < CALIB_SAMPLES_MIN:
         log(f"calibration: only {len(xs)} samples, refusing to guess")
         return 1
+
     calib = {"x_min": min(xs), "x_max": max(xs), "y_min": min(ys), "y_max": max(ys)}
     span_x = calib["x_max"] - calib["x_min"]
     span_y = calib["y_max"] - calib["y_min"]
+
     log(
         f"calibration: {len(xs)} samples, X {calib['x_min']}..{calib['x_max']} "
         f"(span {span_x}), Y {calib['y_min']}..{calib['y_max']} (span {span_y})"
     )
+
     if span_x < CALIB_SPAN_MIN or span_y < CALIB_SPAN_MIN:
         log("calibration: span too small, the pad was not swept fully")
         return 1
+
     save_calibration(path, calib)
     return 0
 
@@ -394,11 +402,13 @@ def run(node: str, calib: dict) -> int:
                 if in_proximity:
                     leave_proximity()
                 return 0
+
             if not data:
                 log("driver: pen node reached end of file")
                 if in_proximity:
                     leave_proximity()
                 return 0
+
             if len(data) < PEN_REPORT_LEN:
                 continue
             if data[0] != PEN_REPORT_ID:

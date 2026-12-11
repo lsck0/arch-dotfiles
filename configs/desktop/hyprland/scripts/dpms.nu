@@ -8,10 +8,12 @@ def main [mode: string]: nothing -> nothing {
     if $mode not-in [on off] { error make {msg: $"dpms: mode is on or off, not ($mode)"} }
     let names = ^hyprctl monitors all -j | from json | where not disabled | get name
     let order = if $mode == off { $names | reverse } else { $names }
+
     for name in $order {
         ^hyprctl dispatch $"hl.dsp.dpms\({ mode = '($mode)', monitor = '($name)' }\)" | ignore
         sleep $OUTPUT_SETTLE
     }
+
     # the lock screen stops animating and spawning helpers behind dark screens; the shell may be down
     ^timeout $IPC_TIMEOUT quickshell ipc -p ($nu.home-dir | path join .config quickshell) call lock screens $mode | complete | ignore
 }

@@ -148,11 +148,13 @@ Item {
     lotteryRunning = true
     if (count === 1 || Power.saver) return lotteryLand()
     while (steps < lotteryStepsMin) steps += count
+
     if (steps > lotteryStepsMax) {
       lotteryStart = (lotteryStart + steps - lotteryStepsMax) % count
       steps = lotteryStepsMax
       selectAt(lotteryStart, true)
     }
+
     lotterySpin.to = steps
     lotterySpin.restart()
   }
@@ -201,10 +203,12 @@ Item {
   // a later batch of the same scan only appends rows, so the delegates already built stay
   function slotsSync() {
     var count = slots.count
+
     if (count > imageArray.length || (count > 0 && slots.get(count - 1).filePath !== imageArray[count - 1].filePath)) {
       slots.clear()
       count = 0
     }
+
     if (count < imageArray.length) slots.append(imageArray.slice(count).map(function(image) { return { filePath: image.filePath } }))
   }
 
@@ -228,6 +232,7 @@ Item {
       loadImagesProc.queuedSerial = serial
       return
     }
+
     loadImagesProc.activeSerial = serial
     loadImagesProc.queuedSerial = 0
     loadImagesProc.command = [root.pluginDir + "/list.nu"].concat(root.mode === 1 ? ["themes", Paths.themes] : [], [Paths.wallpaperList, root.credits])
@@ -265,20 +270,25 @@ Item {
     rebuildFilterCache()
     if (!itemMatches(selectedIndex) && filterOrder.length > 0) selectedIndex = filterOrder[0]
   }
+
   onLotteryTravelChanged: if (lotterySpin.running) selectAt(lotteryStart + Math.floor(lotteryTravel), true)
+
   onSelectedIndexChanged: {
     root.preview = null
     quantizeDelay.restart()
   }
+
   onImageArrayChanged: {
     slotsSync()
     quantizeDelay.restart()
   }
+
   onOpenedChanged: {
     if (opened) {
       Qt.callLater(function() { filterField.forceActiveFocus() })
       return
     }
+
     layoutSettled = false
     quantizeDelay.stop()
     quantizer.source = ""
@@ -288,6 +298,7 @@ Item {
     target: "image-picker"
 
     function close(): string { root.cancel(); return "ok" }
+
     function lottery(dry: bool): string {
       if (!root.opened) return "closed"
       if (root.lotteryRunning || root.lotteryPending) return "busy"
@@ -317,6 +328,7 @@ Item {
       NumberAnimation { target: root; property: "lotteryStroke"; to: Style.emphasis.disabled; duration: root.lotteryDingMs / 2; easing.type: Style.motion.ambientEasing }
       NumberAnimation { target: root; property: "lotteryStroke"; to: 1; duration: root.lotteryDingMs / 2; easing.type: Style.motion.ambientEasing }
     }
+
     PauseAnimation { duration: root.lotteryBeatMs }
     ScriptAction { script: root.lotteryFinish() }
   }
@@ -332,6 +344,7 @@ Item {
     id: quantizer
     depth: root.quantizeDepth
     rescaleSize: root.quantizeSize
+
     onColorsChanged: {
       try {
         const raw = ImagePickerModel.rawFromSwatches(quantizer.colors)
@@ -345,6 +358,7 @@ Item {
   Timer {
     id: quantizeDelay
     interval: Style.motion.slow
+
     onTriggered: {
       var image = root.imageArray[root.selectedIndex]
       quantizer.source = root.opened && root.showPalette && image ? Util.fileUrl(image.thumbnailPath || image.filePath) : ""
@@ -354,6 +368,7 @@ Item {
   Timer {
     id: streamFlush
     interval: 120
+
     onTriggered: {
       if (loadImagesProc.activeSerial === root.requestSerial && loadImagesProc.streamBuffer.length > 0) {
         loadImagesProc.loadedBuffer = loadImagesProc.streamBuffer

@@ -40,6 +40,7 @@ def distance [a: string, b: string]: nothing -> float {
 def current-theme [themes: table, palette: string]: nothing -> record {
     let named = $themes | where name == $palette | get --optional 0
     if $named != null { return $named }
+
     let bg = (palette).bg
     $themes | where mode == (mode-of $bg) | sort-by { distance $in.background $bg } | first
 }
@@ -50,10 +51,12 @@ def target []: nothing -> record {
     let mode = $MODES | where $it != (current-mode) | first
     let palette = theme-get
     let last = try { open (state-file $LAST_FLIP) }
+
     if $last != null and $last.to == $from and $last.palette? != null and ($last.from | path exists) {
         let theme = if $last.palette in $themes.name { $last.palette } else { "" }
         return {mode: $mode, theme: $theme, wallpaper: $last.from, from: $from, palette: $palette}
     }
+
     let current = current-theme $themes $palette
     let partner = $themes | where name == $current.pair | get --optional 0
     if $partner == null { error make {msg: $"($current.name) pairs with ($current.pair), which is no theme"} }
@@ -66,8 +69,10 @@ def flip []: nothing -> nothing {
     try {
         let to = target
         ^nu --no-config-file $DOT theme --sync (if $to.theme != "" { $to.theme } else { $to.wallpaper })
+
         if (wallpaper-get) != ($to.wallpaper | path expand) { error make {msg: "a newer switch replaced this one"} }
         {from: $to.from, palette: $to.palette, to: ($to.wallpaper | path expand)} | to nuon | save --force (state-file $LAST_FLIP)
+
         notify "Theme" $"($to.mode | str capitalize)(if $to.theme != '' { $': ($to.theme)' })"
     } catch {|err|
         notify-failed Theme $err.msg
@@ -95,5 +100,6 @@ def "main set" [mode: string] {
 def "main light" [] { main set light }
 def "main dark" [] { main set dark }
 def "main toggle" [] { flip }
+
 # Theme: get [--json] (dark or light), set <mode> or the mode alone, target (toggle's pick), toggle (bare call).
 def main [] { main toggle }

@@ -80,6 +80,7 @@ BarWidget {
     }
     onFailed: function (error) { root.statusError = error }
   }
+
   Component.onCompleted: statusProc.run()
 
   // every daemon signal rereads the state, at most once per throttle interval
@@ -103,18 +104,11 @@ BarWidget {
     }
   }
 
-  Row {
+  BarTrigger {
     id: trigger
-    anchors.centerIn: parent
-    spacing: Style.spacing.xs
+    glyph: "\u{f011c}"
+    glyphColor: root.batteryLow ? Colors.warnText : Colors.bar.text
 
-    Label {
-      anchors.verticalCenter: parent.verticalCenter
-      text: "\u{f011c}"
-      color: root.batteryLow ? Colors.warnText : Colors.bar.text
-      icon: true
-      font.pixelSize: Style.font.icon
-    }
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.hasBattery
@@ -122,6 +116,7 @@ BarWidget {
       color: root.batteryLow ? Colors.warnText : Colors.bar.text
       font.features: { "tnum": 1 }
     }
+
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.charging
@@ -152,6 +147,7 @@ BarWidget {
 
       // a device picks its own name: never markup
       StatRow { label: "Device"; value: root.deviceName }
+
       StatRow {
         visible: root.hasBattery
         label: "Battery"
@@ -159,11 +155,13 @@ BarWidget {
         note: root.charging ? "charging" : ""
         valueColor: root.batteryLow ? Colors.warnText : Colors.menu.text
       }
+
       StatRow {
         visible: root.signalBars >= 0
         label: "Signal"
         value: (root.network ? root.network + " :: " : "") + root.signalBars + "/" + root.signalBarsMax
       }
+
       StatRow { visible: root.mounted; label: "Files"; value: "mounted" }
       StatRow { visible: root.statusError !== ""; label: "Status"; value: root.statusError; valueColor: Colors.urgentText }
 

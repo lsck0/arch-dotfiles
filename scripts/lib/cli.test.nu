@@ -18,6 +18,7 @@ def read-only-cases [dir: path]: nothing -> nothing {
     let state = $dir | path join state
     let record = $state | path join dotfiles crash.json
     let fail = "^sh -c 'exit 4'"
+
     guarded-run $state probe false $fail
     assert equal (crashes $record | get command) [probe] "a writing run's crash left no record"
     guarded-run $state probe true "null"
@@ -32,9 +33,11 @@ def read-only-cases [dir: path]: nothing -> nothing {
 
 def main [] {
     let dir = mktemp --directory --tmpdir dot-cli-test-XXXXXX
+
     try { read-only-cases $dir } catch {|e|
         rm --recursive --force $dir
         error make $e
     }
+
     rm --recursive --force $dir
 }

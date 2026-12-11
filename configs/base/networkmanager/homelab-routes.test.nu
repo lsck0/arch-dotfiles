@@ -26,7 +26,9 @@ def stage [dir: path]: nothing -> path {
         '    "-4 route get "*) printf "%s\n" "$ROUTE_GET";;'
         'esac'
     ] | str join "\n"
+
     let stubs = $STUBS | each {|s| {$s: (if $s == ip { $ip } else { 'exit 0' })} } | into record
+
     dispatcher-stage $dir homelab-routes.nu $IFACE $MOVED $stubs
 }
 
@@ -36,10 +38,13 @@ def event [dir: path, script: path, home: bool, lab: string, route_get: string]:
     rm --force ($dir | path join calls)
     $lab | save --force ($root | path join etc NetworkManager homelab.env)
     (if $home { $"($IFACE)\n" } else { "" }) | save --force ($root | path join run home-network)
+
     let r = with-env {PATH: ([($dir | path join bin)] ++ $env.PATH), ROUTE_GET: $route_get} {
         ^nu --no-config-file -I $LIB $script $IFACE up | complete
     }
+
     assert equal $r.exit_code 0 $"dispatcher failed: ($r.stderr)"
+
     {calls: (dispatcher-calls $dir), stderr: $r.stderr}
 }
 
@@ -57,6 +62,7 @@ def main [] {
     let script = stage $dir
     let on_lan = $"($ROUTER) dev ($IFACE) src 192.0.2.50 uid 0"
     let off_lan = $"($ROUTER_OFF_LAN) via ($GATEWAY) dev ($IFACE) src 192.0.2.50 uid 0"
+
     let cases = [
         [what home router route_get hop warned];
         ["home, router on the lan" true $ROUTER $on_lan $ROUTER false]
@@ -64,15 +70,20 @@ def main [] {
         ["home, env without a router" true "" "" $GATEWAY true]
         ["away" false $ROUTER $on_lan null false]
     ]
+
     for c in $cases {
         let r = event $dir $script $c.home (lab-env $c.router) $c.route_get
         let routes = table-routes $r.calls
+
         let want = if $c.hop == null { [] } else {
             $NETS | each {|net| $"ip route replace ($net) via ($c.hop) dev ($IFACE) table ($TABLE)" }
         }
+
         assert equal $routes $want $"($c.what): table ($TABLE) got ($routes | to nuon)"
+
         let warned = $r.stderr | str contains "is not on"
         assert equal $warned $c.warned $"($c.what): fallback warning ($warned), stderr ($r.stderr)"
     }
+
     rm --recursive --force $dir
 }

@@ -81,12 +81,15 @@ def metric [name: string, type: string, labels: record, value: any]: nothing -> 
 def run-record [file: path, newest: bool]: nothing -> any {
     let records = try { open --raw $file | lines | where $it != "" | each { from json } } catch { return null }
     let run = $records | where kind? == "run" | get --optional 0
+
     if $run == null { return null }
     let tops = $records | where {|r| $r.kind? == "span" and $r.phase? == "end" and $r.parent? == "" }
     let finished = ($records | any { $in.kind? == "summary" }) or ($tops | is-not-empty)
+
     # the newest log without a summary or end may be a run in progress; an older one exited early
     if $newest and not $finished { return null }
     let errors = $records | where level? in [ERROR PANIC] | length
+
     let failed_file = [failures install-failures] | any {|suffix|
         let side = $file | str replace --regex '\.jsonl$' $".($suffix)"
         ($side | path exists) and (open --raw $side | str trim | is-not-empty)
@@ -103,15 +106,19 @@ def run-record [file: path, newest: bool]: nothing -> any {
 def run-metrics [dir: path, layer: string]: nothing -> list<record> {
     if not ($dir | path exists) { return [] }
     let files = ls $dir | where name ends-with ".jsonl" | sort-by name | last $RUNS_READ | get name
+
     # a read-only run (status, plan) may start during an apply or sync: newest is the newest run that can change things
     let read_only = if ($files | is-empty) { [] } else {
         ^grep --files-with-matches --fixed-strings '"read_only":true' ...$files | complete | get stdout | lines
     }
+
     let newest = $files | where $it not-in $read_only | last 1
     let runs = $files | each {|file| run-record $file ($file in $newest) } | compact | where verb != ""
+
     let per_verb = $runs | group-by verb | items {|verb, rows|
         let last = $rows | last
         let last_ok = $rows | where ok | get --optional time | last
+
         [
             (metric dot_run_last_timestamp_seconds gauge {layer: $layer, verb: $verb} $last.time)
             (metric dot_run_last_ok gauge {layer: $layer, verb: $verb} (if $last.ok { 1 } else { 0 }))
@@ -131,13 +138,16 @@ def number [value: any]: nothing -> bool { ($value | describe) in [int float] }
 # Another account's file as text, or null; read as uid, bounded in size and time: the path can be swapped after stat.
 def owned-read [file: path, uid: string, max_bytes: int]: nothing -> any {
     let info = ^stat -c '%u|%F|%s' -- $file | complete | get stdout | str trim | split row "|"
+
     if ($info | length) != 3 or $info.0 != $uid or $info.1 != "regular file" or ($info.2 | into int) > $max_bytes {
         return null
     }
+
     let read = (^setpriv $"--reuid=($uid)" $"--regid=($NOBODY_GID)" --clear-groups
         timeout $READ_TIMEOUT head -c ($max_bytes + 1) -- $file | complete)
     # bytes that are not UTF-8 come back as binary, which is no text either
     let text = $read.stdout
+
     if $read.exit_code != 0 or ($text | describe) != "string" or ($text | str length --utf-8-bytes) > $max_bytes {
         null
     } else { $text }
@@ -149,22 +159,29 @@ def user-rows []: nothing -> list<record> {
     ls $RUNTIME_ROOT | where type == dir | each {|dir|
         let uid = $dir.name | path basename
         let file = $dir.name | path join $USER_FILE
+
         if not ($uid =~ '^[0-9]+$') or not ($file | path exists) { return [] }
         let login = ^getent passwd $uid | complete | get stdout | split row ":" | get --optional 0 | default ""
         let text = if $login == "" { null } else { owned-read $file $uid $USER_FILE_MAX }
+
         if $text == null { return [] }
+
         try {
             let rows = $text | from json
             if ($rows | describe) !~ '^(list|table)' { return [] }
+
             $rows | where {|r|
                 ($r | describe) =~ '^record' and ($r.name? in $USER_METRICS) and (number $r.value?)
             } | each {|r|
                 let given = if ($r.labels? | describe) =~ '^record' { $r.labels } else { {} }
+
                 let labels = $given | transpose key value
                     | where {|kv| $kv.key in $USER_LABELS and (($kv.value | describe) in [string int float]) }
                     | reduce --fold {} {|kv, acc| $acc | insert $kv.key ($kv.value | into string) }
+
                 # a login's dot runs are always the user layer; layer="system" is root's alone
                 let labels = if ($r.name | str starts-with dot_run_) { $labels | insert layer user } else { $labels }
+
                 metric $r.name gauge ($labels | insert user $login) $r.value
             }
         } catch { [] }
@@ -197,12 +214,14 @@ export def offload-metrics [up: bool, states: list<any>]: nothing -> list<record
 # Each worker user's state file, only a regular one its uid owns; nothing off an offload target.
 def offload-rows []: nothing -> list<record> {
     if not ($OFFLOAD_RUN | path exists) { return [] }
+
     let states = if not ($OFFLOAD_METRICS | path exists) { [] } else {
         ls $OFFLOAD_METRICS | where name =~ '/[0-9]+\.json$' | each {|f|
             let uid = $f.name | path parse | get stem
             try { owned-read $f.name $uid $OFFLOAD_FILE_MAX | from json } catch { null }
         } | compact
     }
+
     offload-metrics ($OFFLOAD_WORKER | path exists) $states
 }
 
@@ -213,6 +232,7 @@ export def crashes-desktop []: list<record> -> list<record> {
         let cmdline = $d.COREDUMP_CMDLINE? | default ""
         let cgroup = $d.COREDUMP_CGROUP? | default ""
         let cwd = $d.COREDUMP_CWD? | default ""
+
         ($exe != "" and $exe !~ $DEV_EXE and $cgroup !~ $AGENT_CGROUP and $cmdline !~ $AGENT_CMDLINE
             and $cwd !~ $AGENT_CWD)
     }
@@ -224,16 +244,19 @@ export def crashes-desktop []: list<record> -> list<record> {
 def "main system" []: nothing -> nothing {
     let denied = ^journalctl -k -b --no-pager -o cat --grep 'apparmor="DENIED"' | complete | get stdout | lines
         | each { parse --regex 'profile="(?<profile>[^"]+)"' | get --optional 0.profile } | compact
+
     let apparmor = $denied | uniq --count | each {|row|
         metric apparmor_denials_total counter {profile: $row.value} $row.count
     }
     let dumps = ^journalctl $COREDUMP_MESSAGE --since $CRASH_WINDOW -o json --no-pager | complete
+
     let crashes = if $dumps.exit_code != 0 { [] } else {
         $dumps.stdout | lines | each { from json } | crashes-desktop
             | group-by program | items {|program, rows|
                 metric desktop_crash_last_timestamp_seconds gauge {program: $program} ($rows.time | math max)
             }
     }
+
     (run-metrics $SYSTEM_RUNS system) ++ $apparmor ++ $crashes ++ (user-rows) ++ (offload-rows) | exposition
     | save-atomic ($DIR | path join desktop.prom) "644"
 }
@@ -243,6 +266,7 @@ def "main user" []: nothing -> nothing {
     let dot = $nu.home-dir | path join .local bin dot
     # exits 1 on a failed check, so only output that is no status fails the run, and with it this unit
     let status = ^$dot status --json | complete
+
     let checks = try { $status.stdout | from json | get checks } catch {
         error make {msg: $"dot status --json gave no status \(exit ($status.exit_code)\): ($status.stderr | str trim)"}
     } | group-by check | items {|check, rows|
@@ -251,9 +275,11 @@ def "main user" []: nothing -> nothing {
             (metric dot_check_pending gauge {check: $check} ($rows | where pending | length))
         ]
     } | flatten
+
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
     let failed = ^systemctl --user --failed --plain --no-legend | complete | get stdout | lines | where $it != "" | length
     let runtime = $env.XDG_RUNTIME_DIR? | default ($RUNTIME_ROOT | path join (^id -u | str trim))
+
     (
         (run-metrics ($state | path join dotfiles runs) user)
         ++ $checks

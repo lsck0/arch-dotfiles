@@ -1,5 +1,6 @@
 -- a java-debug command (main class, classpath) can take this long on a cold jdtls workspace
 local JDTLS_TIMEOUT_MS = 30000
+
 -- nvim-dap's own sign texts
 local DAP_SIGNS = {
     DapBreakpoint = "B",
@@ -107,12 +108,14 @@ return {
             dap.listeners.after.event_initialized["dapui_config"] = function()
                 dapui.open()
             end
+
             -- js-debug runs child sessions; close only when the last one ends
             local function close_ui()
                 if vim.tbl_count(dap.sessions()) <= 1 then
                     dapui.close()
                 end
             end
+
             dap.listeners.before.event_terminated["dapui_config"] = close_ui
             dap.listeners.before.event_exited["dapui_config"] = close_ui
 
@@ -120,7 +123,9 @@ return {
                 if dap.configurations[vim.bo[bufnr].filetype] then
                     return {}
                 end
+
                 local all, seen = {}, {}
+
                 for _, configs in pairs(dap.configurations) do
                     for _, c in ipairs(configs) do
                         if not seen[c] then
@@ -129,6 +134,7 @@ return {
                         end
                     end
                 end
+
                 return all
             end
 

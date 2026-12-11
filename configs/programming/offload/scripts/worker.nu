@@ -113,15 +113,19 @@ def unshare-copy [from: path, to: path]: nothing -> nothing {
 export def command-parse [original: string]: nothing -> record<verb: string, arg: string> {
     if ($original | str length --utf-8-bytes) > $ORIGINAL_MAX { fail "the command is too long" }
     let parsed = $original | parse --regex '(?s)^(?<verb>[a-z]+)(?: (?<arg>.*))?$' | get --optional 0
+
     if $parsed == null or $parsed.verb not-in $VERBS {
         fail $"not a worker command; one of ($VERBS | str join ', ')"
     }
+
     let arg = $parsed.arg? | default ""
+
     match $parsed.verb {
         "offer" | "gc" => { if $arg != "" { fail $"($parsed.verb) takes no argument" } }
         "submit" => { if $arg == "" { fail "submit takes the job as JSON" } }
         _ => { if not ($arg =~ $JOB_ID) { fail $"($parsed.verb) takes a job id" } }
     }
+
     {verb: $parsed.verb, arg: $arg}
 }
 
@@ -135,6 +139,7 @@ export def toolchain-validate [toolchain: any]: nothing -> nothing {
     let keys = $toolchain | columns
     if "nix" in $keys or "drv" in $keys { fail $NIX_REFUSAL }
     if $keys != [oci] { fail "toolchain is {oci: <sha256:<id> or registry/name@sha256:<digest>>}" }
+
     if not (is-string $toolchain.oci) or not ($toolchain.oci =~ $IMAGE_ID or $toolchain.oci =~ $OCI_IMAGE) {
         fail "toolchain.oci is no pinned image: sha256:<64 hex image id> or registry/name[:tag]@sha256:<64 hex>"
     }
@@ -144,14 +149,17 @@ export def toolchain-validate [toolchain: any]: nothing -> nothing {
 def cache-validate [cache: any]: nothing -> nothing {
     if not (is-record $cache) or ($cache | columns) != [paths] { fail "cache is {paths: [...]}" }
     let paths = $cache.paths
+
     if not (is-list $paths $CACHE_PATHS_MAX) {
         fail $"cache.paths is a list of 1 to ($CACHE_PATHS_MAX) paths"
     }
+
     for p in $paths {
         if not (path-inside-valid $p) or $p == "." or ($p | split row "/" | first) == ".git" {
             fail "cache.paths holds a path that is not inside the checkout, the checkout itself or in .git"
         }
     }
+
     if ($paths | uniq | length) != ($paths | length) { fail "cache.paths repeats a path" }
 }
 
@@ -164,35 +172,48 @@ export def spec-validate [spec: any, limits: record]: nothing -> record {
     let unknown = $keys | where $it not-in ($SPEC_KEYS ++ $SPEC_OPTIONAL)
     if ($unknown | is-not-empty) { fail $"the job has unknown keys ($unknown | str join ', ')" }
     if not (is-string $spec.kind) or $spec.kind not-in $OCI_KINDS { fail $"kind is one of ($OCI_KINDS | str join ', ')" }
+
     if not (is-string $spec.repo) or not ($spec.repo =~ $REPO_NAME) or ($spec.repo | str contains "..") {
         fail "repo is no repo name"
     }
+
     if not (is-string $spec.commit) or not ($spec.commit =~ $COMMIT) { fail "commit is no full 40-hex commit id" }
     toolchain-validate $spec.toolchain
     let command = $spec.command
+
     if not (is-list $command $COMMAND_MAX) {
         fail $"command is a list of 1 to ($COMMAND_MAX) arguments"
     }
+
     let bad = $command | where {|a|
         not (is-string $a) or ($a | str length --utf-8-bytes) > $ARG_MAX or ($a | str contains (char nul))
     }
+
     if ($bad | is-not-empty) { fail "command holds an argument that is no string, too long or with a NUL" }
+
     for field in [workdir output] {
         if not (path-inside-valid ($spec | get $field)) { fail $"($field) is no relative path inside the checkout" }
     }
+
     if ($spec.network | describe) != "bool" { fail "network is a bool" }
     if $spec.network and $spec.kind not-in $NETWORK_KINDS { fail $"only ($NETWORK_KINDS | str join ', ') may use the network" }
+
     if not (is-int $spec.memoryMiB) or $spec.memoryMiB < $MEMORY_MIN_MIB or $spec.memoryMiB > $limits.memoryMiB {
         fail $"memoryMiB is ($MEMORY_MIN_MIB) to ($limits.memoryMiB)"
     }
+
     if ($spec.cpus | describe) not-in [int float] or $spec.cpus <= 0 or $spec.cpus > $limits.cpus {
         fail $"cpus is above 0 and at most ($limits.cpus)"
     }
+
     let timeout_max = $KIND_TIMEOUT_S | get $spec.kind
+
     if not (is-int $spec.timeoutS) or $spec.timeoutS < 1 or $spec.timeoutS > $timeout_max {
         fail $"timeoutS is 1 to ($timeout_max) for ($spec.kind)"
     }
+
     if "cache" in $keys { cache-validate $spec.cache }
+
     $spec
 }
 
@@ -211,14 +232,18 @@ export def header-validate [header: any, spec: record]: nothing -> record<image:
     if not (is-int $pack) or $pack < 1 or $pack > $PACK_MAX { fail $"header.pack is 1 to ($PACK_MAX) bytes" }
     let image = $header.image? | default 0
     if not (is-int $image) or $image < 0 or $image > $IMAGE_MAX { fail $"header.image is 0 to ($IMAGE_MAX) bytes" }
+
     if $image > 0 and (image-pin $spec.toolchain.oci) == null {
         fail "a streamed image is pinned by its image id: toolchain.oci is sha256:<id> or localhost/<name>@sha256:<id>"
     }
+
     let shallow = $header.shallow? | default []
     let ids = ($shallow | describe) =~ '^list' and ($shallow | all { (is-string $in) and ($in =~ $COMMIT) })
+
     if not $ids or ($shallow | length) > $SHALLOW_MAX or ($shallow | uniq | length) != ($shallow | length) {
         fail $"header.shallow is a list of at most ($SHALLOW_MAX) distinct 40-hex commit ids"
     }
+
     {image: $image, pack: $pack, shallow: $shallow}
 }
 
@@ -226,6 +251,7 @@ export def header-validate [header: any, spec: record]: nothing -> record<image:
 export def cache-evict [entries: list<record>, max: int, incoming: int, keep: any]: nothing -> list<string> {
     let rest = $entries | where key != $keep | sort-by used
     let total = $rest | reduce --fold $incoming {|e, acc| $acc + $e.bytes }
+
     $rest | reduce --fold {total: $total, evict: []} {|e, acc|
         if $acc.total <= $max { $acc } else { {total: ($acc.total - $e.bytes), evict: ($acc.evict | append $e.key)} }
     } | get evict
@@ -252,6 +278,7 @@ export def gate-reasons [sessions: list<any>, on_battery: bool, missing: int = 0
     let valid = $sessions | where {|s|
         (is-record $s) and ($s.gamemode? | describe) == "bool" and ($s.obs? | describe) == "bool"
     }
+
     [
         (if ($valid | length) != ($sessions | length) { "a login's gate state is unreadable" })
         (if $missing > 0 { "a login's idle gate is not running" })
@@ -268,6 +295,7 @@ export def consent-decide [trusted: bool, answer: any, nonce: any, now: datetime
     let time = try { $answer.time | into datetime } catch { return "ask" }
     if $now - $time > $CONSENT_WINDOW or $time > $now { return "ask" }
     if $nonce != null and $answer.nonce? != $nonce { return "ask" }
+
     match $answer.answer? { "once" => "allow", "deny" => "deny", _ => "ask" }
 }
 
@@ -282,9 +310,11 @@ export def manifest-build [job: record, run: record, worker: record]: nothing ->
 # The worker's metrics state: its running jobs and each kind's last finished job, finished one replacing its kind's.
 export def metrics-state [previous: any, running: int, finished: any]: nothing -> record {
     let last = if (is-record $previous) and (is-record $previous.last?) { $previous.last } else { {} }
+
     let last = if $finished == null { $last } else {
         $last | upsert $finished.kind ($finished | reject kind)
     }
+
     {running: $running, last: $last}
 }
 
@@ -292,6 +322,7 @@ export def offer-build [reasons: list<string>, running: int, free_mib: int, limi
     let reason = if ($reasons | is-not-empty) { $reasons | str join "; " } else if $running >= $RUNNING_MAX {
         "a job is running"
     }
+
     {
         accepts: ($reason == null), reason: $reason, freeMemoryMiB: $free_mib, images: $images
         cap: {
@@ -309,6 +340,7 @@ export def job-id [device: string, time: datetime, nonce: string]: nothing -> st
 export def save-atomic [path: path]: string -> nothing {
     let text = $in
     let tmp = ^mktemp --tmpdir=($path | path dirname) $".($path | path basename).XXXXXX" | str trim
+
     try {
         $text | save --force $tmp
         ^chmod 644 $tmp
@@ -364,6 +396,7 @@ def power-supplies []: nothing -> list<record> {
 def gate-missing []: nothing -> int {
     let members = try { open --raw (state-at /etc/group) } catch { "" } | lines | parse "{name}:{x}:{gid}:{users}"
     | where name == offload | get --optional 0.users | default "" | split row "," | where $it != ""
+
     $members | each {|user| try { ^id -u $user | str trim } catch { null } } | compact
     | where {|uid| (state-at $"/run/user/($uid)" | path exists) and not (state-at $"($GATE_DIR)/($uid).json" | path exists) }
     | length
@@ -389,11 +422,13 @@ def trust-has [device: string]: nothing -> bool {
 # allow or deny: the desktop's answer to the request with nonce, awaited for CONSENT_WAIT; null when none came.
 def consent-await [device: string, nonce: string]: nothing -> any {
     let deadline = (date now) + $CONSENT_WAIT
+
     while (date now) < $deadline {
         sleep $CONSENT_POLL
         let decided = consent-decide false (answer-read $device) $nonce (date now)
         if $decided != "ask" { return $decided }
     }
+
     null
 }
 
@@ -412,6 +447,7 @@ def consent [device: string, verb: string, local: bool]: nothing -> any {
     try { $request | to nuon | save-atomic $file } catch {|e| return $"the desktop cannot ask for consent: ($e.msg)" }
     let answer = consent-await $device $nonce
     rm --force $file
+
     match $answer { "allow" => null, "deny" => $denied, _ => $"($device) got no answer on this desktop" }
 }
 
@@ -429,6 +465,7 @@ export def metrics-update [finished: any = null]: nothing -> nothing {
     if not (state-at $METRICS_DIR | path exists) { return }
     let file = metrics-file
     let previous = try { open $file } catch { null }
+
     try { metrics-state $previous (units-active | length) $finished | to json --raw | save-atomic $file } catch {|e|
         print --stderr $"offload: metrics not saved to ($file): ($e.msg)"
     }
@@ -458,9 +495,11 @@ export def job-state [dir: path, active: list<string>]: nothing -> record {
     let cancelled = text-read ($dir | path join $CANCEL_FILE)
     let error = text-read ($dir | path join $ERROR_FILE)
     let exit = text-read ($dir | path join $EXIT_FILE)
+
     let state = if $cancelled != null { "cancelled" } else if $exit != null {
         if $exit == "0" and ($dir | path join $MANIFEST | path exists) { "done" } else { "failed" }
     } else if $id in $active { "running" } else { "lost" }
+
     {id: $id, state: $state, exit: (if $exit != null { $exit | into int }), reason: ($cancelled | default $error)}
 }
 
@@ -475,6 +514,7 @@ export def units-stop [ids: list<string>]: nothing -> any {
     let stopped = with-env (manager-env) { do { ^timeout $wait_s systemctl --user stop ...$units } | complete }
     if $stopped.exit_code == 0 { return null }
     let why = $stopped.stderr | str trim | default --empty $"exit ($stopped.exit_code)"
+
     $"($units | str join ' ') not stopped within ($STOP_WAIT): ($why)"
 }
 
@@ -496,6 +536,7 @@ export def job-cancel [dir: path, reason: string]: nothing -> nothing {
 def images-held []: nothing -> list<string> {
     let got = do { ^podman images --no-trunc --format "{{.ID}}|{{.Repository}}|{{.Digest}}" } | complete
     if $got.exit_code != 0 { return [] }
+
     $got.stdout | lines | where $it != "" | each {|l|
         let f = $l | split row "|"
         [$f.0 (if ($f | length) == 3 and $f.1 != "<none>" and $f.2 =~ '^sha256:' { $"($f.1)@($f.2)" })]
@@ -529,6 +570,7 @@ def stdin-take [file: path, bytes: int, what: string]: nothing -> nothing {
 def verb-submit [device: string, local: bool, text: string]: nothing -> record {
     let limits = limits-load
     let reason = admit $device submit $local
+
     if $reason != null { fail $"refused: ($reason)" }
     let parsed = try { $text | from json } catch { fail "the job is no JSON" }
     let spec = spec-validate $parsed $limits
@@ -537,14 +579,17 @@ def verb-submit [device: string, local: bool, text: string]: nothing -> record {
     mkdir $jobs
     let header = header-validate (header-read) $spec
     let pin = image-pin $spec.toolchain.oci
+
     if $header.image == 0 and $pin != null and not (image-exists (image-hex $pin)) {
         fail $"refused: image ($spec.toolchain.oci) is not on this worker; stream it"
     }
+
     let free = ^df --output=avail --block-size=1 $jobs | lines | last | str trim | into int
     if $free < $DISK_MIN + $header.image + $header.pack { fail "refused: too little free disk" }
     let id = job-id $device (date now) (random binary $NONCE_BYTES | encode hex --lower)
     let dir = $jobs | path join $id
     mkdir $dir
+
     try {
         if $header.image > 0 { stdin-take ($dir | path join $IMAGE_FILE) $header.image "image archive" }
         stdin-take ($dir | path join $PACK_FILE) $header.pack pack
@@ -552,19 +597,24 @@ def verb-submit [device: string, local: bool, text: string]: nothing -> record {
         rm --recursive --force $dir
         fail $e.msg
     }
+
     let job = {
         job: $id, client: $device, slug: ($spec.repo | str replace --all --regex '[^A-Za-z0-9._-]+' '-')
         kind: $spec.kind, commit: $spec.commit, command: $spec.command, worktree: ($dir | path join $SOURCE_DIR)
         started: (date now), spec: $spec, shallow: $header.shallow
     }
+
     $job | to nuon | save ($dir | path join $JOB_FILE)
     touch ($dir | path join $LOG_FILE)
     let started = do { ^flock --exclusive ($jobs | path join $START_LOCK) $nu.current-exe --no-config-file $SELF start $id } | complete
+
     if $started.exit_code != 0 {
         rm --recursive --force $dir
         fail ($started.stderr | str trim)
     }
+
     metrics-update
+
     {id: $id}
 }
 
@@ -593,6 +643,7 @@ def verb-gc [device: string, local: bool]: nothing -> record {
     if not ($jobs | path exists) { return {removed: []} }
     let active = units-active
     let cutoff = (date now) - $GC_AGE
+
     let removed = ls $jobs | where type == dir | get name | where {|d|
         let job = try { open ($d | path join $JOB_FILE) } catch { return false }
         let state = job-state $d $active
@@ -602,6 +653,7 @@ def verb-gc [device: string, local: bool]: nothing -> record {
         unshare-rm $d
         $d | path basename
     }
+
     {removed: $removed, images: (images-gc), cache: (cache-trim 0 null)}
 }
 
@@ -610,6 +662,7 @@ def dispatch [device: string, original: string, local: bool]: nothing -> nothing
     let result = try {
         if not ($device =~ $DEVICE) { fail "no device name" }
         let command = command-parse $original
+
         match $command.verb {
             "offer" => { verb-offer $device $local }
             "submit" => { verb-submit $device $local $command.arg }
@@ -619,6 +672,7 @@ def dispatch [device: string, original: string, local: bool]: nothing -> nothing
             "gc" => { verb-gc $device $local }
         }
     } catch {|e| {error: $e.msg} }
+
     if $result == null { return }
     print ($result | to json --raw)
     if $result.error? != null { exit 1 }
@@ -629,20 +683,27 @@ def checkout [dir: path, commit: string, shallow: list<string>]: nothing -> path
     let src = $dir | path join $SOURCE_DIR
     let pack = $dir | path join $PACK_FILE
     let git = {GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0"}
+
     with-env $git {
         ^git init --quiet $src
         let indexed = do { ^sh -c 'exec git -C "$1" index-pack --stdin --fsck-objects < "$2"' sh $src $pack } | complete
         if $indexed.exit_code != 0 { fail $"the pack is not the commit's complete closure: ($indexed.stderr | str trim)" }
+
         if (do { ^git -C $src cat-file -e $"($commit)^{commit}" } | complete).exit_code != 0 {
             fail $"the pack lacks ($commit)"
         }
+
         [$commit ...$shallow] | uniq | to text | save --force ($src | path join .git shallow)
+
         if (do { ^git -C $src rev-list --objects --quiet $commit } | complete).exit_code != 0 {
             fail "the pack is not the commit's complete closure: objects of its tree are missing"
         }
+
         ^git -C $src -c core.hooksPath=/dev/null -c advice.detachedHead=false checkout --quiet --detach $commit
     }
+
     rm --force $pack
+
     $src
 }
 
@@ -659,6 +720,7 @@ def image-load [archive: path, id: string]: nothing -> nothing {
     let manifest = try { ^tar --extract --to-stdout --file $archive -- manifest.json | from json } catch {
         fail "the image is no docker-archive (no manifest.json)"
     }
+
     if ($manifest | describe) !~ '^(list|table)' or ($manifest | length) != 1 { fail "the image archive holds not exactly one image" }
     let config = $manifest.0.Config?
     if not (is-string $config) or not ($config =~ $ARCHIVE_CONFIG) { fail "the image archive's config member is malformed" }
@@ -667,22 +729,27 @@ def image-load [archive: path, id: string]: nothing -> nothing {
     let loaded = do { ^podman load --quiet --input $archive } | complete
     rm --force $archive
     let hex = image-hex $id
+
     if $loaded.exit_code != 0 or not (image-exists $hex) {
         let names = $loaded.stdout | parse --regex '(?m)^Loaded image(?:\(s\))?: (?<ref>\S+)$' | get ref
         for ref in $names { do { ^podman rmi --force $ref } | complete | ignore }
         fail $"loading the image did not give ($id)"
     }
+
     do { ^podman untag $hex } | complete | ignore
+
     image-stamp $hex
 }
 
 # The id the job runs by: a pinned id as it is (a localhost name never resolved), a registry digest pulled if absent.
 def image-resolve [ref: string]: nothing -> string {
     let pin = image-pin $ref
+
     if $pin != null {
         if not (image-exists (image-hex $pin)) { fail $"image ($pin) is not on this worker" }
         return (image-hex $pin)
     }
+
     if not (image-exists $ref) { ^podman pull --quiet $ref | ignore }
     ^podman image inspect --format "{{.Id}}" $ref | str trim | image-hex $in
 }
@@ -691,6 +758,7 @@ def images-gc []: nothing -> list<string> {
     let dir = stamp-dir
     if not ($dir | path exists) { return [] }
     let cutoff = (date now) - $IMAGE_UNUSED
+
     ls $dir | where modified < $cutoff | get name | each {|stamp|
         let hex = $stamp | path basename
         let removed = (do { ^podman rmi $hex } | complete).exit_code == 0 or not (image-exists $hex)
@@ -711,6 +779,7 @@ def tree-bytes [path: path]: nothing -> int {
 def cache-entries []: nothing -> list<record> {
     let root = cache-root
     if not ($root | path exists) { return [] }
+
     ls $root | where type == dir and ($it.name | path basename) =~ '^[0-9a-f]{64}$' | each {|d|
         let used = try { ls ($d.name | path join $CACHE_USED) | get 0.modified } catch { $d.modified }
         {key: ($d.name | path basename), bytes: (tree-bytes $d.name), used: $used}
@@ -720,13 +789,16 @@ def cache-entries []: nothing -> list<record> {
 # Evicts least recently used entries until the rest and incoming bytes fit CACHE_TOTAL_MAX; the evicted keys.
 def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
     let root = cache-root
+
     # a save cut off midway leaves its hidden staging dir
     if ($root | path exists) {
         ls --all $root | where type == dir and ($it.name | path basename | str starts-with ".") and modified < ((date now) - 1day)
         | each { unshare-rm $in.name } | ignore
     }
+
     let evict = cache-evict (cache-entries) $CACHE_TOTAL_MAX $incoming $keep
     for key in $evict { unshare-rm (cache-root | path join $key) }
+
     $evict
 }
 
@@ -747,21 +819,26 @@ def tracked [src: path, path: string]: nothing -> bool {
 def cache-restore [src: path, key: string, paths: list<string>]: nothing -> nothing {
     let entry = cache-root | path join $key
     if not ($entry | path exists) { return }
+
     for p in $paths {
         let cached = $entry | path join $CACHE_TREE $p
         if not ($cached | path exists --no-symlink) { continue }
         let dest = $src | path join $p
         let target = ^realpath --canonicalize-missing -- $dest | str trim
+
         if not (target-inside (^realpath -- $src | str trim) $target) or ($dest | path exists --no-symlink) {
             print --stderr $"offload worker: cache ($p) not restored: present or through a link out"
             continue
         }
+
         unshare-copy $cached $dest
+
         if (links-escape $src $dest) {
             print --stderr $"offload worker: cache ($p) carried a link out of the checkout; dropped"
             unshare-rm $dest
         }
     }
+
     "" | save --force ($entry | path join $CACHE_USED)
 }
 
@@ -769,10 +846,12 @@ def cache-restore [src: path, key: string, paths: list<string>]: nothing -> noth
 def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing {
     let kept = $paths | where {|p| (inside $src $p) != null }
     if ($kept | is-empty) { return }
+
     if ($kept | any {|p| links-escape $src ($src | path join $p) }) {
         print --stderr "offload worker: cache not saved: a path holds a link out of the checkout"
         return
     }
+
     let bytes = $kept | reduce --fold 0 {|p, acc| $acc + (tree-bytes ($src | path join $p)) }
     if $bytes > $CACHE_KEY_MAX { print --stderr $"offload worker: cache not saved: ($bytes) bytes over ($CACHE_KEY_MAX)"; return }
     cache-trim $bytes $key | ignore
@@ -783,6 +862,7 @@ def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing
     for p in $kept { unshare-copy ($src | path join $p) ($fresh | path join $CACHE_TREE $p) }
     "" | save --force ($fresh | path join $CACHE_USED)
     if ($entry | path exists) { unshare-rm $entry }
+
     ^mv $fresh $entry
 }
 
@@ -810,6 +890,7 @@ def job-error [dir: path, msg: string]: nothing -> nothing {
 def podman-argv [job: record, src: path, image: string]: nothing -> list<string> {
     let spec = $job.spec
     let workdir = if $spec.workdir == "." { $SANDBOX } else { $SANDBOX | path join $spec.workdir }
+
     [
         --runtime=crun --cgroup-manager=cgroupfs run --rm --cgroups=disabled --pull=never --log-driver=passthrough
         $"--name=(unit-name $job.job | str replace '.service' '')"
@@ -826,6 +907,7 @@ def "main run" [id: string]: nothing -> nothing {
     let job = open ($dir | path join $JOB_FILE)
     let started = date now
     let cache = $job.spec.cache?.paths?
+
     let attempt = try {
         let src = checkout $dir $job.commit ($job.shallow? | default [])
         if (inside $src $job.spec.workdir) == null { fail $"workdir ($job.spec.workdir) is not inside the checkout" }
@@ -834,21 +916,26 @@ def "main run" [id: string]: nothing -> nothing {
         let image = image-resolve $job.spec.toolchain.oci
         image-stamp $image
         let key = if $cache != null { cache-key $job.client $job.spec.repo $"sha256:($image)" }
+
         if $key != null {
             let bad = $cache | where { tracked $src $in }
             if ($bad | is-not-empty) { fail $"cache paths ($bad | str join ', ') are tracked" }
             cache-restore $src $key $cache
         }
+
         let code = try { ^podman ...(podman-argv $job $src $image); 0 } catch { [$env.LAST_EXIT_CODE 1] | math max }
+
         {code: $code, key: $key}
     } catch {|e|
         job-error $dir $e.msg
         {code: 1, key: null}
     }
+
     let code = $attempt.code
     let ended = date now
     let src = $dir | path join $SOURCE_DIR
     let output = if $code == 0 and ($src | path exists) { inside $src $job.spec.output }
+
     # the container's other uids own part of the output: packed and removed inside podman's user namespace
     let sha = if $output != null {
         try {
@@ -856,24 +943,30 @@ def "main run" [id: string]: nothing -> nothing {
             ^sha256sum ($dir | path join $ARTIFACT) | split row " " | first
         } catch { null }
     }
+
     let exit = if $code == 0 and $sha == null {
         job-error $dir $"output ($job.spec.output) is missing, outside the checkout or unreadable"
         1
     } else { $code }
+
     let peak = peak-mib
     let version = open --raw $SELF | hash sha256 | str substring 0..<12
     let run = {started: $started, ended: $ended, exit: $exit, peakMiB: $peak, sha256: $sha}
+
     manifest-build $job $run {host: (sys host | get hostname), version: $version} | to json --indent 2
     | save --force ($dir | path join $MANIFEST)
+
     if $exit == 0 and $attempt.key != null {
         try { cache-save $src $attempt.key $cache } catch {|e| print --stderr $"offload worker: cache not saved: ($e.msg)" }
     }
+
     let members = [$MANIFEST] ++ (if $sha != null { [$ARTIFACT] } else { [] })
     ^tar --create --file ($dir | path join $RESULT) --directory $dir -- ...$members
     if ($src | path exists) { unshare-rm $src }
     rm --force ($dir | path join $ARTIFACT) ($dir | path join $IMAGE_FILE) ($dir | path join $PACK_FILE)
     $exit | into string | save --force ($dir | path join $EXIT_FILE)
     metrics-finished $job.kind $exit $started $ended $peak
+
     exit $exit
 }
 
@@ -883,14 +976,17 @@ def "main start" [id: string]: nothing -> nothing {
         print --stderr "refused: a job is running"
         exit 1
     }
+
     let dir = job-dir $id
     let spec = open ($dir | path join $JOB_FILE) | get spec
     let log = $dir | path join $LOG_FILE
+
     let props = [
         $"MemoryMax=($spec.memoryMiB)M" "MemorySwapMax=0" $"CPUQuota=($spec.cpus * 100 | math round)%"
         $"IOWeight=($IO_WEIGHT)" $"Nice=($NICE)" $"RuntimeMaxSec=($spec.timeoutS + $RUNTIME_MARGIN_S)"
         $"TasksMax=($TASKS_MAX)" $"StandardOutput=append:($log)" $"StandardError=append:($log)"
     ]
+
     with-env (manager-env) {
         (^systemd-run --user --quiet --collect $"--unit=(unit-name $id)" $"--slice=($SLICE)"
             $"--description=offload ($id)" $"--working-directory=($dir)" ...($props | each { $"--property=($in)" })
@@ -906,12 +1002,15 @@ def "main enforce" []: nothing -> nothing {
     let ids = [...(units-active) ...(units-active $RUN_DATE_DIGITS)]
     if ($ids | is-empty) { return }
     let reason = $"desktop busy: ($reasons | str join '; ')"
+
     let unmarked = $ids | each {|id|
         try { job-mark (jobs-dir | path join $id) $reason | ignore } catch {|e| $"($id) not marked cancelled: ($e.msg)" }
     } | compact
+
     let failed = [...$unmarked (units-stop $ids)] | compact
     for id in $ids { print --stderr $"offload: cancelled ($id): ($reason)" }
     metrics-update
+
     if ($failed | is-not-empty) {
         for f in $failed { print --stderr $"offload: ($f)" }
         exit 1

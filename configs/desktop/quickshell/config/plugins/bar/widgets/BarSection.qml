@@ -19,15 +19,18 @@ Repeater {
   readonly property var candidates: {
     void loadedRevision
     var widgets = []
+
     for (let i = 0; i < count; i++) {
       const slot = itemAt(i) as Loader
       const widget = slot ? slot.item as BarWidget : null
       if (!widget || !widget.visible || widget.implicitWidth <= 0) continue
       widgets.push({ index: i, width: widget.implicitWidth, priority: widget.barPriority })
     }
+
     var inward = section === "right" ? 1 : -1
     widgets.sort(function(a, b) { return a.priority - b.priority || inward * (a.index - b.index) })
     for (let i = 0; i < widgets.length; i++) widgets[i].order = i
+
     return widgets
   }
 

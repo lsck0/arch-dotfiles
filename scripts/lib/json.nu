@@ -10,6 +10,7 @@ export def json-delete [path: list<string>]: nothing -> record {
 
 export def json-edits-apply [edits: list<record>]: any -> any {
     let start = $in
+
     $edits | reduce --fold $start {|edit, doc|
         if ($edit.path | is-empty) { error make {msg: "json edit with an empty path"} }
         let cell = $edit.path | into cell-path
@@ -36,6 +37,7 @@ export def json-keys [current: any, edits: list<record>, known: list<record>]: n
 # Puts back what each key held before dot set it, only where it still holds dot's value: a hand edit since stays.
 export def json-keys-restore [keys: list<record>]: any -> any {
     let start = $in
+
     $keys | reduce --fold $start {|k, doc|
         if ($k.before.unknown? | default false) or (json-slot $doc $k.path) != $k.set { return $doc }
         let cell = $k.path | into cell-path

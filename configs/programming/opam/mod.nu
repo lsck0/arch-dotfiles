@@ -21,12 +21,14 @@ def switch-env [prefix: path]: nothing -> string {
 }
 
 export def link [cfg: record] {
-    let root = $env.OPAMROOT? | default ($nu.home-dir | path join .opam)
+    # base/xdg links ~/.opam here, and opam checks OPAM_SWITCH_PREFIX against its root's resolved path
+    let root = $env.OPAMROOT? | default (xdg data opam)
     let config = $root | path join config
     let switch_config = $root | path join $SWITCH .opam-switch switch-config
     # opam keeps one directory per installed package version: a bump has no matching one yet, so the install runs
     let installed = $root | path join $SWITCH .opam-switch packages
     let compiler = $installed | path join $COMPILER
+
     [
         (file-text (xdg config environment.d opam.conf) (switch-env ($root | path join $SWITCH)))
         (exec opam-init [opam init --bare --no-setup] --creates $config --network)

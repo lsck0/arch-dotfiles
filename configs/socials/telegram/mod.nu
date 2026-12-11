@@ -16,9 +16,11 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
     let text = open --raw $rendered
     let color = $text | lines | parse --regex '^(?<k>\w+): (?<c>#[0-9A-Fa-f]{6});' | where k == $BACKGROUND_KEY
         | get --optional 0.c
+
     if $color == null { error make {msg: $"telegram: ($rendered) has no plain ($BACKGROUND_KEY) colour"} }
     let stage = mktemp --directory
     let part = $"($dest).part"
+
     let failure = try {
         $text | save ($stage | path join colors.tdesktop-theme)
         ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
@@ -29,6 +31,7 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
         open --raw $part | save --force $dest
         null
     } catch {|e| $e }
+
     rm --recursive --force $stage $part
     if $failure != null { error make $failure.raw }
 }

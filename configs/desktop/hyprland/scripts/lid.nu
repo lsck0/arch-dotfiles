@@ -13,11 +13,13 @@ def main [state?: string] {
         with-env {LID_LOCKED: "1"} { ^flock $lock nu --no-config-file $SELF ...([$state] | compact) }
         return
     }
+
     let proc = glob /proc/acpi/button/lid/*/state
     let closed = if ($proc | is-empty) { $state == "closed" } else { $proc | any { open --raw $in | str contains "closed" } }
     let monitors = monitors-live --all
     let internal = $monitors | where name =~ $INTERNAL_PANEL
     let external = $monitors | where name !~ $INTERNAL_PANEL and not $it.disabled
+
     for panel in $internal {
         if $closed and ($external | is-not-empty) and not $panel.disabled {
             ^nu --no-config-file $LAYOUT layout $panel.name off

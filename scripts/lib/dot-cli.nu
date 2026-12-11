@@ -5,12 +5,13 @@ const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
 use ($LIB | path join log.nu) *
 use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out argv-words]
-use ($LIB | path join usage.nu) [die command-table words-misuse words-help]
+use ($LIB | path join usage.nu) [die command-table command-help words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
-use ($LIB | path join state.nu) [state-dir SYSTEM_STATE admin]
+use ($LIB | path join state.nu) [state-dir module-records SYSTEM_STATE admin]
 use ($LIB | path join platform.nu) [platform-env]
 use ($LIB | path join modules.nu) [modules-packages modules-packages-each modules-eval modules-known VERB_WORK_TIMEOUT]
 use ($LIB | path join pipeline.nu) [pipeline-load pipeline-plan pipeline-apply module-get]
+use ($LIB | path join set.nu) [option-write]
 use ($LIB | path join preserve.nu) [tty-confirm]
 use ($LIB | path join ledger.nu) [packages-resolve PACKAGES_DENY]
 use ($LIB | path join gate.nu) [gate-lint gate-tools gate-palette]
@@ -23,31 +24,47 @@ use ($LIB | path join sync.nu) [sync-commit sync-can-sign sync-pull]
 use ($LIB | path join run.nu) [failures-publish finish config-banner-clear pending-banner-clear system-allowed system-skipped pending-exit user-locked unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI]
 use ($LIB | path join system.nu) [RUN_ID]
 
-const USAGE = "dot: this machine as code. `dot sync` brings it to what the repo prescribes and records it
+const USAGE = "dot: this machine as code. `dot sync` brings it to what the repo
+prescribes and records it
 
-  sync [--no-push]                pull, migrate, install, apply, back up, commit the signed generation, push
-  apply [mod...]                  converge now, no git: system layer, then user layer; modules: their user layer
+  sync [--no-push]                pull, migrate, install, apply, back up,
+                                  commit the signed generation, push
+  apply [mod...]                  converge now, no git: system layer, then user
+                                  layer; modules: their user layer
     --user | --system             one layer
-    --packages                    declared packages, flatpak and nix, then the apply; undeclared ones go after a yes
-  plan [mod...]                   what an apply would do; --order the run order, --modules every module
-  status [--brief|--json]         generation, pending work, failures, changed files, health checks, secrets
-  set [mod[.key] [value]]         options: all, a module's, one; a value sets it, --default resets it
-  set platform[.key] [value]      the machine's platform file: hostname, label, groups, facts, packages
-  theme [theme|wallpaper|random]  a theme by name, else a wallpaper under its own derived palette; fzf without one
-  module adopt|reset <file>       a changed file: into the repo | back to the repo copy
-  module unlink|remove|restore    a module: off | gone with its packages | its restore verb (app state)
-  log [run] | explain <thing>     a run's records | who wrote a path, who declares a package
+    --packages                    declared packages, flatpak and nix, then the
+                                  apply; undeclared ones go after a yes
+  plan [mod...]                   what an apply would do; --order the run
+                                  order, --modules every module
+  status [--brief|--json]         generation, pending work, failures, changed
+                                  files, health checks, secrets
+  set [mod[.key] [value]]         options: all, a module's, one; a value sets
+                                  it, --default resets it, --machine for a
+                                  machine option
+  set platform[.key] [value]      the machine's platform file: hostname,
+                                  label, groups, facts, packages
+  theme [theme|wallpaper|random]  a theme by name, else a wallpaper under its
+                                  own derived palette; fzf without one
+  module adopt|reset <file>       a changed file: into the repo | back to the
+                                  repo copy
+  module unlink|remove|restore    a module: off | off, with --machine its
+                                  packages too | its restore verb (app state)
+  log [run] | explain <thing>     a run's records | who wrote a path, who
+                                  declares a package
   secrets unlock|lock|init|seal|audit
   test lint|check|fmt             the static gates
-  test bench [--only <name>]      timed benches against their budgets, the delta to the last run
+  test bench [--only <name>]      timed benches against their budgets, the
+                                  delta to the last run
   test run|shot|destroy           the vm test, a screenshot of it, its removal
 
-  --no-system on sync, apply, set: only the user part, same as DOT_SYSTEM=skip
+  --no-system on sync, apply, set: only the user part, as DOT_SYSTEM=skip;
+              set still stores a root-owned file through root
   sync --system: enter root even when nothing shows the system layer has work
   dot <command> --help for its flags
 
-  exit: 0 done; 1 failed, for status a check that failed or is pending; 2 misuse, or an install given up;
-        3 done with work pending (a system part skipped, a module waiting on its packages); 130 interrupted"
+  exit: 0 done; 1 failed, for status a check that failed or is pending;
+        2 misuse, or an install given up; 3 done with work pending (a system
+        part skipped, a module waiting on its packages); 130 interrupted"
 
 const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 # a mistyped command is offered the one within this many edits
@@ -63,12 +80,15 @@ def pipeline-cli []: nothing -> nothing {
 # this machine as code; `dot sync` brings it to what the repo prescribes
 def --wrapped main [...args]: nothing -> nothing {
     let word = $args | get --optional 0
+
     if $word == null or $word in [--help -h help] {
         print $USAGE
         return
     }
+
     let near = command-table | get name | each { split row " " | first } | uniq
         | where {|name| ($name | str distance $word) <= $COMMAND_TYPO_MAX } | get --optional 0
+
     die --misuse $"unknown command '($word)'(if $near == null { '' } else { $', maybe ($near)' }); dot lists them"
 }
 
@@ -98,7 +118,7 @@ def "main apply" [
 }
 
 # one module by hand: adopt, reset, unlink, remove, restore
-def "main module" []: nothing -> nothing { help main module }
+def "main module" []: nothing -> nothing { print (command-help module) }
 
 # reverse a native module's last apply; files changed since stay, originals come back
 def "main module unlink" [mod: string@module-ids]: nothing -> nothing {
@@ -108,7 +128,7 @@ def "main module unlink" [mod: string@module-ids]: nothing -> nothing {
     guarded unlink { unlink-run $mod | finish $in }
 }
 
-# unlink a module, turn it off (--machine: for the machine), offer its packages for removal
+# unlink a module and turn it off for this login; --machine: off for the machine too, its packages offered for removal
 def "main module remove" [
     mod: string@module-ids
     --machine  # off for the machine too, its packages offered for removal
@@ -117,36 +137,45 @@ def "main module remove" [
     modules-known $REPO [$mod]
     user-locked
     theme-locked
+
     guarded remove {
         let ctx = pipeline-load $REPO user
         let m = module-get $ctx $mod
         let dependents = $ctx.modules | where {|d| $d.cfg.enable and $mod in $d.meta.deps } | get id
+
         if ($dependents | is-not-empty) { error make {msg: $"($dependents | str join ', ') depend on ($mod), remove those first"} }
+
         if ($m.native | is-not-empty) {
             let unlinked = unlink-run $mod
             if not (failures-publish $unlinked) or not ($unlinked | all { $in.ok }) {
                 error make {msg: $"($mod): the unlink failed, the module stays on and its packages stay; dot log says why"}
             }
         }
+
         # a root-owned options file is stored through root, which already ran the module's system part
         let stored = option-write $mod enable false $machine
         if $machine and "system" in $m.verbs and (admin) and not $stored.system_done { system-part $"($mod).enable" }
         let declared = modules-packages $REPO ($ctx.modules | where id != $mod) $ctx.platform
+
         if ($declared.incomplete | is-not-empty) {
             error make {msg: $"not offering packages for removal, these modules declare none right now: ($declared.incomplete | str join ' ')"}
         }
+
         # installed packages on both sides, so a declared group counts as its members
         let others = packages-resolve $declared.pacman
         # its packages hook too, WSL's native rule applied, under the system layer where profile-owner reads the owners file
         let mine = with-env {DOT_LAYER: system} { modules-packages-each [$m] $ctx.platform } | first
+
         if not $mine.ok { error make {msg: $"not offering packages for removal, ($mod)'s packages hook failed"} }
         let own = packages-resolve $mine.pacman
         # the same spares as the ledger's removal: dot itself, the shell and the boot chain never go
         let only = $own | where {|p| $p not-in $others and not ($p =~ $PACKAGES_DENY) }
+
         if not $machine and ($only | is-not-empty) {
             print $"($mod) stays on for the system layer, its packages too; --machine turns it off machine-wide and offers them for removal"
         } else if ($only | is-not-empty) {
             print $"packages only ($mod) declares: ($only | str join ' ')"
+
             if not (system-allowed) {
                 print $"remove them as root: pacman -Rns ($only | str join ' ')"
                 if (admin) { system-skipped $"packages of ($mod)" false }
@@ -156,6 +185,7 @@ def "main module remove" [
                 ^sudo pacman -Rns ...$only
             }
         }
+
         pending-exit
     }
 }
@@ -168,9 +198,11 @@ def "main module adopt" [file: path]: nothing -> nothing {
         let planned = pipeline-plan $ctx link [] true
         let matches = $planned | get actions | flatten | where target == $target and decl.kind == file
         let found = $matches | where {|a| $a.kind not-in [remove forget] and not ($a.reason | str starts-with "no longer declared") } | get --optional 0
+
         if $found == null and ($matches | is-not-empty) {
             error make {msg: $"($target) is no longer declared by ($matches.0.module), there is nothing to adopt it into; delete or keep it by hand"}
         }
+
         if $found == null { error make {msg: $"($target) is no file a module copies; dot status lists the changed ones"} }
         if $found.decl.source == null { error make {msg: $"($target) is rendered by ($found.module), adopt it by editing its template"} }
         ^cp $target $found.decl.source
@@ -181,27 +213,32 @@ def "main module adopt" [file: path]: nothing -> nothing {
 # put one changed managed file back to its module's copy, the edit preserved aside; the module's other files stay
 def "main module reset" [file: path]: nothing -> nothing {
     user-locked
+
     guarded reset {
         let target = $file | path expand
         let ctx = pipeline-load $REPO user
         let planned = pipeline-plan $ctx link [] false
         let row = $planned | where {|m| $m.actions | any {|a| $a.target == $target and $a.decl.kind? == file } } | get --optional 0
         let current = if $row == null { null } else { $row.actions | where target == $target | first }
+
         if $current == null or $current.kind != drift {
             let managed = $planned | any {|m| $m.prev | any {|o| $o.target? == $target and $o.kind? == file } }
             if $row == null and not $managed { error make {msg: $"($target) is no file a module manages; dot status lists the changed ones"} }
             error make {msg: $"($target) is not changed since its apply, nothing to reset"}
         }
+
         # an orphan (a module that stopped declaring the file) has no source to put back
         if ($current.reason | str starts-with "no longer declared") {
             error make {msg: $"($target) is no longer declared by ($row.id), there is nothing to reset it to; delete or keep it by hand"}
         }
+
         let forced = pipeline-plan $ctx link [$row.id] true | where id == $row.id | first
         if $forced.error != null { error make {msg: $"reset ($target): ($forced.error)"} }
         let reset = $forced.actions | where target == $target | first
         if $reset.kind == drift { error make {msg: $"($target) stays drift even when forced: ($reset.reason)"} }
         let actions = $row.actions | each {|a| if $a.target == $target { $reset } else { $a } }
         let result = pipeline-apply $ctx [($row | update actions $actions | update after [])] link 1 | first
+
         if not $result.ok { error make {msg: $"reset ($target): ($result.error)"} }
         # a held module (packages missing) is recorded pending, nothing written
         if $result.pending? != null { error make {msg: $"reset ($target): ($row.id) is pending, ($result.pending)"} }
@@ -213,9 +250,11 @@ def "main module reset" [file: path]: nothing -> nothing {
 def "main module restore" [mod: string@module-ids]: nothing -> nothing {
     modules-known $REPO [$mod]
     user-locked
+
     guarded restore {
         let ctx = pipeline-load $REPO user
         let m = $ctx.modules | where id == $mod | get --optional 0
+
         if $m == null or "restore" not-in $m.native { error make {msg: $"($mod) has no restore verb"} }
         let r = with-env (platform-env $ctx.platform) { modules-eval [$m] restore {$m.id: $m.cfg} [] --timeout $VERB_WORK_TIMEOUT } | first
         if not $r.ok { error make {msg: $"restore ($mod): ($r.error)"} }
@@ -234,11 +273,10 @@ def "main set" [
     pipeline-cli
 }
 
-
 # a theme by name, or a wallpaper by file name or path under the palette derived from it; a bare name is a theme first
 def "main theme" [
     name?: string@theme-names  # none: pick a wallpaper in fzf; random: any wallpaper
-    --sync  # wait for every theme verb
+    --sync  # with a name or random: wait for every theme verb
 ]: nothing -> nothing {
     guarded theme {
         match $name {
@@ -262,12 +300,14 @@ def "main sync" [
     user-locked
     let flags = (flag no-push $no_push) ++ (flag yes $yes) ++ (flag no-system $no_system) ++ (flag system $system) ++ (flag no-verify $no_verify)
     log-tee sync [$nu.current-exe --no-config-file ($REPO | path join scripts dot.nu) sync ...$flags]
+
     guarded sync {
         sync-pull $REPO
         let run = update-run $yes $system
         pending-banner-clear
         let clean = failures-publish $run.results
         if $clean { config-banner-clear }
+
         if not $no_push {
             if (sync-can-sign $REPO) {
                 sync-commit $REPO --no-verify=$no_verify
@@ -275,6 +315,7 @@ def "main sync" [
                 log-note "this machine does not sign: applied, no backup, commit or push"
             }
         }
+
         run-journal
         if not $clean or $run.install != 0 { exit 1 }
         # pending-exit leaves from inside the guarded body
@@ -283,15 +324,16 @@ def "main sync" [
     }
 }
 
-# generation, pending work, every health check; --brief the failures alone
+# generation, pending work, every health check; --brief the failures and pending work alone
 def "main status" [
-    --brief  # only the failed checks as "<check>: <text>"
+    --brief  # only the failed and pending checks as "<check>: <text>"
     --json   # everything as one record, managed drift and checks included
 ]: nothing -> nothing {
     pipeline-cli
 }
 
-# a run's records (default the last) by module and level; --trace the span tree with timings
+# a run's records (default the last that could change something, status and plan skipped) by module and level;
+# --trace the span tree with timings
 def "main log" [
     run?: string@run-ids
     --module: string@module-ids      # only this module's records
@@ -300,52 +342,65 @@ def "main log" [
 ]: nothing -> any {
     let level = $level | str uppercase
     if $level not-in $LOG_LEVELS { die --misuse $"dot log: no level ($level), one of ($LOG_LEVELS | str join ' ')" }
+    if $module != null { modules-known $REPO [$module] }
     let file = if $run == null { run-last-changed } else { runs-dir | path join $"($run).jsonl" }
+
     if $file == null {
         log-note $"no run recorded yet in (runs-dir)"
         return
     }
+
     if not ($file | path exists) { die $"dot log: no run ($run) in (runs-dir); the newest: (ls (runs-dir) | where name ends-with '.jsonl' | sort-by name | last 3 | get name | path parse | get stem | str join ' ')" }
     let own = run-records $file
+
     # root's side of the run: its entries' own files, world-readable, named by the records system-run left
     let roots = $own | where kind? == system-run | get target | where $it =~ $RUN_ID | uniq
         | each { $SYSTEM_STATE | path join runs $"($in).jsonl" } | where ($it | path exists)
+
     let records = if ($roots | is-empty) { $own } else { $own ++ ($roots | each { run-records $in } | flatten) | sort-by time }
+
     if $trace {
         let spans = $records | where kind? == span
         let ends = $spans | where phase == end | reduce --fold {} {|e, acc| $acc | upsert $e.span $e }
         let parents = $spans | where phase == begin | reduce --fold {} {|b, acc| $acc | upsert $b.span $b.parent }
         # each span's errors under it: the failed step's cause, the FAILURES line, a crash's
         let errors = $records | where level in [ERROR PANIC] and kind? != span | group-by span
+
         return ($spans | where phase == begin | each {|b|
             mut depth = 0
             mut up = $b.parent
+
             while ($up | is-not-empty) { $depth += 1; $up = $parents | get --optional $up | default "" }
             let end = $ends | get --optional $b.span
             let indent = '' | fill --width ($depth * 2)
+
             let failed = $errors | get --optional $b.span | default [] | each {|r|
                 $"($indent)  ! ($r.msg)(if ($r.outcome? | is-empty) or $r.outcome == $r.msg { '' } else { $': ($r.outcome)' })"
             }
+
             [$"($indent)($b.target) ($end.ms? | default '?')ms ($end.outcome? | default 'open')"] ++ $failed
         } | flatten | append ($errors | reject --optional ...($spans | get span | uniq) | values | flatten | each { $"! ($in.msg)" }) | str join "\n")
     }
+
     let shown = $LOG_LEVELS | skip until { $in == $level }
-    $records | where {|r| $r.level in $shown and ($module == null or $r.module == $module) } | select time level module msg | rows-out
+
+    let rows = $records | where {|r| $r.level in $shown and ($module == null or $r.module == $module) }
+    if ($rows | is-empty) { log-note $"no records at ($level) or above(if $module == null { '' } else { $' for ($module)' })"; return }
+    # the run is chosen already, so the clock time is all a row needs of its timestamp
+    $rows | select time level module msg | update time { into datetime | format date "%H:%M:%S" } | rows-out
 }
 
 # which module and run wrote a path, or which module declares a package
 def "main explain" [thing: string]: nothing -> nothing {
     guarded explain --read-only {
         let target = if ($thing | str contains "/") { $thing | path expand --no-symlink } else { $thing }
+
         # both layers' records: root's are world-readable, a file the system layer writes has its writer there
-        let owners = [(state-dir) $SYSTEM_STATE] | uniq | each {|dir|
-            let root = $dir | path join modules
-            glob ($root | path join **/*.nuon) | each {|f|
-                let st = try { open $f } catch { {outputs: []} }
-                # a barrier's record carries no outputs
-                $st.outputs? | default [] | where target == $target | each { {module: ($f | path dirname | path relative-to $root), verb: ($f | path parse | get stem), output: $in, run: $st.run?, time: $st.time?} }
-            } | flatten
+        let owners = [(state-dir) $SYSTEM_STATE] | uniq | each { module-records $in } | flatten | each {|r|
+            # a barrier's record carries no outputs
+            $r.record.outputs? | default [] | where target == $target | each { {module: $r.id, verb: $r.verb, output: $in, run: $r.record.run?, time: $r.record.time?} }
         } | flatten
+
         # meta and packages hooks alike (under the system layer, as doctor reads them), plus the platform's extras
         let declares = if ($thing | str contains "/") { [] } else {
             let ctx = pipeline-load $REPO user
@@ -353,27 +408,32 @@ def "main explain" [thing: string]: nothing -> nothing {
             let mods = $each | where {|p| $thing in ($p.pacman ++ $p.nix ++ ($p.flatpak | columns)) } | get id
             $mods ++ (if $thing in ($ctx.platform.extra_packages? | default []) { ["the platform's extra_packages"] } else { [] })
         }
+
         if ($owners | is-empty) and ($declares | is-empty) { error make {msg: $"no module wrote or declares ($thing)"} }
+
         $owners | each {|o|
             print $"($o.module) ($o.verb): ($o.output.kind) ($o.output.target)"
             if $o.output.source? != null { print $"  from ($o.output.source | str replace $"($REPO)/" '')" }
             print $"  run ($o.run), (try { $o.time | into datetime | format date '%F %H:%M' } catch { $o.time })"
         } | ignore
+
         $declares | each { print $"($in) declares the package ($thing)" } | ignore
     }
 }
 
 def gate-report [what: string, findings: list<string>, notes: list<string>]: nothing -> nothing {
     $notes | each { print $"dot test: ($in)" } | ignore
+
     if ($findings | is-not-empty) {
         print ($findings | str join "\n")
         exit 1
     }
+
     print $"dot test: ($what) clean"
 }
 
 # the static gates (lint, check, fmt), the benches (bench) and the vm test (run, shot, destroy)
-def "main test" []: nothing -> nothing { help main test }
+def "main test" []: nothing -> nothing { print (command-help test) }
 
 # static checks: module refs, layer rules, ~/sync writes, generated files, *.test.nu
 def "main test lint" []: nothing -> nothing {
@@ -425,6 +485,7 @@ def "main test run" [
             let problems = gate-lint | get findings
             if ($problems | is-not-empty) { error make {msg: ($problems | str join "\n")} }
         }
+
         vm-test $name $iso $scenario $platform $profile ($user | default $USER) $master $dry_run
     }
 }
@@ -436,7 +497,7 @@ def "main test shot" [--name: string = $VM_NAME]: nothing -> nothing { guarded t
 def "main test destroy" [--name: string = $VM_NAME]: nothing -> nothing { guarded test { vm-destroy $name } }
 
 # the git-crypt worktree behind the yubikey
-def "main secrets" []: nothing -> nothing { help main secrets }
+def "main secrets" []: nothing -> nothing { print (command-help secrets) }
 # enroll a yubikey for secrets (every step, or the named ones)
 def "main secrets init" [...steps: string]: nothing -> nothing { guarded secrets { yubikey-init ...$steps } }
 # re-seal the git-crypt key to every enrolled key's recipient
@@ -467,8 +528,10 @@ let words = argv-words
 if ($words | is-not-empty) and $words.0 not-in $COMMANDS_OPEN {
     let table = command-table
     let misuse = words-misuse $table $words $COMMANDS_OPEN
+
     if $misuse != null { die --misuse $misuse }
     let help = words-help $table $words $COMMANDS_OPEN
+
     if $help != null {
         print $help
         exit 0

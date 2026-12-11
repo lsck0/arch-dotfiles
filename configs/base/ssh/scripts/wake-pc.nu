@@ -15,6 +15,7 @@ def main []: nothing -> nothing {
         host: $PC, port: ($PORT | into int), knock: $KNOCK, router: $ROUTER
         router_tunnel: (if $ROUTER_TUNNEL == "" { null } else { $ROUTER_TUNNEL }), unlock_port: ($UNLOCK_PORT | into int)
     }
+
     if not (knock-open $config 1) { host-wake $config --unlock-interactive }
     exec sshk $PC
 }

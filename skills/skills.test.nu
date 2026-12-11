@@ -18,6 +18,7 @@ def main []: nothing -> nothing {
             $"($dir): no description"
         }
     } | compact
+
     if ($bad | is-not-empty) { error make {msg: $"skills.test:\n($bad | str join "\n")"} }
     print "skills.test: ok"
 }

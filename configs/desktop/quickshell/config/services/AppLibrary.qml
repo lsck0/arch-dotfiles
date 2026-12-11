@@ -65,15 +65,19 @@ Item {
   function launch(desktopId, name) {
     var id = String(desktopId || "")
     if (!id) return
+
     root.recordLaunch(id)
     root.beginLaunchFeedback(name)
+
     // the app keeps the launcher's stdout: this Process's pipe closes once gtk-launch returns, and EPIPE kills the app
     var argv = ["systemd-cat", "--identifier=" + id, "uwsm-app", "--", "gtk-launch", id + ".desktop"]
+
     // gtk-launch returns once the app is spawned; a second launch inside that moment goes without the exit check
     if (launchProc.running) {
       Quickshell.execDetached(argv)
       return
     }
+
     launchProc.serial = root.launchSerial
     launchProc.command = argv
     launchProc.running = true
@@ -104,10 +108,12 @@ Item {
   function indexIconLine(path) {
     var value = String(path || "").trim()
     if (value.length === 0) return
+
     var slash = value.lastIndexOf("/")
     var file = slash >= 0 ? value.slice(slash + 1) : value
     var dot = file.lastIndexOf(".")
     var name = dot > 0 ? file.slice(0, dot) : file
+
     if (name.length > 0 && root.pendingIconIndex[name] === undefined)
       root.pendingIconIndex[name] = value
   }
@@ -121,6 +127,7 @@ Item {
   }
 
   function beginLaunchFeedback(name) {
+
     root.launchSerial++
     root.launchToplevelCount = root.toplevelCount()
     root.launchActiveToplevel = root.lastActiveToplevel
@@ -131,8 +138,10 @@ Item {
 
   function closeLaunchFeedback(serial) {
     if (serial !== root.launchSerial) return
+
     launchDelay.stop()
     launchTimeout.stop()
+
     if (root.launchOsdOpen) {
       Quickshell.execDetached(Paths.ipcCall("osd", "close"))
       root.launchOsdOpen = false

@@ -16,12 +16,15 @@ export def link [cfg: record] {
     let ssh = $nu.home-dir | path join .ssh config.d forgejo
     let unlocked = secret-is-plaintext $secret
     let f = if $unlocked { env-file-load $secret }
+
     let texts = if $unlocked {
         let host = $f.FORGEJO_URL | url parse | get host
         let ssh_url = $f.FORGEJO_SSH | url parse
+
         {
             store: $"https://($f.FORGEJO_USER):($f.FORGEJO_TOKEN)@($host)\n"
-            inc: $"[credential \"($f.FORGEJO_URL)\"]\n\thelper =\n\thelper = store --file ($store)\n"
+            # proactiveAuth: the token goes with the first request, as Authelia redirects an anonymous one to its login
+            inc: $"[credential \"($f.FORGEJO_URL)\"]\n\thelper =\n\thelper = store --file ($store)\n[http \"($f.FORGEJO_URL)\"]\n\tproactiveAuth = basic\n"
             tea: ({logins: [{name: lsck0, url: $f.FORGEJO_URL, token: $f.FORGEJO_TOKEN, default: true, ssh_host: $host, user: $f.FORGEJO_USER}]} | to yaml)
             ssh: ([$"Host ($host)" $"    HostName ($ssh_url.host)" $"    Port ($ssh_url.port)" "    User git"
                 "    UserKnownHostsFile ~/.ssh/known_hosts.forgejo" "    StrictHostKeyChecking yes"] | to text)
@@ -29,7 +32,9 @@ export def link [cfg: record] {
     } else {
         {store: (kept $store), inc: (kept $inc), tea: (kept $tea), ssh: (kept $ssh)}
     }
+
     if $texts.store == null { return [] }
+
     [
         ([[target text]; [$store $texts.store] [$tea $texts.tea] [$ssh $texts.ssh]] | where text != null
             | each {|t| file-text $t.target $t.text --mode 600 })
@@ -58,18 +63,22 @@ export def keys-register []: nothing -> nothing {
     let f = env-file-load $secret
     let api = $"($f.FORGEJO_URL)/api/v1/user/keys"
     let auth = [Authorization $"token ($f.FORGEJO_TOKEN)"]
+
     let have = try { http get --max-time 10sec --headers $auth $api | get key | each { split row ' ' | get 1 } } catch {|e|
         print $"forgejo not reachable: ($e.msg)"
         exit $EXIT_PENDING
     }
+
     let added = keys-local | each {|key|
         let parts = $key | split row ' '
         if ($parts | length) < 2 or $parts.1 in $have { return true }
         let title = $parts | get --optional 2 | default $parts.0
+
         try {
             http post --max-time 10sec --content-type application/json --headers $auth $api {title: $"($title) (sys host | get hostname)", key: $key} | ignore
             true
         } catch {|e| print $"note: forgejo: ssh key ($title) not added: ($e.msg)"; false }
     }
+
     if not ($added | all { $in }) { error make {msg: "forgejo: not every ssh key was added"} }
 }

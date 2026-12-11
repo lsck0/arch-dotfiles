@@ -19,11 +19,13 @@ def find-cases [work: path]: nothing -> nothing {
     git-quiet -C ($work | path join a) submodule add ($work | path join group b.git) sub
     let got = repository-find-under $work 2 | update dir { path relative-to $work }
     let wants = [[dir kind]; [a checkout] [group/b.git bare] [wt worktree]]
+
     assert equal $got $wants $"found ($got | to nuon)"
 }
 
 def main [] {
     tmp-dir-run {|work| find-cases $work }
+
     let cases = [
         [spec url name];
         ["user/repo" "https://github.com/user/repo.git" "repo"]
@@ -40,6 +42,7 @@ def main [] {
         ["user/.github" "https://github.com/user/.github.git" ".github"]
         ["" null null]
     ]
+
     for c in $cases {
         let url = repository-url $c.spec
         assert equal $url $c.url $"($c.spec): url ($url | to nuon), wants ($c.url | to nuon)"

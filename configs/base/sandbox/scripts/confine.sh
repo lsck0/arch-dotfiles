@@ -12,12 +12,15 @@ case ${1:-} in
         ;;
     --) shift ;;
 esac
+
 if [ $# -eq 0 ]; then
     echo "$USAGE" >&2
     exit 2
 fi
+
 unit=confine-${1##*/}-$$
 scope=$unit-caller.scope
+
 # service in a scope: scopes reject sandboxing, --wait alone survives ctrl-c; no NoNewPrivileges (blocks apparmor cx/px)
 exec systemd-run --user --scope --quiet "--unit=$scope" -- \
     systemd-run --user --pipe --wait --quiet --collect --same-dir "--unit=$unit.service" "--slice=$SLICE" \

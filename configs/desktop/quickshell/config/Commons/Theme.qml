@@ -64,14 +64,17 @@ QtObject {
 
   function knobValues(parsed) {
     var out = {}
+
     for (const key in knobs) {
       const [section, fallback, min, max, integer] = knobs[key]
       const n = clampNumber((parsed[section] || {})[key], fallback, min, max)
       out[key] = integer ? Math.round(n) : n
     }
+
     out.backgroundValueMax = Math.max(out.backgroundValueMin, out.backgroundValueMax)
     const brackets = (parsed.fx || {}).cornerBrackets
     out.cornerBrackets = brackets === undefined || !!brackets
+
     return out
   }
 
@@ -97,10 +100,12 @@ QtObject {
       console.warn("theme.json parse failed, keeping previous theme:", e)
       return
     }
+
     if (!Util.isPlainObject(parsed)) {
       console.warn("theme.json is not an object, keeping previous theme")
       return
     }
+
     values = knobValues(parsed)
     revision++
   }

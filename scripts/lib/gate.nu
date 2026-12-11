@@ -67,23 +67,28 @@ const UNIT_EXT = '\.(service|timer|socket|path|target|mount|automount|slice)$'
 
 def lint-layout []: nothing -> list<string> {
     let configs = $REPO | path join configs
+
     # a deletion not yet staged is still listed: only files on disk have a shape to check
     let tracked = ^git -C $configs ls-files -z | split row (char nul) | where $it != "" and not ($it | str starts-with $"($SECRETS_GROUP)/")
         | where {|f| $configs | path join $f | path exists }
+
     # every dir with a mod.nu, and every dir between a group and a nested module
     let modules = $tracked | where ($it | path basename) == "mod.nu" | each { path dirname }
     let homes = $modules | each {|m| $m | path split | drop | skip 1 | enumerate | each {|p| $m | path split | first ($p.index + 2) | path join } } | flatten
     let dirs = $modules ++ $homes | uniq
+
     $tracked | each {|f|
         let home = $dirs | where {|d| $f | str starts-with $"($d)/" } | sort-by { str length } | last
         if $home == null { return null }
         let top = $f | path relative-to $home | path split | first
         let is_file = ($f | path relative-to $home | path split | length) == 1
+
         let ok = if $is_file {
             $top in $LAYOUT_FILES or ($top | str ends-with ".test.nu")
         } else {
             $top in $LAYOUT_DIRS or ($"($home)/($top)" in $dirs)
         }
+
         if not $ok { return $"configs/($f): outside the module layout, belongs under config/, services/, scripts/ or test/" }
         # a D-Bus activation file shares the .service suffix and is config the session bus reads
         let dbus = ($f | str ends-with ".service") and (open --raw ($configs | path join $f) | str starts-with "[D-BUS Service]")
@@ -97,30 +102,38 @@ def lint-modules []: nothing -> list<string> {
     let groups = ls $configs | where type == dir | get name | path basename
     let deps = $groups | where {|g| $configs | path join $g dependencies.txt | path exists } | each {|g| [$g (names-read ($configs | path join $g dependencies.txt))] } | into record
     let bad_deps = $deps | items {|g, ds| $ds | where $it not-in $groups | each { $"configs/($g)/dependencies.txt: '($in)' is not a group" } } | flatten
+
     let bad_marks = glob $"($configs)/**/dependencies.txt" --exclude [$"($SECRETS_GROUP)/**"] | each {|df|
         dependency-lines $df | where {|w| ($w | length) > 2 or (($w | length) == 2 and $w.1 != $DEPENDENCY_UNORDERED) }
         | each {|w| $"(rel $df): '($w | str join ' ')', wants a name, then at most ($DEPENDENCY_UNORDERED)" }
     } | flatten
+
     let siblings = glob $"($configs)/*/*/**/dependencies.txt" | each {|df|
         let grp = $df | path relative-to $configs | path split | first
         names-read $df | where {|d| not ($configs | path join $grp $d mod.nu | path exists) } | each { $"(rel $df): '($in)' is no module of configs/($grp)" }
     } | flatten
+
     # a group's `use` of another group or meta dep on one of its modules must be declared; a plain path read is not
     let reach_skip = [base $SECRETS_GROUP]
+
     let undeclared = glob $"($configs)/*/**/*.nu" --exclude [$"($SECRETS_GROUP)/**"] | each {|f|
         let grp = $f | path relative-to $configs | path split | first
         let dir = $f | path dirname
         let text = open --raw $f
+
         let used = $text | parse --regex '(?m)^\s*(?:export )?use (?<p>\.\.?/\S+)' | get p | each {|p|
             let target = $dir | path join $p | path expand --no-symlink
             if ($target | str starts-with $"($configs)/") { $target | path relative-to $configs | path split | first }
         } | compact
+
         let metas = if ($f | path basename) == "mod.nu" {
             $text | parse --regex '(?:deps|reads): \[(?<d>[^\]]*)\]' | get d | split row " " | where $it =~ "/" | each { split row "/" | first }
         } else { [] }
+
         $used ++ $metas | uniq | where {|h| $h != $grp and $h not-in $reach_skip and $h in $groups and $h not-in ($deps | get --optional $grp | default []) }
         | each {|h| $"(rel $f): reaches configs/($h), which configs/($grp)/dependencies.txt does not name" }
     } | flatten
+
     $bad_deps ++ $bad_marks ++ $siblings ++ $undeclared
 }
 
@@ -133,22 +146,28 @@ def mod-files []: nothing -> list<path> {
 def lint-layers []: nothing -> list<string> {
     let mods = mod-files
     let verb_body = $"\(?ms\)^export def \(?:--\\S+ \)*\(?<verb>($VERBS | str join '|')\) \\[.*?^\\}"
+
     let verbs = $mods | each {|f|
         let text = open --raw $f
+
         $text | parse --regex $"\(?<body>($verb_body)\)" | each {|m|
             let line = ($text | split row $m.body | first | lines | length) + 1
             let body = $m.body | lines | where not ($it | str trim --left | str starts-with "#") | str join "\n"
             let fact = $body | parse --regex $NU_USER_FACT | get --optional 0.capture0
+
             [
                 (if $m.verb == "system" and $fact != null { $"(rel $f):($line): '($fact)' in the system verb, a user fact belongs in link" })
                 (if $m.verb != "system" and (unquote $body {|q| false }) =~ $SUDO { $"(rel $f):($line): sudo in the ($m.verb) verb, move it to system" })
             ] | compact
         } | flatten
     } | flatten
+
     let marker = ["is_" "personal"] | str join
+
     # git grep over the walk's files (tracked and untracked, not ignored), binaries skipped: the wallpapers are 250 MB
     let personal = ^git -C $REPO grep --untracked -l -I -F $marker -- . $":!($SUBMODULE)" $":!($WALK_EXCLUDE)"
         | complete | get stdout | lines | each { $"($in): ($marker), use profile-has or a machine fact" }
+
     $verbs ++ $personal
 }
 
@@ -175,20 +194,24 @@ const MODULE_CONSTS = [meta options]
 # A mod.nu exports only verbs, hooks, the engine's consts, its own steps and names other modules import.
 def lint-exports []: nothing -> list<string> {
     let mods = mod-files
+
     let imported = glob $"($REPO)/{configs,scripts}/**/*.nu" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | each {|f|
         open --raw $f | parse --regex 'use \S*mod\.nu \[(?<names>[^\]]*)\]' | get names | split row " " | where $it != ""
     } | flatten | uniq
+
     $mods | each {|f|
         let text = open --raw $f
         let steps = $text | parse --regex 'step "?(?<name>[a-z0-9-]+)' | get name
         let barriers = $text | parse --regex 'barrier: \{run: (?<name>[a-z0-9-]+)' | get name
         let allowed = $VERBS ++ $HOOKS ++ $MODULE_CONSTS ++ $steps ++ $barriers ++ $imported
+
         $text | lines | enumerate | where ($it.item | str starts-with "export ") | each {|l|
             let names = if ($l.item | str starts-with "export use ") {
                 $l.item | parse --regex '\[(?<names>[^\]]*)\]' | get --optional 0.names | default "*" | split row " " | where $it != ""
             } else {
                 $l.item | parse --regex '^export (?:def(?: --\S+)*|alias|extern|const) "?(?<name>[A-Za-z0-9_-]+)' | get name
             }
+
             $names | where $it not-in $allowed | each {|name|
                 $"(rel $f):($l.index + 1): export ($name) is no verb \(($VERBS | str join ' ')\), step or import; make it a plain def or const"
             }
@@ -199,6 +222,7 @@ def lint-exports []: nothing -> list<string> {
 def lint-sync []: nothing -> list<string> {
     let files = glob $"($REPO)/configs/**/*.{sh,nu,py}" --exclude $SECRETS_DATA | append (glob $"($REPO)/scripts/**/*.{sh,nu}")
         | append [($REPO | path join bootstrap.sh)]
+
     $files | where ($it | path exists) | each {|f|
         code-lines $f | where ($it.line | str contains "/sync") | each {|l|
             let code = unquote ($l.line | split row " #" | first) {|q| $q =~ $SYNC_PATH }
@@ -216,12 +240,15 @@ const RC_GUARD = '^(def --wrapped )?sudo-at-terminal\b'
 
 def lint-rc-escalation []: nothing -> list<string> {
     let dropins = glob ($REPO | path join $RC_DROPINS) --exclude $SECRETS_DATA
+
     $RC_FILES | each {|f| $REPO | path join $f } | append $dropins | uniq | where ($it | path exists) | each {|f|
         let raw = open --raw $f | lines
+
         let guards = $raw | enumerate | where ($it.item =~ $RC_GUARD) | each {|g|
             let end = $raw | enumerate | skip ($g.index + 1) | where ($it.item | str starts-with "}") | get --optional 0.index
             {first: ($g.index + 1), last: ($end | default ($raw | length) | $in + 1)}
         }
+
         code-lines $f | where {|l| $l.line =~ $RC_ESCALATE and not ($guards | any {|g| $l.n >= $g.first and $l.n <= $g.last }) }
         | each {|l| $"(rel $f):($l.n): escalates outside sudo-at-terminal, an agent's shell would reach root through it" }
     } | flatten
@@ -238,12 +265,15 @@ const GROUP_FILES = [AGENTS.md dependencies.txt]
 export def lint-stray [repo: path = $REPO]: nothing -> list<string> {
     let files = ^git -C $repo ls-files --cached --others --exclude-standard -z | split row (char nul)
         | where {|f| $f != "" and ($repo | path join $f | path exists) }
+
     $files | each {|f|
         let parts = $f | split row "/"
+
         let stray = match ($parts | length) {
             1 => ($f not-in $ROOT_FILES and $f not-in $ROOT_DIRS)
             _ => (($parts.0 not-in $ROOT_DIRS) or ($parts.0 == configs and $f != $SUBMODULE and (($parts | length) == 2 or (($parts | length) == 3 and $parts.2 not-in $GROUP_FILES))))
         }
+
         if $stray { $"($f): not a file of the repo's layout, a tool's leftover? remove it or add it where it belongs" }
     } | compact
 }
@@ -272,22 +302,27 @@ export def interpolation-words-find [text: string, known: list<string>]: nothing
     mut depth = 0
     mut previous = ""
     mut words = []
+
     for token in (ast --flatten $text) {
         if $token.shape == shape_string_interpolation {
             $depth = if ($token.content | str starts-with "$") { $depth + 1 } else { $depth - 1 }
         } else if $token.shape == shape_external and $depth > 0 and not ($previous | str ends-with "^") and $token.content not-in $known {
             $words = $words | append {start: $token.span.start, name: $token.content}
         }
+
         $previous = $token.content
     }
+
     if ($words | is-empty) { return [] }
     let bytes = $text | into binary
+
     $words | each {|w| {n: ($bytes | first $w.start | decode utf-8 | split row "\n" | length), name: $w.name} }
 }
 
 def lint-interpolation []: nothing -> list<string> {
     let files = walk | where { nu-script $in } | each {|f| {file: $f, text: (open --raw $f)} }
     let defined = $files | each { $in.text | parse --regex $NU_DEFINED | get name } | flatten | uniq
+
     $files | par-each {|f|
         interpolation-words-find $f.text $defined | each {|w| $"(rel $f.file):($w.n): \(($w.name)\) in an interpolated string runs as a command; call an external with ^, write a literal paren as \\\( \\\)" }
     } | flatten
@@ -316,6 +351,7 @@ def nu-script [path: path]: nothing -> bool {
 export def patterns-find [text: string, patterns: table<pattern: string, why: string>]: nothing -> table<n: int, why: string> {
     let hits = $patterns | where {|p| $text =~ $"\(?m\)($p.pattern)" }
     if ($hits | is-empty) { return [] }
+
     $text | lines | enumerate | where not ($it.item | str trim --left | str starts-with "#") | each {|l|
         $hits | where {|p| $l.item =~ $p.pattern } | each {|p| {n: ($l.index + 1), why: $p.why} }
     } | flatten
@@ -350,11 +386,13 @@ const WRAPPED_MAIN = '^\s*(?:export )?def (?:--[\w-]+ )*--wrapped (?:--[\w-]+ )*
 # argv, so such a parameter refuses a bare true, false or null before main runs (`dot set x false`).
 export def wrapped-typed-find [text: string]: nothing -> list<int> {
     let lines = $text | lines
+
     $lines | enumerate | where {|l| $l.item =~ $WRAPPED_MAIN } | each {|l|
         let after = $lines | skip $l.index | each { str replace --regex '\s#.*$' '' } | str join "\n"
         let signature = $after | parse --regex '(?s)\[(?<s>[^\]]*)\]' | get --optional 0.s | default ""
         # a flag's name follows -- and is skipped; a positional's or the rest's follows a blank, a comma or the bracket
         let typed = $signature | parse --regex '(?:^|[\s,\[])(?:\.\.\.)?[a-z_][\w-]*\??\s*:\s*(?<type>[a-z]\w*)' | where type != any
+
         if ($typed | is-not-empty) { $l.index + 1 }
     } | compact
 }
@@ -375,6 +413,7 @@ def lint-self-depth []: nothing -> list<string> {
             let dir = $f | path dirname --num-levels ($hit.n | into int)
             let join = $hit.rest | parse --regex '^\s*\|\s*path join (?<p>[\w./ -]+?)\s*(?:\||$)' | get --optional 0.p
             let ok = if $join == null { $dir == $REPO } else { $dir | path join ...($join | split row " ") | path exists }
+
             if $ok { null } else { $"(rel $f):($l.n): --num-levels ($hit.n) climbs to (rel $dir), not the repo root" }
         } | compact
     } | flatten
@@ -393,12 +432,14 @@ export def linked-scripts []: nothing -> list<path> {
     mod-files | each {|f|
         let dir = $f | path dirname
         let text = open --raw $f
+
         code-lines $f | where ($it.line =~ '\blink-commands\b') | each {|l|
             let args = $l.line | split row "link-commands" | last
             let literals = $args | parse --regex '(?:^|[\s(])(?<f>[\w./-]+\.(?:nu|sh))\b' | get f | each {|n| $dir | path join $n }
             let vars = $args | parse --regex '\$(?<v>[a-z_][a-z0-9_]*)' | get v
             let lets = $vars | each {|v| $text | parse --regex $"\(?m\)^\\s*let ($v) = glob '?\(?<g>[^'\\s\)]+\)" | get g } | flatten
             let globs = $args | parse --regex "glob '?(?<g>[^'\\s)]+)" | get g | append $lets | each {|g| glob ($dir | path join $g) } | flatten
+
             $literals ++ $globs
         } | flatten
     } | flatten | where {|p| ($p | path exists) and ($p | path basename) != "mod.nu" and not ($p =~ '\.test\.(nu|sh)$') } | uniq | sort
@@ -449,14 +490,17 @@ def fail-closed-scope [lines: list<string>, index: int]: nothing -> list<string>
     let indent = {|l| ($l | str length) - ($l | str trim --left | str length) }
     mut limit = do $indent ($lines | get $index)
     mut scope = [($lines | get $index)]
+
     for i in (seq ($index - 1) -1 0) {
         if $limit == 0 { break }
         let line = $lines | get $i
         let at = do $indent $line
+
         if ($line | str trim) == "" or $at >= $limit { continue }
         $scope = $scope | append $line
         $limit = if ($line | str trim --left | str starts-with "}") { $at + 1 } else { $at }
     }
+
     $scope
 }
 
@@ -465,19 +509,24 @@ def fail-closed-gated [file: record, unit: string, gate: string]: nothing -> lis
     let lines = $file.text | lines | each { fail-closed-code $in }
     let code = $lines | str join "\n"
     let scalars = $code | parse --regex $FAIL_CLOSED_CONST | each {|c| {name: $c.name, values: [$c.value]} }
+
     let lists = $code | parse --regex $FAIL_CLOSED_LIST
         | each {|c| {name: $c.name, values: ($c.values | split row --regex '\s+' | where $it != "" | str trim --char '"')} }
+
     let consts = $scalars ++ $lists
     let lets = $code | parse --regex $FAIL_CLOSED_LET | each {|l| [$l.name $l.value] } | into record
     let names = $consts | where $unit in $it.values | each { $"\\$($in.name)\\b" }
     let unit_re = [($unit | str replace --all "." '\.')] ++ $names | str join "|"
     let gate_re = $"\(which\\s+['\"]?|/usr/bin/|/bin/|id -u\\s+\)($gate)\\b"
+
     $lines | enumerate | where {|l| $l.item =~ $FAIL_CLOSED_OFF } | each {|l|
         let scope = fail-closed-scope $lines $l.index | str join "\n"
         let read = $scope | parse --regex '\$(?<v>[a-z_][a-z0-9_-]*)' | get v | uniq | each {|v| $lets | get --optional $v } | compact
+
         let resolved = $consts | reduce --fold ([$scope] ++ $read | str join "\n") {|c, acc|
             $acc | str replace --all --regex $"\\$($c.name)\\b" ($c.values | str join " ")
         }
+
         if $scope =~ $unit_re and $resolved =~ $gate_re {
             $"($file.file):($l.index + 1): switches ($unit) off when ($gate) is missing, which fails open; keep it on, its escape route fetches ($gate)"
         }
@@ -491,10 +540,13 @@ export def fail-closed-find [repo: path, files: table<file: string, text: string
         let text = if ($path | path exists) { open --raw $path } else { "" }
         if not ($text =~ $e.escape) { $"($e.file): lost ($e.unit)'s escape route, wants a match for ($e.escape)" }
     } | compact
+
     let gates = $FAIL_CLOSED | select unit gate | uniq
+
     let off = $files | each {|f|
         $gates | where {|g| $f.text | str contains $g.unit } | each {|g| fail-closed-gated $f $g.unit $g.gate } | flatten
     } | flatten
+
     $lost ++ $off
 }
 
@@ -531,6 +583,7 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
     let cache = mktemp --directory --tmpdir dot-test-cache-XXXXXX
     # the tests' own temp files: a child a test kills on purpose (a timeout case) never removes its mktemp
     let tmp = mktemp --directory --tmpdir dot-test-tmp-XXXXXX
+
     let runs = glob $"($REPO)/{configs,themes,scripts,skills}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
     | par-each --keep-order --threads (jobs) {|t|
         # null in: an external in each would otherwise read the test's own path as stdin
@@ -541,8 +594,10 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
                 null | ^bash $t | complete
             }
         }
+
         if $run.exit_code != 0 { {finding: $"(rel $t): failed\n($run.stdout + $run.stderr | str trim --right)"} } else { {notes: (test-warnings $run.stderr)} }
     }
+
     rm --recursive --force $cache $tmp
     {findings: ($runs | get --optional finding | compact), notes: ($runs | get --optional notes | compact | flatten)}
 }
@@ -555,6 +610,7 @@ export def gate-lint []: nothing -> record<findings: list<string>, notes: list<s
         {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest } {|| lint-interpolation }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
+
     let tests = unit-tests
     {findings: (($lints | par-each --keep-order {|lint| do $lint } | flatten) ++ $tests.findings), notes: $tests.notes}
 }
@@ -579,6 +635,7 @@ def nu-check [files: list<string>]: nothing -> list<string> {
     $files | par-each {|f|
         let run = do { cd $REPO; ^nu --no-config-file -I ($REPO | path join scripts lib) --ide-check 50 $f } | complete
         let bytes = open --raw ($REPO | path join $f) | into binary
+
         $run.stdout + $run.stderr | lines | each {|l| try { $l | from json } catch { null } } | compact
         | where {|d| $d.severity? == "Error" }
         | each {|d|
@@ -594,11 +651,13 @@ def qml-reexport-overlay [root: path]: nothing -> nothing {
         let dir = $qmldir | path dirname
         let lines = open --raw $qmldir | lines
         let own = $lines | where $it starts-with "typeinfo " | each {|l| $dir | path join ($l | split row " " | last) }
+
         if ($own | any {|t| (open --raw $t) =~ 'Component \{' }) { return }
         let sub = $lines | where $it starts-with "import " | each { split row " " | get 1 } | get --optional 0
         if $sub == null { return }
         let sub_dir = $QML_DIR | path join ...($sub | split row ".")
         let types = glob ($sub_dir | path join *.qmltypes) | get --optional 0
+
         if $types == null { return }
         let into = $root | path join ($dir | path relative-to $QML_DIR)
         mkdir $into
@@ -615,6 +674,7 @@ def qml-lint [files: list<string>]: nothing -> list<string> {
         qml-reexport-overlay $overlay
         ^$QMLLINT -I $overlay -I $root --json - ...($files | each {|f| $REPO | path join $f }) | complete
     }
+
     let report = try { $run.stdout | from json } catch { return [$"qmllint: ($run.stderr | str trim | default --empty 'no json report')"] }
     $report.files | each {|f| $f.warnings | where type != info | each {|w| $"(rel $f.filename):($w.line? | default 0):($w.column? | default 0): ($w.message | lines | first) [($w.id? | default $w.type)]" } } | flatten
 }
@@ -638,6 +698,7 @@ export def gate-tools [apply: bool]: nothing -> record {
     let stylua_cfg = [--config-path ($FMT_DIR | path join stylua.toml)]
     let prettier_cfg = [--config ($FMT_DIR | path join prettierrc.json)]
     let output_lines = {|run| $run.stdout | lines | where ($it | str trim | is-not-empty) }
+
     # each tool's files, its fix (null: it only checks) and its check, both run only where it is installed
     let tools = [
         [tool files fix check];
@@ -665,12 +726,16 @@ export def gate-tools [apply: bool]: nothing -> record {
         [$QMLLINT (do $pick [qml]) null {|files| qml-lint $files }]
         [nu (do $pick [nu]) null {|files| nu-check $files }]
     ] | where ($it.files | is-not-empty) | insert installed {|t| which $t.tool | is-not-empty }
+
     let notes = $tools | where not installed | each { $"($in.tool): not installed, ($in.files | length) file\(s\) left untouched" }
     let installed = $tools | where installed
+
     if $apply { $installed | where fix != null | each {|t| do $t.fix $t.files | ignore } | ignore }
+
     let errexit = $sh | where {|f| ($f | str starts-with "scripts/") and (succeeds test -x ($REPO | path join $f)) }
         | where {|f| let t = open --raw ($REPO | path join $f); not ($t =~ '(?m)^set -euo pipefail\b' or $t =~ '(?m)^# no-errexit: \S') }
         | each { $"($in): executable without 'set -euo pipefail' \(or a '# no-errexit: <reason>' line\)" }
+
     {findings: (($installed | each {|t| do $t.check $t.files } | flatten) ++ $errexit), notes: $notes}
 }
 
@@ -680,9 +745,11 @@ def palette-expect [theme: path]: nothing -> list {
     let bg = $raw | palette condition-bg
     let fg = $c.special.foreground | palette hex-to-rgb
     let slots = [$c.special.foreground] ++ (0..15 | each {|i| $c.colors | get $"color($i)" })
+
     [($bg | palette rgb-to-hex) ($raw | palette is-light) ($bg | palette shade 0.045 | palette rgb-to-hex) (palette mix $bg $fg 0.12 | palette rgb-to-hex)] ++ ($slots | each {|s|
         let rgb = $s | palette hex-to-rgb
         let hsv = $rgb | palette rgb-to-hsv
+
         [
             ($rgb | palette readable-on $bg | palette rgb-to-hex) ($rgb | palette readable-on $bg --ratio 7 | palette rgb-to-hex)
             ($rgb | palette tone-map | palette rgb-to-hex) ($rgb | palette vivify 0.45 0.55 | palette rgb-to-hex)
@@ -723,22 +790,29 @@ export def gate-palette []: nothing -> record {
     let nu_side = {synced: (palette palette-js-sync), expected: ($themes | each { palette-expect $in })}
     let sync = if $nu_side.synced { [] } else { [$"($PALETTE_JS): constants block is stale, run ($PALETTE_NU) js --write"] }
     let qml = which qml6 | get --optional 0.path | default "/usr/lib/qt6/bin/qml"
+
     if not ($qml | path exists) { return {findings: $sync, notes: ["qml6: not installed, palette.nu against Palette.js not compared"]} }
+
     let run = tmp-dir-run {|dir|
         let probe = $dir | path join probe.qml
         $PALETTE_PROBE_QML | str replace "@JS@" $"file://($REPO | path join $PALETTE_JS)" | str replace "@INPUTS@" ($themes | each { open $in } | to json --raw) | save $probe
         with-env {QT_QPA_PLATFORM: offscreen, QT_FORCE_STDERR_LOGGING: "1"} { ^timeout $PALETTE_TIMEOUT_S $qml $probe | complete }
     }
+
     let line = $run.stderr | lines | where ($it | str contains "qml: probe ") | get --optional 0
     if $line == null { return {findings: ($sync ++ [$"palette: Palette.js probe failed:\n($run.stderr | str trim)"]), notes: []} }
     let got = $line | split row "qml: probe " | last | from json
+
     let diffs = $PALETTE_THEMES | enumerate | each {|t|
         let want = $nu_side.expected | get $t.index
         let have = $got | get $t.index
+
         if $want == $have { return null }
         let at = $want | zip $have | enumerate | where {|p| $p.item.0 != $p.item.1 } | get --optional 0
         let detail = if $at == null { $"length: palette.nu ($want | length) != Palette.js ($have | length)" } else { $"($at.index): palette.nu ($at.item.0 | to json --raw) != Palette.js ($at.item.1 | to json --raw)" }
+
         $"palette: palette.nu and Palette.js differ on ($t.item), first at probe entry ($detail)"
     } | compact
+
     {findings: ($sync ++ $diffs), notes: []}
 }

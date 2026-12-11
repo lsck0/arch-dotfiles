@@ -72,19 +72,23 @@ def run-graph [graph: record]: nothing -> list<string> {
     } catch {|e|
         error make {msg: $"comfy-gen: ComfyUI did not take the job at ($URL) \(systemctl --user status comfyui.socket\): ($e.msg)"}
     }
+
     let id = $queued.prompt_id
     let deadline = (date now) + $TIMEOUT
     mut entry: any = null
+
     while $entry == null {
         if (date now) > $deadline { error make {msg: $"comfy-gen: no result after ($TIMEOUT)"} }
         sleep $POLL
         let found = http get $"($URL)/history/($id)" | get --optional $id
         if $found != null and ($found.status?.completed? == true or $found.status?.status_str? == "error") { $entry = $found }
     }
+
     if $entry.status.status_str == "error" {
         let why = $entry.status.messages | where {|m| $m.0 == execution_error } | get --optional 0.1.exception_message
         error make {msg: $"comfy-gen: ComfyUI failed: ($why | default 'see journalctl --user -u comfyui')"}
     }
+
     $entry.outputs | values | each {|o| $o | values | flatten } | flatten
     | where {|f| ($f | describe | str starts-with record) and $f.filename? != null }
     | each {|f| output-dir | path join $f.subfolder $f.filename }
@@ -117,6 +121,7 @@ def "main texture" [
     let name = $"(slug $text)-(date now | format date $STAMP_FORMAT)"
     let raw = run-graph (flux-graph $"($text), ($TEXTURE_STYLE)" $size $size $"textures/($name)/raw") | first
     let dir = $raw | path dirname
+
     ^(python) ($HERE | path join pbr-maps.py) $raw $dir
     rm $raw
     emit {
@@ -133,25 +138,31 @@ def "main 3d" [
 ]: nothing -> nothing {
     let text = $source | str join " "
     let given = ($source | length) == 1 and ($text | path expand | path exists)
+
     let image = if $given { $text | path expand } else {
         status $"reference image: ($text)"
         run-graph (flux-graph $"($text), ($OBJECT_STYLE)" $SIZE_DEFAULT_PX $SIZE_DEFAULT_PX $"3d/(slug $text)-ref") | first
     }
+
     # flux still loaded makes comfyui's free_memory fail loading hunyuan (IndexError in model_management): unload first
     let free = {unload_models: true, free_memory: true}
+
     try { http post --content-type application/json $"($URL)/free" $free | ignore } catch {|e|
         print --stderr $"comfy-gen: models not unloaded, hunyuan may fail to load: ($e.msg)"
     }
     # LoadImage reads ComfyUI's input dir; the recentred copy there needs no upload
     let input = xdg data comfyui input
+
     mkdir $input
     let staged = $"comfy-gen-(date now | format date $STAMP_FORMAT)-($image | path parse | get stem).png"
     ^(python) ($HERE | path join object-prep.py) $image ($input | path join $staged)
     status "mesh: Hunyuan3D 2.1"
     let label = if $given { $image | path parse | get stem | slug $in } else { slug $text }
+
     let mesh = try {
         run-graph (hunyuan-graph $staged $"3d/($label)") | where ($it | str ends-with ".glb") | first
     } catch {|e| rm --force ($input | path join $staged); error make $e }
+
     rm --force ($input | path join $staged)
     if $open { ^uwsm-app -- blender --python-expr $"import bpy; bpy.ops.wm.read_homefile\(use_empty=True\); bpy.ops.import_scene.gltf\(filepath=r'($mesh)'\)" }
     emit {mesh: $mesh, reference: $image} $json

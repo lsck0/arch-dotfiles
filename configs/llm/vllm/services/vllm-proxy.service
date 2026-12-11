@@ -8,17 +8,6 @@ Type=simple
 Sockets=vllm.socket
 TimeoutStartSec=10min
 DynamicUser=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-NoNewPrivileges=yes
-ProtectKernelTunables=yes
-ProtectKernelLogs=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictSUIDSGID=yes
-RestrictRealtime=yes
-LockPersonality=yes
 ExecStartPre=-+/usr/local/bin/vllm-wait-ready vllm.service http://127.0.0.1:8001/v1/models 9min 8000
 # without a running vllm it closes the waiting clients and exits soon, so the next request checks the vram again
 ExecStart=/usr/bin/sh -c 'idle=@IDLE_MIN@min; systemctl is-active --quiet vllm.service || idle=@IDLE_DOWN@; \

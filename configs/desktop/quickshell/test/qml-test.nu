@@ -6,6 +6,7 @@ const RUNNER = "/usr/lib/qt6/bin/qmltestrunner"
 # fills first with what the tests import; the runner's exit code and its whole output.
 export def qml-test-run [tests: record, stage: closure]: nothing -> record<exit_code: int, output: string> {
     let dir = mktemp --directory
+
     # remove the temp dir whether the run succeeds or a step throws
     let outcome = try {
         do $stage $dir
@@ -13,7 +14,9 @@ export def qml-test-run [tests: record, stage: closure]: nothing -> record<exit_
         let run = with-env {QT_QPA_PLATFORM: offscreen} { ^$RUNNER -import $dir -input $dir } | complete
         {exit_code: $run.exit_code, output: ($run.stdout + $run.stderr)}
     } catch {|e| {failed: $e.msg} }
+
     rm --recursive --force $dir
     if ($outcome | get --optional failed) != null { error make {msg: $outcome.failed} }
+
     $outcome
 }

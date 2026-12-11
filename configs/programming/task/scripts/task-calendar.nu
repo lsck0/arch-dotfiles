@@ -33,6 +33,7 @@ def event-on-day [event: record, date: string, today: string]: nothing -> bool {
         let end = $event.end? | default "" | str substring 0..9
         return ($start == $date or ($start <= $date and $date < $end))
     }
+
     let start = start-date $event
     let running = $date == $today and $start < $date and (try { ($event.end | into datetime) > (date now) } catch { false })
     $start == $date or $running
@@ -41,6 +42,7 @@ def event-on-day [event: record, date: string, today: string]: nothing -> bool {
 # Events over `days`, each on its first day; a day whose view failed takes its events from `fallback` (the cache).
 def days-events [days: list<record>, views: list<record>, fallback: list<record>]: nothing -> list<record> {
     let today = date now | format date "%F"
+
     $days | each {|day|
         let view = $views | where {|v| $v.day?.date? == $day.date } | get --optional 0
         let events = if $view == null { $fallback } else { $view.day.events }
@@ -56,23 +58,31 @@ def "main events" [] {
     let cache = xdg cache $CACHE_FILE
     let cached = try { open $cache | get events } catch { [] }
     let days = view-days
+
     let views = $VIEWS | par-each --keep-order {|name|
         let url = $"($feed | str trim --right --char '/')/($name)"
-        try { ^curl -sSf --connect-timeout $CONNECT_TIMEOUT_S --max-time $FETCH_TIMEOUT_S $url | from json } catch { null }
+        # the url holds the device's feed token: on stdin as curl config, never in argv where any uid reads /proc
+        let config = $"url = ($url | to json)\n"
+        let fetch = [-sSf --connect-timeout $CONNECT_TIMEOUT_S --max-time $FETCH_TIMEOUT_S -K -]
+        try { $config | ^curl ...$fetch | from json } catch { null }
     } | compact
+
     let events = days-events $days $views $cached
     # just past midnight the feed's day.json can still be yesterday: views are matched to days by their own date
     let today_view = $views | where {|v| $v.day?.date? == $days.0.date } | get --optional 0
+
     if $today_view == null {
         # today's events are the cache's: it stays as it is, so its age stays the age of the last good answer
         let as_of = try { ls $cache | get 0.modified | format date "%+" } catch { null }
         {events: $events, stale: true, as_of: $as_of} | to json --raw | print
         return
     }
+
     mkdir ($cache | path dirname)
     {events: $events} | to json --raw | save --force $cache
     let generated = try { $today_view.generated_at | into datetime } catch { null }
     let stale = $generated != null and ((date now) - $generated) > $FEED_STALE_AFTER
+
     {events: $events, stale: $stale, as_of: (if $stale { $today_view.generated_at } else { null })} | to json --raw | print
 }
 

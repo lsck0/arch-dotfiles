@@ -18,6 +18,7 @@ const SHORTCUT_SOURCE = "/usr/lib/steam/steam.desktop"
 def links-missing []: nothing -> list<record> {
     let steam = steam-root
     let runtime = [ubuntu12_64 steamrt64] | all {|d| $steam | path join $d | path exists }
+
     if not $runtime or not ($MILLENNIUM_LIB | path exists) { return [] }
     $LINKS | each {|l| {source: $l.source, target: ($steam | path join $l.target)} }
     | where {|l| ($l.target | path type) != symlink or (^readlink $l.target | str trim) != $l.source }
@@ -27,6 +28,7 @@ def links-missing []: nothing -> list<record> {
 def stale-link [millennium: bool]: nothing -> list<path> {
     let steam = steam-root
     let targets = if $millennium { [$STALE] } else { $LINKS.target | append $STALE }
+
     $targets | each {|t| $steam | path join $t } | where ($it | path type) == symlink | where {|t|
         let source = ^readlink $t | str trim
         [$MILLENNIUM_LIB $"/run/host($MILLENNIUM_LIB)"] | any {|lib| $source | str starts-with $"($lib)/" }
@@ -38,6 +40,7 @@ def shortcuts-steam []: nothing -> list<path> {
     if not ($SHORTCUT_SOURCE | path exists) { return [] }
     let desktop = try { ^xdg-user-dir DESKTOP | str trim } catch { "" }
     let source = open --raw $SHORTCUT_SOURCE
+
     [$desktop ($nu.home-dir | path join Desktop)] | where $it != "" | uniq | each { path join steam.desktop }
     | where {|s| ($s | path type) == file and (open --raw $s) == $source }
 }

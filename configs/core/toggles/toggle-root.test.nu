@@ -19,6 +19,7 @@ def injections [marker: path]: nothing -> list<list<string>> {
 def helper-refuses []: nothing -> nothing {
     let work = mktemp --directory
     let marker = $work | path join evaluated
+
     let unrefused = injections $marker | where {|argv|
         let run = ^$HELPER ...$argv | complete
         let evaluated = $marker | path exists
@@ -26,6 +27,7 @@ def helper-refuses []: nothing -> nothing {
         $evaluated or $run.exit_code == 0
     }
     rm --recursive $work
+
     assert equal $unrefused [] "argv evaluated or accepted"
     let main_plain = (open --raw $HELPER) =~ '(?m)^def main \[\.\.\.args: string\] \{$'
     assert $main_plain "main must stay `def main [...args: string]`: --wrapped or a flag makes nu evaluate arguments as root"
@@ -42,6 +44,7 @@ def rule-verbs [name: string]: nothing -> string {
 def rule-allowlist []: nothing -> nothing {
     let unprompted = rule-verbs VERBS_UNPROMPTED
     let lowering = rule-verbs VERBS_LOWERING
+
     let cases = [
         [verb unprompted lowering];
         ["tlp balanced" true false] ["tlp start" true false] ["wg down" true false] ["vllm on" true false] ["ollama off" true false]
@@ -57,10 +60,12 @@ def rule-allowlist []: nothing -> nothing {
         ["anonsocks rate-on 1 1 1 --x=(id)" false false] ["anonsocks persona-on 64 user.slice/(id)" false false]
         ["anonsocks persona-on 64 /etc" false false] ["portal on --x=$(id)" false false]
     ]
+
     for c in $cases {
         let got = {unprompted: ($c.verb =~ $unprompted), lowering: ($c.verb =~ $lowering)}
         assert equal $got ($c | reject verb) $"rule on '($c.verb)'"
     }
+
     let refuses_rest = (open --raw $RULES | str trim) =~ '(?s)return polkit\.Result\.NO;\n\}\);$'
     assert $refuses_rest "the helper's rule must end by refusing every other command line"
 }
@@ -78,6 +83,7 @@ def rate-cap-listing [dport: string, rate: int, extra: string = ""]: nothing -> 
 
 def rate-cap-compare []: nothing -> nothing {
     let pool = rate-cap-listing "9061-9070" 5
+
     let cases = [
         [listing port last rate want];
         [$pool 9061 9070 5 true] [(rate-cap-listing "9061" 5) 9061 9061 5 true]
@@ -85,6 +91,7 @@ def rate-cap-compare []: nothing -> nothing {
         [(rate-cap-listing "9061-9070" 5 "\t\taccept\n") 9061 9070 5 false]
         [(rate-cap-listing "1-65535" 5) 9061 9070 5 false] ["" 9061 9070 5 false]
     ]
+
     for c in $cases {
         let got = anonsocks-rate-cap-loaded $c.listing $c.port $c.last $c.rate
         assert equal $got $c.want $"rate cap ($c.port)-($c.last) at ($c.rate) against ($c.listing | to nuon)"

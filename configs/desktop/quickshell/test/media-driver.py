@@ -99,13 +99,16 @@ def build(src, out, fetch):
     curl and the lock's media properties lifted out of Lock.qml into a plain QtObject."""
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(src, out)
+
     with open(os.path.join(out, "Ui/HoverPanel.qml"), "w") as f:
         f.write(HOVER_STUB)
+
     media_path = os.path.join(out, "plugins/bar/widgets/Media.qml")
     media = open(media_path).read()
     media, n = re.subn(r"(id: lingerTimer\s+interval: )30000", r"\g<1>%d" % LINGER_MS, media)
     assert n == 1, "Media.qml: lingerTimer interval not found"
     open(media_path, "w").write(media)
+
     state_path = os.path.join(out, "Commons/MediaState.qml")
     state = open(state_path).read()
     state, n = re.subn(r"curl -sfL", fetch, state)
@@ -113,17 +116,20 @@ def build(src, out, fetch):
     state, n = re.subn(r"(?s)(readonly property string artFetchCheck: ).*?(\n  readonly)", r'\1"true"\2', state)
     assert n == 1, "MediaState.qml: art fetch check not found"
     open(state_path, "w").write(state)
+
     lock = open(os.path.join(out, "plugins/lock/Lock.qml")).read()
     m = re.search(
         r"(?ms)^  readonly property var player: \{.*?^  \}\n(?:  readonly property string media\w+:[^\n]*\n)+", lock
     )
     assert m and "mediaText" in m.group(0), "Lock.qml: player and mediaText not found"
+
     with open(os.path.join(out, "plugins/bar/widgets/LockMedia.qml"), "w") as f:
         f.write(
             "import QtQuick\nimport Quickshell.Services.Mpris\nimport qs.Commons\n\nQtObject {\n  id: root\n"
             + m.group(0)
             + "}\n"
         )
+
     with open(os.path.join(out, "shell.qml"), "w") as f:
         f.write(SHELL)
 
@@ -149,6 +155,7 @@ class FakePlayer(dbus.service.Object):
         self.conn = dbus.bus.BusConnection(address)
         self.name = MPRIS + "." + name
         self.bus_name = dbus.service.BusName(self.name, bus=self.conn)
+
         self.root = {
             "Identity": identity,
             "DesktopEntry": desktop,
@@ -158,6 +165,7 @@ class FakePlayer(dbus.service.Object):
             "SupportedUriSchemes": dbus.Array([], signature="s"),
             "SupportedMimeTypes": dbus.Array([], signature="s"),
         }
+
         self.player = {
             "PlaybackStatus": status,
             "Metadata": self.metadata(meta or {}),
@@ -175,6 +183,7 @@ class FakePlayer(dbus.service.Object):
             "LoopStatus": "None",
             "Shuffle": False,
         }
+
         self.calls = []
         super().__init__(self.conn, OBJ)
 
@@ -268,11 +277,13 @@ class Harness:
     def __init__(self, shell_dir):
         self.shell_dir = shell_dir
         self.address = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+
         self.players = {}
         self.lines = queue.Queue()
         self.log = []
         self.state = None
         self.failures = []
+
         self.qs = subprocess.Popen(
             ["quickshell", "--no-color", "-p", shell_dir],
             stdout=subprocess.PIPE,
@@ -280,6 +291,7 @@ class Harness:
             text=True,
             bufsize=1,
         )
+
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -360,20 +372,24 @@ class Harness:
 
     def expect(self, scenario, seconds=SETTLE_S, **want):
         ok = self.wait(lambda s: all(s.get(k) == v for k, v in want.items()), seconds)
+
         if not ok:
             self.fail(scenario, want, {k: self.state.get(k) for k in want} if self.state else None)
             return False
+
         print(f"ok   {scenario}", flush=True)
         return True
 
     def hold(self, scenario, seconds, since=None, **want):
         """want holds for the whole window, not just once; with since, the window ends seconds after that moment"""
         end = (since if since is not None else time.monotonic()) + seconds
+
         while time.monotonic() < end:
             self.pump(0.05)
             if not all(self.state.get(k) == v for k, v in want.items()):
                 self.fail(scenario, want, {k: self.state.get(k) for k in want})
                 return False
+
         print(f"ok   {scenario}", flush=True)
         return True
 
@@ -453,6 +469,7 @@ def fetch_stub(work):
     """a curl stand-in that writes one local image to its -o file, whatever the url"""
     image = cover(work, "fetched", "#3060FF")[len("file://") :]
     path = os.path.join(work, "fetch")
+
     with open(path, "w") as f:
         f.write(f"""#!/bin/sh
 out=
@@ -460,6 +477,7 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && {{ out=$2; shift; }}; shift; done
 sleep {FETCH_DELAY_S}
 cp -- '{image}' "$out"
 """)
+
     os.chmod(path, 0o755)
     return path
 
@@ -484,6 +502,7 @@ def youtube_twins(h):
     and the Image never gets a bare file url"""
     since = len(h.log)
     thumb = cached(YT_LIST_THUMB)
+
     h.clear()
     h.add("spotify", "Spotify", "Paused", SPOTIFY, "spotify")
     h.add("firefox.instance_1_12489", "Mozilla Firefox", "Playing", FIREFOX_BARE, "firefox")
@@ -493,6 +512,7 @@ def youtube_twins(h):
         artUrl=YT_LIST_THUMB,
         artSource=thumb,
     )
+
     h.add("plasma-browser-integration", "Mozilla Firefox", "Playing", PBI_BARE, "firefox")
     h.expect(
         "youtube tab and its pbi twin, both playing, neither with art: the thumbnail",
@@ -500,9 +520,11 @@ def youtube_twins(h):
         artUrl=YT_LIST_THUMB,
         artSource=thumb,
     )
+
     h.status("firefox.instance_1_12489", "Paused")
     h.status("plasma-browser-integration", "Paused")
     h.expect("youtube twins both paused: the thumbnail kept", playing=False, artUrl=YT_LIST_THUMB, artSource=thumb)
+
     h.status("firefox.instance_1_12489", "Playing")
     h.expect(
         "native tab playing, twin paused: the thumbnail",
@@ -512,12 +534,15 @@ def youtube_twins(h):
     )
     h.status("plasma-browser-integration", "Playing")
     h.hold("youtube twins playing again: the thumbnail holds", HOLD_S, artSource=thumb)
+
     h.remove("plasma-browser-integration")
     h.expect("pbi twin gone: the native tab's thumbnail", player=MPRIS + ".firefox.instance_1_12489", artSource=thumb)
+
     h.players["firefox.instance_1_12489"].update(Metadata={k: v for k, v in FIREFOX_BARE.items() if k != "xesam:url"})
     h.expect("tab between videos, no url: no art", artUrl="", artSource="")
     h.players["firefox.instance_1_12489"].update(Metadata=FIREFOX_BARE)
     h.expect("next video: its thumbnail again", artUrl=YT_LIST_THUMB, artSource=thumb)
+
     warnings = art_warnings(h, since)
     if warnings:
         h.fail("youtube twins: no art load warnings", "none", warnings)
@@ -673,12 +698,16 @@ def scenarios(h, work):
         line="Paused Pin :: Pin",
         lock="> Electric Callboy :: Supernova",
     )
+
     h.hold("paused pin stays shown past the linger while something plays", linger + HOLD_S, shown=True)
+
     h.status("spotify", "Paused")
     h.status("spotify", "Playing")
     h.hold("another player starting: pin kept", HOLD_S, pinned=MPRIS + ".mpv", player=MPRIS + ".mpv")
+
     h.ipc("harness", "pin", "")
     h.expect("pin clicked off: the playing one shown", pinned="", player=MPRIS + ".spotify")
+
     h.ipc("harness", "pin", MPRIS + ".vlc")
     h.status("vlc", "Playing")
     h.hold("the pinned player itself starting: pin kept", HOLD_S, pinned=MPRIS + ".vlc", player=MPRIS + ".vlc")
@@ -701,9 +730,11 @@ def scenarios(h, work):
     paused = time.monotonic()
     h.status("mpv", "Paused")
     h.expect("playing to paused: lock line gone at once", playing=False, lock="")
+
     # measured from the pause, which the linger also counts from, so a slow step above never runs the window past it
     h.hold("playing to paused: bar lingers", linger * 0.6, since=paused, shown=True, line="Song A :: Artist A")
     h.expect("playing to paused: bar hides after the linger", shown=False, seconds=linger + SETTLE_S)
+
     h.status("mpv", "Playing")
     h.expect("paused to playing again: shown", shown=True, lock="> Artist A :: Song A")
 
@@ -734,8 +765,10 @@ def scenarios(h, work):
     # an orange that already clears the stroke and text contrast on the default dark background, so it shows unchanged
     orange = cover(work, "orange", ART_ORANGE)
     black = cover(work, "black", "#000000")
+
     h.clear()
     h.expect("no player: theme accent", artAccent="", accent=THEME_ACCENT, themeAccent=THEME_ACCENT)
+
     h.add("mpv", "mpv", "Playing", song("Orange", "Cover", **{"mpris:artUrl": orange}), "mpv")
     h.expect(
         "playing with a coloured cover: accent from the art",
@@ -743,14 +776,17 @@ def scenarios(h, work):
         artAccent=ART_ORANGE.lower(),
         accent=ART_ORANGE.lower(),
     )
+
     h.status("mpv", "Paused")
     h.expect("paused: back to the theme accent", playing=False, artAccent="", accent=THEME_ACCENT)
     h.status("mpv", "Playing")
     h.expect("playing again: the art accent returns", artAccent=ART_ORANGE.lower(), accent=ART_ORANGE.lower())
+
     h.players["mpv"].update(Metadata=song("Black", "Cover", **{"mpris:artUrl": black}))
     h.expect("cover without a colour: theme accent", artUrl=black, artAccent="", accent=THEME_ACCENT)
     h.players["mpv"].update(Metadata=song("Orange", "Cover", **{"mpris:artUrl": orange}))
     h.expect("art accent setup", artAccent=ART_ORANGE.lower())
+
     h.players["mpv"].update(Metadata=meta)
     h.expect("track without art: theme accent", artUrl="", artAccent="", accent=THEME_ACCENT)
 
@@ -774,10 +810,12 @@ def scenarios(h, work):
     h.expect("media key pauses the shown player", playing=False, lock="")
     if "media-pause" not in out:
         h.fail("media key osd payload", "media-pause icon", out)
+
     h.clear()
     h.add("mpv", "mpv", "Paused", song("Title Only", ""), "mpv")
     h.status("mpv", "Playing")
     h.expect("title without artist: no separator", line="Title Only", lock="> Title Only")
+
     h.clear()
     h.add("vlc", "VLC media player", "Playing", {"mpris:trackid": dbus.ObjectPath("/t/1")}, "vlc")
     h.expect("no title: bar names the player, lock empty", shown=True, line="VLC media player", lock="")
@@ -792,13 +830,17 @@ def selection(h, work):
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
     h.add("mpv", "mpv", "Paused", song("Later", "Mpv"), "mpv")
     h.expect("select setup", player=MPRIS + ".spotify")
+
     h.status("mpv", "Playing")
     h.expect("two playing: the one started last", player=MPRIS + ".mpv", line="Later :: Mpv")
+
     h.status("spotify", "Paused")
     h.status("spotify", "Playing")
     h.expect("restarted player: shown again", player=MPRIS + ".spotify", line="Supernova :: Electric Callboy")
+
     h.status("spotify", "Paused")
     h.expect("shown one paused, the other plays: the playing one", player=MPRIS + ".mpv")
+
     h.status("mpv", "Paused")
     h.hold("all paused: the last shown kept", HOLD_S, player=MPRIS + ".mpv")
 
@@ -806,9 +848,11 @@ def selection(h, work):
     h.add("vlc", "VLC media player", "Paused", song("Never Played", "Vlc"), "vlc")
     h.add("mpv", "mpv", "Playing", song("Played", "Mpv"), "mpv")
     h.expect("fallback setup", player=MPRIS + ".mpv")
+
     h.status("mpv", "Paused")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
     h.expect("fallback setup: newcomer plays", player=MPRIS + ".spotify")
+
     h.remove("spotify")
     h.expect(
         "shown player vanishing, all left paused: the one that played last", player=MPRIS + ".mpv", line="Played :: Mpv"
@@ -817,6 +861,7 @@ def selection(h, work):
     h.clear()
     h.add("spotify", "Spotify", "Paused", SPOTIFY, "spotify")
     h.add("obs", "OBS Studio", "Playing", song("Browser Source", "Obs"), "com.obsproject.Studio")
+
     h.add(
         "chromium.instance88469",
         "ZapZap",
@@ -829,6 +874,7 @@ def selection(h, work):
             "mpris:length": dbus.Int64(0),
         },
     )
+
     h.expect(
         "noise: OBS and an idle webview never listed, the paused real player shown",
         players=[MPRIS + ".spotify=2"],
@@ -836,12 +882,14 @@ def selection(h, work):
         playing=False,
         lock="",
     )
+
     h.players["chromium.instance88469"].update(PlaybackStatus="Playing", Metadata=song("Voice Note", "Chat"))
     h.expect(
         "a webview that starts playing media: listed and shown",
         player=MPRIS + ".chromium.instance88469",
         line="Voice Note :: Chat",
     )
+
     youtube_twins(h)
 
 
@@ -853,8 +901,10 @@ def main():
     src, work, group = sys.argv[1], sys.argv[2], sys.argv[3]
     shell_dir = os.path.join(work, "shell")
     build(src, shell_dir, fetch_stub(work))
+
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     h = Harness(shell_dir)
+
     try:
         if not h.wait(lambda s: True, 60):
             raise SystemExit("no STATE from quickshell:\n" + "\n".join(h.log[-60:]))
@@ -862,23 +912,29 @@ def main():
     finally:
         for name in list(h.players):
             h.remove(name)
+
         h.qs.terminate()
+
         try:
             h.qs.wait(5)
         except subprocess.TimeoutExpired:
             h.qs.kill()
+
     invalid = art_sources_invalid(h.log)
     if invalid:
         h.fail("art source only ever empty or a local file", "none other", invalid)
+
     errors = [
         l
         for l in h.log
         if re.search(r"\bERROR\b|TypeError|ReferenceError|is not a type|Unable to assign", l)
         and "pipewire context" not in l
     ]
+
     if errors:
         h.failures.append(("qml errors", "none", errors))
         print("qml errors:\n  " + "\n  ".join(errors[:30]))
+
     print(f"{len(h.failures)} failed")
     sys.exit(1 if h.failures else 0)
 

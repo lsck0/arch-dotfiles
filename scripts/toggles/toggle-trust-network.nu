@@ -19,9 +19,11 @@ def uplink []: nothing -> any {
     let route = ^ip -j -4 route show default | from json
         | where {|r| $r.gateway? != null and ($"/sys/class/net/($r.dev)/device" | path exists) }
         | sort-by {|r| $r.metric? | default 0 } | get --optional 0
+
     if $route == null { return null }
     let mac = ^ip -j neigh show $route.gateway dev $route.dev | from json | get --optional 0.lladdr
     if $mac == null { return null }
+
     {dev: $route.dev, mac: ($mac | str lowercase)}
 }
 
@@ -50,8 +52,10 @@ def store [gateways: list<string>, option: list<string>]: nothing -> any {
     if not (secret-is-plaintext $WITNESS) {
         return (settled (^nu --no-config-file $DOT set --machine $OPTION ($gateways | to nuon) | complete))
     }
+
     # emptied, never deleted (root keeps a secret it is not sent); renamed in, so a concurrent apply never packs half
     $gateways | each { $"($in)\n" } | str join | save-atomic $SECRET --mode 600
+
     if ($option | is-not-empty) {
         settled (^nu --no-config-file $DOT set --machine $OPTION "[]" | complete)
     } else {

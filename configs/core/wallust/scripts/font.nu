@@ -22,6 +22,7 @@ def font-resolve []: record -> record {
     let font = $FONT_DEFAULT | merge $set
     let partner = $MONO_PARTNERS | get --optional $font.family
     let mono = if $partner != null and $partner in (installed) { $partner } else { $font.family }
+
     $font | insert mono $mono | insert scale ($font.ui_size / $UI_SIZE_BASE | math round --precision 2)
 }
 

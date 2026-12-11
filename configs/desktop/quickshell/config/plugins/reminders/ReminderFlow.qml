@@ -96,11 +96,13 @@ Item {
       }
       return
     }
+
     if (root.step === "rename") {
       if (root.renameTarget) run([root.reminderScript, "rename", root.renameTarget.unit, "--", root.filterText.trim()])
       root.reset()
       return
     }
+
     root.remindAt(root.when, root.filterText)
     root.reset()
   }
@@ -121,6 +123,7 @@ Item {
     var bound = Number((root.pomoBounds[key] || {})[side])
     return isFinite(bound) ? bound : fallback
   }
+
   function pomoMin(key) { return root.pomoBound(key, "min", root.pomoFloor) }
   function pomoMax(key) { return root.pomoBound(key, "max", Infinity) }
 
@@ -233,6 +236,7 @@ Item {
 
         Repeater {
           model: chips.presets
+
           Button {
             variant: "chip"
             required property int modelData
@@ -372,13 +376,16 @@ Item {
           width: parent.width
           height: pomoHeader.implicitHeight
           PanelSectionHeader { id: pomoHeader; text: "Pomodoro" }
+
           Row {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Style.spacing.xs
             visible: root.pomo.running
+
             Repeater {
               model: root.pomo.longEvery || 4
+
               Rectangle {
                 required property int index
                 readonly property int done: root.pomo.cycle > 0
@@ -411,6 +418,7 @@ Item {
             style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
             styleColor: Util.alpha(Colors.accent, 0.35)
           }
+
           Label {
             id: pomoPhase
             anchors.left: parent.left
@@ -424,18 +432,21 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: Style.spacing.xs
+
             IconButton {
               iconText: root.pomo.paused ? "\u{f040a}" : "\u{f03e4}"
               tooltipText: root.pomo.paused ? "Resume" : "Pause"
               fontSize: Style.font.heading
               onClicked: root.run([root.pomodoroScript, "toggle"])
             }
+
             IconButton {
               iconText: "\u{f04ad}"
               tooltipText: "Skip to next phase"
               fontSize: Style.font.heading
               onClicked: root.run([root.pomodoroScript, "skip"])
             }
+
             IconButton {
               iconText: "\u{f04db}"
               tooltipText: "Stop"
@@ -472,6 +483,7 @@ Item {
 
           Repeater {
             model: root.pomoLengths
+
             Column {
               id: length
               required property var modelData
@@ -500,12 +512,14 @@ Item {
                   enabled: root.pomoValue(length.modelData.key) > root.pomoMin(length.modelData.key)
                   onClicked: root.pomoStep(length.modelData, -1)
                 }
+
                 Label {
                   id: amount
                   anchors.centerIn: parent
                   text: root.pomoValue(length.modelData.key) + length.modelData.unit
                   color: Colors.menu.text
                 }
+
                 IconButton {
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter

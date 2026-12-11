@@ -40,6 +40,7 @@ export def link [cfg: record] {
     # pobfrontend rewrites a build on save, so relinking under it would drop whatever it holds open
     let busy = process-running pobfrontend
     let relink = ($p.pob_synced | path exists) and not $busy and ($p.pob | path type) != symlink
+
     [
         (step relocate --done=(not $relink))
         (proton-decls)
@@ -62,6 +63,7 @@ def proton-decls []: nothing -> list {
     let compat = steam-root | path join compatibilitytools.d
     let ge = $"($PROTON_GE_VERSION)-x86_64"
     let ge_url = $"https://github.com/GloriousEggroll/proton-ge-custom/releases/download/($PROTON_GE_VERSION)/($ge).tar.gz"
+
     [
         (fetch-file $ge_url $PROTON_GE_SHA256 ($compat | path join $ge) --extract $ge)
         (fetch-file $OVERLAY_URL $OVERLAY_SHA256 ($compat | path join $OVERLAY_DIR) --extract $OVERLAY_DIR)
@@ -74,10 +76,13 @@ def awakened-decls []: nothing -> list {
     let launcher = desktop-override $AWAKENED_DESKTOP { desktop-set {Exec: "awakened-poe-trade %U"} }
     let steam = steam-root | path join steamapps
     let config = xdg config awakened-poe-trade apt-data config.json
+
     if not ($config | path exists) { return [$launcher] }
+
     let edits = [
         [clientLog ($steam | path join common "Path of Exile" logs Client.txt)]
         [gameConfig ($steam | path join compatdata 238960 pfx drive_c users steamuser Documents "My Games" "Path of Exile" production_Config.ini)]
     ] | where { $in.1 | path exists } | each { json-set [$in.0] $in.1 }
+
     [$launcher (if ($edits | is-not-empty) { json-merge $config $edits })]
 }

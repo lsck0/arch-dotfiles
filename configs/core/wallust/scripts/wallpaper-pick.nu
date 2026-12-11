@@ -14,13 +14,17 @@ def thumb-of [file: path]: nothing -> path {
     let stat = ls --long $file | first
     let mtime = $stat.modified | into int | $in // 1_000_000_000
     let thumb = $dir | path join $"($name).($mtime)-($stat.size | into int).jpg"
+
     if not ($thumb | path exists) {
         mkdir $dir
+
         ls $dir | get name
         | where { ($in | path basename | str starts-with $"($name).") and ($in | str ends-with .jpg) }
         | each { rm --force $in } | ignore
+
         do { ^vipsthumbnail $file -s $THUMB_SIZE_PX -o $"($thumb)[Q=80]" } | complete | ignore
     }
+
     if ($thumb | path exists) { $thumb } else { $file }
 }
 
@@ -29,6 +33,7 @@ def main []: string -> nothing {
     let wallpapers = $in | lines | where $it != ""
     if ($wallpapers | is-empty) { exit 1 }
     let self = $env.CURRENT_FILE | path expand
+
     let picked = try {
         $wallpapers | append $RANDOM | str join "\n"
         | (^fzf --prompt "wallpaper> " --delimiter / --with-nth=-1
@@ -40,6 +45,7 @@ def main []: string -> nothing {
         print -e "wallpaper: fzf failed, it needs a terminal"
         exit $FZF_ERROR
     }
+
     print (if $picked == $RANDOM { $wallpapers | shuffle | first } else { $picked })
 }
 

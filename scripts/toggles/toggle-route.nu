@@ -37,6 +37,7 @@ def portmaster-restore []: nothing -> nothing {
 
 def proton-connect []: nothing -> nothing {
     let settings = xdg config Proton VPN settings.json
+
     # the app writes every default into settings.json, killswitch 0 included: the value counts, not the key
     if (try { (open $settings).killswitch? | default 0 } catch { 0 }) == 0 {
         # without it a dropped tunnel falls back to the bare link: no connect then
@@ -44,12 +45,16 @@ def proton-connect []: nothing -> nothing {
             error make {msg: $"kill switch not set: ($err.msg)"}
         }
     }
+
     if not ($DISPATCHER_PRE_UP | path exists) { guards-stop $PORTMASTER_UNIT }
+
     let connect = ^protonvpn connect --country $COUNTRY | complete
     let output = $connect.stdout + $connect.stderr
+
     if $output =~ '(?i)authentication required' {
         notify ProtonVPN "Not signed in, run 'protonvpn signin' in a terminal first" --critical
     }
+
     if not (proton-up) {
         portmaster-restore
         error make {msg: $"connect failed: ($output)"}
@@ -67,13 +72,17 @@ def tor-stop []: nothing -> nothing { guards-stop $TOR_UNIT }
 # radio types and wg0, persistent: NM's networking off and the rfkill blocks outlast a reboot, rfkill ids may not
 def offline-enter []: nothing -> nothing {
     let vpn = (try { toggle-run vpn get | str trim }) == on
+
     # quiet: the route's own toast says offline; a failure still toasts
     if $vpn {
         try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn off } } catch { print -e "offline: failed to take wg0 down, continuing" }
     }
+
     proton-disconnect
+
     # offline cuts every link below tor anyway: a declined password prompt must not leave the switch half done
     try { tor-stop } catch { print -e "offline: tor keeps running, its links go down anyway" }
+
     radios | where soft == unblocked | get type | uniq | str join "\n" | save --force (state-file offline-rfkill)
     state-set offline-vpn (if $vpn { "on" } else { "off" })
     ^nmcli networking off
@@ -82,27 +91,35 @@ def offline-enter []: nothing -> nothing {
 
 def offline-leave []: nothing -> nothing {
     let saved = state-file offline-rfkill
+
     # no record: leave every radio as it is, rather than lifting a block set outside this switch
     for type in (file-lines $saved) { ^rfkill unblock $type }
+
     ^nmcli networking on
     let vpn_back = {|| try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn on o> /dev/null }; true } catch { false } }
+
     if (state-get offline-vpn) == on and not (do $vpn_back) {
         notify Route "Back online, but the homelab vpn did not come back" --critical
     }
+
     rm --force $saved (state-file offline-vpn)
 }
 
 # only a user-chosen tor stops, after proton0 is up; the dispatcher stops its own
 def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
     let from = current
+
     # a record outlives networking turned on outside this switch: its radios are still blocked
     let blocked = $from == offline or (state-file offline-rfkill | path exists)
+
     # still a reply: the bar marks the route busy until the script reports back
     if $route == $from and not ($blocked and $route != offline) {
         notify Route ($ROUTES | get $route)
         return
     }
+
     let dispatcher_tor = $DISPATCHER_TOR | path exists
+
     try {
         if $blocked { offline-leave }
         match $route {
@@ -123,6 +140,7 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
         print -e $err.msg
         exit 1
     }
+
     notify Route ($ROUTES | get (current))
 }
 
@@ -130,17 +148,22 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
 def "main get" [--json] {
     let available = which nmcli | is-not-empty
     let route = if $available { current } else { "direct" }
+
     status-print (status-record Route $route --text ($ROUTES | get $route) --states ($ROUTES | columns) --available=$available) $json
 }
+
 def "main set" [route: string, --keep-tor] {
     state-check route $route ($ROUTES | columns)
     exclusive-run Route _apply $route ...(if $keep_tor { [--keep-tor] } else { [] })
 }
+
 def "main direct" [] { main set direct }
 def "main proton" [--keep-tor] { main set proton --keep-tor=$keep_tor }
 def "main tor" [] { main set tor }
 def "main offline" [] { main set offline }
+
 # offline is no stop of the cycle: a press too many must not cut the machine off
 def "main toggle" [] { main set ($ROUTES | columns | where $it != offline | cycle-next (current)) }
+
 # Route: get [--json], set <route> or direct|proton|tor|offline, toggle (next of direct, proton, tor; bare call).
 def main [] { main toggle }

@@ -40,6 +40,7 @@ def read-or [file: path, fallback: string]: nothing -> string {
 def session-id []: string -> string {
     let payload = $in
     let sid = try { $payload | from json | get session_id } catch { $SESSION_DEFAULT } | default $SESSION_DEFAULT
+
     # the id becomes a state-file name; a '/' would escape the state dir, so reject it
     if ($sid | str contains "/") { $SESSION_DEFAULT } else { $sid }
 }
@@ -51,7 +52,9 @@ def ppid-of [pid: string]: nothing -> string {
 # The agent process, whose exit ends the claim: past any shell a `bash -c` left between it and the hook.
 def parent-pid []: nothing -> string {
     mut pid = ppid-of ($nu.pid | into string)
+
     while $pid != "1" and (open --raw $"/proc/($pid)/comm" | str trim) in $SHELLS { $pid = ppid-of $pid }
+
     $pid
 }
 
@@ -59,12 +62,15 @@ export def session-busy [dir: path, sid: string]: nothing -> bool {
     let pid_file = $dir | path join $"($sid).pid"
     let agents_file = $dir | path join $"($sid).agents"
     let claim = read-or $pid_file ""
+
     if not (alive $claim) {
         # a dead session's turn or subagent count would come back with its claim
         if (read-or $pid_file "") == $claim { rm --force $pid_file ($dir | path join $"($sid).turn") $agents_file }
         return false
     }
+
     if ((date now) - (ls $pid_file).0.modified) > $AGENTS_TTL { rm --force $agents_file }
+
     ($dir | path join $"($sid).turn" | path exists) or ((read-or $agents_file "0" | into int) > 0)
 }
 
@@ -88,6 +94,7 @@ def docked []: nothing -> bool {
 def power-read []: nothing -> record<on_battery: bool, lid_closed: bool, docked: bool> {
     let on_battery = on-battery
     let lid_closed = $on_battery and (lid-closed)
+
     {on_battery: $on_battery, lid_closed: $lid_closed, docked: ($lid_closed and (docked))}
 }
 
@@ -123,6 +130,7 @@ def start [stdin: string, subagent: bool]: nothing -> nothing {
     let sid = $stdin | session-id
     claim-of (parent-pid) | save --force ($dir | path join $"($sid).pid")
     if $subagent { agents-add $dir $sid 1 } else { touch ($dir | path join $"($sid).turn") }
+
     holder-ensure $dir
 }
 
@@ -153,24 +161,30 @@ def "main hold" []: nothing -> nothing {
     let holder_file = $dir | path join .holder
     let claim = claim-of ($nu.pid | into string)
     $claim | save --force $holder_file
+
     mut held = {}
     loop {
         while (any-busy $dir) {
             let wanted = inhibits-wanted (power-read)
             let before = $held
+
             for what in ($before | columns | where $it not-in $wanted) {
                 job kill ($before | get $what)
                 $held = $held | reject $what
             }
+
             for what in ($wanted | where $it not-in ($before | columns)) { $held = $held | insert $what (inhibit-spawn $what) }
+
             # lid closed on mains, then the charger pulled: logind handled the lid long ago, so suspend here
             if $INHIBIT_LID in $before and ($wanted | is-empty) {
                 sleep $RELEASE_SETTLE
                 # refused only while another guard's inhibitor holds sleep, which keeps the machine up on purpose
                 ^systemctl suspend | complete | ignore
             }
+
             sleep $POLL
         }
+
         # a start hook landing after the last check sees the claim gone and spawns its own holder
         if (read-or $holder_file "") == $claim { rm --force $holder_file }
         if not (any-busy $dir) or ($holder_file | path exists) { break }

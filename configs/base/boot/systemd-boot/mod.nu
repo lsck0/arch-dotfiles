@@ -23,6 +23,7 @@ export const options = {
 
 export def system [cfg: record] {
     if $env.FORM_FACTOR? == "wsl" or not (esp-supported) { return [] }
+
     [
         # mkinitcpio's systemd hook leaves /etc/hostname out: the initrd would run as the fallback hostname
         (file-copy config/hostname.conf /etc/mkinitcpio.conf.d/hostname.conf)
@@ -37,28 +38,37 @@ export def system [cfg: record] {
 export def install [menu_timeout_s: string]: nothing -> nothing {
     # every run, not only the barrier's: a pacman kernel upgrade rebuilds with the HOOKS line as it stands
     hooks-sweep
+
     let words = cmdline-words
     let subvol = (^findmnt -no FSROOT / | str trim) == "/" or ($words | any { $in =~ 'subvol=' })
+
     if not ($words | any { $in =~ '^root=' }) or not $subvol {
         error make {msg: $"($CMDLINE) lacks root= or the root subvol, not switching to ukis"}
     }
+
     for preset in (glob $"($PRESETS)/*.preset") {
         let pkgbase = $preset | path parse | get stem
+
         let want = open --raw $preset | lines
             | where {|l| not ($l =~ '^#?default_(image|uki|cmdline)=') }
             | each {|l| if ($l =~ '^PRESETS=') { "PRESETS=('default')" } else { $l } }
             | append [$'default_uki="(uki-path $pkgbase)"' $'default_cmdline="($CMDLINE)"']
             | to text
+
         if $want == (open --raw $preset) { continue }
         backup-once $preset
         $want | save --force $preset
+
         # a kernel installed during the stage chain built a plain image with the stage keyfile in it
         rm --force $"($ESP)/initramfs-($pkgbase).img" $"($ESP)/initramfs-($pkgbase)-fallback.img"
     }
+
     if (^bootctl $"--esp-path=($ESP)" is-installed | complete).exit_code != 0 { ^bootctl $"--esp-path=($ESP)" install }
+
     # save, not install -m: a chmod on the fmask=0077 fat esp fails
     mkdir $"($ESP)/loader"
     let loader = open --raw config/loader.conf | text-render {TIMEOUT: $menu_timeout_s}
+
     if $loader != (try { open --raw $"($ESP)/loader/loader.conf" } catch { "" }) {
         $loader | save --force $"($ESP)/loader/loader.conf"
     }

@@ -10,6 +10,7 @@ usage() {
     echo "  --root <mnt>: also read an installed system mounted at <mnt> (from the stick: open its LUKS root, mount @ there and @home, @log" \
         "as its fstab does): its journal, dot state, stage, install and sync logs, boot config"
 }
+
 # the installed system to read besides the running one, when this runs from the live iso
 target=
 while (($#)); do
@@ -30,6 +31,7 @@ while (($#)); do
         *) break ;;
     esac
 done
+
 self=$(dirname "$(realpath "$0")")
 
 # through sudo, dot state, checkout and session (bus, pipewire, Hyprland) are the invoking user's, not root's
@@ -88,19 +90,23 @@ run() {
         echo
     } >> "$out/$file.txt"
 }
+
 root() {
     local file=$1
     shift
     if ((EUID == 0)) || ((${#as_root[@]})); then run "$file" "${as_root[@]}" "$@"; else echo "\$ $* (skipped, no root)" >> "$out/$file.txt"; fi
 }
+
 grab() {
     local f
     for f in "$@"; do [[ -r "$f" ]] && cp -RL "$f" "$out/files/" 2> /dev/null; done
 }
+
 # read as root into files/root/, apart from grab's: both layers keep e.g. a runs/ of their own
 root_grab() {
     root_grab_into "$out/files/root" "$@"
 }
+
 root_grab_into() {
     local into=$1
     shift
@@ -109,6 +115,7 @@ root_grab_into() {
         [[ -z $owner ]] || "${as_root[@]}" chown -R "$owner" "$out/files"
     fi
 }
+
 mkdir -p "$out/files/root"
 # redacts cmdline passwords and psk, url userinfo, gateway macs; no match crosses a quote, so json stays valid
 redact=(-e 's/(lsck0\.[^[:space:]=]*(pass|psk|secret|token)[^[:space:]=]*=)(\\?"[^"]*"|[^[:space:]"\\]*)/\1<redacted>/gI'
@@ -184,6 +191,7 @@ for dev in /sys/class/net/*; do
 done
 run links nmcli -f GENERAL.DEVICE,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.DNS device show
 grab /run/home-network /etc/NetworkManager/homelab.env
+
 # home-gateways is a secret (a gateway's mac is all a rogue access point needs): only its shape, one word per field
 [[ -r /etc/NetworkManager/home-gateways ]] &&
     sed -E 's/[^[:space:]]+/<redacted>/g' /etc/NetworkManager/home-gateways > "$out/files/home-gateways"
@@ -195,12 +203,14 @@ for name in archlinux.org example.com; do
 done
 run dns resolvectl statistics
 run dns resolvectl dns
+
 servers=$( (
     resolvectl dns 2> /dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}'
     nmcli -g IP4.DNS device show 2> /dev/null | tr '|' '\n'
     grep -oE '^nameserver +\S+' /etc/resolv.conf | awk '{print $2}'
     printf '%s\n' 1.1.1.1 9.9.9.9
 ) | grep -vE '^127\.|^$' | sort -u)
+
 for server in $servers; do
     run dns dig +time=3 +tries=1 archlinux.org "@$server"
     run dns dig +time=3 +tries=1 +tcp archlinux.org "@$server"
@@ -224,14 +234,17 @@ run journal_full journalctl -b --no-pager -o short-monotonic
 run journal_prev journalctl -b -1 --no-pager -o short-monotonic
 run journal_user_full "${as_user[@]}" journalctl --user -b --no-pager -o short-monotonic
 run coredumps coredumpctl list --no-pager
+
 for unit in $(systemctl --failed --plain --no-legend 2> /dev/null | awk '{print $1}'); do
     run "failed_$unit" systemctl status "$unit" --no-pager -l
     run "failed_$unit" journalctl -b -u "$unit" --no-pager
 done
+
 for unit in $("${as_user[@]}" systemctl --user --failed --plain --no-legend 2> /dev/null | awk '{print $1}'); do
     run "failed_user_$unit" "${as_user[@]}" systemctl --user status "$unit" --no-pager -l
     run "failed_user_$unit" "${as_user[@]}" journalctl --user -b -u "$unit" --no-pager
 done
+
 if command -v zstd > /dev/null; then
     for boot in 0 -1 -2 -3 -4; do
         # json, not export: export prefixes a binary field with its length, which a redaction would falsify
@@ -239,6 +252,7 @@ if command -v zstd > /dev/null; then
         [[ -s "$out/journal-boot$boot.json.zst" ]] || rm -f "$out/journal-boot$boot.json.zst"
     done
 fi
+
 grab /var/log/Xorg.0.log
 root_grab /etc/NetworkManager/NetworkManager.conf /etc/NetworkManager/conf.d /etc/iwd/main.conf /etc/nftables.conf \
     /etc/systemd/network /etc/modprobe.d /etc/mkinitcpio.conf /etc/kernel/cmdline /etc/fstab /etc/crypttab
@@ -247,16 +261,19 @@ repo=$(dirname "$(dirname "$(realpath "$user_home/.local/bin/dot" 2> /dev/null)"
 [[ -f "$repo/scripts/dot.nu" ]] || repo=/var/lib/dotfiles/repo
 run dot git -C "$repo" log -3 --format='%h %ad %s'
 run dot git -C "$repo" status --short
+
 # by path: on PATH, dot can be graphviz's (root's secure_path lacks ~/.local/bin)
 run dot "${as_user[@]}" "$repo/scripts/dot.nu" status
 run dot "${as_user[@]}" "$repo/scripts/dot.nu" log
 run dot "${as_user[@]}" "$repo/scripts/dot.nu" log --level WARN
+
 grab "$repo"/FAILURES.* "$repo"/install.log "$repo"/config.log "$repo"/sync.log
 grab "$user_home/.local/state/dotfiles/crash.json" "$user_home/.config/dotfiles/profile.nuon"
 grab "$user_home/.local/state/dotfiles/runs" "$user_home/.local/state/dotfiles/ledger"
 root dot cat /var/lib/dotfiles/crash.json
 root dot ls -la /etc/sudoers.d
 root_grab /var/lib/dotfiles-stage /var/lib/dotfiles/runs
+
 # the installer's log: in the target once the bootstrap copied it, in /tmp on the live iso that ran it
 root_grab /var/log/lsck0-install.log /tmp/lsck0-install.log /etc/issue.d
 
@@ -264,6 +281,7 @@ run session "${as_user[@]}" wpctl status
 run session upower -d
 run session sensors
 run session loginctl list-sessions
+
 # credentials from direnv or the shell: whole entries by name, multi-line values included
 while IFS= read -r -d '' entry; do
     name=${entry%%=*}
@@ -277,11 +295,13 @@ done < <(env -0) > "$out/session-env.txt"
 run desktop "${as_user[@]}" hyprctl version
 run desktop "${as_user[@]}" hyprctl monitors
 run desktop "${as_user[@]}" journalctl --user -u quickshell -b --no-pager -o cat
+
 newest() {
     local f best=
     for f in "$1"/*/"$2"; do [[ -e "$f" && (-z "$best" || "$f" -nt "$best") ]] && best=$f; done
     [[ -n "$best" ]] && grab "$best"
 }
+
 newest "$user_runtime/hypr" hyprland.log
 newest "$user_runtime/quickshell/by-id" log.log
 
@@ -290,16 +310,19 @@ if [[ -n $target ]]; then
     mkdir -p "$out/files/target"
     journal=$target/var/log/journal
     root target journalctl -D "$journal" --list-boots --no-pager
+
     for boot in 0 -1 -2; do
         root "target_journal_boot$boot" journalctl -D "$journal" -b "$boot" --no-pager -o short-monotonic
     done
     root target_journal_warn journalctl -D "$journal" -b 0 -p warning --no-pager
     root target cat "$target/etc/dotfiles/platform"
     root target ls -la "$target/var/lib/dotfiles-stage"
+
     root_grab_into "$out/files/target" "$target/var/lib/dotfiles-stage" "$target/var/lib/dotfiles/runs" \
         "$target/var/lib/dotfiles/crash.json" "$target/var/log/lsck0-install.log" "$target/var/log/pacman.log" \
         "$target/etc/mkinitcpio.conf" "$target/etc/kernel/cmdline" "$target/etc/fstab" "$target/etc/crypttab" \
         "$target/etc/vconsole.conf"
+
     # each login's checkout (FAILURES and the chain's logs at its root) and dot state; the dot link is absolute
     for home in "$target"/home/*; do
         [[ -d $home ]] || continue
@@ -307,6 +330,7 @@ if [[ -n $target ]]; then
         link=$("${as_root[@]}" readlink "$home/.local/bin/dot" 2> /dev/null)
         checkout=
         [[ $link == /* ]] && checkout=$target$(dirname "$(dirname "$link")")
+
         root_grab_into "$out/files/target/${home##*/}" "$home/.local/state/dotfiles/runs" \
             "$home/.local/state/dotfiles/crash.json" "$home/.local/state/dotfiles/ledger" \
             ${checkout:+"$checkout"/FAILURES.* "$checkout"/install.log "$checkout"/config.log "$checkout"/sync.log}

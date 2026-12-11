@@ -93,8 +93,10 @@ def drive(pen_frames, button_frames=(), calib=None):
         threading.Thread(target=feed, args=(pen_path, pen_frames), daemon=True),
         threading.Thread(target=feed, args=(btn_path, button_frames), daemon=True),
     ]
+
     for t in threads:
         t.start()
+
     try:
         td.run(pen_path, calib or dict(td.DEFAULT_CALIB))
     finally:
@@ -103,6 +105,7 @@ def drive(pen_frames, button_frames=(), calib=None):
         for t in threads:
             t.join(timeout=2)
         shutil.rmtree(tmp, ignore_errors=True)
+
     return pen_ui, keys_ui, unlocks
 
 
@@ -121,9 +124,11 @@ def test_pen_maps_across_full_range():
         pen_report(calib["x_min"], 0, 0),
         pen_report(calib["x_max"], td.RAW_MAX, 8000, td.IN_RANGE_BIT | td.TIP_BIT),
     ]
+
     pen, _, _ = drive(frames)
     xs = pen.values(e.EV_ABS, e.ABS_X)
     ys = pen.values(e.EV_ABS, e.ABS_Y)
+
     check("left edge of the pad maps to 0", xs and xs[0] == 0, f"got {xs}")
     check("right edge maps to the far side", xs and xs[-1] == td.OUT_MAX, f"got {xs}")
     check("Y uses its whole range", ys and ys[0] == 0 and ys[-1] == td.OUT_MAX, f"got {ys}")
@@ -134,9 +139,11 @@ def test_tip_drives_touch_and_pressure():
         pen_report(20000, 100, 29),  # hover: pressure above a light touch
         pen_report(20000, 100, 11, td.IN_RANGE_BIT | td.TIP_BIT),
     ]
+
     pen, _, _ = drive(frames)
     touch = pen.values(e.EV_KEY, e.BTN_TOUCH)
     pressure = pen.values(e.EV_ABS, e.ABS_PRESSURE)
+
     check("hover reports no contact", touch and touch[0] == 0, f"got {touch}")
     check("tip switch reports contact", 1 in touch, f"got {touch}")
     check("hover pressure is zero despite raw 29", pressure and pressure[0] == 0, f"got {pressure}")
@@ -146,9 +153,11 @@ def test_tip_drives_touch_and_pressure():
 def test_pen_lift_is_announced():
     """The pad usually just goes quiet; the driver has to end the stroke itself."""
     frames = [pen_report(20000, 100, 9000, td.IN_RANGE_BIT | td.TIP_BIT)]
+
     pen, _, _ = drive(frames)
     touch = pen.values(e.EV_KEY, e.BTN_TOUCH)
     tool = pen.values(e.EV_KEY, e.BTN_TOOL_PEN)
+
     check("tip is released when the pad falls silent", touch and touch[-1] == 0, f"got {touch}")
     check("proximity ends too", tool and tool[-1] == 0, f"got {tool}")
 
@@ -157,7 +166,9 @@ def test_wrong_pen_mode_recovers():
     """Report id 6 means the handshake toggled one step too far."""
     frames = [other_mode_report() for _ in range(td.WRONG_MODE_LIMIT + 5)]
     frames += [pen_report(20000, 100, 0)]
+
     pen, _, unlocks = drive(frames)
+
     check("driver re-toggles the pen mode", len(unlocks) == 1, f"unlocked {len(unlocks)} times")
     check("and keeps working afterwards", pen.values(e.EV_ABS, e.ABS_X), "no position published")
 
@@ -196,17 +207,21 @@ def test_pen_buttons():
 
 def test_express_keys():
     buttons = []
+
     for offset, bit in td.EXPRESS_KEY_BITS:
         buttons.append(button_report(**{f"mask{offset}": bit}))
         buttons.append(button_report())
+
     _, keys, _ = drive([pen_report(20000, 100, 0)], buttons)
     pressed = [c for t, c, v in keys.events if v == 1]
     expected = [getattr(e, n) for n in td.EXPRESS_KEY_NAMES]
+
     check(
         "all 12 express keys are distinct",
         sorted(pressed) == sorted(expected),
         f"got {len(set(pressed))} distinct of {len(expected)}",
     )
+
     for code in set(pressed):
         ups = len([1 for t, c, v in keys.events if c == code and v == 0])
         downs = len([1 for t, c, v in keys.events if c == code and v == 1])
@@ -216,9 +231,11 @@ def test_express_keys():
 def test_no_key_sticks_when_several_are_held():
     buttons = [button_report(mask4=0x01), button_report(mask4=0x03), button_report(mask4=0x02), button_report()]
     _, keys, _ = drive([pen_report(20000, 100, 0)], buttons)
+
     held = set()
     for _, code, value in keys.events:
         held.add(code) if value else held.discard(code)
+
     check("nothing is left held down", not held, f"still down: {held}")
 
 
@@ -227,10 +244,12 @@ def main():
         if name.startswith("test_"):
             print(f"\n-- {name[5:].replace('_', ' ')}")
             fn()
+
     print()
     if FAILURES:
         print(f"{len(FAILURES)} failure(s): {', '.join(FAILURES)}")
         return 1
+
     print("all checks passed")
     return 0
 

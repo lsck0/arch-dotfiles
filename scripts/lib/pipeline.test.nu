@@ -4,6 +4,7 @@ use pipeline.nu [packages-gate packages-absent links-alive module-held pending-l
 use modules.nu [modules-eval]
 use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
+use checks.nu [stubs-save]
 
 const MISSING_HINT = "dot apply --packages"
 # any commit id: the gitlink an enclosing repo records for a submodule checkout
@@ -18,8 +19,10 @@ def gate-cases []: nothing -> nothing {
         [a/flatpak [] [org.example.App] []]
         [a/nix [bash] [] [devenv]]
     ]
+
     let absent = {pacman: [sbctl], flatpak: [org.example.App], nix: [devenv]}
     let gate = packages-gate $declared $absent
+
     let cases = [
         [id wants];
         [a/none null]
@@ -28,15 +31,18 @@ def gate-cases []: nothing -> nothing {
         [a/flatpak $"packages missing: org.example.App; ($MISSING_HINT)"]
         [a/nix $"packages missing: devenv; ($MISSING_HINT)"]
     ]
+
     for c in $cases {
         let got = $gate | get --optional $c.id
         assert equal $got $c.wants $"gate ($c.id): got ($got | to nuon), wants ($c.wants | to nuon)"
     }
+
     assert equal (packages-gate $declared {pacman: [], flatpak: [], nix: []}) {} "gate: nothing absent still holds a module"
 }
 
 def held-cases []: nothing -> nothing {
     let done = {b/ok: ok, b/failed: failed, b/pending: pending}
+
     let cases = [
         [name m wants];
         ["no deps" {id: x, deps: [], pending: null} null]
@@ -47,6 +53,7 @@ def held-cases []: nothing -> nothing {
         ["own packages first" {id: x, deps: [b/failed], pending: "packages missing: y"} "packages missing: y"]
         ["row without the fields" {id: x} null]
     ]
+
     for c in $cases {
         let got = module-held $c.m $done
         assert equal $got $c.wants $"held ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
@@ -65,11 +72,14 @@ def pending-network-cases []: nothing -> nothing {
         "core/z: waits on base/tor (pending)"
         $"core/fetch: (remote-pending 'returned error: 503')"
     ]
+
     let got = pending-network $lines
+
     let wants = {
         offline: [$"core/cli: ($DNS_TLS_PENDING)" $"core/fetch: (remote-pending 'returned error: 503')"]
         waiting: [core/tmux core/wallust core/btop core/yazi]
     }
+
     assert equal $got $wants $"pending-network: got ($got | to nuon)"
     assert equal (pending-network ["base/tor: packages missing: tor"]) {offline: [], waiting: []} "pending-network: no network hold"
     assert equal (pending-network []) {offline: [], waiting: []} "pending-network: nothing pending"
@@ -82,6 +92,7 @@ def user-only-cases []: nothing -> nothing {
         $"latex/latex: packages missing: bisemutium-git; ($MISSING_HINT)"
         "base/both: waits on base/x (pending)"
     ]
+
     assert equal (pending-user-only $user ["base/both: waits on base/x (pending)"]) [gaming/steam] "user-only: the open app alone"
     assert equal (pending-user-only [] ["a/b: x"]) [] "user-only: nothing pending for the user"
     assert equal (pending-user-only ["a/b: app open"] ["a/b: waits on c/d (pending)"]) [] "user-only: root waits on the same module"
@@ -90,6 +101,7 @@ def user-only-cases []: nothing -> nothing {
 def pending-lines-cases []: nothing -> nothing {
     let earlier = ["a/old: packages missing: x" "a/other: packages missing: y"]
     let results = [{id: a/old, ok: true, pending: null} {id: a/new, ok: true, pending: "waits on a/old (failed)"}]
+
     # dependents an earlier run held behind a failure, not planned by this partial one
     let holds = [
         "c/one: waits on b/fixed (failed)"
@@ -98,7 +110,9 @@ def pending-lines-cases []: nothing -> nothing {
         "c/four: waits on b/held (pending)"
         "c/five: packages missing: z; dot apply --packages"
     ]
+
     let partial = [{id: b/fixed, ok: true, pending: null} {id: b/broken, ok: false, pending: null} {id: b/held, ok: true, pending: "packages missing: q"}]
+
     let cases = [
         [name earlier results full planned wants];
         ["full run replaces" $earlier $results true [a/old a/new] ["a/new: waits on a/old (failed)"]]
@@ -108,25 +122,23 @@ def pending-lines-cases []: nothing -> nothing {
             ["c/two: waits on b/fixed (failed), b/broken (failed)" "c/three: waits on b/elsewhere (pending)" "c/four: waits on b/held (pending)" "c/five: packages missing: z; dot apply --packages" "b/held: packages missing: q"]
         ]
     ]
+
     for c in $cases {
         let got = pending-lines $c.earlier $c.planned $c.results $c.full
         assert equal $got $c.wants $"pending lines ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
     }
+
     # root's config stage plans every module but the early ones, whose lines the install stage wrote just before
     let staged = ["base/pacman: pending, offline" "a/old: packages missing: x"]
     let got = pending-lines $staged [a/old a/new] $results true [base/pacman]
     let wants = ["base/pacman: pending, offline" "a/new: waits on a/old (failed)"]
+
     assert equal $got $wants $"pending lines full with keep: got ($got | to nuon), wants ($wants | to nuon)"
 }
 
 # A fresh dir of executables, each a sh script, for the front of PATH.
 def tools-fake [dir: path, scripts: record]: nothing -> path {
-    mkdir $dir
-    $scripts | items {|name, body|
-        let file = $dir | path join $name
-        $"#!/bin/sh\n($body)\n" | save --force $file
-        ^chmod +x $file
-    } | ignore
+    stubs-save $dir $scripts --shebang "#!/bin/sh"
     $dir
 }
 
@@ -143,24 +155,29 @@ def absent-cases [work: path]: nothing -> nothing {
         [p/a [bash sbctl xorg gnome] [org.example.Here org.example.Gone] [devenv]]
         [p/b [base-devel] [] [ripgrep]]
     ]
+
     let listing = {
         pacman: $PACMAN_FAKE
         flatpak: 'printf "org.example.Here\n"'
         nix: 'printf "{\"elements\": {\"devenv\": {}}}\n"'
     }
+
     let failing = {pacman: $PACMAN_FAKE, flatpak: 'echo "flatpak: no session bus" >&2; exit 1', nix: 'echo "cannot connect to socket at /nix/var/nix/daemon-socket/socket" >&2; exit 1'}
+
     let cases = [
         [name tools wants];
         ["a group counts when any member is installed" $listing {pacman: [sbctl gnome], flatpak: [org.example.Gone], nix: [ripgrep]}]
         ["a failing listing misses every name of its kind" $failing {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
         ["a missing tool misses every name of its kind" {pacman: $PACMAN_FAKE} {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
     ]
+
     for c in ($cases | enumerate) {
         # PATH holds the fakes alone, so a real flatpak or nix never answers
         let fakes = tools-fake ($work | path join $"absent-($c.index)") $c.item.tools
         let got = with-env {PATH: [$fakes]} { packages-absent $declared }
         assert equal $got $c.item.wants $"absent \(($c.item.name)\): got ($got | to nuon), wants ($c.item.wants | to nuon)"
     }
+
     assert equal (packages-absent ($declared | update pacman [] | update flatpak [] | update nix [])) {pacman: [], flatpak: [], nix: []} "absent: nothing declared misses a name"
 }
 
@@ -169,17 +186,20 @@ def alive-cases [work: path]: nothing -> nothing {
     touch $there
     let gone = $work | path join gone
     let wants = {$there: true, $gone: false}
+
     # a batch that answers too few, one that hangs past the probe's bound: each source is probed on its own
     let shells = [
         [name body];
         ["short batch" 'echo y']
         ["batch timed out" 'sleep 30']
     ]
+
     for s in ($shells | enumerate) {
         let fakes = tools-fake ($work | path join $"alive-($s.index)") {sh: $s.item.body}
         let got = with-env {PATH: [$fakes ...$env.PATH]} { links-alive [$there $gone] }
         assert equal $got $wants $"links alive \(($s.item.name)\): got ($got | to nuon), wants ($wants | to nuon)"
     }
+
     let got = links-alive [$there $gone]
     assert equal $got $wants $"links alive \(one batch\): got ($got | to nuon), wants ($wants | to nuon)"
     assert equal (links-alive []) {} "links alive: no sources answers something"
@@ -203,6 +223,7 @@ def remote-pending-cases []: nothing -> nothing {
         ["own failure" "blender -c extension build exited 1" null]
         ["a 500 elsewhere" "wrote 5030 bytes" null]
     ]
+
     for c in $cases {
         let got = remote-pending $c.error
         assert equal $got $c.wants $"remote pending ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
@@ -213,20 +234,25 @@ def remote-pending-cases []: nothing -> nothing {
 def native-only-cases [work: path]: nothing -> nothing {
     let dir = $work | path join native-only
     mkdir $dir
+
     "use module.nu *\nexport def link [cfg: record] { file-text /x \"x\" }\nexport def system [cfg: record] { file-text /y \"y\" }\n"
         | save --force ($dir | path join mod.nu)
+
     let mods = [{id: n/native, dir: $dir, meta: {native_only: [system]}} {id: n/plain, dir: $dir, meta: {}}]
     let cfgs = {n/native: {}, n/plain: {}}
+
     let targets = {|ff verb|
         with-env {FORM_FACTOR: $ff, XDG_STATE_HOME: ($work | path join state)} { modules-eval $mods $verb $cfgs [] }
         | each {|r| assert $r.ok $"native-only ($ff) ($verb): ($r.id) failed: ($r.error)"; {id: $r.id, targets: ($r.decls | get target)} }
     }
+
     let cases = [
         [ff verb wants];
         [wsl system [[id targets]; [n/native []] [n/plain [/y]]]]
         [wsl link [[id targets]; [n/native [/x]] [n/plain [/x]]]]
         [desktop system [[id targets]; [n/native [/y]] [n/plain [/y]]]]
     ]
+
     for c in $cases {
         let got = do $targets $c.ff $c.verb
         assert equal $got $c.wants $"native-only ($c.ff) ($c.verb): got ($got | to nuon), wants ($c.wants | to nuon)"
@@ -238,11 +264,13 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
     for own_git in [true false] {
         let repo = $work | path join $"stamp-repo-($own_git)"
         let keys = $repo | path join configs secrets keys
+
         mkdir $keys
         ^git -C $repo init --quiet
         "a" | save ($keys | path join a)
         "b" | save ($keys | path join b)
         let secrets = $repo | path join configs secrets
+
         if $own_git {
             ^git -C $secrets init --quiet
             ^git -C $secrets add --all
@@ -250,8 +278,10 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
         } else {
             ^git -C $repo update-index --add --cacheinfo $"160000,($SUBMODULE_COMMIT),configs/secrets"
         }
+
         let stamp = {|| with-env {DOTFILES_SECRETS: ""} { secrets-stamp $repo } }
         let clean = do $stamp
+
         assert equal (do $stamp) $clean $"stamp own git ($own_git): unchanged keys, same stamp"
         "a2" | save --force ($keys | path join a)
         let edited = do $stamp
@@ -262,6 +292,7 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
         "c" | save ($keys | path join c)
         assert ((do $stamp) != $deleted) $"stamp own git ($own_git): a new key moves it"
     }
+
     assert equal (with-env {DOTFILES_SECRETS: ""} { secrets-stamp ($work | path join stamp-none) }) "" "stamp: no keys/, empty stamp"
 }
 
@@ -272,6 +303,7 @@ def lib-stamp-cases [work: path]: nothing -> nothing {
     "use module.nu *\nuse ini.nu\nexport def link [cfg: record] { [] }\n" | save --force ($dir | path join mod.nu)
     let stamp = [module.nu state.nu ini.nu cause.nu bench.nu interruptible.sh pipeline.nu] | each { $"($in) 1 2" } | str join "\n"
     let kept = lib-stamp $stamp [$dir] | lines | each { split row " " | first }
+
     for f in [module.nu state.nu ini.nu cause.nu] { assert ($f in $kept) $"lib stamp: ($f) dropped, kept ($kept | to nuon)" }
     for f in [bench.nu interruptible.sh pipeline.nu] { assert ($f not-in $kept) $"lib stamp: ($f) kept, kept ($kept | to nuon)" }
     let bare = lib-stamp $stamp [] | lines | each { split row " " | first }
@@ -285,12 +317,16 @@ def barrier-cases [work: path]: nothing -> nothing {
     let count = $work | path join barrier-count
     let watched = $work | path join barrier-watched
     let fail = $work | path join barrier-fail
+
     "one" | save --force $watched
+
     $"export def rebuild [] { if \(($fail | to nuon) | path exists\) { error make {msg: failing} }; \"x\\n\" | save --append ($count | to nuon) }\n"
     | save --force ($dir | path join mod.nu)
+
     let owner = {id: test/barrier, dir: $dir, broken: false, cfg: {enable: true}, meta: {barrier: {run: rebuild, watch: [$watched]}}}
     let ctx = {modules: [$owner], platform: {facts: {dot_test: true}}, layer: user}
     let runs = {|| if ($count | path exists) { open --raw $count | lines | length } else { 0 } }
+
     with-env {XDG_STATE_HOME: ($work | path join barrier-state), DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} {
         barriers-run $ctx false | ignore
         assert equal (do $runs) 1 "a barrier with no record did not run"
@@ -326,6 +362,7 @@ def converged-cases []: nothing -> nothing {
         ["an older file's bare input" b a b false]
         ["never recorded, never seen" b "" null false]
     ]
+
     for c in $cases {
         let got = input-converged $c.input $c.recorded $c.converged
         assert equal $got $c.wants $"converged ($c.name): got ($got)"
@@ -335,6 +372,7 @@ def converged-cases []: nothing -> nothing {
 # On stderr at INFO, through log-debug at DEBUG, none above; never an INFO record in the run file.
 def progress-cases [work: path]: nothing -> nothing {
     let run_file = $work | path join progress.jsonl
+
     let cases = [
         [name level wants];
         ["default" null "dot: system layer: reading modules"]
@@ -343,10 +381,12 @@ def progress-cases [work: path]: nothing -> nothing {
         ["debug" DEBUG "dot: debug: system layer: reading modules"]
         ["warn" WARN ""]
     ]
+
     for c in $cases {
         rm --force $run_file
         let env_vars = {LOG_TAG: dot, DOT_RUN_FILE: $run_file, DOT_RUN_ID: test, DOT_LOG: $c.level}
         let run = with-env $env_vars { ^$nu.current-exe --no-config-file -I $env.FILE_PWD -c "use pipeline.nu [pipeline-progress]; pipeline-progress 'system layer: reading modules'" | complete }
+
         assert equal $run.exit_code 0 $"progress ($c.name): ($run.stderr)"
         assert equal ($run.stderr | str trim) $c.wants $"progress ($c.name): stderr"
         assert equal $run.stdout "" $"progress ($c.name): stdout"

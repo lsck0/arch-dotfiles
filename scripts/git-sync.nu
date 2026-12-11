@@ -32,6 +32,7 @@ def --wrapped remote-git [dir: path, ...args: string]: nothing -> record {
 
 def sync-one [dir: path, bare: bool]: nothing -> list<string> {
     let no_remote = (git-out $dir remote) == ""
+
     if $bare {
         let before = refs-of $dir
         let fetch_failed = (remote-git $dir fetch --all --prune --quiet).exit_code != 0
@@ -41,29 +42,35 @@ def sync-one [dir: path, bare: bool]: nothing -> list<string> {
             (if $no_remote { "NO REMOTE" })
         ] | compact)
     }
+
     # untrimmed: the first entry's leading space is what tells unstaged from staged
     let porcelain = do { ^git -C $dir status --porcelain } | complete | get stdout | lines
     let conflicted = $porcelain | any { $in =~ $CONFLICT }
     let resolved = $porcelain | where $it !~ $CONFLICT
     let staged = $resolved | any { $in =~ '^[MADRCT]' }
     let unstaged = $resolved | any { $in =~ '^.[MADRCT]' }
+
     let local = [
         (if $conflicted { "CONFLICTS" })
         (if $staged { "STAGED CHANGES" })
         (if $unstaged { "UNSTAGED CHANGES" })
         (if ($porcelain | any { str starts-with "??" }) { "UNTRACKED FILES" })
     ] | compact
+
     if $no_remote { return ($local | append "NO REMOTE") }
+
     let upstream = git-out $dir rev-parse --symbolic-full-name "@{u}"
     let ahead = {|| $upstream != "" and (git-out $dir log "@{u}..HEAD" --oneline) != "" }
     let unpushed = do $ahead
     let before = refs-of $dir refs/remotes
     let fetch_failed = (remote-git $dir fetch --all --quiet).exit_code != 0
+
     let after = refs-of $dir refs/remotes
     let others = {|refs| $refs | where { not ($in | str starts-with $"($upstream) ") } }
     let pull_skipped = $conflicted or $staged or $unstaged or $unpushed
     # a pull reports upstream movement as PULLED; without one, it is only FETCHED
     let fetched = $before != $after and ($upstream == "" or $pull_skipped or (do $others $before) != (do $others $after))
+
     let pulled = if $upstream != "" and not $pull_skipped {
         let head_before = git-out $dir rev-parse HEAD
         let pull = remote-git $dir pull
@@ -73,7 +80,9 @@ def sync-one [dir: path, bare: bool]: nothing -> list<string> {
             "PULLED"
         }
     }
+
     let pushed = if (do $ahead) { if (remote-git $dir push --quiet).exit_code == 0 { "PUSHED" } else { "PUSH FAILED" } }
+
     $local
     | append (if $unpushed { if $pushed == "PUSHED" { "PUSHED" } else { "UNPUSHED COMMITS" } })
     | append (if $fetch_failed { "FETCH FAILED" })

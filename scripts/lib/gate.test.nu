@@ -25,12 +25,14 @@ def pitfalls-check [] {
         ["exec with a caret" ("exec " + "^hyprland") [1]]
         ["clean" "let x = 1\nprint $x" []]
     ]
+
     cases-check pitfalls $cases {|c| patterns-find $c.text $NU_PITFALLS | get --optional n | default [] }
 }
 
 # A read that ends inside a multi-byte character past the first line still shows the shebang.
 def shebang-check [] {
     let cut = "#!/usr/bin/env -S nu --no-config-file\n# Gr" | into binary | bytes add --end 0x[c3]
+
     let cases = [
         [name head wants];
         ["cut after the first line" $cut "#!/usr/bin/env -S nu --no-config-file"]
@@ -38,11 +40,13 @@ def shebang-check [] {
         ["no shebang" ("# a comment\n" | into binary) ""]
         ["empty" 0x[] ""]
     ]
+
     cases-check shebang $cases {|c| shebang $c.head }
 }
 
 def fail-closed-check [] {
     let old = "let tor = $TOR | path exists\n(if $policy == lockdown-tor and $tor {\n    unit-enable fw-egress.service\n} else {\n    unit-disable fw-egress.service --now\n})"
+
     let cases = [
         [name code wants];
         ["policy only" "if $policy != lockdown-tor {\n    ok systemctl stop fw-egress.service | ignore\n}" 0]
@@ -55,9 +59,11 @@ def fail-closed-check [] {
         ["gate elsewhere in the file" "const TOR = \"/usr/bin/tor\"\nif ($TOR | path exists) { start-tor }\nif $policy == off { unit-disable fw-egress.service }" 0]
         ["another unit off" "if (which tor | is-empty) { unit-disable fw-inbound.service }\n(unit-enable fw-egress.service)" 0]
     ]
+
     cases-check "fail closed" $cases {|c| fail-closed-find $REPO [{file: configs/base/nftables/mod.nu, text: $c.code}] | length }
     let empty = mktemp --directory --tmpdir dot-fail-closed-test-XXXXXX
     let lost = fail-closed-find $empty [] | length
+
     rm --recursive --force $empty
     assert equal $lost ($FAIL_CLOSED | length) $"fail closed, no escape files: ($lost) findings, wants ($FAIL_CLOSED | length)"
 }
@@ -78,11 +84,14 @@ def linked-relative-check [] {
         ["own name" "const NAME = path self | path basename" []]
         ["in a comment" "# use lib/shell.nu" []]
     ]
+
     cases-check linked $cases {|c| patterns-find $c.text $LINKED_RELATIVE | get --optional n | default [] }
     let linked = linked-scripts | each { path relative-to $REPO }
+
     for f in [configs/base/apparmor/scripts/aa.nu configs/desktop/quickshell/config/scripts/capture.nu scripts/dot.nu] {
         assert ($f in $linked) $"linked scripts miss ($f)"
     }
+
     for f in [scripts/mod.nu scripts/extract.test.nu configs/base/apparmor/mod.nu] {
         assert ($f not-in $linked) $"linked scripts take ($f)"
     }
@@ -96,17 +105,20 @@ def test-warnings-check [] {
         ["a warning among other output" "starting\npins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old\ndone\n" ["pins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old"]]
         ["the word alone" "this would warn: nothing" []]
     ]
+
     cases-check "test warnings" $cases {|c| test-warnings $c.stderr }
 }
 
 # A value another machine's options file holds fails there at load, so lint resolves every file: names, values, enable.
 def platform-options-check [] {
     let mode = {type: string, default: a, doc: d, choices: [a b]}
+
     let modules = [
         [id options selected native];
         [base/x {mode: $mode} true []]
         [base/out {} false []]
     ]
+
     let cases = [
         [name options wants];
         ["fine" {"base/x": {mode: b, enable: false}} []]
@@ -116,6 +128,7 @@ def platform-options-check [] {
         ["the wrong type" {"base/x": {mode: 1}} ["f: base/x.mode: 1 is int, wants string"]]
         ["on outside the groups" {"base/out": {enable: true}} ["f: base/out.enable is true where the machine leaves it off; add its group to the platform's groups"]]
     ]
+
     cases-check "platform options" $cases {|c| platform-options-errors $modules f $c.options }
 }
 
@@ -123,6 +136,7 @@ def platform-options-check [] {
 def sim-knobs-check [] {
     let knob = ["DOT" SIM HANG] | str join "_"
     let repo = mktemp --directory --tmpdir dot-gate-sim-XXXXXX
+
     ^git -C $repo init --quiet
     mkdir ($repo | path join scripts lib)
     $"let x = $env.($knob)\n" | save ($repo | path join scripts lib engine.nu)
@@ -138,6 +152,7 @@ def sim-knobs-check [] {
 def wrapped-typed-check [] {
     # assembled, so this file's own lines are no wrapped main
     let def = "def --wrapped"
+
     let cases = [
         [name text wants];
         ["typed rest" $"($def) main [...args: string] {" [1]]
@@ -151,6 +166,7 @@ def wrapped-typed-check [] {
         ["type in a comment" $"($def) main [...args # note: string\n] {" []]
         ["any" $"($def) main [...rest: any] {" []]
     ]
+
     cases-check "wrapped main" $cases {|c| wrapped-typed-find $c.text }
 }
 
@@ -173,6 +189,7 @@ print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
         ["known def" r#'print $"(names-shown $x)"'# []]
         ["plain string" r#'print "weekly (Sunday)"'# []]
     ]
+
     cases-check interpolation $cases {|c| interpolation-words-find $c.text [names-shown] }
 }
 

@@ -25,6 +25,7 @@ def repository-from-entry [entry: path]: nothing -> oneof<record, nothing> {
         let gitdir = open --raw $entry | lines | get 0? | default ""
         return (if $gitdir =~ $WORKTREE_GITDIR { {dir: ($entry | path dirname), kind: worktree} })
     }
+
     if ($entry | path join objects | path type) != dir or ($entry | path join refs | path type) != dir { return null }
     if ($entry | path basename) == .git { {dir: ($entry | path dirname), kind: checkout} } else { {dir: $entry, kind: bare} }
 }

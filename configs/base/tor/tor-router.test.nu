@@ -46,14 +46,18 @@ nft -j list table inet probe'
 
 def probe [egress: path, rules: path]: nothing -> record {
     let consts = router-consts
+
     let script = $PROBE | text-render {
         UPLINK: $UPLINK ADDRESS: $UPLINK_ADDRESS GATEWAY: $UPLINK_GATEWAY EGRESS: $egress RULES: $rules
         TRANS: $consts.TRANS_PORT DNS: $consts.DNS_PORT REMOTE: $REMOTE T: $SEND_TIMEOUT
     }
+
     let r = ^unshare -rn bash -c $script | complete
     assert ($r.exit_code == 0) $"probe failed: ($r.stderr)"
+
     let rules = $r.stdout | from json | get nftables | where { $in.rule? != null } | get rule
     let count = {|chain| $rules | where chain == $chain | get 0.expr | where { $in.counter? != null } | get 0.counter.packets }
+
     {loopback: (do $count input), uplink: (do $count post)}
 }
 
@@ -63,22 +67,30 @@ def main [] {
         print --stderr "tor-router.test: skipped: needs nft, iproute2 and unprivileged network namespaces"
         return
     }
+
     let dir = mktemp --directory --tmpdir dot-tor-router-test-XXXXXX
     let rules = $dir | path join tor-router.nft
     let text = ruleset
+
     # the wg0 resolver (the router's tunnel address, the lab dns) keeps its split-horizon answers away from home
     let line = {|rule| $text | lines | enumerate | where ($it.item | str trim) == $rule | get 0.index }
     assert ((do $line 'oifname "wg0" ip daddr @wg4 return') < (do $line $"udp dport 53 redirect to :((router-consts).DNS_PORT)")) "wg0 dns goes into tor"
+
     $text | save $rules
+
     let egress = $dir | path join fw-egress.nft
     open --raw $EGRESS | text-render {VPN_IFACE: $VPN_IFACE} | save $egress
+
     let r = probe $egress $rules
+
     # tor not up: no router table, so the kill switch alone stands and still lets nothing out
     let bare = $dir | path join none.nft
     "" | save $bare
     let alone = probe $egress $bare
+
     rm --recursive --force $dir
     assert equal $alone.uplink 0 "packets left by the uplink with fw-egress alone"
+
     # three tcp syns (443, dot on 853, dns over tcp) and one udp lookup, each redirected into tor
     assert ($r.loopback >= 4) $"($r.loopback) of 4 redirected packets reached tor's ports past fw-egress"
     assert equal $r.uplink 0 "packets left by the uplink around tor"

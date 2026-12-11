@@ -75,19 +75,24 @@ for c in $TRUST_ALL { tier-check $c --trust-all }
 # A foreign network sees one MAC per network and boot, never the hardware one; only home_wired keeps ethernet's.
 const NM_CONF = path self config/NetworkManager.conf
 const HOME_WIRED = path self config/home-wired.conf
+
 let conf = ini-rows (open --raw $NM_CONF) | where key != null
+
 let mac = [
     [key want];
     ["connection.stable-id" "${CONNECTION}/${BOOT}"]
     ["wifi.cloned-mac-address" stable]
     ["ethernet.cloned-mac-address" stable]
 ]
+
 for m in $mac {
     let got = $conf | where section == connection and key == $m.key | get --optional 0.value
     assert equal $got $m.want $"NetworkManager.conf: ($m.key) is ($got | to nuon), want ($m.want)"
 }
+
 let wired = ini-rows (open --raw $HOME_WIRED) | where key != null
 let matches = $wired | where key == match-device | get value
+
 assert (($wired | all { not ($in.key =~ '^wifi') }) and $matches == ["type:ethernet"]) "home-wired.conf reaches beyond ethernet"
 
 # home_wired is detected on a desktop and a vm (VM run S-A: a vm stayed in lockdown), never on a laptop.

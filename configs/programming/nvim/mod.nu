@@ -31,6 +31,7 @@ export const options = {
         scope: user
     }
 }
+
 # lib/dot_options.lua reads it, its defaults when the file is absent
 const OPTIONS_FILE = "dot-options.json"
 
@@ -47,6 +48,7 @@ const THEME_ROLES = "wal/nvim-roles.json"
 const THEME_FONT = "wal/nvim-font.json"
 # shared with desktop/applications; huggingface serves it by commit, its lfs oid is the sha256
 const WHISPER_MODEL_PIN = path self config/whisper-model.json
+
 # lazy skips a plugin whose cond is false (a probe or prefetch makes the terminal ones true): its pin is never cloned
 const COND_LUA = '
 local found, cfg = pcall(require, "lazy.core.config")
@@ -74,6 +76,7 @@ def head-commit [git: path]: nothing -> any {
     if ($loose | path exists) { return (open --raw $loose | str trim) }
     let packed = $git | path join packed-refs
     if not ($packed | path exists) { return null }
+
     open --raw $packed | lines | parse "{sha} {name}" | where name == $ref | get --optional 0.sha
 }
 
@@ -87,6 +90,7 @@ export def plugins-stale []: nothing -> list<string> {
     # without lazy the probe loads no plugin spec, so none would count as enabled
     if not (xdg data nvim lazy lazy.nvim .git | path exists) { return ($pins | columns) }
     let enabled = plugins-enabled
+
     $pins | items {|name, pin|
         if $name not-in $enabled { return null }
         let git = xdg data nvim lazy $name .git
@@ -122,16 +126,19 @@ def config-linked []: nothing -> bool {
 def tools-missing []: nothing -> table<kind: string, name: string> {
     if not (config-linked) { return [] }
     let run = ^nvim --headless --cmd "lua vim.g.dot_probe = true" -c $"lua ($MISSING_LUA)" -c "qa" | complete
+
     # nvim exits 0 on a lua error and only prints it (E5108)
     if $run.exit_code != 0 or ($run.stderr | str trim | is-not-empty) {
         error make {msg: $"the mason and parser probe failed \(exit ($run.exit_code)\): ($run.stderr | str trim)"}
     }
+
     $run.stdout | lines | parse "{kind} {name}"
 }
 
 def install-commands [missing: table]: nothing -> list<string> {
     let kinds = $missing | get kind | uniq
     let unlisted = $missing | where kind == unlisted | get name
+
     [
         ...(if "parser" in $kinds { ["+TSInstallSync"] } else { [] })
         ...(if "mason" in $kinds { ["+MasonToolsInstallSync"] } else { [] })
@@ -150,6 +157,7 @@ export def link [cfg: record] {
     let model = open $WHISPER_MODEL_PIN
     # molten writes a kernel's connection file there and never creates it; only a jupyter server run does
     let jupyter_runtime = xdg data jupyter runtime
+
     [
         (file-link config $config)
         (exec jupyter-runtime [mkdir -p -m 700 $jupyter_runtime] --creates $jupyter_runtime)
@@ -173,16 +181,20 @@ export def prefetch [...restore: string]: nothing -> nothing {
     # on a fresh install the plan ran before the config link existed, so the restore was never asked for
     if (plugins-stale | is-not-empty) { nvim-run ["+Lazy! restore"] }
     let stale = plugins-stale
+
     if ($stale | is-not-empty) {
         error make {msg: $"($stale | length) plugins are not at their lazy-lock.json pin after the restore: ($stale | str join ' ')"}
     }
+
     # a fresh session per pass: one that just cloned mason and treesitter has not loaded them
     for _ in 1..$INSTALL_PASSES {
         let pending = tools-missing
         if ($pending | is-empty) { break }
         nvim-run (install-commands $pending)
     }
+
     let missing = tools-missing | where kind != unlisted
+
     if ($missing | is-not-empty) {
         let names = $missing | each { $'($in.kind)/($in.name)' } | str join ' '
         error make {msg: $"($missing | length) tools are not installed after the restore \(:checkhealth nvim-treesitter\): ($names)(mason-errors ($missing | where kind == mason | get name))"}
@@ -195,17 +207,21 @@ def mason-errors [names: list<string>]: nothing -> string {
     if ($names | is-empty) or not ($log | path exists) { return "" }
     let failed = open --raw $log | lines | parse --regex 'Installation failed for Package\(name=(?<name>[^)]+)\) error=(?<error>.*)$'
     let reasons = $names | each {|n| $failed | where name == $n | last 1 | each { $"($n): ($in.error)" } } | flatten
+
     if ($reasons | is-empty) { $"; ($log) names no reason" } else { $"; mason: ($reasons | str join '; ')" }
 }
 
 # The roles on the raw background: nvim draws none of its own and shows the terminal's.
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb nvim
+
     let roles = if $p != null {
         let ansi = $p | select c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 | update cells { rgb-to-hex --prefix "#" }
         file-text (xdg cache $THEME_ROLES) $"($p | editor-roles $p.bg | insert ansi $ansi | to json --indent 2)\n" --generated
     }
+
     let font = file-text (xdg cache $THEME_FONT) $"(font-load | select mono size | to json)\n" --generated
+
     [$roles $font (step theme-push)] | compact
 }
 
@@ -213,18 +229,103 @@ export def theme-push []: nothing -> nothing {
     let name = xdg cache $THEME_MARKER
     if not ($name | path exists) { return }
     let expr = $"luaeval\('require\(\"theme\"\).apply\(\"(open --raw $name | str trim)\"\)'\)"
+
     for server in (glob (xdg runtime "nvim.*")) {
         try { ^timeout ($THEME_PUSH_TIMEOUT / 1sec) nvim --server $server --remote-expr $expr o+e>| ignore }
     }
 }
 
-# moves the plugin pins (lazy-lock.json in the repo, committed by the sync) and the mason tools and parsers
+# A plugin or the mason registry moves only to what upstream served this long ago, so a hijacked release has a week to
+# be caught before it runs here. A commit's date is the pusher's to set: a plugin's clock is when this machine saw it.
+const UPDATE_COOLDOWN = 7day
+# {plugin: [{commit, seen}]}: the upstream heads seen while a plugin was held back
+const PLUGINS_SEEN = "nvim/dot-plugins-seen.nuon"
+const MASON_PACKAGES = "config/lua/lib/mason_packages.lua"
+const MASON_REGISTRY = "https://github.com/mason-org/mason-registry"
+# its release tags carry the day the registry's own release job cut them
+const REGISTRY_PIN = 'packages\.registry = "(?<tag>\d{4}-\d{2}-\d{2}-[a-z-]+)"'
+const DATE_LENGTH = 10
+
+# fetches every plugin without moving it; one "dot-update <name> <from> <to> <dir> <url>" line per one behind upstream
+const UPDATES_LUA = '
+require("lazy").check({ wait = true, show = false })
+for name, p in pairs(require("lazy.core.config").plugins) do
+    local u = p._.updates
+    if u then io.write("dot-update ", name, " ", u.from.commit, " ", u.to.commit, " ", p.dir, " ", p.url, "\n") end
+end
+'
+
+def git-ancestor [dir: path, commit: string, of: string]: nothing -> bool {
+    (^git -C $dir merge-base --is-ancestor $commit $of | complete).exit_code == 0
+}
+
+# Each update's pin: the newest head seen UPDATE_COOLDOWN ago that upstream's head still contains, else null.
+def plugins-cooled [updates: table, seen: record, now: datetime]: nothing -> record<pins: record, seen: record> {
+    let picked = $updates | each {|u|
+        let known = $seen | get --optional $u.name | default []
+        let known = if $u.to in $known.commit { $known } else { $known | append {commit: $u.to, seen: $now} }
+        let ripe = $known | where {|k| $now - $k.seen >= $UPDATE_COOLDOWN and $k.commit != $u.from and (git-ancestor $u.dir $k.commit $u.to) }
+        let pin = $ripe | last 1 | get --optional 0
+
+        {name: $u.name, pin: $pin.commit?, seen: (if $pin == null { $known } else { $known | where seen > $pin.seen })}
+    }
+
+    {
+        pins: ($picked | where pin != null | reduce --fold {} {|p, acc| $acc | insert $p.name $p.pin })
+        seen: ($picked | where ($it.seen | is-not-empty) | reduce --fold {} {|p, acc| $acc | insert $p.name $p.seen })
+    }
+}
+
+# Moves lazy-lock.json to the cooled heads and logs each move; restore then checks them out, no newer code ever is.
+def plugins-cool []: nothing -> nothing {
+    let run = ^env ...$QUIET_GIT nvim --headless ...$PREFETCH -c $"lua ($UPDATES_LUA)" +qa | complete
+    # nvim exits 0 on a lua error (E5108): no update lines would then pass for every plugin being current
+    if $run.exit_code != 0 or $run.stderr =~ 'E5108' { error make {msg: $"the plugin check failed: ($run.stderr | str trim)"} }
+    let updates = $run.stdout | lines | where $it starts-with "dot-update " | parse "dot-update {name} {from} {to} {dir} {url}"
+    let seen_file = xdg state $PLUGINS_SEEN
+    let cooled = plugins-cooled $updates (if ($seen_file | path exists) { open $seen_file } else { {} }) (date now)
+    mkdir ($seen_file | path dirname)
+    $cooled.seen | to nuon | save --force $seen_file
+    let lock = open config/lazy-lock.json
+    let moved = $updates | where name in ($cooled.pins | columns) and name in ($lock | columns)
+
+    for u in $moved { log-info $"nvim: ($u.name) ($u.url) ($u.from)..($cooled.pins | get $u.name)" }
+    let held = $updates | where name not-in ($moved.name)
+    if ($held | is-not-empty) { log-info $"nvim: held back under the ($UPDATE_COOLDOWN) cooldown: ($held.name | str join ' ')" }
+    # `update` is this module's verb
+    $moved | reduce --fold $lock {|u, acc| $acc | upsert $u.name ($acc | get $u.name | upsert commit ($cooled.pins | get $u.name)) }
+    | to json --indent 2 | save --force config/lazy-lock.json
+}
+
+# The newest registry release from a day a whole UPDATE_COOLDOWN back; only ever forward.
+def registry-cool []: nothing -> nothing {
+    let text = open --raw $MASON_PACKAGES
+    let current = $text | parse --regex $REGISTRY_PIN | get 0.tag
+    let cutoff = (date now) - $UPDATE_COOLDOWN | format date "%Y-%m-%d"
+    let tags = ^git ls-remote --tags --refs $MASON_REGISTRY | lines | parse "{sha}\trefs/tags/{tag}" | get tag
+    let newest = $tags | where $it =~ '^\d{4}-\d{2}-\d{2}-' and $it < $cutoff | sort | last
+    if ($newest | str substring 0..<$DATE_LENGTH) <= ($current | str substring 0..<$DATE_LENGTH) { return }
+
+    log-info $"nvim: mason-registry ($current)..($newest)"
+    $text | str replace $'packages.registry = "($current)"' $'packages.registry = "($newest)"'
+    | str replace --regex '(-- the mason-registry release .*?), \d{4}-\d{2}-\d{2};' $"$1, ($newest | str substring 0..<$DATE_LENGTH);"
+    | save --force $MASON_PACKAGES
+}
+
+# moves the plugin pins (lazy-lock.json in the repo, committed by the sync) and the mason registry pin past their
+# cooldown, then the mason tools to that registry's versions and the parsers
 export def update [cfg: record]: nothing -> nothing {
+    plugins-cool
+    registry-cool
     # its progress stays back like nvim-run's; the pin and tool checks after it report a failure, with nvim's last lines
-    let run = (^env ...$QUIET_GIT nvim --headless ...$PREFETCH "+Lazy! sync" +MasonUpdate +MasonToolsUpdateSync
-        $"+lua require\('nvim-treesitter'\).update\(\):wait\(($TREESITTER_TIMEOUT_MS)\)" +qa) | complete
+    let run = (^env ...$QUIET_GIT nvim --headless ...$PREFETCH "+Lazy! clean"
+        "+lua require('lazy').install({ wait = true, show = false, lockfile = true })" "+Lazy! restore"
+        +MasonUpdate +MasonToolsUpdateSync $"+lua require\('nvim-treesitter'\).update\(\):wait\(($TREESITTER_TIMEOUT_MS)\)"
+        +qa) | complete
+
     let stale = plugins-stale
     let missing = tools-missing | where kind != unlisted
+
     if ($stale | is-not-empty) or ($missing | is-not-empty) {
         let tail = $"($run.stdout)\n($run.stderr)" | lines | where $it != "" | last 5 | str join "\n"
         let what = ($stale | each { $"plugin/($in)" }) ++ ($missing | each { $'($in.kind)/($in.name)' }) | str join ' '

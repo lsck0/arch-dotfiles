@@ -14,10 +14,13 @@ def value [rows: list<record>, name: string, labels: record = {}]: nothing -> an
 # a dev build and an agent's process do not page; the two agent cases are the real false alarms of 2026-11-28
 def crash-cases []: nothing -> nothing {
     let at = "1795800000000000"
+
     let dump = {|exe, cmdline, cgroup| {
         COREDUMP_EXE: $exe, COREDUMP_CMDLINE: $cmdline, COREDUMP_CGROUP: $cgroup, __REALTIME_TIMESTAMP: $at
     } }
+
     let app = "/user.slice/user-1000.slice/user@1000.service/app.slice"
+
     let entries = [
         (do $dump /usr/bin/firefox "/usr/bin/firefox" $"($app)/app-firefox.scope")
         (do $dump /usr/bin/magick "magick w.ppm -trim +repage w.png" $"($app)/app-com.anthropic.Claude-175706.scope")
@@ -28,6 +31,7 @@ def crash-cases []: nothing -> nothing {
         ({COREDUMP_CWD: /home/luca/projects/x/.claude/worktrees/wf_1} | merge (do $dump /usr/bin/python3 "python -c 1" $"($app)/app-ghostty.scope"))
         {COREDUMP_CMDLINE: "no exe"}
     ]
+
     assert equal ($entries | crashes-desktop) [{program: firefox, time: 1795800000}] "only firefox's crash is the desktop's"
 }
 
@@ -49,6 +53,7 @@ def main [] {
         {running: 0, last: {bogus: {exit: 0, seconds: 1, peakMiB: 1, ended: 999}}}
     ]
     let rows = offload-metrics true ([$lab $owner] ++ $broken)
+
     assert equal (value $rows worker_up) 1
     assert equal (value $rows jobs_running) 4 "running: the valid states summed, the malformed ones' left out"
     assert equal (value $rows job_last_exit {kind: static-site}) 0 "static-site: the newest of both users"

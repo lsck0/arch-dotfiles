@@ -18,6 +18,8 @@
   deny @{HOME}/.opam/opam-init/{,**} wl,
   deny @{user_config_dirs}/{starship.toml,fastfetch/{,**},herdr/{,**},yt-dlp/{,**},yazi/{,**},wallust/{,**},jj/{,**}} wl,
   deny @{HOME}/**/.herdr-create wl,
+  # tmux-sessionizer types a project's .tms-create into its new shell, with no allow step
+  deny @{HOME}/**/.tms-create wl,
   deny @{user_state_dirs}/herdr/{,**} wl,
 
   include if exists <abstractions/dotfiles/deny-exec-later.d>

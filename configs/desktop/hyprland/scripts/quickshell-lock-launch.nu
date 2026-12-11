@@ -63,13 +63,16 @@ def outputs-dark []: nothing -> bool {
 
 def main [] {
     if (locked) { return }
+
     let dark = outputs-dark
     let taken = lock-take
     gpg-cache-flush
+
     if $taken {
         if $dark { ^$DPMS off | complete | ignore }
         return
     }
+
     ^notify-send -u critical "Screen not locked" "quickshell and hyprlock both failed to take the lock" | complete | ignore
     ^$DPMS off | complete | ignore
     exit 1

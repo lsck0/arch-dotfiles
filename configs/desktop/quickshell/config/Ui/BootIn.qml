@@ -33,19 +33,24 @@ Item {
 
   function run() {
     anim.stop()
+
     var opening = root.active
     var rate = root.instant ? Style.motion.switchRate : 1
+
     progressAnim.to = opening ? 1 : 0
     progressAnim.duration = Math.round(Style.motion.fadeMs(opening) * rate)
     progressAnim.easing.bezierCurve = Style.motion.curve(opening)
+
     phaseAnim.to = opening ? 1 : 0
     phaseAnim.duration = Math.round((opening ? Style.motion.boot : Style.motion.exit) * rate)
+
     if (opening) {
       root.typed = (Style.motion.enabled && !root.instant) ? 0 : root.title.length
       if (root.typed < root.title.length) typer.restart()
     } else {
       typer.stop()
     }
+
     anim.start()
   }
 

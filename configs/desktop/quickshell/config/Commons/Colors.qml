@@ -114,6 +114,7 @@ QtObject {
   function ramp(t) {
     var stops = [accent, warn, severe, urgent]
     var x = Math.max(0, Math.min(1, Number(t) || 0))
+
     for (let i = 1; i < rampStops.length; i++) {
       if (x <= rampStops[i]) {
         const f = (x - rampStops[i - 1]) / (rampStops[i] - rampStops[i - 1])
@@ -121,6 +122,7 @@ QtObject {
         return Qt.rgba(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1)
       }
     }
+
     return urgent
   }
 
@@ -138,11 +140,14 @@ QtObject {
   // c conditioned for text on a translucent fill laid over background or surface, and on those two bare
   function textOnFill(c, fill) {
     var bgs = []
+
     for (const b of [background, surface]) {
       const under = [b.r, b.g, b.b]
       bgs.push(under, Palette.mix(under, [fill.r, fill.g, fill.b], fill.a))
     }
+
     var out = Palette.readableOnAll(bgs, [c.r, c.g, c.b], Theme.values.textContrast)
+
     return Qt.rgba(out[0], out[1], out[2], 1)
   }
 
@@ -170,6 +175,7 @@ QtObject {
     }))
     var out = { "verdict": p.verdict }
     for (const role of root.paletteRoles.concat(["surface"])) out[role] = Qt.color(p[role])
+
     return out
   }
 
@@ -202,6 +208,7 @@ QtObject {
       holdTimer.restart()
       return
     }
+
     holdTimer.stop()
     if (!pendingPalette) return
     var p = pendingPalette

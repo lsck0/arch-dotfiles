@@ -51,15 +51,6 @@ function keysTermMatches(keys, term) {
   return !term || keys.hay.indexOf(term) >= 0 || (term.length <= 5 && keys.acronym.indexOf(term) >= 0)
 }
 
-function termMatches(entry, term) {
-  return keysTermMatches(entryKeys(entry), term)
-}
-
-function allTermsMatch(entry, query) {
-  var keys = entryKeys(entry)
-  return queryTerms(String(query || "").toLowerCase().trim()).every(function(t) { return keysTermMatches(keys, t) })
-}
-
 var TIER_NAME_PREFIX = 6
 var TIER_ID_PREFIX = 5
 var TIER_NAME_OR_ID = 4
@@ -67,14 +58,8 @@ var TIER_HAYSTACK = 3
 var TIER_ACRONYM = 2
 var TIER_TERMS = 1
 
-// tier: how the query matched, ranked above frecency; score: the finer order inside a tier. null when it does not match
-function entryMatch(entry, query, index) {
-  var q = String(query || "").trim().toLowerCase()
-  if (!q) return { tier: 0, score: 0 }
-  return keysMatch(entryKeys(entry, index), q, queryTerms(q))
-}
-
-// q lowered and trimmed, terms its words
+// q lowered and trimmed, terms its words. tier: how the query matched, ranked above frecency; score: the finer order
+// inside a tier. null when it does not match
 function keysMatch(keys, q, terms) {
   for (var i = 0; i < terms.length; i++) if (!keysTermMatches(keys, terms[i])) return null
 

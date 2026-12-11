@@ -86,12 +86,15 @@ PanelWindow {
   }
   onShownChanged: {
     root.clicked = false
+
     if (!shown) return
+
     bodyKept = true
     bar.activePanelWindow = root
     inner.contentY = 0
     inner.contentX = -inner.leftMargin
     if (anchorWidget && anchorWidget.refreshBarX) anchorWidget.refreshBarX()
+
     keys.forceActiveFocus()
     opened()
   }
@@ -180,8 +183,10 @@ PanelWindow {
   function moveVertical(forward) {
     var from = keys.Window.activeFocusItem || keys
     var next = from.nextItemInFocusChain(forward)
+
     var wraps = !next || next === from || !itemInside(next)
       || (itemInside(from) && (forward ? itemY(next) < itemY(from) : itemY(next) > itemY(from)))
+
     if ((wraps || itemHidden(next, forward)) && inner.interactive && !(forward ? inner.atYEnd : inner.atYBeginning))
       scrollBy((forward ? 1 : -1) * scrollStep)
     else walkFocus(forward)
@@ -199,10 +204,12 @@ PanelWindow {
   function focusChainItems() {
     let items = []
     let item = keys.nextItemInFocusChain(true)
+
     for (let step = 0; item && step < focusChainMax && items.indexOf(item) === -1; step++) {
       if (itemInside(item)) items.push(item)
       item = item.nextItemInFocusChain(true)
     }
+
     return items
   }
 
@@ -213,23 +220,29 @@ PanelWindow {
       if (child.panelSectionHeader === true) ys.push(itemY(child))
       else sectionHeaderYs(child, ys)
     }
+
     return ys
   }
 
   function sectionJump(forward) {
     const headers = sectionHeaderYs(inner, []).sort(function(a, b) { return a - b })
     const items = focusChainItems()
+
     if (items.length === 0) return
     if (headers.length === 0) { walkFocus(forward); return }
+
     function sectionOf(y) {
       let section = 0
       while (section < headers.length && headers[section] <= y) section++
       return section
     }
+
     const current = keys.Window.activeFocusItem
     if (!current || !itemInside(current)) { focusItem(items[forward ? 0 : items.length - 1]); return }
+
     const sectionCount = headers.length + 1
     const from = sectionOf(itemY(current))
+
     for (let step = 1; step <= sectionCount; step++) {
       const target = (from + (forward ? step : sectionCount - step)) % sectionCount
       for (let i = 0; i < items.length; i++) {

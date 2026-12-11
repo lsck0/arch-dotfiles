@@ -26,6 +26,7 @@ def --env stash-load [stash: path]: nothing -> nothing {
 # Steam in group vpn-bypass after one key touch via games-run; unasked with no vpn up or Steam already running.
 def --wrapped main [...args]: nothing -> nothing {
     let stash = xdg runtime $STASH_NAME
+
     if (^id -gn | str trim) == $GROUP {
         if ($stash | path exists) { stash-load $stash }
     } else if not (steam-open) and ($"/sys/class/net/($VPN_IFACE)" | path exists) and ($GAMES_RUN | path exists) and (which pkexec | is-not-empty) {
@@ -34,6 +35,7 @@ def --wrapped main [...args]: nothing -> nothing {
         if not ($stash | path exists) { exit $code }
         rm --force $stash
     }
+
     # a failed fill must not keep Steam from starting: its message goes to the journal, dot's step retries it
     try { ^$nu.current-exe --no-config-file $LAUNCH_OPTIONS } catch {|e| print --stderr $"steam-launch: ($e.msg)" }
     $env.OBS_VKCAPTURE = "1"

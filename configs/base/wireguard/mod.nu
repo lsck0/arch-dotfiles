@@ -11,14 +11,18 @@ const SECRET_NAME = '^([A-Za-z0-9_-][A-Za-z0-9._-]*/)?[A-Za-z0-9_-][A-Za-z0-9._-
 export def system [cfg: record] {
     let name = $env.WIREGUARD? | default ""
     if $name == "" { return [] }
+
     if not ($name =~ $SECRET_NAME) {
         error make {msg: $"wireguard: '($name)' is not a secrets file name"}
     }
+
     let secret = system-secret $name
     let text = if ($secret | path exists) { open --raw $secret } else if (placed-unchanged) { open --raw $CONF } else { return [] }
+
     if not ($text =~ '(?m)^\[Interface\]') or ($text =~ '(?im)^\s*(PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*=') {
         error make {msg: $"wireguard: ($name) is no [Interface] config or carries hooks/SaveConfig, keeping ($CONF)"}
     }
+
     [(file-text $CONF $text --mode 600)]
 }
 

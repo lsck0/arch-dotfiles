@@ -40,15 +40,20 @@ def denied-paths []: nothing -> list<string> {
 def main []: nothing -> nothing {
     let denied = denied-paths
     let hidden = open --raw $SENSITIVE_HOME_FILE | lines
+
     let readable = $hidden | where $it not-in $FILE_TOOL_READS | where {|p|
         let forms = [$p $"($p)/" $"($p)/**" ($GLOB_DENIED | get --optional $p | default $p)]
         $forms | all { $in not-in $denied }
     } | each { $"($in) is hidden from sandbox-build but readable by the file-tool profiles" }
+
     let whole = $denied | where { $in | str ends-with "/**" } | str replace --regex '/\*\*$' ""
         | where { $in !~ '[*?\[]' }
+
     let visible = $whole | where {|d| not ($hidden | any {|p| $d == $p or ($d | str starts-with $"($p)/") }) }
         | each { $"($in) is denied to the file-tool profiles but visible to sandbox-build" }
+
     let failures = $readable ++ $visible
+
     for f in $failures { print --stderr $"sandbox-build.test: ($f)" }
     if ($failures | is-not-empty) { exit 1 }
 }

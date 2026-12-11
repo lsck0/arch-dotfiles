@@ -19,6 +19,7 @@ def "main create" [size?: string]: nothing -> nothing {
         print --stderr $"refusing to create: (container) already exists"
         exit 1
     }
+
     let size = $size | default $SIZE_DEFAULT
     (^veracrypt --text --create (container) $"--size=($size)" --encryption=AES --hash=SHA-512 --filesystem=ext4
         --volume-type=normal --pim=0 --keyfiles= --random-source=/dev/urandom)
@@ -43,6 +44,7 @@ def "main dismount" []: nothing -> nothing { main umount }
 def "main status" []: nothing -> nothing {
     let listed = do { ^veracrypt --text --list } | complete
     let out = $listed.stdout + $listed.stderr | str trim
+
     if $listed.exit_code == 0 {
         print $out
     } else if ($out | str contains "No volumes mounted") {

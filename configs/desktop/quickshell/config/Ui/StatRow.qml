@@ -13,7 +13,7 @@ Item {
   readonly property real valueShare: 0.65
   // a clickable row is a link: focusable, activated by Enter or Space, and as tall as any other control
   property bool clickable: false
-  readonly property bool highlighted: clickable && (activeFocus || mouse.containsMouse)
+  readonly property bool highlighted: clickable && (activeFocus || highlight.hovered)
 
   signal activated()
 
@@ -25,15 +25,11 @@ Item {
   Keys.onEnterPressed: root.activated()
   Keys.onSpacePressed: root.activated()
 
-  Rectangle {
-    anchors.fill: parent
-    anchors.leftMargin: -Style.spacing.xs
-    anchors.rightMargin: -Style.spacing.xs
-    radius: Style.shape.data
-    color: !root.clickable ? "transparent"
-      : root.activeFocus ? Style.focusFill
-      : mouse.containsMouse ? Style.hoverFill : "transparent"
-    Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+  RowHighlight {
+    id: highlight
+    owner: root
+    clickable: root.clickable
+    onClicked: root.activated()
   }
 
   Label {
@@ -85,14 +81,5 @@ Item {
       caption: true
       font.features: { "tnum": 1 }
     }
-  }
-
-  MouseArea {
-    id: mouse
-    anchors.fill: parent
-    enabled: root.clickable
-    hoverEnabled: root.clickable
-    cursorShape: Qt.PointingHandCursor
-    onClicked: root.activated()
   }
 }

@@ -32,6 +32,7 @@ def sync-key []: nothing -> string {
 
 export def link [cfg: record] {
     let key = sync-key
+
     [
         (fetch-git $DOOM_URL $DOOM_COMMIT (emacs-dir))
         (files-into (xdg config doom) ...$DOOMDIR)
@@ -48,12 +49,16 @@ export def theme [cfg: record, wallpaper: string] {
     let reload = if (process-running emacs) { step theme-reload }
     let font_el = file-text (xdg cache $FONT) $"($LEXICAL)\n\(setq doom-font \(font-spec :family ($font.mono | to json) :size ($size).0\)\)\n" --generated
     let p = palette-load
+
     if $p == null { return [$font_el $reload] }
     let bg = $p.bg_conditioned | hex-to-rgb
+
     let accents = 1..6 | each {|i| [$"c($i)" ($p | get $"c($i)" | hex-to-rgb | readable-on $bg | rgb-to-hex --prefix "#")] }
         | into record
+
     let roles = palette-rgb emacs | editor-roles $bg | reject light | rename --block { $"r_($in)" }
     let shade = if $p.light == "1" { {mode: light, darken: lighten, lighten: darken} } else { {mode: dark, darken: darken, lighten: lighten} }
+
     [
         (file-render config/doom-pywal-theme.el.in (xdg cache $THEME) ($p | merge $accents | merge $roles | merge $shade | rename --block { str uppercase }) --generated)
         $font_el
@@ -69,11 +74,14 @@ export def theme-reload []: nothing -> nothing {
 # Installs the packages doom pins for this commit and the enabled modules; --force answers its prompts.
 export def sync []: nothing -> nothing {
     let since = date now
+
     try { run-external (doom-bin) "--force" sync } catch {|e|
         let logs = glob (emacs-dir | path join $DOOM_LOGS "cli.doom.*.log") | each { ls $in | first }
             | where modified >= $since | sort-by modified
+
         let fatal = $logs | last 1 | each { open --raw $in.name | parse --regex $GIT_FATAL | get --optional 0.capture0 }
             | compact | get --optional 0
+
         if $fatal == null { $e.raw } else { error make {msg: $"doom sync: ($fatal | str trim)"} }
     }
 }

@@ -19,10 +19,12 @@ def knob-set [value: string]: nothing -> nothing {
         print --stderr $"split-lock-mitigate: the cpu has no ($FLAG), nothing to set"
         return
     }
+
     if not ($KNOB | path exists) {
         print --stderr $"split-lock-mitigate: ($KNOB) missing, the kernel has no split lock mitigation to set"
         return
     }
+
     $value | save --force $KNOB
 }
 

@@ -16,6 +16,7 @@ def nvim-try [file: string, line: int, column: int]: nothing -> bool {
     let listed = if ($log | path exists) { open --raw $log | lines } else { [] }
     let sockets = $listed ++ (glob ($runtime | path join "nvim.*"))
     let expr = $"vimtex#view#inverse_search\(($line), '($file | str replace --all "'" "''")', ($column)\)"
+
     $sockets | uniq | where ($it | path type) == socket | any {|sock|
         let answer = ask timeout $ASK_TIMEOUT_S nvim --server $sock --remote-expr $expr
         # vimtex answers <0 when no project in that instance owns the file, so every nvim can be asked safely
@@ -28,6 +29,7 @@ def emacs-try [file: string, line: int, column: int]: nothing -> bool {
     let elisp = $file | str replace --all '\' '\\' | str replace --all '"' '\"'
     # -a false: never start a daemon from a pdf click ('' would start one when none runs)
     let open = ask timeout $ASK_TIMEOUT_S emacsclient -a "false" -e $"\(if \(get-file-buffer \"($elisp)\"\) t nil\)"
+
     if $open.exit_code != 0 or ($open.stdout | str trim) != "t" { return false }
     let opened = ask timeout $OPEN_TIMEOUT_S emacsclient -a "false" -n $"+($line):($column)" $file
     if $opened.exit_code != 0 { return false }
@@ -40,8 +42,10 @@ def main [file: string, line: int, column: int = 0]: nothing -> nothing {
     let file = $file | path expand
     if (nvim-try $file $line $column) or (emacs-try $file $line $column) { return }
     let message = $"($file | path basename):($line) is not open in nvim or emacs"
+
     if (ask notify-send -a $NOTIFY_APP -u low -- "No editor has the source open" $message).exit_code != 0 {
         print --stderr $"synctex-edit: ($file):($line) is not open in any running nvim or emacs"
     }
+
     exit 1
 }

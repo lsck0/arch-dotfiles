@@ -37,6 +37,7 @@ export def xdg [kind: string, ...parts: string]: nothing -> path {
         runtime => ($env.XDG_RUNTIME_DIR? | default $"/run/user/(^id -u | str trim)")
         _ => (error make {msg: $"xdg: no base dir '($kind)'"})
     }
+
     $base | path join ...$parts
 }
 
@@ -136,10 +137,12 @@ export def save-atomic [file: path, --mode: string]: [string -> nothing, binary 
     let text = $in
     let file = if (path-kind $file) == "symlink" { ^readlink -f $file | str trim } else { $file }
     let tmp = $"($file).($nu.pid)-(random chars --length 6).new"
+
     if $mode != null {
         "" | save --raw $tmp
         ^chmod $mode $tmp
     }
+
     $text | save --force --raw $tmp
     # the old mode carries over, but never world-writable: a stray one would stick to every later write
     if $mode == null and ($file | path exists) { ^chmod --reference $file $tmp; ^chmod o-w $tmp }
@@ -166,11 +169,19 @@ export def path-kind [path: path]: nothing -> string {
     try { $path | path type | default "" } catch { "" }
 }
 
+# Every module record under dir (the running layer's state by default), of verb and of ids when given:
+# id, verb and the record, an unparseable one read as {outputs: []}.
+export def module-records [dir?: path, --verb: string = "*", --ids: list<string>]: nothing -> table {
+    let root = $dir | default (state-dir) | path join modules
+    glob ($root | path join "**" $"($verb).nuon") --no-dir
+    | each {|f| {id: ($f | path dirname | path relative-to $root), verb: ($f | path parse | get stem), file: $f} }
+    | where {|r| $ids == null or $r.id in $ids }
+    | par-each --keep-order {|r| {id: $r.id, verb: $r.verb, record: (try { open $r.file } catch { {outputs: []} })} }
+}
+
 # Every output of the running layer's records, or of ids; an unparseable record counts as empty.
 export def recorded-outputs [ids?: list<string>]: nothing -> list<record> {
-    let dir = state-dir | path join modules
-    let files = if $ids == null { glob ($dir | path join **/*.nuon) } else { $ids | each {|id| glob ($dir | path join $id *.nuon) } | flatten }
-    $files | par-each --keep-order {|f| try { open $f | get outputs } catch { [] } } | flatten
+    module-records --ids $ids | each { $in.record.outputs? | default [] } | flatten
 }
 
 # Newest write per path across all records, so one verb's merge onto another's file is no drift.
@@ -183,4 +194,8 @@ export def outputs-hashes []: list<record> -> record {
     where {|o| $o.kind in [file json ini] and ($o.hash? | default null) != null }
     | sort-by {|o| $o.at? | default 0 }
     | each {|o| [$o.target $o.hash] } | into record
+}
+
+export def command-exists [name: string]: nothing -> bool {
+    which $name | is-not-empty
 }

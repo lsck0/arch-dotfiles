@@ -31,6 +31,7 @@ def answers-spec [questions: record]: nothing -> record {
     let asked = $questions.questions | where {|e| $e.id? != null } | each {|e|
         {id: $e.id, type: ($KIND_TYPES | get $e.kind), env: $e.env, keys: null, password: ($e.kind == "password")}
     }
+
     let own = $questions.answers | each {|a| {id: $a.id, type: $a.type, env: ($a.env? | default ""), keys: $a.keys?, password: false} }
     $asked ++ $own | uniq-by id | each {|k| [$k.id ($k | reject id)] } | into record
 }
@@ -38,10 +39,12 @@ def answers-spec [questions: record]: nothing -> record {
 def type-of [value: any]: nothing -> string {
     let t = $value | describe
     if ($t | str starts-with "record") { return record }
+
     if ($t | str starts-with "list") or ($t | str starts-with "table") {
         if ($value | all {|v| ($v | describe) == "string" }) { return "list<string>" }
         if ($value | all {|v| ($v | describe) | str starts-with "record" }) { return "list<record>" }
     }
+
     $t
 }
 
@@ -59,22 +62,27 @@ def record-problems [r: record, spec: record, prefix: string]: nothing -> list<s
 def answers-problems [spec: record, a: record]: nothing -> list<string> {
     let top = record-problems $a ($spec | items {|k, v| [$k $v.type] } | into record) ""
     if ($top | is-not-empty) { return $top }
+
     let wifi = $a.wifi? | default [] | enumerate | each {|w|
         let p = record-problems $w.item $spec.wifi.keys $"wifi.($w.index)."
         if ($w.item.ssid? | is-empty) { $p | append $"wifi.($w.index).ssid: missing" } else { $p }
     } | flatten
+
     let source = if $a.source? == null { [] } else {
         let p = record-problems $a.source $spec.source.keys "source."
         if ($a.source.bundle? | is-empty) { $p | append "source.bundle: missing" } else { $p }
     }
+
     let hashed = $spec | items {|k, v| if $v.password { $k } } | compact | where {|k| ($a | get --optional $k | default "") =~ $PASSWORD_HASH }
         | each {|k| $"($k): a crypt hash, the bootstrap takes the password itself or \"ask\"" }
+
     $wifi ++ $source ++ $hashed
 }
 
 def cmdline-value [spec: record, key: string, raw: string]: nothing -> any {
     let leaf = $key | split row "." | last
     let type = if ($key | str starts-with "wifi.") { $spec.wifi.keys | get --optional $leaf } else if ($key | str starts-with "source.") { $spec.source.keys | get --optional $leaf } else { $spec | get --optional $key | get --optional type }
+
     match $type {
         "bool" => (match ($raw | str lowercase) { "1" | "true" | "yes" => true, "0" | "false" | "no" => false, _ => $raw })
         "list<string>" => ($raw | split row "," | where $it != "")
@@ -91,6 +99,7 @@ def answers-cmdline [spec: record, cmdline: string]: nothing -> record {
         let path = if ($p.key | str starts-with "wifi.") { $p.key | str replace "wifi." "wifi.0." } else { $p.key }
         let cells = $path | split row "." | each {|c| if $c =~ '^\d+$' { $c | into int } else { $c } } | into cell-path
         let overrides = if ($p.key | str starts-with "wifi.") and ($acc.overrides.wifi? == null) { $acc.overrides | insert wifi [{}] } else { $acc.overrides }
+
         $acc | update overrides ($overrides | upsert $cells (cmdline-value $spec $p.key $raw))
     }
 }
@@ -123,6 +132,7 @@ def answers-first [files: list<path>, origin_of: closure]: nothing -> any {
         let parsed = try { answers-parse (open --raw $f) $origin | insert origin $origin } catch {|e| log-warn $"($e.msg), ignoring it"; null }
         if $parsed != null { return $parsed }
     }
+
     null
 }
 
@@ -130,22 +140,27 @@ def answers-media []: nothing -> any {
     let handed = $env.LSCK0_ANSWERS? | default ""
     let text = if $handed in ["" $ANSWERS_NONE] { null } else { try { open --raw $handed | into binary | decode utf-8 } catch { null } }
     let pick = answers-handed $handed ($env.LSCK0_ANSWERS_ORIGIN? | default $handed) $text
+
     if not $pick.scan { return $pick.answers }
     let boot = answers-first (answers-in $BOOT_MEDIUM) {|f| $f }
     if $boot != null { return $boot }
     let devices = ^lsblk -J -l -pno NAME,FSTYPE,MOUNTPOINT | from json | get blockdevices | where fstype in $MEDIA_FSTYPES
     let label = if ($ANSWERS_LABEL | path exists) { $ANSWERS_LABEL | path expand } else { "" }
+
     for d in (($devices | where name == $label) ++ ($devices | where name != $label)) {
         let mounted = $d.mountpoint | is-not-empty
         let dir = if $mounted { $d.mountpoint } else { $STAGE_DIR | path join mnt ($d.name | path basename) }
+
         if not $mounted {
             mkdir $dir
             if (^mount -o ro $d.name $dir | complete).exit_code != 0 { continue }
         }
+
         let a = answers-first (answers-in $dir) {|f| $"($d.name):($f | path relative-to $dir)" }
         if not $mounted { ^umount $dir | complete | ignore }
         if $a != null { return $a }
     }
+
     null
 }
 
@@ -155,6 +170,7 @@ def answers-fetch [where: string]: nothing -> record {
         if $r.exit_code != 0 { error make {msg: $"($where): ($r.stderr | str trim)"} }
         return (answers-parse $r.stdout $where)
     }
+
     let file = if ($where | str starts-with "/") { $where } else { $BOOT_MEDIUM | path join $where }
     if not ($file | path exists) { error make {msg: $"($where): no such file"} }
     answers-parse (open --raw $file) $where
@@ -177,6 +193,7 @@ export def when-holds [when: any, c: record, --lenient]: nothing -> bool {
             if $lenient { return true }
             error make {msg: $"($QUESTIONS): `when` names ($field), no answer or fact by that name"}
         }
+
         let have = $c | get $field
         if ($want | describe | str starts-with "list") { $have in $want } else { $have == $want }
     } | all {|held| $held }
@@ -185,10 +202,12 @@ export def when-holds [when: any, c: record, --lenient]: nothing -> bool {
 # Answered keys whose every question is skipped for this machine; passwords are left out, always read.
 def answers-unused [questions: record, a: record]: nothing -> list<string> {
     let platform = $a.platform? | default $PLATFORM_DEFAULT | if $in == $PLATFORM_DEFAULT and ($a.server? | default false) { "server" } else { $in }
+
     let c = $a | merge {
         platform: $platform, encrypt: ($a.encrypt? | default true), host_wsl: false, machine_wsl: false
         password_given: ($a.password? | default "" | is-not-empty)
     }
+
     let asked = $questions.questions | where {|e| $e.id? != null and $e.kind != "password" }
     $a | columns | where {|k| $k in $asked.id } | where {|k| not ($asked | where id == $k | any {|e| when-holds $e.when? $c --lenient }) }
 }
@@ -197,11 +216,14 @@ def answers-ask [questions: record, a: record]: nothing -> record {
     let asks = $questions.questions | where {|e| $e.kind? == "password" } | get id | uniq | where {|k| ($a | get --optional $k) == $PASSWORD_ASK }
     if ($asks | is-empty) { return $a }
     if not (is-terminal --stdin) { error make {msg: $"answers: ($asks | str join ', ') \"($PASSWORD_ASK)\" with unattended, and no console to ask on"} }
+
     # the keymap the bootstrap installs, so a disk password reads the same at the LUKS prompt as typed here
     let keymap = $a.keymap? | default $env.BOOTSTRAP_KEYMAP_DEFAULT? | default "" | if ($in | is-empty) {
         $questions.questions | where {|e| $e.id? == keymap } | first | get default
     } else { $in }
+
     if (^loadkeys $keymap | complete).exit_code != 0 { error make {msg: $"answers: unknown keymap '($keymap)', nothing installed"} }
+
     $asks | reduce --fold $a {|k, acc|
         let entries = $questions.questions | where {|e| $e.id? == $k }
         let e = $entries | first
@@ -209,6 +231,7 @@ def answers-ask [questions: record, a: record]: nothing -> record {
         let title = do $fill $e.title
         let empty_ok = $entries | any {|e| $e.empty_ok? | default false }
         mut typed = ""
+
         loop {
             print -e (do $fill $e.text)
             let first = input -s $"($title): "
@@ -219,6 +242,7 @@ def answers-ask [questions: record, a: record]: nothing -> record {
             if $first == $second { $typed = $first; break }
             print -e $questions.messages.password_mismatch
         }
+
         $acc | upsert $k $typed
     }
 }
@@ -238,18 +262,24 @@ export def iso-install-run []: nothing -> nothing {
     let fetched = if $cmdline.answers == null { {} } else { answers-fetch $cmdline.answers }
     let answers = answers-or-die $spec (($media | default {} | reject --optional origin) | merge deep $fetched | merge deep $cmdline.overrides)
     let origins = [$media.origin? $cmdline.answers] | compact
+
     log-info $"second stage from (^git -C ($DOT | path dirname | path dirname) rev-parse --short HEAD | str trim), answers from (if ($origins | is-empty) { 'nowhere, every question is asked' } else { $origins | str join ' and ' })"
+
     for k in (answers-unused $questions $answers) {
         log-warn $"answers: ($k) is not asked for this platform, its value is ignored"
     }
+
     let unattended = $answers.unattended? | default false
     let answers = if $unattended { answers-ask $questions $answers } else { $answers }
+
     let status = with-env (answers-env $spec $answers | insert LSCK0_LOG (if $unattended { $LOG } else { "" })) {
         let argv = [$nu.current-exe --no-config-file $DOT internal bootstrap]
+
         try {
             if $unattended { ^bash -o pipefail -c $'"$@" 2>&1 | tee ($LOG)' iso-install ...$argv } else { run-external ...$argv }
             0
         } catch {|e| $e.exit_code? | default 1 }
     }
+
     if $status != 0 { error make {msg: $"the bootstrap failed \(exit ($status)\)(if $unattended { $', log in ($LOG)' } else { '' })"} }
 }

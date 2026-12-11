@@ -16,11 +16,13 @@ def screenshot-save [grim_args: list<string>]: nothing -> nothing {
     mkdir $dir
     let file = $dir | path join $"(date now | format date '%Y-%m-%d_%H-%M-%S_%3f').png"
     let shot = ^grim ...$grim_args $file | complete
+
     if $shot.exit_code != 0 or not ($file | path exists) or (ls $file | get 0.size) == 0b {
         rm -f $file
         notify $"Capture failed: ($shot.stderr | str trim | default --empty 'empty image')"
         return
     }
+
     open --raw $file | ^wl-copy --type image/png
 }
 
@@ -33,8 +35,10 @@ def "main region" []: nothing -> nothing {
     let palette = palette-load | default $FALLBACK
     let bg = $palette.bg | str trim --left --char "#"
     let accent = $palette.c4 | str trim --left --char "#"
+
     let region = ^slurp -b $"($bg)99" -c $"($accent)ff" -s $"($accent)22" -w 2 | complete
     if $region.exit_code != 0 { return }
+
     screenshot-save [-g ($region.stdout | str trim)]
 }
 

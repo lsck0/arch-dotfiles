@@ -40,13 +40,16 @@ def main [] {
     # extensions_off picks from FORCED_EXTENSIONS: one missing there cannot be left out, one extra leaves nothing out
     let forced = open $POLICIES | get policies.ExtensionSettings | transpose id spec
         | where spec.installation_mode == force_installed | get id | sort
+
     if $forced != ($FORCED_EXTENSIONS | sort) {
         error make {msg: $"firefox.test: FORCED_EXTENSIONS differs from policies.json's force_installed ids: ($forced | to nuon)"}
     }
+
     let failed = glob ($THEMES | path join *.json) | sort | each {|f|
         surfaces (open $f) | where {|s| (contrast $s.a $s.b) < $s.want }
         | each {|s| $"($f | path basename): ($s.what) ((contrast $s.a $s.b) | math round --precision 2):1" }
     } | flatten
+
     for line in $failed { print --stderr $"firefox.test: ($line)" }
     if ($failed | is-not-empty) { error make {msg: $"firefox.test: ($failed | length) surfaces below their contrast"} }
 }

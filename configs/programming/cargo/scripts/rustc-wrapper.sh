@@ -14,5 +14,6 @@ if [ -z "$up" ]; then
     if nc -z -w 1 "$host" "$port" 2> /dev/null; then up=yes; else up=no; fi
     printf '%s' "$up" > "$cache"
 fi
+
 if [ "$up" = yes ]; then exec sccache "$@"; fi
 exec "$@"

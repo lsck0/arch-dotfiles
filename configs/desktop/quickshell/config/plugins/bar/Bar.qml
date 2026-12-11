@@ -36,6 +36,7 @@ PanelWindow {
     left: true
     right: true
   }
+
   exclusiveZone: Style.bar.sizeHorizontal
   WlrLayershell.namespace: "quickshell-bar"
   implicitHeight: Style.bar.sizeHorizontal
@@ -110,6 +111,7 @@ PanelWindow {
   Timer {
     id: hoverCloseTimer
     interval: 350
+
     onTriggered: {
       if (root.pinnedPanel !== "") return
       if (!root.triggerHovered && !root.panelHovered) root.panelHide()
@@ -117,6 +119,7 @@ PanelWindow {
   }
 
   property bool panelSwitching: false
+
   Timer {
     id: switchSettle
     interval: 0
@@ -127,6 +130,7 @@ PanelWindow {
   readonly property int hoverSwitchDelayMs: 70
 
   property string pendingPanel: ""
+
   Timer {
     id: switchIntent
     interval: root.hoverOpenDelayMs
@@ -138,13 +142,16 @@ PanelWindow {
       root.triggerHovered = true
       return
     }
+
     hoverCloseTimer.stop()
     root.pendingPanel = id
+
     if (root.activePanel === id) {
       switchIntent.stop()
       root.applyHoverOpen(id)
       return
     }
+
     switchIntent.interval = root.activePanel === "" ? root.hoverOpenDelayMs : root.hoverSwitchDelayMs
     switchIntent.restart()
   }
@@ -157,11 +164,13 @@ PanelWindow {
 
   function hoverTriggerExit(id) {
     if (root.pendingPanel === id) { switchIntent.stop(); root.pendingPanel = "" }
+
     if (root.activePanel !== id) {
       // a sweep across another trigger stopped the close timer and never opened that panel: the open one still closes
       if (root.activePanel !== "" && root.pinnedPanel === "" && !root.triggerHovered && !root.panelHovered) hoverCloseTimer.restart()
       return
     }
+
     root.triggerHovered = false
     hoverCloseTimer.restart()
   }
@@ -179,12 +188,14 @@ PanelWindow {
   }
 
   readonly property string ipcScreenName: modelData ? String(modelData.name) : ""
+
   readonly property bool ownsGlobalIpcTarget: {
     if (ipcScreenName === "") return true
     if (mainScreenName !== "") return ipcScreenName === mainScreenName
     var screens = Quickshell.screens
     return screens.length === 0 || String(screens[0].name) === ipcScreenName
   }
+
   readonly property string ipcTarget: ownsGlobalIpcTarget ? "bar" : "bar-" + ipcScreenName
 
   function panelUnknown(panel) {
@@ -193,17 +204,21 @@ PanelWindow {
 
   IpcHandler {
     target: root.ipcTarget
+
     function open(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.panelShow(panel, true, true)
       return ""
     }
+
     function close(): void { root.panelHide() }
+
     function toggle(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.togglePanel(panel)
       return ""
     }
+
     function state(): string { return root.activePanel }
     function list(): string { return root.panelNames.join(" ") }
   }
@@ -295,6 +310,7 @@ PanelWindow {
       var candidates = []
       var widths = [0, 0, 0]
       var counts = [0, 0, 0]
+
       for (let s = 0; s < sections.length; s++) {
         for (const widget of sections[s].candidates) {
           candidates.push({ section: s, index: widget.index, width: widget.width, priority: widget.priority, order: widget.order })
@@ -302,6 +318,7 @@ PanelWindow {
           counts[s]++
         }
       }
+
       candidates.sort(function(a, b) { return a.priority - b.priority || a.section - b.section || a.order - b.order })
 
       function rowWidth(s) { return counts[s] === 0 ? 0 : widths[s] + (counts[s] - 1) * Style.bar.itemGap }
@@ -311,12 +328,14 @@ PanelWindow {
       }
 
       var out = [{}, {}, {}]
+
       for (let i = 0; i < candidates.length && needed() > rowArea.width; i++) {
         const widget = candidates[i]
         out[widget.section][widget.index] = true
         widths[widget.section] -= widget.width
         counts[widget.section]--
       }
+
       return out
     }
 
@@ -367,10 +386,12 @@ PanelWindow {
       readonly property real barWidth: parent.width
       onLeftWidthChanged: leftWidest = Math.max(leftWidest, leftWidth)
       onRightWidthChanged: rightWidest = Math.max(rightWidest, rightWidth)
+
       onBarWidthChanged: {
         leftWidest = leftWidth
         rightWidest = rightWidth
       }
+
       readonly property real gapLeftWidest: leftHolder.x + Math.max(leftWidth, leftWidest) + parent.keepClear
       readonly property real gapRightWidest: barWidth - Math.max(rightWidth, rightWidest) - parent.keepClear
       readonly property bool fitsWidest: gapRightWidest - gapLeftWidest >= centerSection.implicitWidth
@@ -439,6 +460,7 @@ PanelWindow {
           opacity: Style.emphasis.faint
           caption: true
         }
+
         Label {
           id: tooltipLabel
           // tray items supply their own tooltip text, which can be any length

@@ -8,6 +8,7 @@ const VMNET = "vmnet"
 export def system [cfg: record] {
     if not ("/var/lib/portmaster" | path exists) { return [] }
     let reload = unit-restart portmaster-bypass.service --reload
+
     [
         (group-system $VMNET)
         (dropin portmaster.service services/dotfiles.conf)

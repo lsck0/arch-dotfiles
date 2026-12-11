@@ -22,8 +22,10 @@ def abi-installed []: nothing -> string {
     try {
         let defs = open --raw $VERSION_H | parse --regex '#define (?<k>[A-Z_]+)\s+"(?<v>[^"]*)"' | transpose --header-row --as-record
         let minor = {|v| $v | split row "." | first 2 | str join "." }
+
         let libs = [[aq AQUAMARINE] [hu HYPRUTILS] [hg HYPRGRAPHICS] [hc HYPRCURSOR] [hlg HYPRLANG]]
             | each {|l| $"_($l.0)_(do $minor ($defs | get $"($l.1)_VERSION"))" } | str join
+
         $"($defs.GIT_COMMIT_HASH)($libs)"
     } catch { "" }
 }
@@ -56,17 +58,22 @@ def build [plugin: record, hyprland: string]: nothing -> nothing {
     if not ($src | path join .git | path exists) { ^git clone --quiet $plugin.url $src }
     if (do { ^git -C $src cat-file -e $"($plugin.commit)^{commit}" } | complete).exit_code != 0 { ^git -C $src fetch --quiet origin }
     ^git -C $src checkout --quiet --force $plugin.commit
+
     # a hyprland the map lacks builds at the pinned commit (hyprpm's rule); a broken pairing fails make, not the load
     let mapped = plugin-commit $src (abi-commit $hyprland)
+
     if $mapped == null {
         print --stderr $"($plugin.name): no map entry for hyprland (abi-commit $hyprland), built at the pinned commit"
     }
+
     let pin = $mapped | default $plugin.commit
     ^git -C $src checkout --quiet --force $pin
+
     let dir = $src | path join $plugin.dir
     do { cd $dir; ^make clean } | complete | ignore
     let made = do { cd $dir; with-env {PKG_CONFIG_PATH: (pc-dir)} { ^make $"-j(sys cpu | length)" all } } | complete
     if $made.exit_code != 0 { error make {msg: $"($plugin.name) did not build:\n($made.stderr | lines | last 20 | str join "\n")"} }
+
     mkdir (out-dir)
     cp ($src | path join $plugin.output) (so-path $plugin.name $hyprland)
     # builds for other hyprland ABIs are dead after the upgrade
@@ -90,10 +97,12 @@ def plugins-build [hyprland: string]: nothing -> bool {
         let status = try { build $p $hyprland; "built" } catch {|e| print --stderr $e.msg; "failed" }
         {name: $p.name, status: $status}
     }
+
     let failed = $builds | where status == failed
     if ($failed | is-not-empty) {
         notify hyprland "Hyprland plugins did not build" ($failed | get name | str join ", ") | ignore
     }
+
     $failed | is-empty
 }
 
@@ -112,11 +121,14 @@ export def plugins-unloaded []: nothing -> list<string> {
 def plugins-load [hyprland: string]: nothing -> nothing {
     let results = plugins-unloaded-for $hyprland
         | each {|p| {name: $p.name, exit_code: (^hyprctl plugin load (so-path $p.name $hyprland) | complete | get exit_code)} }
+
     let loaded = $results | where exit_code == 0
     let load_failed = $results | where exit_code != 0
+
     if ($load_failed | is-not-empty) {
         notify hyprland "Hyprland plugins did not load" ($load_failed | get name | str join ", ") | ignore
     }
+
     # plugin options are only accepted once the plugin is in, so the config is read again
     if ($loaded | is-not-empty) { hyprland-reload }
 }
@@ -124,8 +136,10 @@ def plugins-load [hyprland: string]: nothing -> nothing {
 # Reruns the verb under one lock (login run and dot apply share checkout and output dir); true in the caller.
 def relaunch-locked [verb?: string]: nothing -> bool {
     if $env.PLUGINS_LOCKED? != null { return false }
+
     mkdir (cache-dir)
     with-env {PLUGINS_LOCKED: "1"} { ^flock (cache-dir | path join lock) nu --no-config-file $SELF ...([$verb] | compact) }
+
     true
 }
 
@@ -148,6 +162,7 @@ def main []: nothing -> nothing {
     if (relaunch-locked) { return }
     let hyprland = abi-installed
     if $hyprland == "" { return }
+
     let built = plugins-build $hyprland
     plugins-load $hyprland
     if not $built { exit 1 }

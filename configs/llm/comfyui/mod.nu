@@ -40,11 +40,13 @@ export def link [cfg: record] {
     if $env.FORM_FACTOR? == "wsl" or not (gpu-fits) { return [] }
     let root = root
     let src = $root | path join src
+
     let values = {
         PYTHON: ($root | path join venv bin python), SRC: $src, BASE: $root
         OUTPUT: ($nu.home-dir | path join pictures comfyui), WAIT_READY: ($root | path join unit-wait-ready.nu)
         IDLE_MIN: $cfg.idle_min
     }
+
     [
         (fetch-git $COMFYUI_URL $COMFYUI_COMMIT $src)
         (step venv --network --timeout 60min --requires ($src | path join main.py) --creates $values.PYTHON
@@ -86,13 +88,16 @@ export def models []: nothing -> nothing {
         # named by the pin, so a partial download of an earlier pin is never resumed into this one
         let part = $"($dest).($m.sha256).part"
         let url = $"($HF)/($m.repo)/resolve/($m.commit)/($m.file)"
+
         # not fetch-file: its cache would hold a second copy of each multi-GB checkpoint; a stall never errors
         ^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60 -C - -o $part $url
         let got = ^sha256sum $part | split row " " | first
+
         if $got != $m.sha256 {
             rm --force $part
             error make {msg: $"comfyui: ($url) is ($got), pinned ($m.sha256); removed"}
         }
+
         mv --force $part $dest
     }
 }

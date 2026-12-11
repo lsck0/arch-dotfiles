@@ -80,9 +80,11 @@ export def homelab-subnet-glob [subnet: string]: nothing -> string {
 
 def field [lab: record, path: cell-path, shape: string]: nothing -> string {
     let value = $lab | get --optional $path
+
     if ($value | describe) != "string" or not ($value =~ $shape) {
         error make {msg: $"homelab: lab.json ($path | to nuon) is ($value | to nuon), not of the shape ($shape)"}
     }
+
     $value
 }
 
@@ -97,13 +99,17 @@ def builder-render [lab: record, keys: any]: nothing -> any {
     if ($guests | is-empty) { return null }
     if ($guests | length) > 1 { error make {msg: $"homelab: lab.json has more than one ($BUILDER_ROLE) guest"} }
     let ip = $guests.0.ip?
+
     if ($ip | describe) != "string" or not ($ip =~ $IPV4) {
         error make {msg: $"homelab: lab.json's ($BUILDER_ROLE) guest has the ip ($ip | to nuon)"}
     }
+
     let key = if ($keys | describe) =~ '^record' { $keys | get --optional $BUILDER_KEY }
+
     if $key != null and (($key | describe) != "string" or not ($key =~ $ED25519)) {
         error make {msg: $"homelab: ($KEYS_FILE) ($BUILDER_KEY) is no ed25519 public key line"}
     }
+
     {ip: $ip, key: $key}
 }
 
@@ -111,13 +117,17 @@ def builder-render [lab: record, keys: any]: nothing -> any {
 def wazuh-render [lab: record]: nothing -> any {
     let wazuh = $lab.wazuh?
     if $wazuh == null { return null }
+
     let port = {|key|
         let value = $wazuh | get --optional $key
+
         if ($value | describe) != "int" or $value not-in 1..65535 {
             error make {msg: $"homelab: lab.json wazuh.($key) is ($value | to nuon), not a port"}
         }
+
         $value
     }
+
     {
         manager: (field $lab $.wazuh.manager $IPV4)
         events: (do $port events)
@@ -132,12 +142,15 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
     if $lab.schema? != $LAB_SCHEMA { error make {msg: $"homelab: lab.json schema ($lab.schema? | to nuon), wants ($LAB_SCHEMA)"} }
     let zones = $lab.zones? | default {}
     if ($zones | is-empty) { error make {msg: "homelab: lab.json has no zones"} }
+
     # the wireguard tunnel is a lab network too: every reader of the subnets (homelab dns, routes, ssh hosts) covers it
     let subnets = $zones | columns | each {|zone| field $lab ([zones $zone subnet] | into cell-path) $CIDR4 }
         | append (field $lab $.wireguard.subnet $CIDR4) | sort
+
     let router = field $lab $.router $IPV4
     let hypervisor = field $lab $.proxmox.ip $IPV4
     let domain = field $lab $.domain '^[A-Za-z0-9.-]+$'
+
     let values = {
         domain: $domain
         router: $router
@@ -182,8 +195,10 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
         # base/wazuh's agent: where it enrolls and reports, and the secret holding the enrollment password
         wazuh: (wazuh-render $lab)
     }
+
     let text = $"($HEAD)\nexport const HOMELAB = ($values | options-to-nuon)\n"
     if $source == null { return $text }
+
     $"($text)\n# lab.json's commit date: a checkout behind it never rewrites this file\nexport const HOMELAB_SOURCE = \"($source | format date '%Y-%m-%dT%H:%M:%S%:z')\"\n"
 }
 
@@ -196,6 +211,7 @@ def keys-load [lab: path]: nothing -> any {
 def lab-date [lab: path]: nothing -> any {
     let dir = $lab | path dirname
     let dirty = ^git -C $dir status --porcelain -- $lab | complete
+
     if $dirty.exit_code != 0 { return null }
     if ($dirty.stdout | str trim) != "" { return (ls --long $lab | get 0.modified) }
     let date = ^git -C $dir log -1 --format=%cI -- $lab | complete | get stdout | str trim
@@ -214,6 +230,7 @@ def lab-text [repo: path, lab: any]: nothing -> any {
     if $lab == null { return null }
     let date = lab-date $lab
     let known = recorded-date ($repo | path join $HOMELAB_FILE)
+
     if $date != null and $known != null and $date < $known { return null }
     homelab-render (open $lab) (keys-load $lab) $date
 }
@@ -228,9 +245,11 @@ export def homelab-stale [repo: path, lab: any]: nothing -> bool {
 # Writes repo's generated file from lab; without a lab, or with one behind, the committed file stays.
 export def homelab-write [repo: path, lab: any]: nothing -> nothing {
     let text = lab-text $repo $lab
+
     if $text == null {
         if $lab != null { print --stderr $"homelab: ($lab) is behind ($HOMELAB_FILE), kept; pull the homelab checkout" }
         return
     }
+
     $text | save --force ($repo | path join $HOMELAB_FILE)
 }

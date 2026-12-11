@@ -10,10 +10,12 @@ const TIMEOUT_EXIT_CODE = 124
 def main [] {
     let script = dotfiles-repo | path join $SCRIPT_RELATIVE
     let claude = [($nu.home-dir | path join .claude) ($nu.home-dir | path join .config claude)] | any { path exists }
+
     if not $claude or not ($script | path exists) {
         print "{}"
         return
     }
+
     # agent_usage_limits in mod.nu, through prefs.json: off, the script skips the rate-limit request on the Claude plan
     let limits = (prefs-load | get --optional agentLimits) != false
     let done = ^timeout $TIMEOUT $script --dry-run ...(if $limits { [] } else { [--no-scrape] }) | complete
@@ -24,5 +26,6 @@ def main [] {
     } else {
         try { $done.stdout | from json | default {error: "bad json"} } catch { {error: "bad json"} }
     }
+
     print ($reply | to json -r)
 }

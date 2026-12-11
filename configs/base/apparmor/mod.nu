@@ -32,6 +32,7 @@ export def hook-text [name: string]: nothing -> string { $"  include <abstractio
 
 def rows [file: path]: nothing -> table {
     if not ($file | path exists) { return [] }
+
     open --raw $file | lines | where {|l| not ($l | str starts-with "#") and ($l | str trim) != "" }
     | parse --regex '^(?<name>\S+)\s+(?<flags>\S+)'
 }
@@ -56,10 +57,14 @@ export def tunables []: nothing -> string {
 # files: upstream-files of apparmor.d's source, walked once for every override
 export def override-text [name: string, files: list<path>]: nothing -> string {
     let upstream = $files | where ($it | path basename) == $name | get --optional 0
+
     if $upstream == null { error make {msg: $"apparmor: apparmor.d no longer ships ($name), drop it from OVERRIDES"} }
+
     let text = open --raw $upstream
     let line = '(?m)^profile ' + $name + ' \S+'
+
     if $text !~ $line { error make {msg: $"apparmor: ($upstream) has no 'profile ($name) <attachment>' line"} }
+
     $"($MARKER)\n($text | str replace --regex $line $'profile ($name) ($OVERRIDES | get $name)')"
 }
 
@@ -70,6 +75,7 @@ def own-profile [name: string, text: string, mode: any]: nothing -> record {
 
 export def system [cfg: record] {
     let upstream = rows config/profiles.conf | where name not-in (own)
+
     [
         (step cmdline-set $LSM)
         (unit-enable apparmor.service)
@@ -87,6 +93,7 @@ export def system [cfg: record] {
     } else {
         let modes = modes
         let shipped = upstream-files $SOURCE
+
         [
             (files-into $"($ETC)/abstractions/dotfiles" ...(glob config/abstractions/*))
             (files-into $"($ETC)/local" ...(glob config/local/*))
@@ -103,29 +110,37 @@ export def system [cfg: record] {
 # Runs aa-install before the own profiles are written, since it removes what it built earlier.
 export def build []: nothing -> nothing {
     mkdir $EARLY_POLICY
+
     let have = open --raw $PARSER_CONF | lines
     let missing = $PARSER_LINES | where $it not-in $have
     $missing | to text | save --append $PARSER_CONF
+
     let built = if (which aa-install | is-empty) { null } else { ^aa-install --install --no-reload | complete }
+
     # Own profile is the only source: drop apparmor.d's build, keep the stock unconfined stub disabled.
     let own = own
     mkdir ($ETC | path join disable)
+
     for name in $own {
         rm --force ($ETC | path join $"($name).apparmor.d")
         ^ln -sfn $"../($name)" ($ETC | path join disable $name)
     }
+
     # A disable/ link stays when <name>.apparmor.d replaces the stock stub (aa-install overwrite.d).
     for name in (modes | items {|name, mode| if $mode == enforce and $name not-in $own { $name }} | compact) {
         if not ($ETC | path join $"($name).apparmor.d" | path exists) { rm --force ($ETC | path join disable $name) }
     }
+
     # raised after the own profiles' cleanup, so a failed build still leaves those in place
     if $built != null and $built.exit_code != 0 {
         let why = $"($built.stdout)\n($built.stderr)" | str trim | lines | last 5 | str join "\n"
+
         if (file-trim $APPARMOR_ENABLED) != "Y" {
             print $why
             print "apparmor: aa-install failed while apparmor is not active in this kernel yet, retried on the next apply"
             exit $EXIT_PENDING
         }
+
         error make {msg: $"apparmor: aa-install --install failed, the profiles keep their last build:\n($why)"}
     }
 }
@@ -133,9 +148,11 @@ export def build []: nothing -> nothing {
 # Whether name's profile must load in its mode: false only for the stock unconfined stub of an absent program.
 export def profile-built [name: string, etc: path = $ETC, --own: list<string> = []]: nothing -> bool {
     let stub = $etc | path join $name
+
     if $name in $own or not ($stub | path exists) or ($etc | path join $"($name).apparmor.d" | path exists) {
         return true
     }
+
     let text = open --raw $stub
     let stock = ($text =~ 'flags=\(unconfined\)') and not ($text | str contains $MARKER)
     not $stock or (which $name | is-not-empty)
@@ -152,23 +169,32 @@ export def load []: nothing -> nothing {
         print "apparmor: not active in this kernel yet, the profiles load on the next boot"
         return
     }
+
     if (^systemctl reload-or-restart apparmor.service | complete).exit_code != 0 {
         print "note: apparmor: reload failed, see journalctl -u apparmor"
     }
+
     let own = own
     let modes = modes
+
     let listed = if (which aa-install | is-empty) { [] } else {
         let list = ^aa-install --list | complete
+
         if $list.exit_code != 0 { error make {msg: $"apparmor: aa-install --list failed:\n($list.stderr | str trim)"} }
+
         $list.stdout | lines
     }
+
     let deployed = $listed | append $own | each { path basename | str replace --regex '\.apparmor\.d$' "" }
     let loaded = open --raw /sys/kernel/security/apparmor/profiles | lines
         | parse --regex '^(?<name>\S+) \((?<mode>[^)]*)\)' | reduce --fold {} {|p, acc| $acc | upsert $p.name $p.mode }
+
     let built = $modes | columns | where {|n| $n in $deployed and (profile-built $n --own $own) }
     let wrong = modes-wrong $modes $built $loaded
+
     if ($wrong | is-not-empty) {
         let lines = $wrong | each { $"apparmor: ($in.name) is ($in.have | default 'not loaded'), expected ($in.want)" }
+
         error make {msg: ($lines | str join "\n")}
     }
 }

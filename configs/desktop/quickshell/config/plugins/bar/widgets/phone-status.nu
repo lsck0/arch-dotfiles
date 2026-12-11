@@ -83,5 +83,6 @@ def main []: nothing -> nothing {
         properties-get $"($path)/connectivity_report" $"($DEVICE_INTERFACE).connectivity_report" cellularNetworkStrength cellularNetworkType
     } else { {} }
     let mounted = "kdeconnect_sftp" in $plugins and (method-call $"($path)/sftp" $"($DEVICE_INTERFACE).sftp" isMounted | default false)
+
     print (status-from $device $plugins $battery $connectivity $mounted | to json --raw)
 }

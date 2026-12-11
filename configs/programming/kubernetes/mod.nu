@@ -13,9 +13,11 @@ export def link [cfg: record] {
     let kubeconfig = $env.KUBECONFIG? | default ($nu.home-dir | path join .kube config) | split row ":" | first
     let prefix = xdg data $MCP_PREFIX
     let wanted = ($kubeconfig | path exists) and (which npm | is-not-empty)
+
     let mcp = if $wanted {
         {type: stdio, command: ($prefix | path join node_modules .bin $MCP_BIN), args: [--read-only], env: {OTEL_SDK_DISABLED: "true"}}
     }
+
     [
         (shell-aliases kubernetes)
         (if $wanted { mcp-npm kubernetes $MCP_DIR $prefix --ignore-scripts })

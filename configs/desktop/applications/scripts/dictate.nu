@@ -28,29 +28,36 @@ def recording []: nothing -> bool {
 def start []: nothing -> nothing {
     rm --force (wav)
     # its own unit: the recorder outlives this script, and a SIGINT stop lets pw-record finish the wav header
-    ^systemd-run --user --quiet --collect $"--unit=($UNIT)" -p KillSignal=SIGINT -p $"RuntimeMaxSec=($RECORD_MAX_SEC)" pw-record --rate $RATE_HZ --channels 1 --format s16 (wav)
+    ^systemd-run --user --quiet --collect $"--unit=($UNIT)" -p KillSignal=SIGINT -p OnFailure= -p $"RuntimeMaxSec=($RECORD_MAX_SEC)" pw-record --rate $RATE_HZ --channels 1 --format s16 (wav)
     notify "Dictation" "listening, SUPER+ALT+v again to type it"
 }
 
 def finish []: nothing -> nothing {
     if (recording) { ^systemctl --user stop $"($UNIT).service" }
+
     let model = xdg data whisper-cpp (open $MODEL_PIN | get file)
     if not ($model | path exists) { return (notify "Dictation failed" $"no whisper model at ($model)") }
     if not ((wav) | path exists) { return (notify "Dictation failed" "nothing was recorded") }
+
     # a per-run name: a press during transcription must not see the wav as capped and transcribe it twice
     let take = $env.XDG_RUNTIME_DIR | path join $"dictation-($nu.pid).wav"
     mv --force (wav) $take
     notify "Dictation" "transcribing"
+
     let run = ^whisper-cli -m $model -f $take -l auto -nt -np | complete
     rm --force $take
+
     if $run.exit_code != 0 {
         let reason = $run.stderr | lines | str trim | where $it != "" | last 1 | str join
         return (notify "Dictation failed" $"whisper-cli exited ($run.exit_code): ($reason)")
     }
+
     let text = $run.stdout | lines | str trim | where $it != "" | str join " " | str replace --all --regex '\s+' " "
+
     if $text == "" or $text =~ '^\[[A-Z_ ]+\]$' {
         return (notify "Dictation" "heard nothing")
     }
+
     ^wtype -- $text
     notify "Dictated" $text
 }

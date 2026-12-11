@@ -32,6 +32,7 @@ def after-short [after: list<string>, groups: table]: nothing -> list<string> {
 # What dot plan reports of a layer's undeclared packages: pacman for system, flatpak and nix for user.
 def packages-report [ctx: record]: nothing -> record {
     let declared = with-env {DOT_LAYER: $ctx.layer} { modules-packages $REPO $ctx.modules $ctx.platform }
+
     if $ctx.layer == "system" {
         {layer: system, remove: (packages-convergence $declared.pacman $ctx.platform.packages_keep).remove}
     } else if ($declared.incomplete | is-not-empty) {
@@ -44,13 +45,16 @@ def packages-report [ctx: record]: nothing -> record {
 def "main plan" [...mods: string, --system, --force, --order, --modules, --json]: nothing -> any {
     modules-known $REPO $mods
     let layer = if $system { "system" } else { "user" }
+
     if $order or $modules {
         return (guarded plan --read-only {
             let ctx = pipeline-load $REPO $layer
+
             let rows = if $order {
                 let verb = if $system { "system" } else { "link" }
                 let ran = $ctx.modules | where {|m| $verb in $m.verbs and $m.cfg.enable }
                 let groups = $ran | where group != "" | group-by group | items {|group, members| {group: $group, ids: $members.id} }
+
                 modules-graph $REPO $ran | select level id after
                 | update after {|row| if $json { $row.after } else { after-short $row.after $groups } | str join " " }
             } else {
@@ -58,53 +62,71 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
                     {id: $m.id, kind: (if ($m.native | is-empty) { "packages" } else { "native" }), verbs: ($m.verbs | str join " "), enabled: $m.cfg.enable, packages: ($m.meta.packages.pacman | length)}
                 }
             }
+
             if $json { $rows | to json } else { $rows | rows-out }
         })
     }
-    guarded plan --read-only {
+
+    # the body hands back whether a module failed to plan: its exit comes after the guard, as status's does
+    let failed = guarded plan --read-only {
         # read before pipeline-load switches DOT_LAYER: the pending list lives in the user's state
         let waiting = pending-read
         # the package reports need nothing the plan decides, so both run in jobs beside it
         let other = if $system { "user" } else { "system" }
+
         job spawn {
             try { {report: (packages-report (pipeline-load $REPO $other))} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OTHER_TAG
         } | ignore
+
         let planned_ctx = pipeline-load $REPO $layer
+
         job spawn {
             try { {report: (packages-report $planned_ctx)} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OWN_TAG
         } | ignore
-        if $system {
-            plan-print (pipeline-plan $planned_ctx system $mods $force) system $planned_ctx.modules $mods
-        } else {
-            let planned = pipeline-plan $planned_ctx link $mods $force
-            plan-print $planned link $planned_ctx.modules $mods
-        }
+
+        let verb = if $system { "system" } else { "link" }
+        let planned = pipeline-plan $planned_ctx $verb $mods $force
+        plan-print $planned $verb $planned_ctx.modules $mods
+        let failed = $planned | any { $in.error != null }
+
         let pending = migrations-pending $REPO $layer
         if ($pending | is-not-empty) { print $"migrations pending: ($pending.id | str join ' ')" }
         if ($waiting | is-not-empty) { print $"system part pending for: ($waiting | str join ' '); dot apply runs it" }
+
         let report = {|tag|
             let got = job recv --tag $tag
             if $got.error? != null { error make {msg: $got.error} }
             $got.report
         }
+
         let extra = do $report (if $system { $PLAN_OWN_TAG } else { $PLAN_OTHER_TAG })
+
         if ($extra.remove | is-not-empty) {
             print $"installed, declared by no module \(($extra.remove | length)\): ($extra.remove | str join ' ')\n  dot apply --packages removes them after a yes"
         }
+
         let user = do $report (if $system { $PLAN_OTHER_TAG } else { $PLAN_OWN_TAG })
+
         if ($user.incomplete | is-not-empty) {
             print $"flatpak and nix: dot apply --packages removes none, these modules declare none: ($user.incomplete | str join ' ')"
-            return
+            return $failed
         }
+
         let undeclared = $user.undeclared
+
         for kind in [flatpak nix] {
             let diff = $undeclared | get $kind
             if ($diff.dropped | is-not-empty) { print $"($kind), declared by no module any more: ($diff.dropped | str join ' ')\n  dot apply --packages removes them after a yes" }
+
             if ($diff.by_hand | is-not-empty) {
                 print $"($kind), installed by hand, declared by no module \(($diff.by_hand | length)\): ($diff.by_hand | str join ' ')\n  dot apply --packages removes them after a yes, ($kind)_keep in the platform spares them"
             }
         }
+
+        $failed
     }
+
+    if $failed { exit 1 }
 }
 
 def "main apply" [...mods: string, --user, --system, --packages, --force, --yes, --no-system]: nothing -> nothing {
@@ -115,24 +137,31 @@ def "main apply" [...mods: string, --user, --system, --packages, --force, --yes,
     if $no_system { $env.DOT_SYSTEM = "skip" }
     user-locked
     let one = if $user and $system { "" } else if $user or ($mods | is-not-empty) { "user" } else if $system { "system" } else { "" }
+
     if $packages {
         log-tee-pipeline install ([apply --packages] ++ (flag user ($one == "user")) ++ (flag yes $yes) ++ (flag force $force))
+
         let pending = guarded apply {
             let status = install-run ($one == "user") $yes true
+
             if $status != 0 {
                 run-journal
                 exit $status
             }
+
             $env.DOT_SYSTEM_PENDING? == true
         }
+
         if $pending { $env.DOT_SYSTEM_PENDING = true }
     }
+
     match $one {
         "user" => {
             guarded apply { link-run $mods $force --user-only | apply-finish $in }
         }
         "system" => {
             log-tee-pipeline config ([apply --system] ++ (flag force $force))
+
             guarded apply {
                 if not (admin) { error make {msg: $"apply --system: the system layer is root's, and this login is not in ($ADMIN_GROUP)"} }
                 apply-run true false $force | apply-finish $in
@@ -148,6 +177,7 @@ def "main apply" [...mods: string, --user, --system, --packages, --force, --yes,
 def status-head []: nothing -> record {
     let last = run-last-changed
     let records = if $last == null { [] } else { run-records $last }
+
     {
         generation: (^git -C $REPO log -1 --format=%s | str trim)
         build: (build)
@@ -165,11 +195,13 @@ def "main status" [--brief, --json]: nothing -> nothing {
         if $brief { return (doctor-run --brief) }
         let head = status-head
         let drift = managed-drift
+
         if $json {
             let checks = doctor-checks
             print ($head | merge {drift: ($drift | where not pending | reject pending), pending_apply: ($drift | where pending | reject pending), checks: $checks} | to json)
             return ($checks | any { $in.level == "FAIL" })
         }
+
         print $"($head.generation) at ($head.build.commit)(if $head.build.dirty { ', with edits' } else { '' })"
         print $"last run ($head.last_run), (counted $head.errors error)"
         if ($head.migrations_pending | is-not-empty) { print $"migrations pending: ($head.migrations_pending | str join ' ')" }
@@ -179,9 +211,9 @@ def "main status" [--brief, --json]: nothing -> nothing {
         print ""
         doctor-run
     }
+
     if $failed { exit 1 }
 }
-
 
 # options: all, a module's, one; a value sets it, --default resets it; platform[.<key>] the machine's platform keys
 def "main set" [
@@ -193,44 +225,50 @@ def "main set" [
     --no-system  # only the user part, same as DOT_SYSTEM=skip; a root-owned file is still stored through root
 ]: nothing -> any {
     if $target != null { option-target-check $target }
-    let write = $target != null and ($default or ($value | is-not-empty))
+    let given = $value | is-not-empty
+    # argument shapes are misuse, checked before a run opens, so a typo is never the last run
+    if ($value | length) > 1 { die --misuse "dot set <module>.<option> <value>: one value, quote a list" }
+    if $default and $given { die --misuse "dot set --default takes no value" }
+    let cell = if $target == null { null } else { platform-target $target }
+    # every module whatever the groups, as pipeline-load's ids; discovering them spares the detect hooks
+    let whole = $target == $PLATFORM_TARGET or ($target != null and $cell == null and $target in (modules-discover $REPO [] | get id))
+    if $whole and ($default or $given) { die --misuse $"dot set ($target).<key> <value>, or --default" }
+    let write = $target != null and ($default or $given)
     # re-execs this command under the run lock, which inherits the environment: nothing below may change it before
     if $write { user-locked }
     # --no-system defers only the system apply; root's file still stores the value unless the caller set DOT_SYSTEM=skip
     $env.DOT_SET_ROOT_STORE = if $env.DOT_SYSTEM? == "skip" { "no" } else { "yes" }
     if $no_system { $env.DOT_SYSTEM = "skip" }
+
     guarded set --read-only=(not $write) {
-        if ($value | length) > 1 { error make {msg: "dot set <module>.<option> <value>: one value, quote a list"} }
-        let given = $value | is-not-empty
         let value = $value | get --optional 0
-        let cell = if $target == null { null } else { platform-target $target }
+
         if $target == $PLATFORM_TARGET or $cell != null {
-            if $target == $PLATFORM_TARGET and ($default or $given) { error make {msg: "dot set platform.<key> <value>, or --default"} }
             if $json { return (platform-list true | to json --raw) }
             if $target == $PLATFORM_TARGET { return (platform-list false | rows-out) }
-            if $default and $given { error make {msg: "dot set --default takes no value"} }
             if not ($default or $given) { return (platform-list false | where key == ($cell | str join ".") | first) }
             let parsed = if $default { null } else { value-parse $value }
             platform-apply $target (platform-write $cell $parsed)
             return
         }
-        # every module whatever the groups, as pipeline-load's ids; discovering them spares the detect hooks
-        let ids = if $target == null { [] } else { modules-discover $REPO [] | get id }
-        if $target == null or $target in $ids {
-            if $default or $given { error make {msg: "dot set <module>.<option> <value>, or --default"} }
+
+        if $target == null or $whole {
             let rows = options-list $target $json
             return (if $json { $rows } else { $rows | rows-out })
         }
+
         let t = option-target-parse $target
         if $json { return (options-list $t.mod true) }
+
         if $default {
-            if $given { error make {msg: "dot set --default takes no value"} }
             option-apply $target (option-write $t.mod $t.key null $machine --default)
             return
         }
+
         if not $given {
             return (options-list $t.mod false | where option == $t.key | first)
         }
+
         option-apply $target (option-write $t.mod $t.key (value-parse $value) $machine)
     }
 }

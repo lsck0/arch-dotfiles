@@ -40,25 +40,32 @@ def main []: nothing -> nothing {
         ^gdbus monitor --session --dest ($GAMEMODE | first) | lines | each { {gamemode: true} | job send --tag $TAG_GAMEMODE 0 }
         | ignore
     }
+
     mut socket: any = null
     mut obs = false
     mut last: any = null
+
     loop {
         if $socket == null { $socket = obs-connect }
         let active = if $socket != null { try { obs-active $socket } catch { null } }
+
         if $active == null and $socket != null {
             try { job kill $socket }
             $socket = null
         }
+
         $obs = $active == true
         let state = {gamemode: (gamemode-active), obs: $obs}
+
         if $state != $last {
             state-write $state
             $last = $state
         }
+
         let wait = if $socket == null { $OBS_RETRY } else { $RESYNC }
         # any message re-reads both: a gamemode signal, an obs event, obs closing ({op: null}, its socket job ended)
         let message = try { job recv --timeout $wait } catch { null }
+
         if ($message | describe) =~ '^record' and ("op" in ($message | columns)) and $message.op == null {
             try { job kill $socket }
             $socket = null

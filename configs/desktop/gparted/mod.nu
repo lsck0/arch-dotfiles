@@ -13,6 +13,7 @@ export def link [cfg: record] {
 
 export def system [cfg: record] {
     let names = {ACTION: $ACTION, WRAPPER: $WRAPPER}
+
     [
         (file-render scripts/gparted-run.sh $WRAPPER {SCALE: (xwayland-scale-for $cfg)} --mode 755)
         (file-render $"config/($POLICY)" ("/usr/share/polkit-1/actions" | path join $POLICY) $names)

@@ -7,12 +7,15 @@ const URL = $"https://github.com/grafana/mcp-grafana/releases/download/v($VERSIO
 
 export def link [cfg: record] {
     let wanted = (profile-has secrets) and (platform-has homelab)
+
     # the token is on the lab's token share, which core/nas mounts; the wrapper probes it on every start
     if not $wanted or $HOMELAB.nas.tokens? == null {
         if $wanted { log-warn "grafana: platforms/homelab.nu names no nas.tokens, skipping (README.md)" }
         return (mcp-servers {grafana: null})
     }
+
     let dest = xdg data mcp-grafana mcp-grafana
+
     [
         (fetch-file $URL $SHA256 $dest --mode 755 --extract mcp-grafana)
         (mcp-command grafana scripts/grafana-mcp.nu)

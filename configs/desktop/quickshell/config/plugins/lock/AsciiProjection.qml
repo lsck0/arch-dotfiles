@@ -69,10 +69,12 @@ Item {
       root.grabRelease()
     }
   }
+
   onColsChanged: if (active) project()
   onRowsChanged: if (active) project()
   onFontFamilyChanged: if (active) project()
   onAnimateChanged: if (active) project()
+
   onPausedChanged: {
     if (paused) timer.stop()
     else if (active && animate && glyphs) timer.start()
@@ -103,20 +105,24 @@ Item {
       var k = root.paletteNudge
       var last = root.ramp.length - 1
       var g = [], col = []
+
       for (let i = 0; i < root.cols * root.rows; i++) {
         const r = data[i * 4] / 255, gr = data[i * 4 + 1] / 255, b = data[i * 4 + 2] / 255
         const lum = 0.2126 * r + 0.7152 * gr + 0.0722 * b
         g.push(root.ramp.charAt(Math.round(lum * last)))
         col.push(Qt.rgba(r + (acc.r - r) * k, gr + (acc.g - gr) * k, b + (acc.b - b) * k, 1))
       }
+
       root.glyphs = g
       root.colors = col
       var heads = []
       var developFrames = root.developMs / root.frameMs
+
       for (let c = 0; c < root.cols; c++) {
         const start = Math.random() * root.rows * 0.5
         heads.push({ y: -start, speed: (root.rows + start) / developFrames * (1 + Math.random() * 0.5), drawn: 0 })
       }
+
       root.heads = heads
     }
 
@@ -124,6 +130,7 @@ Item {
       var x = c * root.cellW, y = r * root.cellH
       ctx.clearRect(x, y, root.cellW, root.cellH)
       var glyph = root.glyphs[r * root.cols + c]
+
       if (lead) {
         ctx.fillStyle = Colors.accent
         glyph = glyph === " " ? "." : glyph
@@ -131,6 +138,7 @@ Item {
         if (glyph === " ") return
         ctx.fillStyle = root.colors[r * root.cols + c]
       }
+
       ctx.fillText(glyph, x, y)
     }
 
@@ -145,6 +153,7 @@ Item {
 
     function rainPaint(ctx) {
       var acc = Colors.accent
+
       for (let i = 0; i < root.rain.length; i++) {
         const d = root.rain[i]
         const hr = Math.floor(d.y)
@@ -165,6 +174,7 @@ Item {
 
     onPaint: {
       var ctx = getContext("2d")
+
       if (!root.glyphs) {
         if (!root.active || !root.grab) {
           ctx.clearRect(0, 0, width, height)
@@ -176,8 +186,10 @@ Item {
         if (root.animate && !root.paused) timer.start()
         else for (let h = 0; h < root.heads.length; h++) root.heads[h].y = root.rows
       }
+
       ctx.font = Math.floor(root.cellH) + "px '" + root.fontFamily + "'"
       ctx.textBaseline = "top"
+
       for (let c = 0; c < root.heads.length; c++) {
         const head = root.heads[c]
         if (!head) continue
@@ -187,6 +199,7 @@ Item {
         head.drawn = Math.max(head.drawn, to)
         if (to >= root.rows) root.heads[c] = null
       }
+
       rainPaint(ctx)
     }
   }
@@ -195,16 +208,19 @@ Item {
     id: timer
     interval: root.frameMs
     repeat: true
+
     onTriggered: {
       root.frames++
       var moving = false
       var overdue = root.frames * root.frameMs > root.developMs
+
       for (let c = 0; c < root.heads.length; c++) {
         const head = root.heads[c]
         if (!head) continue
         head.y = overdue ? root.rows : head.y + head.speed
         moving = true
       }
+
       if (root.animate && overdue) {
         const intensity = Style.fx.matrixRain
         const maxDrops = Math.max(1, Math.round(intensity * 24))
@@ -222,6 +238,7 @@ Item {
         root.rain = next
         moving = true
       }
+
       if (!moving) stop()
       canvas.requestPaint()
     }

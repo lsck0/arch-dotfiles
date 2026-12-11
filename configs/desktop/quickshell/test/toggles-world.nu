@@ -194,14 +194,17 @@ def world-init [w: path]: nothing -> nothing {
         dot.nu: $DOT_STUB
         toggle-root.nu: (open --raw $HELPER | str replace "@APPROVAL_DIR@" "/run/toggle-auth" | str replace "@APPROVAL_MINUTES@" "5")
     }
+
     for f in ($files | transpose path text) {
         let path = $w | path join $f.path
         mkdir ($path | path dirname)
         $f.text | save --force $path
     }
+
     mkdir (runtime $w) (world $w fail) (world $w units system) (world $w units user) ($w | path join bin) ($w | path join dispatcher)
     mkdir ($w | path join bt hci0) ($w | path join net enp16s0 device) ($w | path join net wlan0 device)
     mkdir ($w | path join home .cache) ($w | path join home .local state) ($w | path join secrets)
+
     for u in [fw-inbound.service portmaster.service bluetooth.service] { touch (world $w units system $u) }
     for s in ($STUBS | transpose name body) { stub-write ($w | path join bin $s.name) $s.body }
 }
@@ -571,16 +574,20 @@ def service-cases [w: path]: nothing -> nothing {
 def monitor-cases [w: path]: nothing -> nothing {
     let dir = runtime $w | path join toggles
     mkdir $dir
+
     let scale = 'hl.monitor({ output = "HDMI-A-1", scale = 1.5 })'
     let mirror = 'hl.monitor({ output = "HDMI-A-1", mirror = "DP-1" })'
+
     $" ($scale)" | save --force ($dir | path join monitor-HDMI-A-1-scale)
     $" ($mirror)" | save --force ($dir | path join monitor-HDMI-A-1-layout)
     ^touch -d "2026-01-01 00:00:00" ($dir | path join monitor-HDMI-A-1-scale)
     ^touch -d "2026-01-01 00:00:01" ($dir | path join monitor-HDMI-A-1-layout)
+
     let before = peek $w calls | lines | length
     let r = toggle $w monitor-scale reapply
     let evals = peek $w calls | lines | skip $before | where { $in | str starts-with "hyprctl eval " }
         | str replace "hyprctl eval " ""
+
     expect $w "monitor reapply exit" $r.exit_code 0
     expect $w "reapply keeps the saved order" $evals [$scale $mirror]
     rm ($dir | path join monitor-HDMI-A-1-scale) ($dir | path join monitor-HDMI-A-1-layout)
@@ -590,11 +597,14 @@ def radio-cases [w: path]: nothing -> nothing {
     expect $w "wifi on" (rec $w wifi | select state available) {state: on, available: true}
     toggle $w wifi off | ignore
     expect $w "wifi off" [(rec $w wifi).state (peek $w rfkill | lines | first)] [off "wlan blocked"]
+
     put $w wifi-hw missing
     let r = toggle $w wifi on
     expect $w "wifi without hardware" [$r.exit_code (take $w toasts | last)] [1 "critical\tWi-Fi\tSwitch to on failed: no wifi hardware"]
+
     put $w wifi-hw enabled
     toggle $w wifi on | ignore
+
     expect $w "ethernet" (rec $w ethernet | select state available) {state: on, available: true}
     toggle $w ethernet off | ignore
     expect $w "ethernet off" (rec $w ethernet).state off
@@ -633,6 +643,7 @@ def firewall-cases [w: path]: nothing -> nothing {
     toggle $w firewall set default | ignore
     expect $w "raise default" (rec $w firewall).state default
     take $w toasts | ignore
+
     let units = peek $w known-units
     put $w known-units ($units | str replace "fw-lockdown.service" "")
     expect $w "firewall hidden without its units" (rec $w firewall).available false
@@ -643,9 +654,11 @@ def status-cases [w: path]: nothing -> nothing {
     let names = [route vpn anonymous-socks bluetooth wifi ethernet mobile firewall trust-network portal]
     let r = sb $w ($TOGGLES | path join status.nu) ...$names
     let list = try { $r.stdout | from json } catch { [] }
+
     expect $w "status lists every network toggle" ($list | get name) ($names | sort)
     expect $w "status: no error" ($list | where state == error | get name) []
     expect $w "portal hidden without the dispatcher" ($list | where name == portal | get 0.available?) false
+
     let theme = rec $w theme-mode
     expect $w "theme without a palette is an error" ($theme | select state available) {state: error, available: true}
 }
@@ -671,10 +684,12 @@ export def toggles-run [root: path]: nothing -> list<record> {
     groups | par-each {|g|
         let w = $root | path join $g.name
         mkdir $w
+
         let outcome = try { world-init $w; do $g.cases $w; null } catch {|err| $err.rendered? | default $err.msg }
         let failures = if ($w | path join failures | path exists) { open --raw ($w | path join failures) | lines } else { [] }
         let problems = $failures ++ (if $outcome == null { [] } else { [$outcome] })
         let got = if ($problems | is-empty) { [] } else { {problems: $problems, last_calls: (peek $w calls | lines | last 15)} }
+
         {case: $"toggles ($g.name)", ok: ($problems | is-empty), want: [], got: $got}
     }
 }

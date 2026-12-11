@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # The real rc files in an offline bwrap sandbox with fakes: every alias defined, every call reaching the right fake.
 
+use checks.nu [check checks-exit sandbox-dirs env-args]
+
 const HERE = path self .
 const REPO = path self ../../..
 const LIB = path self ../../../scripts/lib
@@ -129,10 +131,6 @@ nushell link $input.nushell_cfg | materialize
 $input.dropins | each {|m| cd $m.dir; shell-aliases $m.name | materialize } | ignore
 '
 
-def check [case: string, want: any, got: any]: nothing -> record {
-    {case: $case, ok: ($want == $got), want: $want, got: $got}
-}
-
 def line-starting [file: path, head: string]: nothing -> string {
     open --raw $file | lines | where ($it | str starts-with $head) | first
 }
@@ -164,23 +162,12 @@ def names [files: list<path>, regex: string]: nothing -> list<string> {
 }
 
 def sandbox-create [root: path]: nothing -> record {
-    let dirs = {
-        HOME: home, XDG_CONFIG_HOME: config, XDG_DATA_HOME: data, XDG_STATE_HOME: state, XDG_CACHE_HOME: cache
-        XDG_RUNTIME_DIR: runtime, TMPDIR: tmp
-    }
-    let env_dirs = $dirs | items {|k, d| {$k: ($root | path join $d)} } | into record
-    $env_dirs | values | each { mkdir $in }
-    ^chmod 700 $env_dirs.XDG_RUNTIME_DIR
-    $env_dirs | insert LANG C.UTF-8 | insert TZ UTC
-}
-
-def sandbox-env [sandbox: record]: nothing -> list<string> {
-    $sandbox | items {|k, v| $"($k)=($v)" }
+    sandbox-dirs $root | insert LANG C.UTF-8 | insert TZ UTC
 }
 
 # The command in the sandbox: the filesystem read-only but root, no network, its processes gone with it.
 def bound [sandbox: record, root: path, command: list<string>]: nothing -> list<string> {
-    [env -i ...(sandbox-env $sandbox) bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind $root $root
+    [env -i ...($sandbox | env-args) bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind $root $root
         --unshare-net --unshare-pid --die-with-parent --chdir $sandbox.HOME timeout --foreground $"($SESSION_WAIT_MAX / 1sec)" ...$command]
 }
 
@@ -189,11 +176,13 @@ def session [sandbox: record, root: path, command: list<string>, --tty, --stdin-
     let inner = if $stderr_file != null { [sh -c 'exec "$@" 2>"$0"' $stderr_file ...$command] } else { $command }
     let inner = if $stdin_null { [sh -c 'exec "$@" </dev/null' sh ...$inner] } else { $inner }
     let argv = bound $sandbox $root $inner
+
     let r = if $tty {
         ^script -qec ($argv | each { quote } | str join " ") /dev/null | complete
     } else {
         ^sh -c 'exec "$@" </dev/null' sh ...$argv | complete
     }
+
     {exit: $r.exit_code, out: ($r.stdout | str replace --all "\r" "" | str trim), err: ($r.stderr | str trim)}
 }
 
@@ -205,24 +194,30 @@ def prepare [root: path]: nothing -> record {
     let sandbox = sandbox-create $root
     let fakes = $root | path join fakes
     let dotfiles = $root | path join dotfiles
+
     mkdir $fakes ($dotfiles | path join scripts toggles)
+
     $FAKES | each {|f|
         let show = if $f.show != null { $" ($f.show)=${($f.show)-}" } else { "" }
         $"#!/bin/sh\necho \"($f.name) $*($show)\"\n" | save ($fakes | path join $f.name)
     }
     $TOGGLES | each {|t| $"#!/bin/sh\necho \"($t) $*\"\n" | save ($dotfiles | path join scripts toggles $t) }
+
     ^chmod +x ...(glob $"($fakes)/*") ...(glob $"($dotfiles)/scripts/toggles/*")
     let input = $root | path join prepare.nuon
+
     {
         zsh: $HERE, nushell: $NUSHELL_MOD
         zsh_cfg: (option-defaults $HERE | insert deps {core/fastfetch: {on_shell_start: false}})
         nushell_cfg: (option-defaults $NUSHELL_MOD | insert deps {core/fastfetch: {on_shell_start: false}})
         dropins: (dropin-modules)
     } | to nuon | save $input
+
     let prepare_nu = $PREPARE_NU | str replace "@ZSH@" ($HERE | to nuon) | str replace "@NUSHELL@" ($NUSHELL_MOD | to nuon)
     let host = $sandbox | insert PATH ($env.PATH | str join ":") | insert DOTFILES $REPO | insert DOT_TEST_INPUT $input
-    let run = (^env -i ...(sandbox-env $host) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root --unshare-net
+    let run = (^env -i ...($host | env-args) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root --unshare-net
         --die-with-parent nu --no-config-file -I $LIB -c $prepare_nu) | complete
+
     {
         sandbox: ($sandbox | insert PATH $"($fakes):/usr/bin" | insert DOTFILES $dotfiles)
         row: (check "prepare: link verbs render" {exit: 0, stderr: ""} {exit: $run.exit_code, stderr: ($run.stderr | str trim)})
@@ -233,6 +228,7 @@ def start-clean [sandbox: record, root: path, shell: string]: nothing -> list<re
     let code = if $shell == zsh { $"print -r -- ($READY)" } else { $"print ($READY)" }
     let tty = session $sandbox $root (shell-argv $shell $code) --tty
     let plain = session $sandbox $root (shell-argv $shell $code)
+
     [
         (check $"($shell): starts clean at a terminal" {exit: 0, out: $READY} ($tty | select exit out))
         (check $"($shell): starts clean without a terminal" {exit: 0, out: $READY, err: ""} $plain)
@@ -246,7 +242,9 @@ def guard [sandbox: record, root: path, shell: string]: nothing -> list<record> 
     } else {
         'print $"rm: ($env.config.rm.always_trash)"; try { sudo-at-terminal true } catch {|e| print --stderr $e.msg }'
     }
+
     let agents = cli-markers | each {|m| {name: $"agent ($m) at a terminal", markers: [$m], tty: true, stdin: true, stderr: false, ran: false} }
+
     let cases = [
         {name: "no terminal", markers: [], tty: false, stdin: false, stderr: false, ran: false}
         {name: "input off the terminal", markers: [], tty: true, stdin: false, stderr: false, ran: false}
@@ -254,6 +252,7 @@ def guard [sandbox: record, root: path, shell: string]: nothing -> list<record> 
         {name: "person at a terminal", markers: [], tty: true, stdin: true, stderr: false, ran: true}
         ...$agents
     ]
+
     $cases | par-each {|c|
         let env_case = $c.markers | reduce --fold $sandbox {|m, acc| $acc | insert $m 1 }
         let err_file = if $c.stderr { $root | path join $"err-($shell)-($c.name | str replace --all ' ' '-')" }
@@ -264,6 +263,7 @@ def guard [sandbox: record, root: path, shell: string]: nothing -> list<record> 
         let refused = ($r.out + $err) | str contains $REFUSED
         let trash = $out | where ($it | str starts-with "rm: ") | get --optional 0
         let want_trash = if ($c.markers | is-empty) { $PERSON_TRASH | get $shell } else { $AGENT_TRASH | get $shell }
+
         check $"($shell), ($c.name)" {ran: $c.ran, refused: (not $c.ran), trash: $want_trash} {ran: $ran, refused: $refused, trash: $trash}
     }
 }
@@ -284,6 +284,7 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
     # zsh exports it from environment.d through zshenv; nu reads none, so its session gets it as a login would
     let sandbox = if $shell == nu { $sandbox | insert $TELEMETRY_OFF 1 } else { $sandbox }
     let list = calls-for $shell $sandbox.XDG_RUNTIME_DIR
+
     let head = if $shell == zsh {
         [$"print -r -- '($CALL_MARK) aliases'" 'print -rl -- ${(k)aliases}' $"print -r -- '($CALL_MARK) functions'"
             'print -rl -- ${(k)functions}' $"print -r -- '($CALL_MARK) markers'" 'functions agent-session']
@@ -293,6 +294,7 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
             $"print '($CALL_MARK) markers'" 'print ($AGENT_MARKERS | str join " ")'
             $"print '($CALL_MARK) unresolved'" $NU_UNRESOLVED]
     }
+
     let body = $list | enumerate | each {|c|
         if $shell == zsh {
             $"print -r -- '($CALL_MARK) ($c.index)'\n($c.item.call)"
@@ -302,7 +304,9 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
     }
     # zsh exits with its last call's status, the proxychains refusal's 1
     let tail = if $shell == zsh { [true] } else { [] }
+
     let r = session $sandbox $root (shell-argv $shell ($head ++ $body ++ $tail | str join "\n")) --tty
+
     let blocks = $r.out | lines | str trim | reduce --fold {current: null, blocks: {}} {|line, acc|
         if ($line | str starts-with $"($CALL_MARK) ") {
             let key = $line | str substring ($CALL_MARK | str length | $in + 1)..
@@ -312,17 +316,20 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
         } else { $acc }
     } | get blocks
     let rc = if $shell == zsh { [$ZSHRC] } else { [$CONFIG_NU] }
+
     let dropins = dropin-modules | each {|m| $m.dir | path join config $"aliases.($shell)" }
     let alias_regex = if $shell == zsh { $ZSH_ALIAS } else { $NU_ALIAS }
     let function_regex = if $shell == zsh { $ZSH_FUNCTION } else { $NU_FUNCTION }
     let zoxide = if (which zoxide | is-not-empty) { $ZOXIDE_ALIASES } else { [] }
     let aliases = $blocks.aliases? | default []
     let functions = $blocks.functions? | default []
+
     let markers = if $shell == zsh {
         $blocks.markers? | default [] | str join "\n" | parse --regex '\$\{(?<name>\w+)-\}' | get name
     } else {
         $blocks.markers? | default [] | str join " " | split row " " | where { is-not-empty }
     }
+
     [
         (check $"($shell): calls session exits" 0 $r.exit)
         (check $"($shell): every rc and drop-in alias defined" []
@@ -339,12 +346,15 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
 
 def main [] {
     if (which zsh nu bwrap script | length) < 4 { print --stderr "shells.test: warn: skipped, needs zsh, nu, bwrap and script"; return }
+
     if (do { ^bwrap --ro-bind / / --unshare-net --unshare-pid true } | complete).exit_code != 0 {
         print --stderr "shells.test: warn: skipped, no user namespaces"
         return
     }
+
     let root = mktemp --directory --tmpdir dot-shells-test-XXXXXX
     let start = date now
+
     let rows = try {
         let prepared = prepare $root
         if not $prepared.row.ok {
@@ -355,19 +365,16 @@ def main [] {
             let starts = [zsh nu] | each {|s| start-clean $sandbox $root $s } | flatten
             let rest = [zsh nu] | each {|s| [{|| guard $sandbox $root $s } {|| calls $sandbox $root $s }] } | flatten
             | par-each {|run| do $run } | flatten
+
             [$prepared.row] ++ $starts ++ $rest
         }
     } catch {|e|
         rm --recursive --force $root
         error make {msg: $"shells.test: ($e.rendered)"}
     }
+
     let took = (date now) - $start
+
     rm --recursive --force $root
-    let failed = $rows | where not ok
-    # a loaded machine (lint runs every test at once) is no defect in the config
-    if $took > $TEST_TIME_MAX { print --stderr $"shells.test: warn: took ($took), over its ($TEST_TIME_MAX) budget" }
-    if ($failed | is-empty) { return }
-    $failed | each { print --stderr $"($in.case): want ($in.want | to nuon), got ($in.got | to nuon)" }
-    print --stderr $"shells.test: ($failed | length) of ($rows | length) checks failed"
-    exit 1
+    checks-exit shells.test $rows --took $took --budget $TEST_TIME_MAX
 }

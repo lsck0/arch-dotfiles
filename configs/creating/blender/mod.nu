@@ -1,4 +1,5 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 
 export const meta = {packages: {pacman: [blender uv]}}
 
@@ -72,6 +73,11 @@ export def link [cfg: record] {
     ]
 }
 
+# the bridge execs whatever python reaches MCP_PORT: fw-devtools (base/nftables) keeps every uid but the owners off it
+export def system [cfg: record] {
+    devtools-guard blender ($MCP_PORT | into int)
+}
+
 export def server-install []: nothing -> nothing {
     let pkg = $"blender-mcp @ git+($MCP_URL)@($MCP_COMMIT)#subdirectory=mcp"
     ^uv tool install -q --force ...$INSTALL_FLAGS --constraints $CONSTRAINTS $pkg
@@ -89,11 +95,13 @@ def extension-install [source: path, id: string]: nothing -> nothing {
     let query = 'import bpy; print("EXT=" + bpy.utils.user_resource("EXTENSIONS"))'
     let probe = ^blender -b --factory-startup --python-expr $query | complete
     let extensions = $probe.stdout | lines | parse "EXT={dir}" | get --optional 0.dir
+
     if $extensions == null { error make {msg: "blender: no user extensions dir"} }
     let installed = $extensions | path join user_default $id
     if (^diff -rq -x __pycache__ -x '.*' $source $installed | complete).exit_code == 0 { return }
     let tmp = mktemp --directory
     let zip = $tmp | path join $"($id).zip"
+
     try {
         blender-run [-c extension build --source-dir $source --output-filepath $zip]
         blender-run [-c extension install-file -r user_default $zip]
@@ -110,11 +118,13 @@ export def addon-install []: nothing -> nothing {
 
 export def generate-install []: nothing -> nothing {
     extension-install ($HERE | path join config $GENERATE) $GENERATE
+
     let enable = (
         "import addon_utils, bpy\n"
         + $"addon_utils.enable\('($GENERATE_ADDON)', default_set=True, persistent=True\)\n"
         + $"assert addon_utils.check\('($GENERATE_ADDON)'\)[1], 'comfy_generate would not enable'\n"
         + "bpy.context.preferences.is_dirty = True\nbpy.ops.wm.save_userpref()\n"
     )
+
     blender-run [-b --python-exit-code 1 --python-expr $enable]
 }

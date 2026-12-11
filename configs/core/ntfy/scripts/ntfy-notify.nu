@@ -54,9 +54,11 @@ def subscription [ntfy: record, denied: list<string> = []]: nothing -> any {
 def lab-reason-report [reason: any, reported: any]: nothing -> any {
     if $reason == null or $reason == $reported { return $reason }
     print --stderr $"ntfy-notify: lab.json not read \(($reason)\), using the committed ($HOMELAB.ntfy.url) topics"
+
     if not ($reason starts-with "absent:") {
         notify-send ntfy-notify $GLYPH_NTFY normal "homelab lab.json not read" $"($reason)\nalerts follow the committed topics; pull the homelab checkout or update the dotfiles" "" | ignore
     }
+
     $reason
 }
 
@@ -68,6 +70,7 @@ def topics-refused [sub: record, token: string]: nothing -> list<string> {
             $"Authorization: Bearer ($token)\n" | ^curl --silent --output /dev/null --write-out "%{http_code}"
                 --max-time 10 --header "User-Agent: ntfy-notify" --header @- $url | complete | get stdout | str trim
         )
+
         $code == "403"
     }
 }
@@ -95,6 +98,7 @@ def alert-summary [payload: record]: nothing -> record {
     let state = if $firing { "firing" } else { "resolved" }
     let lines = $alerts | first $ALERT_LINES_MAX
         | each {|a| $a.annotations?.summary? | default ($a.labels?.instance? | default "") }
+
     {
         title: (if ($names | length) == 1 { $"($names.0) ($state)" } else { $"($alerts | length) alerts ($state)" })
         body: ($lines | where $it != "" | str join "\n")
@@ -119,24 +123,35 @@ def notify-send [
     app: string, glyph: string, urgency: string, title: string, body: string, click: string, replaces: int = 0
 ]: nothing -> int {
     let escaped = $body | str replace --all "&" "&amp;" | str replace --all "<" "&lt;" | str replace --all ">" "&gt;"
+
     let argv = (
         [-a $app -u $urgency -p -h $"string:lsck0-glyph:($glyph)"]
         ++ (if $replaces != 0 { [-r ($replaces | into string)] } else { [] })
         ++ (if $click != "" { [-h $"string:lsck0-exec-argv:([xdg-open $click] | to json --raw)"] } else { [] })
         ++ [$title $escaped]
     )
-    try { do { ^notify-send ...$argv } | complete | get stdout | str trim | into int } catch { 0 }
+
+    let sent = ^notify-send ...$argv | complete
+
+    if $sent.exit_code != 0 {
+        print --stderr $"($app) ($title): not shown: ($sent.stderr | str trim)"
+        return 0
+    }
+
+    $sent.stdout | str trim | into int
 }
 
 def notify [msg: record]: nothing -> nothing {
     let text = $msg.message? | default ""
     let payload = try { $text | from json } catch { null }
+
     if ($payload | describe) =~ '^record' and ($payload.alerts? | describe) =~ '^(list|table)' {
         let s = alert-summary $payload
         let key = group-key $payload
         let opened = alerts-open-read
         let previous = $opened | get --optional $key | default 0
         let opened = $opened | reject --optional $key
+
         let opened = if $payload.status? == "firing" {
             let id = notify-send homelab $GLYPH_HOMELAB $s.urgency $s.title $s.body $s.click $previous
             if $id != 0 { $opened | insert $key $id } else { $opened }
@@ -145,12 +160,15 @@ def notify [msg: record]: nothing -> nothing {
             notify-send homelab $GLYPH_HOMELAB normal $s.title $s.body $s.click | ignore
             $opened
         }
+
         $opened | to json --raw | save-atomic (state-dir | path join open-alerts.json)
         return
     }
+
     let priority = $msg.priority? | default $PRIORITY_DEFAULT | into int
     let urgency = if $priority >= $PRIORITY_CRITICAL_MIN { "critical" } else if $priority <= $PRIORITY_LOW_MAX { "low" } else { "normal" }
     let title = $msg.title? | default ($msg.topic? | default ntfy)
+
     notify-send ntfy $GLYPH_NTFY $urgency $title $text (https $msg.click?) | ignore
 }
 
@@ -168,6 +186,7 @@ def subscribe [sub: record, since: string, token: string]: nothing -> bool {
     let last_id = state-dir | path join last-id
     mut lab_modified = modified (homelab-lab-path)
     mut opened = false
+
     # the token goes to curl on stdin: on the command line every local user could read it with ps
     # iterate the stream directly: a `let` would collect the whole response first, so nothing shows until curl exits
     for line in ($"Authorization: Bearer ($token)\n" | ^curl --silent --show-error --fail --no-buffer --speed-limit 1
@@ -175,20 +194,26 @@ def subscribe [sub: record, since: string, token: string]: nothing -> bool {
         let msg = try { $line | from json } catch { null }
         if ($msg | describe) !~ '^record' { continue }
         $opened = true
+
         if $msg.event? != "message" {
             let written = modified $last_id
             if $written != null and (date now) - $written > $LAST_ID_REFRESH { touch $last_id }
             let lab_now = modified (homelab-lab-path)
+
             if $lab_now != $lab_modified {
                 # lab.json changed: the next round starts from its topics again, refused ones included
                 if (subscription (lab-ntfy).ntfy) != $sub { return true }
                 $lab_modified = $lab_now
             }
+
             continue
         }
+
         if (date now) - (($msg.time? | default 0) * 1_000_000_000 | into datetime) < $MAX_REPLAY { notify $msg }
+
         $msg.id? | default "" | save-atomic $last_id
     }
+
     $opened
 }
 
@@ -199,25 +224,31 @@ def main []: nothing -> nothing {
     mut denied: list<string> = []
     mut denied_lab: any = null
     mut reported: any = null
+
     loop {
         let started = date now
         let token = token-read
+
         if $token == "" {
             print --stderr $"ntfy-notify: no token in ($TOKEN_FILE), waiting"
             sleep $NO_TOPICS_WAIT
             continue
         }
+
         let lab_now = modified (homelab-lab-path)
         if $lab_now != $denied_lab { $denied = []; $denied_lab = $lab_now }
         let lab = lab-ntfy
         $reported = lab-reason-report $lab.reason $reported
         let sub = subscription $lab.ntfy $denied
+
         if $sub == null {
             print --stderr $"ntfy-notify: no ntfy topics the server allows \(lab.json: ($lab.reason | default 'read')\)"
             sleep $NO_TOPICS_WAIT
             continue
         }
+
         let failed = try { not (subscribe $sub (last-id-read) $token) } catch {|e| print --stderr $"ntfy-notify: ($e.msg)"; true }
+
         if $failed {
             let refused = topics-refused $sub $token
             if ($refused | is-not-empty) {
@@ -225,9 +256,11 @@ def main []: nothing -> nothing {
                 $denied = $denied ++ $refused
             }
         }
+
         $delay_s = if (date now) - $started > $HEALTHY { $BACKOFF_MIN_S } else {
             [($delay_s * 2) $BACKOFF_MAX_S] | math min
         }
+
         sleep ($delay_s * 1sec)
     }
 }

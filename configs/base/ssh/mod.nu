@@ -9,6 +9,7 @@ export const meta = {
     # wake-pc renders the initramfs unlock port from there
     inputs: [configs/base/boot/remote-unlock/services/tinysshd.conf]
 }
+
 const SSH_HOST_KEYS = $meta.secrets | path basename
 
 export const options = {
@@ -73,45 +74,58 @@ export def system [cfg: record] {
 def host-keys-pin []: nothing -> bool {
     # only with the secrets streamed unlocked: locked, a backup would land as plaintext over the git-crypt blobs
     let backup = if (system-secret ssh/public.asc | path exists) { host-file configs/secrets/keys/ssh-host }
+
     let pin = host-keys-install (host-file (system-secret ssh-host)) $HOST_KEY_DIR $backup
     if $pin.note != null { print $pin.note }
+
     $pin.rekeyed
 }
 
 # Copies the pinned host keys in dir over dest's where they differ; with none pinned the note names the backup command.
 export def host-keys-install [dir: path, dest_dir: path, backup: any]: nothing -> record<rekeyed: bool, note: any> {
     let pinned = $SSH_HOST_KEYS | where {|k| ($dir | path join $k | path exists) }
+
     if ($pinned | is-empty) {
         let note = if $backup != null {
             ("note: ssh: no pinned host keys, a reinstall changes this host's identity; back them up from the "
                 + $"checkout: mkdir -p ($backup) && sudo cp ($dest_dir)/ssh_host_*_key ($backup)/ "
                 + $"&& sudo chown $USER: ($backup)/*")
         }
+
         return {rekeyed: false, note: $note}
     }
+
     let rekeyed = $pinned | each {|k|
         let src = $dir | path join $k
         let dest = $dest_dir | path join $k
+
         if ($dest | path exists) and (open --raw $src) == (open --raw $dest) { return false }
         ^install -m600 $src $dest
         ^ssh-keygen -y -f $dest | ^install -m644 /dev/stdin $"($dest).pub"
+
         true
     } | collect | any { $in }
+
     {rekeyed: $rekeyed, note: null}
 }
 
 export def sshd [port: string]: nothing -> nothing {
     let rekeyed = host-keys-pin
+
     # sshd -t needs host keys, absent before sshd's first start
     ^ssh-keygen -A
+
     let before = if ($DROPIN | path exists) { open --raw $DROPIN } else { null }
     open --raw config/10-hardening.conf | str replace --all "@PORT@" $port | ^install -Dm644 /dev/stdin $DROPIN
+
     if (^sshd -t | complete).exit_code != 0 {
         if $before == null { rm $DROPIN } else { $before | save --force $DROPIN }
         error make {msg: "ssh: sshd rejects 10-hardening.conf, kept the previous config"}
     }
+
     ^systemctl enable sshd.service
     let active = unit-active sshd.service
+
     # base/endlessh's tarpit holds 22 until its own verb runs after this one
     if $port == "22" { do { ^systemctl disable --now endlessh.service } | complete | ignore }
     if not $active or $rekeyed or (open --raw $DROPIN) != $before { ^systemctl reload-or-restart sshd.service }
@@ -126,12 +140,14 @@ export def link [cfg: record] {
     let homelab = $owner and (platform-has homelab)
     let bin = $nu.home-dir | path join .local bin
     let knock = $cfg.knock | str join " "
+
     let hosts = if $homelab and ($cfg.homelab_hosts | is-not-empty) {
         [
             $"Host ($cfg.homelab_hosts | str join ' ')" "    User root"
             "    UserKnownHostsFile ~/.ssh/known_hosts.homelab" "    StrictHostKeyChecking accept-new" ""
         ] | str join "\n"
     } else { "" }
+
     [
         # claimed disabled: an orphan disable of the vendor unit would take ssh-agent.socket along (Also=)
         (unit-disable ssh-agent.service --now)
@@ -164,29 +180,38 @@ def authorized-keys-render []: nothing -> string {
     let pubkey = $env.DOTFILES | path join $PUBLIC_KEY
     let keys = [$pubkey ...(glob ../yubikey/config/ssh-*.pub) (ssh-dir id_ed25519.pub)]
         | where { secret-is-plaintext $in } | each { open --raw $in | str trim } | where $it != "" | uniq
+
     let file = ssh-dir authorized_keys
     let raw = if ($file | path exists) { open --raw $file } else { "" }
     let existing = $raw | lines
+
     # a locked secrets store cannot read the committed key, so only append what is readable and never prune
     if not (secret-is-plaintext $pubkey) {
         let missing = $keys | where $it not-in $existing
         let base = if $raw == "" or ($raw | str ends-with "\n") { $raw } else { $raw + "\n" }
+
         return ($base + ($missing | to text))
     }
+
     # rebuild the managed block so a key rotated out of the sources loses access; lines outside it are kept
     let begin = $existing | enumerate | where item == $MANAGED_BEGIN | get --optional 0.index
     let end = $existing | enumerate | where item == $MANAGED_END | get --optional 0.index
+
     let kept = if $begin != null and $end != null and $end > $begin {
         ($existing | first $begin) ++ ($existing | skip ($end + 1))
     } else { $existing }
+
     let kept = $kept | where $it not-in $keys
+
     ($kept ++ [$MANAGED_BEGIN] ++ $keys ++ [$MANAGED_END]) | to text
 }
 
 def authorize-done []: nothing -> bool {
     let key = $env.DOTFILES | path join $PRIVATE_KEY
     let file = ssh-dir authorized_keys
+
     let modes = (not (secret-is-plaintext $key) or (mode-is $key rw-------)) and (mode-is (ssh-dir) rwx------)
+
     $modes and (mode-is $file rw-------) and (open --raw $file) == (authorized-keys-render)
 }
 
@@ -194,11 +219,14 @@ def authorize-done []: nothing -> bool {
 export def authorize []: nothing -> nothing {
     let key = $env.DOTFILES | path join $PRIVATE_KEY
     if (secret-is-plaintext $key) { ^chmod 600 $key }
+
     mkdir (ssh-dir)
     ^chmod 700 (ssh-dir)
+
     let file = ssh-dir authorized_keys
     let out = authorized-keys-render
     if not ($file | path exists) { touch $file }
     ^chmod 600 $file
+
     if $out != (open --raw $file) { $out | save --force $file }
 }

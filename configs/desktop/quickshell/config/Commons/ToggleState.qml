@@ -30,6 +30,7 @@ QtObject {
   function finish() {
     if (!exited || !streamed) return
     state = (output.text || "").trim()
+
     if (again) {
       again = false
       start()

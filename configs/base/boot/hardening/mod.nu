@@ -35,6 +35,7 @@ const VULNS = [/sys/devices/system/cpu/vulnerabilities/mds /sys/devices/system/c
 # Whether the cpu leaks across smt siblings, by hardware, not the smt state that nosmt itself turns off.
 def smt-leaks []: nothing -> bool {
     let control = file-trim /sys/devices/system/cpu/smt/control notsupported
+
     (
         $env.FORM_FACTOR? != "vm" and $control != "notsupported"
         and (open --raw /proc/cpuinfo | str contains GenuineIntel)
@@ -45,11 +46,13 @@ def smt-leaks []: nothing -> bool {
 export def system [cfg: record] {
     let smt = if not $cfg.allow_smt and (smt-leaks) { [nosmt] } else { [] }
     let extra = $smt ++ (if $cfg.relax_mitigations { $RELAXED } else { [] })
+
     step harden ...$extra
 }
 
 export def harden [...extra: string]: nothing -> nothing {
     cmdline-set ...(harden-tokens $extra)
+
     if "nosmt" not-in $extra { cmdline-unset nosmt }
     if "retbleed=stuff" not-in $extra { cmdline-unset retbleed }
 }
@@ -57,5 +60,6 @@ export def harden [...extra: string]: nothing -> nothing {
 # The tokens harden sets, one per key: default plus extra would reorder the cmdline, and rebuild boot, every run.
 export def harden-tokens [extra: list<string>]: nothing -> list<string> {
     let keys = $extra | each { key-of $in }
+
     ($TOKENS | where {|t| (key-of $t) not-in $keys }) ++ $extra
 }

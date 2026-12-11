@@ -42,6 +42,7 @@ export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
     let accent = $p | get $cfg.accent
+
     let slots = {
         main_bg: $p.bg main_fg: $p.fg title: $accent hi_fg: $accent selected_bg: $accent selected_fg: $p.bg
         inactive_fg: $p.c8 graph_text: $p.fg meter_bg: $p.c8 proc_misc: $p.c6
@@ -57,6 +58,8 @@ export def theme [cfg: record, wallpaper: string] {
         upload_start: $p.c5 upload_mid: $p.c1 upload_end: $p.c3
         process_start: $p.c4 process_mid: $p.c6 process_end: $p.c2
     }
+
     let text = $slots | items {|key, value| $'theme[($key)]="($value)"' } | str join "\n"
+
     file-text (xdg config btop themes pywal.theme) $"($text)\n" --generated
 }

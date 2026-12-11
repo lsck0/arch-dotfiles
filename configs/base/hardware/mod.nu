@@ -34,9 +34,11 @@ const NVIDIA_PACKAGES = {
 
 export def detect [cfg: record]: nothing -> record {
     let gpu = gpu-list | where vendor == nvidia | get --optional 0
+
     let id = if $gpu == null { 0 } else {
         open --raw $"/sys/class/drm/card($gpu.index)/device/device" | str trim | into int
     }
+
     {nvidia_driver: (nvidia-driver-for $id)}
 }
 
@@ -61,8 +63,10 @@ export def system [cfg: record] {
     } else {
         [(step cmdline-set nvidia_drm.modeset=1) (step kms-drop)]
     }
+
     let powercap_restart = unit-restart powercap-watts.service
     let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (which scx_lavd | is-not-empty)
+
     [
         $nvidia
         # tolerant, unlike udev-reload: a failed trigger never fails the apply
@@ -100,7 +104,9 @@ export def kms-drop []: nothing -> nothing {
 export def kms-restore []: nothing -> nothing {
     let hooks = hooks-read
     if kms in $hooks { return }
+
     let anchor = [modconf udev base] | where $it in $hooks | get --optional 0
     if $anchor == null { error make {msg: "hardware: HOOKS has no modconf/udev/base to insert kms after"} }
+
     hooks-write (hooks-insert $hooks kms $anchor --after)
 }

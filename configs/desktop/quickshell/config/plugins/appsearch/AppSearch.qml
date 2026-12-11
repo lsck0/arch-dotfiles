@@ -20,6 +20,8 @@ Item {
   property string homeText: ""
   property int selectedIndex: 0
   property var rows: []
+  // the pending reminder DEL armed: Y/ENTER cancels it, any other key keeps it
+  property string reminderArmedUnit: ""
 
   readonly property int rowHeight: Style.space(44)
   readonly property int iconSize: Style.space(28)
@@ -86,6 +88,7 @@ Item {
   function close() {
     root.opened = false
     root.copyWhenReady = false
+    root.reminderArmedUnit = ""
     calcDebounce.stop()
     calcProc.running = false
     bindsProc.running = false
@@ -131,6 +134,7 @@ Item {
     var values = Array.from(Hyprland.toplevels.values)
     values.sort(function(a, b) { return root.focusOrder(a) - root.focusOrder(b) })
     var out = []
+
     for (let i = 0; i < values.length; i++) {
       const t = values[i]
       // quickshell never prunes a toplevel whose closewindow it missed; closed or unmapped ones lack these
@@ -142,6 +146,7 @@ Item {
       out.push(root.row("window", "\u{f2d0}", title || cls || "--", "[" + ws + "] " + cls, String(t.address || ""),
                         cls ? Util.iconSource(cls.toLowerCase()) : ""))
     }
+
     return out
   }
 
@@ -157,11 +162,13 @@ Item {
   function runRows() {
     var q = root.modeQuery
     var out = q ? [root.row("run", "\u{f018d}", q, "sh -c", q)] : []
+
     for (let i = 0; i < root.runHistory.length; i++) {
       const cmd = root.runHistory[i]
       if (cmd === q || cmd.indexOf(q) < 0) continue
       out.push(root.row("run", "\u{f02da}", cmd, "recent", cmd))
     }
+
     return out
   }
 
@@ -174,12 +181,14 @@ Item {
   // what taskwarrior will take from the words: project, tags, priority and dates
   function taskPreview(words) {
     var parts = []
+
     for (let i = 0; i < words.length; i++) {
       const w = words[i]
       const project = w.match(/^pro(?:ject)?:(.+)$/)
       if (project) parts.push(project[1])
       else if (/^(?:prio(?:rity)?|due|sch(?:eduled)?|wait|recur):./.test(w) || /^\+\S/.test(w)) parts.push(w)
     }
+
     return parts.length > 0 ? parts.join(", ") : "task add"
   }
 
@@ -194,17 +203,21 @@ Item {
     const at = clock || new Date(now.getTime() + minutes * 60000)
     const name = words.slice(1).join(" ") || (clock ? "reminder at " + Qt.formatDateTime(at, Util.timeFormat) : minutes + "-min reminder")
     const sub = "at " + Qt.formatDateTime(at, Util.timeFormat) + (clock ? " (in " + TimerState.remainingText((at.getTime() - now.getTime()) / 1000) + ")" : "")
+
     return [root.row("capture", "\u{f0f3}", name, sub, [script, "remind"].concat(words))]
   }
 
   // what is already set, so a duplicate is seen and cancelled (DEL) without the overlay
   function reminderPendingRows() {
-    return TimerState.reminders.map(function(r) { return root.row("reminder", "\u{f009c}", r.label, "pending, at " + r.atTime, r.unit) })
+    return TimerState.reminders.map(function(r) {
+      return root.row("reminder", "\u{f009c}", r.label, r.unit === root.reminderArmedUnit ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
+    })
   }
 
-  function reminderCancelAt(index) {
-    const row = root.rows[index]
-    if (row && row.kind === "reminder") Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", row.payload])
+  // unit "" disarms; the row's line shows the armed state
+  function reminderArm(unit) {
+    root.reminderArmedUnit = unit
+    root.rebuild()
   }
 
   // capture.nu takes the words as separate arguments, so taskwarrior's own attribute syntax goes through unchanged
@@ -215,6 +228,7 @@ Item {
     if (words.length === 0) return []
     if (root.mode === "task")
       return [root.row("capture", "\u{f0ae}", root.modeQuery, root.taskPreview(words), [script, "task"].concat(words))]
+
     return [root.row("capture", "\u{f0f6}", root.modeQuery, "~/sync/notes/inbox.md", [script, "note"].concat(words))]
   }
 
@@ -232,6 +246,7 @@ Item {
     var topLevel = []
     var submaps = []
     var rowOf = ({})
+
     for (let i = 0; i < root.binds.length; i++) {
       const b = root.binds[i]
       const keys = root.bindKeys(b)
@@ -246,6 +261,7 @@ Item {
       if (b.submap) submaps.push(rowOf[id])
       else topLevel.push(rowOf[id])
     }
+
     return topLevel.concat(submaps).filter(function(row) {
       return root.matchesAll(words, (row.name + " " + row.keys + " " + row.sub).toLowerCase())
     })
@@ -267,20 +283,24 @@ Item {
       Quickshell.execDetached(Paths.ipcCall("clipboard", "open"))
       return
     }
+
     const wasKeys = root.mode === "keys"
     root.copyWhenReady = false
     root.filterText = text
     root.selectedIndex = 0
+
     if (root.mode === "keys" && !wasKeys) {
       root.binds = []
       root.bindsState = "loading"
       bindsProc.running = true
     }
+
     if (root.mode === "calc") {
       root.calcState = root.modeQuery ? "loading" : ""
       if (root.modeQuery) calcDebounce.restart()
       else calcDebounce.stop()
     }
+
     root.rebuild()
     // with nothing typed, ENTER goes back to the previously focused window, like alt-tab
     if (root.mode === "windows" && !root.modeQuery && root.rows.length > 1) root.selectedIndex = 1
@@ -304,8 +324,9 @@ Item {
   function activateAt(index, inTerminal) {
     if (index < 0 || index >= root.rows.length) return
     var row = root.rows[index]
-    // a pending reminder only takes DEL; ENTER on it must not close the launcher on nothing
-    if (row.kind === "reminder") return
+    // a pending reminder only takes DEL and a keybind row is only read: ENTER on either must not close the launcher on nothing
+    if (row.kind === "reminder" || row.kind === "bind") return
+
     if (row.kind === "app") {
       if (!root.appLibrary) return
       root.appLibrary.launch(row.payload.id, row.name)
@@ -326,12 +347,14 @@ Item {
       // capture.nu reopens the launcher on the typed line when taskwarrior rejects it
       Quickshell.execDetached({ command: row.payload, environment: { CAPTURE_FROM_LAUNCHER: "1" } })
     }
+
     root.close()
   }
 
   Timer {
     id: calcDebounce
     interval: root.calcDebounceMs
+
     onTriggered: {
       calcProc.running = false
       // unicode off: a copied minus or exponent pastes as ASCII; command[4] stays the query calcProc checks against
@@ -375,6 +398,7 @@ Item {
     path: Paths.state + "/launcher-run.json"
     atomicWrites: true
     printErrors: false
+
     onLoaded: {
       try {
         const list = JSON.parse(text())
@@ -384,6 +408,7 @@ Item {
       }
       if (root.opened && root.mode === "run") root.rebuild()
     }
+
     onLoadFailed: root.runHistory = []
   }
 
@@ -408,6 +433,7 @@ Item {
     target: "appsearch"
     function toggle(): string { root.toggle(); return "ok" }
     function open(): string { root.open(); return "ok" }
+
     // opens on a mode: "+ " for a task, "! " for a reminder, "# " for a note
     function openWith(text: string): string {
       root.open()
@@ -415,6 +441,7 @@ Item {
       root.homeText = root.mode === "apps" ? "" : text.charAt(0) + " "
       return "ok"
     }
+
     function close(): string { root.close(); return "ok" }
   }
 
@@ -429,7 +456,8 @@ Item {
     query: root.mode === "apps" || root.modeQuery ? root.filterText : ""
     placeholder: (root.mode === "apps" ? "" : root.filterText.charAt(0) + " ") + root.modePlaceholders[root.mode]
     // pending reminders and run history sit below the first row, reached only by arrowing down
-    hints: ((root.mode === "remind" && TimerState.reminders.length > 0) || (root.mode === "run" && root.rows.length > 1)
+    hints: root.reminderArmedUnit ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
+      : ((root.mode === "remind" && TimerState.reminders.length > 0) || (root.mode === "run" && root.rows.length > 1)
             ? [["^/v", "select"]] : [])
       .concat(root.modeHints[root.mode])
       .concat(root.mode === "remind" && TimerState.reminders.length > 0 ? [["DEL", "cancel pending"]] : []).concat([["ESC", root.escClears ? "clear" : "close"]])
@@ -442,8 +470,19 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        if (event.key === Qt.Key_Delete && root.mode === "remind") root.reminderCancelAt(root.selectedIndex)
-        else if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
+        if (root.reminderArmedUnit) {
+          if (event.isAutoRepeat) {}
+          else if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", root.reminderArmedUnit])
+            root.reminderArm("")
+          } else if (event.key !== Qt.Key_Shift) root.reminderArm("")
+          event.accepted = true
+          return
+        }
+        if (event.key === Qt.Key_Delete && root.mode === "remind") {
+          const selected = root.rows[root.selectedIndex]
+          if (!event.isAutoRepeat && selected && selected.kind === "reminder") root.reminderArm(selected.payload)
+        } else if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
                  || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) root.paste()
         else {
           event.accepted = listKeys.handle(event)
@@ -597,7 +636,7 @@ Item {
           id: rowMouse
           anchors.fill: parent
           hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
+          cursorShape: rowDelegate.modelData.kind === "reminder" || rowDelegate.modelData.kind === "bind" ? Qt.ArrowCursor : Qt.PointingHandCursor
           onPositionChanged: function(mouse) {
             if (pointerGate.moved(rowDelegate, mouse)) root.selectedIndex = rowDelegate.index
           }

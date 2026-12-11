@@ -35,6 +35,7 @@ for _, class in ipairs({
 }) do
     hl.window_rule({ match = { class = class }, opacity = style.opacity_window })
 end
+
 -- steam's library and store art turn to noise over the wallpaper at the shared opacity (OPACITY_STEAM in mod.nu)
 hl.window_rule({ match = { class = "^steam$" }, opacity = style.opacity_steam })
 
@@ -78,6 +79,7 @@ hl.on("window.open", function(window)
     if window.title ~= "wayland-boomer" then
         return
     end
+
     local x, y
     for _, monitor in ipairs(hl.get_monitors()) do
         if not monitor.name:match("^HEADLESS%-") then
@@ -85,14 +87,17 @@ hl.on("window.open", function(window)
             y = math.min(y or monitor.position.y, monitor.position.y)
         end
     end
+
     local target = "address:" .. window.address
     hl.dispatch(hl.dsp.window.move({ x = x, y = y, window = target }))
+
     hl.timer(function()
         hl.dispatch(hl.dsp.window.set_prop({ window = target, prop = "opacity", value = 1 }))
     end, { timeout = BOOMER_SHOW_MS, type = "oneshot" })
 end)
 
 local UTILITY_SIZE = "min(1080,monitor_w*0.8) min(720,monitor_h*0.8)"
+
 for _, class in ipairs({
     "^nemo$",
     "^(org.kde.)?dolphin$",
@@ -108,6 +113,7 @@ hl.window_rule({ match = { class = "^Hexchat$", title = "^Network List - HexChat
 for _, match in ipairs({ { class = "^steam$" }, { title = "^gnyame$" }, { class = "^[Ww]aydroid.*$" } }) do
     hl.window_rule({ match = match, float = true })
 end
+
 -- steam's main window tiles, its dialogs float
 hl.window_rule({ match = { title = "^Steam$" }, float = false })
 -- steam menus are untitled windows far larger than the menu: border, shadow, blur and opacity make a dark slab

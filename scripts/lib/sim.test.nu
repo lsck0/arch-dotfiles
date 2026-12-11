@@ -2,6 +2,7 @@
 # dot as the user runs it, offline in a scratch checkout with a fixture tree, one per scenario, all at once.
 
 use online.nu [OFFLINE_PENDING]
+use checks.nu [check checks-exit]
 
 const REPO = path self ../..
 # the engine's files a checkout needs beside configs/: every .nu a lib file imports, and what doctor reads
@@ -34,28 +35,29 @@ const LOCK_BUSY = "another dot run holds the user layer, waiting for it"
 const SPAWN = r#'setsid sh -c '"$@"; echo $? > "$0"' "$0" "${@:3}" > "$1" 2> "$2" < /dev/null & echo $!'#
 const GIT = [-c user.name=sim -c user.email=sim@sim -c commit.gpgsign=false -c core.hooksPath=/dev/null]
 
-def check [case: string, want: any, got: any]: nothing -> record {
-    {case: $case, ok: ($want == $got), want: $want, got: $got}
-}
-
 # The engine as a checkout of its own: no module but the fixtures, git so status names a generation.
 def template-build [root: path]: nothing -> path {
     let repo = $root | path join template
     mkdir ($repo | path join platforms) ($repo | path join configs)
+
     for d in $ENGINE_DIRS {
         # scripts/mod.nu is a root module: it would link the real commands into the scratch HOME
         ^rsync -a --exclude=/mod.nu --exclude=*.test.nu --exclude=*.test.sh $"($REPO)/($d)/" $"($repo)/($d)/"
     }
+
     for f in $ENGINE_FILES {
         mkdir ($repo | path join $f | path dirname)
         ^cp ($REPO | path join $f) ($repo | path join $f)
     }
+
     # the scripts lib files import from module dirs, without their mod.nu, which would make them modules
     (^rsync -a --prune-empty-dirs --exclude=/secrets/ --exclude=mod.nu --exclude=*.test.nu --include=*/ --include=*.nu
         --exclude=* $"($REPO)/configs/" $"($repo)/configs/")
+
     ^git -C $repo init --quiet
     ^git -C $repo add --all
     ^git -C $repo ...$GIT commit --quiet --message sim
+
     $repo
 }
 
@@ -63,17 +65,20 @@ def template-build [root: path]: nothing -> path {
 def sandbox-create [root: path, template: path, name: string, groups: list<string>]: nothing -> record {
     let base = $root | path join $name
     let repo = $base | path join repo
+
     mkdir $base
     ^cp -a $template $repo
     # no groups: every group under configs/
     {hostname: sim, form_factor: desktop} | if ($groups | is-empty) { $in } else { insert groups $groups } | to nuon | save ($repo | path join platforms local.nuon)
     let home = $base | path join home
     let dirs = {HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_STATE_HOME: ($home | path join .local state), XDG_CACHE_HOME: ($home | path join .cache), XDG_DATA_HOME: ($home | path join .local share), XDG_RUNTIME_DIR: ($base | path join runtime), TMPDIR: ($base | path join tmp), DOT_SIM_DIR: ($base | path join sim)}
+
     $dirs | values | each { mkdir $in }
     mkdir ($home | path join .local bin) ($home | path join out)
     ^chmod 700 $dirs.XDG_RUNTIME_DIR
     let reachable = $base | path join reachable
     touch $reachable
+
     {
         repo: $repo, home: $home, out: ($home | path join out), sim: $dirs.DOT_SIM_DIR, state: ($dirs.XDG_STATE_HOME | path join dotfiles)
         env: ($dirs | merge {
@@ -111,10 +116,12 @@ def dot-spawn [sb: record, name: string, words: list<string>]: nothing -> record
 def wait-for [cond: closure]: nothing -> bool {
     let deadline = (date now) + $WAIT_MAX
     mut met = do $cond
+
     while not $met and (date now) < $deadline {
         sleep $POLL
         $met = do $cond
     }
+
     $met
 }
 
@@ -168,6 +175,7 @@ def converge [sb: record]: nothing -> list<record> {
     module-write $sb extra/kept $EXTRA
     let taken = $sb.out | path join taken taken.txt
     let base = $sb.out | path join base.txt
+
     mkdir ($taken | path dirname)
     "original\n" | save $taken
     let first = dot $sb [apply]
@@ -175,6 +183,7 @@ def converge [sb: record]: nothing -> list<record> {
     let recorded = record-of $sb sim/base
     let taken_aside = preserved-of $sb $taken
     let again = dot $sb [plan]
+
     "hand\n" | save --force $base
     let drift_plan = dot $sb [plan]
     let drift_apply = dot $sb [apply]
@@ -182,15 +191,18 @@ def converge [sb: record]: nothing -> list<record> {
     let drift_status = status-json $sb
     let forced = dot $sb [apply --force]
     let forced_text = text-of $base
+
     "{input: \"abc" | save --force ($sb.state | path join modules sim dep link.nuon)
     let truncated_plan = dot $sb [plan]
     let truncated_apply = dot $sb [apply]
     let rerecorded = record-of $sb sim/dep | get --optional outputs.target
+
     module-write $sb sim/base $BASE_RETIRED
     let retired = dot $sb [apply]
     rm --recursive ($sb.repo | path join configs sim dep) ($sb.repo | path join configs extra)
     let gone = dot $sb [apply]
     let status = status-json $sb
+
     [
         (check "converge: first apply" {exit: $EXIT_OK, stderr_crash: false} {exit: $first.exit_code, stderr_crash: ($first.stderr | str contains panic)})
         (check "converge: every file written" ["base\n" "managed\n" "lone\n" "dep\n" "extra\n"] $wrote)
@@ -231,8 +243,10 @@ def scheduler [sb: record]: nothing -> list<record> {
     let failures = failures-of $sb
     let pending = pending-of $sb
     let written = [fine uses-fine nopkg uses-nopkg chain uses-broken uses-fail ordered] | each {|n| {$n: ($sb.out | path join $"($n).txt" | path exists)} } | into record
+
     module-write $sb sim/fail 'export def link [cfg: record] { [(exec tool ["true"])] }'
     let fixed = dot $sb [apply sim/fail]
+
     [
         (check "scheduler: a failure wins over pending" $EXIT_FAILED $run.exit_code)
         (check "scheduler: one FAILURES line per failed module" [sim/broken sim/broken-nopkg sim/fail] ($failures | each { split row " " | first } | sort))
@@ -260,6 +274,7 @@ export def refuse [code: string] { error make {msg: $"git fetch of https://examp
 def network [sb: record]: nothing -> list<record> {
     let out = $sb.out
     let step_module = {|id, decl, deps| module-write $sb $id $"($STEPS)\nexport const meta = {deps: ($deps | to nuon)}\nexport def link [cfg: record] { [\(($decl)\)] }" }
+
     do $step_module sim/fetch $"step mark ($out | path join fetched | to nuon) --network" []
     do $step_module sim/uses-fetch $"step mark ($out | path join used | to nuon)" [sim/fetch]
     do $step_module sim/outage "step refuse '503' --network" []
@@ -275,8 +290,10 @@ def network [sb: record]: nothing -> list<record> {
     let online_pending = pending-of $sb
     let online_failures = failures-of $sb | each { split row " " | first } | sort
     let online_ran = [fetched used built] | each {|f| $out | path join $f | path exists }
+
     touch $source
     let present = dot $sb [apply]
+
     [
         (check "offline: network steps wait, a local failure fails" $EXIT_FAILED $offline.exit_code)
         (check "offline: pending lines" [
@@ -318,6 +335,7 @@ def fetch [sb: record]: nothing -> list<record> {
     let first = dot $sb [apply]
     let fetched = text-of $file
     let again = dot $sb [plan]
+
     rm --recursive ($sb.out | path join tree)
     # what a run killed mid-extract leaves beside dest
     let stale = $sb.out | path join tree.dot-extract
@@ -326,11 +344,14 @@ def fetch [sb: record]: nothing -> list<record> {
     let deleted_apply = dot $sb [apply]
     let restored = text-of $file
     let leftover = $sb.out | path join tree stale.txt | path exists
+
     fetch-module $sb (archive-make $sb v2 "two\n")
     let bumped = dot $sb [apply]
     let bumped_text = text-of $file
+
     fetch-module $sb (archive-make $sb v3 "three\n") no-such-member
     let missing = dot $sb [apply]
+
     [
         (check "fetch: first apply extracts the member" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
         (check "fetch: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
@@ -349,6 +370,7 @@ def repo-make [sb: record]: nothing -> list<string> {
     ^git init --quiet $src
     # a pin that is not the tip is fetched by its hash
     ^git -C $src config uploadpack.allowAnySHA1InWant true
+
     ["one\n" "two\n"] | each {|text|
         $text | save --force ($src | path join file.txt)
         ^git -C $src add file.txt
@@ -366,13 +388,16 @@ def fetch-git [sb: record]: nothing -> list<record> {
     let checkout = $sb.out | path join checkout
     let file = $checkout | path join file.txt
     let commits = repo-make $sb
+
     fetch-git-module $sb $commits.0
     let first = dot $sb [apply]
     let fetched = text-of $file
     let again = dot $sb [plan]
+
     rm --recursive $checkout
     let deleted_apply = dot $sb [apply]
     let restored = text-of $file
+
     # a commit made in the checkout moves it off its pin; an unchanged module is fresh and never looks, so its file
     # changes beside the pin, as any edit of a module does
     "moved\n" | save --force $file
@@ -380,8 +405,10 @@ def fetch-git [sb: record]: nothing -> list<record> {
     "# edited\n" | save --append ($sb.repo | path join configs sim cloned mod.nu)
     let moved_apply = dot $sb [apply]
     let moved_back = text-of $file
+
     fetch-git-module $sb $commits.1
     let bumped = dot $sb [apply]
+
     [
         (check "fetch-git: first apply checks out the pin" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
         (check "fetch-git: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
@@ -410,6 +437,7 @@ export def link [cfg: record] { [(file-text ($env.HOME | path join out bystander
 def replan [sb: record]: nothing -> list<record> {
     let reader = $sb.out | path join reader.txt
     let evals = {|| text-of ($sb.sim | path join reader.evals) | default "" | lines | length }
+
     module-write $sb sim/maker ($MAKER | str replace --all VERSION v1)
     module-write $sb sim/reader $READER
     module-write $sb sim/bystander $BYSTANDER
@@ -419,9 +447,11 @@ def replan [sb: record]: nothing -> list<record> {
     let before_idle = do $evals
     let idle = dot $sb [apply]
     let idle_evals = (do $evals) - $before_idle
+
     # only the dependency changes: its dependent is fresh, so replanned or left stale
     module-write $sb sim/maker ($MAKER | str replace --all VERSION v2)
     let bumped = dot $sb [apply]
+
     [
         (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "v1\n"} {exit: $first.exit_code, text: $read})
         (check "replan: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
@@ -446,7 +476,9 @@ def bounds [sb: record]: nothing -> list<record> {
     let failures = failures-of $sb
     let pid = text-of $pidfile | default "" | str trim
     let alive = $pid != "" and ($"/proc/($pid)" | path exists)
+
     if $alive { ^kill -KILL $pid }
+
     [
         (check "bounds: a failed run" $EXIT_FAILED $run.exit_code)
         (check $"bounds: ended within ($BOUNDS_TOOK_MAX)" true ($took < $BOUNDS_TOOK_MAX))
@@ -465,15 +497,18 @@ def lock [sb: record]: nothing -> list<record> {
     sleep ($HOLD | to nuon)
     date now | into int | save $\"\($file\).end\"
 }"
+
     for n in [a b c] {
         let meta = if $n == "c" { "" } else { "export const meta = {lock: sim-lock}\n" }
         module-write $sb $"sim/lock-($n)" $"($hold)\n($meta)export def link [cfg: record] { [\(step hold ($n)\)] }"
     }
+
     let run = dot $sb [apply]
     let span = {|n| let f = $sb.sim | path join $n; {start: (text-of $"($f).start" | default 0 | into int), end: (text-of $"($f).end" | default 0 | into int)} }
     let a = do $span a
     let b = do $span b
     let c = do $span c
+
     [
         (check "lock: apply" $EXIT_OK $run.exit_code)
         (check "lock: holders of one lock never overlap" true (($a.end <= $b.start) or ($b.end <= $a.start)))
@@ -500,6 +535,7 @@ def crash [sb: record]: nothing -> list<record> {
     let second = dot-spawn $sb second [apply]
     let second_waits = wait-for { (text-of $second.err | default "") | str contains $LOCK_BUSY }
     let steps_while_held = text-of ($sb.sim | path join steps) | default "" | lines
+
     touch $release
     let codes = [(spawned-code $first) (spawned-code $second)]
     let steps = text-of ($sb.sim | path join steps) | default "" | lines
@@ -510,6 +546,7 @@ def crash [sb: record]: nothing -> list<record> {
     module-write $sb sim/slow $"($GATE)\n# changed, evaluated again"
     let killed = dot-spawn $sb killed [apply]
     let killed_started = wait-for { $started | path exists }
+
     # the session, not the group: timeout moves dot into a group of its own
     do { ^pkill -KILL --session $killed.pid } | complete | ignore
     let killed_gone = wait-for { (do { ^pgrep --session $killed.pid } | complete).exit_code != 0 }
@@ -517,6 +554,7 @@ def crash [sb: record]: nothing -> list<record> {
     let after_crash = dot $sb [apply]
     let status = status-json $sb
     let temps = glob $"($sb.out)/**/*.dot-new.*"
+
     [
         (check "concurrent: the first run started its step" true $first_started)
         (check "concurrent: the second says it waits on the lock" true $second_waits)
@@ -535,14 +573,18 @@ def crash [sb: record]: nothing -> list<record> {
 # only: the scenarios to run, all without; --keep leaves the scratch checkouts for a look
 def main [...only: string, --keep] {
     if (which unshare rsync git pkill | length) < 4 { print --stderr "sim.test: warn: skipped, needs unshare, rsync, git and pkill"; return }
+
     if (do { ^unshare --user --map-current-user --net true } | complete).exit_code != 0 {
         print --stderr "sim.test: warn: skipped, no user namespaces"
         return
     }
+
     let root = mktemp --directory --tmpdir dot-sim-test-XXXXXX
     let start = date now
+
     let rows = try {
         let template = template-build $root
+
         let scenarios = [
             {name: converge, groups: [], run: {|sb| converge $sb }}
             {name: scheduler, groups: [sim late], run: {|sb| scheduler $sb }}
@@ -554,6 +596,7 @@ def main [...only: string, --keep] {
             {name: lock, groups: [sim], run: {|sb| lock $sb }}
             {name: crash, groups: [sim], run: {|sb| crash $sb }}
         ]
+
         $scenarios | where { ($only | is-empty) or $in.name in $only } | par-each {|s|
             let sb = sandbox-create $root $template $s.name $s.groups
             do $s.run $sb
@@ -562,11 +605,8 @@ def main [...only: string, --keep] {
         rm --recursive --force $root
         error make {msg: $"sim.test: ($e.rendered)"}
     }
+
     let took = (date now) - $start
     if $keep { print --stderr $"sim.test: kept ($root)" } else { rm --recursive --force $root }
-    let failed = $rows ++ [(check $"within ($TEST_TIME_MAX), took ($took)" true ($took <= $TEST_TIME_MAX))] | where not ok
-    if ($failed | is-empty) { return }
-    $failed | each { print --stderr $"($in.case): want ($in.want | to nuon), got ($in.got | to nuon)" }
-    print --stderr $"sim.test: ($failed | length) of ($rows | length) checks failed"
-    exit 1
+    checks-exit sim.test ($rows ++ [(check $"within ($TEST_TIME_MAX), took ($took)" true ($took <= $TEST_TIME_MAX))])
 }

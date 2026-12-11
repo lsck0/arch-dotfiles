@@ -41,12 +41,17 @@ def task-summary [id: string]: nothing -> string {
 # --wrapped with untyped words: true, null, -v, --help, 0123 all reach taskwarrior as typed
 def --wrapped "main task" [...words]: nothing -> nothing {
     let words = $words | each { into string }
+
     if ($words | is-empty) { error make {msg: "nothing to add"} }
+
     let typed = $words | str join " "
     let r = ^task rc.confirmation=no rc.verbose=new-id add ...$words | complete
+
     if $r.exit_code != 0 { capture-fail $TASK_GLYPH "Task not added" ($r.stderr | str trim) $"+ ($typed)" }
+
     let id = $r.stdout | parse --regex 'Created task (?<id>\d+)' | get --optional 0.id
     action-notify $TASK_GLYPH "Task added" (if $id == null { $typed } else { try { task-summary $id } catch { $typed } })
+
     try { shell-call tasks refresh | ignore }
     try { ^systemctl --user start --no-block $TASK_SYNC_UNIT o+e>| ignore }
 }
@@ -54,12 +59,15 @@ def --wrapped "main task" [...words]: nothing -> nothing {
 # 90, 10m, 2h, 1h30m: whole minutes, null when not a duration; ReminderFlowModel.js minutesOf reads the same
 export def minutes-of [text: string]: nothing -> any {
     let m = $text | parse --regex '(?i)^(?:(?<h>\d+)h)?(?:(?<m>\d+)(?:m|min|mins|minutes)?)?$' | get --optional 0
+
     # an unmatched optional group reads as null or empty depending on the nu version
     let h = $m.h? | default ""
     let mm = $m.m? | default ""
+
     let hours = if $h == "" { 0 } else { $h | into int }
     let minutes = if $mm == "" { 0 } else { $mm | into int }
     let total = $hours * 60 + $minutes
+
     if $total > 0 { $total } else { null }
 }
 
@@ -67,23 +75,30 @@ export def minutes-of [text: string]: nothing -> any {
 # day's offsets is tried: a repeated hour takes its first pass, a skipped one moves on by the gap (02:30 reads 03:30)
 def local-datetime [day: string, time: string]: nothing -> datetime {
     let midnight = $"($day) 00:00:00 +0000" | into datetime --format '%Y-%m-%d %H:%M:%S %z'
+
     # into int and back, not date to-timezone local: that one keeps today's offset all year
     let wall = {|at, format| $at | into int | into datetime --timezone local | format date $format }
     let offsets = [($midnight - 1day) ($midnight + 2day)] | each { do $wall $in '%z' } | uniq
+
     let candidates = $offsets | each {|offset| $"($day) ($time) ($offset)" | into datetime --format '%Y-%m-%d %H:%M:%S %z' }
     let valid = $candidates | where {|at| (do $wall $at '%Y-%m-%d %H:%M:%S') == $"($day) ($time)" }
+
     if ($valid | is-empty) { $candidates | first } else { $valid | math min }
 }
 
 # 15:00, 9:05: the next epoch the clock reads it, null when not a time; ReminderFlowModel.js clockNext reads the same
 export def clock-next [text: string]: nothing -> any {
     let m = $text | parse --regex '^(?<h>[01]?\d|2[0-3]):(?<m>[0-5]\d)$' | get --optional 0
+
     if $m == null { return null }
+
     let time = $"($m.h | fill -a r -c 0 -w 2):($m.m):00"
     let now = date now
     let today = local-datetime ($now | format date '%Y-%m-%d') $time
+
     # tomorrow's date at the same clock time, not 24 h later: a dst change makes that an hour off
     let at = if $today > $now { $today } else { local-datetime ($now + 1day | format date '%Y-%m-%d') $time }
+
     $at | into int | $in // 1_000_000_000
 }
 
@@ -98,22 +113,29 @@ def --wrapped "main remind" [duration, ...message]: nothing -> nothing {
     let duration = $duration | into string
     let message = $message | each { into string }
     let line = $"! ([$duration ...$message] | str join ' ')"
+
     let minutes = minutes-of $duration
     let at = clock-next $duration
+
     if $minutes == null and $at == null {
         capture-fail $BELL_GLYPH "Reminder not set" $"not a duration or time: ($duration) \(90, 10m, 2h, 1h30m, 15:00\)" $line
     }
+
     let when = if $at != null { [at $at] } else { [$minutes] }
     let r = with-env {$REMINDER_CALLER_NOTIFIES_ENV: "1"} { ^($HERE | path join reminder.nu) ...$when -- ...$message | complete }
+
     if $r.exit_code != 0 { capture-fail $BELL_GLYPH "Reminder not set" (stderr-reason $r.stderr) $line }
 }
 
 # one dated heading per day, newest entries at the bottom; nvim and the agents read it as plain markdown
 def --wrapped "main note" [...words]: nothing -> nothing {
     let words = $words | each { into string }
+
     if ($words | is-empty) { error make {msg: "nothing to note"} }
+
     let text = $words | str join " "
     let inbox = $nu.home-dir | path join $INBOX
+
     try {
         mkdir ($inbox | path dirname)
         let heading = $"## (date now | format date '%Y-%m-%d')"
@@ -123,6 +145,7 @@ def --wrapped "main note" [...words]: nothing -> nothing {
     } catch {|err|
         capture-fail $NOTE_GLYPH "Not noted" $err.msg $"# ($text)"
     }
+
     action-notify $NOTE_GLYPH "Noted" $text
 }
 

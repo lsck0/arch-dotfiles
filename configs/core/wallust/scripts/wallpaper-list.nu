@@ -40,22 +40,29 @@ def wallpapers []: nothing -> table {
 # Header reads only, cached by mtime: one vipsheader call for every file the cache does not know.
 def sizes-of [files: table]: nothing -> table {
     let cache_file = xdg cache $CACHE
+
     let cached = try {
         open --raw $cache_file | from tsv --noheaders | rename path mtime width height | into int mtime width height
     } catch { [] }
+
     let known = $files | each {|f| $cached | where path == $f.path and mtime == $f.mtime | get --optional 0 } | compact
     let unknown = $files | where path not-in $known.path
+
     let read = if ($unknown | is-empty) { [] } else {
         do { ^vipsheader ...$unknown.path } | complete | get stdout | lines
         | parse --regex '^(?<path>.*): (?<width>\d+)x(?<height>\d+) ' | into int width height | join $unknown path
     }
+
     let sizes = $known ++ $read | sort-by path | select path mtime width height
+
     $unknown | where path not-in $read.path
     | each { print --stderr $"wallpaper-list: skipping ($in.path): unreadable image" }
+
     if ($read | is-not-empty) or (($sizes | length) != ($cached | length)) {
         mkdir ($cache_file | path dirname)
         $sizes | to tsv --noheaders | save-atomic $cache_file
     }
+
     $sizes
 }
 
@@ -77,16 +84,20 @@ def fits-screen [width: int, height: int, screen: record]: nothing -> bool {
 # List wallpapers a WxH screen shows without visible upscaling or cropping over a tenth, one path per line.
 def main [--screen: string, --resolve: string]: nothing -> nothing {
     if $screen != null and $resolve != null { die --misuse "argument --resolve: not allowed with argument --screen" }
+
     if $resolve != null {
         let path = wallpaper-resolve $resolve
         if $path == null { die $"no wallpaper named ($resolve)" }
         print $path
         return
     }
+
     let parts = $screen | default $SCREEN_DEFAULT | str lowercase | parse --regex '^(?<width>\d+)x(?<height>\d+)$'
+
     if ($parts | is-empty) or ($parts.0 | values | any { into int | $in == 0 }) {
         die --misuse $"argument --screen: not WxH: ($screen)"
     }
+
     let target = $parts.0 | update width { into int } | update height { into int }
     sizes-of (wallpapers) | where { fits-screen $in.width $in.height $target } | each { print $in.path } | ignore
 }

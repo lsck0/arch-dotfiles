@@ -41,6 +41,7 @@ export def mode-normalize [mode: string]: nothing -> string {
 export def monitor-logical-size [monitor: record]: nothing -> record {
     let width = $monitor.width / $monitor.scale | math round | into int
     let height = $monitor.height / $monitor.scale | math round | into int
+
     # an odd transform turns the monitor a quarter
     if ($monitor.transform? | default 0) mod 2 == 1 { {width: $height, height: $width} } else { {width: $width, height: $height} }
 }
@@ -49,6 +50,7 @@ export def monitor-logical-size [monitor: record]: nothing -> record {
 export def position-relative [monitor: record, other: record, relation: string]: nothing -> record {
     let size = monitor-logical-size $monitor
     let beside = monitor-logical-size $other
+
     match $relation {
         left-of => {x: ($other.x - $size.width), y: $other.y}
         right-of => {x: ($other.x + $beside.width), y: $other.y}
@@ -61,8 +63,10 @@ export def position-relative [monitor: record, other: record, relation: string]:
 # Shifts the whole layout so its top left corner is 0x0: a monitor placed left of or above the origin moves the rest.
 export def positions-normalize [placed: list<record>]: nothing -> list<record> {
     if ($placed | is-empty) { return [] }
+
     let dx = $placed.x | math min
     let dy = $placed.y | math min
+
     $placed | each {|p| $p | merge {x: ($p.x - $dx), y: ($p.y - $dy)} }
 }
 
@@ -97,6 +101,7 @@ def "main reapply" [] {
     let saved = [layout scale] | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
         | sort-by {|file| ls --directory $file | get 0.modified }
         | each { open --raw $in | split row --number 2 " " } | where { $in.0 == (hyprland-instance) } | each { $in.1 }
+
     # a scale expression re-enables its output: a monitor turned off (lid closed) goes off again last
     for expr in ($saved ++ ($saved | where { $in =~ 'disabled = true' })) { ^hyprctl eval $expr o> /dev/null }
 }
@@ -105,6 +110,7 @@ def lua-monitor [fields: record]: nothing -> string {
     let body = $fields | items {|key, value|
         $"($key) = (if ($value | describe) == string { $'"($value)"' } else { $value | into string })"
     }
+
     $"hl.monitor\({ ($body | str join ', ') }\)"
 }
 
@@ -112,7 +118,9 @@ def lua-monitor [fields: record]: nothing -> string {
 def monitor-eval [kind: string, fields: record]: nothing -> nothing {
     let expr = lua-monitor $fields
     let reply = ^hyprctl eval $expr | complete
+
     if $reply.stdout !~ ok { error make {msg: $"hyprctl rejected ($expr): ($reply.stdout)($reply.stderr)"} }
+
     state-set $"monitor-($fields.output)-($kind)" $"(hyprland-instance) ($expr)" --volatile
 }
 
@@ -128,6 +136,7 @@ def scale-apply [name: string, scale: string]: nothing -> nothing {
 def scale-set [name: string, scale: string]: nothing -> nothing {
     scale-apply $name $scale
     sleep $SCALE_SETTLE
+
     let applied = scale-get $name
     let scale = if (($applied | into float) - ($scale | into float) | math abs) < $SCALE_TOLERANCE {
         $scale
@@ -135,6 +144,7 @@ def scale-set [name: string, scale: string]: nothing -> nothing {
         print -e $"hyprland adjusted the scale to ($applied) \(asked for ($scale)\); persisting the real value"
         $applied
     }
+
     persisted-update [{output: $name, scale: ($scale | into float)}]
     notify "Monitor scale" $"($name) at ($scale)x"
 }
@@ -143,6 +153,7 @@ def "main layout" [name: string, action: string, source: string = ""] {
     let monitor = monitor-get $name
     let scale = if $monitor.scale > 0 { $monitor.scale | into string } else { "auto" }
     let active = monitors-live --all | where { monitor-is-active $in }
+
     let fields = match $action {
         extend => (persisted-of $name | merge {scale: $scale, disabled: false, mirror: ""})
         off => {
@@ -158,6 +169,7 @@ def "main layout" [name: string, action: string, source: string = ""] {
         }
         _ => { error make {msg: "layout action is one of extend, off, mirror"} }
     }
+
     monitor-eval layout ({output: $name} | merge $fields)
 }
 
@@ -171,9 +183,11 @@ def monitor-active [name: string]: nothing -> record {
 def "main mode" [name: string, mode: string] {
     let monitor = monitor-active $name
     let mode = mode-normalize $mode
+
     if $mode not-in ($monitor.availableModes | each { mode-normalize $in }) {
         error make {msg: $"($name) has no mode ($mode)"}
     }
+
     geometry-apply $monitor {mode: $mode}
     sleep $SCALE_SETTLE
     persisted-update [{output: $name, mode: $mode, scale: (monitor-get $name).scale}]
@@ -182,15 +196,19 @@ def "main mode" [name: string, mode: string] {
 
 def "main position" [name: string, relation: string, other: string] {
     if $name == $other { error make {msg: "a monitor is placed beside another one"} }
+
     let monitor = monitor-active $name
     let target = monitor-active $other
     let moved = position-relative $monitor $target $relation
     let active = monitors-live --all | where { monitor-is-active $in }
+
     let placed = $active | each {|m| if $m.name == $name { {name: $name} | merge $moved } else { $m | select name x y } }
         | positions-normalize $in
     let changed = $placed | where {|p| $active | where name == $p.name and x == $p.x and y == $p.y | is-empty }
+
     for p in $changed { geometry-apply ($active | where name == $p.name | first) {position: $"($p.x)x($p.y)"} }
     persisted-update ($changed | each {|p| {output: $p.name, position: $"($p.x)x($p.y)"} })
+
     notify "Monitor layout" $"($name) ($relation | str replace '-' ' ') ($other)"
 }
 
@@ -202,6 +220,7 @@ def "main get" [monitor?: string, --json] {
     let monitor = $monitor | default (monitor-default)
     let scale = scale-get $monitor
     let shown = $scale | into float | math round --precision 2
+
     status-print (status-record "Monitor scale" $scale --text $"($monitor) ($shown)x" --states $SCALES) $json
 }
 

@@ -14,17 +14,22 @@ def "main down" []: nothing -> nothing {
 
 def "main up" []: nothing -> nothing {
     main down
+
     ^ip netns add $NS
     ^ip -n $NS link set lo up
     ^ip link add $IFACE type wireguard
     ^wg-quick strip $CONF | ^wg setconf $IFACE /dev/stdin
     ^wg set $IFACE fwmark $FWMARK
     ^ip link set $IFACE netns $NS
+
     let addresses = open --raw $CONF | lines | parse --regex '^\s*Address\s*=(?<v>.*)$' | get v | split row ","
         | str trim | where $it != ""
+
     for address in $addresses { ^ip -n $NS addr add $address dev $IFACE }
+
     ^ip -n $NS link set $IFACE mtu $MTU up
     ^ip -n $NS route add default dev $IFACE
+
     if ($addresses | any { $in | str contains ":" }) {
         ^ip -n $NS -6 route add default dev $IFACE
     } else {

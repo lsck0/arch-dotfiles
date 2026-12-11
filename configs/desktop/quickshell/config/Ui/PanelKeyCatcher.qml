@@ -15,7 +15,9 @@ Item {
   Keys.priority: Keys.BeforeItem
   Keys.onPressed: function(event) {
     if (blocked) return
+
     var key = event.key, text = event.text
+
     if (key === Qt.Key_Escape) closeRequested()
     else if (key === Qt.Key_Tab || key === Qt.Key_Backtab)
       tabRequested((event.modifiers & Qt.ShiftModifier) || key === Qt.Key_Backtab ? -1 : 1)
@@ -28,6 +30,7 @@ Item {
       if (text && text.length === 1) textKey(text)
       return
     }
+
     event.accepted = true
   }
 }

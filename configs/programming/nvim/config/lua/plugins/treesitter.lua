@@ -38,7 +38,7 @@ return {
                     parsers.jai = {
                         install_info = {
                             url = "https://github.com/constantitus/tree-sitter-jai",
-                            revision = "96440b0f78a45bed1668d5693f26c0d30b4d1a84",
+                            revision = "96440b0f78a45bed1668d5693f26c0d30b4d1a84", -- 2026-09-14
                         },
                     }
                 end,

@@ -53,7 +53,9 @@ def connect-enterprise [ssid: string, identity: string, password: string]: nothi
         ^nmcli connection modify uuid $saved ...$eap
         $saved
     }
+
     if $uuid == null { error make {msg: $"wifi: no profile for ($ssid) after adding one"} }
+
     # nmcli answers NM's secret request from passwd-file on stdin; system-owned flags (0) make NM keep it like a psk
     $"802-1x.password:($password)\n" | ^nmcli connection up uuid $uuid passwd-file /dev/stdin
 }
@@ -65,6 +67,7 @@ def "main scan" [--rescan] {
         ^nmcli dev wifi rescan | complete
         sleep $RESCAN_SETTLE
     }
+
     # a profile's ssid connects with the saved secret, no password asked
     let known = wifi-profiles | get ssid
     # ssid last and unescaped, so colons in it stay part of it

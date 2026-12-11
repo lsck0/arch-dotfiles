@@ -10,6 +10,7 @@ const UNNAMED = "secrets origin holds commits no signed generation names"
 
 def stray-cases []: nothing -> nothing {
     let modules = [shell work]
+
     let cases = [
         [name changed stray];
         ["credentials and app state" [keys/token state/app/db.json] []]
@@ -21,6 +22,7 @@ def stray-cases []: nothing -> nothing {
         ["a look-alike of keys" [keys.bak/token] [keys.bak/token]]
         ["mixed" [keys/a stray.env shell/mod.nu other/x] [stray.env other/x]]
     ]
+
     for c in $cases { assert equal (secrets-stray $c.changed $modules) $c.stray $"stray ($c.name)" }
     assert equal (secrets-stray [shell/mod.nu] []) [shell/mod.nu] "stray: a dir without a mod.nu counts as a module"
 }
@@ -54,6 +56,7 @@ def refused [checkout: path]: nothing -> string {
 def origin-create [work: path, name: string, owner: string]: nothing -> record<origin: path, author: path> {
     let origin = $work | path join $"($name).git"
     let author = $work | path join $"($name)-author"
+
     ^git init --quiet --bare --initial-branch master $origin
     ^git clone --quiet $origin $author err> /dev/null
     git $author checkout --quiet -B master
@@ -67,6 +70,7 @@ def signature-cases [work: path, owner: string, other: string]: nothing -> nothi
     let made = origin-create $work origin $owner
     let author = $made.author
     let checkout = $work | path join checkout
+
     ^git clone --quiet $made.origin $checkout
 
     let signed = origin-commit $author signed $owner
@@ -124,6 +128,7 @@ def push-refused [checkout: path, secrets: path]: nothing -> string {
 def secrets-cases [work: path, owner: string]: nothing -> nothing {
     let made = origin-create $work dotfiles $owner
     let secrets_origin = $work | path join secrets.git
+
     ^git init --quiet --bare --initial-branch master $secrets_origin
     let a = $work | path join secrets-a
     ^git clone --quiet $secrets_origin $a err> /dev/null
@@ -159,6 +164,7 @@ def secrets-cases [work: path, owner: string]: nothing -> nothing {
 
     let backup = secrets-commit $b backup --local
     let message = push-refused $checkout $b
+
     assert ($message | str contains $UNNAMED) $"an unnamed secrets commit: ($message | to nuon)"
     assert equal (head $b) $backup "an unnamed secrets commit: the checkout moved"
 
@@ -216,11 +222,14 @@ def main []: nothing -> nothing {
     # short: gpg-agent's socket path has to fit sun_path
     let work = mktemp --directory --tmpdir dot-sync-XXXXXX
     let gnupg = $work | path join gnupg
+
     mkdir $gnupg
     chmod 700 $gnupg
+
     let outcome = try {
         # sync.nu's own git calls carry no -c: a rebase needs a committer
         let identity = {GIT_AUTHOR_NAME: test, GIT_AUTHOR_EMAIL: test@localhost, GIT_COMMITTER_NAME: test, GIT_COMMITTER_EMAIL: test@localhost}
+
         with-env ({GNUPGHOME: $gnupg, GIT_CONFIG_GLOBAL: /dev/null, GIT_CONFIG_SYSTEM: /dev/null, DOT_RUN_FILE: "", FAILURES_FILE: ""} | merge $identity) {
             let checked = try {
                 backup-cases $work
@@ -230,13 +239,16 @@ def main []: nothing -> nothing {
                 unsigned-cases $work $owner
                 null
             } catch {|e| $e }
+
             ^gpgconf --kill all | complete | ignore
             # the keyring's socket dir under the runtime dir outlives its home otherwise
             ^gpgconf --remove-socketdir | complete | ignore
             if $checked != null { error make $checked }
         }
+
         null
     } catch {|e| $e }
+
     rm --recursive --force $work
     if $outcome != null { error make $outcome }
 }

@@ -31,6 +31,7 @@ export const options = {
 
 # Credentials agent file tools never read; whole-file secrets only, so ~/.claude, ~/.hermes and ~/sync stay readable
 const SECRET_READS_REPO = ["configs/secrets/keys/**" ".git/git-crypt/**" ".git/modules/**/git-crypt/**"]
+
 const SECRET_READS_HOME = [
     ".ssh/id_*" ".gnupg/**" ".config/sops/age/**" ".config/gh/**" ".config/rclone/**" ".config/containers/auth.json"
     ".docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
@@ -67,6 +68,7 @@ const GUARD_EVENTS = {
     UserPromptSubmit: turn-start PreToolUse: turn-start PostToolUse: turn-start Stop: turn-end StopFailure: turn-end
     SessionEnd: turn-end Notification: turn-end SubagentStart: subagent-start SubagentStop: subagent-stop
 }
+
 const NOTIFICATION_MATCHER = "idle_prompt|permission_prompt|agent_needs_input|elicitation_dialog"
 
 def guard-hooks [guard: path]: nothing -> record {
@@ -79,6 +81,7 @@ def guard-hooks [guard: path]: nothing -> record {
 # Every event's entries others put there, then the guard's while it exists; an event left empty is dropped.
 def hooks-merge [current: record, guard: path]: nothing -> record {
     let wanted = if ($guard | path exists) { guard-hooks $guard } else { {} }
+
     $current | columns | append ($wanted | columns) | uniq | each {|event|
         let entries = $current | get --optional $event | default []
             | where { not ($in | guard-hook) }
@@ -93,6 +96,7 @@ export def link [cfg: record] {
     let creds = home .claude .credentials.json
     let backup = backup-dir
     let restore = (secret-is-plaintext ($backup | path join credentials.json)) and not ($creds | path exists)
+
     [
         # the wrapper that drops the session's DO_NOT_TRACK, only where remote control wants the feature flags
         (if $cfg.remote_control { shell-aliases claude })
@@ -130,11 +134,15 @@ def account-merge [restore: bool, backup: path]: nothing -> any {
     let file = home .claude.json
     let current = try { open $file | select --optional ...$ACCOUNT_KEYS } catch { {} }
     let saved = if $restore { open ($backup | path join account.json) } else { {} }
+
     # a logged-in account skips the first-run walk: its one choice, the theme, is the theme verb's
     let account = $current | merge $saved
         | if ($in | get --optional oauthAccount) != null { upsert hasCompletedOnboarding true } else { $in }
+
     let keys = $ACCOUNT_KEYS | where {|k| ($account | get --optional $k) != null }
+
     if ($keys | is-empty) { return null }
+
     json-merge $file ($keys | each {|k| {$k: ($account | get $k)} } | into record)
 }
 
@@ -143,6 +151,7 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null { return [] }
     # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
     let wal = xdg cache wal colors.json
+
     [
         (json-merge (home .claude settings.json) [(json-set [theme] (if $p.light == "1" { "light" } else { "dark" }))])
         # what the look mod reads at each session start: wal's own background, foreground and sixteen colours
@@ -152,11 +161,14 @@ export def theme [cfg: record, wallpaper: string] {
 
 export def backup [cfg: record]: nothing -> nothing {
     let creds = home .claude .credentials.json
+
     if not ($creds | path exists) {
         error make {msg: $"no ($creds), run claude and log in first"}
     }
+
     let dir = backup-dir
     mkdir $dir
     ^install -m600 $creds ($dir | path join credentials.json)
+
     open (home .claude.json) | select --optional ...$ACCOUNT_KEYS | to json --indent 2 | $"($in)\n" | save --force ($dir | path join account.json)
 }

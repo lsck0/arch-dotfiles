@@ -40,6 +40,7 @@ local SERVER_POLL_MS = 250
 local SERVER_START_TIMEOUT_MS = 60000
 local REQUEST_TIMEOUT_S = "60"
 local SERVER_PROBE_TIMEOUT_S = "1"
+
 -- whisper's initial prompt biases it toward the words a coder says
 local WHISPER_PROMPT = "LaTeX, Neovim, Lua, Rust, Python, Nushell, function, variable, integral, theorem, lemma, "
     .. "omega, epsilon, delta, dx wedge dy, d omega, partial, manifold, tensor, sum, product."
@@ -103,6 +104,7 @@ local TEX_RULES = {
         .. " -> \\begin{definition}\nA group is a set $G$ with an operation.\n\\end{definition}",
     "cursor in prose: 'so the integral of g from a to b is zero' -> so $\\int_a^b g = 0$.",
 }
+
 local CODE_RULES = {
     "Rules: write code that completes the surrounding code, in its style and indentation. Never repeat text that is",
     "already before or after the cursor. Keep every part of the speech.",
@@ -591,26 +593,33 @@ process_next = function(s)
     if s.busy then
         return
     end
+
     -- the server died: what is queued is lost, the session still ends
     if s.server_exited then
         s.queue = {}
     end
+
     if #s.queue == 0 then
         if s.stopping then
             finish_stop(s)
         end
         return
     end
+
     -- a stop waits for a server still loading its model, so what was said meanwhile is kept
     if not s.ready then
         return
     end
+
     s.busy = true
+
     transcribe_piece(s, table.remove(s.queue, 1), function()
         s.busy = false
+
         if s.rewrite and not s.stopping then
             arm_idle(s)
         end
+
         process_next(s)
     end)
 end

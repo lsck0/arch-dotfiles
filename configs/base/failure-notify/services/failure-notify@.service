@@ -6,8 +6,8 @@ ConditionVirtualization=!wsl
 
 [Service]
 Type=oneshot
-# kwalletd6 exits nonzero by design; ad-hoc systemd-run and offload jobs hand their exit status to the caller
-ExecCondition=/usr/bin/sh -c 'case "%i" in dbus-*-org.kde.kwalletd6@*|run-u[0-9]*|run-p[0-9]*-i[0-9]*|offload-*) exit 1;; esac'
+# kwalletd6 exits nonzero by design; ad-hoc systemd-run, offload and sandbox-build jobs hand their exit status to the caller
+ExecCondition=/usr/bin/sh -c 'case "%i" in dbus-*-org.kde.kwalletd6@*|run-u[0-9]*|run-p[0-9]*-i[0-9]*|offload-*|sandbox-build-*) exit 1;; esac'
 # at logout the session's apps fail as they are killed, and the notifier would be killed with them
 ExecCondition=/usr/bin/sh -c 'test "$$(systemctl --user is-system-running)" != stopping'
 # a desktop switch keeps the manager: the old session's dying apps would otherwise notify in the next session

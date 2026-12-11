@@ -43,13 +43,17 @@ def "main stop" []: nothing -> nothing {
 def main []: nothing -> nothing {
     if (recording-active) { recording-stop; return }
     if (which $RECORDER | is-empty) { notify $"($RECORDER) is not installed \(creating/apps\)"; return }
+
     let file = recording-file
+
     # "-": a shell that is down never fails the unit; OnFailure= empty: a cancelled portal dialog is no failure
     let ping = "-" + (bar-ping | str join ' ')
     let started = (^systemd-run --user --collect --unit $UNIT --slice $SLICE --description $file
         -p KillSignal=SIGINT -p OnFailure= -p SuccessExitStatus=SIGINT -p $"ExecStopPost=($ping)"
         $RECORDER -w portal -restore-portal-session yes -f $FPS -a $AUDIO -o $file) | complete
+
     if $started.exit_code != 0 { notify $"Could not start: ($started.stderr | str trim)"; return }
+
     # a shell that is down misses only this refresh; the indicator reads the unit again when it starts
     shell-call toggles changed record.nu | complete | ignore
     notify $"Recording to ($file), SUPER+ALT+Print stops"

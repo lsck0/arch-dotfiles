@@ -24,7 +24,9 @@ def ledger-lines []: nothing -> list<string> {
     let cut = $raw | lines | last
     let warning = $"($file): its last line '($cut)' is cut off, ignored"
     let run = $env.DOT_RUN_FILE? | default ""
+
     if $run == "" or not ($run | path exists) or not (open --raw $run | str contains ($warning | to json --raw)) { log-warn $warning }
+
     $raw | lines | drop
 }
 
@@ -49,9 +51,13 @@ export def ledger-diff [owned: list<string>, declared: list<string>, installed: 
 }
 
 # Removes recorded, undeclared names of kind after a yes; --offer-by-hand also asks for by-hand ones, even with yes.
-export def ledger-remove [kind: string, declared: list<string>, installed: list<string>, keep: list<string>, yes: bool, remove: closure, --offer-by-hand]: nothing -> nothing {
+export def ledger-remove [kind: string, declared: list<string>, installed: list<string>, keep: list<string>, yes: bool, remove: closure, --offer-by-hand, --incomplete]: nothing -> nothing {
+    # an incomplete run removes nothing but still records what it installed, so undeclaring it later counts as dropped
+    if $incomplete { ledger-set $kind (ledger-get $kind | append ($declared | where $it in $installed)); return }
+
     let diff = ledger-diff (ledger-get $kind) $declared $installed $keep
     let dropped = if ($diff.dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($kind) ($diff.dropped | str join ' ')?")) { $diff.dropped } else { [] }
+
     let by_hand = if ($diff.by_hand | is-empty) { [] } else if not $offer_by_hand {
         log-info $"($kind) installed by hand, not managed: ($diff.by_hand | str join ' ')"
         []
@@ -59,8 +65,10 @@ export def ledger-remove [kind: string, declared: list<string>, installed: list<
         print $"($kind), installed by hand, declared by no module: ($diff.by_hand | str join ' ')"
         if (tty-confirm $"remove these ($diff.by_hand | length)? \(($kind)_keep in the platform spares them\)") { $diff.by_hand } else { [] }
     }
+
     let removing = $dropped ++ $by_hand
     let removed = ($removing | is-not-empty) and (try { do $remove $removing; true } catch {|e| fail $"ledger: removing ($kind) ($removing | str join ' '): ($e.msg)"; false })
+
     ledger-set $kind ($declared | where $it in $installed | append ($diff.dropped | where {|n| not $removed or $n not-in $removing }))
 }
 
@@ -73,17 +81,22 @@ export def ledger-units [repo: path, modules: table, scope: string]: nothing -> 
     let owned_before = ledger-get unit | where ($it | str starts-with $"($scope) ") | each { str substring (($scope | str length) + 1).. }
     let names = $declared | append $owned_before | uniq | sort
     let states = unit-states $scope $names
+
     if ($states | length) != ($names | length) {
         error make {msg: $"systemctl --($scope) is-enabled answered ($states | length) of ($names | length) units"}
     }
+
     let enabled = $names | zip $states | where $it.1 == "enabled" | each { $in.0 }
     let dropped = $enabled | where $it not-in $declared
     let disable = ($dropped | is-not-empty) and (tty-confirm $"ledger: disable ($dropped | str join ' ')?")
+
     if $disable { ^systemctl $"--($scope)" disable --now ...$dropped }
     let owned = $enabled | where $it in $declared | append (if $disable { [] } else { $dropped })
     ledger-set unit ($owned | each { $"($scope) ($in)" } | append (ledger-get unit | where not ($it | str starts-with $"($scope) ")))
+
     let by_hand = ^systemctl $"--($scope)" list-unit-files --state=enabled --no-legend | lines
         | parse --regex '^(?<unit>\S+)\s+(?<state>\S+)\s+(?<preset>\S+)' | where preset != enabled and unit not-in $owned | get unit
+
     {owned: $owned, dropped: (if $disable { [] } else { $dropped }), by_hand: $by_hand}
 }
 
@@ -91,6 +104,7 @@ export def ledger-units [repo: path, modules: table, scope: string]: nothing -> 
 export def packages-resolve [declared: list<string>]: nothing -> list<string> {
     # pacman -Q without targets lists every installed package
     if ($declared | is-empty) { return [] }
+
     ^pacman -Qq ...$declared | complete | get stdout | lines
         | append (^pacman -Qqg ...$declared | complete | get stdout | lines | each { split row " " | last })
         | uniq
@@ -100,6 +114,7 @@ export def packages-resolve [declared: list<string>]: nothing -> list<string> {
 export def packages-convergence [declared: list<string>, keep: list<string>]: nothing -> record {
     let resolved = packages-resolve $declared
     let explicit = ^pacman -Qqe | lines
+
     # nothing resolved is no evidence: every explicit package would read as removable (ledger-packages refuses too)
     if ($resolved | is-empty) { return {declared: 0, explicit: ($explicit | length), remove: [], resolved: []} }
     let extra = $explicit | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
@@ -112,6 +127,7 @@ export def packages-orphans-remove [resolved: list<string>, remove: list<string>
     ^pacman -D --asdeps ...$remove | ignore
     let orphans = ^pacman -Qdttq | complete | get stdout | lines | where $it in $remove
     if ($orphans | is-not-empty) { ^pacman -Rns --noconfirm ...$orphans }
+
     $remove | where $it not-in $orphans
 }
 
@@ -122,6 +138,7 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     let installed = ^pacman -Qq | lines
     let dropped = (ledger-diff (ledger-get pkg) $resolved $installed).dropped | where not ($it =~ $PACKAGES_DENY)
     let removing = ($dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($dropped | str join ' ')?"))
+
     if $removing { packages-orphans-remove $resolved $dropped | ignore }
     let owned = $resolved ++ (if $removing { [] } else { $dropped })
     ledger-set pkg $owned

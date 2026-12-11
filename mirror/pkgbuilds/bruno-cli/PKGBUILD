@@ -3,7 +3,7 @@
 
 pkgname=bruno-cli
 pkgver=4.3.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Bruno CLI (bru): run .bru API collections from the terminal"
 arch=(any)
 url="https://www.usebruno.com"
@@ -11,14 +11,24 @@ license=(MIT)
 depends=(nodejs)
 makedepends=(npm)
 provides=(bru)
-source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@usebruno/cli/-/cli-$pkgver.tgz")
-# 4.3.0, 2026-10-22
-sha256sums=(d464781e90d014a9523a344f6ddf6846205a0ee7f8f3807ef6b97c93da30bcd1)
+# package-lock.json: the tarball's dependency tree, resolved by npm install --package-lock-only --before=2026-10-23
+source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@usebruno/cli/-/cli-$pkgver.tgz"
+    package-lock.json)
+sha256sums=(d464781e90d014a9523a344f6ddf6846205a0ee7f8f3807ef6b97c93da30bcd1 # 4.3.0, 2026-10-22
+    114b9a5edc5aadcf65ae08a69de5cad2dc5e0b69fd9478abf884e254de68b588)        # package-lock.json, resolved 2026-10-22
+
+build() {
+    cd package
+    cp "$srcdir/package-lock.json" .
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund --cache "$srcdir/npm-cache"
+}
 
 package() {
-    npm install -g --prefix "$pkgdir/usr" "$srcdir/$pkgname-$pkgver.tgz"
+    local mod="$pkgdir/usr/lib/node_modules/@usebruno/cli"
+    install -d "$mod" "$pkgdir/usr/bin"
+    cp -a package/. "$mod"
+    ln -s ../lib/node_modules/@usebruno/cli/bin/bru.js "$pkgdir/usr/bin/bru"
 
     find "$pkgdir/usr" -type d -exec chmod 755 {} +
-    local mod="$pkgdir/usr/lib/node_modules/@usebruno/cli"
     install -Dm644 "$mod/license.md" "$pkgdir/usr/share/licenses/$pkgname/license.md"
 }

@@ -76,8 +76,10 @@ def rc-files []: nothing -> list<string> {
 export def detect [cfg: record]: nothing -> record {
     # outputs without an edidHash (a VM's) match no connected screen
     let ours = open ($DIR | path join $OUTPUTS) | where name == outputs | get --optional 0.data.edidHash | default []
+
     # the connectors are links, which glob does not follow
     let connected = ls $DRM | get name | each { path join edid } | where ($it | path exists) | each { open --raw $in | hash md5 }
+
     {kwin_outputs: ($connected | any { $in in $ours })}
 }
 
@@ -113,22 +115,27 @@ def shell-updates-done []: nothing -> record {
 def weather-values []: nothing -> record {
     let weather = secret-path state plasma weather.nuon
     let place = if (owner-unlocked) and ($weather | path exists) { open $weather } else { {display: "", info: ""} }
+
     {WEATHER_PLACE: $place.display, WEATHER_INFO: $place.info}
 }
 
 export def link [cfg: record] {
     let values = {HOME: $nu.home-dir, DOTFILES: $env.DOTFILES}
     let applet_values = $values | merge (weather-values)
+
     # kickoff ports its favorites into the activity database only while this is false; a fresh account has none yet
     let fresh = not (xdg data kactivitymanagerd resources database | path exists)
     # rendered in too, else every apply would take back what theme set
     let wallpaper = wallpaper-current
     let lang = $cfg.deps?."core/locale"?.lang?
+
     let applets = file-render (host-seed $DIR $APPLETSRC) (xdg config $APPLETSRC) $applet_values
         | update content { if $fresh { str replace $KICKOFF_FAVORITES $KICKOFF_FAVORITES_UNPORTED } else { $in } }
         | update content {|d| if $wallpaper == "" { $d.content } else { $d.content | ini-apply (wallpaper-values $d.content $wallpaper) false } }
+
     let dirs = $CONFIG_DIRS | each {|d| glob ($DIR | path join $d "**/*") --no-dir } | flatten
         | each {|f| file-copy $f (xdg config ($f | path relative-to $DIR)) }
+
     [
         (files-into (xdg data applications) ...(glob ($DIR | path join applications "*.desktop")))
         # only seeded: dolphin rewrites its view properties on every view change
@@ -155,6 +162,7 @@ def modernclock []: nothing -> list<record> {
     let src = xdg cache dotfiles modernclock
     let package = $src | path join package
     let fetch = if ($installed | path exists) { [] } else { fetch-git $MODERNCLOCK.url $MODERNCLOCK.commit $src }
+
     $fetch | append (exec $"install ($MODERNCLOCK.id)" [kpackagetool6 -t Plasma/Applet -i $package] --creates $installed --requires $package)
 }
 
@@ -166,12 +174,15 @@ def selection [p: record]: nothing -> list<string> {
 
 def kde-colors [p: record]: nothing -> record {
     let kde_from_hex = {|hex| $hex | hex-rgb255 | str join "," }
+
     let accent = do $kde_from_hex $p.c4
     let sel = selection $p | each { do $kde_from_hex $in }
     let kde_from_rgb = {|color| do $kde_from_hex ($color | rgb-to-hex) }
     let sel_inactive = do $kde_from_rgb ($p.fg | hex-to-rgb | readable-on ($p.c4 | hex-to-rgb) --ratio $KDE_INACTIVE_RATIO)
+
     let bg = $p.bg_conditioned | hex-to-rgb
     let surface = $KDE_SURFACE_SHADES | update cells {|amount| $bg | shade $amount } | insert base $bg
+
     let text = {|on|
         # semantic's hue walk is bounded, so readable-on holds the status colors to the text ratio
         let status = {|role| do $kde_from_rgb ($p.c4 | hex-to-rgb | semantic $role $on | readable-on $on) }
@@ -185,6 +196,7 @@ def kde-colors [p: record]: nothing -> record {
             positive: (do $status ok)
         }
     }
+
     let set = {|bg, alt, fg, active, t|
         {
             BackgroundNormal: $bg BackgroundAlternate: $alt ForegroundNormal: $fg ForegroundInactive: $t.inactive
@@ -193,14 +205,17 @@ def kde-colors [p: record]: nothing -> record {
             ForegroundPositive: $t.positive
         }
     }
+
     let on = {|bg, alt, title|
         let t = do $text $bg
         do $set (do $kde_from_rgb $bg) (do $kde_from_rgb $alt) ($t | get $title) $accent $t
     }
+
     let sel_text = do $text ($p.c4 | hex-to-rgb) | merge {inactive: $sel_inactive, link: $sel.1, visited: $sel.2}
     let plain = do $on $surface.base $surface.alt fg
     let title = do $text $surface.base
     let title_inactive = do $text $surface.alt
+
     {
         "Colors:Window": $plain
         "Colors:View": $plain
@@ -233,6 +248,7 @@ export def palette-notify []: nothing -> nothing {
 def wallpaper-set [wallpaper: string]: nothing -> list<record> {
     let applets = xdg config $APPLETSRC
     if $wallpaper == "" or not ($applets | path exists) { return [] }
+
     [(ini-merge $applets (wallpaper-values (open --raw $applets) $wallpaper) --then (then-step wallpaper-apply $wallpaper))]
 }
 
@@ -241,12 +257,15 @@ def kde-fonts [template: string]: nothing -> record {
     let font = font-load
     let size = $font.ui_size
     let current = $template | lines
+
     $KDE_FONT_KEYS | reduce --fold {} {|k, acc|
         let line = $current | where ($it | str starts-with $"($k.key)=") | get --optional 0
         if $line == null { return $acc }
+
         let fields = $line | str replace $"($k.key)=" "" | split row ","
         let pt = if $k.key == smallestReadableFont { $size - $KDE_SMALLEST_OFFSET } else { $size }
         let family = if $k.key == fixed { $font.mono } else { $font.family }
+
         $acc | upsert $k.group {|r| $r | get --optional $k.group | default {} | insert $k.key ($fields | update 0 $family | update 1 ($pt | into string) | str join ",") }
     }
 }
@@ -254,23 +273,28 @@ def kde-fonts [template: string]: nothing -> record {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     let colors = if $p == null { null } else { kde-colors $p }
+
     let themed = $THEMED | each {|f|
         let dest = if $f == $KDEGLOBALS { xdg config $f } else { xdg data $f }
         if $colors == null { return (file-copy ($DIR | path join $f) $dest) }
+
         let colors = if $f == $KDEGLOBALS {
             let icons = if $p.light == "1" { $ICON_THEMES.light } else { $ICON_THEMES.dark }
             $colors | merge deep (kde-fonts (open --raw ($DIR | path join $f))) | merge deep {Icons: {Theme: $icons}}
         } else {
             $colors | upsert General.Name pywal
         }
+
         file-text $dest (open --raw ($DIR | path join $f) | ini-apply $colors false) --generated --then (then-step palette-notify)
     }
+
     $themed ++ (wallpaper-set $wallpaper)
 }
 
 def themed-keys []: nothing -> list<string> {
     let grey = [bg fg c4 c5 c6 c8 bg_conditioned] | reduce --fold {} {|slot, acc| $acc | insert $slot "#808080" }
     let colors = kde-colors $grey | items {|section, keys| $keys | columns | each {|k| $"($section)/($k)" } } | flatten
+
     $colors ++ ($KDE_FONT_KEYS | each { $"($in.group)/($in.key)" }) ++ ["General/ColorSchemeHash" "Icons/Theme"]
 }
 
@@ -279,6 +303,7 @@ def kdeglobals-back [live: string, template: string]: nothing -> string {
     let themed = themed-keys
     let own = {|r| $r.key != null and $"($r.section)/($r.key)" in $themed }
     let kept = ini-rows $template | where {|r| do $own $r }
+
     ini-rows $live | each {|r|
         if not (do $own $r) { return $r.line }
         $kept | where section == $r.section and key == $r.key | get --optional 0.line
@@ -290,6 +315,7 @@ def strip-volatile []: nothing -> nothing {
     for v in $VOLATILE_KEYS {
         let dest = $DIR | path join $v.file
         if not ($dest | path exists) { continue }
+
         ini-rows (open --raw $dest) | where {|r| not ($r.section == $v.section and $r.key == $v.key) }
         | get line | to text | save --force $dest
     }
@@ -300,14 +326,17 @@ def kconf-back [live: path, seed: path]: nothing -> nothing {
     let have = ini-values (open --raw $seed)
     let now = ini-values (open --raw $live)
     let sections = $have | columns | append ($now | columns) | uniq | sort
+
     $sections | each {|section|
         let keys = $have | get --optional $section | default {} | merge ($now | get --optional $section | default {})
             | reject --optional ctime mtime
+
         let keys = if "done" in ($keys | columns) {
             let done = [$have $now] | each { get --optional $section | get --optional done | default "" | split row "," }
                 | flatten | where $it != "" | uniq | sort
             $keys | update done ($done | str join ",")
         } else { $keys }
+
         let header = if $section == "" { [] } else { [$"[($section)]"] }
         $header ++ ($keys | items {|k, v| $"($k)=($v)" } | sort)
     } | each { str join "\n" } | str join "\n\n" | $"($in)\n" | save --force $seed
@@ -315,33 +344,44 @@ def kconf-back [live: path, seed: path]: nothing -> nothing {
 
 export def backup [cfg: record]: nothing -> nothing {
     let files = rc-files | append (if $cfg.kwin_outputs == true { [$OUTPUTS] } else { [] })
+
     for f in $files {
         if (xdg config $f | path exists) { cp --force (xdg config $f) ($DIR | path join $f) }
     }
+
     let kcminput = $DIR | path join $KCMINPUTRC
     open --raw $kcminput | kcminput-cursor $STOCK $CURSOR_SIZE_PX | save --force $kcminput
+
     if (xdg config $KCONF_UPDATERC | path exists) { kconf-back (xdg config $KCONF_UPDATERC) ($DIR | path join $KCONF_SEED) }
+
     let globals = xdg config $KDEGLOBALS
     if ($globals | path exists) {
         kdeglobals-back (open --raw $globals) (open --raw ($DIR | path join $KDEGLOBALS)) | save --force ($DIR | path join $KDEGLOBALS)
     }
+
     for f in $TEMPLATES {
         if not (xdg config $f | path exists) { continue }
+
         let dest = if $f == $APPLETSRC { host-file $DIR $f } else { $DIR | path join $f }
         mkdir ($dest | path dirname)
+
         open --raw (xdg config $f) | str replace --all $env.DOTFILES "@DOTFILES@" | str replace --all $nu.home-dir "@HOME@"
         | str replace --all --regex '(?m)^placeDisplayName=.*$' "placeDisplayName=@WEATHER_PLACE@"
         | str replace --all --regex '(?m)^placeInfo=.*$' "placeInfo=@WEATHER_INFO@"
         | str replace $KICKOFF_FAVORITES_UNPORTED $KICKOFF_FAVORITES | save --force $dest
     }
+
     for d in $CONFIG_DIRS {
         if not (xdg config $d | path exists) { continue }
+
         # copied beside, then swapped in: a failed cp leaves the last good copy, not none
         let next = $DIR | path join $"($d).new"
         rm --recursive --force $next
         cp --recursive (xdg config $d) $next
+
         rm --recursive --force ($DIR | path join $d)
         mv $next ($DIR | path join $d)
     }
+
     strip-volatile
 }

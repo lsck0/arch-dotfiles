@@ -18,11 +18,13 @@ Item {
   function open(payload) {
     nextDisk = !!(payload && payload.mode === "disk")
     opened = true
+
     if (test.running && nextDisk !== disk) {
       stop()
       queued = true
       return
     }
+
     start()
   }
 
@@ -55,6 +57,7 @@ Item {
 
   Connections {
     target: test.process
+
     function onExited(exitCode) {
       if (root.wanted && exitCode !== 0 && root.error === "") root.error = "exited with " + exitCode
       root.wanted = false

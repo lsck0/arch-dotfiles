@@ -21,17 +21,21 @@ const BOOTSTRAP_POLL = 2sec
 
 def settings []: nothing -> record {
     let file = $env.ANONYMOUS_SOCKS_CONF? | default (xdg config anonymous-socks config)
+
     let from_env = $DEFAULTS | columns | reduce --fold {} {|k, acc|
         let v = $env | get --optional $"ANONYMOUS_SOCKS_($k)"
         if $v == null { $acc } else { $acc | insert $k $v }
     }
+
     let from_file = if ($file | path exists) {
         open --raw $file | lines | each { split row "#" | first | str trim }
         | parse --regex '^ANONYMOUS_SOCKS_(?<k>\w+)=(?<v>.*)$'
         | reduce --fold {} {|r, acc| $acc | upsert $r.k ($r.v | str trim --char '"') }
     } else { {} }
+
     let s = $DEFAULTS | merge $from_env | merge $from_file
     let datadir = $env.ANONYMOUS_SOCKS_TOR_DATADIR? | default (xdg runtime anonymous-socks-tor)
+
     $s | merge {
         PORT: ($s.PORT | into int), RATE: ($s.RATE | into int), POOL_SIZE: ($s.POOL_SIZE | into int)
         PERSONA: ($s.PERSONA | into string), DATADIR: $datadir
@@ -48,8 +52,10 @@ def err [text: string]: nothing -> nothing { print -e $"anonymous-socks: ($text)
 def is-up [s: record]: nothing -> bool {
     let pid = do { ^systemctl --user show -p MainPID --value $TOR_UNIT } | complete | get stdout | str trim
     if not ($pid =~ '^[1-9][0-9]*$') { return false }
+
     let listeners = ^ss -tlnpH | lines | parse --regex '^\S+\s+\S+\s+\S+\s+\S*:(?<port>\d+)\s+\S+\s*(?<proc>.*)$'
         | update port { into int }
+
     pool-ports $s | all {|p|
         let on = $listeners | where port == $p
         ($on | is-not-empty) and ($on | all { $in.proc | str contains $"pid=($pid)," })
@@ -65,16 +71,20 @@ def root-netfilter [...args: string]: nothing -> nothing {
 def rate-on [s: record]: nothing -> nothing {
     if $s.RATE <= 0 { return }
     if (which nft | is-empty) { return (err "nft missing, running without rate cap") }
+
     root-netfilter rate-on ($s.PORT | into string) ($s.POOL_SIZE | into string) ($s.RATE | into string)
 }
 
 def persona-on [s: record]: nothing -> nothing {
     if $s.PERSONA != "1" { return }
+
     let ttl = $PERSONA_TTL | get --optional $s.PERSONA_OS
     if $ttl == null { return (err $"unknown persona '($s.PERSONA_OS)', persona off") }
+
     let cgroup = ^systemctl --user show --property=ControlGroup --value $TOR_UNIT | str trim
         | str trim --left --char "/"
     if $cgroup == "" { return (err $"no cgroup for ($TOR_UNIT), persona off") }
+
     root-netfilter persona-on ($ttl | into string) $cgroup
 }
 
@@ -84,10 +94,12 @@ def check-port [s: record, port: int]: nothing -> bool {
     let got = do { ^curl -fsS --max-time $CHECK_TIMEOUT_S --socks5-hostname $proxy $s.TOR_CHECK_URL } | complete
     if $got.exit_code != 0 { err $"no route to ($s.TOR_CHECK_URL) through :($port)"; return false }
     let body = try { $got.stdout | from json } catch { {} }
+
     if ($body.IsTor? | default false) != true {
         err $":($port) exit is not a Tor node: fail closed \(($got.stdout | str trim)\)"
         return false
     }
+
     print $"anonymous-socks ok: :($port) tor exit ($body.IP? | default unknown)"
     true
 }
@@ -122,9 +134,17 @@ export def anonymous-socks-proxyconf []: nothing -> string {
 # Stops the slice before the guard goes, so nothing in it continues unguarded.
 export def anonymous-socks-down []: nothing -> nothing {
     let s = settings
-    do { ^systemctl --user stop $SLICE } | complete | ignore
+
+    let stopped = ^systemctl --user stop $SLICE | complete
+
+    if $stopped.exit_code != 0 {
+        err $"the slice did not stop, so its guard stays: ($stopped.stderr | str trim)"
+        return
+    }
+
     try { root-netfilter nft-off } catch { err "the netfilter guard stays in place" }
     try { root-netfilter persona-off } catch { err "the persona marks stay in place" }
+
     rm --force $s.PC_CONF $s.VERIFIED
     do { ^systemctl --user stop $TOR_UNIT } | complete | ignore
 }
@@ -134,23 +154,29 @@ def start [s: record]: nothing -> nothing {
         ^systemctl --user start $SLICE
         root-netfilter egress-on
     } catch { error make {msg: "egress guard failed, not starting"} }
+
     mkdir $s.DATADIR
     chmod 700 $s.DATADIR
+
     let socks = pool-ports $s | enumerate
         | each { [--SocksPort $"127.0.0.1:($in.item) ($ISOLATION) SessionGroup=($in.index)"] }
         | flatten
+
     (^systemd-run --user --quiet --collect $"--unit=($TOR_UNIT)" (which $s.TOR_BIN | get 0.path)
         -f ($s.DATADIR | path join torrc) --ignore-missing-torrc
         --defaults-torrc ($s.DATADIR | path join torrc-defaults) --ignore-missing-torrc
         --RunAsDaemon 0 ...$socks --ControlPort $"127.0.0.1:($s.CONTROL_PORT)" --CookieAuthentication 1
         --MaxCircuitDirtiness ($s.MAX_CIRCUIT_DIRTINESS | into string) --DataDirectory $s.DATADIR --Log "notice stderr")
+
     rate-on $s
     persona-on $s
+
     let deadline = (date now) + $BOOTSTRAP_TIMEOUT
     while not (check-all $s) {
         if (date now) >= $deadline { error make {msg: $"verification failed after ($BOOTSTRAP_TIMEOUT), tearing down"} }
         sleep $BOOTSTRAP_POLL
     }
+
     anonymous-socks-proxyconf | save --force $s.PC_CONF
     touch $s.VERIFIED
 }
@@ -158,16 +184,20 @@ def start [s: record]: nothing -> nothing {
 # Starts tor with the egress guard, waits until every port verifies, then writes the proxychains config.
 export def anonymous-socks-up []: nothing -> nothing {
     let s = settings
+
     if (which $s.TOR_BIN | is-empty) {
         error make {msg: "tor not found (set ANONYMOUS_SOCKS_TOR_BIN or: dot apply base/tor)"}
     }
+
     if ($s.VERIFIED | path exists) and (is-up $s) { return (err "already up") }
     if (unit-active --user $TOR_UNIT) {
         err "unverified instance running, restarting it"
         anonymous-socks-down
     }
+
     rm --force $s.VERIFIED
     try { start $s } catch {|e| anonymous-socks-down; error make $e }
+
     print $"anonymous-socks up: ($s.POOL_SIZE) ports, round-robin config at ($s.PC_CONF)"
 }
 
@@ -180,15 +210,20 @@ export def anonymous-socks-status []: nothing -> string {
 export def anonymous-socks-newnym []: nothing -> nothing {
     let s = settings
     if not (is-up $s) { error make {msg: "tunnel down"} }
+
     let cookie = $s.DATADIR | path join control_auth_cookie
     if not ($cookie | path exists) { error make {msg: $"control cookie unreadable at ($cookie)"} }
+
     let hex = open --raw $cookie | into binary | encode hex | str lowercase
     let replies = $"AUTHENTICATE ($hex)\r\nSIGNAL NEWNYM\r\nQUIT\r\n"
         | do { ^curl -sS --max-time $CONTROL_TIMEOUT_S $"telnet://127.0.0.1:($s.CONTROL_PORT)" } | complete
+
     if $replies.exit_code != 0 { error make {msg: $"no control port on :($s.CONTROL_PORT)"} }
+
     let head = $replies.stdout | lines | first 2
     if ($head | length) != 2 or not ($head | all { str starts-with "250" }) {
         error make {msg: $"newnym: control refused \(($head | str join ' ')\)"}
     }
+
     print "newnym: fresh circuits requested"
 }

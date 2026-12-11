@@ -58,9 +58,11 @@ def approval-record []: nothing -> nothing {
     let stamp = $APPROVAL_DIR | path join (^id -un $uid | str trim)
     let started = (date now) - ((^ps -o etimes= -p $nu.pid | str trim | into int) * 1sec)
     let window = ($APPROVAL_MINUTES | into int) * 1min
+
     if ($stamp | path exists) and (ls --directory $stamp | get 0.modified) + $window + $APPROVAL_MARGIN >= $started {
         return
     }
+
     ^install -d -m 755 $APPROVAL_DIR
     ^install -m 644 /dev/null $stamp
 }
@@ -85,10 +87,12 @@ def persona-off []: nothing -> nothing {
     for ipt in [iptables ip6tables] {
         # the cgroup is gone once tor stops, so the jump is found by its chain, the target that ends the rule
         let jumps = ^$ipt -t mangle -S POSTROUTING | complete | get stdout | lines | where ($it | str ends-with $" -j ($chain)")
+
         for rule in $jumps {
             let rule_args = $rule | str replace "-A" "-D" | split row " " | str trim --char '"'
             try { ^$ipt -t mangle ...$rule_args } catch { print -e $"toggle-root: ($ipt) could not delete: ($rule)" }
         }
+
         ^$ipt -t mangle -F $chain | complete
         ^$ipt -t mangle -X $chain | complete
     }
@@ -100,9 +104,11 @@ def portal [direction: string]: nothing -> nothing {
     match $direction {
         on => {
             let trusted = if ($TRUSTED_NETWORK | path exists) { open --raw $TRUSTED_NETWORK | lines } else { [] }
+
             let links = ^nmcli -t -f DEVICE,STATE device | lines | parse --regex '^(?<dev>[^:]*):(?<state>.*)$'
                 | where {|l| $l.state == connected and $l.dev not-in $trusted }
                 | where {|l| $"/sys/class/net/($l.dev)/device" | path exists }
+
             if ($links | is-empty) { die "no foreign link to open a portal on" }
             for link in $links { ^$PERSONA_DISPATCHER $link.dev portal }
         }
@@ -151,20 +157,24 @@ def anonsocks [args: list<string>]: nothing -> nothing {
             let pool = $args.2 | into int
             let rate = $args.3 | into int
             let last = $port + $pool - 1
+
             if not ($port >= 1 and $pool in 1..$POOL_SIZE_MAX and $last <= $PORT_MAX and $rate >= 1) { usage }
             # the numbers are the caller's, so they set a cap but never replace one over a running slice
             let chain = anonsocks-chain out
             let loaded = ^nft list chain inet $NFT_TABLE $chain | complete
+
             if $loaded.exit_code == 0 {
                 # the same cap again is no change: a refusal here makes anonymous-socks-up tear the slice down
                 if (anonsocks-rate-cap-loaded $loaded.stdout $port $last $rate) { return }
                 anonsocks-guard-release "its rate cap stays as it is"
             }
+
             anonsocks-chain-load $chain [$"oif \"lo\" tcp dport ($port)-($last) ct state new limit rate over ($rate)/second drop"]
         }
         [1, "egress-on"] => {
             let slice = anonsocks-slice
             let chain = anonsocks-chain egress
+
             anonsocks-chain-load $chain [
                 $"socket cgroupv2 level 4 \"($slice)\" oif != \"lo\" reject"
                 # redirected to lo, e.g. portmaster's dns, the lookup still leaves in the clear
@@ -176,6 +186,7 @@ def anonsocks [args: list<string>]: nothing -> nothing {
             for kind in [egress out] { ^nft delete chain inet $NFT_TABLE (anonsocks-chain $kind) | complete | ignore }
             # the table goes with the last login's chains
             let left = ^nft list table inet $NFT_TABLE | complete
+
             if $left.exit_code == 0 and not ($left.stdout | lines | any { $in =~ '^\s*chain ' }) {
                 ^nft delete table inet $NFT_TABLE | complete | ignore
             }
@@ -185,13 +196,16 @@ def anonsocks [args: list<string>]: nothing -> nothing {
             let cgroup = $args.2
             let uid = caller-uid
             let cgroup_pattern = $'^user\.slice/user-($uid)\.slice/user@($uid)\.service/[A-Za-z0-9@._/-]+$'
+
             if $ttl not-in $PERSONA_TTLS or $cgroup !~ $cgroup_pattern or ($cgroup | str contains "..") { usage }
             persona-off
             let chain = persona-chain
+
             for ipt in [iptables ip6tables] {
                 if (^$ipt -t mangle -N $chain | complete).exit_code != 0 { ^$ipt -t mangle -F $chain }
                 let hop_limit = if $ipt == iptables { [TTL --ttl-set] } else { [HL --hl-set] }
                 ^$ipt -t mangle -A $chain -j ...$hop_limit $ttl
+
                 try {
                     ^$ipt -t mangle -A POSTROUTING -m cgroup --path $cgroup -j $chain
                 } catch {
@@ -223,6 +237,7 @@ def main [...args: string] {
         [2, "tlp"] => {
             let mode = $args.1
             if (which tlp | is-empty) { die "tlp is not installed" }
+
             if $mode in $TLP_MODES {
                 ^tlp $mode
             } else if $mode == start {
@@ -266,11 +281,13 @@ def main [...args: string] {
         [2, "firewall"] => {
             let state = $args.1
             if $state not-in $FIREWALL_STATES { usage }
+
             if $state == permissive {
                 ^systemctl stop fw-inbound.service fw-lockdown.service portmaster.service
             } else {
                 firewall-raise $state
             }
+
             # the admin chose, so the dispatcher's lockdown marker no longer holds the link
             rm --force $PERSONA_LOCKDOWN
             if $state != restrictive { approval-record }

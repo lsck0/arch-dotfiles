@@ -6,9 +6,11 @@ set.spellfile = vim.fn.stdpath("config") .. "/spell/en.utf-8.add"
 set.spellcapcheck = ""
 -- GitHub is checked as Git + Hub; not noplainbuffer: .txt has no syntax, so it would never be checked
 set.spelloptions = "camel"
+
 do
     local add = vim.uv.fs_stat(vim.o.spellfile)
     local spl = vim.uv.fs_stat(vim.o.spellfile .. ".spl")
+
     if add and (not spl or spl.mtime.sec < add.mtime.sec) then
         vim.cmd("silent! mkspell! " .. vim.fn.fnameescape(vim.o.spellfile))
     end
@@ -17,12 +19,14 @@ end
 -- over ssh both ways go through the local terminal: ghostty answers osc 52 reads (clipboard-read = allow)
 if vim.env.SSH_TTY or vim.env.SSH_CONNECTION then
     local osc = require("vim.ui.clipboard.osc52")
+
     vim.g.clipboard = {
         name = "OSC 52",
         copy = { ["+"] = osc.copy("+"), ["*"] = osc.copy("*") },
         paste = { ["+"] = osc.paste("+"), ["*"] = osc.paste("*") },
     }
 end
+
 set.cmdheight = 0
 set.colorcolumn = "120"
 -- :q and :qa on a changed buffer ask to save instead of failing with E37/E162 and a press-any-key prompt
@@ -30,17 +34,21 @@ set.confirm = true
 set.cursorline = true
 set.expandtab = true
 set.fillchars = { eob = " " }
+
 do
     -- the terminals' font (configs/core/wallust/scripts/font.nu) as this module's theme verb resolves it, for neovide
     local f = io.open((vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/nvim-font.json")
+
     if f then
         local ok, font = pcall(vim.json.decode, f:read("*a"))
         f:close()
+
         if ok and type(font) == "table" and font.mono and font.size then
             set.guifont = font.mono .. ":h" .. font.size
         end
     end
 end
+
 set.ignorecase = true
 set.inccommand = "split"
 set.list = true
@@ -100,5 +108,6 @@ if vim.g.neovide then
     vim.g.neovide_padding_right = 6
     vim.g.neovide_floating_blur_amount_x = 2.0
     vim.g.neovide_floating_blur_amount_y = 2.0
+
     vim.g.neovide_scroll_animation_length = 0.0
 end

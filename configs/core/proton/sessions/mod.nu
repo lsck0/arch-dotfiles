@@ -20,9 +20,11 @@ export def link [cfg: record] {
 
 export def sessions-restore-now []: nothing -> nothing {
     let statuses = sessions-restore (sessions-archives $env.DOTFILES)
+
     for row in ($statuses | where status in [restored locked waiting]) {
         log-info $"proton-sessions: ($row.app) ($row.status)"
     }
+
     sessions-settle $statuses
 }
 

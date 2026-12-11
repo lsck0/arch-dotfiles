@@ -32,8 +32,10 @@ def entries [shaders: table]: nothing -> list<string> {
 
 def entry-parse [entry: string, shaders: table]: nothing -> string {
     if $entry == off { return "off" }
+
     let first = $shaders | where name == $entry | get variants.0?.0?
     let entry = if $first == null { $entry } else { $"($entry):($first)" }
+
     if $entry not-in (entries $shaders) {
         error make {msg: $"no shader '($entry)'; toggle-shader.nu list lists them"}
     }
@@ -42,6 +44,7 @@ def entry-parse [entry: string, shaders: table]: nothing -> string {
 
 def current []: nothing -> string {
     let path = ^hyprctl getoption decoration:screen_shader -j | from json | get str
+
     if $path in ["" "[[EMPTY]]"] {
         "off"
     } else if ($path | path dirname) == (render-dir) and ($path ends-with ".frag") {
@@ -61,9 +64,12 @@ def theme-constants []: nothing -> record {
     try {
         let palette = shell-call shell palette | from json
         let numbers = $palette.background ++ $palette.accent ++ [$palette.glowStrength $palette.scanlineOpacity $palette.scanlineSpacing]
+
         if not ($numbers | all { ($in | describe) in [int float] }) { error make {msg: "palette is not numeric"} }
+
         let float = {|x| $x | into string | if $in =~ '[.e]' { $in } else { $"($in).0" } }
         let vec3 = {|v| $"vec3\(($v | each {|c| do $float $c } | str join ', ')\)" }
+
         {
             "const vec3 BACKGROUND": (do $vec3 $palette.background)
             "const vec3 ACCENT": (do $vec3 $palette.accent)
@@ -80,15 +86,18 @@ def render [entry: string, shader: record]: nothing -> path {
         | merge (if $variant == null { {} } else {
             {"const int VARIANT": $"const int VARIANT = ($shader.variants | enumerate | where item == $variant | get index.0);"}
         })
+
     let text = open --raw (shader-dir | path join $"($shader.name).frag") | lines | each {|line|
         let include = $line | parse --regex '^#include "(?<file>[^"]+)"$' | get file.0?
         if $include != null { return (open --raw (shader-dir | path join $include) | lines) }
         let declaration = $line | parse --regex '^(?<decl>const \w+ \w+) = ' | get decl.0?
         $constants | get --optional ($declaration | default "") | default $line
     } | flatten | str join "\n"
+
     mkdir (render-dir)
     let out = render-dir | path join $"($entry | str replace ':' '@').frag"
     $"($text)\n" | save-atomic $out
+
     $out
 }
 
@@ -117,6 +126,7 @@ def apply [entry: string, shaders: table]: nothing -> nothing {
         notify Shader Off
         return
     }
+
     entry-load $entry $shaders
     state-set shader $"(hyprland-instance) ($entry)" --volatile
     state-set shader-last $entry
@@ -126,10 +136,13 @@ def apply [entry: string, shaders: table]: nothing -> nothing {
 def "main get" [--json] {
     let entry = current
     if not $json { return $entry }
+
     let shaders = shaders
     let text = match $entry { off => "Off", custom => "Custom", _ => (entry-label $entry $shaders) }
+
     status-print (status-record Shader $entry --text $text --states ([off] | append (entries $shaders))) true
 }
+
 def "main list" [] { print (entries (shaders) | str join "\n") }
 def "main status" [] { {current: (current), shaders: (shaders | select name label variants)} | to json --raw }
 
@@ -139,17 +152,22 @@ def "main off" [] { apply off (shaders) }
 def "main reapply" [] {
     let saved = state-get shader --volatile | split row " "
     let picked = if $saved.0 == (hyprland-instance) and ($saved | length) >= 2 { $saved.1 } else { login-default }
+
     if $picked == null or $picked == off { return }
     if (state-get powersaver --volatile) == on and not ($picked | str starts-with $SAVER_KEEPS) { return }
+
     let shaders = shaders
     let entry = try { entry-parse $picked $shaders }
+
     if $entry != null and $entry != off { entry-load $entry $shaders }
 }
 
 # on goes off, off brings back the last shader used
 def "main toggle" [] {
     let shaders = shaders
+
     if (current) != off { return (apply off $shaders) }
+
     apply (try { entry-parse (state-get shader-last) $shaders } catch { entries $shaders | first }) $shaders
 }
 

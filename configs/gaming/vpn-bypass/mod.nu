@@ -10,6 +10,7 @@ const POLICY = "dev.lsck0.vpn-bypass.policy"
 export def system [cfg: record] {
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
     let reload = unit-restart $UNIT --reload
+
     [
         (group-system $GROUP)
         # no members: newgrp would hand a member the bypass without asking; games-run asks for the key

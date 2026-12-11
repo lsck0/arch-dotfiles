@@ -33,8 +33,8 @@ Rules.
 The platform file says what this machine is and which groups run on it.
 
 `platform-load` in `scripts/lib/platform.nu` takes the first of `/etc/dotfiles/platform.nuon` for server or custom,
-`platforms/local.nuon`, and `platforms/<name>.nuon` for the name in `/etc/dotfiles/platform`. A missing file is an
-error.
+`platforms/local.nuon`, and `platforms/<name>.nuon` for the name in `/etc/dotfiles/platform`. A name whose file is
+missing is an error, never a fallback. With no name and no local file the platform is empty and every group runs.
 
 The keys are `PLATFORM_KEYS`, typed like module options. They are `hostname`, `label`, `form_factor`, `groups`,
 `extra_packages`, `facts`, `packages_keep`, `flatpak_keep` and `nix_keep`. `form_factor` is desktop, laptop, server, vm

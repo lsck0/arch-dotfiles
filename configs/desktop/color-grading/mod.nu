@@ -20,6 +20,7 @@ export def link [cfg: record] {
     let script_hash = open --raw $SCRIPT | hash sha256
     # the script takes no preset file as default; the toggle owns the file once it exists
     let preset_file = xdg state color-grading preset
+
     [
         (if $cfg.preset != default {
             # the daemon rereads its state files only on SIGHUP

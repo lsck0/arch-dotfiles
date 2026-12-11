@@ -24,14 +24,17 @@ const SNAPSHOT = '^(\d{4}-\d{2}-\d{2})?$'
 export def system [cfg: record] {
     let snapshot = $env.LSCK0_SNAPSHOT? | default ""
     if not ($snapshot =~ $SNAPSHOT) { error make {msg: $"pacman: lsck0_snapshot '($snapshot)' is not YYYY-MM-DD"} }
+
     let suffix = if $snapshot == "" { "" } else { $"/($snapshot)" }
     let server = $HOMELAB.mirror.lsck0 | str replace --regex '/\$arch$' $"($suffix)/$$arch"
     let conf = open --raw config/pacman.conf | str replace $LSCK0_SERVER_PLACEHOLDER $server
+
     # off the lab an unreachable [lsck0] fails every sync, so it waits out; on the lab an outage must show
     let conf = if (platform-has homelab) or (lsck0-reachable) { $conf } else {
         print "note: pacman: the homelab mirror does not answer, [lsck0] left out until it does"
         $conf | lsck0-drop
     }
+
     [
         (step trust)
         (file-text /etc/pacman.conf $conf)
@@ -46,10 +49,13 @@ export def system [cfg: record] {
 # Locally signs archrepo.asc's key, read in a throwaway gpg home so no /root/.gnupg stays behind.
 export def trust []: nothing -> nothing {
     let home = mktemp --directory
+
     let fingerprint = ^gpg --homedir $home --show-keys --with-colons config/archrepo.asc | lines | parse "fpr:{rest}"
         | get --optional 0.rest | default "" | split row ":" | get --optional 8
+
     rm --recursive --force $home
     if ($fingerprint | is-empty) { error make {msg: "pacman: no fingerprint in archrepo.asc"} }
+
     ^pacman-key --add config/archrepo.asc
     ^pacman-key --lsign-key $fingerprint
 }
@@ -57,8 +63,8 @@ export def trust []: nothing -> nothing {
 export def link [cfg: record] {
     [
         (files-into (xdg config pacman) config/makepkg.conf)
-        (unit-file services/yay-cache-clean.service --values {CACHE_DAYS: $cfg.yay_cache_days})
-        (unit-timer yay-cache-clean.timer "Weekly yay cache cleanup" --calendar weekly --enable --now)
+        (unit-timer yay-cache-clean.timer "Weekly yay cache cleanup" --service --values {CACHE_DAYS: $cfg.yay_cache_days}
+            --calendar weekly --enable --now)
         (shell-aliases pacman)
     ]
 }

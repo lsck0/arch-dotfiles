@@ -1,4 +1,5 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS]
 
 # heretic-llm (abliteration) and llmfit (which models fit this machine) ride along with the local model runner
@@ -10,6 +11,11 @@ const RESTART = [systemctl stop ollama-proxy.service ollama.service]
 const GPU_OVERHEAD_FALLBACK = 512MiB
 # the pinned set is pulled only beside a gpu this large: an apu's carveout reports a few hundred MB of vram
 const VRAM_MIN = 8GiB
+# the api has no auth and its write endpoints (create, copy, delete, pull) rebuild what hermes and dictation run:
+# fw-devtools (base/nftables) keeps every uid but the desktop owners off the socket, and all but the proxy off ollama
+const PORT = 11434
+const BACKEND_PORT = 11435
+const BACKEND_USER = "ollama"
 
 export const options = {
     vram_percent: {
@@ -65,10 +71,12 @@ export def link [cfg: record] {
     let pins = [$SMALL.pin $LARGE.pin $EMBEDDING.pin $CODING.pin $LONG_CONTEXT $LONG_CONTEXT_TOKENS $script ...$keep]
         | str join "\n" | hash sha256 | str substring 0..<12
     let gpus = gpu-list
+
     # arch's ollama is the cpu build; rocm/compute adds the amd backend, nothing here adds ollama-cuda
     if ($gpus | any { $in.vendor == nvidia }) and (glob /usr/lib/ollama/cuda_*/libggml-cuda.so | is-empty) {
         log-note "llm/ollama: runs on the cpu; ollama-cuda in the platform's extra_packages adds the nvidia gpu"
     }
+
     [
         (link-commands scripts/ollama-ensure-models.nu)
         (if (models-pulled $cfg $gpus) {
@@ -80,7 +88,9 @@ export def link [cfg: record] {
 
 export def system [cfg: record] {
     [
+        (devtools-guard ollama $PORT --backend $BACKEND_PORT --backend-user $BACKEND_USER)
         (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min})
+        (unit-sandbox ollama-proxy.service)
         (unit-file services/ollama.socket --enable --now)
         ([services/listen.conf services/hardening.conf services/gpu.conf services/log-filter.conf]
             | each { dropin ollama.service $in --then $RESTART })

@@ -11,5 +11,6 @@ module zoxide-aliases {
     export alias cd = z
     export alias cdi = zi
 }
+
 const ZOXIDE_ALIASES = if ($nu.cache-dir | path join zoxide.nu | path exists) { "zoxide-aliases" }
 use $ZOXIDE_ALIASES *

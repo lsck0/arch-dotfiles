@@ -5,10 +5,12 @@ const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 use ($REPO | path join scripts lib state.nu) [xdg file-trim]
 use ($REPO | path join scripts lib usage.nu) [die]
+
 use ($REPO | path join configs programming offload scripts worker.nu) [
     admit job-cancel job-cancelled metrics-update metrics-finished path-inside-valid peak-mib units-active unit-name
     SLICE NICE IO_WEIGHT JOB_FILE JOB_ID LOG_FILE EXIT_FILE KIND_RUN KIND_AGENT RUN_DATE_DIGITS
 ]
+
 use ($REPO | path join configs programming offload scripts consent.nu) [trust-list trust-revoke]
 use ($REPO | path join configs base ssh scripts wake.nu) [host-reach host-wake knock-open]
 
@@ -41,11 +43,14 @@ const TARGET_PATH = '^/[A-Za-z0-9._/-]+$'
 const STAMP_FORMAT = "%m%d-%H%M%S"
 const NONCE_BYTES = 2
 const SNAPSHOT_MESSAGE = "offload snapshot"
+
 const SNAPSHOT_IDENTITY = {
     GIT_AUTHOR_NAME: offload, GIT_AUTHOR_EMAIL: "offload@localhost"
     GIT_COMMITTER_NAME: offload, GIT_COMMITTER_EMAIL: "offload@localhost"
 }
+
 const EXIT_NOT_FOUND = 127
+
 const USAGE = "usage: offload [-u|--untracked] [-d|--detach] [--] <command...>
        offload attach|stop|fetch <job> [paths...]
        offload ls | status | agent [--untracked] | forward <service> [--port <n>]
@@ -56,21 +61,28 @@ export def args-parse [argv: list<string>]: nothing -> record<untracked: bool, d
     mut untracked = false
     mut detach = false
     mut rest = $argv
+
     while ($rest | is-not-empty) {
         let arg = $rest | first
+
         if $arg == "--" {
             $rest = $rest | skip 1
             break
         }
+
         if not ($arg | str starts-with "-") { break }
+
         match $arg {
             "--untracked" | "-u" => { $untracked = true }
             "--detach" | "-d" => { $detach = true }
             _ => { error make {msg: $"unknown flag ($arg); a command starting with - goes after --"} }
         }
+
         $rest = $rest | skip 1
     }
+
     if ($rest | is-empty) { error make {msg: "no command"} }
+
     {untracked: $untracked, detach: $detach, command: $rest}
 }
 
@@ -91,6 +103,7 @@ export def job-id-valid [job: string]: nothing -> bool {
 }
 
 export def ref-source [job: string]: nothing -> string { $"($REF_PREFIX)/($job)/source" }
+
 export def ref-result [job: string]: nothing -> string { $"($REF_PREFIX)/($job)/result" }
 
 export def sh-quote [arg: string]: nothing -> string {
@@ -105,6 +118,7 @@ export def remote-command [argv: list<string>]: nothing -> string {
 def ssh-options [config: record, control: string, identities: list<path>]: nothing -> list<string> {
     let ids = $identities | each { [-i $in] } | flatten
     let only = if ($identities | is-empty) { [] } else { [-o IdentitiesOnly=yes] }
+
     [
         -p ($config.port | into string) -o ControlMaster=auto -o $"ControlPath=($control)"
         -o $"ControlPersist=($CONTROL_PERSIST_S)" -o $"ServerAliveInterval=($SERVER_ALIVE_S)" ...$ids ...$only
@@ -113,9 +127,11 @@ def ssh-options [config: record, control: string, identities: list<path>]: nothi
 
 export def forward-spec [config: record, service: string, port_local?: int]: nothing -> string {
     let port = $config.forwards | get --optional $service
+
     if $port == null {
         error make {msg: $"no service ($service); one of ($config.forwards | columns | str join ', ')"}
     }
+
     $"($LOOPBACK):($port_local | default $port):($LOOPBACK):($port)"
 }
 
@@ -123,6 +139,7 @@ export def forward-spec [config: record, service: string, port_local?: int]: not
 export def request-valid [request: record]: nothing -> bool {
     let names = [$request.client? $request.slug?] | all {|n| ($n | describe) == string and (name-safe $n) == $n }
     let command = $request.command? | default []
+
     ($names and (job-id-valid ($request.job? | default "")) and $request.kind? in $KINDS
         and ($request.commit? | default "") =~ $COMMIT and ($command | describe) =~ '^list'
         and ($command | all { ($in | describe) == string })
@@ -134,6 +151,7 @@ def config-load []: nothing -> record {
     if not ($file | path exists) { die $"no ($file): this machine has no offload role \(platform fact offload\)" }
     let config = open $file
     if $config.role? not-in $OFFLOAD_ROLES { die $"($file): role is not one of ($OFFLOAD_ROLES | str join ', ')" }
+
     $config
 }
 
@@ -149,17 +167,23 @@ def snapshot-create [top: path, all: bool]: nothing -> string {
     let dir = mktemp --directory --tmpdir offload-XXXXXX
     let index = ^git -C $top rev-parse --path-format=absolute --git-path index | str trim
     let scratch = $dir | path join index
+
     if ($index | path exists) { cp $index $scratch }
+
     let tree = with-env {GIT_INDEX_FILE: $scratch} {
         if not ($scratch | path exists) { ^git -C $top read-tree HEAD }
         ^git -C $top add (if $all { "--all" } else { "--update" })
         ^git -C $top write-tree | str trim
     }
+
     rm --recursive $dir
+
     let commit = with-env $SNAPSHOT_IDENTITY {
         ^git -C $top commit-tree --no-gpg-sign -p HEAD -m $SNAPSHOT_MESSAGE $tree | str trim
     }
+
     if not ($commit =~ $COMMIT) { error make {msg: $"offload: commit-tree gave '($commit)'"} }
+
     $commit
 }
 
@@ -199,10 +223,12 @@ def host-argv [config: record, verb: string, args: list<string>, --tty]: nothing
 def host-call [config: record, verb: string, args: list<string>, input: any = null]: nothing -> any {
     let argv = host-argv $config $verb $args
     let run = $input | to nuon | do { ^($argv | first) ...($argv | skip 1) } | complete
+
     if $run.exit_code != 0 {
         print --stderr --no-newline $run.stderr
         exit $run.exit_code
     }
+
     $run.stdout | from nuon
 }
 
@@ -230,6 +256,7 @@ def job-send [config: record, kind: string, untracked: bool, command: list<strin
     let slug = name-safe ($top | path basename)
     let client = name-safe (sys host | get hostname)
     let commit = snapshot-create $top $untracked
+
     connect $config
     let job = job-id $slug (date now) (random binary $NONCE_BYTES | encode hex --lower)
     let bare = (host-call $config init [$client $slug]).bare
@@ -238,10 +265,12 @@ def job-send [config: record, kind: string, untracked: bool, command: list<strin
     let request = {job: $job, client: $client, slug: $slug, kind: $kind, commit: $commit, command: $command}
     let started = host-call $config start [] $request
     if $started.note? != null { print --stderr $"offload: ($started.note)" }
+
     $started
 }
 
 def offload-dir [...parts: string]: nothing -> path { xdg state offload ...$parts }
+
 def bare-path [client: string, slug: string]: nothing -> path { offload-dir repos $client $"($slug).git" }
 
 def worktree-path [client: string, slug: string, kind: string]: nothing -> path {
@@ -265,15 +294,18 @@ def jobs-list []: nothing -> table {
     let dir = offload-dir jobs
     if not ($dir | path exists) { return [] }
     let active = units-active $RUN_DATE_DIGITS
+
     # the worker keeps its oci jobs in the same dir; only its own gc removes them
     ls $dir | where type == dir | get name | where { $in | path join $JOB_FILE | path exists } | each {|d|
         let job = open ($d | path join $JOB_FILE)
         if $job.kind? not-in $KINDS { return null }
         let exit = file-trim ($d | path join $EXIT_FILE) null
         let cancelled = job-cancelled $d
+
         let state = if $job.kind == $KIND_AGENT { $KIND_AGENT } else if $job.job in $active { "running" } else if $exit != null {
             $"exit ($exit)"
         } else if $cancelled != null { "cancelled" } else { "stopped" }
+
         {
             job: $job.job, client: $job.client, repo: $job.slug, state: $state, reason: $cancelled, started: $job.started
             worktree: $job.worktree
@@ -288,23 +320,30 @@ def worktree-checkout [bare: path, worktree: path, commit: string, keep_dirty: b
         ^git --git-dir $bare worktree add --quiet --detach --force $worktree $commit
         return null
     }
+
     if $keep_dirty and (^git -C $worktree status --porcelain | str trim | is-not-empty) {
         return $"kept ($worktree) as it is: it has changes, the snapshot was not checked out"
     }
+
     ^git -C $worktree checkout --quiet --force --detach $commit
     ^git -C $worktree clean -d --force --quiet
+
     null
 }
 
 def jobs-prune []: nothing -> nothing {
     let active = units-active $RUN_DATE_DIGITS
     let done = jobs-list | where job not-in $active
+
     if ($done | length) <= $JOBS_KEPT { return }
+
     $done | first (($done | length) - $JOBS_KEPT) | each {|j|
         let bare = bare-path $j.client $j.repo
+
         if ($bare | path exists) {
             for ref in [(ref-source $j.job) (ref-result $j.job)] { do { ^git --git-dir $bare update-ref -d $ref } | complete | ignore }
         }
+
         rm --recursive --force (offload-dir jobs $j.job)
     } | ignore
 }
@@ -319,10 +358,12 @@ def herdr-server-ensure []: nothing -> nothing {
 def "main host init" [client: string, slug: string]: nothing -> nothing {
     if (name-safe $client) != $client or (name-safe $slug) != $slug { die --misuse "init: not a client and repo name" }
     let bare = bare-path $client $slug
+
     if not ($bare | path exists) {
         mkdir ($bare | path dirname)
         ^git init --quiet --bare $bare
     }
+
     print ({bare: $bare} | to nuon)
 }
 
@@ -340,16 +381,20 @@ def "main host start" []: string -> nothing {
     let dir = offload-dir jobs $request.job
     if ($dir | path exists) { die $"job ($request.job) exists already" }
     let worktree = worktree-path $request.client $request.slug $request.kind
+
     if $request.kind == $KIND_RUN {
         let busy = jobs-list | where state == running and worktree == $worktree
         if ($busy | is-not-empty) { die $"($busy.0.job) still runs in ($worktree): offload attach or stop it" }
     }
+
     let note = worktree-checkout $bare $worktree $request.commit ($request.kind == $KIND_AGENT)
     mkdir $dir
     $request | insert worktree $worktree | insert started (date now) | to nuon | save ($dir | path join $JOB_FILE)
+
     if $request.kind == $KIND_RUN {
         let log = $dir | path join $LOG_FILE
         touch $log
+
         (^systemd-run --user --quiet --collect $"--unit=(unit-name $request.job)" $"--description=offload ($request.job)"
             $"--slice=($SLICE)" $"--property=Nice=($NICE)" $"--property=IOWeight=($IO_WEIGHT)"
             $"--working-directory=($worktree)" $"--property=StandardOutput=append:($log)"
@@ -357,7 +402,9 @@ def "main host start" []: string -> nothing {
             systemd-inhibit --what=sleep --mode=block --who=offload $"--why=job ($request.job)"
             ...(self-argv) host exec $request.job)
     }
+
     jobs-prune
+
     print ({job: $request.job, worktree: $worktree, note: $note} | to nuon)
 }
 
@@ -367,14 +414,17 @@ def "main host exec" [job: string]: nothing -> nothing {
     let record = open ($dir | path join $JOB_FILE)
     let command = $record.command
     let name = $command | first
+
     let code = if not ($name | str contains "/") and (which $name | is-empty) {
         print --stderr $"offload: ($name): command not found"
         $EXIT_NOT_FOUND
     } else {
         try { run-external $name ...($command | skip 1); 0 } catch { [$env.LAST_EXIT_CODE 1] | math max }
     }
+
     $code | into string | save --force ($dir | path join $EXIT_FILE)
     metrics-finished $KIND_RUN $code $record.started (date now) (peak-mib)
+
     exit $code
 }
 
@@ -382,16 +432,20 @@ def "main host exec" [job: string]: nothing -> nothing {
 def "main host attach" [job: string]: nothing -> nothing {
     let dir = job-dir $job
     let log = $dir | path join $LOG_FILE
+
     if not ($log | path exists) { die $"($job) is an agent session: offload agent" }
     let pid = unit-main-pid $job
     if $pid > 0 { ^tail --lines=+1 --follow $"--pid=($pid)" $log } else { ^cat $log }
     let code = file-trim ($dir | path join $EXIT_FILE) null
+
     if $code == null {
         let cancelled = job-cancelled $dir
         print --stderr (if $cancelled == null { $"offload: ($job) was stopped" } else { $"offload: ($job) was cancelled: ($cancelled)" })
         exit 1
     }
+
     print --stderr $"offload: ($job) exited ($code)"
+
     exit ($code | into int)
 }
 
@@ -407,9 +461,11 @@ def "main host stop" [job: string]: nothing -> nothing {
 def "main host snapshot" [job: string]: nothing -> nothing {
     let record = job-record $job
     let head = ^git -C $record.worktree rev-parse HEAD | str trim
+
     if $record.kind == $KIND_RUN and $head != $record.commit { die $"($record.worktree) moved on to a later job; ($job)'s result is gone" }
     let commit = snapshot-create $record.worktree true
     ^git -C $record.worktree update-ref (ref-result $job) $commit
+
     print ({ref: (ref-result $job), commit: $commit, bare: (bare-path $record.client $record.slug)} | to nuon)
 }
 
@@ -418,12 +474,14 @@ def "main host tar" [job: string]: string -> nothing {
     let paths = $in | from nuon
     let worktree = job-record $job | get worktree
     let root = $worktree | path expand
+
     for p in $paths {
         let full = $worktree | path join $p
         if not (path-inside-valid $p) or not ($full | path exists) or not ($full | path expand | str starts-with $"($root)/") {
             die $"tar: ($p) is no path inside the job's worktree"
         }
     }
+
     ^tar --create --directory $worktree -- ...$paths
 }
 
@@ -432,6 +490,7 @@ def "main host agent" [job: string]: nothing -> nothing {
     if $record.kind != $KIND_AGENT { die $"($job) is a run: offload attach" }
     herdr-server-ensure
     ^($nu.home-dir | path join $HERDR_OPEN) $record.worktree $"offload-($record.client)-($record.slug)"
+
     exec herdr
 }
 
@@ -463,17 +522,21 @@ def "main fetch" [job: string, ...paths: string]: nothing -> nothing {
     let job = job-arg $job
     let top = repo-top
     let bad = $paths | where { not (path-inside-valid $in) }
+
     if ($bad | is-not-empty) { die --misuse $"not relative paths inside the repo: ($bad | str join ', ')" }
     connect $config
+
     if ($paths | is-not-empty) {
         let argv = host-argv $config tar [$job]
         $paths | to nuon | ^($argv | first) ...($argv | skip 1) | ^tar --extract --directory $top
         print --stderr $"offload: unpacked ($paths | str join ' ') into ($top)"
         return
     }
+
     let result = host-call $config snapshot [$job]
     let remote = git-remote $config $result.bare
     with-env $remote.env { ^git -C $top fetch --quiet --no-tags $remote.url $"+($result.ref):($result.ref)" }
+
     print --stderr $"offload: fetched ($result.ref): git diff HEAD ($result.ref)"
 }
 
@@ -488,34 +551,46 @@ def "main agent" [--untracked]: nothing -> nothing {
 def "main forward" [service: string, --port: int]: nothing -> nothing {
     let config = config-load
     let spec = try { forward-spec $config $service $port } catch {|e| die --misuse $e.msg }
+
     if $config.role == $OFFLOAD_ROLE_TARGET {
         die $"($service) is local here: http://($LOOPBACK):($config.forwards | get $service)"
     }
+
     let local = $spec | split row ":" | get 1
+
     # this machine's own llm group listens on the same port (ollama.socket): ssh would only warn and forward nothing
     if (^ss -Hltn $"sport = :($local)" | str trim) != "" {
         die $"($LOOPBACK):($local) is taken here, by the local ($service).socket or another listener; pass --port"
     }
+
     connect $config
     print --stderr $"offload: ($service) on http://($LOOPBACK):($local) until ctrl-c"
+
     exec ssh ...(ssh-base $config) -o ExitOnForwardFailure=yes -N -L $spec $config.host
 }
 
 # The peer's state without waking it: on a client the target's reach and jobs, on the target the jobs and their clients.
 def "main status" []: nothing -> nothing {
     let config = config-load
+
     let jobs = if $config.role == $OFFLOAD_ROLE_TARGET { jobs-list } else {
         let place = host-reach $config.host
+
         let reach = if (master-alive $config) or (knock-open $config 1) { "awake" } else {
             $place.blocker | default "asleep or off"
         }
+
         print {target: $config.host, network: $place.network, reach: $reach}
         if $reach != "awake" { return }
+
         host-call $config ls []
     }
+
     let running = $jobs | where state == running
+
     print {running: ($running | length), jobs: ($jobs | length)}
     if ($running | is-not-empty) { print ($running | reject worktree) }
+
     if $config.role == $OFFLOAD_ROLE_TARGET and ($jobs | is-not-empty) {
         print ($jobs | group-by client | items {|client, js| {client: $client, last: ($js | last | get started)} })
     }
@@ -544,13 +619,16 @@ def --wrapped main [...argv]: nothing -> nothing {
         print $USAGE
         return
     }
+
     let parsed = try { args-parse $argv } catch {|e| die --misuse $"($e.msg)\n($USAGE)" }
     let config = config-load
     let started = job-send $config $KIND_RUN $parsed.untracked $parsed.command
     print --stderr $"offload: job ($started.job) in ($started.worktree)"
+
     if $parsed.detach {
         print $started.job
         return
     }
+
     host-exec $config attach [$started.job]
 }

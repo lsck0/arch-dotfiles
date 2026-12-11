@@ -11,21 +11,23 @@ const SHOWN_WIDTH = 160
 def main []: nothing -> nothing {
     let state = xdg state doctor
     mkdir $state
-    let run = ^nu --no-config-file $DOT status --brief | complete
+
+    let run = ^nu --no-config-file $DOT status --json | complete
     print --stderr --no-newline $run.stderr
-    # 1 means findings, but guarded also exits 1 on a crash: findings always print a line, a crash prints none
-    if $run.exit_code > 1 or ($run.exit_code == 1 and ($run.stdout | str trim | is-empty)) {
-        exit $run.exit_code
-    }
-    let findings = $run.stdout | lines
+    if $run.exit_code > 1 { exit $run.exit_code }
+
+    # pending work (an apply, a reboot, packages) is no finding: the next sync clears it; a crash's empty output fails here
+    let findings = $run.stdout | from json | get checks | where level == FAIL and not pending | each { $"($in.check): ($in.text)" }
     let digest = $findings | str replace --all --regex '[0-9]+' N | str join "\n" | hash sha256
     let notified = $state | path join notified
     if $digest == (file-trim $notified) { return }
+
     if ($findings | is-not-empty) {
         let body = $findings | first $SHOWN_LINES | str substring 0..<$SHOWN_WIDTH | append "dot status shows them all"
         # no notification daemon yet: unrecorded, so the next run tries again
         let title = $"Doctor: ($findings | length) findings"
         if not (notify doctor $title ($body | str join "\n")) { return }
     }
+
     $digest | save --force $notified
 }

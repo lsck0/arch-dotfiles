@@ -14,6 +14,7 @@ export const options = {
 export def system [cfg: record] {
     if (which smartd | is-empty) { return [] }
     if (^smartctl --scan | str trim | is-empty) { return (unit-disable smartd.service --now) }
+
     [
         (unit-enable smartd.service --now)
         (file-render config/smartd.conf /etc/smartd.conf {TEST_SCHEDULE: $cfg.test_schedule} --then (unit-restart smartd.service))

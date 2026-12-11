@@ -36,6 +36,7 @@ def lang-stock [lang: any]: nothing -> path {
 def lang-render [stock: path]: nothing -> string {
     let lines = open --raw $stock | lines
     let lines = if ($lines | any { str starts-with "hibernate = " }) { $lines } else { $lines | append "hibernate = " }
+
     $lines | each {|line|
         let line = if ($line | str starts-with "hibernate = ") { "hibernate = reboot to firmware" } else { $line }
         if $line =~ $HINT_KEYS { $"($line)($HINT_GAP)" } else { $line }
@@ -46,6 +47,7 @@ export def system [cfg: record] {
     let sessions = [config/sessions/hyprland.desktop config/sessions/plasma.desktop]
     let stock = lang-stock $cfg.deps?."core/locale"?.lang?
     let foreign = if ($SESSIONS | path exists) { ls $SESSIONS | get name | where ($it | path basename) not-in ($sessions | path basename) } else { [] }
+
     [
         # ly starts before /home is mounted, so every file is a real one in /etc
         (file-render config/config.ini ($ETC | path join config.ini) {CLOCK: ($cfg.clock | default "null")})
@@ -68,9 +70,11 @@ export def save-defaults [session: string]: nothing -> nothing {
     let names = ^ls -U $SESSIONS | lines
     let index = $names | enumerate | where {|s| open --raw ($SESSIONS | path join $s.item) | lines | any { $in == $"Name=($session)" } }
         | get --optional 0.index | default 0 | $in + 1
+
     let rows = if ($SAVE | path exists) { open --raw $SAVE | lines } else { ["1"] }
     let known = $rows | skip 1 | each { split row ":" | first }
     let added = ["root"] ++ (human-logins) | where $it not-in $known | each { $"($in):($index)" }
+
     $rows ++ $added | to text | save --force $SAVE
     ^chmod 644 $SAVE
 }

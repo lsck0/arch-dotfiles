@@ -11,6 +11,7 @@ def main [] {
         print "dotfiles secrets locked: dot apply core/proton/sessions restores once they are unlocked"
         return
     }
+
     let statuses = sessions-restore (sessions-archives $REPO)
     $statuses | where status != none | each {|row| print $"($row.app): ($row.status)" } | ignore
     sessions-settle $statuses

@@ -86,12 +86,14 @@ def top-mem [procs: table, total_kib: int]: nothing -> list {
     let groups = $procs | where rss > 0 | group-by name | items {|name, rows| {rows: $rows, rss: ($rows.rss | math sum)} }
         | sort-by rss -r
     mut named = []
+
     for group in $groups {
         let bar = $named | get -o ($TOP_COUNT - 1) | get -o rss | default 0
         if ($named | length) >= $TOP_COUNT and $bar >= $group.rss { break }
         $named = $named ++ ($group.rows | each {|p| {name: (proc-name-full $p.pid $p.name), rss: $p.rss} })
             | group-by name | items {|name, rows| {name: $name, rss: ($rows.rss | math sum)} } | sort-by rss -r
     }
+
     $named | each {|p| {name: $p.name, pct: ($p.rss * $PAGE_KIB * 100 / $total_kib)} } | top-by-name
 }
 
@@ -157,6 +159,7 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
     }
     mut temp_c = 0
     mut delay = $FIRST_SAMPLE
+
     loop {
         sleep $delay
         $delay = $interval_s * 1sec
@@ -194,6 +197,7 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
             let parts = ($cpu_w | default 0) + ($gpu_w | default 0)
             if $laptop { $parts } else { ($parts + $OVERHEAD_W) / $PSU_EFFICIENCY }
         }
+
         let energy_wh = (line-read $energy_file | default -e "0" | into float) + ($power_w | default 0) * $dt_ms / $MS_PER_HOUR
         if $power_w != null { $"($energy_wh | math round -p 4)\n" | save -f $energy_file }
         def vram-mb [kind: string]: nothing -> any {

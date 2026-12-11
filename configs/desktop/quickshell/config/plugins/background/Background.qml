@@ -131,12 +131,14 @@ Item {
     to: 1
     duration: root.duration
     easing.type: root.easing
+
     onFinished: {
       if (root.incomingBackground) {
         root.displayedBackground = root.currentBackground || root.incomingBackground
         root.finishingTransition = true
         root.finishTransition()
       }
+
       root.revealProgress = 1
       Colors.syncHold = false
     }
@@ -220,6 +222,7 @@ Item {
             source: Util.fileUrl(root.incomingBackground)
             sourceSize: panel.decodeSize
             scale: 1 + root.zoom * (1 - root.revealProgress)
+
             onStatusChanged: {
               if (status === Image.Error) root.abortReveal(root.incomingBackground)
               else panel.maybeStartReveal()
@@ -264,6 +267,7 @@ Item {
             height: parent.height
             color: "white"
           }
+
           // the two feathers, white towards the core
           Repeater {
             model: [-1, 1]
@@ -313,6 +317,7 @@ Item {
                 GradientStop { position: 1; color: Util.alpha(Colors.accent2, 0) }
               }
             }
+
             Rectangle {
               anchors.horizontalCenter: parent.horizontalCenter
               width: root.edgeWidth
@@ -325,6 +330,7 @@ Item {
 
       Connections {
         target: root
+
         function onIncomingBackgroundChanged() {
           panel.maskReady = false
           panel.maybeStartReveal()

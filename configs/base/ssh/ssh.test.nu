@@ -24,6 +24,7 @@ def installed-check [what: string, src: path, dest: path]: nothing -> nothing {
         assert equal (open --raw $copy) (open --raw ($src | path join $k)) $"($what): ($k) is not the pinned key"
         assert equal (mode $copy) "rw-------" $"($what): ($k) is (mode $copy)"
         assert equal (mode $"($copy).pub") "rw-r--r--" $"($what): ($k).pub is (mode $"($copy).pub")"
+
         let public = ^ssh-keygen -y -f ($src | path join $k) | str trim
         assert equal (open --raw $"($copy).pub" | str trim) $public $"($what): ($k).pub is not its public half"
     }
@@ -31,10 +32,12 @@ def installed-check [what: string, src: path, dest: path]: nothing -> nothing {
 
 def main [] {
     if (which ssh-keygen install | length) < 2 { print --stderr "ssh.test: skipped: needs ssh-keygen and install"; return }
+
     let dir = mktemp --directory --tmpdir dot-ssh-test-XXXXXX
     let src = $dir | path join pinned
     let dest = $dir | path join etc-ssh
     let backup = $dir | path join backup
+
     mkdir $src $dest
     keygen ($src | path join ssh_host_ed25519_key) ed25519
     keygen ($src | path join ssh_host_ecdsa_key) ecdsa
@@ -42,6 +45,7 @@ def main [] {
     let first = host-keys-install $src $dest $backup
     assert ($first.rekeyed and $first.note == null) $"first pin: ($first | to nuon)"
     installed-check "first pin" $src $dest
+
     let again = host-keys-install $src $dest $backup
     assert not $again.rekeyed "unchanged keys rekeyed"
 
@@ -53,13 +57,16 @@ def main [] {
 
     let none = $dir | path join none
     mkdir $none
+
     let cases = [
         [what backup note];
         ["none pinned, unlocked" $backup true]
         ["none pinned, locked" null false]
     ]
+
     for c in $cases {
         let r = host-keys-install $none $dest $c.backup
+
         assert not $r.rekeyed $"($c.what): rekeyed"
         assert equal ($r.note != null) $c.note $"($c.what): note ($r.note | to nuon)"
         assert (not $c.note or ($r.note | str contains $"mkdir -p ($backup)")) $"($c.what): the note names no backup: ($r.note)"
@@ -71,9 +78,12 @@ def main [] {
     open --raw ($env.FILE_PWD | path join scripts sshk.nu)
     | str replace --all "@DOTFILES@" $repo | str replace --all "@PORT@" "2222" | str replace --all "@KNOCK@" "1 2 3"
     | save $sshk
+
     for flag in [--help -h] {
         let r = ^$nu.current-exe --no-config-file -I ($repo | path join scripts lib) $sshk $flag | complete
+
         assert ($r.exit_code == 0 and ($r.stdout | str starts-with "usage: sshk")) $"sshk ($flag): ($r.stderr | str trim)"
     }
+
     rm --recursive --force $dir
 }

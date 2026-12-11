@@ -1,4 +1,5 @@
 use module.nu *
+use proc.nu [wait-until]
 
 export const meta = {packages: {pacman: [zotero-bin uv]}}
 
@@ -43,13 +44,16 @@ export def link [cfg: record] {
     if (which zotero | is-empty) { return [] }
     let home = $nu.home-dir | path join $ZOTERO_HOME
     let ini = $home | path join profiles.ini
+
     let profiles = if ($ini | path exists) {
         open --raw $ini | lines | parse "Path={path}" | get path | each {|p| $home | path join $p }
         | where ($it | path exists)
     } else { [] }
+
     let bib = xdg data zotero library.bib
     let xpi = $"extensions/($BBT_ID).xpi"
     let prefs = {EXPORT_KEY: (autoexport-key $bib), EXPORT_JOB: (autoexport-job $bib)}
+
     [
         # the timeout ends the headless first run on purpose: the profile it creates is the result
         (exec zotero-profile [sh -c $"timeout ($PROFILE_TIMEOUT_S) zotero --headless > /dev/null 2>&1; true"] --creates $ini)
@@ -79,17 +83,15 @@ export def library-export [bib: path]: nothing -> nothing {
         # timeout puts zotero in its own process group and passes a TERM on to all of it, the wrapper script included
         ^sh -c $"timeout ($seconds) zotero --headless >/dev/null 2>&1 & echo $!" | str trim | into int
     }
+
     # the ready deadline stays below EXPORT_TIMEOUT, so the export gets the rest before timeout ends zotero
-    let deadline = (date now) + $READY_TIMEOUT
-    mut ready = $started == null
-    while not $ready and (date now) < $deadline {
-        sleep $READY_POLL_INTERVAL
-        $ready = bbt-ready
-    }
+    let ready = $started == null or (wait-until $READY_TIMEOUT $READY_POLL_INTERVAL { bbt-ready })
+
     let export = if $ready {
         mkdir ($bib | path dirname)
         try { http get --raw $BBT_EXPORT | save --force $bib; null } catch {|e| $e.msg }
     } else { "zotero's better bibtex did not answer; dot apply latex/zotero again once zotero starts" }
+
     # timeout already ended zotero when the export ran past EXPORT_TIMEOUT
     if $started != null and (ps | where pid == $started | is-not-empty) { ^kill $started }
     if $export != null { error make {msg: $export} }

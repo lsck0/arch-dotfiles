@@ -18,6 +18,7 @@ export def system [cfg: record] {
     if not (platform-has homelab) { return [] }
     let secret = system-secret samba-homelab
     let present = $secret | path exists
+
     if $present {
         let lines = open --raw $secret | lines | where $it != ""
         if ($lines | any { $in !~ $CRED_KEYS }) or not ($lines | any { str starts-with "password=" }) {
@@ -27,6 +28,7 @@ export def system [cfg: record] {
         log-info "nas: no samba-homelab secret yet, the homelab mount stays off"
         return []
     }
+
     [
         # installed, not owned: a run with locked secrets never takes the credentials away
         (if $present and (try { open --raw $CRED } catch { "" }) != (open --raw $secret) {

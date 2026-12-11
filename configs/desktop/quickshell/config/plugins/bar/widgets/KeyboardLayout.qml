@@ -31,9 +31,11 @@ BarWidget {
 
   Connections {
     target: Hyprland
+
     function onRawEvent(event) {
       if (!event || !event.name) return
       var name = String(event.name)
+
       if (name === "activelayout") {
         const named = KeyboardLayoutModel.eventKeyboardName(event)
         if (named) root.typedKeyboardName = named
@@ -86,6 +88,7 @@ BarWidget {
   Timer {
     id: stallTimer
     interval: 5000
+
     onTriggered: {
       queryProc.running = false
       refreshTimer.restart()

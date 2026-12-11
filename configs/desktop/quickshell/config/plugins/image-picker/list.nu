@@ -45,6 +45,7 @@ def "main thumbnails" [...images: string] {
     for image in ($images | where { path exists }) {
         let hash = thumb-hash $image
         let path = cache-dir | path join $"($hash).jpg"
+
         if not ($path | path exists) {
             try {
                 # vipsthumbnail picks the saver from the last suffix
@@ -73,6 +74,7 @@ def "main themes" [theme_dir: string, wallpaper_list: string, credits?: string] 
         | uniq-by image
     thumbnails-spawn $rows.image
     let artists = artists-load $credits
+
     $rows | each {|t| print (row-render $t.image $t.theme $artists) } | ignore
 }
 
@@ -89,6 +91,7 @@ def "main recent" [theme_dir: string, wallpaper_list: string, recent_file: strin
         | each {|image| {kind: wallpaper, pick: $image, image: $image, palette: ""} }
     let rows = $themes ++ $wallpapers
     thumbnails-spawn ($rows | each { $in.image })
+
     $rows | each {|r| print ([$r.kind $r.pick (thumb-path $r.image) $r.palette] | str join "\t") } | ignore
 }
 
@@ -99,5 +102,6 @@ def main [wallpaper_list: string, credits?: string] {
     let images = ^$wallpaper_list --screen $size | lines | where { path exists }
     thumbnails-spawn $images
     let artists = artists-load $credits
+
     $images | each { print (row-render $in "" $artists) } | ignore
 }

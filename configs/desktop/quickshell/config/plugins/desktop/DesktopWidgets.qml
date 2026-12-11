@@ -45,13 +45,16 @@ Item {
 
   WatchedFile {
     path: root.quotesPath
+
     onLoaded: {
       var parsed
       try { parsed = JSON.parse(text()) } catch (e) { parsed = [] }
       root.customQuotes = Quotes.fromList(parsed)
     }
+
     onLoadFailed: root.customQuotes = []
   }
+
   onQuotesPathChanged: if (quotesPath === "") customQuotes = []
   onCustomQuotesChanged: quote = Quotes.forDate(new Date(), customQuotes)
 
@@ -60,6 +63,7 @@ Item {
     interval: 60000
     running: true
     repeat: true
+
     onTriggered: {
       const next = Quotes.forDate(new Date(), root.customQuotes)
       if (next !== root.quote) root.quote = next
@@ -185,6 +189,7 @@ Item {
         FadeBehavior on opacity {}
 
         Card {
+          id: pomoCard
           heading: "Pomodoro"
           visible: TimerState.pomoRunning
 
@@ -229,6 +234,11 @@ Item {
           id: agendaCard
           heading: "Agenda"
           visible: !root.agendaEmpty
+          // a busy day on a short screen: the agenda gives way, so the notes card below stays on screen and clickable
+          height: Math.min(implicitHeight, panel.height - widgetColumn.y - Style.spacing.lg
+            - (pomoCard.visible ? pomoCard.height + widgetColumn.spacing : 0)
+            - (notesCard.visible ? notesCard.height + widgetColumn.spacing : 0))
+          clip: true
           censored: ObsProcess.live || Prefs.desktopBlur
           onHeadingClicked: TaskState.panelOpen = true
 

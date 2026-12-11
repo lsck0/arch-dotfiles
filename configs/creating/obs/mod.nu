@@ -121,6 +121,7 @@ export def detect [cfg: record]: nothing -> record {
     let nvidia = $gpu.vendor? == "nvidia"
     let vaapi = {|profile| $node != null and not $nvidia and (vaapi-encodes $node $profile) }
     let h264 = if (do $vaapi H264) { "ffmpeg_vaapi_tex" } else if $nvidia { "obs_nvenc_h264_tex" } else { "obs_x264" }
+
     {
         vaapi_render_node: $gpu.by_path?
         canvas: (if $monitor != null { $"($monitor.width)x($monitor.height)" } else { live-canvas })
@@ -161,6 +162,7 @@ def profile-values [cfg: record]: nothing -> record {
     let fit = {|cap| let h = [$cap $size.h] | math min; {w: (($h * $size.w / $size.h / 2 | math round) * 2), h: $h} }
     let virtualcam = do $fit $cfg.virtualcam_height
     let stream = do $fit $cfg.stream_height
+
     {
         HOME: $nu.home-dir
         XDG_VIDEOS: (user-dir VIDEOS)
@@ -225,6 +227,7 @@ def json-text []: record -> string { $"($in | to json --indent 2)\n" }
 def scene-render [cfg: record, src: path, --machine]: nothing -> string {
     let scene = open $src | scene-mic $cfg.mic | scene-unmute ($src | path dirname)
     if not $machine { return ($scene | json-text) }
+
     $scene | scene-fit (canvas-size $cfg) | if $cfg.webcam == null { $in } else {
         update sources {
             each {|src| if $src.id == "v4l2_input" { $src | upsert settings.device_id $cfg.webcam } else { $src } }
@@ -304,20 +307,25 @@ export def link [cfg: record] {
     let basic = $obs | path join basic
     let streaming = secret-path keys obs $SECRET_SCENES
     let service = secret-path keys obs $SECRET_SERVICE
+
     let scene = {|live, text, mode|
         [(scene-file $live $text $mode) (file-text (applied-file $live) ($text | scene-hash))]
     }
     let has_stream = secret-is-plaintext $streaming
+
     let selection = if $has_stream { $SELECT_STREAMING } else { $SELECT_BARE }
+
     let secret_scene = if $has_stream {
         (do $scene ($basic | path join scenes $STREAMING_COLLECTION) (scene-render $cfg $streaming) "600")
         | append (file-text ($basic | path join scenes $SECRET_SEED_MARKER) "")
     } else { [] }
+
     let scenes = $secret_scene ++ (repo-scenes | each {|seed|
         do $scene ($basic | path join scenes ($seed | path basename)) (scene-render $cfg (scene-seed $seed) --machine) "644"
     })
     # its pactl and user-dirs reads once, not per profile
     let values = profile-values $cfg
+
     let profiles = repo-profiles | each {|src|
         let dest = $basic | path join ($src | path relative-to ($HERE | path join config))
         if ($src | path basename) == "basic.ini" {
@@ -327,11 +335,14 @@ export def link [cfg: record] {
         }
     }
     let state = $scenes ++ $profiles | decls-flatten
+
     # obs saves its loaded collection and profile on exit, over anything written under it
     if (process-running obs) and ($state | any {|d| not ($d.target | path exists) or (open --raw $d.target) != $d.content }) {
         error make {msg: "obs runs, close it so its collections and profiles can be updated"}
     }
+
     let websocket = $obs | path join plugin_config obs-websocket config.json
+
     # the mcp only with the app it drives
     let mcp = if $cfg.mcp and (which obs npm | length) == 2 {
         [
@@ -339,6 +350,7 @@ export def link [cfg: record] {
             (mcp-command obs-mcp scripts/obs-mcp.nu --gate {probe: $"127.0.0.1:($WEBSOCKET_PORT)", app: OBS})
         ]
     }
+
     [
         $state
         (if (secret-is-plaintext $service) {
@@ -386,8 +398,10 @@ export def websocket-init [file: path]: nothing -> nothing {
     mkdir ($file | path dirname)
     let config = websocket-read $file
     let password = $config.server_password? | default "" | if ($in | is-empty) { random chars --length $WEBSOCKET_PASSWORD_LENGTH } else { $in }
+
     touch $file
     chmod 600 $file
+
     $config | merge $WEBSOCKET_SETTINGS | upsert server_password $password | to json --indent 4 | save --force $file
 }
 
@@ -395,22 +409,28 @@ export def websocket-init [file: path]: nothing -> nothing {
 def scene-back [cfg: record, live: path, src: path, dest: path, --machine, --seed: path]: nothing -> nothing {
     if not ($live | path exists) { return }
     let applied = applied-file $live
+
     if ($applied | path exists) and (open --raw $applied) != (scene-render $cfg $src --machine=$machine | scene-hash) {
         log-warn $"($src) has edits obs has not loaded, kept it; close obs and dot apply --user creating/obs"
         return
     }
+
     let saved = open $live | strip-token
+
     let saved = if $machine or $saved.AuxAudioDevice1?.settings?.device_id? != $cfg.mic { $saved } else {
         $saved | scene-mic (open $src | get --optional AuxAudioDevice1.settings.device_id)
     }
+
     let unchanged = $seed != null and ($saved | scene-items {|item| $item }) == (
         scene-render $cfg $seed --machine | from json | strip-token | scene-items {|item| $item }
     )
+
     let next = if $unchanged { rm --force $dest; $seed } else {
         mkdir ($dest | path dirname)
         $saved | json-text | save --force $dest
         $dest
     }
+
     # next is the next link's source: record it as loaded, or the next backup takes its own write for a repo edit
     if ($applied | path exists) { scene-render $cfg $next --machine=$machine | scene-hash | save --force $applied }
 }
@@ -420,6 +440,7 @@ def profile-back [live: path, repo: path]: nothing -> nothing {
     # videos first, it is under home
     let dirs = [[path placeholder]; [(user-dir VIDEOS) "@XDG_VIDEOS@"] [$nu.home-dir "@HOME@"]]
     let placeholders = ini-rows (open --raw $repo) | where {|r| $r.value != null and $r.value =~ '^@[A-Z_]+@$' }
+
     ini-rows (open --raw $live) | each {|l|
         let kept = $placeholders | where section == $l.section and key == $l.key | get --optional 0.value
         if $kept != null { return $"($l.key)=($kept)" }
@@ -431,27 +452,36 @@ def profile-back [live: path, repo: path]: nothing -> nothing {
 
 export def backup [cfg: record]: nothing -> nothing {
     let basic = obs-dir | path join basic
+
     # only the Streaming collection and service.json are secrets: the rest backs up while they are locked or absent
     if (owner-unlocked) {
         let streaming = $basic | path join scenes $STREAMING_COLLECTION
         let streaming_secret = secret-path keys obs $SECRET_SCENES
+
         if ($streaming | path exists) { secret-seed-guard ($basic | path join scenes) $streaming_secret }
         scene-back $cfg $streaming $streaming_secret $streaming_secret
         let service = $basic | path join profiles Streaming service.json
         let service_secret = secret-path keys obs $SECRET_SERVICE
+
         if ($service | path exists) { cp --force $service $service_secret }
+
         # no backup.secrets, so no umask 077: a new file would be 644
         [$streaming_secret $service_secret] | where {|f| $f | path exists } | each {|f| ^chmod 600 $f } | ignore
     }
+
     for seed in (repo-scenes) {
         let own = host-file ($seed | path dirname) ($seed | path basename)
         scene-back $cfg ($basic | path join scenes ($seed | path basename)) (scene-seed $seed) $own --machine --seed $seed
     }
+
     let recorded = recorded-hashes
+
     for repo in (repo-profiles) {
         let live = $basic | path join ($repo | path relative-to ($HERE | path join config))
         let saved = ($live | path exists) and (open --raw $live | hash sha256) != ($recorded | get --optional $live)
+
         if not $saved { continue }
+
         if ($repo | path basename) == "basic.ini" {
             profile-back $live $repo
         } else {

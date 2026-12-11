@@ -65,6 +65,7 @@ QtObject {
   function selectionFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), selectionFillAlpha) }
   // selected text in a field: the selection lies over the focus fill, so the text is conditioned for both stacked
   readonly property real selectionOverFocusAlpha: 1 - (1 - focusFillAlpha) * (1 - selectionFillAlpha)
+
   function selectionTextFor(foreground, accent) {
     return Colors.textOnFill(stateForeground(foreground), Util.alpha(stateAccent(accent), selectionOverFocusAlpha))
   }

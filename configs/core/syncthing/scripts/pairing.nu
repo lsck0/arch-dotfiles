@@ -2,6 +2,7 @@
 export def pairing-read []: string -> record {
     let nodes = $in | from xml | get content
     let children = {|node: record, tag: string| $node.content | where tag == $tag }
+
     {
         devices: ($nodes | where tag == device | each {|device|
             {

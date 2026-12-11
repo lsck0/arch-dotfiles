@@ -3,7 +3,7 @@
 use ../../../../scripts/lib/modules.nu [modules-discover]
 use ../../../../scripts/lib/proc.nu [notify]
 use ../../../../scripts/lib/secrets.nu [secret-is-plaintext secrets-wanted]
-use ../../../../scripts/lib/state.nu [xdg]
+use ../../../../scripts/lib/state.nu [xdg save-atomic]
 use ../../boot/luks/scripts/luks-root.nu [luks-header-name]
 
 const REPO = path self ../../../..
@@ -59,6 +59,7 @@ export def secret-class [path: string]: nothing -> string {
 # Every path's newest date in rotation.txt, read once for the whole audit.
 def rotations-recorded []: nothing -> record {
     if not ($ROTATION | path exists) { return {} }
+
     # a line without a date is no record: its path falls back to git, as one never recorded
     open --raw $ROTATION | lines | split column " " path date | where {|r| ($r.date? | default "") != "" }
     | each {|r| [$r.path $r.date] } | into record
@@ -76,10 +77,13 @@ def changes-committed []: nothing -> record {
 def rotation-date [path: string, recorded: record, committed: record]: nothing -> string {
     let recorded_day = $recorded | get --optional $path
     if $recorded_day != null { return $recorded_day }
+
     let committed_day = $committed | get --optional $path
     if $committed_day != null { return $committed_day }
+
     let followed = ^git -C $SECRETS log -1 --follow --diff-filter=AM --format=%cs -- $path | str trim
     if $followed != "" { return $followed }
+
     ls ($SECRETS | path join $path) | get 0.modified | format date "%F"
 }
 
@@ -104,12 +108,15 @@ export def declared-findings [declared: list<record>, hosts: list<string>, held:
         | where $it not-in $held
         | each {|path| {module: $d.module, path: $path, unbacked: ($UNBACKED | where {|glob| glob-matches $glob $path } | get --optional 0)} }
     } | flatten
+
     let fails = $missing | where unbacked == null | each {|m|
         finding fail $"no configs/secrets/keys/($m.path), which ($m.module) names in meta.secrets: root is never handed it"
     }
+
     let notes = $missing | where unbacked != null | group-by unbacked --to-table | each {|g|
         finding note $"configs/secrets/keys/($g.unbacked) \(($g.items.module | uniq | str join ' ') meta.secrets\) not backed up yet: ($g.items | length) files"
     }
+
     $fails ++ $notes
 }
 
@@ -127,15 +134,18 @@ def declared []: nothing -> list<record> {
 def credentials [paths: list<string>]: nothing -> list<record> {
     let recorded = rotations-recorded
     let committed = changes-committed
+
     $paths | each {|path|
         let class = secret-class $path
         if $class == "-" { return null }
         if $class == "" {
             return (finding note $"configs/secrets/keys/($path) has no class, add it to CLASSES in configs/base/yubikey/scripts/audit.nu")
         }
+
         let day = rotation-date $path $recorded $committed
         let limit = $MAX_DAYS | get $class
         let age = days-since $day
+
         if $age > $limit {
             let why = $"last rotated ($day), ($age) days ago, limit ($limit)"
             finding fail $"configs/secrets/keys/($path) \(($class)\) ($why); rotate it, then dot secrets audit rotated ($path)"
@@ -150,13 +160,16 @@ def recovery []: nothing -> list<record> {
     let recipients = if ($file | path exists) {
         open --raw $file | lines | where ($it | str starts-with age1) | length
     } else { 0 }
+
     let sealed = $KEY_DIR | path join secrets.key.age
     let stanzas = if ($sealed | path exists) {
         open --raw $sealed | first $SEALED_HEADER_BYTES | decode utf-8 | lines
         | where ($it | str starts-with "-> X25519 ") | length
     } else { 0 }
+
     let luks = ^lsblk -nro FSTYPE | lines | any { $in == crypto_LUKS }
     let drilled = rotations-recorded | get --optional $DRILL | default ""
+
     [
         (if $recipients == 0 {
             let file = "configs/secrets/yubikey/recipients.txt"
@@ -184,7 +197,9 @@ export def audit-findings []: nothing -> list<record<level: string, text: string
     if not (secret-is-plaintext $WITNESS) {
         return [(finding note "configs/secrets/ is locked, nothing audited: dot secrets unlock")]
     }
+
     let held = held
+
     (credentials $held) ++ (declared-findings (declared) (secret-hosts) $held) ++ (lab-sourced-findings $held) ++ (recovery)
 }
 
@@ -193,7 +208,9 @@ export def audit-run [--brief]: nothing -> nothing {
     let found = audit-findings
     let shown = if $brief { $found | where level != ok } else { $found }
     let label = if $brief { {fail: "fail ", note: "note "} } else { {fail: "FAIL  ", note: "note  ", ok: "ok    "} }
+
     $shown | each {|f| $"($label | get $f.level)($f.text)" } | str join "\n" | if $in != "" { print $in }
+
     if ($found | any { $in.level == fail }) { exit 1 }
 }
 
@@ -201,15 +218,18 @@ export def audit-run [--brief]: nothing -> nothing {
 export def audit-rotated [...paths: string]: nothing -> nothing {
     if not (secret-is-plaintext $WITNESS) { error make {msg: "secrets is locked, unlock it first"} }
     if ($paths | is-empty) { error make {msg: "rotated <path under configs/secrets/keys/...>"} }
+
     let missing = $paths | where {|p| $p != $DRILL and not ($SECRETS | path join $p | path exists) }
     if ($missing | is-not-empty) { error make {msg: $"no configs/secrets/keys/($missing.0)"} }
+
     let today = date now | format date "%F"
     let kept = if ($ROTATION | path exists) {
         open --raw $ROTATION | lines | where ($it | split row " " | first) not-in $paths
     } else { [] }
-    $kept ++ ($paths | each { $"($in) ($today)" }) | sort | to text | save --force $"($ROTATION).new"
-    mv --force $"($ROTATION).new" $ROTATION
+
+    $kept ++ ($paths | each { $"($in) ($today)" }) | sort | to text | save-atomic $ROTATION
     print $"audit: recorded ($paths | str join ' ') on ($today) in configs/secrets/keys/rotation.txt, dot sync commits it"
+
     let lab = $paths | where $it in $LAB_SOURCED
     if ($lab | is-not-empty) {
         print $"audit: the homelab copies ($lab | str join ' '): after dot sync, ask homelab-* for a sync"
@@ -221,13 +241,18 @@ export def audit-drilled []: nothing -> nothing { audit-rotated $DRILL }
 # A notification when the recovery drill is due, at most every REMIND_EVERY; unrecorded if none was shown.
 export def audit-remind []: nothing -> nothing {
     if not (secret-is-plaintext $WITNESS) { return }
+
     let drilled = rotations-recorded | get --optional $DRILL | default ""
     if $drilled != "" and (days-since $drilled) <= $MAX_DAYS.recovery-drill { return }
+
     let state = xdg state $REMIND_STATE
     if ($state | path exists) and (ls $state | get 0.modified) > ((date now) - $REMIND_EVERY) { return }
+
     let how = 'RECOVERY.md "Test it": unlock a scratch clone with the paper key, then dot secrets audit drilled'
     let body = $"last: ($drilled | default --empty never). ($how)"
+
     if not (notify secrets "Recovery drill due" $body) { return }
+
     mkdir ($state | path dirname)
     touch $state
 }

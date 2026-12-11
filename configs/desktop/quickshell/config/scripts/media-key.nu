@@ -30,6 +30,7 @@ def brightness-step [delta: int]: nothing -> nothing {
         ^flock -n -E 0 $lock $env.CURRENT_FILE _ddc-step $delta
         return
     }
+
     let sign = if $delta > 0 { "+" } else { "-" }
     brightnessctl -q -c backlight set $"($delta | math abs)%($sign)"
     if (backlight-percent) < 1 { brightnessctl -q -c backlight set 1% }
@@ -39,12 +40,15 @@ def brightness-step [delta: int]: nothing -> nothing {
 # The bar's player through the shell's media target; playerctl's first player while the shell is down or has none.
 def media-step [ipc_function: string, playerctl_verb: string, icon: string]: nothing -> nothing {
     let call = shell-call media $ipc_function | complete
+
     # anything but the handler's json (an older shell without the media target) falls back too
     let shown = if $call.exit_code == 0 { try { $call.stdout | from json | select icon title } catch { null } }
+
     if $shown != null {
         osd {icon: $shown.icon, message: $shown.title}
         return
     }
+
     let fallback = ^playerctl $playerctl_verb | complete
     if $fallback.exit_code != 0 { osd {icon: $icon, message: "No player"}; return }
     osd {icon: $icon, message: (^playerctl metadata title | complete | get stdout | str trim)}
@@ -55,18 +59,23 @@ def software-brightness-step [delta: int]: nothing -> nothing {
     let grading = dotfiles-repo | path join configs desktop color-grading scripts color-grading.py
     let sign = if $delta > 0 { "+" } else { "-" }
     let set = ^$grading set brightness $"($sign)($delta | math abs)" | complete
+
     if $set.exit_code != 0 { osd {icon: brightness, message: "No color grading"}; return }
+
     let percent = ^$grading get brightness | str trim | into int
     osd {icon: brightness, value: $percent, max: $SOFTWARE_BRIGHTNESS_MAX_PERCENT, progressText: $"($percent)%"}
 }
 
 def kbd-step [next_from: closure]: nothing -> nothing {
     let device = glob /sys/class/leds/*kbd_backlight*/brightness | get 0? | default "" | path dirname | path basename
+
     if $device == "" { osd {icon: keyboard-backlight-off, message: "No keyboard backlight"}; return }
+
     let current = brightnessctl -d $device -m get | into int
     let max = brightnessctl -d $device -m max | into int
     let next = do $next_from $current $max
     brightnessctl -q -d $device set $next
+
     if $next == 0 {
         osd {icon: keyboard-backlight-off, message: "Keyboard light off"}
     } else {
@@ -137,7 +146,9 @@ def "main kbd-backlight-toggle" []: nothing -> nothing { kbd-step {|current, max
 def "main _ddc-step" [delta: int]: nothing -> nothing {
     let monitor = hyprctl monitors -j | from json | where focused | get 0.name
     let current = ^$MONITOR_BRIGHTNESS get $monitor | complete | get stdout | str trim
+
     if $current !~ '^\d+$' { osd {icon: brightness, message: "No brightness control"}; return }
+
     let next = $current | into int | $in + $delta | [$in 100] | math min | [$in 1] | math max
     ^$MONITOR_BRIGHTNESS set $monitor $next
     osd {icon: brightness, value: $next}

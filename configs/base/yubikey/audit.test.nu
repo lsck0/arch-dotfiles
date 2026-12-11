@@ -18,7 +18,9 @@ def class-cases []: nothing -> nothing {
         [alloy/host api]
         [unknown/file ""]
     ]
+
     for c in $cases { assert equal (secret-class $c.path) $c.class $c.path }
+
     # no glob stands behind one that swallows it: a path made from it gets its own class
     for row in $CLASSES {
         let path = $row.glob | str replace --all "*" "x"
@@ -29,6 +31,7 @@ def class-cases []: nothing -> nothing {
 def declared-cases []: nothing -> nothing {
     let hosts = [pc notebook]
     let held = [wifi alloy/pc alloy/notebook initramfs-ssh/pc/sshkeydir/.ed25519.sk]
+
     let cases = [
         [name declared fails notes];
         ["held" [{module: a, entry: wifi} {module: a, entry: "alloy/{host}"}] [] 0]
@@ -37,9 +40,11 @@ def declared-cases []: nothing -> nothing {
         ["missing without a host" [{module: a, entry: samba}] [samba] 0]
         ["not backed up yet" [{module: a, entry: wazuh-enrollment-password}] [] 1]
     ]
+
     for c in $cases {
         let found = declared-findings $c.declared $hosts $held
         let fails = $found | where level == fail | get text | parse --regex 'keys/(?<path>[^,]+),' | get path
+
         assert equal $fails $c.fails $"($c.name): fails"
         assert equal ($found | where level == note | length) $c.notes $"($c.name): notes"
         assert equal ($found | where level == ok) [] $"($c.name): nothing to report as ok"
@@ -50,6 +55,7 @@ def declared-cases []: nothing -> nothing {
 def lab-sourced-cases []: nothing -> nothing {
     for path in $LAB_SOURCED { assert not equal (secret-class $path) "" $"($path) has no class" }
     assert equal (lab-sourced-findings $LAB_SOURCED) [] "lab-sourced: all held"
+
     let found = lab-sourced-findings ($LAB_SOURCED | where $it != samba-homelab)
     assert equal ($found | where level == fail | length) 1 "lab-sourced: a missing one"
     assert str contains $found.0.text samba-homelab "lab-sourced: names the missing key"

@@ -209,11 +209,13 @@ BorderSurface {
             text: root.app.toUpperCase() + (root.groupCount > 1 ? " x" + root.groupCount : "")
             elide: Text.ElideRight
           }
+
           Caption {
             id: dotText
             visible: parent.showDot
             text: "::"
           }
+
           Caption {
             id: timeText
             text: root.timeLabel
@@ -272,6 +274,7 @@ BorderSurface {
 
           Repeater {
             model: root.isRow ? [] : root.actions
+
             Button {
               variant: "chip"
               required property var modelData

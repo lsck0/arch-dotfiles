@@ -16,16 +16,19 @@ def main []: nothing -> nothing {
     let cache = xdg cache discord-openh264
     let core = desktop-core | get --optional core
     let asar = $core | default "" | path join discord_desktop_core core.asar
+
     if $core == null or not ($asar | path exists) { return }
     let name = open --raw $asar | parse --regex '(?<n>libopenh264-[0-9.]+-linux64\.[0-9]+\.so)' | get --optional 0.n
     if $name == null { return }
     let dest = xdg config discord discord_asset_cache openh264 $name
     if ($dest | path exists) { return }
     let sha = $PINS | get --optional $name
+
     if $sha == null {
         print --stderr $"Discord wants an unpinned openh264 ($name): add its sha256 to PINS in openh264-restore.nu"
         exit 1
     }
+
     let bz2 = $cache | path join $"($name).bz2"
     ^nu --no-config-file ($REPO | path join scripts dot.nu) internal fetch file $"($URL)/($name).bz2" $sha $bz2
     mkdir ($dest | path dirname)

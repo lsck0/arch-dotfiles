@@ -128,12 +128,15 @@ export def link [cfg: record] {
 # Fetches adblock lists windowless, never beside a running one (its quit goes over ipc); ends once both lists rewrite.
 export def lists-fetch [max_age_days: string] {
     if (process-running qutebrowser) { return }
+
     # the install chain's first try once ended at once with no lists: one retry, and the warning carries its stderr
     mut said = ""
+
     for _ in 1..$FETCH_TRIES {
         $said = lists-fetch-once
         if (lists-ready ($max_age_days | into int)) { return }
     }
+
     let why = if $said == "" { "" } else { $": ($said)" }
     log-warn $"qutebrowser: block lists not fetched, dot apply --user --force desktop/qutebrowser retries($why)"
 }
@@ -141,21 +144,25 @@ export def lists-fetch [max_age_days: string] {
 # One windowless fetch; its stderr's last lines when it ended before the lists were written, else empty.
 def lists-fetch-once []: nothing -> string {
     let before = lists-modified
+
     job spawn {
         let run = with-env {QT_QPA_PLATFORM: offscreen} {
             ^timeout $FETCH_TIMEOUT qutebrowser --nowindow ":adblock-update" $":cmd-later ($FETCH_QUIT_MS) quit" | complete
         }
         $run.stderr | lines | where $it !~ $FETCH_NOISE | last 3 | str join " / " | job send 0
     } | ignore
+
     mut said: any = null
     while $said == null and not (lists-written $before) {
         $said = try { job recv --timeout $FETCH_POLL } catch { null }
     }
+
     if $said == null {
         ps | where ppid == $nu.pid and name == "timeout" | each {|p| ^kill -TERM $p.pid } | ignore
         job recv | ignore
         return ""
     }
+
     $"($said)"
 }
 
@@ -164,6 +171,7 @@ def bar-knobs []: nothing -> record {
         foregroundContrast: $FOREGROUND_RATIO accentMinSaturation: $ACCENT_SATURATION_MIN accentMinValue: $ACCENT_VALUE_MIN
         textContrast: $TEXT_RATIO
     }
+
     $defaults | merge (open $BAR_THEME | get --optional palette | default {})
 }
 
@@ -176,6 +184,7 @@ def accent2-from [p: record, knobs: record, accent: list<float>, bg: list<float>
     let pool = [$p.c2 $p.c3 $p.c5 $p.c6]
         | each { vivify $knobs.accentMinSaturation $knobs.accentMinValue }
         | where {|c| (hue-apart $p.c1 $c) >= $URGENT_APART_MIN_DEG }
+
     if ($pool | is-empty) { $FALLBACK.accent2 | hex-to-rgb } else { accent2-pick $pool $accent $bg $ACCENT2_RATIO }
 }
 
@@ -183,12 +192,15 @@ def accent2-from [p: record, knobs: record, accent: list<float>, bg: list<float>
 def startpage-colors []: nothing -> record {
     let p = palette-rgb "qutebrowser startpage"
     if $p == null { return ($FALLBACK | rename --block { str uppercase }) }
+
     let knobs = bar-knobs
     let bg = $p.bg | condition-bg
+
     # text sits on the panel, a mix of surface and bg: readable on surface is readable on any mix of the two
     let surface = $bg | shade $STARTPAGE_SURFACE_SHADE
     let accent = accent-from $p $knobs
     let hex = {|c| $c | rgb-to-hex --prefix "#" }
+
     {
         BG: (do $hex $bg)
         SURFACE: (do $hex $surface)
@@ -203,6 +215,7 @@ def startpage-colors []: nothing -> record {
 def glass-percent [boost: float]: nothing -> int {
     let p = palette-rgb "qutebrowser startpage"
     let light = $p != null and ($p.bg | condition-bg | is-light)
+
     opacity-lift (if $light { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) $boost | $in * 100 | math round
 }
 
@@ -211,12 +224,14 @@ def chrome-colors []: nothing -> any {
     let p = palette-rgb "qutebrowser chrome"
     if $p == null { return null }
     let bg = $p.bg | condition-bg
+
     # alt rows and tabs are the lower-contrast surface: text readable on it is readable on bg too
     let alt = $bg | shade $CHROME_ALT_SHADE
     let fg = $p.fg | readable-on $alt
     let accent = accent-from $p (bar-knobs)
     let selection = $p.c8 | selection-pair $fg
     let hex = {|c| $c | rgb-to-hex --prefix "#" }
+
     {
         bg: (do $hex $bg)
         bg_alt: (do $hex $alt)
@@ -244,6 +259,7 @@ export def theme [cfg: record, wallpaper: string] {
     let chrome = chrome-colors
     let dest = xdg config qutebrowser startpage.html
     let font = font-load
+
     let startpage = file-render config/startpage.html $dest ({
         CACHE: (xdg cache)
         DATA: (xdg data)
@@ -255,6 +271,7 @@ export def theme [cfg: record, wallpaper: string] {
         SEARCH: ($cfg.search_url | default $SEARCH_DEFAULT | to json)
         METHOD: $cfg.search_method
     } | merge (startpage-colors)) --generated --then $reload
+
     [
         (if $chrome != null { file-text (xdg cache $CHROME_COLORS) ($chrome | to json --indent 2) --generated --then $reload })
         $startpage

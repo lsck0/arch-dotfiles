@@ -19,9 +19,11 @@ def enabled [field: string]: nothing -> bool {
 
 def sign-unsigned []: nothing -> nothing {
     let listed = sbctl-unsigned
+
     let extra = $SDBOOT_ESP_FILES | append (glob $"($UKI_DIR)/*.efi") | where {|f|
         ($f | path exists) and $f not-in $listed and not (^sbctl verify $f | str contains "is signed")
     }
+
     for file in ($listed ++ $extra) {
         print $"sbctl: signing ($file)"
         sbctl-quiet sign -s $file
@@ -39,6 +41,7 @@ def enroll [keys: string]: nothing -> nothing {
     if $keys == "own" and ($EVENT_LOG | path exists) {
         print "sbctl: enrolling own keys plus the TPM event log's option rom hashes, no Microsoft keys"
         let out = ^sbctl enroll-keys -t | complete
+
         # a machine without option roms has no hashes and -t refuses; nothing then needs microsoft's ca
         if $out.exit_code != 0 {
             print $out.stdout $out.stderr
@@ -49,6 +52,7 @@ def enroll [keys: string]: nothing -> nothing {
             print ("note: sbctl: own keys wanted but no TPM event log to read option rom hashes from, "
                 + "Microsoft's CA stays in db")
         }
+
         ^sbctl enroll-keys -m
     }
 }
@@ -58,21 +62,26 @@ export def secure-boot [keys: string]: nothing -> nothing {
         sign-unsigned
         return
     }
+
     if not (enabled "Setup Mode") {
         print ("note: sbctl: firmware not in Setup Mode and Secure Boot not enabled; "
             + "enable Setup Mode, then rerun dot apply")
         return
     }
+
     if not (sbctl-ready) { ^sbctl create-keys }
     sign-unsigned
+
     # efivarfs marks them immutable and enroll-keys then never writes PK; the firmware still guards them
     for var in (glob $"($EFIVARS)/{PK,KEK,db,dbx}-*") { ^chattr -i $var }
     enroll $keys
+
     if not (pk-enrolled) {
         error make {
             msg: "sbctl: enroll-keys ran but our PK is not in the PK variable (enroll failed or efivars locked)"
         }
     }
+
     print ("note: sbctl: keys enrolled and boot files signed. Check 'sbctl verify', enable Secure Boot in firmware, "
         + "reboot, rerun dot apply")
 }

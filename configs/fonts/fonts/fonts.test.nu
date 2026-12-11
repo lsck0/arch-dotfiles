@@ -21,11 +21,13 @@ def main [] {
         print "fonts.test: skipped, no fontconfig or Sarasa Gothic"
         return
     }
+
     let dir = mktemp --directory --tmpdir fonts-test.XXXXXX
     # fonts.conf alone as 50-user.conf loads it, the scan rule ahead as 45-*; an own cache, the system's lacks the rule
     mkdir ($dir | path join fontconfig conf.d)
     cp ($DIR | path join config fonts.conf) ($dir | path join fontconfig conf.d 50-dotfiles.conf)
     let conf = $dir | path join fonts.conf
+
     [
         '<?xml version="1.0"?>'
         '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">'
@@ -36,15 +38,18 @@ def main [] {
         $"<cachedir>($dir | path join cache)</cachedir>"
         '</fontconfig>'
     ] | to text | save $conf
+
     # root builds the system's cache without any user drop-in, and a font's genericfamily is fixed there
     mkdir ($dir | path join root)
     with-env {FONTCONFIG_FILE: $conf, XDG_CONFIG_HOME: ($dir | path join root)} { ^fc-cache }
+
     let failed = with-env {FONTCONFIG_FILE: $conf, XDG_CONFIG_HOME: $dir} {
         $CASES | each {|c|
             let got = ^fc-match $c.pattern family | split row "," | first
             if $got != $c.want { $"($c.pattern): ($got), want ($c.want)" }
         } | compact
     }
+
     rm --recursive $dir
     for line in $failed { print --stderr $"fonts.test: ($line)" }
     if ($failed | is-not-empty) { error make {msg: $"fonts.test: ($failed | length) fallbacks off"} }

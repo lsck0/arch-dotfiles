@@ -174,12 +174,14 @@ QtObject {
     var hits = (candidates || []).filter(function (c) { return String(c).indexOf(prefix) === 0 })
     if (hits.length === 0) return prefix
     var out = String(hits[0])
+
     for (let i = 1; i < hits.length; i++) {
       let c = String(hits[i])
       let n = 0
       while (n < out.length && n < c.length && out.charAt(n) === c.charAt(n)) n++
       out = out.slice(0, n)
     }
+
     return out
   }
 

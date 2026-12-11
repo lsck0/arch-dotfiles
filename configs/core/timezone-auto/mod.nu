@@ -16,9 +16,8 @@ export const options = {
 
 export def link [cfg: record] {
     [
-        (unit-file services/timezone-auto.service --values {DIR: $env.PWD})
-        (unit-timer timezone-auto.timer "Check the system timezone after boot" --startup 2min
-            --accuracy 5min --enable --now)
+        (unit-timer timezone-auto.timer "Check the system timezone after boot" --service --values {DIR: $env.PWD}
+            --startup 2min --accuracy 5min --enable --now)
     ]
 }
 

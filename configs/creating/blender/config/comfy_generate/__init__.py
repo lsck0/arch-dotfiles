@@ -41,6 +41,7 @@ def _image(path, colorspace):
 def _material(result, name):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
+
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = nodes["Principled BSDF"]
     coords = nodes.new("ShaderNodeTexCoord")
@@ -59,23 +60,29 @@ def _material(result, name):
 
     links.new(tex(result["albedo"], "sRGB", 300).outputs["Color"], bsdf.inputs["Base Color"])
     links.new(tex(result["roughness"], "Non-Color", 0).outputs["Color"], bsdf.inputs["Roughness"])
+
     normal_map = nodes.new("ShaderNodeNormalMap")
     normal_map.location = (-200, -300)
     links.new(tex(result["normal"], "Non-Color", -300).outputs["Color"], normal_map.inputs["Color"])
     links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
     coords.location, mapping.location = (-1100, 0), (-800, 0)
+
     return mat
 
 
 def _finish():
     if _job["thread"] is not None and _job["thread"].is_alive():
         return POLL_S
+
     scene = bpy.context.scene
     _job["thread"] = None
+
     if _job["error"]:
         scene.comfy_status = "failed: " + _job["error"]
         return None
+
     result = _job["result"]
+
     if _job["kind"] == "texture":
         mat = _material(result, "gen-" + os.path.basename(result["dir"]))
         for name in _job["targets"]:
@@ -131,6 +138,7 @@ class COMFY_OT_mesh(bpy.types.Operator):
         scene = context.scene
         image = bpy.path.abspath(scene.comfy_image) if scene.comfy_image else ""
         source = image if image and os.path.isfile(image) else scene.comfy_prompt
+
         scene.comfy_status = "generating mesh (minutes)..."
         _start("3d", [source])
         return {"FINISHED"}
@@ -149,6 +157,7 @@ class COMFY_PT_panel(bpy.types.Panel):
         layout.separator()
         layout.prop(scene, "comfy_image", text="Image")
         layout.operator(COMFY_OT_mesh.bl_idname, icon="MESH_MONKEY")
+
         if scene.comfy_status:
             layout.label(text=scene.comfy_status)
 
@@ -162,6 +171,7 @@ def register():
         name="Image", subtype="FILE_PATH", description="Reference image for a mesh; empty uses the prompt"
     )
     bpy.types.Scene.comfy_status = bpy.props.StringProperty(name="Status")
+
     for cls in CLASSES:
         bpy.utils.register_class(cls)
 

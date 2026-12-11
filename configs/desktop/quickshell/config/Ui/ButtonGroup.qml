@@ -20,11 +20,13 @@ Flow {
   readonly property int slack: {
     if (!fill || chips.count === 0) return 0
     var natural = spacing * (chips.count - 1)
+
     for (let i = 0; i < chips.count; i++) {
       let item = chips.itemAt(i)
       if (!item) return 0
       natural += item.implicitWidth
     }
+
     return Math.max(0, Math.floor(width - natural))
   }
 
@@ -47,11 +49,13 @@ Flow {
   Keys.priority: Keys.BeforeItem
   Keys.onPressed: function(event) {
     var from = Math.max(0, focusedIndex)
+
     if (event.key === Qt.Key_Left || event.text === "h") focusedIndex = Math.max(0, from - 1)
     else if (event.key === Qt.Key_Right || event.text === "l") focusedIndex = Math.min(options.length - 1, from + 1)
     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
       if (focusedIndex >= 0 && focusedIndex < options.length) root.changed(optionValue(options[focusedIndex]))
     } else return
+
     event.accepted = true
   }
 

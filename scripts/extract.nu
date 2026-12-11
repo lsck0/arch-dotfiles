@@ -12,13 +12,16 @@ const SEVENZIP_LINK_MODE = '(^|[\s_-])l[r-][w-][xsS-]'
 
 def entries-check [entries: table]: nothing -> nothing {
     if ($entries | is-empty) { error make {msg: "archive is empty"} }
+
     let unsafe = $entries | where {|e|
         let parts = $e.name | str replace --all '\' '/' | split row "/"
         $e.name == "" or $parts.0 == "" or ".." in $parts
     }
+
     if ($unsafe | is-not-empty) { error make {msg: $"unsafe archive path: ($unsafe.0.name)"} }
     let linked = $entries | where link
     if ($linked | is-not-empty) { error make {msg: $"links are not allowed in archives: ($linked.0.name)"} }
+
     let sizes = $entries.size | into filesize
     if ($entries | length) > $ENTRIES_MAX or ($sizes | any { $in > $FILE_MAX }) or ($sizes | math sum) > $TOTAL_MAX {
         error make {msg: "archive expansion exceeds safety limit"}
@@ -33,6 +36,7 @@ def --wrapped sevenzip [...args: string]: nothing -> string {
 
 def sevenzip-extract [archive: path, stage: path]: nothing -> nothing {
     if (which 7z | is-empty) { error make {msg: $"($archive): bsdtar cannot read it and 7z is not installed"} }
+
     sevenzip l -slt -- $archive | split row "\n----------\n" | get --optional 1 | default ""
     | split row "\n\n" | where $it != "" | each { lines | parse "{key} = {value}" | transpose -r -d }
     | each {|e| {
@@ -54,6 +58,7 @@ def stage-fill [archive: path, stage: path]: nothing -> nothing {
         let parsed = $rows | parse --regex $BSDTAR_ROW
         # a row the regex skips would also skip the size and count limits
         if ($parsed | length) != ($rows | length) { error make {msg: $"unreadable entries in the listing of ($archive)"} }
+
         $parsed
         | each {|e| {name: $e.name, size: $e.size, link: ($e.mode starts-with l or $e.name =~ " link to ")} }
         | into int size
@@ -63,6 +68,7 @@ def stage-fill [archive: path, stage: path]: nothing -> nothing {
             sevenzip-extract $archive $stage
         }
     }
+
     if (^find $stage "(" -type l -o -type f -links +1 ")" -print -quit | is-not-empty) {
         error make {msg: $"links are not allowed in archives: ($archive)"}
     }
@@ -82,10 +88,12 @@ def main [archive: path, destination?: path]: nothing -> nothing {
         rm --recursive --force $stage
         die $err.msg
     }
+
     let entries = ls --all $stage
     let roots = if ($entries | length) == 1 and $entries.0.type == dir { ls --all $entries.0.name } else { $entries }
     mkdir $dest
     if ($roots | is-not-empty) { mv ...$roots.name $dest }
     rm --recursive --force $stage
+
     print $dest
 }

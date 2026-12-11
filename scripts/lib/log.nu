@@ -11,6 +11,9 @@ const STREAM_TAIL_LINES = 5
 # a bounded process past its deadline gets TERM, and KILL this much later
 const BOUND_GRACE = 5sec
 const BOUND_MARK_LENGTH = 16
+# a timed-out module's job is killed before bounded and command-stream remove these; pipeline-apply prunes old ones
+export const BOUND_PREFIX = "dot-bound-"
+export const STREAM_PREFIX = "dot-stream-"
 const ERROR_AT = '\[(?<file>[^\]\s]+):(?<line>\d+):\d+\]'
 const ERROR_MARK = '^(x|\x{d7}) '
 
@@ -34,7 +37,9 @@ export def log-record [level: string, message: string, fields: record = {}]: not
         let prefix = if $level == "INFO" { "" } else { $"($level | str lowercase): " }
         print -e $"($env.LOG_TAG? | default dotfiles): ($prefix)($message)"
     }
+
     if ($env.DOT_RUN_FILE? | is-empty) { return }
+
     {
         time: (date now | format date "%+")
         level: $level
@@ -47,10 +52,13 @@ export def log-record [level: string, message: string, fields: record = {}]: not
 }
 
 export def log-debug [message: string, fields: record = {}]: nothing -> nothing { log-record DEBUG $message $fields }
+
 export def log-info [message: string, fields: record = {}]: nothing -> nothing { log-record INFO $message $fields }
+
 export def log-warn [message: string, fields: record = {}]: nothing -> nothing { log-record WARN $message $fields }
 # Something the person has to do, not a fault.
 export def log-note [message: string, fields: record = {}]: nothing -> nothing { log-record INFO $"note: ($message)" ($fields | merge {kind: note}) }
+
 export def log-err [message: string, fields: record = {}]: nothing -> nothing { log-record ERROR $message $fields }
 
 # Signals every process whose environment holds all of marks ("KEY=value"), setsid'd ones included, this nu excepted.
@@ -59,6 +67,7 @@ export def procs-kill [marks: list<string>, signal: string = "KILL"]: nothing ->
         let environ = try { open --raw $f | decode utf-8 | split row (char nul) } catch { [] }
         if ($marks | all {|m| $m in $environ }) { $f | path dirname | path basename }
     } | compact | where $it != ($nu.pid | into string)
+
     if ($pids | is-not-empty) { ^kill $"-($signal)" ...$pids | complete | ignore }
 }
 
@@ -66,8 +75,9 @@ export def procs-kill [marks: list<string>, signal: string = "KILL"]: nothing ->
 export def bounded [timeout: duration, body: closure]: nothing -> record {
     let mark = $"DOT_BOUND_(random chars --length $BOUND_MARK_LENGTH)"
     # a directory of its own (700): nobody else can make the marker appear
-    let private = mktemp --directory --tmpdir dot-bound-XXXXXX
+    let private = mktemp --directory --tmpdir $"($BOUND_PREFIX)XXXXXX"
     let fired = $private | path join fired
+
     let watchdog = job spawn {
         sleep $timeout
         touch $fired
@@ -75,6 +85,7 @@ export def bounded [timeout: duration, body: closure]: nothing -> record {
         sleep $BOUND_GRACE
         procs-kill [$"($mark)=1"] KILL
     }
+
     let run = try { {value: (with-env {$mark: "1"} { do $body }), error: null} } catch {|e| {value: null, error: $e.msg} }
     try { job kill $watchdog }
     let timed_out = $fired | path exists
@@ -86,13 +97,15 @@ export def bounded [timeout: duration, body: closure]: nothing -> record {
 
 # setsid and no stdin: a background command touching dot's pty is stopped for good. Past timeout its tree is killed.
 export def command-stream [tag: string, argv: list, timeout: duration]: nothing -> record {
-    let log = mktemp --tmpdir
+    let log = mktemp --tmpdir $"($STREAM_PREFIX)XXXXXX"
+
     let run = bounded $timeout {
         try {
             null | ^setsid --wait ...$argv o+e>| tee { save --force $log } | lines | each {|l| print -e $"($tag) | ($l)" } | ignore
             0
         } catch {|e| if $e.exit_code? == null { rm $log; $e.raw } else { $e.exit_code } }
     }
+
     let output = try { open --raw $log } catch { "" }
     rm --force $log
     {exit_code: $run.value, timed_out: $run.timed_out, output: $output, tail: ($output | lines | last $STREAM_TAIL_LINES | str join "\n")}
@@ -135,12 +148,15 @@ export def run-records [file: path]: nothing -> list<record> {
     let raw = try { open --raw $file } catch {|err| if ($file | path exists) { $err.raw } else { return [] } }
     # a newline first: decode reads a leading ff fe or fe ff as a byte order mark and the whole file as utf-16
     let lines = $raw | into binary | bytes add 0x[0a] | decode utf-8 | lines | where ($it | str trim) != ""
+
     # a json list answers a column with a list, never null: only a record is one
     let records = $lines | each {|l|
         try { let r = $l | from json; if ($r | describe | str starts-with record) and $r.level? != null and $r.msg? != null { $r } } catch { null }
     } | compact
+
     let bad = ($lines | length) - ($records | length)
     if $bad > 0 { log-warn $"($file): ($bad) unreadable lines skipped" }
+
     $records
 }
 
@@ -154,11 +170,14 @@ export def --env run-begin [name: string, --read-only]: nothing -> nothing {
     if $pointer != "" and ($pointer | path exists) and (open --raw $pointer | is-empty) { $env.DOT_RUN_FILE | save --force $pointer }
     let runs = runs-list
     let changing = $runs.files | where $it not-in $runs.read_only
+
     # two runs starting together prune the same files; the one that loses the race finds them gone mid-rm
     ($changing | drop $RUNS_KEEP) ++ ($runs.read_only | drop $RUNS_READ_ONLY_KEEP) | each {|f| try { rm --force $f } } | ignore
+
     # a run's side files (.failures, .install-failures) go with its log
     glob (runs-dir | path join "*failures") | where {|f| not ($f | str replace --regex '\.[a-z-]*failures$' '.jsonl' | path exists) }
         | each {|f| try { rm --force $f } } | ignore
+
     log-debug $"run ($name)" {kind: run, target: $name, read_only: $read_only}
 }
 
@@ -167,12 +186,15 @@ export def span [name: string, fields: record, body: closure]: nothing -> any {
     let id = random chars --length 8 | str lowercase
     let start = date now
     let base = {span: $id, parent: ($env.DOT_SPAN? | default ""), kind: span, target: $name} | merge $fields
+
     with-env {DOT_SPAN: $id} {
         log-record TRACE $"begin ($name)" ($base | insert phase begin)
         let result = try { {ok: true, value: (do $body)} } catch {|err| {ok: false, error: $err} }
         let ms = since-ms $start
+
         log-record TRACE $"end ($name)" ($base | merge {phase: end, ms: $ms, outcome: (if $result.ok { "ok" } else { "error" })})
         if not $result.ok { $result.error.raw }
+
         $result.value
     }
 }
@@ -182,8 +204,10 @@ export def error-brief [rendered: string, --root: path]: nothing -> string {
     let rows = $rendered | lines | str trim | where $it != ""
     let message = $rows | where $it =~ $ERROR_MARK | get --optional 0 | default ($rows | get --optional 0 | default "unknown error") | str replace --regex $ERROR_MARK "" | str trim --right --char "."
     let at = $rendered | parse --regex $ERROR_AT | where file != "<commandline>" | get --optional 0
+
     if $at == null { return $message }
     let file = if $root != null and ($at.file | str starts-with $"($root)/") { $at.file | path relative-to $root } else { $at.file }
+
     $"($file):($at.line): ($message)"
 }
 
@@ -192,6 +216,7 @@ export def run-journal []: nothing -> nothing {
     if ($env.DOT_RUN_FILE? | is-empty) or not ($env.DOT_RUN_FILE | path exists) { return }
     # a test's runs stay out of the machine's journal
     if ($env.DOT_NO_JOURNAL? | is-not-empty) { return }
+
     run-records $env.DOT_RUN_FILE | where {|r| (rank $r.level) >= (rank INFO) } | each {|r|
         [
             $"MESSAGE=($r.msg | str replace --all "\n" ' ')"

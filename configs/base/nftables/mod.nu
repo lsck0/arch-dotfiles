@@ -45,28 +45,35 @@ systemctl is-active -q fw-inbound.service fw-lockdown.service || systemctl start
 export def system [cfg: record] {
     # nft also arrives under wsl as docker's dependency, where windows owns the firewall
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+
     if not ($cfg.ssh_knock_window =~ $NFT_DURATION) {
         error make {msg: $"nftables: ssh_knock_window ($cfg.ssh_knock_window) is not an nft duration"}
     }
+
     if not ($cfg.ssh_rate =~ $NFT_RATE) {
         error make {msg: $"nftables: ssh_rate ($cfg.ssh_rate) is not an nft limit rate"}
     }
+
     let ssh = $cfg.deps."base/ssh"
     let knock = $ssh.knock
     let distinct = ($knock | uniq | length) == $KNOCK_LENGTH and ($knock | length) == $KNOCK_LENGTH
+
     if not $distinct or $ssh.port in $knock or ($knock | any { $in < 1 or $in > $PORT_MAX }) {
         error make {
             msg: $"nftables: base/ssh knock ($knock | to nuon) is not ($KNOCK_LENGTH) distinct ports other than sshd's"
         }
     }
+
     # without networkmanager no link is ever trusted: fail closed
     let policy = $cfg.deps?."base/networkmanager"?.untrusted_policy? | default lockdown-tor
+
     let inbound = {
         SSH_KNOCK_WINDOW: $cfg.ssh_knock_window, SSH_PORT: $ssh.port
         KNOCK_1: $knock.0, KNOCK_2: $knock.1, KNOCK_3: $knock.2, SSH_RATE: $cfg.ssh_rate
         PENTEST_LINKS: (if $cfg.pentest_listeners { $PENTEST_LINKS } else { "" })
         SSH_RULE_PREFIX: (if $ssh.server { $SSH_RULES_ON } else { $SSH_RULES_OFF })
     }
+
     # reload only on a changed ruleset (it empties knock and portal sets); a fw-egress start would cut this run
     [
         (file-copy scripts/fw-devtools-load.sh /usr/local/bin/fw-devtools-load --mode 755
@@ -96,9 +103,17 @@ export def system [cfg: record] {
     ]
 }
 
-# Declares a module's loopback Chrome DevTools port, so fw-devtools lets only the desktop owners connect to it.
-export def devtools-guard [name: string, port: int]: nothing -> any {
+# Declares a module's unauthenticated loopback port, so fw-devtools lets only the desktop owners connect to it;
+# --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone.
+export def devtools-guard [name: string, port: int, --backend: int, --backend-user: string]: nothing -> any {
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return null }
-    (file-text $"($DEVTOOLS_DIR)/($name).nft" $"add element inet fw_devtools ports { ($port) }\n"
+    let ports = [$port $backend] | compact | str join ", "
+    let proxy = if $backend == null { "" } else {
+        if ($backend_user | default "") !~ '^[a-z_][a-z0-9_-]*$' {
+            error make {msg: $"devtools-guard ($name): --backend needs a --backend-user"}
+        }
+        $"insert rule inet fw_devtools output oifname \"lo\" tcp dport ($backend) meta skuid ($backend_user) accept\n"
+    }
+    (file-text $"($DEVTOOLS_DIR)/($name).nft" $"add element inet fw_devtools ports { ($ports) }\n($proxy)"
         --then (unit-restart fw-devtools.service --reload --if-running))
 }

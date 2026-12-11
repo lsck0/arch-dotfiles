@@ -31,8 +31,10 @@ def decide [state: record]: nothing -> record {
     let links = do { ^nmcli -t -f TYPE,STATE,CON-PATH,DEVICE device } | complete | get stdout | lines
         | parse --regex '^(?<type>[^:]*):(?<state>[^:]*):(?<path>[^:]*):(?<dev>.*)$'
         | where type in $LINK_TYPES and state == connected
+
     if ($links | is-empty) or (user-tor) { return ($state | update retry_at null) }
     let trusted_links = if ($TRUSTED_NETWORK | path exists) { open --raw $TRUSTED_NETWORK | lines } else { [] }
+
     if ($links | all { $in.type not-in $MOBILE_TYPES and $in.dev in $trusted_links }) {
         if $state.last != $LAST_TRUSTED and (vpn-on) and not (try { ^$TOGGLE direct; true } catch { false }) {
             print --stderr "auto-vpn: switching to direct on a trusted network failed, retrying"
@@ -40,15 +42,20 @@ def decide [state: record]: nothing -> record {
         }
         return ($state | merge {last: $LAST_TRUSTED, retry_at: null})
     }
+
     let net = $links.path | str join " "
     let state = if $state.last != $net { {last: $net, attempts: 0, retry_at: ((date now) + $TRUST_WAIT)} } else { $state }
     let due = $state.retry_at == null or (date now) >= $state.retry_at
+
     if $state.attempts >= $RETRY_ATTEMPTS or not $due { return $state }
+
     if (vpn-on) or (try { ^$TOGGLE proton --keep-tor; true } catch { false }) {
         return ($state | merge {attempts: $RETRY_ATTEMPTS, retry_at: null})
     }
+
     let attempts = $state.attempts + 1
     let delay = [($RETRY_FIRST * (2 ** ($attempts - 1))) $RETRY_MAX] | math min
+
     $state | merge {attempts: $attempts, retry_at: (if $attempts < $RETRY_ATTEMPTS { (date now) + $delay })}
 }
 
@@ -59,13 +66,16 @@ def main []: nothing -> nothing {
         for line in (with-env {LC_ALL: C} { ^nmcli monitor err> /dev/null } | lines) { $line | job send 0 }
         $MONITOR_END | job send 0
     } | ignore
+
     # a start is no move onto a trusted network: a proton route already up there is the user's
     mut state = decide {last: $LAST_TRUSTED, attempts: 0, retry_at: null}
+
     loop {
         let message = if $state.retry_at == null { job recv } else {
             let wait = [($state.retry_at - (date now)) 1sec] | math max
             try { job recv --timeout $wait } catch { null }
         }
+
         if $message == $MONITOR_END { return }
         if $message == $CONNECTIVITY_FULL { $state = $state | merge {attempts: 0, retry_at: (date now)} }
         $state = decide $state

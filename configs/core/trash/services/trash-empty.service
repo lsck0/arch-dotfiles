@@ -4,5 +4,4 @@ Description=Empty user trash
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/trash-empty -f --trash-dir %h/.local/share/Trash @RETENTION_DAYS@
-ExecStart=/usr/bin/trash-empty -f --trash-dir /tmp/.Trash-%U @RETENTION_DAYS@
 SuccessExitStatus=0 1

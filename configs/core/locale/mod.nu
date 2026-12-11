@@ -70,6 +70,7 @@ export def console-keymap [layout: string, variant: string, current: string, map
     let want = {layout: ($layout | split row "," | first), variant: ($variant | split row "," | first | default --empty "-")}
     let rows = $map | lines | where not ($it =~ '^\s*(#|$)') | parse --regex '^(?<console>\S+)\s+(?<layout>\S+)\s+\S+\s+(?<variant>\S+)'
     | where layout == $want.layout and variant == $want.variant | get console
+
     if $current in $rows { $current } else { $rows | get --optional 0 }
 }
 
@@ -84,6 +85,7 @@ export def detect [cfg: record]: nothing -> record {
     let locale = env-file-load $LOCALE_CONF
     let console = env-file-load $VCONSOLE
     let regdom = env-file-load $REGDOM
+
     {
         lang: ($locale.LANG? | default null)
         formats: ($locale.LC_TIME? | default null)
@@ -104,9 +106,11 @@ export def system [cfg: record] {
     let keyboard = [$cfg.keyboard_layout ($cfg.keyboard_variant | default "") ($cfg.keyboard_options | default [] | str join ",")]
     let current = x11-keyboard
     let console_now = env-file-load $VCONSOLE | get --optional KEYMAP | default ""
+
     let console = if $cfg.keyboard_layout == null or not ($KBD_MODEL_MAP | path exists) { null } else {
         console-keymap $cfg.keyboard_layout ($cfg.keyboard_variant | default "") $console_now (open --raw $KBD_MODEL_MAP)
     }
+
     [
         (file-text /etc/locale.gen $locale_gen --generated --then [locale-gen])
         (if ($conf | is-not-empty) { file-text $LOCALE_CONF ($conf | to text) --generated })

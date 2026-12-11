@@ -27,6 +27,7 @@ def tz-current []: nothing -> string {
 def tunnel-up []: nothing -> any {
     let get = {|name| do { ^($TOGGLES | path join $"toggle-($name).nu") get } | complete | get stdout | str trim }
     let route = do $get route
+
     if $route not-in [direct offline] { return (if $route == "" { "route?" } else { $route }) }
     if (do $get vpn) != off { return vpn }
     null
@@ -46,13 +47,16 @@ def lookup []: nothing -> any {
 
 def tz-detect []: nothing -> any {
     let first = lookup
+
     let response = if $first != null and ($first.status == 429 or $first.status >= 500) {
         sleep $RETRY_DELAY
         lookup
     } else { $first }
+
     if $response == null { return null }
     let tz = if ($response.body | describe) =~ '^record' { $response.body.timezone? | default "" } else { "" }
     if $tz == "" { error make {msg: $"timezone-auto: ipinfo.io answered HTTP ($response.status) without a timezone"} }
+
     $tz
 }
 
@@ -70,6 +74,7 @@ def apply []: nothing -> nothing {
     if (suppressed) != null { return }
     let current = tz-current
     let want = tz-detect
+
     if $want == null or not (tz-valid $want) or $want == $current { return }
     ^timedatectl --no-ask-password set-timezone $want
     notify timezone "Timezone updated" $"($current) -> ($want)" | ignore
@@ -82,9 +87,11 @@ def "main apply" []: nothing -> nothing { apply }
 
 def "main status" []: nothing -> nothing {
     let reason = suppressed
+
     let detected = if $reason != null { $"\(($reason), no lookup\)" } else {
         try { tz-detect | default "(unavailable)" } catch { "(unavailable)" }
     }
+
     print $"current:  (tz-current)"
     print $"auto:     (if (disabled-flag | path exists) { 'disabled' } else { 'enabled' })"
     print $"detected: ($detected)"

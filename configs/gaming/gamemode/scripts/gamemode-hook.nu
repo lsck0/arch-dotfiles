@@ -62,6 +62,7 @@ def "main start" []: nothing -> nothing {
     units-stop (mark ollama) [$OLLAMA_SOCKET $OLLAMA]
     units-stop (mark comfyui) [$COMFYUI_SOCKET $COMFYUI_PROXY $COMFYUI] --user
     if not (admin) { return }
+
     if (split-lock-detect) {
         succeeds pkexec $SPLIT_LOCK_MITIGATE off | ignore
     } else {

@@ -2,11 +2,10 @@ use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
 # grafana-alloy-bin, Grafana's own build: Arch's grafana-alloy lacks journal support, which loki.source.journal needs.
-export const meta = {secrets: ["alloy/{host}"]}
-
-# only where an owner logs in: it pushes to the owner's lab alone
-export def packages [cfg: record]: nothing -> record {
-    {pacman: (if (profile-owner) { [grafana-alloy-bin] } else { [] })}
+export const meta = {
+    secrets: ["alloy/{host}"]
+    # it pushes to the owner's lab alone
+    owner_packages: {pacman: [grafana-alloy-bin]}
 }
 
 # desktop-metrics' textfile, made only where alloy pushes: the user half runs only when it exists
@@ -23,9 +22,11 @@ const ETC = "/etc/alloy"
 export def system [cfg: record] {
     let host = sys host | get hostname
     let credential = system-secret alloy $host
+
     if not ($UNIT_FILE | path exists) or $host not-in $HOMELAB.push.desktops { return [] }
     # root-only; systemd hands it to the service as a credential, so the alloy user never reads a file of its own
     let secret = $ETC | path join push-password
+
     # a run with locked secrets is handed no credential: the password the last run wrote stays, the push not undone
     let password = if ($credential | path exists) {
         open --raw $credential | str trim | split row ":" | skip 1 | str join ":"
@@ -36,9 +37,11 @@ export def system [cfg: record] {
     } else {
         null
     }
+
     if $password == null { return [] }
     let args = $ETC | path join dotfiles.env
     let restart = unit-restart $UNIT --if-running
+
     [
         (file-text $secret $password --mode "600" --then $restart)
         (file-text $args $ARGS --then $restart)
@@ -48,8 +51,7 @@ export def system [cfg: record] {
         (ac-power-rules alloy $UNIT)
         (file-copy config/node-textfile.conf $TMPFILES --then [systemd-tmpfiles --create $TMPFILES])
         (file-copy scripts/desktop-metrics.nu $METRICS_BIN --mode 755)
-        (unit-file services/desktop-metrics.service)
-        (unit-timer desktop-metrics.timer "Desktop health metrics every 5 minutes (system half)" --boot 2min
+        (unit-timer desktop-metrics.timer "Desktop health metrics every 5 minutes (system half)" --service --boot 2min
             --every 5min --enable --now)
         (file-render config/config.alloy ($ETC | path join config.alloy)
             {HOST: $host, PROMETHEUS: $HOMELAB.push.prometheus, LOKI: $HOMELAB.push.loki, TEXTFILE: $TEXTFILE_DIR}
@@ -62,8 +64,7 @@ export def system [cfg: record] {
 export def link [cfg: record] {
     if not ($TEXTFILE_DIR | path exists) or not ($METRICS_BIN | path exists) { return [] }
     [
-        (unit-file services/desktop-metrics-user.service)
-        (unit-timer desktop-metrics-user.timer "Desktop health metrics every 5 minutes (user half)" --startup 2min
-            --every 5min --enable --now)
+        (unit-timer desktop-metrics-user.timer "Desktop health metrics every 5 minutes (user half)" --service
+            --startup 2min --every 5min --enable --now)
     ]
 }

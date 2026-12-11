@@ -2,6 +2,7 @@
 # Every argument reaches the namespace as typed, nothing evaluated, run.sh passes only plain environment values.
 
 use std/assert
+use checks.nu [stubs-save]
 use ../../../scripts/launchers.test.nu [hostile]
 
 const HERE = path self .
@@ -37,15 +38,13 @@ def main [] {
     let work = mktemp --directory
     let marker = $work | path join evaluated
     let bin = $work | path join bin
-    mkdir $bin
-    for stub in ($STUBS | transpose name text) {
-        $"($stub.text)\n" | save ($bin | path join $stub.name)
-        chmod +x ($bin | path join $stub.name)
-    }
+    stubs-save $bin $STUBS
+
     for name in [yt-dlp mpv-stream] { cp $SHIM ($bin | path join $name) }
     let args = hostile $marker
     let print_args = [/usr/bin/printf '%s\n']
     let stubbed = {PATH: $"($bin):/usr/bin", SUDO_USER: (^id -un | str trim)}
+
     try {
         with-env $stubbed {
             passed-check run.sh (^$RUN ...$print_args ...$args | complete) $args $marker
@@ -62,15 +61,19 @@ def main [] {
             let command = $bin | path join command
             $"#!/bin/sh\ntouch ($ran)\n" | save $command
             chmod +x $command
+
             let log = $work | path join ip.log
             let down = with-env {STUB_DOWN: "1", STUB_LOG: $log} { ^$RUN $command | complete }
             let asked = open --raw $log | lines
+
             assert ($down.exit_code != 0 and not ($ran | path exists)) "run.sh ran a command with the namespace down"
             assert ($"-n ($NS) link show wg-($NS)" in $asked and not ($asked | any { $in starts-with "netns exec" })) (
                 $"run.sh did not check the link before entering: ip calls ($asked | to nuon)")
+
             rm $log
             let up = with-env {STUB_LOG: $log} { ^$RUN $command | complete }
             assert ($up.exit_code == 0 and ($ran | path exists)) $"the command stub did not run with the namespace up: ($up.stderr)"
+
             let direct = with-env {SUDO_USER: ""} { ^$RUN ...$print_args reached | complete }
             assert ($direct.exit_code != 0 and $direct.stdout == "") "run.sh ran a command without sudo"
 
@@ -89,5 +92,6 @@ def main [] {
         rm --recursive --force $work
         error make {msg: $err.msg}
     }
+
     rm --recursive --force $work
 }

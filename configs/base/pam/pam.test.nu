@@ -34,9 +34,11 @@ def homed-cases [] {
     let dropped = system-auth-lines $SYSTEM_AUTH
     assert equal $dropped ($SYSTEM_AUTH | where not ($it =~ pam_systemd_home)) "stock: homed lines stay"
     assert equal (system-auth-lines $dropped) $dropped "stock: second pass changed it"
+
     # an own jump over the homed line: dropping it would move where the jump lands
     let crossing = $SYSTEM_AUTH | insert 1 "auth       [success=2 default=ignore]  pam_localuser.so"
     assert equal (system-auth-lines $crossing) $crossing "a jump across a homed line: the stack changed"
+
     # a jump counts its own type's lines only: this one skips account's pam_unix, not password's homed line after it
     let other = $SYSTEM_AUTH | insert 8 "account    [success=1 default=ignore]  pam_localuser.so"
     assert equal (system-auth-lines $other | where $it =~ pam_systemd_home) [] "an account jump kept a homed line"
@@ -49,6 +51,7 @@ def logins-cases [] {
         "locked:x:1001:1001::/home/locked:/usr/bin/false" "guest:x:1002:1002::/home/guest:/bin/sh"
         "nobody:x:65534:65534::/:/usr/bin/nologin" ""
     ] | str join "\n"
+
     assert equal (passwd-human-logins $passwd) [luca guest] "human logins"
     assert equal (passwd-human-logins "") [] "an empty passwd has logins"
 }
@@ -56,9 +59,11 @@ def logins-cases [] {
 def main [] {
     homed-cases
     logins-cases
+
     let line = u2f-line "pam://lsck0"
     let older = $STOCK | insert 2 "auth       sufficient pam_u2f.so cue origin=pam://old appid=pam://old"
     let with_finger = sudo-lines $STOCK true $line true
+
     let cases = [
         [what before u2f fprint order];
         ["key and finger" $STOCK true true [pam_succeed_if.so pam_u2f.so pam_fprintd.so include:system-auth]]
@@ -68,15 +73,19 @@ def main [] {
         ["the finger unenrolled since" $with_finger true false [pam_succeed_if.so pam_u2f.so include:system-auth]]
         ["an older key line replaced" $older true true [pam_succeed_if.so pam_u2f.so pam_fprintd.so include:system-auth]]
     ]
+
     for c in $cases {
         let once = sudo-lines $c.before $c.u2f $line $c.fprint
         let order = auth-order $once
+
         assert equal $order $c.order $"($c.what): auth order ($order | to nuon), wants ($c.order | to nuon)"
         assert not ($once | any { $in =~ nouserok }) $"($c.what): nouserok in the stack"
         assert (not $c.u2f or $line in $once) $"($c.what): the key line is not the module's"
+
         let gate = $once | where $it =~ pam_succeed_if | first
         assert ($gate =~ '^auth\s+requisite\s' and ($gate | str contains "tty =~ ?*")) $"($c.what): terminal gate is ($gate)"
         assert ($once | any { $in =~ '^account\s+include\s+system-auth' }) $"($c.what): account stack lost"
+
         let twice = sudo-lines $once $c.u2f $line $c.fprint
         assert equal $twice $once $"($c.what): second pass changed ($once | to nuon) to ($twice | to nuon)"
     }

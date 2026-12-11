@@ -11,9 +11,11 @@ def profiles-ini []: nothing -> path { xdg config thunderbird profiles.ini }
 
 export def link [cfg: record] {
     if (which thunderbird | is-empty) { return [] }
+
     let ini = profiles-ini
     if not ($ini | path exists) { return [(step profile-create)] }
     let colors = xdg cache wal colors-thunderbird.css
+
     mozilla-profiles $ini | each {|dir|
         [
             (file-copy config/userChrome.css ($dir | path join chrome userChrome.css))
@@ -27,9 +29,11 @@ export def profile-create [] { mozilla-profile-create thunderbird (profiles-ini)
 # user.js's ui.systemUsesDarkTheme tracks the palette: content under a light wallust theme is not told it is dark
 export def theme [cfg: record, wallpaper: string] {
     if (which thunderbird | is-empty) { return [] }
+
     let font = mozilla-chrome-font
     let p = palette-load
     let dark = if $p != null and $p.light == "1" { 0 } else { 1 }
+
     mozilla-profiles (profiles-ini) | each {|dir|
         [
             (file-text ($dir | path join chrome dotfiles-font.css) $font --generated)

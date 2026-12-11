@@ -30,6 +30,7 @@ BarWidget {
     if (!entry) return []
     return Audio.nodes.filter(n => n && n.isStream && n.isSink && String(n.name || "").toLowerCase() === entry)
   }
+
   readonly property var volumeStream: playerStreams.length > 0 ? playerStreams[0] : null
   readonly property bool mprisVolume: player !== null && player.volumeSupported && player.canControl
     && String(player.dbusName).indexOf("plasma-browser-integration") === -1
@@ -45,6 +46,7 @@ BarWidget {
       player.volume = v
       return
     }
+
     for (const stream of playerStreams) {
       if (!stream.audio) continue
       stream.audio.volume = v
@@ -62,6 +64,7 @@ BarWidget {
       }
       return
     }
+
     const muted = !playerMuted
     for (const stream of playerStreams)
       if (stream.audio) stream.audio.muted = muted
@@ -198,6 +201,7 @@ BarWidget {
       // a sample only when the bar moves half a pixel or the clock a second, so the fill glides, no rebind per frame
       FrameAnimation {
         running: panel.visible && root.playing && root.player.positionSupported && !seek.dragging
+
         onTriggered: {
           var p = root.player.position
           var px = root.length > 0 ? Math.abs(p - root.position) * seek.width / root.length : 0
@@ -207,10 +211,12 @@ BarWidget {
 
       ParallelAnimation {
         id: trackIn
+
         NumberAnimation {
           target: trackRow; property: "opacity"; from: 0.25; to: 1
           duration: Style.motion.base; easing.type: Style.motion.fastEasing
         }
+
         NumberAnimation {
           target: trackShift; property: "x"; from: Style.motion.travel; to: 0
           duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter
@@ -298,6 +304,7 @@ BarWidget {
             layer.enabled: Style.fx.glow > 0
             layer.effect: Glow {}
           }
+
           Label {
             width: parent.width
             text: root.artist
@@ -305,6 +312,7 @@ BarWidget {
             color: Colors.menu.text
             elide: Text.ElideRight
           }
+
           Label {
             width: parent.width
             text: root.album
@@ -360,6 +368,7 @@ BarWidget {
             caption: true
             font.features: { "tnum": 1 }
           }
+
           Label {
             anchors.right: parent.right
             text: Util.clock(root.length)
@@ -418,8 +427,10 @@ BarWidget {
           foreground: root.player && root.player.loopState !== MprisLoopState.None
             ? MediaState.accentText : Colors.menu.text
           visible: root.player !== null && root.player.loopSupported
+
           onClicked: {
             if (!root.player) return
+
             switch (root.player.loopState) {
             case MprisLoopState.None: root.player.loopState = MprisLoopState.Playlist; break
             case MprisLoopState.Playlist: root.player.loopState = MprisLoopState.Track; break

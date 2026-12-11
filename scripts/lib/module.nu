@@ -8,7 +8,7 @@ export use secrets.nu [secret-is-plaintext secret-path secret-seed-guard secret-
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
 use state.nu [nu-bin LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
 # what a module may read of the engine's state, and the text and file primitives
-export use state.nu [xdg cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
+export use state.nu [xdg command-exists cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
 
 export const DECL_KEYS = [kind target source content mode generated inplace edits state now argv creates key done undo requires then network timeout]
@@ -30,6 +30,11 @@ const UDEV_RULES_DIR = "/etc/udev/rules.d"
 const AC_RULES_PRIORITY = "99"
 const AC_SUPPLY_MATCH = 'SUBSYSTEM=="power_supply", ATTR{type}=="Mains"'
 const AC_SYSTEMCTL = "/usr/bin/systemctl --no-block"
+# unit-sandbox's drop-in: no home, read-only system, no privilege gain, kernel and cgroup state untouchable
+const SANDBOX = [
+    ProtectSystem=strict ProtectHome=yes PrivateTmp=yes NoNewPrivileges=yes ProtectKernelTunables=yes ProtectKernelLogs=yes
+    ProtectKernelModules=yes ProtectControlGroups=yes RestrictSUIDSGID=yes RestrictRealtime=yes LockPersonality=yes
+]
 
 def decl [kind: string, target: string, fields: record]: nothing -> record {
     {
@@ -42,9 +47,11 @@ def decl [kind: string, target: string, fields: record]: nothing -> record {
 export def xwayland-scale-for [cfg: record]: nothing -> int {
     let form_factor = $env.FORM_FACTOR? | default ""
     let compositor = $cfg.deps? | default {} | values | where {|d| "xwayland_scale" in ($d | columns) } | get --optional 0
+
     if $compositor == null { return (display-xwayland-scale $form_factor) }
     let monitors = $compositor.monitors? | default []
     let main = $compositor.main_monitor? | default (monitors-main $monitors)
+
     $compositor.xwayland_scale | default (monitors-xwayland-scale $monitors $main $form_factor)
 }
 
@@ -71,7 +78,8 @@ export def unit-dir []: nothing -> path {
     if (layer-is-system) { "/etc/systemd/system" } else { xdg config systemd user }
 }
 
-# Copies src to dest as a managed file; --then runs once dest changed (a restart, a reload); --in-place as file-text.
+# Copies src to dest as a managed file; --then runs once dest changed, or was removed once undeclared (a restart, a
+# reload); --in-place as file-text.
 export def file-copy [src: path, dest: path, --mode: string = $MODE_FILE, --in-place, --then: list<string> = []]: nothing -> record {
     decl file $dest {source: (module-path $src), mode: $mode, inplace: $in_place, then: $then}
 }
@@ -132,6 +140,7 @@ export def agents-installed []: nothing -> list<string> {
 # Links each skill dir under root into the skills dir of every installed agent harness.
 export def skills-link [root: path]: nothing -> list<record> {
     let dirs = skill-dirs $root
+
     agents-installed | each {|agent|
         let home = $AGENT_HOMES | get $agent
         $dirs | each {|d| file-link $d ($nu.home-dir | path join $home skills ($d | path basename)) }
@@ -142,10 +151,12 @@ export def skills-link [root: path]: nothing -> list<record> {
 export def sync-link [live: path, synced: path, who: string, --same]: nothing -> nothing {
     if ($live | path type) == symlink or not ($synced | path exists) { return }
     let empty = not ($live | path exists) or (ls $live | is-empty)
+
     if not $empty and not ($same and (^diff -rq $live $synced | complete).exit_code == 0) {
         print $"note: ($who): ($live) holds data: merge it into ($synced) by hand, then dot apply links it"
         return
     }
+
     rm --recursive --force $live   # absent, empty or identical to the synced copy, checked above
     mkdir ($live | path dirname)
     ^ln -s $synced $live
@@ -184,6 +195,7 @@ export def desktop-set [values: record]: string -> string {
     let set = $values | items {|key, value| {prefix: $"($key)=", line: $"($key)=($value)"} }
     let edited = $group | each {|line| $set | where {|s| $line | str starts-with $s.prefix } | get --optional 0.line | default $line }
     let added = $set | where {|s| not ($group | any { str starts-with $s.prefix }) } | get line
+
     $lines | take $start | append $added | append $edited | append ($lines | skip ($start + ($group | length)))
     | to text
 }
@@ -197,6 +209,7 @@ def mcp-gated [name: string]: any -> any {
     # headers through the environment, which only the owner reads, not argv, which every local user does
     let headers = $spec.headers? | default {}
     let environment = $spec.env? | default {} | set-nonempty MCP_GATE_HEADERS (if ($headers | is-not-empty) { $headers | to json -r })
+
     {type: stdio, command: python3, args: $args} | set-nonempty env $environment
 }
 
@@ -207,6 +220,7 @@ def mcp-form [agent: string]: any -> any {
     # a headersHelper is a command Claude Code runs for its headers
     if $spec.headersHelper? != null { return null }
     let stdio = $spec.type? in [null stdio]
+
     match $agent {
         gemini => (if $stdio { $spec | reject --optional type } else { $spec })
         copilot => ($spec | upsert type (if $stdio { "local" } else { $spec.type }) | upsert tools ["*"])
@@ -217,6 +231,7 @@ def mcp-form [agent: string]: any -> any {
 # Registers MCP servers (name -> spec, null drops) with every agent; hermes gets a json, as it rewrites its own yaml.
 export def mcp-servers [servers: record]: nothing -> list<record> {
     let home = $nu.home-dir
+
     [
         [agent file key];
         [claude ($home | path join .claude.json) [mcpServers]]
@@ -228,6 +243,7 @@ export def mcp-servers [servers: record]: nothing -> list<record> {
             let form = $spec | mcp-gated $name | mcp-form $t.agent
             if $form != null or $t.agent == hermes { json-set ($t.key | append $name) $form } else { json-delete ($t.key | append $name) }
         }
+
         # the specs may carry a token, and only Claude Code keeps its own file private
         json-merge $t.file $edits --then (if $t.agent == claude { [] } else { [chmod "600" $t.file] })
     }
@@ -248,6 +264,7 @@ export def mcp-npm [name: string, dir: path, prefix: path, --ignore-scripts]: no
     let lock = $dir | path join package-lock.json
     let node_modules = $prefix | path join node_modules
     let flags = if $ignore_scripts { [--ignore-scripts] } else { [] }
+
     [
         (file-copy ($dir | path join package.json) ($prefix | path join package.json))
         (file-copy $lock ($prefix | path join package-lock.json))
@@ -270,6 +287,7 @@ export def mcp-uvx [
     let key = $"($pkg)@($frozen)" + (if $python == null { "" } else { $"-py($python)" })
     let flags = if $python == null { [] } else { [--python $python] }
     let spec = mcp-stdio $entry ($argv | skip 1) $env_vars $gate
+
     [(exec $"($name) venv" [sh -c $MCP_VENV_BUILD $dir $frozen $pkg $module $argv.0 ...$flags] --creates ($dir | path join bin python) --key $key --undo [rm -rf $dir] --network)]
     | append (mcp-servers {$name: $spec})
 }
@@ -284,6 +302,7 @@ export def mcp-compat [name: string, pins: list<string>]: nothing -> record {
     let dir = xdg data mcp-compat $name
     let version = $"($MCP_COMPAT_FROZEN)-py($py)-($pins | str join '_' | hash sha256 | str substring 0..<8)"
     let python = $dir | path join bin python
+
     {
         python: $python
         decl: (exec $"mcp-compat ($name)" [sh -c $MCP_COMPAT_BUILD $dir $MCP_COMPAT_FROZEN ...$pins] --creates $python --key $version --undo [rm -rf $dir] --network)
@@ -307,11 +326,13 @@ export def unit-file [src: path, --name: string, --values: record, --enable, --n
 export def ac-power-rules [name: string, ...units: string]: nothing -> record {
     if not (layer-is-system) { error make {msg: $"ac-power-rules ($name): udev rules are system layer only"} }
     let rule = {|online: int, verb: string| $"($AC_SUPPLY_MATCH), ATTR{online}==\"($online)\", RUN+=\"($AC_SYSTEMCTL) ($verb) ($units | str join ' ')\"" }
+
     let text = [
         $"# ($units | str join ' ') on mains only \(ConditionACPower\): stopped on battery, started again at the plug-in"
         (do $rule 0 stop)
         (do $rule 1 start)
     ]
+
     file-text ($UDEV_RULES_DIR | path join (ac-power-rules-name $name)) ($text | append "" | str join "\n") --then (udev-reload)
 }
 
@@ -320,26 +341,37 @@ def ac-power-rules-name [name: string]: nothing -> string {
 }
 
 # A .timer like unit-file: --calendar adds Persistent=true, --every is OnUnitActiveSec, --ac-power: off on battery.
+# --service also installs services/<stem>.service, rendered with --values.
 export def unit-timer [
     name: string, description: string, --calendar: string, --boot: string, --startup: string, --every: string
-    --delay: string, --accuracy: string, --ac-power, --enable, --now
+    --delay: string, --accuracy: string, --ac-power, --enable, --now, --service, --values: record
 ]: nothing -> list<record> {
     let stem = $name | str replace --regex '\.timer$' ''
+
     let ac = if not $ac_power { [] } else {
         [
             $"# mains only: (ac-power-rules-name $stem) stops it on battery and starts it at the plug-in, where Persistent= catches up"
             "ConditionACPower=true"
         ]
     }
+
     let keys = [
         [OnCalendar $calendar] [OnBootSec $boot] [OnStartupSec $startup] [OnUnitActiveSec $every]
         [Persistent (if $calendar != null { "true" })] [RandomizedDelaySec $delay] [AccuracySec $accuracy]
     ]
+
     let timer = $keys | where {|kv| $kv.1 != null } | each {|kv| $"($kv.0)=($kv.1)" }
     let text = ["[Unit]" $"Description=($description)" ...$ac "" "[Timer]" ...$timer "" "[Install]" "WantedBy=timers.target"]
     let file = file-text (unit-dir | path join $name) ($text | append "" | str join "\n")
     let rules = if $ac_power { [(ac-power-rules $stem $name)] } else { [] }
-    [$file] ++ $rules ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
+    let service = if $service { unit-file $"services/($stem).service" --values $values } else { [] }
+
+    $service ++ [$file] ++ $rules ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
+}
+
+# The SANDBOX drop-in <unit>.d/sandbox.conf; a unit needing ProtectHome=tmpfs or read-only keeps its block inline.
+export def unit-sandbox [unit: string, --then: list<string> = []]: nothing -> record {
+    file-text (unit-dir | path join $"($unit).d" sandbox.conf) (["[Service]" ...$SANDBOX ""] | str join "\n") --then $then
 }
 
 # Whether the layer's systemd knows unit; a template instance (foo@bar.service) checks its template.
@@ -397,6 +429,7 @@ export def desktop-exec [id: string, cmd: string, --command: string, --args: lis
     let prefix = if ($vars | is-empty) { [] } else { [env ...$vars] }
     let exec = [...$prefix ($command | default $cmd) ...$args] | str join " " | str replace --all "$" "$$"
     let pattern = '(?m)^Exec=' + ($cmd | regex-escape) + '( |$)'
+
     desktop-override $id { str replace --all --regex $pattern ($"Exec=($exec)" + '${1}') }
 }
 
@@ -467,6 +500,7 @@ export def group-system [group: string, ...members: string]: nothing -> record {
     # a package's own line (kismet's gid 315) stands: ours would sort first, win, and warn of the conflict each run
     let declare = if (group-packaged $group) { [] } else { [$"g ($group) -"] }
     let lines = $declare ++ ($members | each { $"m ($in) ($group)" })
+
     file-text $file ($lines | to text) --then [systemd-sysusers $file]
 }
 
@@ -495,13 +529,16 @@ export def group-admins [group: string]: nothing -> record {
 export def user-hook [name: string, script: path, --watch: list<string>, --permanent, --no-brake]: nothing -> list<record> {
     if (layer-is-system) { error make {msg: $"user-hook ($name): a user-layer helper, its --then starts a user unit"} }
     let dir = unit-dir
+
     let path_unit = [
         "[Unit]" $"Description=($HOOK_WATCH_PREFIX) ($name) hook" "" "[Path]"
     ] ++ ($watch | each { $"PathChanged=($in)" }) ++ ["" "[Install]" "WantedBy=default.target"]
+
     let install = if $permanent { "\n[Install]\nWantedBy=default.target\n" } else { "" }
     let brake = if $no_brake { "" } else { $HOOK_BRAKE }
     let settle = if $no_brake { "" } else { $HOOK_SETTLE }
     let service = $"[Unit]\nDescription=($HOOK_RUN_PREFIX) ($name) hook\n($brake)\n[Service]\nType=oneshot\n($settle)ExecStart=(module-path $script)\n($install)"
+
     [
         (file-text ($dir | path join $"($name).path") ($path_unit | to text))
         (file-text ($dir | path join $"($name).service") $service --then [systemctl --user start --no-block $"($name).service"])

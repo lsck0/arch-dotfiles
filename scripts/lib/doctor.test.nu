@@ -8,6 +8,7 @@ const UUID = "39244fe4-3a83-414e-aa5e-f1a17f10057d"
 
 def luks-cases []: nothing -> nothing {
     let root = $"rd.luks.name=($UUID)=root root=/dev/mapper/root rw"
+
     let cases = [
         [name cmdline missing wants];
         ["no luks root" "root=/dev/nvme0n1p2 rw" [] []]
@@ -17,9 +18,11 @@ def luks-cases []: nothing -> nothing {
         ["tpm2 asked and missed" $"($root) rd.luks.options=tpm2-device=auto,tries=0" [TPM2] ["no TPM2 token"]]
         ["a miss nobody asked for" $"($root) rd.luks.options=fido2-device=auto" [TPM2] []]
     ]
+
     for c in $cases {
         let got = luks-reports $c.cmdline $c.missing
         assert equal ($got | length) ($c.wants | length) $"luks ($c.name): ($got | to nuon)"
+
         for pair in ($got | zip $c.wants) {
             assert ($pair.0.level == "note" and ($pair.0.text | str contains $pair.1)) $"luks ($c.name): ($pair.0 | to nuon) lacks ($pair.1)"
         }
@@ -42,6 +45,7 @@ def crash-cases [dir: path]: nothing -> nothing {
 def packages-cases []: nothing -> nothing {
     let built = "2026-11-14T03:00:00+00:00" | into datetime
     let after = "new-tool 2026-11-15T12:00:00+00:00"
+
     let cases = [
         [name missing recorded built levels];
         ["nothing missing" [] [$after] $built [ok]]
@@ -51,10 +55,12 @@ def packages-cases []: nothing -> nothing {
         ["one awaited, one not" [htop new-tool] [$after] $built [todo note]]
         ["a record of a name installed since" [htop] [$after] $built [todo]]
     ]
+
     for c in $cases {
         let got = packages-reports $c.missing $c.recorded $c.built
         assert equal ($got | get level) $c.levels $"packages ($c.name): ($got | to nuon)"
     }
+
     let mixed = packages-reports [htop new-tool] [$after] $built
     assert (($mixed.0.text | str contains htop) and not ($mixed.0.text | str contains new-tool)) $"packages: the todo names an awaited package: ($mixed.0.text)"
     assert ($mixed.1.text | str contains new-tool) $"packages: the note lacks the awaited name: ($mixed.1.text)"
@@ -69,6 +75,7 @@ def units-cases []: nothing -> nothing {
         ["a systemd-run --unit name" "run-backup.service" true]
         ["a pid scope without its instance" "run-p3772105.scope" true]
     ]
+
     for c in $cases {
         assert equal ([$c.unit] | units-owned | is-not-empty) $c.owned $"units ($c.name)"
     }
@@ -79,6 +86,7 @@ def lines-cases []: nothing -> nothing {
         [level check text];
         [ok failures "none"] [todo config "apply pending"] [note luks "no token"] [FAIL units "failed: a"] [ok units "fine"]
     ]
+
     let got = doctor-lines $records
     assert equal ($got | first 5 | each { split row " " | first }) [FAIL todo note ok ok] "lines: what needs action comes first"
     assert equal ($got | get 3) "ok    failures   none" "lines: the checks of one level keep their order"
@@ -94,6 +102,7 @@ def stuck-cases []: nothing -> nothing {
         "core glibc 2.44-2 [installed: 2.44-1]"
         "extra htop 3.4-1"
     ] | str join "\n"
+
     assert equal (stuck-candidates $listing | get name) [millennium glibc] "stuck: an own build's name is no candidate"
     assert equal (stuck-reports [] | get level) [ok] "stuck: none"
     let got = stuck-reports [{name: millennium, repo: lsck0, version: 3.6.3-1.6, installed: 3.6.3_beta.1-1.5}]

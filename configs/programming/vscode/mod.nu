@@ -10,8 +10,10 @@ const EDITIONS = [[bin config extensions]; [codium VSCodium ".vscode-oss"] [code
 # Merged, not rendered: VSCodium rewrites settings.json from its settings UI and keeps its own keys there.
 def settings [user_dir: path]: nothing -> record {
     let p = palette-load
+
     let theme = if $p == null { {} } else {
         let chrome = $p.bg_conditioned | hex-to-rgb | shade $SHADE_CHROME | rgb-to-hex --prefix "#"
+
         {
             # the base theme carries every token not overridden here, so its luminance must match
             "workbench.colorTheme": (if $p.light == "1" { "Default Light Modern" } else { "Default Dark Modern" })
@@ -30,7 +32,9 @@ def settings [user_dir: path]: nothing -> record {
             }
         }
     }
+
     let font = font-load
+
     # the font roles are points, vscodium's sizes css pixels
     let typeface = {
         "editor.fontFamily": $"'($font.mono)', 'monospace'"
@@ -38,6 +42,7 @@ def settings [user_dir: path]: nothing -> record {
         "workbench.experimental.fontFamily": $"'($font.family)', sans-serif"
         "workbench.experimental.fontSize": ($font.ui_size * $PX_PER_PT | math round)
     }
+
     json-merge ($user_dir | path join settings.json) (open config/settings.json | merge $typeface | merge $theme)
 }
 
@@ -48,6 +53,7 @@ export def link [cfg: record] {
     if $edition == null { return [] }
     let user_dir = xdg config $edition.config User
     let installed = glob ($nu.home-dir | path join $edition.extensions extensions "vscodevim.vim-*") | is-not-empty
+
     [
         (files-into $user_dir config/keybindings.json)
         (settings $user_dir)

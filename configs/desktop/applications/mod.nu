@@ -46,6 +46,7 @@ export def filezilla-seed [file: path]: nothing -> nothing {
     if ($file | path exists) { return }
     let version = package-version filezilla
     if $version == null { return }
+
     mkdir ($file | path dirname)
     [
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -67,6 +68,7 @@ def onlyoffice-scale-values [scale: int]: nothing -> record {
 export def onlyoffice-scale [file: path, scale: string]: nothing -> nothing {
     let text = if ($file | path exists) { open --raw $file } else { "<Settings></Settings>" }
     let values = onlyoffice-scale-values ($scale | into int)
+
     let out = $values | transpose key value | reduce --fold $text {|pair, acc|
         let tag = $"<($pair.key)>($pair.value)</($pair.key)>"
         if ($acc | str contains $"<($pair.key)>") {
@@ -75,6 +77,7 @@ export def onlyoffice-scale [file: path, scale: string]: nothing -> nothing {
             $acc | str replace "</Settings>" $"($tag)</Settings>"
         }
     }
+
     mkdir ($file | path dirname)
     $out | save --force $file
 }
@@ -84,6 +87,7 @@ def onlyoffice-scale-step [scale: int]: nothing -> record {
     let text = if ($file | path exists) { open --raw $file } else { "" }
     let done = onlyoffice-scale-values $scale | transpose key value
         | all {|pair| $text | str contains $"<($pair.key)>($pair.value)</($pair.key)>" }
+
     step onlyoffice-scale $file ($scale | into string) --done=$done
 }
 
@@ -96,19 +100,23 @@ const JOSM_PREFS_EMPTY = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<preferenc
 export def josm-laf [file: path, laf: string]: nothing -> nothing {
     let text = if ($file | path exists) { open --raw $file } else { $JOSM_PREFS_EMPTY }
     let tag = $"<tag key='laf' value='($laf)'/>"
+
     let out = if $text =~ "<tag key='laf' " {
         $text | str replace --regex "<tag key='laf' value='[^']*'/>" $tag
     } else {
         $text | str replace "</preferences>" $"  ($tag)\n</preferences>"
     }
+
     mkdir ($file | path dirname)
     $out | save --force $file
 }
 
 def josm-laf-step []: nothing -> oneof<record, nothing> {
     if (which josm | is-empty) { return null }
+
     let file = xdg config $JOSM_PREFS
     let done = ($file | path exists) and (open --raw $file | str contains $"<tag key='laf' value='($SWING_GTK_LAF)'/>")
+
     step josm-laf $file $SWING_GTK_LAF --done=$done
 }
 
@@ -126,10 +134,12 @@ export def wine-dpi [dpi: string]: nothing -> nothing {
 def wine-dpi-step [scale: int]: nothing -> oneof<record, nothing> {
     let registry = $nu.home-dir | path join $WINE_REGISTRY
     if not ($registry | path exists) { return null }
+
     let dpi = $WINE_DPI_BASE * $scale
     let dword = $dpi | format number | get lowerhex | str replace "0x" "" | fill --alignment right --character "0" --width 8
     let done = open --raw $registry | split row "\n\n" | where ($it | str starts-with $WINE_DESKTOP_SECTION)
         | any { str contains $'"LogPixels"=dword:($dword)' }
+
     step wine-dpi ($dpi | into string) --done=$done
 }
 
@@ -150,6 +160,7 @@ def app-entry [app: record, values: record]: nothing -> string {
         $"Terminal=("ConsoleOnly" in $app.categories)"
         $"Categories=($app.categories | str join ';');"
     ] | to text
+
     $text | text-render $values
 }
 
@@ -159,6 +170,7 @@ export def link [cfg: record] {
     let bin = $nu.home-dir | path join .local bin
     let filezilla = xdg config $FILEZILLA_XML
     let values = {HOME: $nu.home-dir, BIN: $bin, DOTFILES: $env.DOTFILES, STIRLING_PORT: $STIRLING_PORT}
+
     [
         (link-commands scripts/desktop-run.nu scripts/hollywood-run.nu scripts/dictate.nu)
         (file-text (xdg config environment.d newt.conf) $"NEWT_COLORS=($NEWT_COLORS | str join ':')\n")

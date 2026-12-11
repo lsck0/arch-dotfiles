@@ -13,6 +13,7 @@ export const options = {
 # Merged: zed's UI edits survive, the repo's keys, the options and the font win.
 def settings [cfg: record]: nothing -> record {
     let font = font-load
+
     # the font roles are points, zed's sizes logical pixels
     let typeface = {
         buffer_font_family: $font.mono
@@ -20,7 +21,9 @@ def settings [cfg: record]: nothing -> record {
         ui_font_family: $font.family
         ui_font_size: ($font.ui_size * $PX_PER_PT | math round)
     }
+
     let choices = {vim_mode: $cfg.vim_mode, format_on_save: (if $cfg.format_on_save { "on" } else { "off" })}
+
     json-merge (xdg config zed settings.json) (open config/settings.json | merge $choices | merge $typeface)
 }
 
@@ -32,10 +35,13 @@ export def theme [cfg: record, wallpaper: string] {
     let p = palette-rgb zed
     if $p == null { return (settings $cfg) }
     let hex = $p | update cells { rgb-to-hex --prefix "#" }
+
     let ansi = [black red green yellow blue magenta cyan white] | enumerate | each {|c|
         [[$"terminal.ansi.($c.item)" ($hex | get $"c($c.index)")] [$"terminal.ansi.bright_($c.item)" ($hex | get $"c($c.index + 8)")]]
     } | flatten | into record
+
     let r = $p | editor-roles ($p.bg | condition-bg)
+
     let syntax = {
         attribute: $r.builtin boolean: $r.constant comment: $r.comment "comment.doc": $r.comment constant: $r.constant
         constructor: $r.type embedded: $r.fg enum: $r.type function: $r.function hint: $r.hint keyword: $r.keyword
@@ -47,7 +53,9 @@ export def theme [cfg: record, wallpaper: string] {
         "string.special.symbol": $r.constant tag: $r.tag "text.literal": $r.string title: $r.function type: $r.type
         variable: $r.fg "variable.special": $r.tag variant: $r.constant
     } | update cells {|v| {color: $v} }
+
     let italic = {comment: {font_style: italic} "comment.doc": {font_style: italic}}
+
     let style = {
         background: $r.bg "editor.background": $r.bg "editor.foreground": $r.fg "editor.gutter.background": $r.bg
         "editor.active_line.background": $r.current "editor.highlighted_line.background": $r.current
@@ -73,12 +81,14 @@ export def theme [cfg: record, wallpaper: string] {
         "version_control.deleted": $r.removed
         players: [{cursor: $r.fg, selection: $r.selection, background: $r.function}]
     } | merge $ansi | merge {syntax: ($syntax | merge deep $italic)}
+
     let theme = {
         "$schema": "https://zed.dev/schema/themes/v0.2.0.json"
         name: Wallust
         author: "wallust (generated)"
         themes: [{name: Wallust, appearance: (if $r.light { "light" } else { "dark" }), style: $style}]
     }
+
     [
         (file-text (xdg config zed themes wallust.json) $"($theme | to json --indent 2)\n" --generated)
         (settings $cfg)

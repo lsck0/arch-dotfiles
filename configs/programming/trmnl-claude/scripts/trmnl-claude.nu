@@ -37,6 +37,7 @@ const PRICING = {
     }
     claude-haiku-4-5: {input: 1.0, output: 5.0, cache_read: 0.10}
 }
+
 const PRICE_DEFAULT = {input: 3.0, output: 15.0, cache_read: 0.30}
 const CACHE_WRITE_5M = 1.25
 const CACHE_WRITE_1H = 2.0
@@ -88,6 +89,7 @@ def cost-format [c: float]: nothing -> string {
 def model-key [name: string]: nothing -> any {
     let n = $name | str lowercase
     let found = $n | parse --regex $FAMILY_VERSION | get 0?
+
     if $found != null {
         [claude $found.family $found.major $found.minor] | compact --empty | str join "-"
     } else if $n == "" or $n =~ '^[<_]' { null } else {
@@ -105,6 +107,7 @@ def model-display [key: string]: nothing -> string {
     let parts = $key | split row "-" | where $it not-in ["" claude]
     if ($parts | is-empty) { return ($key | str substring 0..9) }
     let name = $parts.0 | str capitalize
+
     if $key =~ '^claude-(?:fable|opus|sonnet|haiku)' and ($parts | length) > 1 {
         $"($name) ($parts | skip 1 | str join '.')"
     } else { $name | str substring 0..9 }
@@ -118,9 +121,11 @@ def is-anthropic [key: string]: nothing -> bool {
 def project-name [encoded: string]: nothing -> string {
     let trimmed = $encoded | split row "--claude-worktrees-" | first
     let segments = $trimmed | split row "--" | last | split row "-"
+
     let marker = $segments | enumerate | where {|s|
         ($s.item | str lowercase) in $PROJECT_MARKERS and $s.index + 1 < ($segments | length)
     } | get 0?.index
+
     if $marker != null { $segments | skip ($marker + 1) | str join "-" } else { $segments | last 2 | str join "-" }
 }
 
@@ -138,8 +143,10 @@ def usage-row [e: record, session: string, project: string, since: datetime]: no
     let model = model-key ($e.message.model? | default "")
     let base = model-price $model
     let p = if $base.long? != null and ($input + $read + $write) > $base.long.above { $base.long } else { $base }
+
     let cost = ($input * $p.input + $output * $p.output + $write_5m * $p.input * $CACHE_WRITE_5M
         + $write_1h * $p.input * $CACHE_WRITE_1H + $read * $p.cache_read)
+
     {
         id: (if $e.message.id? == null { $"uuid ($e.uuid?)" } else { $"($e.message.id) ($e.requestId?)" })
         day: ($ts | date to-timezone local | format date "%Y-%m-%d"), session: $session, project: $project
@@ -153,8 +160,11 @@ def usage-row [e: record, session: string, project: string, since: datetime]: no
 def usage-rows [since: datetime]: nothing -> table {
     let bases = [(claude-dir | path join projects) ($nu.home-dir | path join .config claude projects)] | uniq
         | where ($it | path exists)
+
     let files = $bases | each {|b| glob ($b | path join "*" "*.jsonl") } | flatten
+
     if ($files | is-empty) { return [] }
+
     ls ...$files | where modified >= ($since - 1hr) | get name
     | each {|file|
         let project = project-name ($file | path dirname | path basename)
@@ -187,7 +197,9 @@ def reset-format [epoch: any]: nothing -> any {
     let t = try { $epoch | into int | $in * 1_000_000_000 | into datetime | date to-timezone local } catch {
         return null
     }
+
     let clock = $t | format date "%-I:%M%p" | str lowercase
+
     if ($t | format date "%F") == (date now | format date "%F") { $clock } else {
         $"($t | format date '%b %-d, ')($clock)"
     }
@@ -196,40 +208,52 @@ def reset-format [epoch: any]: nothing -> any {
 def usage-limits [claude: path]: nothing -> record {
     let oauth = try { open ($claude | path join .credentials.json) | get claudeAiOauth } catch { null }
     let token = $oauth.accessToken?
+
     if $token == null { return {} }
     # only a running Claude Code refreshes the token, so after a boot or a long idle it is expired: an expected state,
     # skipped quietly instead of a 401, and the last known limits stand in
     let expires_ms = try { $oauth.expiresAt? | into int } catch { null }
     if $expires_ms != null and $expires_ms * 1_000_000 <= ((date now) | into int) { return {} }
+
     let headers = {
         authorization: $"Bearer ($token)", anthropic-version: "2023-06-01", anthropic-beta: "oauth-2025-04-20"
     }
+
     # the first model whose reply carries the unified headers wins; the newer ones stand in once haiku 4.5 retires
     let unified = {|found| $found | columns | any { $in | str starts-with anthropic-ratelimit-unified- } }
     mut probe: any = null
+
     for model in $PROBE_MODELS {
         let body = {model: $model, max_tokens: 1, messages: [{role: user, content: "."}]} | to json --raw
+
         let reply = try {
             http post --full --allow-errors --max-time $HTTP_TIMEOUT --headers $headers --content-type application/json (
                 $MESSAGES_URL
             ) $body
         } catch {|e| print --stderr $"usage probe ($model): ($e.msg)"; continue }
+
         let found = $reply.headers.response | reduce --fold {} {|h, f| $f | upsert ($h.name | str lowercase) $h.value }
+
         $probe = {reply: $reply, found: $found}
+
         if (do $unified $found) { break }
     }
+
     if $probe == null { return {} }
     let found = $probe.found
+
     # a retired probe model or a dead login answers without the unified headers: said here, not shown as an idle window
     if $probe.reply.status not-in 200..299 or not (do $unified $found) {
         let kind = try { $probe.reply.body | get error.type } catch { "no unified ratelimit headers" }
         print --stderr $"usage probe HTTP ($probe.reply.status): ($kind)"
     }
+
     [[key prefix]; [session 5h] [week_all 7d]] | reduce --fold {} {|w, acc|
         let header = {|field| $found | get --optional $"anthropic-ratelimit-unified-($w.prefix)-($field)" }
         let pct = try { do $header utilization | into float | $in * 100 | math round | into int } catch { null }
         let reset = do $header reset
         let at = try { $reset | default 0 | into int } catch { 0 }
+
         if $pct == null { $acc } else { $acc | insert $w.key {pct: $pct, resets: (reset-format $reset), at: $at} }
     }
 }
@@ -237,13 +261,16 @@ def usage-limits [claude: path]: nothing -> record {
 # A probe that got no limits (expired token, offline, rate limited) keeps the last ones whose window has not reset yet.
 def limits-remember [limits: record]: nothing -> record {
     let cache = limits-cache
+
     if ($limits | is-not-empty) {
         mkdir ($cache | path dirname)
         $limits | to nuon | save --force $cache
         return $limits
     }
+
     let last = try { open $cache } catch { return {} }
     let now = (date now | into int) // 1_000_000_000
+
     $last | items {|key, w| {key: $key, w: $w} } | where { $in.w.at > $now }
     | reduce --fold {} {|e, acc| $acc | insert $e.key ($e.w | update resets (reset-format $e.w.at)) }
 }
@@ -257,37 +284,48 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
     let counted = $rows | where { $include_other or $in.anthropic }
     let other = $rows | where { not $include_other and not $in.anthropic }
     let day_key = {|offset| $now - ($offset * 1day) | format date "%Y-%m-%d" }
+
     let day_total = {|day, wide|
         let mine = $counted | where day == $day | get total | sum
         if $wide { $mine + ($other | where day == $day | get total | sum) } else { $mine }
     }
+
     let wide = not $strict_activity
     let today_rows = $counted | where day == $today
     let today_total = $today_rows.total | sum
     let yesterday_total = do $day_total (do $day_key 1) false
+
     let trend = if $yesterday_total == 0 { "new" } else if $today_total > $yesterday_total * 1.1 { "up" } else if (
         $today_total < $yesterday_total * 0.9
     ) { "down" } else { "flat" }
+
     let week_start = $today_start - (($now | format date "%u" | into int) - 1) * 1day | format date "%Y-%m-%d"
     let week_rows = $counted | where day >= $week_start
     let spark_values = ($DAYS_SCANNED - 1)..0 | each {|i| do $day_total (do $day_key $i) $wide }
     let spark_max = if ($spark_values | any { $in > 0 }) { $spark_values | math max } else { 1 }
     let streak_from = if (do $day_total $today $wide) == 0 { 1 } else { 0 }
+
     let streak = $streak_from..$DAYS_SCANNED | each { $in }
         | take while {|i| (do $day_total (do $day_key $i) $wide) > 0 } | length
+
     let models = $counted | where day >= (do $day_key ($DAYS_SCANNED - 1)) | group-by model --to-table
         | each {|g| {key: $g.model, tokens: ($g.items.total | sum), cost: ($g.items.cost | sum)} }
         | sort-by tokens --reverse
+
     let model_tokens = $models.tokens | sum
+
     let projects = $counted | group-by project --to-table
         | each {|g| {name: $g.project, tokens: ($g.items.total | sum)} }
+
     let credentials = credentials-read $claude
     let limits = if $scrape { limits-remember (usage-limits $claude) } else { {} }
     # the api leaves the 5h window out at times; the week's reset stands in
     let reset = $limits.session? | default $limits.week_all?
+
     let slots = 0..<$MODEL_SLOTS | each {|i|
         let m = $models | get --optional $i
         let n = $i + 1
+
         if $m == null { {$"m($n)_name": "", $"m($n)_tokens": "", $"m($n)_pct": 0, $"m($n)_cost": ""} } else {
             {
                 $"m($n)_name": (model-display $m.key), $"m($n)_tokens": (tokens-format $m.tokens)
@@ -296,6 +334,7 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
             }
         }
     }
+
     {
         sub: $credentials.sub, tier: $credentials.tier, active: (sessions-active $claude)
         t_input: (tokens-format ($today_rows.input | sum)), t_output: (tokens-format ($today_rows.output | sum))
@@ -336,8 +375,10 @@ def plugin-post [payload: record]: nothing -> nothing {
     if $uuid == null { error make {msg: $"missing ($ENV_FILE) \(TRMNL_PLUGIN_UUID=...\)"} }
     let body = {merge_variables: $payload} | to json --raw
     mut reply: any = null
+
     for attempt in 1..$POST_TRIES {
         if $attempt > 1 { sleep $POST_RETRY_DELAY }
+
         $reply = try {
             http post --full --allow-errors --raw --max-time $POST_TIMEOUT --content-type application/json (
                 $"($PLUGIN_URL)/($uuid)"
@@ -346,16 +387,21 @@ def plugin-post [payload: record]: nothing -> nothing {
             print --stderr $"post ($attempt)/($POST_TRIES): ($e.msg)"
             null
         }
+
         if $reply != null and $reply.status < 500 { break }
     }
+
     if $reply == null { exit 1 }
     let answer = $reply.body | default "" | str trim
+
     if $reply.status >= 200 and $reply.status < 300 { print $"OK \(($reply.status)\): ($answer)" } else {
         print --stderr $"HTTP ($reply.status): ($answer)"
         exit 1
     }
+
     let stamp = push-stamp
     mkdir ($stamp | path dirname)
+
     touch $stamp
 }
 
@@ -382,8 +428,10 @@ def "main changed" []: nothing -> nothing {
     let code = try {
         let claude = claude-dir
         let pushed = push-stamp
+
         if not ($pushed | path exists) { 0 } else {
             let at = ls $pushed | get 0.modified
+
             if $at < ((date now) - $PUSH_STALE) or ($at | format date "%F") != (date now | format date "%F") {
                 0
             } else {
@@ -396,5 +444,6 @@ def "main changed" []: nothing -> nothing {
         print --stderr $"trmnl-claude changed: ($e.msg)"
         255
     }
+
     exit $code
 }

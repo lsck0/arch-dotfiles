@@ -43,12 +43,14 @@ Item {
   function activate(index) {
     var action = root.actions[index]
     if (!action) return
+
     if (action.confirm && root.pendingIndex !== index) {
       root.selectedIndex = index
       root.pendingIndex = index
       root.armedAt = Date.now()
       return
     }
+
     if (action.confirm && Date.now() - root.armedAt < root.armDelay) return
     Quickshell.execDetached(action.cmd)
     root.close()

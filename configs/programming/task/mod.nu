@@ -43,6 +43,7 @@ def sync-text [cfg: record]: nothing -> string {
     let rc = $nu.home-dir | path join $SYNC_RC
     let id = secret-path keys taskwarrior-client-id
     let secret = secret-path keys taskwarrior-encryption-secret
+
     if (secret-is-plaintext $id) and (secret-is-plaintext $secret) {
         [
             $"sync.server.url=($cfg.sync_url)"
@@ -67,6 +68,7 @@ def calendar-text []: nothing -> string {
 export def link [cfg: record] {
     let sync = sync-text $cfg
     let calendar = calendar-text
+
     # taskrc refuses a missing include: an empty unmanaged uda.taskrc stands in while programming/bugwarrior is off
     [
         (file-render config/taskrc (xdg config task taskrc) {DATE_FORMAT: $cfg.date_format, WEEK_START: $cfg.week_start})

@@ -14,17 +14,21 @@ end
 
 if vim.g.neovide then
     local ZOOM_STEP = 1.1
+
     local function scale(factor)
         vim.g.neovide_scale_factor = vim.g.neovide_scale_factor * factor
     end
+
     for _, lhs in ipairs({ "<C-=>", "<C-+>" }) do
         vim.keymap.set("n", lhs, function()
             scale(ZOOM_STEP)
         end, { desc = "Neovide zoom in" })
     end
+
     vim.keymap.set("n", "<C-->", function()
         scale(1 / ZOOM_STEP)
     end, { desc = "Neovide zoom out" })
+
     vim.keymap.set("n", "<C-0>", function()
         vim.g.neovide_scale_factor = 1.0
     end, { desc = "Neovide zoom reset" })
@@ -42,9 +46,11 @@ vim.keymap.set("n", "N", "Nzzzv", { desc = "Prev search match (centered)" })
 
 -- inside the float M-t hides it again; buffer-local, so other terminals (claude's split) still get the key
 local TERMINAL_FLOAT = { win = { keys = { hide_float = { "<M-t>", "hide", mode = "t", desc = "Hide terminal" } } } }
+
 vim.keymap.set("n", "<M-t>", function()
     Snacks.terminal.toggle(nil, TERMINAL_FLOAT)
 end, { desc = "Toggle terminal (float)" })
+
 vim.keymap.set("n", "<M-w>", "<cmd>lua Snacks.bufdelete()<CR>", { desc = "Close buffer (keep layout)" })
 
 -- :bd closes every window on the buffer, and with only neo-tree left its close_if_last_window quits nvim
@@ -52,21 +58,26 @@ vim.api.nvim_create_user_command("Bdelete", function(o)
     local bufs = vim.tbl_map(function(arg)
         return tonumber(arg) or vim.fn.bufnr(arg)
     end, o.fargs)
+
     if vim.tbl_contains(bufs, -1) then
         return vim.notify("Bdelete: no matching buffer for " .. o.args, vim.log.levels.ERROR)
     end
+
     for _, buf in ipairs(bufs[1] and bufs or { 0 }) do
         Snacks.bufdelete({ buf = buf, force = o.bang })
     end
 end, { nargs = "*", bang = true, complete = "buffer", desc = "Close buffers (keep layout)" })
+
 -- only the bare command at the start of the line: ranges and :bd inside other commands stay native
 for _, lhs in ipairs({ "bd", "bdelete" }) do
     vim.keymap.set("ca", lhs, function()
         return vim.fn.getcmdtype() == ":" and vim.fn.getcmdline() == lhs and "Bdelete" or lhs
     end, { expr = true, desc = ":" .. lhs .. " keeping the layout" })
 end
+
 vim.keymap.set("n", "<M-q>", "<cmd>tabclose <CR>", { desc = "Close tab" })
 vim.keymap.set("n", "<M-c>", "<cmd>tabnew <CR>", { desc = "New tab" })
+
 for i = 1, 5 do
     vim.keymap.set("n", "<M-" .. i .. ">", "<cmd>tabn " .. i .. "<CR>", { desc = "Go to tab " .. i })
 end
@@ -75,11 +86,13 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     vim.keymap.set("n", "<C-" .. key .. ">", function()
         require("smart-splits")["resize_" .. dir]()
     end, { desc = "Resize split " .. dir })
+
     -- tmux's pane keys: past the last split they move on to the next tmux pane
     vim.keymap.set("n", "<M-" .. key:upper() .. ">", function()
         require("smart-splits")["move_cursor_" .. dir]()
     end, { desc = "Move to split " .. dir })
 end
+
 vim.keymap.set("n", "<leader>w", "<cmd>WinShift<CR>", { desc = "Move window (WinShift)" })
 
 local function quickfix_cycle(step, wrap)
@@ -90,6 +103,7 @@ local function quickfix_cycle(step, wrap)
         vim.cmd[wrap]()
     end
 end
+
 local function trouble_cycle(step, wrap)
     local view = require("trouble").open({ refresh = false })
     if not view then
@@ -104,15 +118,19 @@ local function trouble_cycle(step, wrap)
         end
     end, { jump = true })
 end
+
 vim.keymap.set("n", "<C-n>", function()
     quickfix_cycle("cnext", "cfirst")
 end, { desc = "Next quickfix item" })
+
 vim.keymap.set("n", "<C-S-n>", function()
     quickfix_cycle("cprev", "clast")
 end, { desc = "Prev quickfix item" })
+
 vim.keymap.set("n", "]t", function()
     trouble_cycle("next", "first")
 end, { desc = "Next trouble item" })
+
 vim.keymap.set("n", "[t", function()
     trouble_cycle("prev", "last")
 end, { desc = "Prev trouble item" })
@@ -122,17 +140,21 @@ local function tb(fn, args)
         require("telescope.builtin")[fn](args)
     end
 end
+
 vim.keymap.set(
     "n",
     "<leader>fc",
     tb("find_files", { cwd = require("lib.dotfiles") }),
     { desc = "Find files (dotfiles)" }
 )
+
 vim.keymap.set("n", "<leader>ff", tb("find_files"), { desc = "Find files" })
+
 -- fw is muscle memory, fg the conventional key
 for _, lhs in ipairs({ "<leader>fg", "<leader>fw" }) do
     vim.keymap.set("n", lhs, tb("live_grep"), { desc = "Live grep" })
 end
+
 vim.keymap.set("n", "<leader>fb", tb("buffers"), { desc = "Buffers" })
 vim.keymap.set("n", "<leader>fr", tb("oldfiles"), { desc = "Recent files" })
 vim.keymap.set("n", "<leader>fh", tb("help_tags"), { desc = "Help tags" })
@@ -144,12 +166,16 @@ vim.keymap.set("n", "<leader>fp", "<cmd>lua require('lib.projects').pick()<CR>",
 vim.keymap.set("n", "<leader>le", tb("diagnostics"), { desc = "Diagnostics (telescope)" })
 vim.keymap.set("n", "<leader>lf", tb("lsp_references"), { desc = "LSP references" })
 vim.keymap.set("n", "<leader>ls", tb("lsp_dynamic_workspace_symbols"), { desc = "Workspace symbols" })
+
 vim.keymap.set("n", "<leader>lF", function()
     require("conform").format({ async = true, lsp_format = "fallback" })
 end, { desc = "Format buffer" })
+
 local virtual_text_saved
+
 vim.keymap.set("n", "<leader>lv", function()
     local config = vim.diagnostic.config()
+
     if config.virtual_lines then
         vim.diagnostic.config({ virtual_lines = false, virtual_text = virtual_text_saved })
     else
@@ -194,6 +220,7 @@ local function toggle_venn()
         vim.b.venn_enabled = nil
     end
 end
+
 vim.keymap.set("n", "<leader>v", toggle_venn, { desc = "Toggle venn (draw boxes)" })
 
 vim.keymap.set("n", "<leader>dt", function()
@@ -201,28 +228,35 @@ vim.keymap.set("n", "<leader>dt", function()
     require("dap")
     require("dapui").toggle()
 end, { desc = "Toggle DAP UI" })
+
 vim.keymap.set("n", "<leader>b", "<cmd>DapToggleBreakpoint<CR>", { desc = "Toggle breakpoint" })
+
 vim.keymap.set(
     "n",
     "<leader>B",
     "<cmd>lua require('dap').set_breakpoint(vim.fn.input('Condition: '))<CR>",
     { desc = "Conditional breakpoint" }
 )
+
 local function dap(fn)
     return function()
         require("dap")[fn]()
     end
 end
+
 vim.keymap.set("n", "<leader>dq", dap("terminate"), { desc = "Terminate session" })
 vim.keymap.set("n", "<leader>dr", dap("restart"), { desc = "Restart session" })
 vim.keymap.set("n", "<leader>dc", dap("run_to_cursor"), { desc = "Run to cursor" })
+
 vim.keymap.set("n", "<leader>dR", function()
     require("dap").repl.toggle()
 end, { desc = "Toggle REPL" })
+
 vim.keymap.set({ "n", "v" }, "<leader>de", function()
     require("dap")
     require("dapui").eval()
 end, { desc = "Evaluate expression (hover)" })
+
 vim.keymap.set("n", "<F5>", "<cmd>DapContinue<CR>", { desc = "Debug: continue" })
 vim.keymap.set("n", "<F10>", "<cmd>DapStepOver<CR>", { desc = "Debug: step over" })
 vim.keymap.set("n", "<F11>", "<cmd>DapStepInto<CR>", { desc = "Debug: step into" })
@@ -238,11 +272,13 @@ local function gitsigns(fn, args)
         require("gitsigns")[fn](args)
     end
 end
+
 local function gitsigns_range(fn)
     return function()
         require("gitsigns")[fn]({ vim.fn.line("."), vim.fn.line("v") })
     end
 end
+
 -- ]c [c stay the native diff-mode jumps in a diff window and move between gitsigns hunks elsewhere
 for lhs, direction in pairs({ ["]c"] = "next", ["[c"] = "prev" }) do
     vim.keymap.set("n", lhs, function()
@@ -253,6 +289,7 @@ for lhs, direction in pairs({ ["]c"] = "next", ["[c"] = "prev" }) do
         end
     end, { desc = "Git hunk " .. direction })
 end
+
 vim.keymap.set("n", "<leader>ga", gitsigns("stage_hunk"), { desc = "Stage/unstage hunk" })
 vim.keymap.set("v", "<leader>ga", gitsigns_range("stage_hunk"), { desc = "Stage/unstage selected lines" })
 vim.keymap.set("n", "<leader>gr", gitsigns("reset_hunk"), { desc = "Reset hunk" })
@@ -261,23 +298,28 @@ vim.keymap.set("n", "<leader>gp", gitsigns("preview_hunk"), { desc = "Preview hu
 vim.keymap.set("n", "<leader>gb", gitsigns("blame_line", { full = true }), { desc = "Blame line (popup)" })
 vim.keymap.set("n", "<leader>gB", gitsigns("toggle_current_line_blame"), { desc = "Toggle inline blame" })
 vim.keymap.set("n", "<leader>gf", "<cmd>lua require('lib.worktree').pick()<CR>", { desc = "Git worktrees" })
+
 vim.keymap.set(
     "n",
     "<leader>gc",
     "<cmd>lua require('lib.worktree').pick_branch()<CR>",
     { desc = "Git worktree for branch (switch or create)" }
 )
+
 vim.api.nvim_create_user_command("Worktree", function(o)
     require("lib.worktree").add(o.args)
 end, { nargs = 1, desc = "Switch to or create the worktree for a branch" })
+
 vim.keymap.set("n", "<leader>O", "<cmd>Oil . --float <CR>", { desc = "Oil file manager (float)" })
 vim.keymap.set("n", "<leader>ss", "<cmd>lua require('grug-far').open()<CR>", { desc = "Search/replace (grug-far)" })
+
 vim.keymap.set(
     "n",
     "<leader>sw",
     "<cmd>lua require('grug-far').open({ prefills = { search = vim.fn.expand('<cword>') } })<CR>",
     { desc = "Search/replace word under cursor" }
 )
+
 vim.keymap.set("n", "<leader>tt", "<cmd>Trouble diagnostics toggle<CR>", { desc = "Trouble diagnostics" })
 vim.keymap.set("n", "<leader>ts", "<cmd>Trouble symbols toggle<CR>", { desc = "Trouble symbols" })
 vim.keymap.set("n", "<leader>tl", "<cmd>Trouble lsp toggle<CR>", { desc = "Trouble LSP references" })
@@ -292,8 +334,10 @@ end
 vim.api.nvim_create_user_command("Perf", function(o)
     local file = (o.args ~= "" and o.args) or "perf.data"
     local esc = vim.fn.shellescape(file)
+
     local collapser = vim.fn.executable("stackcollapse-perf.pl") == 1 and "stackcollapse-perf.pl"
         or (vim.fn.executable("inferno-collapse-perf") == 1 and "inferno-collapse-perf" or nil)
+
     if file:match("%.data$") then
         if collapser then
             term("perf script -i " .. esc .. " | " .. collapser .. " | flamelens")

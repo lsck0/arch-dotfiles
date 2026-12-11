@@ -21,7 +21,9 @@ def derive-cases []: nothing -> nothing {
     if (which wallust magick | length) < 2 { print -e "wallpaper.test: no wallust or magick, derive not run"; return }
     let home = mktemp --directory --tmpdir wallpaper-test-XXXXXX
     let picture = $home | path join picture.png
+
     ^magick -size 64x64 gradient:red-blue $picture
+
     let failed = try {
         $PALETTES | where {|palette|
             let config = $home | path join config
@@ -30,9 +32,11 @@ def derive-cases []: nothing -> nothing {
             | save --force ($config | path join wallust wallust.toml)
             let dir = $home | path join $palette
             let got = with-env {XDG_CONFIG_HOME: $config, XDG_CACHE_HOME: ($home | path join cache)} { derive $picture $dir }
+
             ($got.colors? | columns | length) != $COLOURS
         }
     } catch {|e| rm --recursive --force $home; error make $e }
+
     rm --recursive --force $home
     assert equal $failed [] "derive: no 16 colours from the palettes"
 }
@@ -48,6 +52,7 @@ def main [] {
         [file-of-that-stem both.jpg both.jpg $DERIVED]
         [path-of-that-stem ./both ./both $DERIVED]
     ]
+
     let kept = [
         [name recorded wallpaper palette];
         [theme-in-effect moonfly /w/dresden.jpg moonfly]
@@ -57,6 +62,7 @@ def main [] {
         [no-record-no-theme "" /w/lake.jpg $DERIVED]
         [theme-removed gone /w/lake.jpg $DERIVED]
     ]
+
     let recent = [
         [name before file palette after];
         [first-theme {} /w/dresden.jpg moonfly {themes: [moonfly]}]
@@ -64,6 +70,7 @@ def main [] {
         [again-moves-to-front {themes: [void moonfly]} /w/dresden.jpg moonfly {themes: [moonfly void]}]
         [oldest-dropped {wallpapers: [/w/a /w/b /w/c /w/d]} /w/e $DERIVED {wallpapers: [/w/e /w/a /w/b /w/c]}]
     ]
+
     let pictures = [
         [name text colours];
         [two-colours "       627: (11.0786,17.3222,23.2836) #0000FF srgb(4.3%,6.8%,9.1%)\n        13: (126,172,197.5) #FF0000 srgb(49%,67%,77%)\n" [{rgb: [0.0 0.0 1.0], count: 627} {rgb: [1.0 0.0 0.0], count: 13}]]
@@ -71,10 +78,12 @@ def main [] {
         [no-histogram "magick: no decode delegate for this image format\n" []]
         [empty "" []]
     ]
+
     let failed = $picks | where {|c| (pick-resolve $c.pick $THEMES) != {wallpaper: $c.wallpaper, palette: $c.palette} }
         | append ($kept | where {|c| (palette-kept $c.recorded $c.wallpaper $THEMES) != $c.palette })
         | append ($recent | where {|c| (recent-add $c.before $c.file $c.palette) != $c.after })
         | append ($pictures | where {|c| ($c.text | picture-parse) != $c.colours }) | get name
+
     if ($failed | is-not-empty) { error make {msg: $"wallpaper.test: wrong result for ($failed | str join ', ')"} }
     derive-cases
 }

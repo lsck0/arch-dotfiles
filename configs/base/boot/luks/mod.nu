@@ -27,6 +27,7 @@ export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
         | each { split row --regex '\s+' }
     let named = $fields | each { first }
     let devices = $fields | each { get --optional 1 | default "" }
+
     $parts | where {|p|
         let refs = [$"UUID=($p.uuid)" $"/dev/disk/by-uuid/($p.uuid)" $"/dev/($p.name)"]
         $"luks-($p.uuid)" not-in $named and ($refs | all { $in not-in $devices })
@@ -35,13 +36,17 @@ export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
 
 def crypttab-write [root: any]: nothing -> nothing {
     let current = try { open --raw $CRYPTTAB } catch { $MARKER }
+
     if not ($current | str contains $MARKER) { backup-once $CRYPTTAB }
     let kept = $current | lines | take until {|l| $l == $MARKER }
+
     let entries = luks-unlisted $kept (luks-parts | where name != $root) | where {|p|
         let disk = ^lsblk -dno PKNAME $"/dev/($p.name)" | str trim
         (^lsblk -dno RM,HOTPLUG $"/dev/($disk)" | str replace --all " " "" | str trim) == "00"
     } | each {|p| $"luks-($p.uuid)\tUUID=($p.uuid)\tnone\t($ENTRY_OPTIONS)" }
+
     let text = $kept | append $MARKER | append $entries | to text
+
     if $text == $current { return }
     $text | save --force $CRYPTTAB
     print $"luks: crypttab configured, ($entries | length) non-root LUKS volume\(s\)"
@@ -52,14 +57,18 @@ def hook-place []: nothing -> nothing {
     let hooks = hooks-read
     let hook = if "systemd" in $hooks { "sd-encrypt" } else { "encrypt" }
     let present = $hooks | where $it in [sd-encrypt encrypt]
+
     if "sd-encrypt" not-in $present and (($present | is-not-empty) or $hook == "encrypt") {
         print ("note: luks: busybox encrypt ignores rd.luks.options, the yubikey unlock needs the systemd and "
             + "sd-encrypt hooks")
     }
+
     if ($present | is-not-empty) { return }
+
     for need in [filesystems block keyboard] {
         if $need not-in $hooks { error make {msg: $"luks: HOOKS has no `($need)` hook, refusing to place `($hook)`"} }
     }
+
     hooks-write (hooks-insert $hooks $hook filesystems)
 }
 
@@ -71,8 +80,10 @@ def root-unlock [part: string]: nothing -> nothing {
     let header_hash = $header | hash sha256
     let header_changed = $header_hash != (file-trim $stamp)
     let unlock = unlock-plan ($header | from json | get tokens | values) $part $header_changed
+
     cmdline-set $unlock.cmdline
     for note in $unlock.notes { print $note }
+
     if $header_changed {
         mkdir $SYSTEM_STATE
         $"($header_hash)\n" | save --force $stamp
@@ -82,14 +93,19 @@ def root-unlock [part: string]: nothing -> nothing {
 # The root's rd.luks.options from its LUKS2 tokens, and the notes an apply prints for it, in order.
 export def unlock-plan [tokens: list<record>, part: string, header_changed: bool]: nothing -> record<cmdline: string, notes: list<string>> {
     let types = $tokens | get --optional type | default []
+
     # with tpm2-measure-pcr, fido2-device=auto and no enrolled token fail the unlock without asking the passphrase
     let fido = "systemd-fido2" in $types
+
     # tries=0: the default 3, one spent on the token, drops a typo into an emergency shell whose root is locked
     # tpm2-device=auto without a tpm2 token logs "No valid TPM2 token data found" on every boot
     let tpm2 = "systemd-tpm2" in $types
+
     let devices = [(if $tpm2 { 'tpm2-device=auto' }) (if $fido { 'fido2-device=auto' })] | compact
+
     # never TPM-only: any signed uki would unseal it unattended
     let enroll = $"systemd-cryptenroll --tpm2-device=auto --tpm2-with-pin=yes --tpm2-pcrs=7+15:sha256=($PCR15_INITIAL)"
+
     let notes = [
         (if not $fido {
             ("note: luks: no yubikey enrolled, once the stage chain is done: "
@@ -104,12 +120,14 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
         })
         (if $header_changed { "luks: keyslots changed, back up the header: configs/base/boot/luks/scripts/header-backup.nu (as the admin)" })
     ] | compact
+
     {cmdline: $"rd.luks.options=($devices | append [tpm2-measure-pcr=yes tries=0] | str join ',')", notes: $notes}
 }
 
 export def configure []: nothing -> nothing {
     let root = luks-root-partition
     crypttab-write $root
+
     if ($MKINITCPIO | path exists) { hook-place }
     if $root != null { root-unlock $root }
 }

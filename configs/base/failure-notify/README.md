@@ -3,10 +3,10 @@
 It sends desktop notifications for things that would otherwise sit in the journal.
 
 - A failed user service, through `OnFailure=failure-notify@%N.service`. kwalletd6 is left out because it exits nonzero
-  by design, and KWallet is disabled here anyway. An unnamed `systemd-run` job, `run-u*` or `run-p*`, and an offload
-  job, `offload-*`, are left out because their caller has the exit status. So is a failure while the graphical session
-  or the user manager stops, like a logout or a switch from Plasma to Hyprland, since the apps die with their
-  compositor.
+  by design, and KWallet is disabled here anyway. An unnamed `systemd-run` job, `run-u*` or `run-p*`, an offload job,
+  `offload-*`, and a sandbox build job, `sandbox-build-*`, are left out because their caller has the exit status. So is
+  a failure while the graphical session or the user manager stops, like a logout or a switch from Plasma to Hyprland,
+  since the apps die with their compositor.
 - `FAILURES.*` from the last dot run, at login through `failures-login.service`.
 - The install chain's `/etc/issue.d/dotfiles-*.issue` banners, at login through `banners-login.service`. They cover
   modules waiting on the network, a failed config stage and locked secrets. A display manager holds tty1, where agetty

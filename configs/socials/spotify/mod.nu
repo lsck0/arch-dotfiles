@@ -31,15 +31,18 @@ def spicetify-dir []: nothing -> path {
 
 export def link [cfg: record] {
     let themes = spicetify-dir | path join Themes
+
     let base = [
         (fetch-git $THEMES_URL $THEMES_COMMIT $themes)
         # spotify's slider is its stream's channel volume; a restored stream volume under it caps max volume
         (file-copy config/wireplumber.conf (xdg config wireplumber wireplumber.conf.d spotify.conf))
     ]
+
     if (package-version spotify) == null { return $base }
     let prefs = xdg config spotify prefs
     let extensions = extensions-wanted $cfg
     let configured = configure-done $extensions
+
     [
         $base
         # spicetify's first run reads spotify's prefs; an empty one stands in before spotify's first start
@@ -74,6 +77,7 @@ def configure-done [wanted: list<string>]: nothing -> bool {
     let extensions = $rows | where section == AdditionalOptions and key == extensions | get --optional 0.value | default ""
         | split row "|"
     let unwanted = $EXTENSIONS | values | where $it not-in $wanted
+
     ($SETTINGS | all {|s| $s in $rows }) and ($wanted | all { $in in $extensions }) and ($unwanted | all { $in not-in $extensions })
 }
 
@@ -83,6 +87,7 @@ export def configure [...wanted: string]: nothing -> nothing {
     ^spicetify config ...$settings o> /dev/null
     # `config extensions` toggles an entry, so only when absent; a trailing - removes one
     let enabled = ^spicetify config extensions | lines | str trim | where $it != ""
+
     for ext in ($EXTENSIONS | values) {
         if $ext in $wanted and $ext not-in $enabled { ^spicetify config extensions $ext o> /dev/null }
         if $ext not-in $wanted and $ext in $enabled { ^spicetify config extensions $"($ext)-" o> /dev/null }
@@ -99,6 +104,7 @@ def spicetify-colors []: nothing -> any {
     let card = $bg | shade 0.03
     let highlight = $bg | shade 0.075
     let highlight_elevated = $bg | shade $SHADE_CURRENT
+
     [
         [text $fg] [subtext ($fg | dim-toward $bg --ratio 4.6)] [main $bg] [main-elevated ($bg | shade $SHADE_CHROME)]
         [highlight $highlight] [highlight-elevated $highlight_elevated] [sidebar $bg] [player $bg] [card $card]
@@ -129,9 +135,11 @@ export def theme [cfg: record, wallpaper: string] {
     let ini = spicetify-dir | path join $THEME_INI
     let css = spicetify-dir | path join $THEME_CSS
     let colors = spicetify-colors
+
     if $colors == null or not ($ini | path dirname --num-levels 2 | path exists) { return [] }
     let width = $colors.key | str length | math max
     let body = $colors | each { $"($in.key | fill --width $width) = ($in.hex)\n" } | str join
+
     [
         (file-text $ini $"[pywal]\n($body)" --generated --then [./scripts/spotify-reload.nu])
         (file-text $css (user-css) --generated --then [./scripts/spotify-reload.nu])

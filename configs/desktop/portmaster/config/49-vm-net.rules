@@ -1,10 +1,21 @@
 // the VM test's network (vm-net, as group vmnet, which passes portmaster only for TCP 853 to quad9) for an admin at the
 // machine, unprompted: agents run the VM test with nobody to touch a key, and vm-net starts only pasta and passt from
-// checked values
+// checked values. matched as the whole command line, the argv vm.nu's network-start builds: nu reads a `--x=(expr)`
+// argument as root before main checks it, so no token here can start with `-` or hold `=` or `(`; anything else is NO
+var VM_NET_COMMAND = new RegExp("^/usr/local/bin/vm-net" +
+    "( /[A-Za-z0-9_./-]+){3}" +          // socket, pidfile, log
+    " [0-9]{4,5} [0-9A-Fa-f.:]+" +        // host port, dns
+    " (true|false) (true|false)" +       // forward, ipv6
+    "( [0-9A-Fa-f.:]+/[0-9]{1,3})*$");   // blocked cidrs
+
 polkit.addRule(function (action, subject) {
-    if (action.id === "org.freedesktop.policykit.exec" &&
-        action.lookup("program") === "/usr/local/bin/vm-net" &&
-        subject.local && subject.active && subject.isInGroup("wheel")) {
+    if (action.id !== "org.freedesktop.policykit.exec" || action.lookup("program") !== "/usr/local/bin/vm-net") {
+        return;
+    }
+    if (!VM_NET_COMMAND.test(String(action.lookup("command_line") || ""))) {
+        return polkit.Result.NO;
+    }
+    if (subject.local && subject.active && subject.isInGroup("wheel")) {
         return polkit.Result.YES;
     }
 });

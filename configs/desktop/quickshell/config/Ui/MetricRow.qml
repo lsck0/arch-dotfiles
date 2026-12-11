@@ -23,7 +23,7 @@ Item {
   signal activated()
 
   readonly property color textColor: Colors.textFor(tint)
-  readonly property bool highlighted: clickable && (activeFocus || mouse.containsMouse)
+  readonly property bool highlighted: clickable && (activeFocus || highlight.hovered)
 
   width: parent ? parent.width : 0
   implicitHeight: body.implicitHeight
@@ -32,14 +32,11 @@ Item {
   Keys.onEnterPressed: root.activated()
   Keys.onSpacePressed: root.activated()
 
-  Rectangle {
-    anchors.fill: parent
-    anchors.leftMargin: -Style.spacing.xs
-    anchors.rightMargin: -Style.spacing.xs
-    visible: root.clickable
-    radius: Style.shape.data
-    color: root.activeFocus ? Style.focusFill : mouse.containsMouse ? Style.hoverFill : "transparent"
-    Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+  RowHighlight {
+    id: highlight
+    owner: root
+    clickable: root.clickable
+    onClicked: root.activated()
   }
 
   Column {
@@ -148,14 +145,5 @@ Item {
       value: root.fraction
       color: root.tint
     }
-  }
-
-  MouseArea {
-    id: mouse
-    anchors.fill: parent
-    enabled: root.clickable
-    hoverEnabled: root.clickable
-    cursorShape: Qt.PointingHandCursor
-    onClicked: root.activated()
   }
 }

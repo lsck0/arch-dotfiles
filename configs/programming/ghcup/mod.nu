@@ -3,6 +3,7 @@ use module.nu *
 export const meta = {packages: {pacman: [ghcup-hs-bin]}}
 
 const GHCUP = "/usr/bin/ghcup"
+
 # ghcup's own "recommended" version as of this writing, pinned so it stops floating; bump deliberately
 const TOOLS = [
     [tool exe version];
@@ -17,10 +18,12 @@ export def link [cfg: record] {
     let bin = $env.GHCUP_INSTALL_BASE_PREFIX? | default $nu.home-dir | path join .ghcup bin
     # on PATH for the session (environment.d, which zshenv sources too), not only an interactive zsh
     let path = file-text (xdg config environment.d ghcup.conf) $"PATH=${PATH}:($bin)\n"
+
     [$path] ++ ($TOOLS | each {|t|
         # versioned marker: a version bump has no matching file yet, so the install runs
         let installed = $bin | path join $"($t.exe)-($t.version)"
         let active_matches = $t.version in ($bin | path join $t.exe | path expand | path split)
+
         [
             # named by its version: a bump orphans the old install, whose undo removes only that pinned version
             (exec $"ghcup-install-($t.tool) ($t.version)" [$GHCUP install $t.tool $t.version] --creates $installed

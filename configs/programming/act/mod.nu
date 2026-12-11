@@ -15,9 +15,8 @@ export def link [cfg: record] {
     [
         (unit-enable podman.socket --now)
         # the store only grows otherwise: every act run and image build leaves its layers in ~/.local/share/containers
-        (unit-file services/podman-prune.service --values {AGE_DAYS: $cfg.prune_age_days, AGE_HOURS: ($cfg.prune_age_days * $HOURS_PER_DAY)})
-        (unit-timer podman-prune.timer "Prune rootless podman images weekly" --calendar weekly
-            --delay 1h --enable --now)
+        (unit-timer podman-prune.timer "Prune rootless podman images weekly" --service --calendar weekly --delay 1h --enable --now
+            --values {AGE_DAYS: $cfg.prune_age_days, AGE_HOURS: ($cfg.prune_age_days * $HOURS_PER_DAY)})
         (shell-aliases act)
         (file-render config/actrc (xdg config act actrc) {MEMORY: $cfg.container_memory, CPUS: $cfg.container_cpus})
     ]

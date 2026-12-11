@@ -25,10 +25,12 @@ BarIndicator {
 
   function apply(text) {
     var fields = {}
+
     for (const line of text.split("\n")) {
       const at = line.indexOf("=")
       if (at > 0) fields[line.slice(0, at)] = line.slice(at + 1)
     }
+
     // deactivating while ExecStopPost runs already counts as stopped
     active = fields.ActiveState === "active"
     file = active ? (fields.Description || "") : ""
@@ -44,6 +46,7 @@ BarIndicator {
     nowSec = Date.now() / 1000
     if (bar) bar.showTooltip(root, tooltipText)
   }
+
   onPressed: function() { Quickshell.execDetached(["uwsm-app", "-s", "b", "--", recordPath, "stop"]) }
 
   Component.onCompleted: refresh()
@@ -57,6 +60,7 @@ BarIndicator {
       waitForEnd: true
       onStreamFinished: root.apply(text || "")
     }
+
     onExited: {
       if (root.again) {
         root.again = false

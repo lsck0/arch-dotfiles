@@ -3,11 +3,8 @@ use module.nu *
 export const meta = {
     deps: [programming/task]
     inputs: [/usr/bin/bugwarrior ~/.local/state/bugwarrior ~/.config/task/taskrc]
-}
-
-export def packages [cfg: record]: nothing -> record {
     # -git: the 2.1.0 release needs python-lockfile, gone from the repos and the AUR; HEAD uses python-filelock
-    {pacman: (if (profile-owner) { [bugwarrior-git] } else { [] })}
+    owner_packages: {pacman: [bugwarrior-git]}
 }
 
 const CONFIG_DIR = ".config/bugwarrior"
@@ -21,11 +18,13 @@ def uda-render [config: path]: nothing -> string {
     let key = $"(open --raw $config | hash sha256) (package-version bugwarrior-git)" | hash sha256
     let dir = xdg cache $UDA_CACHE
     let cached = $dir | path join $"($key).taskrc"
+
     if ($cached | path exists) { return (open --raw $cached) }
     let text = with-env {BUGWARRIORRC: $config} { ^bugwarrior uda }
     mkdir $dir
     glob ($dir | path join "*.taskrc") | each { rm --force $in } | ignore
     $text | save --force $cached
+
     $text
 }
 
@@ -35,8 +34,10 @@ export def link [cfg: record] {
         if (profile-has secrets) { log-warn "bugwarrior: secrets locked, owner config not rolled out" }
         return [(file-text $UDA "")]
     }
+
     let dir = $nu.home-dir | path join $CONFIG_DIR
     let log = $nu.home-dir | path join $LOG_DIR
+
     [
         (file-copy config/bugwarrior.toml ($dir | path join bugwarrior.toml))
         (exec bugwarrior-log-dir [mkdir -p $log] --creates $log)

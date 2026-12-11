@@ -25,16 +25,20 @@ def main [repo_dir?: path]: nothing -> nothing {
     let repo = $repo_dir | default "." | path expand
     if ($repo | path type) != dir { die --misuse $"not a directory: ($repo)" }
     if (which direnv | is-empty) { die "direnv missing: dot apply --packages" }
+
     let identity = $repo | path join .identity
     mkdir $identity
     ^chmod 700 $identity
     "*\n" | save --force ($identity | path join .gitignore)
     ^install -m 644 $TEMPLATE ($identity | path join envrc)
+
     let env_file = $identity | path join env
     if not ($env_file | path exists) {
         ^install -m 600 /dev/null $env_file
+
         let name = do { ^git config --global user.name } | complete | get stdout | str trim
             | str replace --all '\' '\\' | str replace --all '"' '\"' | str replace --all '$' '\$' | str replace --all '`' '\`'
+
         [
             $'GIT_NAME="($name)"'
             "GIT_EMAIL="
@@ -45,6 +49,7 @@ def main [repo_dir?: path]: nothing -> nothing {
         ] | to text | save --force $env_file
         print $"set GIT_EMAIL in ($env_file)"
     }
+
     envrc-line-add ($repo | path join .envrc)
     print $"run 'direnv allow ($repo)'"
 }

@@ -38,6 +38,7 @@ const GNOME_SLATE_SATURATION = 0.25
 def gnome-accent [hex: string]: nothing -> string {
     let hsv = $hex | hex-to-rgb | rgb-to-hsv
     if $hsv.1 < $GNOME_SLATE_SATURATION { return "slate" }
+
     $GNOME_ACCENTS | transpose name hue
     | each {|a| let d = ($a.hue - $hsv.0 | math abs); {name: $a.name, distance: ([$d (1 - $d)] | math min)} }
     | sort-by distance | first | get name
@@ -50,11 +51,14 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let css = file-render config/gtk.css (xdg config gtk-3.0 gtk.css) {FONT: $font.family} --generated
+
     # libadwaita ignores gtk-theme-name, so its gtk.css imports oomox's export; gtk expands no ~ in url()
     let theme_css = $nu.home-dir | path join .themes $GTK_THEME gtk-4.0 gtk.css
     let css4 = file-render config/gtk4.css (xdg config gtk-4.0 gtk.css) {THEME_CSS: $theme_css, RADIUS_PX: $RADIUS_PX} --generated
+
     let p = palette-load
     if $p == null { return [$css $css4] }
+
     let mono = $"($font.mono) ($font.ui_size)"
     let ui = $"($font.family) ($font.ui_size)"
     let light = $p.light == "1"
@@ -62,22 +66,28 @@ export def theme [cfg: record, wallpaper: string] {
     let breeze = if $light { $ICON_THEMES.light } else { $ICON_THEMES.dark }
     let icons = $"($breeze)($ICON_TINT_SUFFIX)"
     let tint_dir = xdg data icons $icons
+
     # rebuilt when the accent, the breeze package or the script changes; the settings below name it
     # the variant too: a light/dark flip that keeps c4 would otherwise find the other variant's key recorded
     let tint_key = [$breeze $p.c4 (package-version breeze-icons | default "") (open --raw $ICON_TINT | hash sha256)] | str join ":"
+
     let cursor = cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)
     let size = cursor-size $cfg.deps?."desktop/cursor"?
+
     let ini = [
         "[Settings]" $"gtk-theme-name=($GTK_THEME)" $"gtk-font-name=($ui)" $"gtk-icon-theme-name=($icons)"
         $"gtk-decoration-layout=($cfg.button_layout)" $"gtk-cursor-theme-name=($cursor)"
         $"gtk-cursor-theme-size=($size)"
     ]
+
     # gtk2 under xwayland ignores GDK_SCALE and sees 96 dpi, so only its font can follow the xwayland scale
     let ui2 = $"($font.family) ($font.ui_size * (xwayland-scale-for $cfg))"
     let rc2 = [$"gtk-theme-name=\"($GTK_THEME)\"" $"gtk-icon-theme-name=\"($icons)\"" $"gtk-font-name=\"($ui2)\""
         $"gtk-cursor-theme-name=\"($cursor)\""
     ]
+
     let set = {|name, key, value| exec $name [gsettings set $INTERFACE $key $value] }
+
     [
         $css
         $css4
@@ -104,8 +114,10 @@ export def theme [cfg: record, wallpaper: string] {
 def font-manager-style [p: record, light: bool]: nothing -> list<record> {
     let schema = "com.github.FontManager.FontManager"
     if (^gsettings list-schemas | lines | all { $in != $schema }) { return [] }
+
     let rgb = {|hex| $"rgb\(($hex | hex-rgb255 | str join ',')\)" }
     let set = {|name, key, value| exec $name [gsettings set $schema $key $value] }
+
     [
         (do $set font-manager-dark prefer-dark-theme (not $light | into string))
         (do $set font-manager-preview-bg preview-background-color (do $rgb $p.bg_conditioned))

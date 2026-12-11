@@ -12,10 +12,12 @@ export def link [cfg: record] {
     let target = xdg config containers auth.json
     let unlocked = secret-is-plaintext $secret
     let r = if $unlocked { env-file-load $secret } else { {} }
+
     let json = if $unlocked {
         let auth = $"($r.REGISTRY_USER):($r.REGISTRY_PASSWORD)" | encode base64
         {auths: {$r.REGISTRY_URL: {auth: $auth}}} | to json
     } else { file-trim $target null }
+
     [
         (if $json != null { file-text $target $"($json)\n" --mode 600 })
         (if (which docker | is-not-empty) {

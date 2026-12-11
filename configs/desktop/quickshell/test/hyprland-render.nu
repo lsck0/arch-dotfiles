@@ -17,13 +17,17 @@ def main [sets: string]: nothing -> nothing {
     let module = $modules | where id == $MODULE_ID | first
     let named = $module.meta.deps ++ ($module.meta.reads? | default [])
     let resolved = options-resolve ($modules | where id in ([$MODULE_ID] ++ $named)) {options_file: null, options: {}} null
+
     if ($resolved.errors | is-not-empty) { error make {msg: ($resolved.errors | str join "\n")} }
+
     let values = $resolved.rows | each {|r| {$r.id: $r.values} } | into record
     let deps = $named | where $it in ($values | columns) | each {|d| {$d: ($values | get $d)} } | into record
     let base = $values | get $MODULE_ID | insert deps $deps
+
     let config = $nu.home-dir | path join .config hypr
     # the verbs read their sources relative to the module
     cd $HYPRLAND
+
     $sets | from nuon | enumerate | each {|set|
         let cfg = $base | merge $set.item
         [(mod link $cfg) (mod theme $cfg "")] | decls-flatten | where kind == file | each {|f|

@@ -15,10 +15,12 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
+
     let font = font-load
     let bg = $p.bg_conditioned | hex-to-rgb
     let bar = $bg | shade $BAR_SHADE
     let fg = $p.fg | hex-to-rgb
+
     let resources = {
         "window.background": $bg
         "window.foreground": ($fg | readable-on $bg)
@@ -26,10 +28,12 @@ export def theme [cfg: record, wallpaper: string] {
         "bar.foreground": ($fg | readable-on $bar)
         "mark.foreground": ($p.c4 | hex-to-rgb | readable-on $bg --ratio $ACCENT2_RATIO)
     } | items {|key, color| $"Nsxiv.($key): ($color | rgb-to-hex --prefix '#')" }
+
     let file = xdg cache $RESOURCES
     # plain Xft at Xwayland's 96 dpi with no Xft.dpi: the point size carries the scale GDK_SCALE gives gtk apps
     let size = $font.ui_size * (xwayland-scale-for $cfg)
     let text = $resources | append $"Nsxiv.bar.font: ($font.mono)-($size)" | str join "\n"
     let then = if (process-running Xwayland) { [xrdb -nocpp -merge $file] } else { [] }
+
     file-text $file $"($text)\n" --generated --then $then
 }

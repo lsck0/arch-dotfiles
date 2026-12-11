@@ -20,6 +20,7 @@ def paths []: nothing -> record {
     let xl = $nu.home-dir | path join $XLCORE
     let saved = secret-path state ffxiv
     let dalamud = secret-path state dalamud
+
     {
         xl: $xl, config: ($xl | path join ffxivConfig), launcher: ($xl | path join launcher.ini)
         seed: {config: (host-seed $saved ffxivConfig), launcher: (host-seed $saved launcher.ini)}
@@ -48,6 +49,7 @@ def game-decls [p: record]: nothing -> list {
     # read from the seed until the first apply copies it, so GamePath exists before the launcher's first start
     let ini = if ($p.launcher | path exists) { $p.launcher } else { $p.seed.launcher }
     let game = open --raw $ini | lines | parse "GamePath={path}" | get --optional 0.path
+
     [
         (step seed --creates ($p.config | path join FFXIV.cfg))
         (exec ffxiv-launcher [cp -n $p.seed.launcher $p.launcher] --creates $p.launcher)
@@ -61,6 +63,7 @@ def dalamud-decls [p: record]: nothing -> list {
     let delisted = xdg cache dalamud-restore
     let manifests = glob ($p.dalamud.manifests | path join *.json)
         | where {|m| not ($delisted | path join $"($m | path parse | get stem).delisted" | path exists) }
+
     [
         (step dalamud-seed --creates $p.dalamud.config)
         ($manifests | each {|m|
@@ -90,6 +93,7 @@ export def dalamud-seed []: nothing -> nothing {
 export def backup [cfg: record]: nothing -> nothing {
     let p = paths
     let missing = [($p.config | path join FFXIV.cfg) $p.dalamud.config] | where not ($it | path exists)
+
     if ($p.config | path join FFXIV.cfg | path exists) { game-backup $p }
     if ($p.dalamud.config | path exists) { dalamud-backup $p }
     if ($missing | is-not-empty) { error make {msg: $"no ($missing | str join ', ')"} }
@@ -111,9 +115,11 @@ def dalamud-backup [p: record]: nothing -> nothing {
     cp --force $dalamud.config ($p.xl | path join dalamudUI.ini) $dalamud.saved
     let excludes = $DALAMUD_BACKUP_EXCLUDES | each {|e| [--exclude $e] } | flatten
     ^rsync -a --delete ...$excludes $"($p.xl | path join pluginConfigs)/" ($dalamud.saved | path join pluginConfigs)
+
     for dir in (glob ($dalamud.plugins | path join *) --no-file) {
         let name = $dir | path basename
         let newest = glob ($dir | path join *) --no-file | sort --natural | last
+
         if $newest == null { continue }
         let manifest = $newest | path join $"($name).json"
         if ($manifest | path exists) { cp --force $manifest $dalamud.manifests }

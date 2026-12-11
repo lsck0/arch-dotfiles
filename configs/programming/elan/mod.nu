@@ -10,11 +10,11 @@ export def link [cfg: record] {
     let home = $env.ELAN_HOME? | default ($nu.home-dir | path join .elan)
     let installed = glob ($home | path join toolchains $"leanprover--lean4-($CHANNEL)---*") | is-not-empty
     let current = try { open ($home | path join settings.toml) | get default_toolchain } catch { null }
+
     [
         (exec elan-install [$ELAN toolchain install $CHANNEL] --done=$installed --network)
         (exec elan-default [$ELAN default $CHANNEL] --done=($current == $CHANNEL))
         # the channel floats, so every nightly it moved past stays until collected
-        (unit-file services/elan-gc.service)
-        (unit-timer elan-gc.timer "Weekly Lean toolchain cleanup" --calendar weekly --delay 1h --enable --now)
+        (unit-timer elan-gc.timer "Weekly Lean toolchain cleanup" --service --calendar weekly --delay 1h --enable --now)
     ]
 }
