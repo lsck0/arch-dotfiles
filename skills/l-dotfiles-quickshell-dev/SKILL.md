@@ -14,12 +14,11 @@ Layout, UI copy rules, launcher prefixes, reminders and IPC summons are in `conf
 Apply, watch the log, fix, repeat.
 
 1. `dot apply desktop/quickshell`. The shell hot-reloads and logs `Configuration Loaded`, but not while the lock is
-   held. A new type file, a changed library script, a changed set of inline components or a last reload that failed
-   makes the apply restart the shell instead, so ask first.
+   held. Some changes make the apply restart the shell instead, see Pitfalls, so ask first.
 2. `journalctl --user -u quickshell -f -o cat` names file and line of a QML error. Fix, back to 1.
-3. A failed reload is restarted by the next `dot apply desktop/quickshell`. When the shell is still broken or crashed
-   after that, the fix is `~/.config/quickshell/restart.nu`. It restarts the unit, kills strays and bakes shaders, and
-   it is Luca's `SUPER+SHIFT+r`. It flickers his live bar, so ask first, see `l-resources`, Luca's live session.
+3. A shell still broken or crashed after the next apply takes `~/.config/quickshell/restart.nu`. It restarts the unit,
+   kills strays and bakes shaders, and it is Luca's `SUPER+SHIFT+r`. It flickers his live bar, so ask first, see
+   `l-resources`, Luca's live session.
 
 ## IPC
 

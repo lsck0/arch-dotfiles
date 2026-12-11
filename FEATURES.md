@@ -186,7 +186,7 @@ unset.
 | `base/fail2ban.bantime` | `int` | `3600` | Seconds an IP stays banned after too many failed attempts, fail2ban jail.conf(5) bantime |
 | `base/fail2ban.findtime` | `int` | `600` | Seconds of history fail2ban scans for failed attempts, fail2ban jail.conf(5) findtime |
 | `base/fail2ban.maxretry` | `int` | `5` | Failed attempts within findtime before an IP is banned, fail2ban jail.conf(5) maxretry |
-| `base/ghostmirror.homelab_mirror` | `string?` | `"http://10.100.0.100:8090/archlinux/$repo/os/$arch"` | A homelab pacman mirror's URL ($repo and $arch as in a mirrorlist), put first on a homelab machine; default the lab's |
+| `base/ghostmirror.homelab_mirror` | `string?` | `"https://archmirror.lsck0.dev/archlinux/$repo/os/$arch"` | A homelab pacman mirror's URL ($repo and $arch as in a mirrorlist), put first on a homelab machine; default the lab's |
 | `base/ghostmirror.mirror_countries` | `list<string>?` | unset | Countries the monthly rebuild ranks mirrors from, as ghostmirror -c names them (Germany, "United States"); unset, the ones the install ranked, else Central Europe |
 | `base/hardware.nvidia_driver` | `string?` | detected | NVIDIA driver branch: open (Turing on), 580xx (Maxwell to Volta), 470xx (Kepler), none (nouveau) |
 | `base/networkmanager.untrusted_policy` | `string` | `"firewall-only"` | On an untrusted network: lockdown-tor closes inbound and lets out only tor, dhcp and tunnels until a VPN is up; firewall-only closes inbound and leaves egress open; off treats every network as trusted |

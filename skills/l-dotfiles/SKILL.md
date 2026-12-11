@@ -7,7 +7,7 @@ description: "Every change to this machine goes through ~/projects/arch-dotfiles
 
 Nothing on this machine is changed by hand. The repo's `AGENTS.md` is the index. It has the layout, commands,
 conventions and the table of `l-dotfiles-<topic>` skills. From another project, follow `MACHINE.md` and message the
-`arch-dotfiles-*` session with the exact need.
+`arch-dotfiles-*` session with the exact need. Code and docs here follow `l-style`, tests `l-style-testing`.
 
 ## Making a change
 

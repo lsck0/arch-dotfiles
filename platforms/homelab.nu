@@ -15,7 +15,7 @@ export const HOMELAB = {
         vendor: "bulk/vendor"
     }
     mirror: {
-        arch: "http://10.100.0.100:8090/archlinux/$repo/os/$arch"
+        arch: "https://archmirror.lsck0.dev/archlinux/$repo/os/$arch"
         lsck0: "https://mirror.lsck0.dev/$arch"
         isoSigner: "88042EFBF5F141C2ACF4697ADD84D7C4053DD354"
     }
@@ -46,4 +46,4 @@ export const HOMELAB = {
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-11T12:20:37+01:00"
+export const HOMELAB_SOURCE = "2026-12-11T15:56:43+01:00"
