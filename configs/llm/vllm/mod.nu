@@ -261,7 +261,7 @@ export def venv []: nothing -> nothing {
         build-run $input [uv pip uninstall --python $venv -r uv-excludes.txt]
         # torch's RUNPATH is $ORIGIN, so the libmpi_cxx stub goes beside it
         build-run $input [
-            cc -shared -fPIC -O2 -Wall -Werror -Wl,-soname,libmpi_cxx.so.40
+            cc -shared -fPIC -O2 -Wall -Werror "-Wl,-soname,libmpi_cxx.so.40"
             -o ($platlib | path join torch lib libmpi_cxx.so.40) mpi-cxx-stub.c
         ]
         rm --recursive $input
