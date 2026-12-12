@@ -17,6 +17,9 @@ def switch-env [prefix: path]: nothing -> string {
         $"OPAM_SWITCH_PREFIX=($prefix)"
         $"OCAML_TOPLEVEL_PATH=($prefix)/lib/toplevel"
         $"PATH=($prefix)/bin:${PATH}"
+        # ;; after every multi-line top-level let, the closest ocamlformat gets to always; the variable outranks a
+        # project's .ocamlformat, so it holds in every repo
+        "OCAMLFORMAT=let-binding-spacing=double-semicolon"
     ] | str join "\n" | $in + "\n"
 }
 
