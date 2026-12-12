@@ -24,7 +24,13 @@ return {
             { "<leader>cd", "<cmd>ClaudeCodeDiffDeny<cr>", desc = "Deny Claude diff" },
         },
         opts = {
-            terminal = { split_side = "right", split_width_percentage = 0.35 },
+            terminal = {
+                split_side = "right",
+                split_width_percentage = 0.35,
+                -- a snacks window draws Normal as SnacksNormal, NormalFloat's opaque bg; the split is an editor
+                -- window beside the sidebar, so it takes the editor's cleared Normal like the tree does
+                snacks_win_opts = { wo = { winhighlight = "Normal:Normal,NormalNC:NormalNC" } },
+            },
         },
     },
 }
