@@ -1,0 +1,3 @@
+# managed by arch-dotfiles/apparmor
+# the homelab's sync.nu hands curl its Proxmox CA and a mode 600 auth header file from its run dir
+owner @{run}/user/@{uid}/homelab-sync.*/** r,
