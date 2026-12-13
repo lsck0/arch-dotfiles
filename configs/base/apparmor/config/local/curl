@@ -1,3 +1,7 @@
 # managed by arch-dotfiles/apparmor
 # the homelab's sync.nu hands curl its Proxmox CA and a mode 600 auth header file from its run dir
 owner @{run}/user/@{uid}/homelab-sync.*/** r,
+# the quickshell bar's media art fetch writes the cover as .part; its shell renames it into place
+owner @{run}/user/@{uid}/quickshell-mediaart/*.part w,
+# curl built with libssh2 reads known_hosts on every run, needed only for scp and sftp: refused without a log line
+deny owner @{HOME}/.ssh/known_hosts r,
