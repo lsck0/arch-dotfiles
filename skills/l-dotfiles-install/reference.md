@@ -31,8 +31,9 @@ An answer file answers the questions ahead of time.
 - Unattended, a disk whose ESP holds `/boot/dotfiles-stage-in-progress` is refused unless `reinstall: true`. The same
   comes from `BOOTSTRAP_REINSTALL=1` or the one-boot `lsck0.reinstall=1`. A running chain is left to finish, a stopped
   one is named with its resume.
-- The answer file's `source` is an unverified tree over master, the vm test's. It is used only with `lsck0.insecure=1`,
-  in a VM, or after a yes on the console.
+- The answer file's `source` is an unverified tree over master, the vm test's. It is used only with `lsck0.insecure=1`
+  on the kernel command line (the vm test passes it as an SMBIOS `io.systemd.boot.kernel-cmdline-extra`) or after a yes
+  on the console; being in a VM alone is not enough.
 
 ## Questions
 

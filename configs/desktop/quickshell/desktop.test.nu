@@ -7,7 +7,7 @@ use test/qml-cases.nu *
 use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit sandbox-dirs env-args stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
-use config/plugins/bar/widgets/homelab-status.nu [minecraft-from source-load]
+use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from source-load]
 use config/plugins/bar/widgets/phone-status.nu [device-choose status-from]
 use config/plugins/bar/widgets/weather.nu [
     alerts-current area-tokens-map base-current base-for base-ink base-plan place-current place-key radar-bbox radar-extent
@@ -388,7 +388,20 @@ def homelab-checks []: nothing -> list<record> {
         [no-current-phase ($MC_EMPTY | merge {phase: [{metric: {server: atm, phase: running}, value: 0.0}]}) [((do $asleep atm) | update phase unknown)]]
     ] | each {|c| check $"minecraft: ($c.name)" $c.want (minecraft-from $c.series) }
 
-    $sources ++ [(check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
+    # the lab's read login (core/alloy's host:password copy): basic auth once it exists, no header before
+    let scratch = mktemp --directory --tmpdir homelab-login-XXXXXX
+    let login = $scratch | path join read-login
+    let https = "https://prometheus.lab.test"
+    let unauthed = auth-headers $login $https
+    "pc:pass:word\n" | save $login
+    let auth = [
+        (check "homelab: no read login, no auth header" {} $unauthed)
+        (check "homelab: read login as basic auth over https" {Authorization: $"Basic ("pc:pass:word" | encode base64)"} (auth-headers $login $https))
+        (check "homelab: no read login over plain http" {} (auth-headers $login "http://10.9.0.100:9090"))
+    ]
+    rm --recursive $scratch
+
+    $sources ++ $auth ++ [(check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
 }
 
 const PHONE = {id: "_phone_", name: "Galaxy S22", type: phone}

@@ -15,6 +15,8 @@
   deny @{user_config_dirs}/age/{,**}      mrwkl,
   deny @{user_config_dirs}/sops/{,**}     mrwkl,
   deny @{user_state_dirs}/syncthing/{,**} mrwkl,
+  # core/alloy's copy of the lab read login (host and push password) for the bar
+  deny @{user_state_dirs}/homelab/{,**}   mrwkl,
   deny @{HOME}/.age{,/{,**}}              mrwkl,
   deny @{HOME}/.age-*{,/{,**}}            mrwkl,
   deny @{HOME}/.rage{,/{,**}}             mrwkl,

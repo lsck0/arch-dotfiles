@@ -4,6 +4,7 @@ const REPO = path self ../../../..
 const TOGGLES = $REPO | path join scripts toggles
 use ($REPO | path join scripts lib proc.nu) [notify]
 use ($REPO | path join scripts lib state.nu) [xdg]
+use ($REPO | path join configs desktop quickshell config scripts lib shell.nu) [shell-call]
 # not ipapi.co: it 429ed about every second keyless request
 const LOOKUP_URL = "https://ipinfo.io/json"
 const LOOKUP_TIMEOUT = 8sec
@@ -78,7 +79,17 @@ def apply []: nothing -> nothing {
     if $want == null or not (tz-valid $want) or $want == $current { return }
     ^timedatectl --no-ask-password set-timezone $want
     notify timezone "Timezone updated" $"($current) -> ($want)" | ignore
-    do { ^systemctl --user try-restart quickshell.service } | complete | ignore
+    shell-refresh
+}
+
+# The running shell re-reads the zone through its IPC; a stopped shell (a session without the desktop group, or none
+# yet) reads it at its start, so only a running one that refuses the call is a failure.
+def shell-refresh []: nothing -> nothing {
+    if (do { ^systemctl --user is-active --quiet quickshell.service } | complete).exit_code != 0 { return }
+    let call = shell-call shell reloadTimezone | complete
+    if $call.exit_code == 0 { return }
+    print -e $"timezone-auto: the shell kept its old zone, IPC failed: ($call.stderr | str trim)"
+    exit 1
 }
 
 def main []: nothing -> nothing { apply }

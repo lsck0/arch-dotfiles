@@ -35,6 +35,7 @@ vault
 .local/share/copilot
 .local/share/hermes
 .local/state/pki
+.local/state/homelab
 .local/share/mozilla
 .local/share/librewolf
 .local/share/zen

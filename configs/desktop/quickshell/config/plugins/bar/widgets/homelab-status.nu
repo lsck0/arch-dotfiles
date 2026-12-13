@@ -47,8 +47,17 @@ def lab-value [value: any, key: string]: nothing -> record {
     {value: null, warning: $"lab.json ($key) is ($value | to nuon), not a name"}
 }
 
+# The basic-auth header of a host:password login file for a base url: none while the file is absent (no secrets, or
+# not applied yet), and none over plain http, where the login would cross the LAN readable
+export def auth-headers [login_file: path, base: string]: nothing -> record {
+    if not ($base | str starts-with "https://") or not ($login_file | path exists) { return {} }
+    {Authorization: $"Basic (open --raw $login_file | decode utf-8 | str trim | encode base64)"}
+}
+
 def fetch [base: string, path: string, expr: string]: nothing -> record {
-    http get --max-time $FETCH_TIMEOUT $"($base)($path)?({query: $expr} | url build-query)"
+    # core/alloy's copy of this host's read login for the lab's prometheus and loki
+    let login = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join homelab read-login
+    http get --max-time $FETCH_TIMEOUT --headers (auth-headers $login $base) $"($base)($path)?({query: $expr} | url build-query)"
 }
 
 # The panel's sources from one lab.json: guests by address, zone prefixes, query apis and links.

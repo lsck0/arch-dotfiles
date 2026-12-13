@@ -189,6 +189,10 @@ ShellRoot {
       Power.reload()
     }
 
+    function reloadTimezone(): void {
+      CalendarState.timezoneReload()
+    }
+
     function summon(id: string, payloadJson: string): string {
       return shell.summon(id, payloadJson) ? "ok" : "unknown"
     }

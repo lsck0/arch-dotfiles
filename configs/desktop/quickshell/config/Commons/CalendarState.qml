@@ -22,6 +22,18 @@ Singleton {
   // today's events are a cached or outdated answer (lab unreachable, calendar-sync stopped); the agenda says so
   property bool stale: false
 
+  // the bar clocks redraw on it instead of at their next minute
+  signal timezoneChanged()
+
+  // the system zone changed under the running shell (timezone-auto, through the shell IPC target): Qt converts
+  // through tzset, which re-reads /etc/localtime, and timeZoneUpdated drops the JS engine's cached offset
+  function timezoneReload() {
+    Date.timeZoneUpdated()
+    root.nowMs = Date.now()
+    calendarProc.refresh()
+    root.timezoneChanged()
+  }
+
   // the local date as the fetch's date-only all-day bounds spell it
   function dateKey(date) {
     return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")

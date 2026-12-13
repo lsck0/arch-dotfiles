@@ -529,7 +529,6 @@ def checkout-master []: nothing -> path {
 
 def source-allowed [origin: string]: nothing -> bool {
     if (open --raw /proc/cmdline) =~ $INSECURE_PARAM { return true }
-    if (^systemd-detect-virt --vm --quiet | complete).exit_code == 0 { return true }
     let text = text-fill $TEXT.source.text {origin: $origin}
     (dlg --defaultno --title $TEXT.source.title --yesno $text "10" (tui-width)).kind == ok
 }
@@ -571,7 +570,7 @@ def main [] {
         try {
             let repo = checkout-master
             if $early.source != null {
-                if (source-allowed $found.origin) { checkout-bundle $repo $early.source ($found.file | path dirname) } else { print "install: the answers' source is not used, installing the verified master" }
+                if (source-allowed $found.origin) { checkout-bundle $repo $early.source ($found.file | path dirname) } else { print "install: the answers' source is not used (lsck0.insecure=1 on the kernel command line allows it), installing the verified master" }
             }
             $repo
         } catch {|e| print $"install: ($e.msg)"; null }

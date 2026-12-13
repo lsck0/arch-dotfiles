@@ -128,6 +128,11 @@ BarWidget {
     onFired: root.minuteTick()
   }
 
+  Connections {
+    target: CalendarState
+    function onTimezoneChanged() { root.minuteTick() }
+  }
+
   Timer {
     interval: 30
     running: root.bar !== null && root.bar.activePanel === root.moduleName

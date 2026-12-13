@@ -46,6 +46,8 @@ const FIRMWARE_DIR = "/usr/share/edk2/x64"
 # secure boot firmware with an empty variable store: Setup Mode, so the install enrolls its own keys
 const FIRMWARE_CODE = "OVMF_CODE.secboot.4m.fd"
 const FIRMWARE_VARS = "OVMF_VARS.4m.fd"
+# the iso's systemd-boot appends this SMBIOS string to its entries' command line: the stub then takes the answers' unsigned source
+const ISO_CMDLINE_EXTRA = "-smbios type=11,value=io.systemd.boot.kernel-cmdline-extra=lsck0.insecure=1"
 const POLL = 15sec
 const DISK_GIB = 200
 const BOOTSTRAP_TIMEOUT = 1hr
@@ -600,7 +602,7 @@ def virt-install-args [name: string, run: record, net: record]: nothing -> list<
         --connect $CONNECT --name $name --memory 12288 --vcpus 8 --cpu host-passthrough
         --serial $"file,path=($dir | path join serial.log)"
         --channel $"file,path=(channel-file $name),target.type=virtio,target.name=($CHANNEL_NAME)"
-        --osinfo archlinux --network none $"--qemu-commandline=($netdev) -device virtio-net-pci,netdev=($NETDEV),mac=($GUEST_MAC),bus=pcie.0,addr=($NETDEV_SLOT)"
+        --osinfo archlinux --network none $"--qemu-commandline=($netdev) -device virtio-net-pci,netdev=($NETDEV),mac=($GUEST_MAC),bus=pcie.0,addr=($NETDEV_SLOT) ($ISO_CMDLINE_EXTRA)"
         --graphics "spice,listen=none" --video virtio --noautoconsole
         ...(if $run.usb_redirect { [] } else { [--redirdev none] })
         --features smm.state=on --tpm none --boot $firmware

@@ -342,7 +342,7 @@ PanelWindow {
           y: inner.y
           width: Math.max(1, Style.space(3))
           height: inner.height
-          radius: width / 2
+          radius: Style.shape.data
           color: Util.alpha(root.accent, Style.emphasis.disabled)
           opacity: inner.opacity
 
