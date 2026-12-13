@@ -1,7 +1,7 @@
 use module.nu *
 use proc.nu [wait-until]
 
-export const meta = {packages: {pacman: [zotero-bin uv]}}
+export const meta = {packages: {pacman: [zotero uv]}}
 
 export const options = {
     mcp: {type: bool, default: true, doc: "Register zotero-mcp with the coding agents; off, no agent session starts its server", label: "MCP server"}

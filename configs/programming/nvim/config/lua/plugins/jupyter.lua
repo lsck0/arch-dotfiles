@@ -29,6 +29,8 @@ return {
                 opts = {
                     backend = "kitty",
                     processor = "magick_cli",
+                    -- false, not {}: deep_extend keeps the default list; its WinNew hook throws on a deleted image's buffer
+                    hijack_file_patterns = false,
                     integrations = {
                         markdown = { enabled = false },
                         asciidoc = { enabled = false },

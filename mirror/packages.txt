@@ -1037,7 +1037,7 @@ zenity
 zig
 zip
 zizmor
-zotero-bin
+zotero
 zoxide
 zram-generator
 zsh
