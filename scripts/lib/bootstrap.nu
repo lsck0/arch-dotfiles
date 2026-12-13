@@ -347,7 +347,7 @@ def user-setup [c: record]: nothing -> nothing {
     if ($c.root_password | is-not-empty) { $"root:(one-line $c.root_password 'root password')\n" | in-target-input $root chpasswd }
     # sudo skips a drop-in named with a dot, so this one is checked before it can lock anyone out
     let sudoers = $"($root)/etc/sudoers.d/10-wheel"
-    ^install -Dm440 ($c.repo | path join configs base sudo config 10-wheel) $"($sudoers).new"
+    ^install -Dm440 ($c.repo | path join configs base pam config 10-wheel) $"($sudoers).new"
     if not (in-target-ok $root visudo -cqf /etc/sudoers.d/10-wheel.new) { die "the wheel sudoers drop-in does not parse" }
     mv --force $"($sudoers).new" $sudoers
 

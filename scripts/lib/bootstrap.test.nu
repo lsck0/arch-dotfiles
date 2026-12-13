@@ -272,12 +272,22 @@ def walk-cases [repo: path]: nothing -> nothing {
     assert equal ($calls.4 | last) x "walk: back does not prefill the answer"
 }
 
+# every repo file the install reads by a literal path: a module moved or merged must take its install path along
+def repo-path-cases []: nothing -> nothing {
+    let source = open --raw ($REPO | path join scripts lib bootstrap.nu)
+    let joined = $source | parse --regex 'path join configs (?<parts>[\w./ -]+?)\)' | get parts | each { $"configs/($in | str replace --all ' ' '/')" }
+    let quoted = $source | parse --regex '"(?<path>configs/[\w./-]+)"' | get path
+    let missing = $joined ++ $quoted | where {|p| not ($REPO | path join $p | path exists) }
+    assert ($joined | is-not-empty) "bootstrap.test: found no repo path the install reads"
+    assert ($missing | is-empty) $"bootstrap.test: the install reads repo paths that do not exist: ($missing | str join ', ')"
+}
+
 def main [] {
     let repo = fixture
 
     try {
         profile-cases $repo; platform-cases $repo; groups-cases $repo; marker-cases $repo; pacman-conf-cases; timezone-cases $repo; zram-cases
-        hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo
+        hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo; repo-path-cases
     } catch {|e| rm --recursive --force $repo; error make $e }
 
     rm --recursive --force $repo
