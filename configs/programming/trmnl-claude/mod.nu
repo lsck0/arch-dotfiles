@@ -16,7 +16,6 @@ export const options = {
     }
 }
 
-
 export def link [cfg: record] {
     if not $cfg.poster or not (secret-is-plaintext (secret-path keys trmnl-claude.env)) { return [] }
 

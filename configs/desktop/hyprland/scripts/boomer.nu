@@ -3,10 +3,15 @@
 
 use ../../../../scripts/lib/platform.nu [monitors-live]
 use ../../../../scripts/lib/proc.nu [wait-until]
+use ../../quickshell/config/scripts/lib/shell.nu [action-notify]
 
 const MAP_WAIT = 3sec
 const MAP_POLL = 50ms
 const FOCUS_SETTLE = 100ms
+const TITLE = "Zoom"
+const GLYPH = "\u{f0349}"
+# the toggle's own pkill ends a running zoom with SIGTERM, which is no failure
+const EXIT_CODE_SIGTERM = -15
 
 def warps-set [value: bool]: nothing -> nothing {
     ^hyprctl eval $"hl.config\({ cursor = { no_warps = ($value) } }\)" | ignore
@@ -33,7 +38,11 @@ def main [] {
     let geometry = $"($x),($y) ($w)x($h)"
 
     job spawn {
-        try { ^grim -g $geometry -t ppm - | ^wayland-boomer --monitor-scaling ($scale | into string) }
+        try {
+            ^grim -g $geometry -t ppm - | ^wayland-boomer --monitor-scaling ($scale | into string)
+        } catch {|error|
+            if $error.exit_code? != $EXIT_CODE_SIGTERM { action-notify $GLYPH $TITLE $"Capture failed: ($error.msg)" }
+        }
         "done" | job send 0
     } | ignore
 

@@ -4,7 +4,7 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
-use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin]
+use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin]
 use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
@@ -868,7 +868,7 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
     let install = install-end
     failures-open
     let results = link-run [] false --ctx $ctx
-    try { ^nu --no-config-file $INTERNAL update } catch { log-warn "update: a module's update verb failed, see dot log" }
+    try { ^(nu-bin) --no-config-file $INTERNAL update } catch { log-warn "update: a module's update verb failed, see dot log" }
     {install: $install, results: $results}
 }
 

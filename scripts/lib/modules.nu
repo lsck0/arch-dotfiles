@@ -190,11 +190,9 @@ def discover-cache [repo: path]: nothing -> path {
     $dir | path join $"($DISCOVER_PREFIX)-($id).($DISCOVER_EXT)"
 }
 
-# Removes the caches whose checkout is gone, whose repo is unreadable (a cut-off write) or in the older nuon format;
-# only a miss pays this. Another run's save-atomic temp (<cache>.<pid>-<x>.new) matches neither glob.
+# Removes the caches whose checkout is gone or whose repo is unreadable (a cut-off write); only a miss pays this.
+# Another run's save-atomic temp (<cache>.<pid>-<x>.new) does not match the glob.
 def discover-caches-prune [dir: path]: nothing -> nothing {
-    glob ($dir | path join $"($DISCOVER_PREFIX)*.nuon") | each { rm --force $in } | ignore
-
     for cache in (glob ($dir | path join $"($DISCOVER_PREFIX)*.($DISCOVER_EXT)")) {
         let repo = try { open $cache | get repo } catch { null }
         if $repo == null or not ($repo | path exists) { rm --force $cache }

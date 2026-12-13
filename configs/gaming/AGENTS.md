@@ -7,8 +7,8 @@
 - `d2launcher` also carries project diablo 2: two seasons, each with its own tree, prefix and `pd2.sh`, on its wine
   with `ddraw=n,b` in gamescope. S14 ("Project Diablo II") from PD2's client host, pinned in `s14-client.nuon`
   (`pd2-pin.nu` re-pins; the `update` verb warns in `dot sync` once `metadata.json` left the pins), saves in
-  `~/sync/games/d2/Save-S14` via `ProjectDiablo.json`, no PlugY. S3 ("Project Diablo II S3") keeps PlugY and `~/sync/games/d2/Save`; its saves can't
-  move to S14.
+  `~/sync/games/d2/Save-S14` via `ProjectDiablo.json`, no PlugY. S3 ("Project Diablo II S3") keeps PlugY and
+  `~/sync/games/d2/Save`; its saves can't move to S14.
 - Gamemode, the MangoHud wrapper and `ENABLE_VKBASALT` are a per-game Steam launch option written by
   `steam-launch-options.nu` (never on Steam's tools), which refuses while Steam runs (Steam rewrites `localconfig.vdf`
   on exit). Millennium hooks the 64-bit client through `steamrt64/libXtst.so.6` ->

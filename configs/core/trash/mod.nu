@@ -8,6 +8,7 @@ export const options = {
         default: 1
         doc: "Days trash-empty.timer keeps a deleted file before purging it, trash-empty(1)'s days argument"
         label: "Trash retention (days)"
+        min: 0
         scope: user
     }
 }

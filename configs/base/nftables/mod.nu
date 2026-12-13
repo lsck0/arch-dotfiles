@@ -104,13 +104,14 @@ export def system [cfg: record] {
 }
 
 # Declares a module's unauthenticated loopback port, so fw-devtools lets only the desktop owners connect to it;
-# --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone.
+# --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone;
+# without --backend-user the proxy is an owner's user service, which the owners' rule already lets through.
 export def devtools-guard [name: string, port: int, --backend: int, --backend-user: string]: nothing -> any {
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return null }
     let ports = [$port $backend] | compact | str join ", "
-    let proxy = if $backend == null { "" } else {
-        if ($backend_user | default "") !~ '^[a-z_][a-z0-9_-]*$' {
-            error make {msg: $"devtools-guard ($name): --backend needs a --backend-user"}
+    let proxy = if $backend == null or $backend_user == null { "" } else {
+        if $backend_user !~ '^[a-z_][a-z0-9_-]*$' {
+            error make {msg: $"devtools-guard ($name): --backend-user ($backend_user) is not a user name"}
         }
         $"insert rule inet fw_devtools output oifname \"lo\" tcp dport ($backend) meta skuid ($backend_user) accept\n"
     }

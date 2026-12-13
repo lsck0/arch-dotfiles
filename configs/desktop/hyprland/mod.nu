@@ -234,6 +234,8 @@ const PLUGINS = path self scripts/plugins.nu
 # input.follow_mouse: 1 focuses the window under the pointer, 2 only on a click
 const FOLLOW_MOUSE = {on: 1, off: 2}
 const VRR_MODES = {off: 0, on: 1, fullscreen: 2, fullscreen_games: 3}
+# the blurred backdrop is dimmed under a dark theme's light text and lifted under a light theme's dark text
+const BLUR_BRIGHTNESS = {dark: 0.75, light: 1.3}
 # system and flatpak desktop entries, after the user's own
 const DESKTOP_DIRS = [/var/lib/flatpak/exports/share/applications /usr/local/share/applications /usr/share/applications]
 
@@ -384,9 +386,6 @@ def platform-lua [cfg: record]: nothing -> string {
 
     $"return (lua-from $facts)\n"
 }
-
-# the blurred backdrop is dimmed under a dark theme's light text and lifted under a light theme's dark text
-const BLUR_BRIGHTNESS = {dark: 0.75, light: 1.3}
 
 # Tab strip and title bars: the theme's background, the focused tab one shade off, text raised to TEXT_RATIO on each.
 def bar-colors []: nothing -> record {

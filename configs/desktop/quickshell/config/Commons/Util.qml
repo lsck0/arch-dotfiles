@@ -17,10 +17,6 @@ QtObject {
     return Qt.rgba(c.r, c.g, c.b, a)
   }
 
-  function shellQuote(value) {
-    return "'" + String(value || "").replace(/'/g, "'\\''") + "'"
-  }
-
   // a list that crossed a var signal or property arrives as a sequence, for which Array.isArray is false
   function isList(value) {
     return Array.isArray(value)

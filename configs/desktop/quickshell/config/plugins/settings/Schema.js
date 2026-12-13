@@ -343,8 +343,8 @@ function systemCommand(dot, row, choice) {
 
 // a terminal that stays until a key, so the run's last lines and any prompt stay readable
 function terminalCommand(argv, label) {
-  var quoted = argv.map(function (a) { return "'" + String(a).replace(/'/g, "'\\''") + "'" }).join(" ")
-  return ["app2unit", "-T", "--", "bash", "-c", quoted + "; echo; read -rsn1 -p '" + label + " finished, any key closes'"]
+  var quote = function (a) { return "'" + String(a).replace(/'/g, "'\\''") + "'" }
+  return ["app2unit", "-T", "--", "bash", "-c", argv.map(quote).join(" ") + "; echo; read -rsn1 -p " + quote(label + " finished, any key closes")]
 }
 
 // a module's options under its group headers, the groups in the order their first option comes

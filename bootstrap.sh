@@ -24,12 +24,14 @@ if [[ -d /run/archiso ]]; then
     if [[ -n "$server" ]] && ! curl -fs -m 5 -r 0-0 -o /dev/null "${server//\$arch/$(uname -m)}/lsck0.db"; then
         echo "bootstrap: the homelab mirror does not answer, these syncs go without [lsck0]" >&2
         conf=$(mktemp)
+        # set -e ends a failed sync early: the trap still drops the copy, and is cleared once it is gone
+        trap 'rm -f "$conf"' EXIT
         awk '/^\[/ { s = ($0 == "[lsck0]") } !s' /etc/pacman.conf > "$conf"
     fi
     pacman --config "$conf" -Sy --noconfirm --needed archlinux-keyring
     # an older iso's openssl is too old for the repos' libssl; openssl-3 keeps the old soname for pacman's libcurl
     pacman --config "$conf" -S --noconfirm --needed glibc openssl openssl-3 curl nushell git git-lfs gnupg
-    [[ "$conf" == /etc/pacman.conf ]] || rm -f "$conf"
+    [[ "$conf" == /etc/pacman.conf ]] || { rm -f "$conf" && trap - EXIT; }
 else
     pacman-key --init && pacman-key --populate archlinux
     pacman -Sy --noconfirm --needed archlinux-keyring

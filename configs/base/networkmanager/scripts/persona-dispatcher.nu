@@ -2,8 +2,8 @@
 # NM dispatcher: every link stays locked down until 70-home-network decided it trusted; the nas follows home only
 
 use lib/dispatch.nu [
-    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE file-lines lab-env lab-nets link-physical ok out
-    untrusted-policy
+    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines lab-env lab-nets
+    link-physical ok out untrusted-policy
 ]
 
 const SELF = path self
@@ -208,9 +208,9 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
     let uuid = $env.CONNECTION_UUID? | default ""
 
     if $policy != lockdown-tor {
-        ok systemctl stop fw-egress.service | ignore
+        attempt systemctl stop fw-egress.service
     } else if not ($VM_GUEST | path exists) {
-        ok systemctl start fw-egress.service | ignore
+        attempt systemctl start fw-egress.service
     }
 
     # off treats every network as trusted; a down decides over the links still up, 70-home-network dropped the gone one
@@ -219,7 +219,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
         if ($LOCKDOWN_MARKER | path exists) {
             rm --force $LOCKDOWN_MARKER
             # the conflict drops lockdown before the load, so a failed load would leave no table at all
-            if not (ok systemctl start fw-inbound.service) { ok systemctl start fw-lockdown.service | ignore }
+            if not (ok systemctl start fw-inbound.service) { attempt systemctl start fw-lockdown.service }
             # a trusted link that came up beside a foreign one got ipv6 off; the foreign one's down lifts it here
             for dev in (connected | get dev | where { link-physical $in }) { ipv6-set $dev true }
         }
@@ -233,7 +233,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
             ok resolvectl dnsovertls $iface (link-tls $iface true) | ignore
         }
     } else {
-        ok systemctl start fw-lockdown.service | ignore
+        attempt systemctl start fw-lockdown.service
         # mask the daemon, a stop is undone by activation; the unix socket stays enabled for base/systemd
         ok systemctl stop avahi-daemon.socket | ignore
         ok systemctl mask --runtime --now avahi-daemon.service | ignore

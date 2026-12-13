@@ -80,7 +80,7 @@ def offline(app: str, name: str) -> None:
         method = request.get("method", "")
 
         if method == "initialize":
-            version = request.get("params", {}).get("protocolVersion", "2025-03-26")
+            version = (request.get("params") or {}).get("protocolVersion", "2025-03-26")
 
             result = {
                 "protocolVersion": version,
@@ -151,6 +151,14 @@ def relay(url: str, headers: dict[str, str]) -> None:
             message = parse(line)
             if "id" in message:
                 reply(message["id"], error={"code": RELAY_FAILED, "message": f"relay: {error}"})
+            else:
+                # a notification has no id to answer, so its loss is only ever seen here
+                print(f"mcp-gate: dropped {message.get('method')}: {error}", file=sys.stderr, flush=True)
+
+    def logged(future) -> None:
+        # the pool keeps a worker's exception in its future, which nothing reads: name it instead of losing it
+        if future.exception() is not None:
+            print(f"mcp-gate: relay failed: {future.exception()!r}", file=sys.stderr, flush=True)
 
     with ThreadPoolExecutor(REQUESTS_PARALLEL_MAX) as pool:
         for line in sys.stdin:
@@ -161,7 +169,7 @@ def relay(url: str, headers: dict[str, str]) -> None:
                 handshake.append(line)
                 forward(line)
             else:
-                pool.submit(forward, line)
+                pool.submit(forward, line).add_done_callback(logged)
 
 
 def main() -> None:

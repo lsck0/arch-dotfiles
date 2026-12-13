@@ -5,7 +5,6 @@ use scripts/games-route.nu [links-physical]
 const DISPATCHER = "/etc/NetworkManager/dispatcher.d/86-games-route"
 const UNIT = "games-bypass.service"
 const GROUP = "vpn-bypass"
-const POLICY = "dev.lsck0.vpn-bypass.policy"
 
 export def system [cfg: record] {
     if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
@@ -17,8 +16,8 @@ export def system [cfg: record] {
         (group-members-remove $GROUP)
         (file-render config/games-bypass.nft /etc/nftables.d/games-bypass.nft {VPN_IFACE: $VPN_IFACE} --then $reload)
         (file-copy scripts/games-run.sh /usr/local/bin/games-run --mode 755)
-        (file-copy ("config" | path join $POLICY) ("/usr/share/polkit-1/actions" | path join $POLICY))
-        (unit-file ("services" | path join $UNIT) --enable --then $reload)
+        (file-copy config/dev.lsck0.vpn-bypass.policy /usr/share/polkit-1/actions/dev.lsck0.vpn-bypass.policy)
+        (unit-file $"services/($UNIT)" --enable --then $reload)
         # in name order after home-network and homelab-routes
         (if ("/etc/NetworkManager/dispatcher.d" | path exists) {
             [(file-copy scripts/games-route.nu $DISPATCHER --mode 755) (step nudge)]

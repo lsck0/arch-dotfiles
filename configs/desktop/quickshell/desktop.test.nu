@@ -304,8 +304,8 @@ const LAB = {
     router: "192.0.2.1"
     zones: {internal: {subnet: "10.9.0.0/24", router: "10.9.0.1", ingress: 7}}
     guests: {
-        "7": {name: "7-internal-core", zone: internal, ip: "10.9.0.7", powered: true, idle: null, enabled: "true", roles: [collector dashboard nas]}
-        "8": {name: "8-internal-nas", zone: internal, ip: "10.9.0.8", powered: true, idle: null, enabled: "true", roles: []}
+        "7": {name: "7-internal-core", zone: internal, ip: "10.9.0.7", powered: true, idle: null, roles: [collector dashboard nas]}
+        "8": {name: "8-internal-nas", zone: internal, ip: "10.9.0.8", powered: true, idle: null, roles: []}
     }
     routes: {}
     infra: []
@@ -356,7 +356,7 @@ def homelab-checks []: nothing -> list<record> {
     let sources = $sources ++ $pages
 
     # a demand guest (an idle window) asleep is no outage
-    let demand = $LAB.guests | upsert "9" {name: "9-internal-media", zone: internal, ip: "10.9.0.9", powered: true, idle: "30m", enabled: "true", roles: []}
+    let demand = $LAB.guests | upsert "9" {name: "9-internal-media", zone: internal, ip: "10.9.0.9", powered: true, idle: "30m", roles: []}
     let by_ip = (source-load ($LAB | update guests $demand)).by_ip
 
     let running = {

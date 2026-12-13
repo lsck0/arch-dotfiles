@@ -158,15 +158,11 @@ def nix-elements []: nothing -> record {
     ^nix ...$NIX_FLAGS profile list --json | from json | get elements
 }
 
-def nix-installed []: nothing -> list<string> {
-    nix-elements | columns
-}
-
 # What of kind is installed, null when its tool is absent or the listing fails (warned with --read-only).
 export def user-installed [kind: string, --read-only]: nothing -> any {
     if (which $kind | is-empty) { return null }
 
-    try { match $kind { flatpak => (flatpak-installed), nix => (nix-installed) } } catch {|e|
+    try { match $kind { flatpak => (flatpak-installed), nix => (nix-elements | columns) } } catch {|e|
         let message = $"($kind): listing installed packages failed: (cause-text (cause-from-error $e))"
         if $read_only { log-warn $message } else { fail $message }
         null
@@ -274,7 +270,7 @@ export def pending-lines [earlier: list<string>, planned: list<string>, results:
 
 export def pending-save [planned: list<string>, results: table, --full, --keep: list<string> = []]: nothing -> nothing {
     let file = state-dir | path join $PENDING_FILE
-    let earlier = try { open --raw $file | lines } catch { [] }
+    let earlier = file-lines $file
     let now = pending-lines $earlier $planned $results $full $keep
     if ($now | is-empty) { rm --force $file } else { $now | to text | save-atomic $file }
 }

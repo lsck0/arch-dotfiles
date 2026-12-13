@@ -82,6 +82,6 @@ export def sync []: nothing -> nothing {
         let fatal = $logs | last 1 | each { open --raw $in.name | parse --regex $GIT_FATAL | get --optional 0.capture0 }
             | compact | get --optional 0
 
-        if $fatal == null { $e.raw } else { error make {msg: $"doom sync: ($fatal | str trim)"} }
+        if $fatal == null { error make $e } else { error make {msg: $"doom sync: ($fatal | str trim)"} }
     }
 }

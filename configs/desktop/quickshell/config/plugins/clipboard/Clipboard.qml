@@ -347,7 +347,7 @@ Item {
     var text = ClipboardHistory.copyText(root.rowEntry(row))
     root.close()
     if (row.entryType === "image") {
-      Quickshell.execDetached(["bash", "-c", "wl-copy --type " + Util.shellQuote(row.mime) + " < " + Util.shellQuote(row.path)])
+      Quickshell.execDetached(["bash", "-c", "wl-copy --type \"$1\" < \"$2\"", "--", String(row.mime), String(row.path)])
     } else if (text) {
       root.copyText(text, row.entryType === "file" ? row.mime : "")
     }
@@ -488,28 +488,50 @@ Item {
     }
   }
 
-  Process {
-    id: textWatchProc
-    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", root.pluginDir + "/capture.nu", "text"]
-    onExited: watchRestartTimer.restart()
-    stdout: SplitParser { onRead: function(data) { root.addClipboardJson(data) } }
+  // a watcher that exits within watchStableMs of its start is failing: each retry waits longer, and the fifth in a row
+  // logs once, so a broken wl-paste neither spins nor goes unnoticed
+  readonly property var watchRetryDelaysMs: [1000, 2000, 5000, 15000, 60000]
+  readonly property int watchStableMs: 10000
+  readonly property int watchFailuresLogged: 5
+
+  function watchRetry(proc, timer, type) {
+    var quick = proc.startedMs === 0 || Date.now() - proc.startedMs < root.watchStableMs
+    proc.startedMs = 0
+    proc.failures = quick ? proc.failures + 1 : 0
+    if (proc.failures === root.watchFailuresLogged)
+      console.warn("clipboard: wl-paste --watch for " + type + " keeps exiting at once, retrying with backoff")
+    timer.interval = root.watchRetryDelaysMs[Math.min(Math.max(0, proc.failures - 1), root.watchRetryDelaysMs.length - 1)]
+    timer.restart()
   }
 
   Process {
-    id: imageWatchProc
-    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "image/png", "--watch", root.pluginDir + "/capture.nu", "image/png"]
-    onExited: watchRestartTimer.restart()
+    id: textWatchProc
+    property real startedMs: 0
+    property int failures: 0
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", root.pluginDir + "/capture.nu", "text"]
+    onStarted: startedMs = Date.now()
+    onExited: root.watchRetry(textWatchProc, textWatchRetry, "text")
     stdout: SplitParser { onRead: function(data) { root.addClipboardJson(data) } }
   }
 
   Timer {
-    id: watchRestartTimer
-    interval: 1000
+    id: textWatchRetry
+    onTriggered: if (!textWatchProc.running) textWatchProc.running = true
+  }
 
-    onTriggered: {
-      if (!textWatchProc.running) textWatchProc.running = true
-      if (!imageWatchProc.running) imageWatchProc.running = true
-    }
+  Process {
+    id: imageWatchProc
+    property real startedMs: 0
+    property int failures: 0
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "image/png", "--watch", root.pluginDir + "/capture.nu", "image/png"]
+    onStarted: startedMs = Date.now()
+    onExited: root.watchRetry(imageWatchProc, imageWatchRetry, "image/png")
+    stdout: SplitParser { onRead: function(data) { root.addClipboardJson(data) } }
+  }
+
+  Timer {
+    id: imageWatchRetry
+    onTriggered: if (!imageWatchProc.running) imageWatchProc.running = true
   }
 
   IpcHandler {

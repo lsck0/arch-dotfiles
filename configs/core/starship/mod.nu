@@ -8,6 +8,7 @@ export const options = {
         default: 500
         doc: "Milliseconds starship waits for a directory scan (project file detection) before giving up, starship.toml scan_timeout"
         label: "Prompt scan timeout (ms)"
+        min: 1
         scope: user
     }
 }

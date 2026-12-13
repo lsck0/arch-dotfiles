@@ -116,11 +116,14 @@ export def sshd [port: string]: nothing -> nothing {
     ^ssh-keygen -A
 
     let before = if ($DROPIN | path exists) { open --raw $DROPIN } else { null }
-    open --raw config/10-hardening.conf | str replace --all "@PORT@" $port | ^install -Dm644 /dev/stdin $DROPIN
+    let rendered = open --raw config/10-hardening.conf | str replace --all "@PORT@" $port
 
-    if (^sshd -t | complete).exit_code != 0 {
-        if $before == null { rm $DROPIN } else { $before | save --force $DROPIN }
-        error make {msg: "ssh: sshd rejects 10-hardening.conf, kept the previous config"}
+    if not (sshd-accepts $rendered) { error make {msg: "ssh: sshd rejects 10-hardening.conf, kept the previous config"} }
+
+    if $rendered != $before {
+        # staged beside the drop-in, so the rename that replaces it is atomic
+        $rendered | ^install -Dm644 /dev/stdin $"($DROPIN).new"
+        ^mv -f $"($DROPIN).new" $DROPIN
     }
 
     ^systemctl enable sshd.service
@@ -128,7 +131,23 @@ export def sshd [port: string]: nothing -> nothing {
 
     # base/endlessh's tarpit holds 22 until its own verb runs after this one
     if $port == "22" { do { ^systemctl disable --now endlessh.service } | complete | ignore }
-    if not $active or $rekeyed or (open --raw $DROPIN) != $before { ^systemctl reload-or-restart sshd.service }
+    if not $active or $rekeyed or $rendered != $before { ^systemctl reload-or-restart sshd.service }
+}
+
+# sshd -t on the live config with dropin in place of the installed drop-in, in a copy: nothing live changes
+def sshd-accepts [dropin: string]: nothing -> bool {
+    let conf_d = $DROPIN | path dirname
+    let dir = mktemp --directory --tmpdir sshd-test.XXXXXX
+
+    glob $"($conf_d)/*.conf" | where {|f| $f != $DROPIN } | each {|f| cp $f $dir } | ignore
+    $dropin | save ($dir | path join ($DROPIN | path basename))
+    open --raw /etc/ssh/sshd_config | str replace --all $"($conf_d)/" $"($dir)/" | save ($dir | path join sshd_config)
+
+    let result = ^sshd -t -f ($dir | path join sshd_config) | complete
+    rm --recursive --force $dir
+    if $result.exit_code != 0 { print --stderr ($result.stderr | str trim) }
+
+    $result.exit_code == 0
 }
 
 def ssh-dir [...file: string]: nothing -> path {

@@ -184,7 +184,19 @@ function localImageFile(value) {
   return s.charAt(0) === "/" ? s : ""
 }
 
-function persistablePopup(entry, imagesDir) {
+// a sender may name any path: only one under these dirs is copied into the shell's state, and the copy script keeps it
+// only when its content is an image
+function imageSourceDirs(home, runtimeDir) {
+  return ["/tmp/", "/var/tmp/", "/dev/shm/", "/usr/share/", "/opt/", "/var/lib/flatpak/exports/share/", runtimeDir + "/",
+    home + "/.cache/", home + "/.local/share/", home + "/pictures/"]
+}
+
+function imageSourceAllowed(path, sourceDirs) {
+  if (path.split("/").indexOf("..") >= 0) return false
+  return (sourceDirs || []).some(function(dir) { return path.indexOf(dir) === 0 })
+}
+
+function persistablePopup(entry, imagesDir, sourceDirs) {
   var out = Object.assign({}, entry)
   var copies = []
   for (var i = 0; i < PERSISTED_IMAGE_ROLES.length; i++) {
@@ -192,11 +204,13 @@ function persistablePopup(entry, imagesDir) {
     var value = String(out[role] || "")
     if (!value) continue
     var source = localImageFile(value)
-    if (source) {
-      var copy = String(imagesDir || "") + imageStem(out) + "-" + role
-      if (source !== copy) copies.push({ from: source, to: copy })
+    var copy = String(imagesDir || "") + imageStem(out) + "-" + role
+    if (source === copy) {
       out[role] = "file://" + copy
-    } else if (value.indexOf("image://") === 0) {
+    } else if (source && imageSourceAllowed(source, sourceDirs)) {
+      copies.push({ from: source, to: copy })
+      out[role] = "file://" + copy
+    } else if (source || value.indexOf("image://") === 0) {
       out[role] = ""
     }
   }

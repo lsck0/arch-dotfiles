@@ -40,7 +40,7 @@ export def system [cfg: record] {
     let status = status
     let up = $status | lines | any { $in =~ '^Session:.*RUNNING' }
 
-    if not $up { log-note "waydroid: for freeform windows, apply again while a session runs (waydroid session start)" }
+    if not $up and $cfg.multi_windows { log-note "waydroid: for freeform windows, apply again while a session runs (waydroid session start)" }
 
     [
         $images
@@ -78,7 +78,13 @@ export def images-swap []: nothing -> nothing {
 
 # Undoes the 0777 a session leaves on render nodes and cameras.
 export def devperm-tighten []: nothing -> nothing {
-    glob /dev/dri/renderD* | append (glob /dev/video*) | each {|node| ^chmod o-rwx $node | complete } | ignore
+    for node in (glob /dev/dri/renderD* | append (glob /dev/video*)) {
+        let out = ^chmod o-rwx $node | complete
+        # a node unplugged since the glob is quietly gone; anything else leaves it open to every uid, so it is named
+        if $out.exit_code != 0 and ($node | path exists) {
+            print --stderr $"waydroid: chmod o-rwx ($node) failed: ($out.stderr | str trim)"
+        }
+    }
 }
 
 export def freeform []: nothing -> nothing {

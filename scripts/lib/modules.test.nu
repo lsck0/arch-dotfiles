@@ -108,8 +108,6 @@ def discover-cache-cases [] {
     assert equal (do $discover_in $other | get id) [g/n] "discover cache: the second checkout read the first's"
     assert equal (do $caches | length) 2 $"discover cache: checkouts share a file: (do $caches | to nuon)"
     assert equal (open $cache | get modules.id) [g/m] "discover cache: the second checkout overwrote the first's"
-    let legacy = $work | path join cache dotfiles discover.nuon
-    "{key: \"\", modules: []}" | save $legacy
     rm --recursive $other
     "export def link [cfg: record] { [ ] }\n" | save --force ($repo | path join configs g m mod.nu)
     do $discover_in $repo

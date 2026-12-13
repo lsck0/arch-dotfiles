@@ -158,7 +158,7 @@ export def sudo-stack [u2f: string, line: string, fprint: string]: nothing -> no
 
 # sudo's stack: terminal gate, u2f line, fprintd line where a finger can be taken, then the system-auth include.
 export def sudo-lines [before: list<string>, u2f: bool, line: string, fprint: bool]: nothing -> list<string> {
-    let with_u2f = if not $u2f or $line in $before { $before } else {
+    let with_u2f = if not $u2f { $before | where not ($it =~ 'pam_u2f[.]so') } else if $line in $before { $before } else {
         auth-insert ($before | where not ($it =~ 'pam_(u2f|fprintd)[.]so')) $line
     }
 

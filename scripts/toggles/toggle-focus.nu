@@ -6,7 +6,7 @@ const PARTS = [dnd keep-awake nightlight]
 const PARTS_VOLATILE = [keep-awake nightlight]
 const GRADING_PRESET = "grayscale"
 
-# At session start (toggles-reapply.service): the volatile parts a focus left on turns on again.
+# At session start (toggles-reapply.service): the volatile parts a focus left on turn on again.
 def "main reapply" [] {
     if (state-get focus) != on { return }
 

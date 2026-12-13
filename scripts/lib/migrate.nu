@@ -38,7 +38,7 @@ def migration-run [m: record]: nothing -> nothing {
 export def migrations-run [repo: path, layer: string, --baseline]: nothing -> list<string> {
     let pending = migrations-pending $repo $layer
     let initialised = ledger-get initialised
-    let fresh = $layer not-in $initialised and (ledger-get migration | is-empty)
+    let fresh = $layer not-in $initialised
 
     if $layer not-in $initialised { ledger-set initialised ($initialised | append $layer) }
 

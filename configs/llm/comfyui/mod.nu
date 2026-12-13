@@ -1,4 +1,5 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 
 export const meta = {deps: [base/essentials], packages: {pacman: [uv]}}
 
@@ -18,6 +19,10 @@ const MODELS = [
         dir: checkpoints, sha256: 5f21e98a6cb99b13b5e224abaee33929570fff7af2b6a0060001559a04ba9d72}
 ]
 const MODELS_TIMEOUT = 3hr
+# the editor and api have no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners off both ports;
+# the proxy between them is the owner's own user service
+const PORT = 8188
+const BACKEND_PORT = 8189
 
 export const options = {
     idle_min: {
@@ -65,6 +70,11 @@ export def link [cfg: record] {
     ]
 }
 
+export def system [cfg: record] {
+    if not (gpu-fits) { return [] }
+    devtools-guard comfyui $PORT --backend $BACKEND_PORT
+}
+
 # Everything the venv is built from.
 def venv-key []: nothing -> string {
     [$COMFYUI_COMMIT (open --raw scripts/pyproject.toml | hash sha256) (open --raw scripts/uv.lock | hash sha256)] | str join " "
@@ -89,7 +99,7 @@ export def models []: nothing -> nothing {
         let part = $"($dest).($m.sha256).part"
         let url = $"($HF)/($m.repo)/resolve/($m.commit)/($m.file)"
 
-        # not fetch-file: its cache would hold a second copy of each multi-GB checkpoint; a stall never errors
+        # not fetch-file: its cache would hold a second copy of each multi-GB checkpoint; --speed-limit fails a stall, which curl alone would wait out
         ^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60 -C - -o $part $url
         let got = ^sha256sum $part | split row " " | first
 

@@ -20,6 +20,7 @@ Item {
   readonly property string popupStateDir: stateDir + "notifications/"
   readonly property string historyDir: popupStateDir + "history/"
   readonly property string imagesDir: popupStateDir + "images/"
+  readonly property var imageSourceDirs: NotificationLogic.imageSourceDirs(Paths.home, Paths.runtimeDir)
   readonly property int barClearance: Style.bar.sizeHorizontal + Style.gapsOut
   readonly property int toastWidth: Style.space(420)
 
@@ -539,7 +540,8 @@ Item {
   readonly property string copyImagesScript:
     "while (( $# >= 2 )); do\n" +
     "  if [[ -f $1 ]] && timeout 5 head -c 5242881 -- \"$1\" > \"$2.tmp\" 2>/dev/null &&\n" +
-    "     (( $(stat -c%s -- \"$2.tmp\") <= 5242880 )); then mv -f -- \"$2.tmp\" \"$2\"\n" +
+    "     (( $(stat -c%s -- \"$2.tmp\") <= 5242880 )) && [[ $(file -b --mime-type -- \"$2.tmp\") == image/* ]]; then\n" +
+    "    mv -f -- \"$2.tmp\" \"$2\"\n" +
     "  else rm -f -- \"$2.tmp\"; [[ -f $2 ]] || json=${json//\"\\\"file://$2\\\"\"/'\"\"'}; fi\n" +
     "  shift 2\n" +
     "done\n"
@@ -548,7 +550,7 @@ Item {
     "ls -1 \"$dir\" 2>/dev/null | sort -n | head -n \"-$keep\" | while IFS= read -r stale; do rm -f \"$dir/$stale\" \"$imgs/${stale%.json}\"-*; done"
 
   function writeEntryFile(entry, dir, done) {
-    var persistable = NotificationLogic.persistablePopup(entry, imagesDir)
+    var persistable = NotificationLogic.persistablePopup(entry, imagesDir, imageSourceDirs)
     var command = ["bash", "-c",
       "dir=\"$1\" keep=\"$2\" name=\"$3\" json=\"$4\" imgs=\"$5\"\n" +
       "shift 5\n" +

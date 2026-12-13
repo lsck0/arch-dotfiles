@@ -41,7 +41,7 @@ def brightness-step [delta: int]: nothing -> nothing {
 def media-step [ipc_function: string, playerctl_verb: string, icon: string]: nothing -> nothing {
     let call = shell-call media $ipc_function | complete
 
-    # anything but the handler's json (an older shell without the media target) falls back too
+    # anything but the handler's json falls back too
     let shown = if $call.exit_code == 0 { try { $call.stdout | from json | select icon title } catch { null } }
 
     if $shown != null {

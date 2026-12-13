@@ -315,7 +315,7 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 # systemctl disable and unmask fail on a unit gone with its package: nothing is left to undo
                 let state = $seen.units | get --optional $o.target | default "not-found"
 
-                match ($o.state? | default enabled) {
+                match $o.state {
                     "enabled" if $state not-in [not-found disabled] => (action $id disable $o.target "no longer declared" ($o | insert now true) enabled null)
                     "masked" if $state in [masked masked-runtime] => (action $id unmask $o.target "no longer declared" $o masked null)
                     _ => (action $id forget $o.target $"no longer declared, ($state) now" $o null null)

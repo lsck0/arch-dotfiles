@@ -135,7 +135,8 @@ export def keys []: nothing -> nothing {
     let pubkey = system-secret ssh/public.asc
     if ($pubkey | path exists) and (open --raw $pubkey | str starts-with "ssh-") {
         ^install -Dm600 $pubkey $AUTHORIZED_KEYS
-    } else {
+    } else if not ($AUTHORIZED_KEYS | path exists) {
+        # locked with a key already installed keeps that key, so only a missing one is worth the note
         print ("note: remote-unlock: configs/secrets/keys/ssh/public.asc not readable, unlock the secrets and rerun; "
             + "no authorized_keys installed")
     }

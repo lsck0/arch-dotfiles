@@ -71,6 +71,7 @@ def main [] {
         ["no pam_u2f installed" $STOCK false false [pam_succeed_if.so include:system-auth]]
         ["finger without pam_u2f" $STOCK false true [pam_succeed_if.so pam_fprintd.so include:system-auth]]
         ["the finger unenrolled since" $with_finger true false [pam_succeed_if.so pam_u2f.so include:system-auth]]
+        ["pam_u2f gone since" $with_finger false true [pam_succeed_if.so pam_fprintd.so include:system-auth]]
         ["an older key line replaced" $older true true [pam_succeed_if.so pam_u2f.so pam_fprintd.so include:system-auth]]
     ]
 

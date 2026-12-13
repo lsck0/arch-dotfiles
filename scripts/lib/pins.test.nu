@@ -42,18 +42,20 @@ const EXCEPTIONS = [
     # pinned another way
     [mirror/pkgbuilds/hexchat/PKGBUILD git-source "a tag under a makepkg checksum: a moved tag fails the build"]
     [configs/desktop/hyprland/scripts/plugins.nu clone "cloned, then checked out at the pinned commit"]
-    [configs/core/ntfy/mod.nu clone "the homelab repo, the owner's own"]
     [configs/core/git/config/aliases.nu clone "the git wrapper: it clones what its caller names"]
 ]
 
 const HEX_PIN = '\b(?:[0-9a-f]{40}|[0-9a-f]{64})\b'
 const HEX_ZERO = '\b0{40,}\b'
 const CUTOFF = '(?:FROZEN|EXCLUDE_NEWER|_exclude_newer) ?= ?"(?<date>\d{4}-\d{2}-\d{2})"'
-const COMMENT_DATE = '(?:^|\s)#\s.*?\b(?<date>\d{4}-\d{2}-\d{2})\b'
+# a comment after a leader of nu, sh and python (#), lua (--) or the C family (//)
+const COMMENT_DATE = '(?:^|\s)(?:#|--|//)\s.*?\b(?<date>\d{4}-\d{2}-\d{2})\b'
+# a leader alone: a flag line like --hash=sha256:... is no comment
+const COMMENT_START = '^(?:#|--\s|//\s)'
 const UPLOAD_TIME = 'upload-time = "(?<date>\d{4}-\d{2}-\d{2})'
 const HEADER_LINES_MAX = 3
 
-def comment [line: string]: nothing -> bool { $line | str trim --left | str starts-with "#" }
+def comment [line: string]: nothing -> bool { ($line | str trim --left) =~ $COMMENT_START }
 
 def line-date [line: string]: nothing -> any { $line | parse --regex $COMMENT_DATE | get --optional 0.date }
 
@@ -128,6 +130,9 @@ def cases-check [] {
         [name text wants];
         ["cutoff" 'const MCP_FROZEN = "2026-10-14"' [[n date]; [1 "2026-10-14"]]]
         ["date on the line" $"const COMMIT = \"($commit)\" # 4.1.3, 2025-01-29" [[n date]; [1 "2025-01-29"]]]
+        ["date in a lua comment" $"revision = \"($commit)\", -- 2026-09-14" [[n date]; [1 "2026-09-14"]]]
+        ["date above in a C comment" $"// 2026-09-11\nconst char *COMMIT = \"($commit)\";" [[n date]; [2 "2026-09-11"]]]
+        ["a flag line is no comment" $"--hash=sha256:($commit)" [[n date]; [1 null]]]
         ["date above" $"# v1.0.3, 2026-09-11; bump with constraints.txt\nconst COMMIT = \"($commit)\"" [[n date]; [2 "2026-09-11"]]]
         ["no date" $"const COMMIT = \"($commit)\"" [[n date]; [1 null]]]
         ["a run shares the date above it" $"# 2026-10-28\n    commit: ($commit)\n    sha256: ($commit)($commit | str substring 0..<24)" [[n date]; [2 "2026-10-28"]]]

@@ -7,12 +7,14 @@ const CSS_RELOAD = "document.querySelectorAll('link.userCSS').forEach(l => l.hre
 const PAGE_RELOAD = "location.reload()"
 
 def devtools-eval [expression: string]: nothing -> nothing {
+    # no socket is a spotify that is closed, which picks the change up on its next start
     let pages = try { http get --max-time 1sec $"http://127.0.0.1:($DEVTOOLS_PORT)/json/list" } catch { return }
     let page = $pages | where type == page and url =~ $PAGE | get --optional 0
 
     if $page == null { return }
     {id: 1, method: Runtime.evaluate, params: {expression: $expression}} | to json --raw
-    | ^websocat --one-message --no-close $page.webSocketDebuggerUrl | complete | ignore
+    | ^websocat --one-message --no-close $page.webSocketDebuggerUrl | complete
+    | if $in.exit_code != 0 { print -e $"spotify-reload: devtools eval failed: ($in.stderr | str trim)" }
 }
 
 # Recolours a running spotify in place; --page reloads it, for a patch whose js only a reload runs.
@@ -24,5 +26,9 @@ def main [--page]: nothing -> nothing {
 
     if (which spicetify | is-empty) { return }
     let refreshed = do { ^spicetify -n -q refresh } | complete
-    if $refreshed.exit_code == 0 { devtools-eval $CSS_RELOAD }
+    if $refreshed.exit_code != 0 {
+        print -e $"spotify-reload: spicetify refresh failed: ($refreshed.stderr | default --empty $refreshed.stdout | str trim)"
+        return
+    }
+    devtools-eval $CSS_RELOAD
 }

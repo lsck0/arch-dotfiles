@@ -4,7 +4,8 @@
 def main [key: string]: string -> nothing {
     let files = $in | lines | where $it != ""
     match $key {
-        "d" => { $files | each {|f| ^trash $f } | ignore }
+        # `--`: nsxiv passes names as it was given them, and a relative one may start with a dash
+        "d" => { if ($files | is-not-empty) { ^trash -- ...$files } }
         "w" => { if ($files | is-not-empty) { ^($nu.home-dir | path join .local bin dot) theme ($files | first | path expand) } }
         _ => {}
     }

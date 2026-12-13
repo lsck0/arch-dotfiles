@@ -64,7 +64,7 @@ def "main start" []: nothing -> nothing {
     if not (admin) { return }
 
     if (split-lock-detect) {
-        succeeds pkexec $SPLIT_LOCK_MITIGATE off | ignore
+        if not (succeeds pkexec $SPLIT_LOCK_MITIGATE off) { print --stderr "gamemode-hook: pkexec refused, split lock mitigation stays on" }
     } else {
         print --stderr "gamemode-hook: split lock mitigation left alone, the cpu has no split_lock_detect"
     }
@@ -77,5 +77,7 @@ def "main end" []: nothing -> nothing {
     # --no-block: the proxy's start waits minutes for the model, gamemoded kills a hook after 10s
     for u in (units-recorded (mark vllm) $VLLM_SOCKET) { succeeds systemctl --no-ask-password --no-block start $u | ignore }
     # split lock last: a denied pkexec must not skip the restores above
-    if (admin) and (split-lock-detect) { succeeds pkexec $SPLIT_LOCK_MITIGATE on | ignore }
+    if (admin) and (split-lock-detect) and not (succeeds pkexec $SPLIT_LOCK_MITIGATE on) {
+        print --stderr "gamemode-hook: pkexec refused, split lock mitigation stays off until a reboot"
+    }
 }

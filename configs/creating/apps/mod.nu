@@ -98,13 +98,6 @@ export def lmms-paths [workdir: string]: nothing -> nothing {
         $doc.content | append {tag: paths, attributes: {workingdir: $dir}, content: []}
     }
 
-    # the fallback lmms made, or an earlier run did before user-dirs.dirs landed, goes once empty
-    let fallback = lmms-fallback | str trim --right --char "/"
-
-    if ($doc | lmms-rc-workdir) == (lmms-fallback) and ($fallback | path exists) and (ls --all $fallback | is-empty) {
-        rm $fallback
-    }
-
     mkdir ($rc | path dirname)
 
     $"<?xml version=\"1.0\"?>\n<!DOCTYPE lmms-config-file>\n($doc | update content $content | to xml)\n" | save --force $rc

@@ -37,7 +37,7 @@ export def link [cfg: record] {
         (exec opam-init [opam init --bare --no-setup] --creates $config --network)
         (exec opam-switch [fence opam switch create $SWITCH $COMPILER -y] --creates $switch_config
             --requires $config --network --timeout $BUILD_TIMEOUT)
-        # an older init left the switch's invariant at any ocaml, so an install could move the compiler
+        # the switch outlives a COMPILER bump: its invariant follows the pin, so an install never moves the compiler
         (exec opam-invariant [opam switch set-invariant --switch $SWITCH -y $COMPILER] --key $COMPILER
             --requires $switch_config)
         (exec $"opam-install ($COMPILER)" [fence opam install --switch $SWITCH -y $COMPILER] --creates $compiler

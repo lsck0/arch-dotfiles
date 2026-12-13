@@ -92,8 +92,15 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
     let system_done = not $writable
     let after = pipeline-load $REPO user --only [$mod]
     let resolved = module-get $after $mod
+    # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it
+    let readers = $after.modules
+        | where {|r| $mod in ($r.meta.deps ++ ($r.meta.reads? | default [])) and "link" in $r.verbs and $r.cfg.enable }
+        | get id
 
-    {module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine, system_done: $system_done}
+    {
+        module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine
+        system_done: $system_done, readers: $readers
+    }
 }
 
 export def option-apply [target: string, set: record]: nothing -> nothing {
@@ -111,12 +118,7 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
                 $results = unlink-run $set.module.id
                 print $"note: ($set.module.id) unlinked; dot module remove --machine ($set.module.id) also offers its packages for removal"
             } else {
-                # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it
-                let readers = pipeline-load $REPO user | get modules
-                    | where {|m| $set.module.id in ($m.meta.deps ++ ($m.meta.reads? | default [])) and "link" in $m.verbs and $m.cfg.enable }
-                    | get id
-
-                let ids = (if "link" in $set.module.verbs { [$set.module.id] } else { [] }) ++ $readers
+                let ids = (if "link" in $set.module.verbs { [$set.module.id] } else { [] }) ++ $set.readers
                 if ($ids | is-not-empty) { $results = link-run $ids false }
             }
 
@@ -149,8 +151,7 @@ def file-writable [file: any]: nothing -> bool {
 
 # Root's own file an admin sets through root's set entry; never under DOT_SYSTEM=skip, so an agent stays out of root.
 def root-settable [file: any]: nothing -> bool {
-    ($file != null and ($file | str starts-with $ROOT_OPTIONS_DIR) and (root-store-allowed) and (admin)
-        and (root-entry-sets) and (root-runner) != null)
+    $file != null and ($file | str starts-with $ROOT_OPTIONS_DIR) and (root-store-allowed) and (admin) and (root-runner) != null
 }
 
 # Whether this run may enter root to store a value: unset outside dot set, where DOT_SYSTEM alone decides.
@@ -164,14 +165,8 @@ def root-unsettable [file: any]: nothing -> string {
     if $file == null or not ($file | str starts-with $ROOT_OPTIONS_DIR) { return $"($where), not settable from here" }
     if not (root-store-allowed) { return $"($where) and DOT_SYSTEM=skip keeps this run out of root" }
     if not (admin) { return $"($where): only an admin \(wheel\) sets them" }
-    if not (root-entry-sets) { return $"($where): root's copy predates setting them, run dot apply once" }
 
     $"($where): no terminal or graphical session to ask for root from"
-}
-
-# Whether root's copy has the set entry yet; a copy from before it takes the next dot apply to learn it.
-def root-entry-sets []: nothing -> bool {
-    try { open --raw ($SYSTEM_REPO | path join $ENTRY) | str contains 'def "main set"' } catch { false }
 }
 
 # Stores target through root's copy (system-apply.nu set), behind sudo or pkexec's prompt.

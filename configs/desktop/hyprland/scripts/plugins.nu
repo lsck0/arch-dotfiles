@@ -8,14 +8,12 @@ use reload.nu [hyprland-reload]
 const PLUGINS = [
     {name: "dynamic-cursors", url: "https://github.com/virtcode/hypr-dynamic-cursors", commit: "2a8d0b735328d874a78ca93b2f201649f712a74a", dir: "", output: "out/dynamic-cursors.so"} # committed 2026-10-05
 ]
-const PC = "/usr/share/pkgconfig/hyprland.pc"
+const VERSION_H = "/usr/include/hyprland/src/version.h"
 const SELF = path self
 
 def cache-dir []: nothing -> path { xdg cache hypr-plugins }
 
 def out-dir []: nothing -> path { xdg data hypr-plugins }
-
-const VERSION_H = "/usr/include/hyprland/src/version.h"
 
 # Installed hyprland ABI: the commit plus its libraries' major.minor (PluginAPI.hpp), so a hyprgraphics bump changes it.
 def abi-installed []: nothing -> string {
@@ -38,26 +36,23 @@ def abi-commit [abi: string]: nothing -> string { $abi | split row "_" | first }
 
 def so-path [name: string, hyprland: string]: nothing -> path { out-dir | path join $"($name)-($hyprland).so" }
 
-# the package's pc file with its own prefix: an earlier hyprpm may have pointed it at its root store
-def pc-dir []: nothing -> path {
-    let dir = cache-dir | path join pkgconfig
-    mkdir $dir
-    open --raw $PC | str replace --regex '(?m)^prefix=.*$' 'prefix=/usr/include' | save --force ($dir | path join hyprland.pc)
-    $dir
-}
-
 # The plugin commit the checked-out map names for this hyprland, null when it has none.
 def plugin-commit [src: path, hyprland: string]: nothing -> any {
     let pins = open --raw ($src | path join hyprpm.toml) | parse --regex '\["(?<h>[0-9a-f]{40})",\s*"(?<p>[0-9a-f]{40})"\]'
     $pins | where h == $hyprland | get --optional 0.p
 }
 
+# Checks out a commit, fetching first when the clone lacks it (a pin or map entry newer than the last fetch).
+def commit-checkout [src: path, commit: string]: nothing -> nothing {
+    if (do { ^git -C $src cat-file -e $"($commit)^{commit}" } | complete).exit_code != 0 { ^git -C $src fetch --quiet origin }
+    ^git -C $src checkout --quiet --force $commit
+}
+
 # Builds a plugin for this hyprland.
 def build [plugin: record, hyprland: string]: nothing -> nothing {
     let src = cache-dir | path join $plugin.name
     if not ($src | path join .git | path exists) { ^git clone --quiet $plugin.url $src }
-    if (do { ^git -C $src cat-file -e $"($plugin.commit)^{commit}" } | complete).exit_code != 0 { ^git -C $src fetch --quiet origin }
-    ^git -C $src checkout --quiet --force $plugin.commit
+    commit-checkout $src $plugin.commit
 
     # a hyprland the map lacks builds at the pinned commit (hyprpm's rule); a broken pairing fails make, not the load
     let mapped = plugin-commit $src (abi-commit $hyprland)
@@ -66,12 +61,11 @@ def build [plugin: record, hyprland: string]: nothing -> nothing {
         print --stderr $"($plugin.name): no map entry for hyprland (abi-commit $hyprland), built at the pinned commit"
     }
 
-    let pin = $mapped | default $plugin.commit
-    ^git -C $src checkout --quiet --force $pin
+    commit-checkout $src ($mapped | default $plugin.commit)
 
     let dir = $src | path join $plugin.dir
     do { cd $dir; ^make clean } | complete | ignore
-    let made = do { cd $dir; with-env {PKG_CONFIG_PATH: (pc-dir)} { ^make $"-j(sys cpu | length)" all } } | complete
+    let made = do { cd $dir; ^make $"-j(sys cpu | length)" all } | complete
     if $made.exit_code != 0 { error make {msg: $"($plugin.name) did not build:\n($made.stderr | lines | last 20 | str join "\n")"} }
 
     mkdir (out-dir)

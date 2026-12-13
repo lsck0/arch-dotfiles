@@ -18,7 +18,7 @@ def fail [msg: string]: nothing -> nothing {
 
 # Refuses an empty or rejected token before mcp-grafana starts, so a dead one fails here instead of on every call.
 def token-check [url: string, file: path]: nothing -> nothing {
-    let token = try { open --raw $file | decode utf-8 | str trim } catch {|e| "" }
+    let token = try { open --raw $file | decode utf-8 | str trim } catch { "" }
     if $token == "" { fail $"($file) is missing or empty: is ($HOMELAB.nas.tokens) mounted \(mnt-labtokens.automount\)?" }
 
     # the token goes to curl on stdin: on the command line every local user could read it with ps

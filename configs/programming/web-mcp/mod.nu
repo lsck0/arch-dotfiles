@@ -16,7 +16,8 @@ export def link [cfg: record] {
     }
 
     [
-        (if $wanted { mcp-npm web-mcp config/mcp $prefix })
+        # mcp-searxng and every dependency at the lock's hashes; none needs an install script
+        (if $wanted { mcp-npm web-mcp config/mcp $prefix --ignore-scripts })
         (mcp-servers {searxng: $searxng})
     ]
 }

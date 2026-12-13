@@ -17,6 +17,7 @@ export const options = {
         default: 28800
         doc: "Seconds gpg-agent caches a passphrase after use before re-asking, gpg-agent.conf(5) default-cache-ttl; a screen lock or suspend empties the cache"
         label: "Passphrase cache (s)"
+        min: 0
         scope: user
     }
     cache_ttl_max: {
@@ -24,6 +25,7 @@ export const options = {
         default: 86400
         doc: "Seconds gpg-agent caches a passphrase at most, however often it is used, gpg-agent.conf(5) max-cache-ttl"
         label: "Passphrase cache max (s)"
+        min: 0
         scope: user
     }
 }
@@ -62,6 +64,7 @@ export def gpg-trust [fpr: string]: nothing -> nothing {
 }
 
 export def gpg-card-stubs []: nothing -> nothing {
+    # no card plugged in is expected: its stubs come with the first card-status once it is
     try { ^gpg --card-status o+e>| ignore }
 }
 

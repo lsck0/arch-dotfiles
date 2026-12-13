@@ -99,8 +99,6 @@ const RECLAIM = [
     [name target mode program];
     # the install stage runs npm (obs, mason) before the session's environment.d exists; app-dirs.conf covers it after
     [.npm .cache/npm move /usr/bin/npm]
-    # ANSIBLE_HOME in app-dirs.conf; a project's venv or devenv ansible made ~/.ansible before it
-    [.ansible .local/share/ansible move /usr/bin/ansible]
     # DOTNET_CLI_HOME moves the sdk's dir, but the runtime's X509 store hardcodes ~/.dotnet/corefx
     [.dotnet .local/share/dotnet link /usr/bin/dotnet]
     # these honour their *_HOME vars, but the install stage runs them before environment.d exists, so a link instead
@@ -108,7 +106,7 @@ const RECLAIM = [
     [.elan .local/share/elan link /usr/bin/elan] [.ghcup .local/share/ghcup link /usr/bin/ghcup]
     [.opam .local/share/opam link /usr/bin/opam]
     [.jai .local/share/jai link ~/.local/share/jai/bin/jai] [.kani .local/share/kani link /usr/bin/kani]
-    [.nuget .local/share/nuget link /usr/bin/dotnet] [.mono .local/state/mono link /usr/bin/mono]
+    [.nuget .local/share/nuget link /usr/bin/dotnet]
     [.subversion .config/subversion link /usr/bin/svn] [.cgdb .config/cgdb link /usr/bin/cgdb]
     [.android .local/share/android link ~/.local/share/android-sdk]
     [.mitmproxy .config/mitmproxy link /usr/bin/mitmproxy] [.proxychains .config/proxychains link /usr/bin/proxychains]
@@ -119,7 +117,6 @@ const RECLAIM = [
     [.zotero .local/share/zotero link /usr/bin/zotero]
     # Proton Pass writes its native messaging host into every browser's dir, librewolf's without librewolf
     [.librewolf .local/share/librewolf link /usr/bin/proton-pass] [.mozilla .local/share/mozilla link /usr/bin/firefox]
-    [.zen .local/share/zen link /usr/bin/zen-browser]
     [.minecraft .local/share/minecraft link /usr/bin/minecraft-launcher]
     # the launcher script hardcodes its SCRIPT_HOME_DIR
     [.d2launcher .config/d2launcher link ~/.local/share/d2launcher/d2launcher]
@@ -128,7 +125,7 @@ const RECLAIM = [
     # gtk reads ~/.themes and nss writes ~/.pki for whichever app links them
     [.themes .local/share/themes link /usr/lib/libgtk-3.so.0] [.pki .local/state/pki link /usr/lib/libnss3.so]
     [.task .local/state/task link /usr/bin/task] [.timewarrior .local/share/timewarrior link /usr/bin/timew]
-    [.eclipse .local/share/eclipse link /usr/bin/eclipse] [.vscode-oss .local/share/vscode-oss link /usr/bin/codium]
+    [.vscode-oss .local/share/vscode-oss link /usr/bin/codium]
     [.vscode-oss-shared .local/share/vscode-oss-shared link /usr/bin/codium]
     [.jd .local/share/jd link /usr/bin/jdownloader] [.nxc .local/share/nxc link /usr/bin/nxc]
     [.phoronix-test-suite .local/share/phoronix-test-suite link /usr/bin/phoronix-test-suite]
@@ -163,8 +160,6 @@ const XBEL_NS = "http://www.freedesktop.org/standards/desktop-bookmarks"
 const XBEL_END = "</xbel>"
 # core/nas's automount; the share is browsed there, never through a link in $HOME
 const NAS_MOUNT = "/mnt/homelab"
-# marks an earlier apply wrote, by $HOME-relative path, and where they point now: ~/nas went with core/nas's link
-const PLACES_MOVED = {nas: $NAS_MOUNT}
 
 def home [...parts: string]: nothing -> path {
     $nu.home-dir | path join ...$parts
@@ -194,12 +189,7 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
 
 # The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
-    let text = if ($file | path exists) { open --raw $file } else { "" }
-
-    # rewritten in place, so a moved mark keeps the spot it has in the panel
-    let live = $PLACES_MOVED | items {|name, to| [$name $to] } | reduce --fold $text {|move, acc|
-        $acc | str replace --all $'href="file://($nu.home-dir)/($move.0)"' $'href="file://($move.1)"'
-    }
+    let live = if ($file | path exists) { open --raw $file } else { "" }
 
     if not ($live | str contains $XBEL_END) {
         let head = $"<?xml version='1.0' encoding='UTF-8'?>\n<xbel xmlns:bookmark=\"($XBEL_NS)\">"

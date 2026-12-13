@@ -53,7 +53,7 @@ prescribes and records it
                                   declares a package
   secrets unlock|lock|init|seal|audit
   test lint|check|fmt             the static gates
-  test bench [--only <name>]      timed benches against their budgets, the
+  test bench [--only <prefix>]    timed benches against their budgets, the
                                   delta to the last run
   test run|shot|destroy           the vm test, a screenshot of it, its removal
 

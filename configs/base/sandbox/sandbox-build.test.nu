@@ -22,7 +22,6 @@ const FILE_TOOL_READS = [sync .claude .config/dotfiles]
 # denied by a glob, which str expand does not resolve
 const GLOB_DENIED = {
     ".aws": ".*aws*"
-    ".config/obs-studio/basic/profiles/Streaming/service.json": ".config/obs-studio/basic/profiles/*/service.json"
 }
 
 # Home-relative paths the file-tool profiles are denied all access to, braces expanded.

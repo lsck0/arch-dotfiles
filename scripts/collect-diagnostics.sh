@@ -117,10 +117,12 @@ root_grab_into() {
 }
 
 mkdir -p "$out/files/root"
-# redacts cmdline passwords and psk, url userinfo, gateway macs; no match crosses a quote, so json stays valid
+# redacts cmdline passwords and psk, url userinfo, gateway macs, every mac in a wifi daemon's line (the bssids
+# that locate the networks); no match crosses a quote, so json stays valid
 redact=(-e 's/(lsck0\.[^[:space:]=]*(pass|psk|secret|token)[^[:space:]=]*=)(\\?"[^"]*"|[^[:space:]"\\]*)/\1<redacted>/gI'
     -e 's#(://)[^/@[:space:]"]+@#\1<redacted>@#g'
-    -e 's/(lladdr )[^[:space:]"]+/\1<redacted>/g')
+    -e 's/(lladdr )[^[:space:]"]+/\1<redacted>/g'
+    -e '/NetworkManager|iwd|wpa_supplicant/ s/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/<redacted>/gI')
 
 echo "collecting into $out" >&2
 
@@ -258,9 +260,14 @@ root_grab /etc/NetworkManager/NetworkManager.conf /etc/NetworkManager/conf.d /et
     /etc/systemd/network /etc/modprobe.d /etc/mkinitcpio.conf /etc/kernel/cmdline /etc/fstab /etc/crypttab
 
 repo=$(dirname "$(dirname "$(realpath "$user_home/.local/bin/dot" 2> /dev/null)")" 2> /dev/null)
-[[ -f "$repo/scripts/dot.nu" ]] || repo=/var/lib/dotfiles/repo
-run dot git -C "$repo" log -3 --format='%h %ad %s'
-run dot git -C "$repo" status --short
+git_as=("${as_user[@]}")
+[[ -f "$repo/scripts/dot.nu" ]] || {
+    repo=/var/lib/dotfiles/repo
+    git_as=()
+}
+# as the checkout's owner: git refuses a repo of another user (safe.directory), and root must not run a user's config
+run dot "${git_as[@]}" git -C "$repo" log -3 --format='%h %ad %s'
+run dot "${git_as[@]}" git -C "$repo" status --short
 
 # by path: on PATH, dot can be graphviz's (root's secure_path lacks ~/.local/bin)
 run dot "${as_user[@]}" "$repo/scripts/dot.nu" status
@@ -337,7 +344,7 @@ if [[ -n $target ]]; then
     done
 fi
 
-grep -rlIZ -E 'lsck0\.|://|lladdr' "$out" | xargs -0r sed -i -E "${redact[@]}"
+grep -rlIZ -E 'lsck0\.|://|lladdr|NetworkManager|iwd|wpa_supplicant' "$out" | xargs -0r sed -i -E "${redact[@]}"
 ((EUID == 0)) && [[ -n $owner ]] && chown -R "$owner" "$out"
 sync
 echo "done: $out ($(du -sh "$out" | cut -f1))" >&2

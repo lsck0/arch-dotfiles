@@ -237,9 +237,7 @@ export def venv []: nothing -> nothing {
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
     # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
     let input = mktemp --directory --tmpdir-path /run vllm-build-XXXXXX
-    # an old DynamicUser build left a symlink here; a kept STAGE is a failed build's, cache included
-    if ($STAGE | path type) == symlink { rm $STAGE }
-    rm --recursive --force /var/lib/private/vllm-build
+    # a kept STAGE is a failed build's, cache included
     # the step runs before the module's then-hooks, so it makes its user itself
     $BUILD_SYSUSERS_LINE | ^systemd-sysusers $"--replace=($BUILD_SYSUSERS)" -
     mkdir $STAGE

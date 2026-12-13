@@ -4,6 +4,12 @@
 const FORCE_CLASSES = [gamescope]
 const TERM_GRACE = 2sec
 
+# the pid exiting between the check and the signal is the goal reached, not a failure
+def signal-send [signal: string, pid: int]: nothing -> nothing {
+    let sent = ^kill $"-($signal)" $pid | complete
+    if $sent.exit_code != 0 and ($sent.stderr !~ "No such process") { error make {msg: ($sent.stderr | str trim)} }
+}
+
 def main [] {
     let window = ^hyprctl -j activewindow | from json
     if ($window | is-empty) { return }
@@ -13,7 +19,7 @@ def main [] {
         return
     }
 
-    ^kill -TERM $window.pid
+    signal-send TERM $window.pid
     sleep $TERM_GRACE
-    if ($"/proc/($window.pid)" | path exists) { ^kill -KILL $window.pid }
+    if ($"/proc/($window.pid)" | path exists) { signal-send KILL $window.pid }
 }

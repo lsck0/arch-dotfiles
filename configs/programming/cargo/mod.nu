@@ -22,7 +22,7 @@ export const options = {
     }
 }
 
-# the pkgbuild ships cargo-afl's AFL++ sources here; the old package without them cannot build a runtime
+# the pkgbuild ships cargo-afl's AFL++ sources here; without them no runtime is built
 const AFL_SOURCES = "/usr/share/cargo-afl/AFLplusplus"
 const AFL_RUNTIME = "afl-compiler-rt.o"
 const SHORT_HASH_LEN = 7

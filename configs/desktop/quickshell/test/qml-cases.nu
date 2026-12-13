@@ -262,6 +262,25 @@ TestCase {
     compare(NotificationLogic.historyList("").length, 0)
   }
 
+  function test_persistable_popup_images() {
+    var dirs = NotificationLogic.imageSourceDirs("/home/u", "/run/user/1000")
+    var entry = { timestamp: 5, originalId: 7, appIcon: "file:///usr/share/icons/a.png", image: "file:///home/u/.ssh/id_ed25519" }
+    var result = NotificationLogic.persistablePopup(entry, "/s/images/", dirs)
+    compare(result.copies.length, 1)
+    compare(result.copies[0].from, "/usr/share/icons/a.png")
+    compare(result.entry.appIcon, "file:///s/images/5-7-appIcon")
+    compare(result.entry.image, "")
+    var temp = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "/tmp/.org.chromium.Chromium.x" }, "/s/images/", dirs)
+    compare(temp.copies[0].from, "/tmp/.org.chromium.Chromium.x")
+    var escaped = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "/tmp/../home/u/.ssh/id" }, "/s/images/", dirs)
+    compare(escaped.copies.length, 0)
+    compare(escaped.entry.image, "")
+    var own = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-7-image" }, "/s/images/", dirs)
+    compare(own.copies.length, 0)
+    compare(own.entry.image, "file:///s/images/5-7-image")
+    compare(NotificationLogic.persistablePopup({ appIcon: "dialog-info" }, "/s/images/", dirs).entry.appIcon, "dialog-info")
+  }
+
   function test_parse_exec_argv() {
     compare(NotificationLogic.parseExecArgv(JSON.stringify(["xdg-open", "https://example.com"]))[1], "https://example.com")
     verify(NotificationLogic.parseExecArgv(JSON.stringify(["xdg-open", "http://example.com"])) === null)
