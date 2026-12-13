@@ -6,7 +6,7 @@ use ../cursor/mod.nu [CURSOR_SIZE_PX STOCK cursor-name cursor-size]
 
 export const meta = {
     deps: [core/locale]
-    reads: [desktop/cursor]
+    reads: [desktop/cursor desktop/hyprland]
     packages: {
         pacman: [
             ark bluedevil dolphin kdeplasma-addons kscreen plasma-desktop plasma-integration plasma-nm plasma-pa plasma-vault
@@ -66,6 +66,11 @@ const VOLATILE_KEYS = [
 
 def kcminput-cursor [name: string, size: int]: string -> string {
     str replace --regex '(?m)^cursorTheme=.*$' $"cursorTheme=($name)" | str replace --regex '(?m)^cursorSize=.*$' $"cursorSize=($size)"
+}
+
+# KWin's per-type libinput defaults, so every mouse and touchpad scrolls the way Hyprland's natural_scroll says.
+def kcminput-scroll [natural: bool]: nothing -> record {
+    {"Libinput][Defaults][Pointer": {NaturalScroll: $natural}, "Libinput][Defaults][Touchpad": {NaturalScroll: $natural}}
 }
 
 def rc-files []: nothing -> list<string> {
@@ -143,7 +148,7 @@ export def link [cfg: record] {
         # only seeded: dolphin rewrites its dock sizes on close; kiosk hides it only via shell_access=false (no exec)
         (ini-merge (xdg state dolphinstaterc) {State: {State: (open --raw ($DIR | path join $DOLPHIN_DOCK) | str trim)}} --missing-only)
         (rc-files | where $it not-in [$SHELLRC $KCMINPUTRC] | each {|f| file-copy ($DIR | path join $f) (xdg config $f) })
-        (file-text (xdg config $KCMINPUTRC) (open --raw ($DIR | path join $KCMINPUTRC) | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?)))
+        (file-text (xdg config $KCMINPUTRC) (open --raw ($DIR | path join $KCMINPUTRC) | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?) | ini-apply (kcminput-scroll ($cfg.deps?."desktop/hyprland"?.natural_scroll? | default false)) false))
         (file-text (xdg config $SHELLRC) (open --raw ($DIR | path join $SHELLRC) | ini-apply (shell-updates-done) true))
         # kconf_update's done record: rerunning plasma6.0-remove-old-shortcuts would drop shortcuts the repo keeps
         (ini-seed ($DIR | path join $KCONF_SEED) (xdg config $KCONF_UPDATERC))
