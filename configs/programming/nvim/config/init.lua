@@ -1,6 +1,15 @@
 vim.g.mapleader = " "
 require("options")
 
+-- neovim 0.13.0's ui2.lua:147 maps the pager's q without the opts table nvim_buf_set_keymap requires, so opening the
+-- pager raises "Expected Lua table"; default it until a release passes one
+if vim.fn.has("nvim-0.13.1") == 0 then
+    local set_keymap = vim.api.nvim_buf_set_keymap
+    vim.api.nvim_buf_set_keymap = function(buf, mode, lhs, rhs, opts)
+        return set_keymap(buf, mode, lhs, rhs, opts or {})
+    end
+end
+
 -- before plugins so their startup messages land in it
 require("vim._core.ui2").enable({ msg = { targets = "msg" } })
 
