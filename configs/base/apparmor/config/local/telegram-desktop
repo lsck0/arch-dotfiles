@@ -13,3 +13,5 @@ deny @{sys}/devices/virtual/dmi/id/* r,
 deny @{sys}/class/power_supply/ r,
 deny @{bin}/systemd-detect-virt x,
 deny /dev/tty r,
+# libdispatch's workqueue monitor reads its worker threads' stat and traps (SIGILL) when the open fails
+owner @{PROC}/@{tid}/stat r,

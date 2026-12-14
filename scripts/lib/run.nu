@@ -39,6 +39,10 @@ const LFS_PULL_KILL_AFTER = "10s"
 const EXIT_TIMED_OUT = 124
 # a pull that failed (a stall, a link drop) before its bound gets these waits, then one more try each
 const LFS_PULL_WAITS = [10sec 30sec]
+# nix has hung idle mid-substitution, no connection open, past its own stalled-download-timeout; the paths fetched
+# before the kill stay in the store, so the next pass resumes
+const NIX_PROFILE_TIMEOUT = "1h"
+const NIX_PROFILE_KILL_AFTER = "30s"
 const FLATPAK_SYSTEM_EXPORTS = "/var/lib/flatpak/exports/share"
 const FLATPAK_USER_EXPORTS = ".local/share/flatpak/exports/share"
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
@@ -396,6 +400,15 @@ def secrets-ready []: nothing -> nothing {
     if (which git-lfs | is-not-empty) { lfs-pull }
 }
 
+# nix profile under NIX_PROFILE_TIMEOUT; a run past it fails naming the bound.
+def nix-profile [...args: string]: nothing -> nothing {
+    let failed = try { ^timeout $"--kill-after=($NIX_PROFILE_KILL_AFTER)" $NIX_PROFILE_TIMEOUT nix ...$NIX_FLAGS profile ...$args; null } catch {|e| $e }
+    if $failed != null {
+        let timed_out = $failed.exit_code? == $EXIT_TIMED_OUT
+        error make {msg: (if $timed_out { $"ran past its ($NIX_PROFILE_TIMEOUT) bound, killed" } else { cause-text (cause-from-error $failed) })}
+    }
+}
+
 # git lfs pull under its bound, retried after each of LFS_PULL_WAITS while it fails short of it.
 def lfs-pull []: nothing -> nothing {
     let argv = [timeout $"--kill-after=($LFS_PULL_KILL_AFTER)" $LFS_PULL_TIMEOUT git -C $REPO ...$GIT_STALL_LIMITS ...$LFS_FILTER lfs pull]
@@ -539,7 +552,7 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
         if ($missing | is-not-empty) and not $online { $waiting = $waiting | append $"nix ($missing | str join ' ')" }
 
         if ($missing | is-not-empty) and $online {
-            try { ^nix ...$NIX_FLAGS profile add ...($missing | each { $"($NIXPKGS)#($in)" }) } catch { fail $"nix profile add ($missing | str join ' ')" }
+            try { nix-profile add ...($missing | each { $"($NIXPKGS)#($in)" }) } catch {|e| fail $"nix profile add ($missing | str join ' '): (cause-text (cause-from-error $e))" }
         }
 
         # a pin bump re-adds from the new commit; one that fails to add is missing next run, which adds it again
@@ -548,8 +561,8 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
         if ($stale | is-not-empty) {
             try {
                 ^nix ...$NIX_FLAGS profile remove ...$stale
-                ^nix ...$NIX_FLAGS profile add ...($stale | each { $"($NIXPKGS)#($in)" })
-            } catch { fail $"nix profile move to ($NIXPKGS): ($stale | str join ' ')" }
+                nix-profile add ...($stale | each { $"($NIXPKGS)#($in)" })
+            } catch {|e| fail $"nix profile move to ($NIXPKGS): ($stale | str join ' '): (cause-text (cause-from-error $e))" }
         }
 
         let installed = if ($missing | is-empty) { $before } else { user-installed nix }
