@@ -19,7 +19,19 @@ export const options = {
         label: "NVIDIA driver"
         choices: [open 580xx 470xx none]
     }
+    nvme_apst_max_latency_us: {
+        type: int?
+        default: null
+        min: 0
+        doc: ("Deepest NVMe power state the drive may enter, by its entry plus exit latency in microseconds; null is "
+            + "the kernel's 100000, 0 turns APST off. Lower it for a drive whose controller drops off the bus in its "
+            + "deepest state (sysfs state dead, the root remounted read-only)")
+        label: "NVMe power-saving latency"
+        apply: reboot
+    }
 }
+
+const APST_KEY = "nvme_core.default_ps_max_latency_us"
 
 const NVIDIA_TURING = 0x1e00
 const NVIDIA_MAXWELL = 0x1340
@@ -64,11 +76,14 @@ export def system [cfg: record] {
         [(step cmdline-set nvidia_drm.modeset=1) (step kms-drop)]
     }
 
+    let apst = $cfg.nvme_apst_max_latency_us
+    let apst_step = if $apst == null { step cmdline-unset $APST_KEY } else { step cmdline-set $"($APST_KEY)=($apst)" }
     let powercap_restart = unit-restart powercap-watts.service
     let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (which scx_lavd | is-not-empty)
 
     [
         $nvidia
+        $apst_step
         # tolerant, unlike udev-reload: a failed trigger never fails the apply
         (udev-rules config/60-ioschedulers.rules --then [sh -c "udevadm control --reload; udevadm trigger --subsystem-match=block; true"])
         (file-copy scripts/powercap-watts.sh /usr/local/bin/powercap-watts --mode 755 --then $powercap_restart)

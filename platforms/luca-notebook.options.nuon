@@ -18,6 +18,11 @@
         # S3 (deep) hung on the first resume after the 2026-11 reinstall (X1 Carbon 6th, kernel 7.2.14)
         mem_sleep: s2idle
     }
+    "base/hardware": {
+        # the SSD's controller dropped off the bus under the 2026-12 reinstall's package load (sysfs state
+        # dead, / remounted read-only; SMART clean, 248 unsafe shutdowns); 5500 keeps PS3, refuses PS4 (30000+5000)
+        nvme_apst_max_latency_us: 5500
+    }
     "base/boot/hardening": {
         allow_smt: true
         relax_mitigations: true
