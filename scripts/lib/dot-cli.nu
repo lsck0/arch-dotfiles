@@ -302,7 +302,20 @@ def "main sync" [
     log-tee sync [$nu.current-exe --no-config-file ($REPO | path join scripts dot.nu) sync ...$flags]
 
     guarded sync {
-        sync-pull $REPO
+        # this process parsed the engine before the pull: a pulled generation runs its install and apply from its own
+        # code, in a re-exec that skips the pull
+        if ($env.DOT_SYNC_PULLED? | is-empty) {
+            let before = ^git -C $REPO rev-parse HEAD | str trim
+            sync-pull $REPO
+
+            if (^git -C $REPO rev-parse HEAD | str trim) != $before {
+                log-note "sync: pulled a new generation, going on in its code"
+                run-journal
+                $env.DOT_SYNC_PULLED = "1"
+                exec $nu.current-exe --no-config-file ($REPO | path join scripts dot.nu) sync ...$flags
+            }
+        }
+
         let run = update-run $yes $system
         pending-banner-clear
         let clean = failures-publish $run.results

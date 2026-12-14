@@ -91,15 +91,15 @@ export def detect [cfg: record]: nothing -> record {
     {search_url: (if (platform-has homelab) { $SEARCH_HOMELAB } else { $SEARCH_DEFAULT })}
 }
 
-# Each list's modification time, null for one not there.
-def lists-modified []: nothing -> list<any> {
+# Each list's modification time, null for one not there: a record per list, as each drops a bare null.
+def lists-modified []: nothing -> list<record<modified: any>> {
     let data = xdg data qutebrowser
-    $LISTS | each {|f| let file = $data | path join $f; if ($file | path exists) { ls $file | first | get modified } }
+    $LISTS | each {|f| let file = $data | path join $f; {modified: (if ($file | path exists) { ls $file | first | get modified })} }
 }
 
 # Both lists rewritten since before: qutebrowser writes them once every download of an update went through.
-def lists-written [before: list<any>]: nothing -> bool {
-    lists-modified | zip $before | all {|p| $p.0 != null and $p.0 != $p.1 }
+def lists-written [before: list<record<modified: any>>]: nothing -> bool {
+    lists-modified | zip $before | all {|p| $p.0.modified != null and $p.0.modified != $p.1.modified }
 }
 
 def lists-ready [max_age_days: int]: nothing -> bool {

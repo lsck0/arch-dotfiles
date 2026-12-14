@@ -12,7 +12,8 @@ const LISTS = [adblock-cache.dat blocked-hosts]
 
 def stand-in [bin: path, data: path] {
     let write = $LISTS | each {|f| $"echo list > ($data | path join $f)" } | str join "; "
-    $"#!/bin/sh\nmkdir -p ($data)\n($write)\nexec sleep ($TIMER_S)\n" | save --force ($bin | path join qutebrowser)
+    # the download's second: a fetch that gives up before any list exists returns ahead of it, its lists missing
+    $"#!/bin/sh\nmkdir -p ($data)\nsleep 1\n($write)\nexec sleep ($TIMER_S)\n" | save --force ($bin | path join qutebrowser)
     ^chmod +x ($bin | path join qutebrowser)
 }
 
