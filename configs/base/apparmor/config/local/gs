@@ -1,0 +1,5 @@
+# managed by arch-dotfiles/apparmor
+# cups filters run gs as the cups user on its spool files and look the user up
+include <abstractions/nameservice-strict>
+
+owner /var/spool/cups/tmp/* rw,

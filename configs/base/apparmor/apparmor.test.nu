@@ -13,8 +13,8 @@ const ENFORCED = [
     zotero localsend-app qbittorrent ouch 7z unrar unzip magick pdftoppm ffmpeg ffprobe handbrake
     blender-mcp obs-mcp child-open child-open-any child-open-browsers child-open-strict
 ]
-# profiles their own package ships and loads (curl is apparmor's own), not apparmor.d: a local/ drop-in extends them, their mode stays the package's
-const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor curl]
+# profiles their own package ships and loads (curl and gs are apparmor's own), not apparmor.d: a local/ drop-in extends them, their mode stays the package's
+const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor curl gs]
 # rules others rely on: discord's voice plugin renames its command file to .reading, herdr-open and tms run a project's
 # create script, the lab tokens mount; firefox and chromium open through child-open-strict, never child-open-any
 const REQUIRED_RULES = {
