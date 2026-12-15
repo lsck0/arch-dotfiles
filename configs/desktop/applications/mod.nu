@@ -59,16 +59,17 @@ export def filezilla-seed [file: path]: nothing -> nothing {
     ] | to text | save $file
 }
 
-# onlyoffice keeps its interface scale as flat <key>value</key> pairs in this file, rewritten by its settings dialog
+# onlyoffice keeps its interface scale and gpu choice as flat <key>value</key> pairs in this file, rewritten by its
+# settings dialog; it turns graphics acceleration off by default, which makes its editor lag at 4k
 const ONLYOFFICE_SETTINGS = "onlyoffice/desktopeditors/data/settings.xml"
 
-def onlyoffice-scale-values [scale: int]: nothing -> record {
-    {force-scale: ($scale | into string), system-scale: "0"}
+def onlyoffice-settings-values [scale: int]: nothing -> record {
+    {force-scale: ($scale | into string), system-scale: "0", disable-gpu: "0"}
 }
 
-export def onlyoffice-scale [file: path, scale: string]: nothing -> nothing {
+export def onlyoffice-settings [file: path, scale: string]: nothing -> nothing {
     let text = if ($file | path exists) { open --raw $file } else { "<Settings></Settings>" }
-    let values = onlyoffice-scale-values ($scale | into int)
+    let values = onlyoffice-settings-values ($scale | into int)
 
     let out = $values | transpose key value | reduce --fold $text {|pair, acc|
         let tag = $"<($pair.key)>($pair.value)</($pair.key)>"
@@ -83,13 +84,13 @@ export def onlyoffice-scale [file: path, scale: string]: nothing -> nothing {
     $out | save --force $file
 }
 
-def onlyoffice-scale-step [scale: int]: nothing -> record {
+def onlyoffice-settings-step [scale: int]: nothing -> record {
     let file = xdg data $ONLYOFFICE_SETTINGS
     let text = if ($file | path exists) { open --raw $file } else { "" }
-    let done = onlyoffice-scale-values $scale | transpose key value
+    let done = onlyoffice-settings-values $scale | transpose key value
         | all {|pair| $text | str contains $"<($pair.key)>($pair.value)</($pair.key)>" }
 
-    step onlyoffice-scale $file ($scale | into string) --done=$done
+    step onlyoffice-settings $file ($scale | into string) --done=$done
 }
 
 # josm defaults to metal on linux and ignores swing.defaultlaf: gtk's laf draws it in the wallust gtk theme. It rewrites
@@ -196,8 +197,8 @@ export def link [cfg: record] {
         (step filezilla-seed $filezilla --creates $filezilla)
         # its own title bar draws a frame and shadow inside the tile
         (ini-merge (xdg config onlyoffice DesktopEditors.conf) {General: {titlebar: "system"}})
-        # qt5 under xwayland sees scale 1 (force_zero_scaling) and ignores GDK_SCALE: its ui scale is forced
-        (onlyoffice-scale-step (xwayland-scale-for $cfg))
+        # qt5 under xwayland sees scale 1 (force_zero_scaling) and ignores GDK_SCALE: its ui scale is forced, its gpu on
+        (onlyoffice-settings-step (xwayland-scale-for $cfg))
         (wine-dpi-step (xwayland-scale-for $cfg))
         (josm-laf-step)
         # each jdk's jconsole (programming/toolchains) draws metal too; the -J flag reaches its jvm

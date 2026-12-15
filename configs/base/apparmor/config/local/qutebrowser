@@ -26,3 +26,5 @@ deny /dev/tty r,
 # apparmor.d writes only the download dir; uploads read only it as well
 include <abstractions/dotfiles/save-anywhere>
 include <abstractions/dotfiles/claude-desktop-fontconfig>
+# its print dialog talks to cupsd
+include <abstractions/cups-client>

@@ -518,12 +518,16 @@ Item {
             height: promptLine.implicitHeight
             transform: Shake { id: pwShake }
 
-            // the overlays' input line; the TextField under it only takes the keys
+            // the overlays' input line; the TextField under it only takes the keys. It shows once there is
+            // something to say: typed text, a check running, a refusal or the PIN prompt; its space stays held
             PromptLine {
               id: promptLine
               anchors.fill: parent
+              opacity: pwField.text.length > 0 || pamPw.active || root.authError || root.keyMode ? 1 : 0
               text: "*".repeat(pwField.text.length)
-              placeholder: root.authError ? "access denied" : root.keyMode ? "key PIN" : "auth required"
+              placeholder: root.authError ? "access denied" : root.keyMode ? "key PIN" : ""
+
+              FadeBehavior on opacity {}
               running: root.locked && pwField.activeFocus
               accent: root.authError ? Colors.urgent : Colors.accent
               glyphColor: Colors.textOnOverlay(root.authError ? Colors.urgentText : Colors.accentText)
