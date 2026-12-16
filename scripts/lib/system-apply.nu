@@ -100,8 +100,31 @@ def packages-wanted [names: list<string>]: nothing -> list<string> {
     let installed = ^pacman -Qq | lines
     let plain = $names | where $it not-in $groups.group
     let missing = if ($plain | is-empty) { [] } else { ^pacman -T ...$plain | complete | get stdout | lines }
+    let provided = $plain | where $it not-in $installed and $it not-in $missing
 
-    $missing ++ ($groups | where name not-in $installed | get name | uniq)
+    $missing ++ (provides-dropped $provided) ++ ($groups | where name not-in $installed | get name | uniq)
+}
+
+# A package's Provides names, versions cut: "a=1.0  b" is [a b], "None" none.
+def provides-names [info: string]: nothing -> list<string> {
+    $info | parse --regex '(?m)^Provides\s+: (?<p>.*)$' | get --optional p.0 | default "None" | split row --regex '\s+'
+        | where $it != "None" and $it != "" | each { str replace --regex '[<>=].*' '' }
+}
+
+# Names only another package provides, whose repo version no longer does: the upgrade would drop them, so the
+# package of that exact name is installed beside it. A provider no repo has (an own -git build) keeps them.
+export def provides-dropped [names: list<string>]: nothing -> list<string> {
+    if ($names | is-empty) { return [] }
+    let providers = ^pacman -Qi | split row "\n\n" | where $it != "" | each {|info|
+        {name: ($info | parse --regex '(?m)^Name\s+: (?<n>\S+)' | get n.0), provides: (provides-names $info)}
+    }
+
+    $names | where {|name|
+        let by = $providers | where $name in $it.provides | get name
+        let repo = $by | each {|p| ^pacman -Si $p | complete } | where exit_code == 0
+        let exact = (^pacman -Si $name | complete).exit_code == 0
+        $exact and ($by | is-not-empty) and ($repo | length) == ($by | length) and ($repo | all {|r| $name not-in (provides-names $r.stdout) })
+    }
 }
 
 # Keeps pacman's stderr to tell a download error from the rest; stdout stays the tty for the bars.
@@ -113,6 +136,12 @@ def --wrapped pacman-try [...args: string]: nothing -> record {
     rm --force $err
     if ($text | is-not-empty) { print -e --no-newline $text }
     let ok = $code == 0
+    # pacman names who breaks or lacks a dependency on stdout, the tty: a resolve-only rerun brings it into the failure
+    let text = if $ok or $text !~ 'could not satisfy dependencies' { $text } else {
+        let why = ^pacman ...$args --print | complete | get stdout | lines
+            | where $it =~ "breaks dependency|unable to satisfy dependency"
+        [$text ...$why] | str join "\n"
+    }
     {ok: $ok, code: $code, text: $text, download: (not $ok and $text =~ $DOWNLOAD_ERRORS), refused: (not $ok and $text =~ 'returned error: (403|429)')}
 }
 

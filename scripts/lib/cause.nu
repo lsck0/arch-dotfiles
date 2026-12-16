@@ -67,6 +67,7 @@ export const HINTS = [
     [unreachable '(?i)failed to connect to ([\w.-]+)' "remote unreachable" "<host>" "<1> did not answer (down, or the firewall): dot apply once it does"]
     [not-found 'target not found: (\S+)' "pacman targets not found" "<package>" "no repo has <1>: the mirror adds a new name with its weekly build (Sunday), else drop it from its module's packages"]
     [unsatisfied "unable to satisfy dependency '([^']+)'" "unsatisfiable dependencies" "<dependency>" "no repo has <1>: pin or drop the package needing it (l-dotfiles-add-package)"]
+    [breaks r#'breaks dependency '([^']+)' required by (\S+)'# "upgrades breaking a dependency" "<dependency>" "the upgrade drops <1>: declare <1> in the module of the package needing it, or drop that package (l-dotfiles-add-package)"]
     [locked '\\0GITCRYPT|GITCRYPT|(?i)secrets? (?:are |is |stay |still )?locked' "secrets locked" "" "dot secrets unlock (YubiKey)"]
     [apparmor '(?i)apparmor="?denied' "apparmor denials" "" "journalctl -k -b -g 'apparmor=\"DENIED\"', then l-dotfiles-apparmor-profile"]
     [unit '(?i)job for (\S+) failed.*--user' "units failing to start" "<unit>" "journalctl --user -u <1> -b"]

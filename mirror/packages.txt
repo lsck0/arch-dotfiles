@@ -159,6 +159,7 @@ docker-buildx
 docker-compose
 dolphin
 dotnet-runtime
+dotnet-runtime-10.0
 dotnet-sdk
 downgrade
 doxygen

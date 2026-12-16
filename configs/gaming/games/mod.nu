@@ -10,6 +10,8 @@ export const meta = {
             # launchers and games; exiled-exchange-2-bin is its own pkgbuild (mirror/pkgbuilds) around the AppImage
             awakened-poe-trade-bin curseforge exiled-exchange-2-bin heroic-games-launcher-bin kpat lua51-luautf8
             minecraft-launcher nethack path-of-building-community-git r2modman-bin rcon-cli vintagestory
+            # vintagestory needs .NET 10, which dotnet-runtime left behind for 11
+            dotnet-runtime-10.0
             # emulators
             melonds mgba-qt retroarch
             # vr

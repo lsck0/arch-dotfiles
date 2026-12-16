@@ -275,6 +275,8 @@ def reinstall-cases [dir: path]: nothing -> nothing {
     wants "status head" $status.0 ["FAILURES.config from" "31 failed" "dot log --trace"]
     wants "status groups" ($status | skip 1 | str join "\n") ["  dot secrets unlock: lsusb" "  30 modules (base/apparmor"]
     wants "install" $f.after_install.0 ["pacman the install pass: `pacman -Su --needed" "exited 1" "unable to satisfy dependency 'libjcat' required by fwupd" "fix: no repo has libjcat"]
+    let breaks = pacman-failure "the install pass" [-Su --needed --noconfirm --ask 4] 1 "error: failed to prepare transaction (could not satisfy dependencies)\n:: installing dotnet-runtime (11.0.1-1) breaks dependency 'dotnet-runtime-10.0' required by vintagestory\n"
+    wants "breaks" (failures-group [$breaks]).0 ["breaks dependency 'dotnet-runtime-10.0' required by vintagestory" "fix: the upgrade drops dotnet-runtime-10.0"]
 }
 
 # A pacman files database of the test's own, holding one package: command-package asks it, never the machine's.
