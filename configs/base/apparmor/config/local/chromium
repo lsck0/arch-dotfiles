@@ -39,3 +39,6 @@ deny @{PROC}/version r,
 # a fresh profile's shortcuts would write into dirs dot owns; denied quietly, no shortcut lost
 deny @{bin}/xdg-icon-resource rx,
 deny @{bin}/xdg-desktop-menu rx,
+# its process metrics read every peer's /proc entry; thousands a boot overflowed the audit backlog
+deny ptrace read peer=unconfined,
+deny ptrace read peer=dbus-accessibility,

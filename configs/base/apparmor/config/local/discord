@@ -24,3 +24,5 @@ deny @{bin}/dbus-send rx,
 deny @{user_config_dirs}/mimeapps.list* w,
 deny @{sys}/devices/virtual/dmi/id/{bios,board}_vendor r,
 deny owner @{user_share_dirs}/Steam/{config,steamapps}/libraryfolders.vdf r,
+# the updater checks its own binary hourly
+/usr/share/discord/discord r,

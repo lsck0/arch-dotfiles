@@ -207,6 +207,10 @@ export def link [cfg: record] {
                 str replace --regex '(?m)^(Exec=\S*/jconsole)$' $"${1} -J-Dswing.defaultlaf=($SWING_GTK_LAF)"
             }
         })
+        # singular's entries point at an icon under its docs, which it installs to /usr/share/icons instead
+        (glob "/usr/share/applications/Singular*.desktop" | each {|entry|
+            desktop-override ($entry | path basename) { desktop-set {Icon: /usr/share/icons/Singular.png} }
+        })
         # wine's menu builder makes every prefix's file handlers this user's defaults; prefixes here are throwaway
         (file-text (xdg config environment.d wine.conf) "WINEDLLOVERRIDES=winemenubuilder.exe=d\n")
         # feather's wallet dir is only pointed at, never created: a dir made before syncthing delivers it would collide

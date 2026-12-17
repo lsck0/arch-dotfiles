@@ -10,3 +10,5 @@ deny /tmp/@{hex4}-@{hex4}-@{hex4}-@{hex4}/ w,
 deny @{sys}/devices/virtual/dmi/id/{bios,board}_vendor r,
 # its embedded chromium looks for bundled extensions it does not need
 deny /usr/share/chromium/extensions/ r,
+# its embedded chromium's process metrics read peers' /proc entries
+deny ptrace read peer=unconfined,

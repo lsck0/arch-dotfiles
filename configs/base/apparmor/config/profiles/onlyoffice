@@ -28,6 +28,9 @@ profile onlyoffice @{exec_path} flags=(attach_disconnected) {
   network netlink raw,
   network inet dgram,
   network inet6 dgram,
+  # an offline editor: its chromium's tcp (plugin store, cloud connect) is refused without a log line
+  deny network inet stream,
+  deny network inet6 stream,
 
   @{exec_path} mrix,
   @{sh_path} rix,
@@ -51,6 +54,7 @@ profile onlyoffice @{exec_path} flags=(attach_disconnected) {
   @{PROC}/sys/fs/inotify/max_user_watches r,
   @{PROC}/sys/kernel/yama/ptrace_scope r,
   ptrace (read) peer=onlyoffice,
+  deny @{sys}/fs/cgroup/**/cpu.max r,
 
   include if exists <local/onlyoffice>
 }

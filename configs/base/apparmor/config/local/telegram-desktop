@@ -15,3 +15,5 @@ deny @{bin}/systemd-detect-virt x,
 deny /dev/tty r,
 # libdispatch's workqueue monitor reads its worker threads' stat and traps (SIGILL) when the open fails
 owner @{PROC}/@{tid}/stat r,
+# Qt's thread pool sizes itself from the core topology
+@{sys}/devices/system/cpu/cpu@{int}/topology/core_cpus_list r,

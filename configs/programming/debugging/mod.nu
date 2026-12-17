@@ -35,6 +35,7 @@ export const options = {
 const PERF_SYSCTL = "/etc/sysctl.d/60-debugging-perf.conf"
 # AMD family 0x17 on is Zen, where rr records only once the packaged unit has cleared the SpecLockMap bit
 const ZEN_FAMILY_MIN = 23
+const RR_UNIT = "/usr/lib/systemd/system/zen_workaround.service"
 
 # a renderdoc config without its magic key is rejected with an error dialog and replaced by the defaults
 const RENDERDOC_MAGIC = "rdocConfigData"
@@ -54,6 +55,8 @@ export def system [cfg: record] {
         (if $cfg.user_profiling {
             file-text $PERF_SYSCTL "kernel.perf_event_paranoid = 1\n" --then [/usr/lib/systemd/systemd-sysctl $PERF_SYSCTL]
         })
+        # rr ships its unit executable; the hook fixes each upgrade, the step the copy installed now
+        (file-copy config/rr-unit-mode.hook /etc/pacman.d/hooks/rr-unit-mode.hook --then [/usr/bin/chmod 644 $RR_UNIT])
         (if $zen { unit-enable zen_workaround.service --now })
     ] | compact
 }

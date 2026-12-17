@@ -17,3 +17,7 @@ profile lpr {
 }
 
 @{run}/mount/utab r,
+# the file dialog sniffs the type of every extensionless dotfile in home, symlink targets included
+deny owner @{HOME}/.* r,
+deny owner @{HOME}/.steam/steam.pid r,
+deny owner @{user_state_dirs}/wget-hsts r,

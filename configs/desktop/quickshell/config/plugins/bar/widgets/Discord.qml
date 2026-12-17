@@ -32,8 +32,16 @@ BarWidget {
 
   readonly property var participantById: {
     var byId = {}
-    for (const p of participants) byId[String(p.id)] = p
+    for (const p of participants) byId[String(p.id)] = withFlags(p)
     return byId
+  }
+
+  // the voice file leaves out a flag that is off; a bool binding on a missing one warns
+  readonly property var flagKeys: ["speaking", "selfDeaf", "deaf", "selfMute", "mute", "video", "streaming"]
+  function withFlags(p) {
+    const out = Object.assign({}, p)
+    for (const key of flagKeys) out[key] = p[key] === true
+    return out
   }
 
   readonly property int avatarCountMax: 5
@@ -103,7 +111,7 @@ BarWidget {
         id: chip
         required property string modelData
         required property int index
-        readonly property var person: root.participantById[modelData] || ({})
+        readonly property var person: root.participantById[modelData] || root.withFlags({})
         anchors.verticalCenter: parent.verticalCenter
         visible: index < root.avatarCountMax
         width: root.avatarSize
@@ -316,7 +324,7 @@ BarWidget {
         delegate: Row {
           id: participant
           required property string modelData
-          readonly property var person: root.participantById[modelData] || ({})
+          readonly property var person: root.participantById[modelData] || root.withFlags({})
           width: content.width
           spacing: Style.spacing.xs
 

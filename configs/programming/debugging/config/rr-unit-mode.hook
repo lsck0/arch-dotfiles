@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = rr
+
+[Action]
+Description = Clearing the executable bits rr ships on zen_workaround.service, which systemd warns about on every reload
+When = PostTransaction
+Exec = /usr/bin/chmod 644 /usr/lib/systemd/system/zen_workaround.service
