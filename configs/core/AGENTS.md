@@ -16,6 +16,6 @@ The user-layer baseline on every machine.
   `core/yt-dlp.vpn_only` is on (`vpn-routed`, also read by `desktop/mpv`). Where the namespace exists, its
   `/usr/local/bin/yt-dlp` shim holds plain `yt-dlp` to the VPN even with `vpn_only` off; only without it does
   `/usr/bin/yt-dlp` run direct.
-- Shell functions and aliases (zshrc, config.nu, every `aliases.{zsh,nu}`) also run in agents' shells: root goes
-  through `sudo-at-terminal`, which refuses an agent marker or a missing terminal (lint `lint-rc-escalation`).
+- Shell functions and aliases (zshrc, config.nu, every `aliases.{zsh,nu}`) also run in agents' shells: root goes through
+  `sudo-at-terminal`, which refuses an agent marker or a missing terminal (lint `lint-rc-escalation`).
 - `herdr-open` only runs a `.herdr-create` that was allowed (`herdr-open allow <dir>`).

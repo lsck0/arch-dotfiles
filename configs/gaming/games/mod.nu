@@ -69,7 +69,17 @@ def proton-decls []: nothing -> list {
     [
         (fetch-file $ge_url $PROTON_GE_SHA256 ($compat | path join $ge) --extract $ge)
         (fetch-file $OVERLAY_URL $OVERLAY_SHA256 ($compat | path join $OVERLAY_DIR) --extract $OVERLAY_DIR)
+        # about 1.6 GB per old version, removed only once the pinned one is in place
+        (step proton-prune $compat $ge --done=((proton-stale $compat $ge) | is-empty) --requires ($compat | path join $ge))
     ]
+}
+
+def proton-stale [compat: path, current: string]: nothing -> list<path> {
+    glob ($compat | path join "GE-Proton*-x86_64") | where ($it | path basename) != $current
+}
+
+export def proton-prune [compat: path, current: string]: nothing -> nothing {
+    for dir in (proton-stale $compat $current) { rm --recursive $dir }
 }
 
 # Points the PoE overlay at Steam's PoE log and Proton config once its own config exists.

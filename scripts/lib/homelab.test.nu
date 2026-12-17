@@ -7,7 +7,8 @@ use std/assert
 const REPO = path self ../..
 const ARCHREPO_KEY = "configs/base/pacman/config/archrepo.asc"
 # where a person checking the iso's .sig by hand reads the signer
-const SIGNER_DOCS = [README.md skills/l-dotfiles-install/SKILL.md]
+# the skill is the owner's, checked only where the secrets are checked out
+const SIGNER_DOCS = [README.md configs/secrets/skills/l-dotfiles-install/SKILL.md]
 const LAB = {
     schema: 1
     domain: lab.test
@@ -234,7 +235,7 @@ def signer-case []: nothing -> nothing {
     rm --recursive --force $home
     assert equal $fingerprint $HOMELAB.mirror.isoSigner $"($ARCHREPO_KEY) is ($fingerprint), the lab's signer ($HOMELAB.mirror.isoSigner)"
 
-    for doc in $SIGNER_DOCS {
+    for doc in ($SIGNER_DOCS | where { $REPO | path join $in | path exists }) {
         assert (open --raw ($REPO | path join $doc) | str contains $HOMELAB.mirror.isoSigner) $"($doc) does not pin the iso signer"
     }
 }

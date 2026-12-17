@@ -37,10 +37,14 @@ def secret-read [file: path]: nothing -> string {
     open --raw $file | str trim --right
 }
 
-# Taskwarrior refuses a missing include: locked secrets keep the file as it is, else empty.
+# The live file as it is, empty when there is none: what a config keeps while its secrets are locked.
+def file-kept [file: path]: nothing -> string {
+    if ($file | path exists) { open --raw $file } else { "" }
+}
+
+# Taskwarrior refuses a missing include, so the file always exists.
 def sync-text [cfg: record]: nothing -> string {
     if $cfg.sync_url == null { return "" }
-    let rc = $nu.home-dir | path join $SYNC_RC
     let id = secret-path keys taskwarrior-client-id
     let secret = secret-path keys taskwarrior-encryption-secret
 
@@ -53,16 +57,13 @@ def sync-text [cfg: record]: nothing -> string {
         ] | to text
     } else {
         if (profile-has secrets) { log-warn $"task: no readable ($id | path relative-to $env.DOTFILES) or ($secret | path relative-to $env.DOTFILES), keeping the sync config as it is" }
-        if ($rc | path exists) { open --raw $rc } else { "" }
+        file-kept ($nu.home-dir | path join $SYNC_RC)
     }
 }
 
-# Like the sync config: locked secrets keep the file as it is.
 def calendar-text []: nothing -> string {
     let env_file = secret-path keys calendar desktop.env
-    let live = $nu.home-dir | path join $CALENDAR_ENV
-    if (secret-is-plaintext $env_file) { return (open --raw $env_file) }
-    if ($live | path exists) { open --raw $live } else { "" }
+    if (secret-is-plaintext $env_file) { open --raw $env_file } else { file-kept ($nu.home-dir | path join $CALENDAR_ENV) }
 }
 
 export def link [cfg: record] {
@@ -79,8 +80,10 @@ export def link [cfg: record] {
         (if ($calendar | is-not-empty) { file-text ($nu.home-dir | path join $CALENDAR_ENV) $calendar --mode 600 })
         (link-commands scripts/task-calendar.nu)
         (if ($sync | is-not-empty) {
-            let timer = unit-file services/task-sync.timer --values {SYNC_INTERVAL_MIN: $cfg.sync_interval_min} --enable --now
-            (unit-file services/task-sync.service) ++ $timer
+            [
+                (unit-file services/task-sync.service)
+                (unit-file services/task-sync.timer --values {SYNC_INTERVAL_MIN: $cfg.sync_interval_min} --enable --now)
+            ]
         })
     ]
 }

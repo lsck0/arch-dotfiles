@@ -19,7 +19,6 @@ Item {
     anchors.leftMargin: -Style.spacing.xs
     anchors.rightMargin: root.rightMargin
     visible: root.clickable
-    radius: Style.shape.data
     color: root.owner && root.owner.activeFocus ? Style.focusFill : root.hovered ? Style.hoverFill : "transparent"
     Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
   }

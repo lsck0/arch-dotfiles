@@ -12,7 +12,7 @@ export const meta = {
 
 # Named by channel: a new pin's undo uninstalls only flux's old toolchain, never other projects' nightlies.
 def flux-toolchain []: nothing -> any {
-    if not ($FLUX_TOOLCHAIN | path exists) or (which rustup | is-empty) { return null }
+    if not ($FLUX_TOOLCHAIN | path exists) or not (command-exists rustup) { return null }
     let spec = open $FLUX_TOOLCHAIN | get toolchain
     let channel = $spec.channel
     let rustup = $env.RUSTUP_HOME? | default ($nu.home-dir | path join .rustup)

@@ -19,14 +19,6 @@ volatile ($XDG_RUNTIME_DIR/color-grading/) so a reboot starts in daylight at ful
 The files are the source of truth; `set` writes them and reloads the service, the daemon rereads
 them on SIGHUP (systemd ExecReload), so nothing polls and a stopped daemon loses nothing.
 
-Overview:
-    curve_apply(x, curve)              tone curve on one encoded channel value in [0, 1]
-    ramp_create(size, curve)           red, green and blue ramps as one wire-ready table
-    matrix_for_kelvin(kelvin)          hyprsunset's blackbody whitepoint, so night light looks the same
-    settings_load() / command_set()    parse the state files into Settings; set one under a lock, atomically
-    ctm_compose(settings)              the matrix sent for every output
-    daemon_run(client, wake)           dispatch wayland events and reloads forever
-
 Example:
     color-grading.py run                     # the daemon, what color-grading.service runs
     color-grading.py list                    # preset names in cycle order

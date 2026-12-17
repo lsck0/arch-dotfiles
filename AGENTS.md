@@ -25,10 +25,9 @@ Every machine and user setting is reproducible from this repo through `dot` (`sc
 | `l-dotfiles-desktop-control`  | acting on the live desktop for Luca: urls, apps, windows, media, toggles, typing           |
 | `l-homelab`                   | homelab services, reaching them, their secrets, requesting lab changes                     |
 
-`skills/mod.nu` links every `skills/l-*` into each installed agent's skill dir, for a login with the `secrets`
-capability only (they name the owner's machine); a new one appears after `dot apply skills programming/hermes`. The
-owner's other skills (style, personas, workflows, `l-homelab`) are the module `secrets/skills`
-(`configs/secrets/skills/`).
+Every skill, these and the owner's style, personas, workflows and `l-homelab`, lives in the module `secrets/skills`
+(`configs/secrets/skills/`), linked into each installed agent's skill dir once the secrets are unlocked (they name the
+owner's machine); a new one appears after `dot apply secrets/skills programming/hermes`.
 
 ## Commands
 

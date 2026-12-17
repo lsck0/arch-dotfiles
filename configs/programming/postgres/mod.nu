@@ -20,7 +20,7 @@ export def system [cfg: record] {
 }
 
 def sql [query: string]: nothing -> string {
-    # postgres can not read the module dir
+    # postgres cannot read the module dir
     cd /
 
     if (unit-active postgresql) {
@@ -31,17 +31,13 @@ def sql [query: string]: nothing -> string {
 }
 
 export def role-ensure [admin: string]: nothing -> nothing {
-    if not (sql $"SELECT 'yes' FROM pg_roles WHERE rolname = '($admin)'" | str contains yes) {
-        sql $"CREATE ROLE \"($admin)\" LOGIN CREATEDB" | ignore
-    }
-
-    if not (sql $"SELECT 'yes' FROM pg_database WHERE datname = '($admin)'" | str contains yes) {
-        sql $"CREATE DATABASE \"($admin)\" OWNER \"($admin)\"" | ignore
-    }
+    let missing = {|table, column| not (sql $"SELECT 'yes' FROM ($table) WHERE ($column) = '($admin)'" | str contains yes) }
+    if (do $missing pg_roles rolname) { sql $"CREATE ROLE \"($admin)\" LOGIN CREATEDB" | ignore }
+    if (do $missing pg_database datname) { sql $"CREATE DATABASE \"($admin)\" OWNER \"($admin)\"" | ignore }
 }
 
 export def link [cfg: record] {
-    if (which postgres | is-empty) { return (shell-aliases postgres) }
+    if not (command-exists postgres) { return (shell-aliases postgres) }
     let root = xdg data pgedge-postgres-mcp
     let old = if ($root | path exists) { ls $root | where type == dir and ($it.name | path basename) != $VERSION | get name } else { [] }
 

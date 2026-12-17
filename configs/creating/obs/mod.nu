@@ -74,12 +74,16 @@ export const options = {
         min: 240
         max: 2160
     }
-    mcp: {type: bool, default: true, doc: "Register obs-mcp with the coding agents; off, no agent session starts its server", label: "MCP server"}
+    mcp: $MCP_OPTION
 }
 
 const HERE = path self .
 const WEBSOCKET_PORT = 4455
 const WEBSOCKET_PASSWORD_LENGTH = 32
+# the server settings dot holds obs-websocket to; obs writes its own config with the server off on a first start
+const WEBSOCKET_SETTINGS = {
+    alerts_enabled: false, auth_required: true, first_load: false, server_enabled: true, server_port: $WEBSOCKET_PORT
+}
 const CANVAS_FALLBACK = "1920x1080"
 const PORTAL_TOKEN = "RestoreToken"
 const SECRET_SCENES = "Streaming.json"
@@ -133,9 +137,7 @@ export def detect [cfg: record]: nothing -> record {
     }
 }
 
-def obs-dir []: nothing -> path {
-    xdg config obs-studio
-}
+def obs-dir []: nothing -> path { xdg config obs-studio }
 
 # The canvas the live profiles have, for an apply outside the session, where no monitor answers.
 def live-canvas []: nothing -> oneof<string, nothing> {
@@ -179,22 +181,18 @@ def profile-values [cfg: record]: nothing -> record {
 }
 
 def strip-token []: record -> record {
-    update sources {
-        each {|src|
-            if ($src.settings? | describe) !~ "^record" { return $src }
-            $src | update settings { reject --optional $PORTAL_TOKEN }
-        }
-    }
+    update sources { each {|src|
+        if ($src.settings? | describe) !~ "^record" { return $src }
+        $src | update settings { reject --optional $PORTAL_TOKEN }
+    } }
 }
 
 # Passes every scene item through edit with its relative copies dropped: obs derives them anew on load.
 def scene-items [edit: closure]: record -> record {
-    update sources {
-        each {|src|
-            if $src.id != "scene" { return $src }
-            $src | update settings.items { each { do $edit $in | reject --optional ...$ITEM_RELATIVE_KEYS } }
-        }
-    }
+    update sources { each {|src|
+        if $src.id != "scene" { return $src }
+        $src | update settings.items { each { do $edit $in | reject --optional ...$ITEM_RELATIVE_KEYS } }
+    } }
 }
 
 # Rescales a collection laid out at another resolution to the canvas.
@@ -229,9 +227,7 @@ def scene-render [cfg: record, src: path, --machine]: nothing -> string {
     if not $machine { return ($scene | json-text) }
 
     $scene | scene-fit (canvas-size $cfg) | if $cfg.webcam == null { $in } else {
-        update sources {
-            each {|src| if $src.id == "v4l2_input" { $src | upsert settings.device_id $cfg.webcam } else { $src } }
-        }
+        update sources { each {|src| if $src.id == "v4l2_input" { $src | upsert settings.device_id $cfg.webcam } else { $src } } }
     } | json-text
 }
 
@@ -243,13 +239,9 @@ def scene-file [dest: path, text: string, mode: string]: nothing -> record {
 }
 
 # Which repo collection a live one was last installed from, so backup can tell an edit obs has not loaded.
-def applied-file [live: path]: nothing -> path {
-    xdg state dotfiles obs $"($live | path basename).applied"
-}
+def applied-file [live: path]: nothing -> path { xdg state dotfiles obs $"($live | path basename).applied" }
 
-def scene-hash []: string -> string {
-    from json | strip-token | to json --raw | hash sha256
-}
+def scene-hash []: string -> string { from json | strip-token | to json --raw | hash sha256 }
 
 # The encoder a profile's encoder json configures: the recording one, else the streaming one.
 def json-encoder [cfg: record, file: path]: nothing -> oneof<string, nothing> {
@@ -285,22 +277,15 @@ def encoder-repo [encoder: oneof<string, nothing>]: record -> record {
 }
 
 def encoder-json [cfg: record, src: path]: nothing -> string {
-    let json = open $src | encoder-native (json-encoder $cfg $src)
-    let json = if $cfg.vaapi_render_node == null { $json } else { $json | upsert vaapi_device $cfg.vaapi_render_node }
-    $json | json-text
+    open $src | encoder-native (json-encoder $cfg $src)
+    | if $cfg.vaapi_render_node == null { $in } else { upsert vaapi_device $cfg.vaapi_render_node } | json-text
 }
 
-def repo-scenes []: nothing -> list<path> {
-    glob ($HERE | path join config scenes *.json) | sort
-}
+def repo-scenes []: nothing -> list<path> { glob ($HERE | path join config scenes *.json) | sort }
 
-def repo-profiles []: nothing -> list<path> {
-    glob ($HERE | path join config profiles * *)
-}
+def repo-profiles []: nothing -> list<path> { glob ($HERE | path join config profiles * *) }
 
-def scene-seed [seed: path]: nothing -> path {
-    host-seed ($seed | path dirname) ($seed | path basename)
-}
+def scene-seed [seed: path]: nothing -> path { host-seed ($seed | path dirname) ($seed | path basename) }
 
 export def link [cfg: record] {
     let obs = obs-dir
@@ -312,9 +297,7 @@ export def link [cfg: record] {
         [(scene-file $live $text $mode) (file-text (applied-file $live) ($text | scene-hash))]
     }
     let has_stream = secret-is-plaintext $streaming
-
     let selection = if $has_stream { $SELECT_STREAMING } else { $SELECT_BARE }
-
     let secret_scene = if $has_stream {
         (do $scene ($basic | path join scenes $STREAMING_COLLECTION) (scene-render $cfg $streaming) "600")
         | append (file-text ($basic | path join scenes $SECRET_SEED_MARKER) "")
@@ -359,7 +342,8 @@ export def link [cfg: record] {
         (ini-merge ($obs | path join global.ini) $GLOBAL)
         (ini-merge ($obs | path join user.ini) ({Basic: $selection} | merge $USER_GENERAL) --missing-only)
         (step websocket-init $websocket --done=(websocket-ok $websocket))
-        (step obs-private $obs --done=(obs-private-ok $obs))
+        # obs saves its files 0644 over the 600 dot gives the Streaming collection
+        (dir-private $obs)
         $mcp
         (desktop-override com.obsproject.Studio.desktop {
             $in | str replace --all --regex '(?m)^Exec=obs.*' $"Exec=obs ($LAUNCH_FLAGS)"
@@ -367,30 +351,14 @@ export def link [cfg: record] {
     ]
 }
 
-# obs saves its files 0644 over the 600 dot gives the Streaming collection: a private dir keeps them unreadable to others.
-def obs-private-ok [dir: path]: nothing -> bool {
-    ($dir | path exists) and (ls --long --directory $dir | get 0.mode) == "rwx------"
-}
-
-export def obs-private [dir: path]: nothing -> nothing {
-    mkdir $dir
-    ^chmod 700 $dir
-}
-
-# The server settings dot holds obs-websocket to; obs writes its own config with the server off on a first start
-const WEBSOCKET_SETTINGS = {
-    alerts_enabled: false, auth_required: true, first_load: false, server_enabled: true, server_port: $WEBSOCKET_PORT
-}
-
-def websocket-read [file: path]: nothing -> record {
-    try { open $file | into record } catch { {} }
-}
+def websocket-read [file: path]: nothing -> record { try { open $file | into record } catch { {} } }
 
 # The config matches WEBSOCKET_SETTINGS and has a password; a running obs counts as ok, it rewrites the file on exit.
 def websocket-ok [file: path]: nothing -> bool {
     if (process-running obs) { return true }
     let config = websocket-read $file
-    ($config.server_password? | default "" | is-not-empty) and ($WEBSOCKET_SETTINGS | items {|k, v| ($config | get --optional $k) == $v } | all { $in })
+    let matches = $WEBSOCKET_SETTINGS | items {|key, value| ($config | get --optional $key) == $value } | all { $in }
+    $matches and ($config.server_password? | default "" | is-not-empty)
 }
 
 # Brings the config to WEBSOCKET_SETTINGS, keeping its password; also fixes one obs wrote itself before this linked.

@@ -150,7 +150,6 @@ BarWidget {
     root.bar.shellHost.setWidgetSettings("Tray", lists)
   }
 
-  // pin or hide, or back to the drawer from there
   function togglePin(iid) { placeSet(iid, placeOf(iid) === "pinned" ? "drawer" : "pinned") }
 
   function toggleHide(iid) { placeSet(iid, placeOf(iid) === "hidden" ? "drawer" : "hidden") }
@@ -306,7 +305,6 @@ BarWidget {
 
           Rectangle {
             anchors.fill: rowOpen
-            radius: Style.shape.data
             color: rowOpen.containsMouse ? Style.hoverFill : "transparent"
           }
 
@@ -388,7 +386,6 @@ BarWidget {
 
           Rectangle {
             anchors.fill: parent
-            radius: Style.shape.data
             color: backMouse.containsMouse ? Style.hoverFillFor(Colors.bar.text, Colors.bar.text) : "transparent"
           }
 
@@ -443,7 +440,15 @@ BarWidget {
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
 
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // square like ListScrollBar's: the default style's handle is round
+        ScrollBar.vertical: ScrollBar {
+          id: trayMenuBar
+          policy: ScrollBar.AsNeeded
+          contentItem: Rectangle {
+            implicitWidth: Style.spacing.xs
+            color: trayMenuBar.active || trayMenuBar.hovered ? Colors.menu.text : Colors.textDim
+          }
+        }
 
         Column {
           id: trayMenuColumn
@@ -495,7 +500,6 @@ BarWidget {
               Rectangle {
                 visible: !menuRow.modelData.isSeparator
                 anchors.fill: parent
-                radius: Style.shape.data
                 color: (rowMouse.containsMouse || menuRow.activeFocus) && menuRow.modelData.enabled ? Style.hoverFillFor(Colors.bar.text, Colors.bar.text) : "transparent"
               }
 
@@ -628,7 +632,6 @@ BarWidget {
       anchors.centerIn: parent
       width: parent.width
       height: Style.bar.sizeHorizontal
-      radius: Style.shape.data
       color: trayMouse.pressed ? Style.pressedFill : trayMouse.containsMouse ? Style.hoverFill : "transparent"
       Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
     }

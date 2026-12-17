@@ -17,19 +17,31 @@ Rectangle {
   property bool filled: false
   property bool centered: false
 
+  // destructive: activated fires only once a press armed it and Y/ENTER or a second click confirmed (ConfirmArm)
+  property bool confirm: false
+  readonly property bool armed: arm.armed
+
   signal activated()
 
+  function press(event) {
+    if (!root.confirm) root.activated()
+    else if (!event || !event.isAutoRepeat) arm.press(event !== null)
+  }
+
+  ConfirmArm { id: arm; onConfirmed: root.activated() }
+  onConfirmChanged: arm.armed = false
+  onActiveFocusChanged: if (!activeFocus) arm.armed = false
+
   activeFocusOnTab: enabled
-  Keys.onReturnPressed: root.activated()
-  Keys.onEnterPressed: root.activated()
-  Keys.onSpacePressed: root.activated()
+  Keys.onReturnPressed: function(event) { root.press(event) }
+  Keys.onEnterPressed: function(event) { root.press(event) }
+  Keys.onSpacePressed: function(event) { root.press(event) }
+  Keys.onPressed: function(event) { arm.answer(event) }
 
   height: Style.row.list
-  radius: Style.shape.data
   opacity: enabled ? 1 : Style.emphasis.disabled
 
   readonly property color _text: on ? Colors.menu.selectedText : Colors.menu.text
-  // the row carries a fill: selected, focused or under the pointer
   readonly property bool highlighted: on || activeFocus || (mouse.containsMouse && enabled)
 
   color: mouse.pressed && enabled ? Style.pressedFill
@@ -95,9 +107,8 @@ Rectangle {
     anchors.right: parent.right
     anchors.rightMargin: Style.spacing.sm
     anchors.verticalCenter: parent.verticalCenter
-    text: root.trailing
-    dim: true
-    highlighted: root.highlighted
+    text: root.armed ? "> " + root.trailing.toUpperCase() + "?" : root.trailing
+    color: root.armed ? Colors.warnText : root.highlighted ? Colors.foreground : Colors.textDim
     caption: true
   }
 
@@ -107,7 +118,10 @@ Rectangle {
     enabled: root.enabled
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
-    onClicked: root.activated()
+    onClicked: {
+      if (root.confirm) root.forceActiveFocus()
+      root.press(null)
+    }
   }
 
   Label {

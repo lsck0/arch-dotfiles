@@ -3,10 +3,7 @@ local wal = require("wal_colors")
 local style = require("style")
 
 local wal_gradient = { colors = { wal.color1, wal.color2, wal.color3 }, angle = 45 }
-
-local function with_alpha(c, a)
-    return (c:gsub("rgb%((%x+)%)", "rgba(%1" .. a .. ")"))
-end
+local wal_inactive = (wal.color8:gsub("rgb%((%x+)%)", "rgba(%1aa)"))
 
 -- the shell's motion (quickshell Commons/Style.qml) in deciseconds; windows travel farther than a panel and take slow
 hl.curve("enter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1 } } })
@@ -43,7 +40,7 @@ hl.config({
         border_size = style.border,
         col = {
             active_border = wal_gradient,
-            inactive_border = with_alpha(wal.color8, "aa"),
+            inactive_border = wal_inactive,
         },
         layout = "dwindle",
     },
@@ -72,9 +69,9 @@ hl.config({
     group = {
         col = {
             border_active = wal_gradient,
-            border_inactive = with_alpha(wal.color8, "aa"),
+            border_inactive = wal_inactive,
             border_locked_active = wal_gradient,
-            border_locked_inactive = with_alpha(wal.color8, "aa"),
+            border_locked_inactive = wal_inactive,
         },
         groupbar = {
             font_family = style.font,

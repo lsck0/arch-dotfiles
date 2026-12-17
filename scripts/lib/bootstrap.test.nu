@@ -83,6 +83,10 @@ def groups-cases [repo: path]: nothing -> nothing {
 
     let unknown = {|| with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_GROUPS: "nonexistent"} { answer-groups $e $c } }
     assert (dies $unknown) "groups: an unknown group must die"
+    # a question without its own invalid text falls back to the shared not_valid message
+    let plain = $e | reject invalid
+    let refused = try { with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_GROUPS: "nonexistent"} { answer-groups $plain $c }; "" } catch {|err| $err.msg }
+    assert equal $refused "'nonexistent' is not valid." "groups: no invalid text must fall back to messages.not_valid"
     let universe = platform-groups-all $REPO
     let stale = $e.default | where $it not-in $universe
 

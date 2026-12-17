@@ -68,9 +68,6 @@ local packages = {
 -- week old (mod.nu UPDATE_COOLDOWN), so a hijacked tool release has that long to be caught before it installs
 packages.registry = "2026-12-09-watery-door"
 
-packages.pins = {
-    jdtls = "v1.63.0",
-    omnisharp = "v1.39.15",
-}
+packages.pins = { jdtls = "v1.63.0", omnisharp = "v1.39.15" }
 
 return packages

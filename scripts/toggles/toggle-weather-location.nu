@@ -1,8 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # The one location every weather script shares: a manual pin, else geoclue, the timezone's coordinate, then ip geo.
 
-use lib.nu [switch-run state-file notify]
-use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
+use lib.nu [switch-run state-file notify secrets-unlocked]
+use ../lib/secrets.nu [secret-is-plaintext]
+use ../lib/state.nu [save-atomic]
 use ../lib/profile.nu [profile-has]
 use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [prefs-load]
 
@@ -20,13 +21,10 @@ const COORD_DECIMALS = 2
 const SOURCES_DEFAULT = [geoclue timezone ipgeo]
 
 const SECRET = path self ../../configs/secrets/keys/weather-location.coords
-const WITNESS = path self ../.. | path join $OWNER_WITNESS
-
-def owner-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
 
 # Unlocked, the pin is a secret (where Luca lives); locked, a new one is refused rather than left in plain state.
 def manual-file []: nothing -> path {
-    if (owner-unlocked) { return $SECRET }
+    if (secrets-unlocked) { return $SECRET }
     if (profile-has secrets) { error make {msg: "configs/secrets is locked: unlock it to pin the weather location"} }
     state-file weather-location.coords
 }
@@ -38,12 +36,12 @@ def file-coords [file: path]: nothing -> any {
 
 # The state file first: an owner never writes it (manual-file), so it holds only a login's own pin, or a test's.
 def manual-coords []: nothing -> any {
-    file-coords (state-file weather-location.coords) | default (if (owner-unlocked) { file-coords $SECRET })
+    file-coords (state-file weather-location.coords) | default (if (secrets-unlocked) { file-coords $SECRET })
 }
 
 # Both homes go: a pin left in the state file would come back once the secret is gone.
 def manual-remove []: nothing -> nothing {
-    if (owner-unlocked) { rm --force $SECRET }
+    if (secrets-unlocked) { rm --force $SECRET }
     rm --force (state-file weather-location.coords)
 }
 
@@ -134,7 +132,7 @@ def --wrapped "main set" [...coords] {
     }
 
     let coords = coords-format $lat $lon
-    $coords | save --force (manual-file)
+    $coords | save-atomic (manual-file) --mode 600
     notify "Weather location" "Set manually"
     $coords
 }
@@ -158,7 +156,7 @@ def main [action: string = "toggle", --json] {
             if $coords == null {
                 error make {msg: "no location could be resolved to pin; use: toggle-weather-location.nu set <lat> <lon>"}
             }
-            $coords | save --force (manual-file)
+            $coords | save-atomic (manual-file) --mode 600
         }
         off: {|| manual-remove }
     } $action --json=$json

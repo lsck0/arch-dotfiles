@@ -158,9 +158,7 @@ export def system [cfg: record] {
         (file-copy scripts/unit-wait-ready.nu /usr/local/bin/vllm-wait-ready --mode 755)
         (file-copy scripts/vram-check.nu /usr/local/bin/vllm-vram-check --mode 755)
         (unit-file services/vllm-proxy.service --values {IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN})
-        (unit-file services/vllm.service --values $values --then [
-            systemctl try-restart vllm.service
-        ])
+        (unit-file services/vllm.service --values $values --then [systemctl try-restart vllm.service])
         (unit-sandbox vllm-proxy.service)
         (unit-sandbox vllm.service --then [systemctl try-restart vllm.service])
         (unit-file services/vllm.socket --enable --now)
@@ -183,7 +181,6 @@ export def model-fetch [model: string, revision: string]: nothing -> nothing {
         ($PREFIX | path join venv bin hf) download $model --revision $revision)
 }
 
-# Whether root:root owns dir and everything below it.
 export def prefix-root-owned [dir: path]: nothing -> bool {
     if not ($dir | path exists) { return false }
     let found = ^find $dir "(" ! -user root -o ! -group root ")" -print -quit | complete
@@ -237,7 +234,6 @@ export def venv []: nothing -> nothing {
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
     # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
     let input = mktemp --directory --tmpdir-path /run vllm-build-XXXXXX
-    # a kept STAGE is a failed build's, cache included
     # the step runs before the module's then-hooks, so it makes its user itself
     $BUILD_SYSUSERS_LINE | ^systemd-sysusers $"--replace=($BUILD_SYSUSERS)" -
     mkdir $STAGE

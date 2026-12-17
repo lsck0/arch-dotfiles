@@ -156,7 +156,7 @@ def static-checks []: nothing -> list<record> {
 
 const QML_SOURCES = [
     plugins/clipboard/ClipboardHistory.js plugins/image-picker/ImagePickerModel.js
-    plugins/notifications/NotificationLogic.js services/AppSearch.js plugins/settings/Schema.js
+    plugins/notifications/NotificationLogic.js services/AppSearch.js plugins/settings/Schema.js Ui/ConfirmArm.qml
 ]
 const SCHEMA_CASES = [
     [type nu value want];
@@ -191,7 +191,7 @@ def "main set" [target?: string, ...value: any, --default, --machine, --json, --
 def qml-units [root: path]: nothing -> list<record> {
     let tests = {
         util: $UTIL_TEST, clipboard: $CLIPBOARD_TEST, image_picker: $IMAGE_PICKER_TEST, notifications: $NOTIFICATIONS_TEST
-        appsearch: $APPSEARCH_TEST, schema: $SCHEMA_TEST
+        appsearch: $APPSEARCH_TEST, schema: $SCHEMA_TEST, confirm_arm: $CONFIRM_ARM_TEST
     }
 
     let run = qml-test-run $tests {|dir|

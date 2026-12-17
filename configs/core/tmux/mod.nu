@@ -44,8 +44,8 @@ export def tmux-reload []: nothing -> nothing {
     let dir = $env.TMUX_TMPDIR? | default /tmp | path join $"tmux-(^id -u | str trim)"
     let sockets = if ($dir | path exists) { ls $dir | where type == socket | get name } else { [] }
 
-    for s in $sockets {
-        try { ^tmux -S $s source-file $colors o+e>| ignore }
+    for socket in $sockets {
+        try { ^tmux -S $socket source-file $colors o+e>| ignore }
     }
 }
 

@@ -289,4 +289,4 @@ def "main user" []: nothing -> nothing {
     )
 }
 
-def main []: nothing -> nothing { print --stderr "desktop-metrics system|user" ; exit 2 }
+def main []: nothing -> nothing { print --stderr "usage: desktop-metrics system|user"; exit 2 }

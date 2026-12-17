@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call cycle-next exclusive-run state-check hyprland-instance failure-raise]
-use ../lib/log.nu [log-err]
+use lib.nu [status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call cycle-next exclusive-run state-check hyprland-instance failure-raise toggle-log-err]
 use ../lib/platform.nu [platform-load]
 use ../../configs/desktop/hyprland/scripts/reload.nu [hyprland-reload]
 
@@ -31,10 +30,6 @@ def saver []: nothing -> bool {
     match (current) { power-saver => true, auto => (on-battery), _ => false }
 }
 
-def saver-log-err [saver: string, msg: string]: nothing -> nothing {
-    with-env {LOG_TAG: ($env.PROCESS_PATH | path basename)} { log-err $"power saver ($saver): ($msg)" }
-}
-
 # Reloads ghostty, hyprland (with the monitor layout and the shader) and the bar, only when the saver state flips.
 def saver-sync []: nothing -> nothing {
     let saver = if (saver) { "on" } else { "off" }
@@ -48,12 +43,12 @@ def saver-sync []: nothing -> nothing {
     # desktop/ghostty links it, and complete does not catch a command that is not there
     if (which ghostty-reload | is-not-empty) {
         try { ^ghostty-reload | complete | failure-raise ghostty-reload } catch {|err|
-            saver-log-err $saver $"ghostty-reload failed: ($err.msg)"
+            toggle-log-err $"power saver ($saver): ghostty-reload failed: ($err.msg)"
         }
     }
 
     # outside a Hyprland session (a tty, a unit) there is nothing to reload
-    if (hyprland-instance) != "" { try { hyprland-reload } catch {|err| saver-log-err $saver $err.msg } }
+    if (hyprland-instance) != "" { try { hyprland-reload } catch {|err| toggle-log-err $"power saver ($saver): ($err.msg)" } }
 
     shell-call shell reloadPowerMode | complete | ignore
 }

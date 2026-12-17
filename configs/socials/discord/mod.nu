@@ -63,9 +63,7 @@ const THEME_SLOTS = {
     backgroundfloating: main-elevated, textbrightest: text, textbrighter: text, textdark: subtext
 }
 
-def betterdiscord-dir []: nothing -> path {
-    xdg config BetterDiscord
-}
+def betterdiscord-dir []: nothing -> path { xdg config BetterDiscord }
 
 def addon-name [file: path]: nothing -> string {
     open --raw $file | lines | parse --regex '^\s*\*\s*@name\s+(?<name>.+)$' | get 0.name | str trim

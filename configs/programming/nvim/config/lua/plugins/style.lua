@@ -13,9 +13,7 @@ return {
     {
         "danymat/neogen",
         cmd = "Neogen",
-        keys = {
-            { "<leader>Cn", "<cmd>lua require('neogen').generate()<cr>", desc = "Generate doc comment" },
-        },
+        keys = { { "<leader>Cn", "<cmd>lua require('neogen').generate()<cr>", desc = "Generate doc comment" } },
         opts = {
             snippet_engine = "luasnip",
             languages = {

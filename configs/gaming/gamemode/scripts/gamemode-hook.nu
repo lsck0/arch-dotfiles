@@ -17,9 +17,7 @@ const COMFYUI_SOCKET = "comfyui.socket"
 const SPLIT_LOCK_MITIGATE = "/usr/local/bin/split-lock-mitigate"
 
 # Tmpfs, so a crash mid-game restores nothing after a reboot; vllm's stop spares the gpu level while this mark exists.
-def mark [name: string]: nothing -> path {
-    $env.XDG_RUNTIME_DIR | path join toggles $"gamemode-($name)"
-}
+def mark [name: string]: nothing -> path { $env.XDG_RUNTIME_DIR | path join toggles $"gamemode-($name)" }
 
 def manager [user: bool]: nothing -> list<string> {
     if $user { [--user --no-ask-password] } else { [--no-ask-password] }

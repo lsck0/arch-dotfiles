@@ -56,15 +56,25 @@ local FORMAT_TIMEOUT_MS = 1000
 -- programming/coursier's launchers for metals and scalafmt, off PATH
 local COURSIER_BIN = vim.fs.dirname(vim.fn.stdpath("data")) .. "/coursier/bin/"
 
+local function cargo_toml_mentions(root, word)
+    local f = type(root) == "string" and io.open(root .. "/Cargo.toml")
+    if not f then
+        return false
+    end
+    local found = f:read("*a"):find(word, 1, true) ~= nil
+    f:close()
+    return found
+end
+
+local function project_config_find(names, dir)
+    return vim.fs.find(names, { path = dir, upward = true })[1]
+end
+
 return {
     {
         "folke/lazydev.nvim",
         ft = "lua",
-        opts = {
-            library = {
-                { path = "${3rd}/luv/library", words = { "vim%.uv" } },
-            },
-        },
+        opts = { library = { { path = "${3rd}/luv/library", words = { "vim%.uv" } } } },
     },
 
     {
@@ -97,15 +107,8 @@ return {
         config = function()
             vim.diagnostic.config({
                 severity_sort = true,
-                virtual_text = {
-                    prefix = "\u{25cf}",
-                    spacing = 2,
-                    source = "if_many",
-                },
-                float = {
-                    source = "if_many",
-                    header = "",
-                },
+                virtual_text = { prefix = "\u{25cf}", spacing = 2, source = "if_many" },
+                float = { source = "if_many", header = "" },
                 signs = {
                     text = {
                         [vim.diagnostic.severity.ERROR] = vim.fn.nr2char(0xea87), -- nf-cod-error
@@ -183,13 +186,7 @@ return {
             end
 
             vim.lsp.config("nushell", {
-                cmd = {
-                    "nu",
-                    "--no-config-file",
-                    "-I",
-                    require("lib.dotfiles") .. "/scripts/lib",
-                    "--lsp",
-                },
+                cmd = { "nu", "--no-config-file", "-I", require("lib.dotfiles") .. "/scripts/lib", "--lsp" },
             })
             vim.lsp.enable("nushell")
 
@@ -208,13 +205,8 @@ return {
 
             -- kani projects need these cfgs and nightly, plain rust must not get them
             local function rust_extra_env(root)
-                local f = type(root) == "string" and io.open(root .. "/Cargo.toml")
-                if f then
-                    local uses_kani = f:read("*a"):find("kani") ~= nil
-                    f:close()
-                    if uses_kani then
-                        return { RUSTFLAGS = "--cfg kani_ra --cfg kani", RUSTUP_TOOLCHAIN = "nightly" }
-                    end
+                if cargo_toml_mentions(root, "kani") then
+                    return { RUSTFLAGS = "--cfg kani_ra --cfg kani", RUSTUP_TOOLCHAIN = "nightly" }
                 end
                 return vim.empty_dict()
             end
@@ -228,12 +220,7 @@ return {
                     settings.check.extraEnv = env
                     rust_analyzer_before_init(params, config)
                 end,
-                settings = {
-                    ["rust-analyzer"] = {
-                        cargo = { allFeatures = true },
-                        check = { command = "clippy" },
-                    },
-                },
+                settings = { ["rust-analyzer"] = { cargo = { allFeatures = true }, check = { command = "clippy" } } },
             })
 
             vim.lsp.config("tailwindcss", {
@@ -333,9 +320,7 @@ return {
                 end,
                 filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
                 init_options = {
-                    plugins = {
-                        { name = "@vue/typescript-plugin", location = vue_plugin, languages = { "vue" } },
-                    },
+                    plugins = { { name = "@vue/typescript-plugin", location = vue_plugin, languages = { "vue" } } },
                 },
                 on_attach = {
                     vim.lsp.config.ts_ls.on_attach,
@@ -358,14 +343,8 @@ return {
                 },
             })
 
-            local ipython_builtins = {
-                display = true,
-                get_ipython = true,
-                In = true,
-                Out = true,
-                exit = true,
-                quit = true,
-            }
+            local ipython_builtins =
+                { display = true, get_ipython = true, In = true, Out = true, exit = true, quit = true }
             local function drop_ipython_noise(buf, diagnostics)
                 if not vim.b[buf].is_jupytext then
                     return diagnostics
@@ -472,9 +451,7 @@ return {
             })
 
             -- cobol_ls excluded: mason's config would clobber the custom jar cmd
-            require("mason-lspconfig").setup({
-                automatic_enable = { exclude = { "cobol_ls" } },
-            })
+            require("mason-lspconfig").setup({ automatic_enable = { exclude = { "cobol_ls" } } })
         end,
     },
 
@@ -491,13 +468,13 @@ return {
             formatters["kulala-fmt"] = { command = "kulala-fmt" }
             formatters.latexindent = { prepend_args = { "-m", "-g", "/dev/null" } }
 
-            local function personal(names, flag, file)
+            local function unless_project(names, args)
                 return function(_, ctx)
-                    if vim.fs.find(names, { path = ctx.dirname, upward = true })[1] then
-                        return {}
-                    end
-                    return { flag .. formatting .. "config/" .. file }
+                    return project_config_find(names, ctx.dirname) and {} or { unpack(args) }
                 end
+            end
+            local function personal(names, flag, file)
+                return unless_project(names, { flag .. formatting .. "config/" .. file })
             end
             formatters["clang-format"] = {
                 prepend_args = personal({ ".clang-format", "_clang-format" }, "--style=file:", "clang-format"),
@@ -529,10 +506,7 @@ return {
             formatters.ruff_format = { prepend_args = ruff }
             formatters.ruff_organize_imports = { prepend_args = ruff }
             -- fmt rewraps lines past 120 and never joins short ones, so lists, tables and hand-broken lines survive
-            formatters.fmt_text = {
-                command = "fmt",
-                args = { "--split-only", "--width=120", "--goal=120" },
-            }
+            formatters.fmt_text = { command = "fmt", args = { "--split-only", "--width=120", "--goal=120" } }
             -- a @NAME@ template is not toml yet: taplo refuses it on every save, so it is skipped as the gate does
             formatters.taplo = {
                 condition = function(_, ctx)
@@ -545,13 +519,7 @@ return {
                 prepend_args = personal({ ".scalafmt.conf" }, "--config=", "scalafmt.conf"),
             }
             formatters.php_cs_fixer = {
-                prepend_args = function(_, ctx)
-                    local configs = { ".php-cs-fixer.php", ".php-cs-fixer.dist.php" }
-                    if vim.fs.find(configs, { path = ctx.dirname, upward = true })[1] then
-                        return {}
-                    end
-                    return { "--rules=@PSR12" }
-                end,
+                prepend_args = unless_project({ ".php-cs-fixer.php", ".php-cs-fixer.dist.php" }, { "--rules=@PSR12" }),
             }
 
             local formatters_by_ft = {
@@ -583,16 +551,10 @@ return {
                 rest = { "kulala-fmt" },
                 ruby = { "rubocop" },
                 rust = function(bufnr)
-                    local fmts = { "rustfmt", "sortderives" }
-                    local root = vim.fs.root(bufnr, { "Cargo.toml" })
-                    local f = root and io.open(root .. "/Cargo.toml")
-                    if f then
-                        if f:read("*a"):find("leptos") then
-                            table.insert(fmts, "leptosfmt")
-                        end
-                        f:close()
+                    if cargo_toml_mentions(vim.fs.root(bufnr, { "Cargo.toml" }), "leptos") then
+                        return { "rustfmt", "sortderives", "leptosfmt" }
                     end
-                    return fmts
+                    return { "rustfmt", "sortderives" }
                 end,
                 scala = { "scalafmt" },
                 sh = { "shfmt" },
@@ -632,11 +594,7 @@ return {
                     return nil
                 end
                 local ft = vim.bo[bufnr].filetype
-                local dirname = vim.fs.dirname(name)
-                if
-                    PROJECT_FORMAT_FILETYPES[ft]
-                    and not vim.fs.find(PRETTIER_CONFIGS, { path = dirname, upward = true })[1]
-                then
+                if PROJECT_FORMAT_FILETYPES[ft] and not project_config_find(PRETTIER_CONFIGS, vim.fs.dirname(name)) then
                     return nil
                 end
                 return FORMAT_AFTER_SAVE_FILETYPES[ft] and "after" or "before"

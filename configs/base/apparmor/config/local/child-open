@@ -1,2 +1,3 @@
 # managed by arch-dotfiles/apparmor
 include <abstractions/dotfiles/xdg-open>
+include <abstractions/dotfiles/scheme-handlers>

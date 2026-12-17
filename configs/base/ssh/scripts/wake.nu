@@ -49,7 +49,7 @@ export def host-reach [host: string]: nothing -> record<network: string, blocker
     }
 }
 
-export def port-open [host: string, port: int]: nothing -> bool {
+def port-open [host: string, port: int]: nothing -> bool {
     (do { ^nc -4 -z -w $PROBE_TIMEOUT_S $host ($port | into string) } | complete).exit_code == 0
 }
 

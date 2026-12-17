@@ -114,8 +114,6 @@ BarWidget {
 
   Timer {
     id: minuteTimer
-    // fires just past each minute boundary
-    interval: root.msPerMinute - (Date.now() % root.msPerMinute) + 50
     running: true
     repeat: true
     triggeredOnStart: true
@@ -233,7 +231,6 @@ BarWidget {
                   required property var modelData
                   width: calGrid.width / 7
                   height: Style.space(24)
-                  radius: Style.shape.data
                   color: modelData && modelData.isTravelled ? Style.selectedFillFor(Colors.menu.text, Colors.accent) : "transparent"
                   border.width: modelData && modelData.isToday && !modelData.isTravelled ? Style.normalBorderWidth : 0
                   border.color: Util.alpha(Colors.accent, Style.hoverBorderAlpha)

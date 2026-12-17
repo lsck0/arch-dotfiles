@@ -136,7 +136,6 @@ hl.on("hyprland.start", function()
 
     -- monitors a crash or power loss left dimmed keep the low level in their own firmware
     hl.exec_cmd("~/.config/hypr/screen-dim.nu restore")
-    -- the screen_shader option's shader, when set
     hl.exec_cmd("$DOTFILES/scripts/toggles/toggle-shader.nu reapply")
     -- a session started docked with the lid already closed
     hl.exec_cmd("$DOTFILES/configs/desktop/hyprland/scripts/lid.nu")

@@ -48,7 +48,6 @@ def commit-checkout [src: path, commit: string]: nothing -> nothing {
     ^git -C $src checkout --quiet --force $commit
 }
 
-# Builds a plugin for this hyprland.
 def build [plugin: record, hyprland: string]: nothing -> nothing {
     let src = cache-dir | path join $plugin.name
     if not ($src | path join .git | path exists) { ^git clone --quiet $plugin.url $src }

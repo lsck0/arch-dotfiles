@@ -36,9 +36,7 @@ export def link [cfg: record] {
     step wine-dpi $file ($cfg.dpi | into string) --done=$set
 }
 
-def wine-keys [dpi: int]: nothing -> record {
-    {Dpi: ($dpi != $DPI_BASE), ExplicitDpi: ($dpi | into string)}
-}
+def wine-keys [dpi: int]: nothing -> record { {Dpi: ($dpi != $DPI_BASE), ExplicitDpi: ($dpi | into string)} }
 
 export def wine-dpi [file: path, dpi: string]: nothing -> nothing {
     let config = if ($file | path exists) { open $file | default {} } else { {} }

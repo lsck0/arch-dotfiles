@@ -22,14 +22,13 @@ def main []: nothing -> nothing {
         PGPASSFILE: $pgpass
     }
 
-    let entries = if ($pgpass | path exists) { open --raw $pgpass | lines } else { [] }
+    # 0600 before a password lands in it
+    if not ($pgpass | path exists) { touch $pgpass }
+    ^chmod 600 $pgpass
 
-    if not ($entries | any { str starts-with $prefix }) {
-        if not ($pgpass | path exists) { touch $pgpass; ^chmod 600 $pgpass }
+    if not (open --raw $pgpass | lines | any { str starts-with $prefix }) {
         $"($prefix)(^openssl rand -hex $PASSWORD_BYTES)\n" | save --append $pgpass
     }
-
-    ^chmod 600 $pgpass
 
     # a fresh role or PGPASSFILE is out of step: set it over the socket, through stdin so it stays out of ps
     if not (login-works $HOST) and (login-works $SOCKET) {

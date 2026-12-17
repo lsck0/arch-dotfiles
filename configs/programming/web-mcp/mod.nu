@@ -2,11 +2,10 @@ use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
 # the lab's searxng limiter admits only luca-pc, luca-notebook and the wireguard subnet
-
 export def link [cfg: record] {
     let prefix = xdg data web-mcp
     let node_modules = $prefix | path join node_modules
-    let wanted = (platform-has homelab) and (which npm | is-not-empty)
+    let wanted = (platform-has homelab) and (command-exists npm)
 
     let searxng = if $wanted {
         {

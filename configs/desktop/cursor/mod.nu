@@ -168,8 +168,8 @@ def xcursor-build [shapes: path, out: path, size: int]: nothing -> nothing {
     ["[Icon Theme]" $"Name=($CURSOR_THEME)" $"Inherits=($STOCK)"] | to text | save ($out | path join index.theme)
 }
 
-# Builds the theme beside the live one and swaps it in; active, hands it to Hyprland and the session environment.
-export def build [colors_json: string, active: string, size: string]: nothing -> nothing {
+# Builds the theme beside the live one and swaps it in, then hands it to a running Hyprland and the session environment.
+export def build [colors_json: string, size: string]: nothing -> nothing {
     let shapes = source-extract
     let src = cache-dir | path join stage-source
     let next = cache-dir | path join stage-theme
@@ -188,7 +188,7 @@ export def build [colors_json: string, active: string, size: string]: nothing ->
     mv $next $dest
     rm --recursive --force ...$stages
 
-    if $active == "true" and (hyprland-live) {
+    if (hyprland-live) {
         # dynamic-cursors caches the theme by name and size (highres.cpp): its hyprcursor off drops the stale copy
         ^hyprctl eval "hl.config({ plugin = { dynamic_cursors = { hyprcursor = { enabled = false } } } })" | ignore
         ^hyprctl setcursor $CURSOR_THEME $size | ignore
@@ -220,7 +220,7 @@ export def link [cfg: record] {
     if not $cfg.active { return [] }
 
     [
-        (file-text ($nu.home-dir | path join .config hypr dropins cursor.lua) (hyprland-dropin) --then (then-step hypr-reload))
+        (file-text (xdg config hypr dropins cursor.lua) (hyprland-dropin) --then (then-step hypr-reload))
         # X11 apps started without XCURSOR_THEME take the default theme
         (file-text (xdg data icons default index.theme) $"[Icon Theme]\nInherits=($CURSOR_THEME),($STOCK)\n")
     ]
@@ -231,9 +231,8 @@ export def theme [cfg: record, wallpaper: string] {
     if not $cfg.active { return [] }
 
     let colors = cursor-colors
-    let active = $cfg.active | into string
     let size = $cfg.size_px | into string
-    let key = [(package-version $SOURCE_PACKAGE) ($colors | to nuon) (open --raw $SELF | hash sha256) $active $size] | str join " "
+    let key = [(package-version $SOURCE_PACKAGE) ($colors | to nuon) (open --raw $SELF | hash sha256) $size] | str join " "
 
-    step build ($colors | to json --raw) $active $size --key $key --undo [rm --recursive --force (theme-dir)]
+    step build ($colors | to json --raw) $size --key $key --undo [rm --recursive --force (theme-dir)]
 }

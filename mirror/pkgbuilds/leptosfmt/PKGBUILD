@@ -1,5 +1,5 @@
 # Maintainer: Luca Sandrock <luca.sandrock@proton.me>
-# Reason for custom package: not in the repos
+# Reason for custom package: the AUR has only a new leptosfmt-bin with 0 votes
 
 pkgname=leptosfmt
 pkgver=0.1.34

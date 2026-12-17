@@ -24,6 +24,8 @@ Item {
   readonly property int selectedRow: Math.min(selectedIndex, reminders.length - 1)
   readonly property var selectedReminder: selectedRow >= 0 ? reminders[selectedRow] : null
   readonly property int pendingShownMax: 6
+  // the pending reminder DEL armed: Y/ENTER cancels it, any other key keeps it
+  property string cancelArmedUnit: ""
 
   readonly property string reminderScript: Paths.script("reminder.nu")
   readonly property string pomodoroScript: Paths.script("pomodoro.nu")
@@ -42,6 +44,7 @@ Item {
     root.when = ""
     root.filterText = ""
     root.renameTarget = null
+    root.cancelArmedUnit = ""
   }
 
   function open() {
@@ -163,7 +166,7 @@ Item {
     else if (event.text === "S" && root.pomo.running) root.run([root.pomodoroScript, "stop"])
     else if ((event.key === Qt.Key_Down || event.text === "j") && root.reminders.length > 0) root.selectMove(1)
     else if ((event.key === Qt.Key_Up || event.text === "k") && root.reminders.length > 0) root.selectMove(-1)
-    else if (event.key === Qt.Key_Delete && root.selectedReminder) root.run([root.reminderScript, "cancel", root.selectedReminder.unit])
+    else if (event.key === Qt.Key_Delete && root.selectedReminder && !event.isAutoRepeat) root.cancelArmedUnit = root.selectedReminder.unit
     else if ((event.text === "r" || event.text === "R") && root.selectedReminder) root.askRename(root.selectedReminder)
     else return false
     return true
@@ -184,7 +187,8 @@ Item {
     prompt: true
     query: root.filterText
     placeholder: root.promptText
-    hints: root.step !== "minutes" ? [["ENTER", "set"], ["ESC", root.filterText ? "clear" : "back"]]
+    hints: root.cancelArmedUnit ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
+      : root.step !== "minutes" ? [["ENTER", "set"], ["ESC", root.filterText ? "clear" : "back"]]
       : root.filterText !== "" ? [["0-9", "duration or time"], ["ENTER", "next"], ["ESC", "clear"]]
       : [["0-9", "duration or time"], ["SPACE", !root.pomo.running ? "pomodoro" : root.pomo.paused ? "resume" : "pause"]]
         .concat(root.pomo.running ? [["N", "skip"], ["SHIFT+S", "stop"]] : [])
@@ -203,7 +207,11 @@ Item {
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-        if (event.key === Qt.Key_Escape) {
+        if (root.cancelArmedUnit) {
+          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+          if (!event.isAutoRepeat && confirmed) root.run([root.reminderScript, "cancel", root.cancelArmedUnit])
+          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.cancelArmedUnit = ""
+        } else if (event.key === Qt.Key_Escape) {
           if (root.filterText) root.filterText = ""
           else if (root.step !== "minutes") root.reset()
           else root.close()
@@ -330,7 +338,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.spacing.xs
                 Label {
-                  text: "in " + (reminderRow.modelData.remaining || "")
+                  text: reminderRow.modelData.unit === root.cancelArmedUnit ? "> CANCEL?" : "in " + (reminderRow.modelData.remaining || "")
                   color: reminderRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
                 }
                 Label {
@@ -392,7 +400,6 @@ Item {
                   ? (root.pomo.cycle - 1) % (root.pomo.longEvery || 4) + (root.pomo.phase === "work" ? 0 : 1) : 0
                 width: Style.space(8)
                 height: width
-                radius: Style.shape.data
                 color: index < done ? Colors.accent : "transparent"
                 border.width: Math.max(1, Style.space(1))
                 border.color: index < done || (index === done && root.pomo.phase === "work") ? Colors.accent : Colors.menu.text

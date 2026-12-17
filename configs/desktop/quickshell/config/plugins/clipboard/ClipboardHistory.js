@@ -166,6 +166,13 @@ function fullText(entry) {
   return String(entry.text || "")
 }
 
+// what ALT+ENTER may hand xdg-open: a web link or an absolute path, never other text a handler could read as a scheme
+// or command; "" for anything else
+function openTarget(text) {
+  var trimmed = String(text || "").trim()
+  return /^https?:\/\/\S+$/.test(trimmed) || /^\/[^\n]*$/.test(trimmed) ? trimmed : ""
+}
+
 function copyText(entry) {
   if (!entry || entry.type === "image") return ""
   return searchIndex(entry).paths.length > 0 ? uriListText(entry) : String(entry.text || "")

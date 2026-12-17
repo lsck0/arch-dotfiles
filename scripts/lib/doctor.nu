@@ -248,17 +248,18 @@ def stuck []: nothing -> list<record> {
     let names = $newer | get name | uniq | where {|n| ($candidates | where name == $n | length) == ($newer | where name == $n | length) }
     let rows = $newer | where name in $names | uniq-by name
 
-    try { mkdir ($cache | path dirname); {key: $key, rows: $rows} | to msgpackz | save-atomic $cache } catch { }
+    # an unwritable cache costs the next status only its speed
+    try { mkdir ($cache | path dirname); {key: $key, rows: $rows} | to msgpackz | save-atomic $cache }
     stuck-reports $rows
 }
 
-# dumps: coredumpctl's records ({exe, sig}); one line per program, most crashes first.
 # A dumped program's name: its basename, under its package for a nix store path (graphviz-15.1.1/dot, not this dot).
 def core-name [exe: string]: nothing -> string {
     let store = $exe | parse --regex $NIX_STORE_EXE | get --optional 0
     if $store == null { $exe | path basename } else { $"($store.package)/($exe | path basename)" }
 }
 
+# dumps: coredumpctl's records ({exe, sig}); one line per program, most crashes first.
 export def cores-reports [dumps: list<record>]: nothing -> list<record> {
     if ($dumps | is-empty) { return [(report ok cores "no program dumped core in the last day")] }
     let shown = $dumps | group-by exe | items {|exe, runs| {exe: (core-name $exe), count: ($runs | length)} }
@@ -287,7 +288,7 @@ def packages [ctx: any]: nothing -> list<record> {
     }
 
     # profile-owner in a packages hook answers from the owners file only under the system layer
-    let declared = with-env {DOT_LAYER: system} { modules-packages $REPO $ctx.modules $ctx.platform } | get pacman
+    let declared = with-env {DOT_LAYER: system} { modules-packages $ctx.modules $ctx.platform } | get pacman
 
     let unmet = with-env {LC_ALL: C} { do { ^pacman -Qq ...$declared } | complete }
         | get stderr | lines | parse "error: package '{name}' was not found" | get name
@@ -413,8 +414,7 @@ def preserved []: nothing -> list<record> {
     }
 }
 
-# The health checks, in order, their single source, run side by side as independent reads; their records in check
-# order. system: the loaded system layer or null.
+# The health checks, run side by side, their records in check order. system: the loaded system layer or null.
 def checks-run [system: any = null]: nothing -> list<record> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}

@@ -124,9 +124,7 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     if ($results | any { $in.pending? != null }) { $env.DOT_SYSTEM_PENDING = true }
     let wallpaper = xdg cache wal wallpaper
     let waiting = $results | where pending? != null | get id
-    # a gone module's revert row has no module left to theme, and pipeline-plan rejects its id
-    let broken = $ctx.modules | where broken | get id
-    let ids = $planned | where native and id in $ctx.modules.id and id not-in $broken and id not-in $waiting | get id
+    let ids = theme-ids $ctx.modules $planned $mods $waiting
 
     # an empty id list means every module to pipeline-plan: a run that planned no link rows themes none
     let themed = if ($wallpaper | path exists) and ($ids | is-not-empty) {
@@ -157,6 +155,19 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     }
 
     $results ++ $themed
+}
+
+# The modules an apply's theme pass runs: those its link pass planned, plus the named ones (every one on a full run)
+# with a theme verb but no link, which the link pass never plans.
+export def theme-ids [modules: table, planned: table, mods: list<string>, waiting: list<string>]: nothing -> list<string> {
+    # a gone module's revert row has no module left to theme, and pipeline-plan rejects its id
+    let live = $modules | where not broken
+    let linked = $planned | where native and id in $live.id and id not-in $waiting | get id
+
+    let named = {|m| ($mods | is-empty) or $m.id in $mods }
+    let theme_only = $live | where {|m| (do $named $m) and $m.cfg.enable and "theme" in $m.native and "link" not-in $m.native }
+
+    $linked ++ $theme_only.id | uniq
 }
 
 def theme-init []: nothing -> nothing {
@@ -488,7 +499,8 @@ export def user-packages-undeclared [declared: record, platform: record]: nothin
     }
 }
 
-# What it could not install offline (online false): those downloads wait for the next apply --packages.
+# Rustup, flatpak and nix as the user, installs and removals; returns what it could not install offline (online
+# false), which waits for the next apply --packages.
 def install-user [declared: record, platform: record, yes: bool, offer_by_hand: bool, online: bool]: nothing -> list<string> {
     mut waiting = []
 
@@ -592,7 +604,7 @@ def --env install-report [ran: record]: nothing -> int {
 # Rustup, flatpak and nix as the user, after root's entry so nothing slow sits between them; ctx: the user layer.
 def --env install-user-run [ctx: record, yes: bool, offer_by_hand: bool]: nothing -> nothing {
     let offline = network-offline
-    let waiting = install-user (modules-packages $REPO $ctx.modules $ctx.platform) $ctx.platform $yes $offer_by_hand ($offline == null)
+    let waiting = install-user (modules-packages $ctx.modules $ctx.platform) $ctx.platform $yes $offer_by_hand ($offline == null)
 
     if ($waiting | is-not-empty) {
         log-note $"packages pending, ($offline) --packages: ($waiting | str join ', ')"
@@ -759,7 +771,7 @@ def pending-file-lines [layer: string]: nothing -> list<string> {
 def system-facts [ctx: record]: nothing -> record {
     $env.DOT_LAYER = "system"
     let awaited = mirror-awaits
-    let declared = modules-packages $REPO $ctx.modules $ctx.platform
+    let declared = modules-packages $ctx.modules $ctx.platform
     let planned = pipeline-plan $ctx system [] false --converged (system-inputs-read)
 
     let facts = {

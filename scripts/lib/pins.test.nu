@@ -40,7 +40,6 @@ const EXCEPTIONS = [
     [scripts/lib/run.nu rustup "the default stable toolchain"]
     [mirror/pkgbuilds/lean-tui/PKGBUILD rustup "the nightly current at build time"]
     # pinned another way
-    [mirror/pkgbuilds/hexchat/PKGBUILD git-source "a tag under a makepkg checksum: a moved tag fails the build"]
     [configs/desktop/hyprland/scripts/plugins.nu clone "cloned, then checked out at the pinned commit"]
     [configs/core/git/config/aliases.nu clone "the git wrapper: it clones what its caller names"]
 ]

@@ -168,9 +168,13 @@ def online-lines [options_file: any, offline: list<string>, --portal]: nothing -
     [$"Offline or on an untrusted network? ($escape.how)" $"  ($escape.command)"]
 }
 
+def failures-shown [failures: list<string>]: nothing -> list<string> {
+    failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
+}
+
 # The login banner of a chain stopped before config: what failed, that it is disarmed, how to get online and resume.
 export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --offline: string = ""]: nothing -> string {
-    let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
+    let shown = failures-shown $failures
 
     let disarmed = if $key_kept {
         "The temporary disk key could not be removed: the disk still unlocks without its passphrase. sudo asks again."
@@ -191,7 +195,7 @@ export def install-banner [attempts: int, failures: list<string>, --key-kept, --
 
 # The login banner of a finished chain whose config failed: disarmed like a clean one, only this says so.
 export def config-banner [failures: list<string>, status: int]: nothing -> string {
-    let shown = failures-group $failures | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
+    let shown = failures-shown $failures
 
     [
         "dotfiles install chain finished, but its config stage failed: some modules are not applied."
@@ -224,12 +228,12 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
     let failures = file-lines ($repo | path join $FAILURES_INSTALL)
     let key_kept = not (disarm-retried)
 
-    note $"install: failed ($attempts) times, the chain stops before config and is disarmed(if $key_kept { ' but for its disk key' } else { '' }), see the login banner"
     let options_file = try { (platform-load $repo).options_file } catch { null }
     # asked now, not per pass: the stop is where a person reads why
     let offline = network-offline | default ""
 
-    banner-write $ISSUE (install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --offline=$offline)
+    let banner = install-banner $attempts $failures --key-kept=$key_kept --options-file=$options_file --offline=$offline
+    banner-write $ISSUE $banner
 
     # the report runs from the root copy, which exists only once the install ran as root
     let report = if ($STAGE_REPORT | path exists) and ($SYSTEM_REPO | path join scripts lib stage-report.nu | path exists) { $REPORT_RUN } else {
@@ -239,8 +243,21 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
 
     # a kept disk key still unlocks the disk: the marker keeps calling the chain running, never safely stopped
     let mark = if $key_kept { "" } else { $STOP_MARK }
-    # one root shell: sudo stops being passwordless within it, and the report sees the disarmed chain
-    ^sudo sh -c $"($STOP_DISARM)($mark)($report)" sh $SYSTEM_REPO $env.USER $repo stopped | complete | ignore
+    let stopped = $"install: failed ($attempts) times, the chain stops before config and is disarmed(if $key_kept { ' but for its disk key' } else { '' }), see the login banner"
+    let kept = $"removing ($STAGE_SUDOERS_DROPIN) failed: passwordless sudo may remain, remove it as root"
+    let stamp = date now | format date '%+'
+    # one root shell: sudo stops being passwordless within it, so the outcome's log and banner lines are written there
+    # too; the report sees the disarmed chain. $5 and $6 the log lines, $7 the banner's warning
+    let outcome = $"if test ! -e ($STAGE_SUDOERS_DROPIN); then printf '%s\\n' \"$5\" >> ($STAGE_STATE_DIR)/log; else printf '%s\\n' \"$6\" >> ($STAGE_STATE_DIR)/log; printf '%s\\n\\n' \"$7\" >> ($ISSUE); exit 1; fi"
+    let ran = ^sudo sh -c $"($STOP_DISARM)($mark)($report)($outcome)" sh $SYSTEM_REPO $env.USER $repo stopped $"($stamp) ($stopped)" $"($stamp) install: ($kept)" $kept | complete
+
+    if $ran.exit_code == 0 {
+        log-info $stopped
+        return
+    }
+
+    log-err $"install: ($kept)"
+    $"($kept)\n" | save --append ($repo | path join $FAILURES_INSTALL)
 }
 
 # A stopped chain resumed at the console: drop-in, unit and install stage back, but no disk key, so each boot asks.
@@ -332,10 +349,9 @@ export def stage-run [repo: path]: nothing -> nothing {
     }
 
     note "rebooting"
-    let next = $decided.next
 
-    if ($next | is-not-empty) {
-        $"($next)\n" | ^sudo tee $STAGE_NEXT | ignore
+    if ($decided.next | is-not-empty) {
+        $"($decided.next)\n" | ^sudo tee $STAGE_NEXT | ignore
         boot-next-here
         ^sudo systemctl reboot
         return

@@ -13,7 +13,6 @@ QtObject {
   function space(px) { return Math.max(0, Math.round(px * scale)) }
   function spaceReal(px) { return Math.max(0, px * scale) }
 
-  readonly property int cornerRadius: Palette.RADIUS_PX
   property int gapsOut: 5
 
   component FxTokens: QtObject {
@@ -122,9 +121,8 @@ QtObject {
   }
   readonly property SpacingTokens spacing: SpacingTokens {}
 
+  // square everywhere: the theme's RADIUS_PX rounds other apps, never the shell, whose corners are chamfers
   component ShapeTokens: QtObject {
-    readonly property int data: 0
-    readonly property int surface: root.cornerRadius
     readonly property int chamfer: root.space(8)
     readonly property int neck: root.space(8)
   }

@@ -62,7 +62,6 @@ BarWidget {
     anchors.verticalCenter: parent.verticalCenter
     width: row.implicitWidth + Style.spacing.sm * 2
     height: parent.height - Style.bar.pillInset * 2
-    radius: Style.shape.data
     color: "transparent"
     border.width: Style.normalBorderWidth
     border.color: Util.alpha(Colors.accent, Style.hoverBorderAlpha)

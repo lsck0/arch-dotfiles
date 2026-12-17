@@ -18,7 +18,7 @@ COPILOT_SHARED_ITEMS=(copilot-instructions.md settings.json mcp-config.json lsp-
   installed-plugins skills)
 HERMES_SHARED_ITEMS=(SOUL.md config.yaml bin hooks lsp plugins skins context_length_cache.yaml models_dev_cache.etag
   models_dev_cache.json ollama_cloud_models_cache.json provider_models_cache.json tui-theme-boot.json .update_check)
-PRIVATE_DIRS=(bin ssh gnupg gh aws stackit jj rtk state terraform docker kube helm claude copilot hermes)
+PRIVATE_DIRS=(bin ssh gnupg gh aws stackit jj rtk state terraform docker containers kube helm claude copilot hermes)
 
 home_links_get() {
   local source_dir=$1 home_dir=$2 link
@@ -132,6 +132,7 @@ done
 exec "$real" "$@"'
 
 export DOCKER_CONFIG=$identity_dir/docker
+export REGISTRY_AUTH_FILE=$identity_dir/containers/auth.json
 export KUBECONFIG=$identity_dir/kube/config
 export HELM_CONFIG_HOME=$identity_dir/helm
 export NPM_CONFIG_USERCONFIG=$identity_dir/npmrc

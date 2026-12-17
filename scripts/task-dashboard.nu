@@ -41,7 +41,6 @@ const FOOTER_KEYS = "Tab h l: tabs  j k: scroll  r: refresh  q: quit"
 const SCREEN_ENTER = "\e[?1049h\e[?25l"
 const SCREEN_LEAVE = "\e[?25h\e[?1049l"
 
-
 def --wrapped capture [...argv: string]: nothing -> string {
     do { ^$argv.0 ...($argv | skip 1) } | complete | get stdout | str trim --right --char "\n"
 }

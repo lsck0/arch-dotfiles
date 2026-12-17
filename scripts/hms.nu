@@ -12,7 +12,6 @@ const SERVER_POLLS = 100
 const SERVER_POLL_INTERVAL = 100ms
 const FZF_ARGS = [
     --prompt "> " --delimiter "\t" --with-nth 1 --border none --no-scrollbar --pointer " " --marker " " --gutter " "
-    --color "fg:-1,bg:-1,fg+:0,bg+:12,hl:12,hl+:0,info:11,prompt:10,gutter:-1"
 ]
 
 def server-running []: nothing -> bool {
@@ -48,6 +47,9 @@ def main []: nothing -> nothing {
     if ($entries | is-empty) { die "no git repos or bookmarks found in tms's config" }
     let rows = $entries | each { $"($in.display)\t($in.full)" } | str join "\n"
 
+    # the theme's fzf colours, as every shell's fzf, whatever env the caller started with
+    let colors = xdg cache wal colors-fzf
+    if ($colors | path exists) { $env.FZF_DEFAULT_OPTS_FILE = $colors }
     let picked = try { $rows | ^fzf ...$FZF_ARGS } catch { "" }
     if $picked == "" { return }
     let selected = $picked | str trim --right | split row "\t" | get 1

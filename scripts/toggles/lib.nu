@@ -2,6 +2,7 @@ use ../lib/log.nu [log-err]
 use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
+use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 # the shell's own bounded ipc call, shared with its action scripts and the wallpaper switch
 export use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [shell-call]
 
@@ -13,6 +14,7 @@ const TRUSTED_NETWORK = "/run/trusted-network"
 const LOCK_BUSY_EXIT = 75
 # A flip killed mid-run leaves its lock behind; a system apply (trust network) can run this long.
 const LOCK_STALE = 5min
+const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
 export def state-file [name: string, --volatile]: nothing -> path {
@@ -78,6 +80,14 @@ export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
 
     if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
     if $code != 0 { exit $code }
+}
+
+# Whether configs/secrets is unlocked here, by its witness alone (no profile read).
+export def secrets-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
+
+# An error in the journal, tagged with the calling toggle.
+export def toggle-log-err [message: string]: nothing -> nothing {
+    with-env {LOG_TAG: ($env.PROCESS_PATH | path basename)} { log-err $message }
 }
 
 export def toggle-run [name: string, ...args: string]: nothing -> any {
@@ -189,7 +199,7 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
             let fail = {|cause, to|
                 rm --force --recursive $lock
                 notify-failed $switch.label $cause --to $to
-                with-env {LOG_TAG: ($env.PROCESS_PATH | path basename)} { log-err $cause }
+                toggle-log-err $cause
                 exit 1
             }
 
@@ -256,11 +266,9 @@ export def radio-switch [label: string, radio: string]: nothing -> record {
         available: {|| (which nmcli | is-not-empty) and (nmcli-read -t -f TYPE device | lines | any { $in in $types }) }
         is-on: {|| (nmcli-read -t -f $"($hardware),($radio | str uppercase)" radio) == "enabled:enabled\n" }
         on: {||
-            if (^nmcli -t -f $hardware radio | str trim) != enabled {
-                error make {msg: $"no ($radio) hardware"}
-            }
-            ^nmcli radio $radio on
+            if (nmcli-read -t -f $hardware radio | str trim) != enabled { error make {msg: $"no ($radio) hardware"} }
+            ^nmcli radio $radio on | complete | failure-raise nmcli
         }
-        off: {|| ^nmcli radio $radio off }
+        off: {|| ^nmcli radio $radio off | complete | failure-raise nmcli }
     }
 }

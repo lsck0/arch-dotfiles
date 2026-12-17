@@ -73,7 +73,6 @@ Item {
     anchors.fill: parent
     z: -1
     visible: root.hoverFill
-    radius: Style.shape.data
     color: hover.hovered ? Style.hoverFill : "transparent"
     Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
   }

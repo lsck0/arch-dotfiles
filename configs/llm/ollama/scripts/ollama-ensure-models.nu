@@ -25,7 +25,7 @@ export const SHORT_CONTEXT = "qwen3-abliterated-8k"
 const SHORT_CONTEXT_TOKENS = 8192
 # SMALL with its context fixed, under their own names; SMALL itself is removed once they exist
 const CONTEXT_VARIANTS = [[name tokens]; [$LONG_CONTEXT $LONG_CONTEXT_TOKENS] [$SHORT_CONTEXT $SHORT_CONTEXT_TOKENS]]
-const START_TRIES = 30
+const START_TIMEOUT = 30sec
 
 def model-digest [model: string]: nothing -> string {
     http get $"($OLLAMA_URL)/api/tags" | get models | where name == $model | get --optional 0.digest | default ""
@@ -82,7 +82,6 @@ def models-prune []: nothing -> nothing {
     }
 }
 
-# The installed models no pin keeps.
 export def models-stale [installed: list<string>]: nothing -> list<string> {
     let kept = [$LARGE.model $EMBEDDING.model $CODING.model] | append ($CONTEXT_VARIANTS.name | each { $"($in):latest" })
     $installed | where $it not-in $kept
@@ -116,8 +115,9 @@ def main [
 ]: nothing -> nothing {
     if (which ollama | is-empty) { return }
 
-    for _ in 1..$START_TRIES {
-        if (do { ^ollama list } | complete).exit_code == 0 { break }
+    let deadline = (date now) + $START_TIMEOUT
+    while (do { ^ollama list } | complete).exit_code != 0 {
+        if (date now) > $deadline { error make {msg: $"ollama: not answering at ($OLLAMA_URL) after ($START_TIMEOUT)"} }
         sleep 1sec
     }
 

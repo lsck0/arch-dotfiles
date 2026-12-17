@@ -1,5 +1,8 @@
 use module.nu *
 
+# WSL takes its zone from Windows
+export const meta = {native_only: [link system]}
+
 const NM_DISPATCHER_DIR = "/etc/NetworkManager/dispatcher.d"
 # timezone-auto.nu's and nm-dispatcher.nu's ANY_NETWORK: present, the lookup also runs off a trusted network
 const ANY_NETWORK = "/etc/NetworkManager/timezone-auto-any-network"

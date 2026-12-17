@@ -66,7 +66,6 @@ Item {
     anchors.fill: parent
     anchors.leftMargin: -Style.spacing.xs
     anchors.rightMargin: -Style.spacing.xs
-    radius: Style.shape.data
     color: root.activeFocus ? Style.focusFill : "transparent"
     Behavior on color { ColorAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
   }
@@ -77,7 +76,6 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     height: root.trackHeight
-    radius: Style.shape.data
     color: root.trackColor
   }
 
@@ -86,7 +84,6 @@ Item {
     anchors.verticalCenter: track.verticalCenter
     anchors.left: track.left
     height: track.height
-    radius: Style.shape.data
     color: root.fillColor
     width: track.width * root.progress
 
@@ -99,7 +96,6 @@ Item {
   Rectangle {
     width: root.knobWidth
     height: root._hot ? root.knobSize : Math.round(root.knobSize * 0.75)
-    radius: Style.shape.data
     color: root.knobColor
     anchors.verticalCenter: track.verticalCenter
     x: Math.max(0, Math.min(track.width - width, track.width * root.progress - width / 2))

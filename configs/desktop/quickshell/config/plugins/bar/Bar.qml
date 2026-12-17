@@ -432,7 +432,6 @@ PanelWindow {
       id: tooltipSurface
       color: Colors.tooltip.background
       borderSpec: Border.flat(Colors.tooltip.border, Style.normalBorderWidth)
-      radius: Style.shape.surface
       leftPadding: Style.spacing.controlPaddingX
       rightPadding: Style.spacing.controlPaddingX
       topPadding: Style.spacing.controlPaddingY
@@ -456,8 +455,7 @@ PanelWindow {
         Label {
           anchors.baseline: tooltipLabel.baseline
           text: ">"
-          color: Colors.accentText
-          opacity: Style.emphasis.faint
+          color: Colors.textDim
           caption: true
         }
 

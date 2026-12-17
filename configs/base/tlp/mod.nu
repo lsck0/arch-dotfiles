@@ -47,7 +47,7 @@ export const options = {
         default: performance
         choices: [performance balance_performance default balance_power power]
         doc: "CPU energy/performance policy of a machine without a battery"
-        label: "CPU energy policy (AC only)"
+        label: "CPU energy policy (no battery)"
     }
     usb_autosuspend: {
         type: bool

@@ -279,7 +279,6 @@ BarWidget {
       visible: root.current !== null
       text: root.current ? root.t(root.current.temp) : ""
       color: Colors.bar.text
-      opacity: Style.emphasis.strong
     }
 
     DataState {
@@ -333,12 +332,10 @@ BarWidget {
             readonly property color textColor: root.alertTextColor(modelData.level)
             width: content.width
             height: alertRow.implicitHeight + Style.spacing.xs * 2
-            radius: Style.shape.data
             color: Util.alpha(root.alertColor(alertItem.modelData.level), Style.tintFillAlpha)
             Rectangle {
               width: Style.space(3)
               height: parent.height
-              radius: Style.shape.data
               color: root.alertColor(alertItem.modelData.level)
             }
 
@@ -610,7 +607,6 @@ BarWidget {
             required property var modelData
             width: (content.width - Style.spacing.xs * (root.forecast.length - 1)) / Math.max(1, root.forecast.length)
             implicitHeight: tile.implicitHeight + Style.spacing.sm * 2
-            radius: Style.shape.data
             color: Style.normalFill
 
             Column {
@@ -708,7 +704,6 @@ BarWidget {
         Rectangle {
           anchors.fill: parent
           color: "transparent"
-          radius: Style.shape.data
           border.width: Style.normalBorderWidth
           border.color: Util.alpha(Colors.accent, Style.hoverBorderAlpha)
         }

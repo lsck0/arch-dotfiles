@@ -42,7 +42,6 @@ ToolTip {
   background: BorderSurface {
     color: root.panelBackground
     borderSpec: root.panelBorderSpec
-    radius: Style.shape.surface
     transform: Translate { y: root.slide }
   }
 

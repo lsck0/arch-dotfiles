@@ -60,12 +60,10 @@ def recipient [identity: path]: nothing -> string {
 def with-touch [argv: list<string>]: nothing -> bool {
     let deadline = (date now) + $TOUCH_WAIT
     mut fast = 0
-    mut done = false
 
-    while not $done {
+    loop {
         let start = date now
-        $done = try { ^timeout --foreground $TOUCH_ATTEMPT_S ...$argv; true } catch { false }
-        if $done { break }
+        if (try { ^timeout --foreground $TOUCH_ATTEMPT_S ...$argv; true } catch { false }) { return true }
 
         $fast = if ((date now) - $start) < $TOUCH_FAST { $fast + 1 } else { 0 }
         if $fast >= $TOUCH_FAST_MAX or (date now) > $deadline { break }
@@ -74,7 +72,7 @@ def with-touch [argv: list<string>]: nothing -> bool {
         sleep $TOUCH_RETRY
     }
 
-    $done
+    false
 }
 
 # Decrypt the passphrase-protected ssh stub once before the touch loop, or ssh asks every attempt.
@@ -94,20 +92,13 @@ def stub-decrypt [key_file: path]: nothing -> bool {
     false
 }
 
-def key-file-shred [key: path]: nothing -> nothing {
-    if ($key | path exists) { ^shred -u $key }
-}
-
-# An empty 600 file for a raw key on the session's tmpfs, which a logout clears if a run is cut off; else /tmp.
-def key-file-create []: nothing -> path {
-    mktemp --tmpdir-path ($env.XDG_RUNTIME_DIR? | default --empty /tmp)
-}
-
+# Runs body on an empty 600 file for a raw key, shredded afterwards; on the session's tmpfs, which a logout clears if
+# a run is cut off, else /tmp.
 def with-key-file [body: closure]: nothing -> nothing {
-    let key = key-file-create
+    let key = mktemp --tmpdir-path ($env.XDG_RUNTIME_DIR? | default --empty /tmp)
     let failed = try { do $body $key; null } catch {|e| $e.msg }
 
-    key-file-shred $key
+    if ($key | path exists) { ^shred -u $key }
     if $failed != null { error make {msg: $failed} }
 }
 
@@ -336,21 +327,20 @@ export def yubikey-unlock [--identity: path]: nothing -> nothing {
     }
 
     if not $pulled {
-        let key_file = key-file-create
-        ^install -m600 $stub $key_file
+        with-key-file {|key_file|
+            ^install -m600 $stub $key_file
 
-        if not (stub-decrypt $key_file) {
-            key-file-shred $key_file
-            print "yubikey: the ssh stub stays locked without its passphrase, secrets are not pulled"
-            return
+            if not (stub-decrypt $key_file) {
+                print "yubikey: the ssh stub stays locked without its passphrase, secrets are not pulled"
+                return
+            }
+
+            print ">>> touch the YubiKey to pull the secrets (the clone takes a while after the touch)"
+            let ssh = $"ssh -i ($key_file) -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            let pull = [git -C $REPO -c $"core.sshCommand=($ssh)" -c $GITHUB_OVER_SSH ...$SECRETS_PULL]
+            if not (with-touch $pull) { print "yubikey: pull failed or no touch" }
         }
 
-        print ">>> touch the YubiKey to pull the secrets (the clone takes a while after the touch)"
-        let ssh = $"ssh -i ($key_file) -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-        let ok = with-touch [git -C $REPO -c $"core.sshCommand=($ssh)" -c $GITHUB_OVER_SSH ...$SECRETS_PULL]
-
-        key-file-shred $key_file
-        if not $ok { print "yubikey: pull failed or no touch" }
         if not (secrets-pulled) { return }
     }
 

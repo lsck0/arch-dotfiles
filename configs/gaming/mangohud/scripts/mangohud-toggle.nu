@@ -24,7 +24,7 @@ def focused-socket []: nothing -> string {
 def main [--all]: nothing -> nothing {
     let live = sockets
     let target = if $all { "" } else { focused-socket }
-    # no focused game's socket (unfocused, alt-tabbed away, hyprctl unavailable) -> fall back to every running one
+    # no focused game's socket (unfocused, alt-tabbed away, hyprctl unavailable): every running one
     let picked = if ($target | is-empty) or $target not-in $live { $live } else { [$target] }
 
     for socket in $picked { send $socket }

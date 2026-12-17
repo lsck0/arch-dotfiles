@@ -62,13 +62,11 @@ BarWidget {
   readonly property int mixerShownMax: 4
   property bool mixerShowAll: false
   readonly property var mixerShown: mixerShowAll ? mixerInputs : mixerInputs.slice(0, mixerShownMax)
-  // obs-status.nu's numbers, each the property of its name
+  // obs-status.nu's numbers and flags, each the property of its name
   readonly property var numberKeys: ["streamSeconds", "recordSeconds", "recordBytes", "congestion", "droppedFrames",
     "dropPct", "fps", "cpu", "memMb", "freeDiskMb", "frameTimeMs", "renderSkipped", "renderTotal", "encoderSkipped",
     "encoderTotal"]
-  // obs-status.nu's output flags, each the property of its name
   readonly property var flagKeys: ["streaming", "streamReconnecting", "recording", "recordPaused", "virtualcam", "replayBuffer"]
-  // the running session, empty while idle
   // a degraded stream says so in the label too, not only by turning from the live to the warn colour
   readonly property string sessionLabel: streamReconnecting ? "RECONNECTING"
     : (streaming && recording ? "LIVE+REC"
@@ -83,7 +81,6 @@ BarWidget {
 
   function mibText(mib) { return Util.bytes((Number(mib) || 0) * Util.bytesPerMib) }
 
-  // a skipped share of one percent or more warns
   function skippedColor(skipped, total) { return total > 0 && skipped / total >= 0.01 ? Colors.warnText : Colors.menu.text }
 
   function clearSession() {
@@ -233,7 +230,6 @@ BarWidget {
       anchors.verticalCenter: parent.verticalCenter
       width: Style.space(8)
       height: width
-      radius: Style.shape.data
       color: root.stateColor
       layer.enabled: Style.fx.glow > 0 && root.active
 
@@ -340,7 +336,6 @@ BarWidget {
       Rectangle {
         width: parent.width
         height: faultText.implicitHeight + Style.spacing.xs * 2
-        radius: Style.shape.data
         visible: root.errorText !== ""
         color: Util.alpha(Colors.semantic.warn, Style.tintFillAlpha)
 
@@ -369,18 +364,22 @@ BarWidget {
           spacing: Style.spacing.xs
 
           ActionButton {
+            id: streamButton
             iconText: root.streaming ? "\u{f1721}" : "\u{f1720}" // md-broadcast_off / md-broadcast
             text: root.streaming ? "Stop" : "Go live"
             foreground: root.streaming ? root.liveActionText : Colors.menu.text
             danger: root.streaming
+            confirm: root.streaming
             onClicked: root.send({ "cmd": "toggleStream" })
           }
 
           ActionButton {
+            id: recordButton
             iconText: root.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
             text: root.recording ? "Stop rec" : "Record"
             foreground: root.recording ? root.liveActionText : Colors.menu.text
             danger: root.recording
+            confirm: root.recording
             onClicked: root.send({ "cmd": "toggleRecord" })
           }
 
@@ -391,6 +390,12 @@ BarWidget {
             foreground: root.recordPaused ? root.recordingActionText : Colors.menu.text
             onClicked: if (root.recording) root.send({ "cmd": "toggleRecordPause" })
           }
+        }
+
+        KeyHints {
+          width: parent.width
+          visible: streamButton.armed || recordButton.armed
+          hints: [["Y/ENTER", streamButton.armed ? "end stream" : "stop recording"], ["N/ESC", "keep"]]
         }
 
         PanelSeparator {}

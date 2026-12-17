@@ -4,9 +4,9 @@
 
 pkgname=exiled-exchange-2-bin
 _name=exiled-exchange-2
-# v0.16.3, 2026-09-06
-pkgver=0.16.3
-pkgrel=2
+# v1.0.103, 2026-12-17
+pkgver=1.0.103
+pkgrel=1
 pkgdesc="Path of Exile 2 trading app for price checking"
 arch=(x86_64)
 url="https://github.com/Kvan7/Exiled-Exchange-2"
@@ -19,8 +19,8 @@ source=(
     "$_name-$pkgver.AppImage::$url/releases/download/v$pkgver/Exiled-Exchange-2-$pkgver.AppImage"
     "LICENSE-$pkgver::https://raw.githubusercontent.com/Kvan7/Exiled-Exchange-2/v$pkgver/LICENSE"
 )
-# v0.16.3, 2026-09-06
-sha256sums=(6801c510b7652fb71c729cc05bd44e1c5d616430274064cb2ed0e89d2d024f64
+# v1.0.103, 2026-12-17
+sha256sums=(6dfd729926fd71299084f60212d02ff20a8884315478d7c87d8305d1ff7654ce
     5c8de7f881b34dc31f872531a1eee1eabc79e10acd8fc91c026e10c5a8258c3f)
 
 prepare() {

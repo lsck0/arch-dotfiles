@@ -1,6 +1,9 @@
 use module.nu *
 use ../wallust/scripts/palette.nu [ACCENT_RATIO TEXT_RATIO blend-floor hex-to-rgb mix readable-on rgb-to-hex tone-map]
 
+# tmux's popup runner, read from the checkout: the pane dir's direnv env, and a missing tool waits for a key
+const POPUP = "$DOTFILES/configs/core/tmux/scripts/popup.nu -e"
+
 export const meta = {deps: [core/cli core/wallust], packages: {pacman: [herdr-bin]}}
 
 export const options = {
@@ -49,22 +52,22 @@ export def theme-custom [p: record]: nothing -> list<list<string>> {
     let fg_rgb = $p.fg | hex-to-rgb
     let surface = mix $bg_rgb $fg_rgb $BLENDS.selection_bg
 
-    let rgb = $BLENDS | items {|k, t|
-        let floor = $TEXT_FLOORS | get --optional $k
-        [$k (if $floor == null { mix $bg_rgb $fg_rgb $t } else { text-blend $bg_rgb $fg_rgb $surface $t $floor })]
+    let rgb = $BLENDS | items {|key, blend|
+        let floor = $TEXT_FLOORS | get --optional $key
+        [$key (if $floor == null { mix $bg_rgb $fg_rgb $blend } else { text-blend $bg_rgb $fg_rgb $surface $blend $floor })]
     } | into record
-    let s = $rgb | update cells { rgb-to-hex --prefix "#" | str lowercase }
+    let hex = $rgb | update cells { rgb-to-hex --prefix "#" | str lowercase }
 
     [
-        [sidebar_bg reset] [panel_bg reset] [active_row_bg $s.active_row_bg] [selection_bg $s.selection_bg]
-        [accent $p.c4] [red $p.c1] [green $p.c2] [surface_dim $s.surface_dim] [surface0 $s.surface0]
-        [surface1 $s.surface1] [overlay0 $s.overlay0] [overlay1 $s.overlay1] [text $p.fg] [subtext0 $s.subtext0]
+        [sidebar_bg reset] [panel_bg reset] [active_row_bg $hex.active_row_bg] [selection_bg $hex.selection_bg]
+        [accent $p.c4] [red $p.c1] [green $p.c2] [surface_dim $hex.surface_dim] [surface0 $hex.surface0]
+        [surface1 $hex.surface1] [overlay0 $hex.overlay0] [overlay1 $hex.overlay1] [text $p.fg] [subtext0 $hex.subtext0]
         [yellow $p.c3] [blue $p.c4] [mauve $p.c5] [teal $p.c6] [peach $p.c11]
     ]
 }
 
 def config-text [cfg: record]: nothing -> string {
-    let source = open --raw config/config.toml | text-render {PREFIX: $cfg.prefix, SIDEBAR_WIDTH: $cfg.sidebar_width}
+    let source = open --raw config/config.toml | text-render {PREFIX: $cfg.prefix, SIDEBAR_WIDTH: $cfg.sidebar_width, POPUP: $POPUP}
     let p = palette-load
 
     if $p == null { return $source }

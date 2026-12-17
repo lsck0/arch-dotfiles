@@ -47,6 +47,7 @@ export def platform-files [repo: path]: nothing -> list<path> {
     glob ($repo | path join platforms *.nuon) | where not ($it | str ends-with ".options.nuon") | sort
 }
 
+# The platform file in effect: root's local one, the checkout's local one, else the named one; null for none.
 # A name with no platform file is an error, never a fallback to every group.
 export def platform-file [repo: path]: nothing -> any {
     let name = file-trim $PLATFORM_NAME_FILE

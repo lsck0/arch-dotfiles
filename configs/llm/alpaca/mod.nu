@@ -20,14 +20,10 @@ const SCHEMA = "CREATE TABLE IF NOT EXISTS instance (id TEXT NOT NULL PRIMARY KE
     type TEXT NOT NULL, properties TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS online_instance_model_list (id TEXT NOT NULL PRIMARY KEY, list TEXT NOT NULL);"
 
-def db []: nothing -> path {
-    $nu.home-dir | path join .var app $APP data alpaca.db
-}
+def db []: nothing -> path { $nu.home-dir | path join .var app $APP data alpaca.db }
 
 # sqlite escapes a literal single quote by doubling it
-def sql-escape [s: string]: nothing -> string {
-    $s | str replace --all "'" "''"
-}
+def sql-escape [s: string]: nothing -> string { $s | str replace --all "'" "''" }
 
 export def link [cfg: record] {
     if (^flatpak info $APP | complete).exit_code != 0 { return [] }

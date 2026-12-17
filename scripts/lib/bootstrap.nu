@@ -131,9 +131,9 @@ def online []: nothing -> bool {
 
     let probes = [(if $mirror == null { "https://archlinux.org" } else { $mirror | str replace '$repo' core | str replace '$arch' x86_64 | $"($in)/core.db" }) https://github.com]
 
-    for _ in 1..$NETWORK_TRIES {
+    for attempt in 1..$NETWORK_TRIES {
         if ($probes | all {|u| (^curl -fsI -m $NETWORK_TIMEOUT_S $u | complete).exit_code == 0 }) { return true }
-        sleep $NETWORK_BACKOFF
+        if $attempt < $NETWORK_TRIES { sleep $NETWORK_BACKOFF }
     }
 
     false
@@ -685,7 +685,7 @@ export def answer-invalid-text [m: record, e: record, value: string, c: record, 
 }
 
 def answer-invalid [e: record, value: string, c: record, choices: list<string> = []]: nothing -> nothing {
-    die (answer-invalid-text {} $e $value $c $choices)
+    die (answer-invalid-text (open $QUESTIONS).messages $e $value $c $choices)
 }
 
 def answer-text [m: record, e: record, c: record]: nothing -> string {

@@ -35,8 +35,7 @@ autocmd("BufReadPost", {
     group = group("restore-cursor", { clear = true }),
     callback = function(args)
         local mark = vim.api.nvim_buf_get_mark(args.buf, '"')
-        local lcount = vim.api.nvim_buf_line_count(args.buf)
-        if mark[1] > 0 and mark[1] <= lcount then
+        if mark[1] > 0 and mark[1] <= vim.api.nvim_buf_line_count(args.buf) then
             pcall(vim.api.nvim_win_set_cursor, 0, mark)
         end
     end,
@@ -221,9 +220,9 @@ autocmd("BufReadPost", {
     end,
 })
 
--- the buffer, not the file: gpg and sops buffers hold the decrypted text
 local BINARY_PROBE_BYTES = 8192
 
+-- the buffer, not the file: gpg and sops buffers hold the decrypted text
 local function buffer_has_nul(buf)
     local bytes = 0
     for row = 0, vim.api.nvim_buf_line_count(buf) - 1 do

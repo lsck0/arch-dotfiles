@@ -11,7 +11,7 @@ login_uid_end=60000
 {
     cat /etc/nftables.d/fw-devtools.nft
     if grep -q . "$owners" 2> /dev/null; then
-        while read -r login; do
+        while read -r login || [ -n "$login" ]; do
             [ -n "$login" ] || continue
             # an owner since removed from passwd is skipped and named, the other owners still load
             if uid=$(id -u "$login" 2> /dev/null); then

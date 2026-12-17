@@ -27,7 +27,6 @@ export def migrations-pending [repo: path, layer: string]: nothing -> table {
     migrations-list $repo | where layer == $layer and id not-in $applied
 }
 
-# Runs a migration's up and records it applied.
 def migration-run [m: record]: nothing -> nothing {
     log-info $"migration ($m.id)" {kind: migration, target: $m.id}
     ^(nu-bin) --no-config-file -I $LIB_DIR -c $"use ($m.file | to nuon) [up]; up"
@@ -40,7 +39,7 @@ export def migrations-run [repo: path, layer: string, --baseline]: nothing -> li
     let initialised = ledger-get initialised
     let fresh = $layer not-in $initialised
 
-    if $layer not-in $initialised { ledger-set initialised ($initialised | append $layer) }
+    if $fresh { ledger-set initialised ($initialised | append $layer) }
 
     if $baseline or $fresh {
         ledger-set migration (ledger-get migration | append $pending.id)

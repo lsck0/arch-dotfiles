@@ -44,9 +44,7 @@ export def link [cfg: record] {
             [
                 (ini-merge $ini {General: {Version: $FAMISTUDIO_SETTINGS_VERSION}} --missing-only)
                 (ini-merge $ini {General: {ShowTutorial: "False"}})
-                (desktop-override famistudio.desktop {
-                    desktop-set {Version: "1.5", Categories: "AudioVideo;Audio;"}
-                })
+                (desktop-override famistudio.desktop { desktop-set {Version: "1.5", Categories: "AudioVideo;Audio;"} })
             ]
         })
         (if (which rawtherapee-cli | is-not-empty) {
@@ -70,21 +68,16 @@ export def link [cfg: record] {
     ]
 }
 
-# lmms writes its whole rc on exit, so only the working dir is set; lmms's ~/lmms fallback counts as none.
+# lmms writes its whole rc on exit, so only the working dir is set.
 def lmms-rc []: nothing -> record {
     let rc = xdg config lmms lmmsrc.xml
     if ($rc | path exists) { open --raw $rc | from xml --allow-dtd } else { {tag: lmms, attributes: {}, content: []} }
 }
 
-def lmms-fallback []: nothing -> string { $"($nu.home-dir | path join lmms)/" }
-
-def lmms-rc-workdir []: record -> string {
-    get content | where {|e| $e.tag? == paths } | get --optional 0.attributes.workingdir | default ""
-}
-
+# lmms's ~/lmms fallback counts as none
 def lmms-has-workdir []: record -> bool {
-    let dir = $in | lmms-rc-workdir
-    $dir != "" and $dir != (lmms-fallback)
+    let dir = $in.content | where {|e| $e.tag? == paths } | get --optional 0.attributes.workingdir | default ""
+    $dir != "" and $dir != $"($nu.home-dir | path join lmms)/"
 }
 
 export def lmms-paths [workdir: string]: nothing -> nothing {
@@ -103,9 +96,7 @@ export def lmms-paths [workdir: string]: nothing -> nothing {
     $"<?xml version=\"1.0\"?>\n<!DOCTYPE lmms-config-file>\n($doc | update content $content | to xml)\n" | save --force $rc
 }
 
-def krita-data-dir []: nothing -> path {
-    xdg data krita
-}
+def krita-data-dir []: nothing -> path { xdg data krita }
 
 # Prebuilds the resource db krita's first start builds for minutes under its splash; built aside, then moved in.
 export def krita-resource-db []: nothing -> nothing {
@@ -129,9 +120,7 @@ export def krita-resource-db []: nothing -> nothing {
     } catch {|e| rm --recursive --force $tmp; error make $e }
 }
 
-def photogimp-dir []: nothing -> path {
-    xdg cache photogimp $PHOTOGIMP_VERSION
-}
+def photogimp-dir []: nothing -> path { xdg cache photogimp $PHOTOGIMP_VERSION }
 
 def gimp-decls []: nothing -> list {
     let release = ^gimp --version | parse --regex '(?<v>\d+\.\d+\.\d+)' | get 0.v

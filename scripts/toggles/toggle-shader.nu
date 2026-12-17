@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each .frag carries @label/@variants/@animated/@themed headers; any shader costs direct scanout.
 
-use lib.nu [status-record status-print notify state-get state-set shell-call hyprland-instance]
+use lib.nu [status-record status-print notify notify-failed state-get state-set shell-call hyprland-instance]
 use ../lib/state.nu [xdg save-atomic]
 
 const DAMAGE_FULL = 2
@@ -167,6 +167,10 @@ def "main toggle" [] {
     let shaders = shaders
 
     if (current) != off { return (apply off $shaders) }
+    if ($shaders | is-empty) {
+        notify-failed Shader "no shader installed"
+        exit 1
+    }
 
     apply (try { entry-parse (state-get shader-last) $shaders } catch { entries $shaders | first }) $shaders
 }

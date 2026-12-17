@@ -19,10 +19,10 @@ const FREEFORM = [
 const PINS = $"($SYSTEM_SHA256) ($VENDOR_SHA256)"
 const PINS_FILE = ".pins"
 const STAGED = $"($IMAGES).new"
+# the freeform settings live in the android userdata, which outlasts an image swap
+const FREEFORM_STAMP = "waydroid-freeform"
 
-def status []: nothing -> string {
-    ^waydroid status | complete | get stdout
-}
+def status []: nothing -> string { ^waydroid status | complete | get stdout }
 
 export def system [cfg: record] {
     if (which waydroid | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
@@ -40,7 +40,11 @@ export def system [cfg: record] {
     let status = status
     let up = $status | lines | any { $in =~ '^Session:.*RUNNING' }
 
-    if not $up and $cfg.multi_windows { log-note "waydroid: for freeform windows, apply again while a session runs (waydroid session start)" }
+    let freeform_set = $SYSTEM_STATE | path join $FREEFORM_STAMP | path exists
+
+    if $cfg.multi_windows and not $up and not $freeform_set {
+        log-note "waydroid: for freeform windows, apply again while a session runs (waydroid session start)"
+    }
 
     [
         $images
@@ -57,7 +61,7 @@ export def system [cfg: record] {
         (udev-rules config/70-waydroid-devperm.rules --subsystem-match=drm --subsystem-match=video4linux)
         (if not $up { step devperm-tighten })
         (unit-enable waydroid-container.service --now)
-        (if $up and $cfg.multi_windows { step freeform })
+        (if $up and $cfg.multi_windows { step freeform --done=$freeform_set })
     ]
 }
 
@@ -95,4 +99,7 @@ export def freeform []: nothing -> nothing {
             error make {msg: $"waydroid: settings put global ($setting) failed: ($out.stdout)($out.stderr)"}
         }
     }
+
+    mkdir $SYSTEM_STATE
+    touch ($SYSTEM_STATE | path join $FREEFORM_STAMP)
 }

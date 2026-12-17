@@ -79,7 +79,7 @@ export def observe [targets: list<string>, units: list<string>, scope: string, k
     # one stat and one readlink for all, not one each: a plan observes a few thousand targets
     let files = $kinds | where type == file | get target
     let modes = ask-batch $files {|ps| ^stat --printf '%a\0' ...$ps } {|p| try { ^stat -c "%a" $p | str trim } catch { null } }
-    let links = ask-batch ($kinds | where type == symlink | get target) {|ps| ^readlink -z ...$ps } {|p| ^readlink $p }
+    let links = ask-batch ($kinds | where type == symlink | get target) {|ps| ^readlink -z ...$ps } {|p| try { ^readlink $p | str trim --right --char "\n" } catch { null } }
 
     let paths = $kinds | par-each --keep-order {|k|
         {
@@ -402,7 +402,7 @@ def run-step [a: record, dir: path]: nothing -> record {
     action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] ($a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)) --pending
 }
 
-# a sibling module's daemon-reload running at the same moment fails a unit verb once
+# A unit verb retried once: a sibling module's daemon-reload running at the same moment fails it.
 def systemctl-retry [scope: string, ...args: string]: nothing -> nothing {
     if not (succeeds systemctl $"--($scope)" ...$args) {
         sleep $SYSTEMCTL_RETRY_WAIT

@@ -23,6 +23,8 @@ const MODELS_TIMEOUT = 3hr
 # the proxy between them is the owner's own user service
 const PORT = 8188
 const BACKEND_PORT = 8189
+# how long the proxy stays up when comfyui did not start, refusing clients until the next request retries
+const PROXY_IDLE_DOWN = "10s"
 
 export const options = {
     idle_min: {
@@ -37,9 +39,7 @@ export const options = {
 
 def root []: nothing -> path { xdg data comfyui }
 
-def gpu-fits []: nothing -> bool {
-    gpu-list | any {|g| $g.vendor == amd and $g.vram >= $VRAM_MIN }
-}
+def gpu-fits []: nothing -> bool { gpu-list | any {|g| $g.vendor == amd and $g.vram >= $VRAM_MIN } }
 
 export def link [cfg: record] {
     if $env.FORM_FACTOR? == "wsl" or not (gpu-fits) { return [] }
@@ -49,7 +49,7 @@ export def link [cfg: record] {
     let values = {
         PYTHON: ($root | path join venv bin python), SRC: $src, BASE: $root
         OUTPUT: ($nu.home-dir | path join pictures comfyui), WAIT_READY: ($root | path join unit-wait-ready.nu)
-        IDLE_MIN: $cfg.idle_min
+        IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN
     }
 
     [

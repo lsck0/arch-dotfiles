@@ -21,7 +21,6 @@ Rectangle {
   signal secondaryActivated()
 
   height: Style.row.list
-  radius: Style.shape.data
   color: mouse.pressed ? Style.pressedFill
     : selected ? Colors.menu.selectedBackground
     : activeFocus ? Style.focusFill

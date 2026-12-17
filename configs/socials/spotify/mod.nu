@@ -25,9 +25,7 @@ const SETTINGS = [
     [Setting overwrite_assets "1"] [Preprocesses remove_rtl_rule "0"]
 ]
 
-def spicetify-dir []: nothing -> path {
-    xdg config spicetify
-}
+def spicetify-dir []: nothing -> path { xdg config spicetify }
 
 export def link [cfg: record] {
     let themes = spicetify-dir | path join Themes

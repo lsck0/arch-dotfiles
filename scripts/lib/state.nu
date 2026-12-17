@@ -91,12 +91,10 @@ export def process-running [name: string]: nothing -> bool {
     succeeds pgrep -x $name
 }
 
-# Whether the system has this group.
 export def group-exists [name: string]: nothing -> bool {
     succeeds getent group $name
 }
 
-# Whether the unit is active, in the user manager with --user.
 export def unit-active [unit: string, --user]: nothing -> bool {
     let scope = if $user { [--user] } else { [] }
     succeeds systemctl ...$scope is-active --quiet $unit

@@ -116,7 +116,7 @@ export def link [cfg: record] {
     ]
 }
 
-# plus a per-member acl: a lingering login started before the group existed lacks the group until its manager restarts
+# offload.tmpfiles plus a per-member acl: a lingering login started before the group existed lacks it until its manager restarts
 const GROUP_DIRS = [/run/offload/gate /run/offload/answers /var/lib/offload/trust]
 
 def group-acls []: nothing -> string {

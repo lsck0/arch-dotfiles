@@ -1,0 +1,32 @@
+# managed by arch-dotfiles/apparmor
+
+  abi <abi/4.0>,
+
+  # apps a browser or chat link hands a URL scheme or file to (MimeType x-scheme-handler/*), each into its own profile
+  # when one attaches, else unconfined like a launch from the menu. Left out, since a web page picks their arguments:
+  # terminals, shells and agent CLIs (kitty ssh://, ktelnetservice, emacs org-protocol through sh, claude-cli://,
+  # waydroid), and editors, whose URL handlers open files and run extensions (codium vscode://, zed zed://)
+  # priority=1: wins over the stock app-open rules for the same binaries (px, a conflicting x modifier)
+  priority=1 /opt/github-desktop/github-desktop pux,
+  priority=1 /opt/Heroic/heroic pux,
+  priority=1 /opt/curseforge/curseforge pux,
+  priority=1 "/opt/proton-pass/Proton Pass" pux,
+  priority=1 /opt/jetbrains-toolbox/jetbrains-toolbox pux,
+  priority=1 /opt/fluxer-bin/fluxer pux,
+  priority=1 /opt/Bruno/bruno pux,
+  priority=1 /opt/teamspeak{,6-client}/TeamSpeak pux,
+  priority=1 /opt/r2modman/r2modman pux,
+  priority=1 /opt/vintagestory/run.sh pux,
+  priority=1 /usr/share/discord/discord pux,
+  priority=1 /usr/lib/zotero/zotero pux,
+  priority=1 /usr/lib/libreoffice/program/soffice pux,
+  priority=1 @{bin}/{claude-desktop,hermes-desktop,signal-desktop,element-desktop,Telegram,zapzap,hexchat} pux,
+  priority=1 @{bin}/{spotify,steam,obsidian,thunderbird,qbittorrent,proton-mail,proton-meet,logseq} pux,
+  priority=1 @{bin}/{modrinth-app,lutris,PathOfBuildingCommunity,josm} pux,
+  priority=1 @{bin}/{kdeconnect-handler,kde-geo-uri-handler} pux,
+  # the desktop entries dot rewrites to a launcher (spotify, steam, obsidian)
+  priority=1 @{DOTFILES}/configs/socials/spotify/scripts/spotify-launch.nu pux,
+  priority=1 @{DOTFILES}/configs/gaming/steam/scripts/steam-launch.nu pux,
+  priority=1 @{DOTFILES}/configs/desktop/obsidian/scripts/obsidian-launch.nu pux,
+  # defaults the viewer list misses: plain text and archives
+  priority=1 @{bin}/{neovide,ark} pux,

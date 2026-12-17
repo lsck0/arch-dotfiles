@@ -10,7 +10,7 @@ export def die [message: string, --misuse]: nothing -> nothing {
     exit (if $misuse { 2 } else { 1 })
 }
 
-# "1 file", "3 files": a count with its noun, which takes an s unless the count is one.
+# "1 file", "3 files".
 export def counted [count: int, noun: string]: nothing -> string {
     $"($count) ($noun)(if $count == 1 { '' } else { 's' })"
 }

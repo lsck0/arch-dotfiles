@@ -2,14 +2,14 @@
 # Reloads the running herdr server's config; a server that is not running reads the new file when it starts.
 
 def main []: nothing -> nothing {
-    let r = do { ^herdr server reload-config } | complete
+    let reload = do { ^herdr server reload-config } | complete
     # the result on stdout, an error on stderr
-    let out = try { $r.stdout + $r.stderr | from json } catch { null }
+    let out = try { $reload.stdout + $reload.stderr | from json } catch { null }
 
     if ($out | get --optional error.code) == server_not_running { return }
 
-    if $r.exit_code != 0 or ($out | get --optional result.status) != applied {
-        print --stderr $"herdr-reload: ($r.stdout + $r.stderr | str trim)"
+    if $reload.exit_code != 0 or ($out | get --optional result.status) != applied {
+        print --stderr $"herdr-reload: ($reload.stdout + $reload.stderr | str trim)"
         exit 1
     }
 

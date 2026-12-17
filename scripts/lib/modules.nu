@@ -23,7 +23,7 @@ const DISCOVER_PREFIX = "discover"
 # msgpackz parses in about 1 ms where nuon took 16 for every command's discover
 const DISCOVER_EXT = "msgpackz"
 const DISCOVER_ID_LENGTH = 16
-export const ROOT_MODULES = [scripts skills]
+export const ROOT_MODULES = [scripts]
 export const SECRETS_GROUP = "secrets"
 export const SECRETS_DATA = ["secrets/keys/**" "secrets/state/**"]
 # owner_packages: installed only where an owner logs in (profile-owner), for the owner's lab or the [lsck0] mirror
@@ -445,7 +445,7 @@ def package-managers [p: record]: nothing -> list<string> {
 }
 
 # The pacman, flatpak and nix packages every enabled module on this platform declares.
-export def modules-packages [repo: path, modules: table, platform: record]: nothing -> record {
+export def modules-packages [modules: table, platform: record]: nothing -> record {
     let declared = modules-packages-each ($modules | where {|m| $m.selected and $m.cfg.enable }) $platform
     # a broken module or a failed packages hook declares too little: callers must not remove by this list
     let incomplete = ($declared | where not ok | get id) ++ ($modules | where {|m| $m.selected and ($m.broken? | default false) } | get id)

@@ -1,13 +1,12 @@
 #!/usr/bin/env -S nu --no-config-file
 # Trusts the default route's gateway mac (no lockdown, no homelab wiring); a secret: a mac is all a rogue AP needs.
 
-use lib.nu [DOT switch-run trusted-links option-value failure-raise]
-use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
+use lib.nu [DOT switch-run trusted-links option-value failure-raise secrets-unlocked]
+use ../lib/secrets.nu [secret-is-plaintext]
 use ../lib/profile.nu [profile-has]
 use ../lib/state.nu [EXIT_PENDING file-lines save-atomic]
 
 const SECRET = path self ../../configs/secrets/keys/trusted-gateways
-const WITNESS = path self ../.. | path join $OWNER_WITNESS
 const MODULE = "base/networkmanager"
 const KEY = "trusted_gateways"
 const OPTION = $"($MODULE).($KEY)"
@@ -49,7 +48,7 @@ def settled [run: record]: nothing -> any {
 
 # Unlocked, the secret takes the whole list and the option is emptied of what it held; locked, the option does.
 def store [gateways: list<string>, option: list<string>]: nothing -> any {
-    if not (secret-is-plaintext $WITNESS) {
+    if not (secrets-unlocked) {
         return (settled (^nu --no-config-file $DOT set --machine $OPTION ($gateways | to nuon) | complete))
     }
 
@@ -81,7 +80,7 @@ def main [action: string = "toggle", --json] {
             # a rejoined wifi has a random mac: storing a listed one again reruns the home step
             let link = link
             # the option is the public repo's platform file, which the next dot sync pushes
-            if not (secret-is-plaintext $WITNESS) and (profile-has secrets) {
+            if not (secrets-unlocked) and (profile-has secrets) {
                 error make {msg: "configs/secrets is locked: unlock it to trust this network"}
             }
             let option = option-listed
@@ -92,7 +91,7 @@ def main [action: string = "toggle", --json] {
             let gateways = listed $option
             let mac = (link).mac
             if $mac not-in $gateways {
-                error make {msg: (if (secret-is-plaintext $WITNESS) {
+                error make {msg: (if (secrets-unlocked) {
                     $"gateway ($mac) is not on the trusted list"
                 } else {
                     "configs/secrets is locked: unlock it to change the trusted list"

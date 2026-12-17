@@ -220,7 +220,6 @@ BarWidget {
 
     implicitWidth: tagLabel.implicitWidth + Style.spacing.sm * 2
     implicitHeight: tagLabel.implicitHeight + Style.spacing.xxs * 2
-    radius: Style.shape.data
     color: Util.alpha(tint, Style.tintFillAlpha)
     border.color: Util.alpha(tint, 0.6)
     border.width: Style.spacing.hair

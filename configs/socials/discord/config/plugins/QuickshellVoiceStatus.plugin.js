@@ -226,13 +226,6 @@ module.exports = class QuickshellVoiceStatus {
     }
   }
 
-  _closeWatcher() {
-    try {
-      this._commandWatcher?.close();
-    } catch (e) {}
-    this._commandWatcher = null;
-  }
-
   _publish() {
     try {
       this._write(this._snapshot());
@@ -305,15 +298,13 @@ module.exports = class QuickshellVoiceStatus {
   stop() {
     for (const off of this._unsubscribes) off();
     this._unsubscribes = [];
-    if (this._heartbeat) clearInterval(this._heartbeat);
-    this._heartbeat = null;
-    if (this._commandPoll) clearInterval(this._commandPoll);
-    this._commandPoll = null;
-    this._closeWatcher();
-    if (this._publishTimer) clearTimeout(this._publishTimer);
-    this._publishTimer = null;
-    if (this._streamerToolsPoll) clearInterval(this._streamerToolsPoll);
-    this._streamerToolsPoll = null;
+    for (const timer of [this._heartbeat, this._commandPoll, this._streamerToolsPoll]) clearInterval(timer);
+    clearTimeout(this._publishTimer);
+    this._heartbeat = this._commandPoll = this._streamerToolsPoll = this._publishTimer = null;
+    try {
+      this._commandWatcher?.close();
+    } catch (e) {}
+    this._commandWatcher = null;
     if (this._streamerTools) this._reportStreamerTools(0);
     this._streamerTools = null;
     this._lastPayload = "";

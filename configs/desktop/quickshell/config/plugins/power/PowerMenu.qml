@@ -98,12 +98,10 @@ Item {
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         if (root.pendingAction) {
-          if (event.isAutoRepeat) {}
-          else if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-              || root.hotkeyIndex(event.key) === root.pendingIndex)
-            root.activate(root.pendingIndex)
-          else if (event.key !== Qt.Key_Shift)
-            root.pendingIndex = -1
+          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+            || root.hotkeyIndex(event.key) === root.pendingIndex
+          if (!event.isAutoRepeat && confirmed) root.activate(root.pendingIndex)
+          else if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.pendingIndex = -1
           event.accepted = true
           return
         }
@@ -141,7 +139,6 @@ Item {
 
           width: Style.space(132)
           height: Style.space(132)
-          radius: Style.shape.data
           color: selected ? Style.selectedFillFor(Colors.menu.text, tint) : Style.normalFillFor(Colors.menu.text, tint)
           // a resting tile is its fill alone; the border marks the selection
           borderSpec: selected ? Border.controlSpec("selected", Colors.menu.text, tint) : Border.none()

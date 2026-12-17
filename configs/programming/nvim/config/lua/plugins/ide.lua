@@ -2,13 +2,8 @@ return {
     {
         "stevearc/aerial.nvim",
         cmd = { "AerialToggle", "AerialOpen", "AerialNavToggle" },
-        keys = {
-            { "<leader>lc", "<cmd>AerialToggle<cr>", desc = "Code outline (aerial)" },
-        },
-        dependencies = {
-            "nvim-treesitter/nvim-treesitter",
-            "nvim-tree/nvim-web-devicons",
-        },
+        keys = { { "<leader>lc", "<cmd>AerialToggle<cr>", desc = "Code outline (aerial)" } },
+        dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-tree/nvim-web-devicons" },
         opts = {
             backends = { "lsp", "treesitter", "markdown", "man" },
             layout = { default_direction = "right", min_width = 30 },
@@ -87,9 +82,5 @@ return {
         },
     },
 
-    {
-        "j-hui/fidget.nvim",
-        event = "LspAttach",
-        opts = {},
-    },
+    { "j-hui/fidget.nvim", event = "LspAttach", opts = {} },
 }

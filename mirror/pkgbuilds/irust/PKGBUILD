@@ -2,7 +2,7 @@
 # Reason for custom package: not in the repos
 
 pkgname=irust
-pkgver=1.77.0
+pkgver=1.77.2
 pkgrel=1
 pkgdesc="Cross platform Rust REPL"
 arch=(x86_64)
@@ -12,8 +12,8 @@ depends=(gcc-libs)
 makedepends=(cargo)
 options=(!lto)
 source=("$pkgname-$pkgver.tar.gz::https://static.crates.io/crates/$pkgname/$pkgname-$pkgver.crate")
-# 1.77.0, 2026-07-23
-sha256sums=(ed5a5dae07ea76b2b8fdc36dba500580b0e9485a3b5d14a5897bec5cb749db47)
+# 1.77.2, 2026-12-11
+sha256sums=(244cc1eb876cfa3dfa7fb2d7586cebde471fdcae731a14170b0e4904e0737719)
 
 prepare() {
     cd "$pkgname-$pkgver"

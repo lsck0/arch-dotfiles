@@ -2,15 +2,15 @@
 # Reason for custom package: not in the repos
 
 pkgname=ls-horizons
-pkgver=0.12.0
+pkgver=0.13.0
 pkgrel=1
 pkgdesc="Deep space network tracker"
 arch=(x86_64)
 url="https://github.com/litescript/ls-horizons"
 license=(Apache-2.0)
 makedepends=(git go)
-# v0.12.0, 2026-08-20
-source=("git+$url.git#commit=ccbb6ef4f48f84032b8a815485e01c66fff02a71")
+# v0.13.0, 2026-12-15
+source=("git+$url.git#commit=2cf75afee24353c0802c4933d28022c1d8de0f30")
 sha256sums=(SKIP)
 
 build() {

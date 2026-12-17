@@ -38,7 +38,6 @@ Item {
     visible: root.interactive && root.hot
     // the pointer gets the fill alone, the keyboard cursor the outline as well
     color: mouse.containsMouse ? Style.hoverFillFor(root.foreground, root.accent) : "transparent"
-    radius: Style.shape.data
     borderSpec: root.hasCursor || root.activeFocus ? Border.controlSpec("hover-cursor", root.foreground, root.accent) : Border.none()
   }
 

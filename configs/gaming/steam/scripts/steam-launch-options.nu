@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# per game, not on the client: preloading into it breaks the webhelper websocket, MANGOHUD=1 is vulkan-only
+# fills gaming/steam's launch options into each installed game, never the client (see steam-launch.nu)
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [save-atomic xdg]
@@ -24,9 +24,7 @@ const BACKUP_SUFFIX = ".dotfiles-bak"
 const TOKEN = '"(?<s>(?:[^"\\]|\\.)*)"|(?<b>[{}])'
 const SELF = path self
 
-export def steam-root []: nothing -> path {
-    $env.STEAM_ROOT? | default ($nu.home-dir | path join .local share Steam)
-}
+export def steam-root []: nothing -> path { $env.STEAM_ROOT? | default ($nu.home-dir | path join .local share Steam) }
 
 # An object is a list of {k, v}, v a string or a nested object: keeps order and steam's duplicate keys.
 def vdf-object [tokens: list, start: int]: nothing -> record {
@@ -41,7 +39,7 @@ def vdf-object [tokens: list, start: int]: nothing -> record {
             $i = $nested.next + 1
         } else {
             $pairs = $pairs | append {k: $key, v: ($tokens | get ($i + 1) | get s)}
-            $i = $i + 2
+            $i += 2
         }
     }
 
@@ -66,9 +64,7 @@ def vdf-dump [pairs: list, level: int = 0]: nothing -> string {
 }
 
 # Plain text as a quoted vdf value holds it: parsed values keep their escapes, so a plain one is escaped once.
-def vdf-escape []: string -> string {
-    str replace --all '\' '\\' | str replace --all '"' '\"'
-}
+def vdf-escape []: string -> string { str replace --all '\' '\\' | str replace --all '"' '\"' }
 
 # Steam's keys compare case-insensitively.
 def vdf-get [pairs: list, key: string]: nothing -> any {
@@ -99,11 +95,6 @@ def filled-add [value: string]: nothing -> nothing {
     if ($value | str trim) == "" or $value in $LAUNCH_OPTIONS_OURS or $value in $filled { return }
     mkdir (filled-file | path dirname)
     $filled | append $value | to text | save-atomic (filled-file)
-}
-
-def wanted-default []: nothing -> string {
-    let file = wanted-file
-    if ($file | path exists) { open --raw $file } else { $LAUNCH_OPTIONS_DEFAULT }
 }
 
 # Changes with this script, the wanted options, a new login or a newly installed game.
@@ -192,7 +183,7 @@ def main []: nothing -> nothing {
 
     let configs = glob (steam-root | path join userdata "*" config localconfig.vdf)
     let installed = appids-installed
-    let default = wanted-default
+    let default = if (wanted-file | path exists) { open --raw (wanted-file) } else { $LAUNCH_OPTIONS_DEFAULT }
     let filled = filled-load
 
     if ($configs | is-not-empty) and ($installed | is-not-empty) {

@@ -25,7 +25,10 @@ def _run(kind, args):
     try:
         out = subprocess.run([COMFY_GEN, kind, "--json", *args], capture_output=True, text=True, check=False)
         if out.returncode != 0:
-            _job["error"] = (out.stderr.strip().splitlines() or ["comfy-gen failed"])[-1]
+            # a nu `error make` ends in a frame footer and progress lines precede it: the last line naming comfy-gen
+            lines = out.stderr.strip().splitlines() or ["comfy-gen failed"]
+            named = [line for line in lines if "comfy-gen:" in line]
+            _job["error"] = (named or lines)[-1].split("comfy-gen:", 1)[-1].strip()
         else:
             _job["result"] = json.loads(out.stdout.strip().splitlines()[-1])
     except (OSError, ValueError, IndexError) as e:
@@ -83,17 +86,21 @@ def _finish():
 
     result = _job["result"]
 
-    if _job["kind"] == "texture":
-        mat = _material(result, "gen-" + os.path.basename(result["dir"]))
-        for name in _job["targets"]:
-            obj = bpy.data.objects.get(name)
-            if obj is not None and obj.type == "MESH":
-                obj.data.materials.clear()
-                obj.data.materials.append(mat)
-        scene.comfy_status = "textured: " + os.path.basename(result["dir"])
-    else:
-        bpy.ops.import_scene.gltf(filepath=result["mesh"])
-        scene.comfy_status = "imported: " + os.path.basename(result["mesh"])
+    # an exception here would end the timer silently and leave the status at "generating"
+    try:
+        if _job["kind"] == "texture":
+            mat = _material(result, "gen-" + os.path.basename(result["dir"]))
+            for name in _job["targets"]:
+                obj = bpy.data.objects.get(name)
+                if obj is not None and obj.type == "MESH":
+                    obj.data.materials.clear()
+                    obj.data.materials.append(mat)
+            scene.comfy_status = "textured: " + os.path.basename(result["dir"])
+        else:
+            bpy.ops.import_scene.gltf(filepath=result["mesh"])
+            scene.comfy_status = "imported: " + os.path.basename(result["mesh"])
+    except (KeyError, RuntimeError) as e:
+        scene.comfy_status = f"failed: {e}"
     return None
 
 

@@ -342,7 +342,6 @@ PanelWindow {
           y: inner.y
           width: Math.max(1, Style.space(3))
           height: inner.height
-          radius: Style.shape.data
           color: Util.alpha(root.accent, Style.emphasis.disabled)
           opacity: inner.opacity
 
@@ -350,7 +349,6 @@ PanelWindow {
             y: inner.visibleArea.yPosition * scrollTrack.height
             width: parent.width
             height: Math.max(parent.width * 4, inner.visibleArea.heightRatio * scrollTrack.height)
-            radius: parent.radius
             color: root.accent
           }
         }

@@ -46,7 +46,7 @@ def settings [user_dir: path]: nothing -> record {
     json-merge ($user_dir | path join settings.json) (open config/settings.json | merge $typeface | merge $theme)
 }
 
-def edition []: nothing -> any { $EDITIONS | where {|e| which $e.bin | is-not-empty } | get --optional 0 }
+def edition []: nothing -> any { $EDITIONS | where {|e| command-exists $e.bin } | get --optional 0 }
 
 export def link [cfg: record] {
     let edition = edition

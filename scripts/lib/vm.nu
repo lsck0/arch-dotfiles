@@ -12,6 +12,7 @@ const VM_DIR = path self vm
 const SCENARIOS = path self vm/scenarios.nuon
 const CONNECT = "qemu:///session"
 const CACHE_NAME = "vm-test"
+const POOL_STALE_NAME = '^(vm-test|vmtest)-'
 # next to the lsck0 repo's $arch dirs on the lab's public mirror
 const ISO_URL = $homelab.HOMELAB.mirror.lsck0 | str replace '$arch' $"iso/($ISO_LATEST)"
 const ANSWERS_LABEL = "LSCK0"
@@ -42,6 +43,8 @@ const NETDEV_SLOT = "0x10"
 const NICENESS = 19
 const LOW_PRIORITY = $"nice -n ($NICENESS) ionice -c3"
 const SOCKET_WAIT = 10sec
+# desktop/portmaster's launcher, unprompted via polkit: pasta and passt as group vmnet, whose DoT portmaster passes
+const VM_NET = "/usr/local/bin/vm-net"
 const FIRMWARE_DIR = "/usr/share/edk2/x64"
 # secure boot firmware with an empty variable store: Setup Mode, so the install enrolls its own keys
 const FIRMWARE_CODE = "OVMF_CODE.secboot.4m.fd"
@@ -322,9 +325,6 @@ export def vm-network-command [net: record]: nothing -> list<string> {
     ]
 }
 
-# desktop/portmaster's launcher, unprompted via polkit: pasta and passt as group vmnet, whose DoT portmaster passes
-const VM_NET = "/usr/local/bin/vm-net"
-
 # Without vm-net (missing, or pkexec refused over ssh) the plain launch runs, and portmaster may block the guest's DoT.
 def network-start [name: string, net: record]: nothing -> nothing {
     network-stop $name
@@ -387,7 +387,6 @@ def network-stop [name: string]: nothing -> nothing {
     rm --force (cache-path $name | path join passt.sock)
 }
 
-# The guest's screen as a png in its cache dir.
 export def screenshot [name: string]: nothing -> path {
     let png = cache-dir $name | path join screen.png
     let ppm = cache-dir $name | path join screen.ppm
@@ -510,6 +509,17 @@ export def vm-pools-owned [pools: table<name: string, path: string>, name: strin
     $pools | where {|p| ($p.name | str starts-with (pool-prefix $name)) or $p.path in $dirs } | get name
 }
 
+# The vm-test pools, this naming and the older `vmtest-`, whose target dir is gone: autostarted, each fails every
+# session libvirt start until undefined.
+export def vm-pools-stale [pools: table<name: string, path: string>]: nothing -> list<string> {
+    $pools | where {|p| $p.name =~ $POOL_STALE_NAME and $p.path != "" and not ($p.path | path exists) } | get name
+}
+
+# Undefines every stale vm-test pool; the migration that cleans machines from before teardown did it calls this.
+export def vm-pools-prune []: nothing -> nothing {
+    pools-remove (vm-pools-stale (pools))
+}
+
 # virt-install makes every dir a disk sits in that no pool covers a pool of its own, persistent and autostarted, with
 # no flag against it; a transient pool per such dir, made first, keeps it from that. Returns the pools made.
 def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
@@ -539,7 +549,8 @@ export def vm-destroy [name: string]: nothing -> nothing {
     virsh undefine $name --nvram | ignore
     let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
-    pools-remove (vm-pools-owned (pools) $name [$dir (cache-base)])
+    let known = pools
+    pools-remove (vm-pools-owned $known $name [$dir (cache-base)] | append (vm-pools-stale $known) | uniq)
     network-stop $name
     host-stop $name
 }

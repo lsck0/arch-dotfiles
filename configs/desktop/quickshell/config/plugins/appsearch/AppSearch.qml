@@ -116,7 +116,6 @@ Item {
     }
   }
 
-  // the query's words, each of which a window or keybind row must contain
   function queryWords() { return root.modeQuery.toLowerCase().split(/\s+/).filter(function(w) { return w.length > 0 }) }
 
   function matchesAll(words, haystack) {
@@ -201,7 +200,7 @@ Item {
     if (!clock && minutes <= 0)
       return [root.row("capture", "\u{f0f3}", "x " + ReminderFlowModel.WHEN_HINT, "reminder", null)]
     const at = clock || new Date(now.getTime() + minutes * 60000)
-    const name = words.slice(1).join(" ") || (clock ? "reminder at " + Qt.formatDateTime(at, Util.timeFormat) : minutes + "-min reminder")
+    const name = words.slice(1).join(" ") || (clock ? "reminder at " + Qt.formatDateTime(at, Util.timeFormat) : minutes + "m reminder")
     const sub = "at " + Qt.formatDateTime(at, Util.timeFormat) + (clock ? " (in " + TimerState.remainingText((at.getTime() - now.getTime()) / 1000) + ")" : "")
 
     return [root.row("capture", "\u{f0f3}", name, sub, [script, "remind"].concat(words))]
@@ -471,11 +470,9 @@ Item {
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         if (root.reminderArmedUnit) {
-          if (event.isAutoRepeat) {}
-          else if (event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", root.reminderArmedUnit])
-            root.reminderArm("")
-          } else if (event.key !== Qt.Key_Shift) root.reminderArm("")
+          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+          if (!event.isAutoRepeat && confirmed) Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", root.reminderArmedUnit])
+          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.reminderArm("")
           event.accepted = true
           return
         }

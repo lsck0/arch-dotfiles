@@ -26,7 +26,7 @@ Item {
   // dot theme's record of the last picks (configs/core/wallust/scripts/wallpaper.nu)
   readonly property string recentFile: Paths.envDir("XDG_STATE_HOME", Paths.home + "/.local/state") + "/dotfiles/theme-recent.json"
   property int mode: 0
-  property var modeNames: ["Wallpapers", "Themes"]
+  readonly property var modeNames: ["Wallpapers", "Themes"]
   // per mode, the pick in effect: the wallpaper's path, the theme's name ("" under a derived palette)
   property var current: ["", ""]
   readonly property int pageStep: 10
@@ -621,7 +621,6 @@ Item {
             Rectangle {
               width: Style.space(40)
               height: Style.space(12)
-              radius: Style.shape.data
               color: root.preview ? root.preview[parent.modelData[1]] : "transparent"
               border.width: Style.normalBorderWidth
               border.color: root.unselectedBorder

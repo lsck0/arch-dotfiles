@@ -13,12 +13,7 @@ return {
         init = function()
             vim.g.vimtex_compiler_method = "latexmk"
             vim.g.vimtex_compiler_latexmk = {
-                options = {
-                    "-verbose",
-                    "-file-line-error",
-                    "-synctex=1",
-                    "-interaction=nonstopmode",
-                },
+                options = { "-verbose", "-file-line-error", "-synctex=1", "-interaction=nonstopmode" },
             }
 
             -- not vimtex's sioyek: its --inverse-search swaps synctex-edit for a headless nvim without vimtex

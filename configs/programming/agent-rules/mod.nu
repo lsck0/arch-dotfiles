@@ -16,15 +16,15 @@ export def link [cfg: record] {
     let hermes = $nu.home-dir | path join .hermes
 
     # the orchestrator and system profiles are clones made once, so each gets its own copy
-    let souls = if (which hermes | is-empty) { [] } else {
+    let souls = if (command-exists hermes) {
         [orchestrator system] | each {|p| $hermes | path join profiles $p } | where ($it | path exists) | prepend $hermes
-    }
+    } else { [] }
 
     [
         # claude: imported by configs/programming/claude/config/CLAUDE.md
         (files-into ($nu.home-dir | path join .claude) $RULES)
         # gemini: a second context file next to rtk's GEMINI.md; base/xdg links ~/.gemini only with gemini installed
-        (if (which gemini | is-not-empty) {
+        (if (command-exists gemini) {
             [
                 (files-into ($nu.home-dir | path join .gemini) $RULES)
                 (json-merge ($nu.home-dir | path join .gemini settings.json) [
@@ -33,7 +33,7 @@ export def link [cfg: record] {
             ]
         })
         # copilot's one global file, which rtk init also wrote: the rule plus the same rtk note claude reads
-        (if (which copilot | is-not-empty) {
+        (if (command-exists copilot) {
             file-text ($nu.home-dir | path join .copilot copilot-instructions.md) $"($rules)\n(open --raw ../claude/config/RTK.md)"
         })
         ($souls | each {|dir| file-text ($dir | path join SOUL.md) $"($HERMES_SOUL)\n\n($rules)" })

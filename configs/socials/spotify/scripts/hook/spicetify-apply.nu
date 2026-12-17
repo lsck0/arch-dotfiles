@@ -9,6 +9,7 @@ const SPOTIFY_SYSTEM = "/opt/spotify"
 const PACMAN_LOCK = "/var/lib/pacman/db.lck"
 const PACMAN_WAIT = 300sec
 const EXIT_WAIT = 10sec
+const STAMP = ".dotfiles-source"
 
 def patched-dir []: nothing -> path { xdg data spotify-patched }
 
@@ -24,6 +25,12 @@ def source-text []: nothing -> string {
     $"(^pacman -Q spotify | str trim) ($mtime) (^spicetify config extensions | str trim | lines | str join '|')"
 }
 
+# Whether the patched copy was made from anything but source, or has no stamp yet.
+def stamp-stale [source: string]: nothing -> bool {
+    let stamp = patched-dir | path join $STAMP
+    not ($stamp | path exists) or (open --raw $stamp | str trim) != $source
+}
+
 def applied []: nothing -> bool {
     let apps = patched-dir | path join Apps
     not ($apps | path join xpui.spa | path exists) and ($apps | path join xpui | path exists)
@@ -32,11 +39,10 @@ def applied []: nothing -> bool {
 # Whether a run would patch anything: logged in, and the copy stale, unapplied or not the one spicetify points at.
 export def apply-pending []: nothing -> bool {
     if not (logged-in) { return false }
-    let stamp = patched-dir | path join .dotfiles-source
     let ini = xdg config spicetify config-xpui.ini
     let path = if ($ini | path exists) { open --raw $ini | parse --regex '(?m)^spotify_path\s*=\s*(?<v>.*?)\s*$' | get --optional 0.v }
 
-    not (applied) or $path != (patched-dir) or not ($stamp | path exists) or (open --raw $stamp | str trim) != (source-text)
+    not (applied) or $path != (patched-dir) or (stamp-stale (source-text))
 }
 
 def main []: nothing -> nothing {
@@ -55,17 +61,16 @@ def main []: nothing -> nothing {
 def "main locked" []: nothing -> nothing {
     let dir = patched-dir
     let apps = $dir | path join Apps
-    let stamp = $dir | path join .dotfiles-source
     # spicetify injects extensions only into a fresh copy: a changed list rebuilds it
     let source = source-text
 
-    if not ($stamp | path exists) or (open --raw $stamp | str trim) != $source {
+    if (stamp-stale $source) {
         rm --recursive --force $dir
         mkdir ($dir | path dirname)
         ^cp -a --reflink=auto $SPOTIFY_SYSTEM $dir
         ^chmod -R u+w $dir
 
-        $"($source)\n" | save --force $stamp
+        $"($source)\n" | save --force ($dir | path join $STAMP)
     }
 
     ^spicetify config spotify_path $dir o> /dev/null

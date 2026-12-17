@@ -53,13 +53,7 @@ local function mtime(path)
 end
 
 -- generated and vendored trees hold no build inputs, and walking them costs hundreds of thousands of entries
-local STALE_SKIP = {
-    Intermediate = true,
-    Saved = true,
-    Binaries = true,
-    DerivedDataCache = true,
-    [".git"] = true,
-}
+local STALE_SKIP = { Intermediate = true, Saved = true, Binaries = true, DerivedDataCache = true, [".git"] = true }
 
 local function stale(root)
     local db = mtime(root .. "/compile_commands.json")

@@ -5,9 +5,6 @@ use ($HERE | path join lib shell.nu) [SHELL_CONFIG action-notify epoch-now epoch
 
 const CONFIG_PATH = ($SHELL_CONFIG | path join pomodoro.json)
 const CONFIG_DEFAULT = {focus: 25, break: 5, long: 15, cycles: 4}
-const OPTION_NAMES = {
-    focus: pomodoro_focus_min, break: pomodoro_break_min, long: pomodoro_long_break_min, cycles: pomodoro_cycles
-}
 const DOT = ($nu.home-dir | path join .local bin dot)
 const UNIT_PREFIX = "quickshell-pomodoro"
 const GLYPH = "\u{f051f}"
@@ -81,11 +78,11 @@ def phase-advance [--chime]: nothing -> nothing {
         let next = if $state.cycle mod $config.cycles == 0 { "long" } else { "break" }
         let minutes = $lengths | get $next
         phase-start ($state | merge $lengths) $next ($minutes * 60)
-        action-notify $GLYPH "Focus block done" $"($PHASE_LABELS | get $next) for ($minutes) min" --urgency normal
+        action-notify $GLYPH "Focus block done" $"($PHASE_LABELS | get $next) for ($minutes)m" --urgency normal
     } else {
         let cycle = $state.cycle + 1
         phase-start ($state | merge $lengths | merge {cycle: $cycle}) work ($config.focus * 60)
-        action-notify $GLYPH "Break over" $"Focus for ($config.focus) min, pomodoro ($cycle)" --urgency normal
+        action-notify $GLYPH "Break over" $"Focus for ($config.focus)m, pomodoro ($cycle)" --urgency normal
     }
 
     if $chime { chime-play }
@@ -124,11 +121,15 @@ def "main skip" []: nothing -> nothing { with-lock skip }
 
 # set <key> <value> ...: focus, break, long (minutes) or cycles, stored as the module's options
 def "main set" [...pairs: string]: nothing -> nothing {
-    if ($pairs | is-empty) or ($pairs | length) mod 2 != 0 { error make {msg: "want <key> <value> pairs, keys: focus break long cycles"} }
+    # the option behind each key, written by mod.nu beside the lengths
+    let options = config-load | get --optional options
+    if $options == null { error make {msg: $"($CONFIG_PATH) names no options: dot apply desktop/quickshell"} }
+    let keys = $options | columns | str join ' '
+    if ($pairs | is-empty) or ($pairs | length) mod 2 != 0 { error make {msg: $"want <key> <value> pairs, keys: ($keys)"} }
 
     for pair in ($pairs | chunks 2) {
-        let option = $OPTION_NAMES | get --optional $pair.0
-        if $option == null { error make {msg: $"($pair.0): want one of ($OPTION_NAMES | columns | str join ', ')"} }
+        let option = $options | get --optional $pair.0
+        if $option == null { error make {msg: $"($pair.0): want one of ($keys)"} }
 
         let saved = ^$DOT set $"desktop/quickshell.($option)" $pair.1 --no-system | complete
         if $saved.exit_code != 0 {
@@ -175,7 +176,7 @@ def main []: nothing -> nothing { main status }
 def "main locked start" []: nothing -> nothing {
     let config = config-load
     phase-start ({cycle: 1} | merge (lengths-of $config)) work ($config.focus * 60)
-    action-notify $GLYPH $"Focus for ($config.focus) min" "Pomodoro 1 started"
+    action-notify $GLYPH $"Focus for ($config.focus)m" "Pomodoro 1 started"
 }
 
 def "main locked stop" []: nothing -> nothing {

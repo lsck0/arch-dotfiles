@@ -2,7 +2,7 @@
 # Every apply branch's exit code, FAILURES after each kind of run, when to enter root, and old root copies' argv.
 use state.nu [EXIT_PENDING EXIT_ABORTED]
 use system.nu [ENTRY]
-use run.nu [failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined]
+use run.nu [theme-ids failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined]
 use std/assert
 
 const REPO = path self ../..
@@ -240,6 +240,35 @@ def plan-cases []: nothing -> nothing {
 }
 
 # A root copy whose entry logs each call into <copy>/calls and exits FIXTURE_EXIT.
+# A theme-only module (a theme verb, no link) has no row in the link plan: the theme pass names it all the same.
+def theme-ids-cases []: nothing -> nothing {
+    let module = {|id, native, enable, broken| {id: $id, native: $native, cfg: {enable: $enable}, broken: $broken} }
+
+    let modules = [
+        (do $module a/linked [link theme] true false)
+        (do $module a/theme-only [theme] true false)
+        (do $module a/off [theme] false false)
+        (do $module a/broken [link theme] true true)
+        (do $module a/held [link theme] true false)
+        (do $module a/plain [link] true false)
+    ]
+
+    let planned = [a/linked a/broken a/held a/plain a/gone] | each { {id: $in, native: true} }
+
+    let cases = [
+        [name mods wants];
+        ["the link-planned ones and a named theme-only one" [a/linked a/theme-only] [a/linked a/plain a/theme-only]]
+        ["a theme-only one left unnamed" [a/linked] [a/linked a/plain]]
+        ["a full run takes every theme-only one" [] [a/linked a/plain a/theme-only]]
+        ["a disabled theme-only one" [a/off] [a/linked a/plain]]
+    ]
+
+    for c in $cases {
+        let got = theme-ids $modules $planned $c.mods [a/held]
+        assert equal $got $c.wants $"theme ids ($c.name): ($got | to nuon)"
+    }
+}
+
 def copy-fixture [copy: path]: nothing -> nothing {
     mkdir ($copy | path join ($ENTRY | path dirname))
 
@@ -349,6 +378,7 @@ def main [] {
     enter-cases
     declined-cases
     stage-cases
+    theme-ids-cases
     let state = mktemp --directory --tmpdir dot-run-test-XXXXXX
 
     let src = "use cli.nu [guarded]; use run.nu [apply-finish]

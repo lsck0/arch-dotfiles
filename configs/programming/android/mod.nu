@@ -44,14 +44,13 @@ export def link [cfg: record] {
     let sdkmanager = $tools | path join bin sdkmanager
     # the sdk tools want a jdk; the android dirs come from app-dirs.conf, which the user layer loads
     let env_vars = if ($JAVA_HOME | path exists) { [$"JAVA_HOME=($JAVA_HOME)"] } else { [] }
-    # adb and the emulator on PATH for the session (systemd's environment.d) and zsh (zshenv sources the same dir)
-    let path = $"PATH=${PATH}:($sdk)/platform-tools:($sdk)/emulator\n"
     let tor = unit-active $TOR_ROUTER
 
     if $tor { log-note "android: the sdk downloads wait for a network off tor, dl.google.com refuses tor exits" }
 
     [
-        (file-text (xdg config environment.d android.conf) $path)
+        # adb and the emulator
+        (env-path-append android ($sdk | path join platform-tools) ($sdk | path join emulator))
         (if not $tor {
             [
                 (fetch-file $CMDLINE_TOOLS_URL $CMDLINE_TOOLS_SHA256 $tools --extract cmdline-tools)

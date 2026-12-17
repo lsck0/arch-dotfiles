@@ -3,9 +3,7 @@ use ../../base/nftables/mod.nu [devtools-guard]
 
 export const meta = {packages: {pacman: [blender uv]}}
 
-export const options = {
-    mcp: {type: bool, default: true, doc: "Register blender-mcp with the coding agents; off, no agent session starts its server", label: "MCP server"}
-}
+export const options = {mcp: $MCP_OPTION}
 
 # the add-on runs any python the server sends, unsandboxed, so the bridge never auto-starts
 const MCP_URL = "https://projects.blender.org/lab/blender_mcp.git"
@@ -23,22 +21,16 @@ const OPENAL_NOISE = "[ALSOFT]"
 const GENERATE = "comfy_generate"
 const GENERATE_ADDON = "bl_ext.user_default.comfy_generate"
 
-def src []: nothing -> path {
-    xdg cache blender-mcp src
-}
+def src []: nothing -> path { xdg cache blender-mcp src }
 
-def addon-src []: nothing -> path {
-    src | path join addon blender_mcp_addon
-}
+def addon-src []: nothing -> path { src | path join addon blender_mcp_addon }
 
 def pin []: nothing -> string {
     $"($MCP_COMMIT) (open --raw $CONSTRAINTS | hash sha256) ($INSTALL_FLAGS | str join ' ')"
 }
 
 # blender keeps extensions and prefs per major.minor, so a new one starts without the add-ons
-def user-version []: nothing -> string {
-    package-version blender | default "" | split row "." | first 2 | str join "."
-}
+def user-version []: nothing -> string { package-version blender | default "" | split row "." | first 2 | str join "." }
 
 # the prefs script writes MCP_HOST and MCP_PORT, so these four and the user dir's version are the whole input
 def addon-pin []: nothing -> string {

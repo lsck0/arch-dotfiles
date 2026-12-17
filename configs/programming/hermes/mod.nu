@@ -108,7 +108,7 @@ def system-agent [settings: record, voice: record, remove: list<string>, mcp: re
         (profile system "System agent: always on, drives the desktop, talks." ($settings | merge $voice) $remove $mcp $skills)
         (link-commands scripts/hermes-system-agent.sh)
         (unit-file $"services/($SYSTEM_UNIT)" --enable --now)
-        (file-copy config/hypr-system-agent.lua ($nu.home-dir | path join .config hypr dropins system_agent.lua) --then (then-step hypr-reload))
+        (file-copy config/hypr-system-agent.lua (xdg config hypr dropins system_agent.lua) --then (then-step hypr-reload))
     ]
 }
 
@@ -200,8 +200,8 @@ export def link [cfg: record] {
     let ollama = ollama-settings $cfg.deps?."llm/ollama"?
     let settings = settings $cfg | merge $vllm | merge $ollama
     let remove = (if ($vllm | is-empty) { $VLLM_KEYS } else { [] }) ++ (if ($ollama | is-empty) { $OLLAMA_KEYS } else { [] })
-    # both name the owner's machine, so another login gets neither (skills/mod.nu); the secrets' only once unlocked
-    let roots = if not (profile-has secrets) { [] } else if (owner-unlocked) { [skills configs/secrets/skills] } else { [skills] }
+    # the owner's skills name his machine: only once the secrets are unlocked
+    let roots = if (profile-has secrets) and (owner-unlocked) { [configs/secrets/skills] } else { [] }
     let skills = $roots | each {|root| skill-dirs ($env.DOTFILES | path join $root) } | flatten
     let home = homes | get default
     let mcp = try { open ($home | path join mcp-servers.json) } catch { {} }

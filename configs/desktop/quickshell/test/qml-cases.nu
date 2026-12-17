@@ -159,6 +159,13 @@ TestCase {
     compare(history.map(function (e) { return e.text + e.addedMs }).join(","), "a3000,b2000")
   }
 
+  function test_open_target() {
+    compare(ClipboardHistory.openTarget(" https://example.org/a?b=1 "), "https://example.org/a?b=1")
+    compare(ClipboardHistory.openTarget("/home/user/file name.pdf"), "/home/user/file name.pdf")
+    for (const text of ["file:///etc/passwd", "javascript:alert(1)", "ssh://host", "rm -rf ~", "relative/path", "/a\n/b", "http://a b", ""])
+      compare(ClipboardHistory.openTarget(text), "")
+  }
+
   function test_expire() {
     var history = [
       { type: "text", text: "new", addedMs: 900 },
@@ -526,6 +533,13 @@ TestCase {
     var broken = Schema.toggleEntries([t("wifi", "Wi-Fi", "error", [], true)], "")
     compare(broken.length, 1)
     verify(!Schema.toggleIsSwitch(broken[0].toggle))
+    // a broken options verb: its error under the toggle's header, found by the toggle's name
+    var failed = [Object.assign(t("font", "Font", "x", [], true), { options: [], options_error: "options exited 1" })]
+    var errorRows = Schema.toggleEntries(failed, "")
+    compare(errorRows.map(function (r) { return r.kind + ":" + (r.text || "") }).join(","), "header:Font,check:options exited 1")
+    compare(errorRows[1].level, "FAIL")
+    compare(Schema.toggleEntries(failed, "font").length, 2)
+    compare(Schema.toggleEntries(failed, "wi-fi").length, 0)
   }
 
   function test_type() {
@@ -642,4 +656,76 @@ TestCase {
   }
 }
 
+'#
+
+export const CONFIRM_ARM_TEST = r#'
+import QtQuick
+import QtTest
+
+TestCase {
+  name: "confirm-arm"
+
+  ConfirmArm { id: arm }
+  SignalSpy { id: confirmedSpy; target: arm; signalName: "confirmed" }
+
+  function key(code, autoRepeat) { return { key: code, isAutoRepeat: autoRepeat, accepted: false } }
+
+  function init() { arm.armed = false; confirmedSpy.clear() }
+
+  function test_key_arms_then_confirms() {
+    arm.press(true)
+    verify(arm.armed)
+    compare(confirmedSpy.count, 0)
+    arm.press(true)
+    verify(!arm.armed)
+    compare(confirmedSpy.count, 1)
+  }
+
+  function test_y_confirms_n_keeps() {
+    arm.press(true)
+    var y = key(Qt.Key_Y, false)
+    arm.answer(y)
+    verify(y.accepted)
+    compare(confirmedSpy.count, 1)
+    arm.press(true)
+    var n = key(Qt.Key_Escape, false)
+    arm.answer(n)
+    verify(n.accepted && !arm.armed)
+    compare(confirmedSpy.count, 1)
+  }
+
+  function test_autorepeat_never_confirms() {
+    arm.press(true)
+    var held = key(Qt.Key_Y, true)
+    arm.answer(held)
+    verify(held.accepted && arm.armed)
+    compare(confirmedSpy.count, 0)
+  }
+
+  // a navigation key disarms and passes on, so the panel still moves
+  function test_other_key_disarms_and_passes() {
+    arm.press(true)
+    var down = key(Qt.Key_Down, false)
+    arm.answer(down)
+    verify(!down.accepted && !arm.armed)
+  }
+
+  // a click right after the arming one is the same press held or double-clicked
+  function test_double_click_does_not_confirm() {
+    arm.press(false)
+    arm.press(false)
+    verify(arm.armed)
+    compare(confirmedSpy.count, 0)
+    arm.armedAtMs -= arm.clickDelayMs
+    arm.press(false)
+    compare(confirmedSpy.count, 1)
+  }
+
+  function test_unarmed_answer_ignores() {
+    var y = key(Qt.Key_Y, false)
+    arm.answer(y)
+    verify(!y.accepted)
+    compare(confirmedSpy.count, 0)
+  }
+}
 '#

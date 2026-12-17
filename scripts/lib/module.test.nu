@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each declaration helper's output by table: rendered text, argv per layer and flags, and what it leaves alone.
-use module.nu [ac-power-rules user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
+use module.nu [ac-power-rules dir-private env-path-append user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
 use std/assert
 use checks.nu [stubs-save]
 
@@ -170,6 +170,7 @@ def main [] {
     xwayland-cases
     skills-cases
     sync-link-cases
+    dir-cases
     group-members-remove-cases
 }
 
@@ -300,4 +301,22 @@ def xwayland-cases [] {
         let got = with-env {FORM_FACTOR: $c.form} { xwayland-scale-for $c.cfg }
         assert equal $got $c.wants $"xwayland-scale-for ($c.name): got ($got), wants ($c.wants)"
     }
+}
+
+def dir-cases [] {
+    let path = with-env {XDG_CONFIG_HOME: /c} { env-path-append tool /a/bin /b/bin }
+    assert equal $path.target /c/environment.d/tool.conf "env-path-append: the drop-in's path"
+    assert equal $path.content "PATH=${PATH}:/a/bin:/b/bin\n" "env-path-append: the dirs after the session's PATH"
+
+    let dir = mktemp --directory
+    let open = $dir | path join open
+    mkdir $open
+    ^chmod 755 $open
+    let decl = dir-private $open
+    assert equal $decl.argv [install -d -m "700" $open] "dir-private: install narrows an existing dir too"
+    assert not $decl.done "dir-private: a 0755 dir is due"
+    ^chmod 700 $open
+    assert (dir-private $open).done "dir-private: a 0700 dir is done"
+    assert not (dir-private ($dir | path join absent)).done "dir-private: a missing dir is due"
+    rm --recursive $dir
 }

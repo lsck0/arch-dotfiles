@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# The lid switch is held on mains only; a subagent count whose stop hook never ran expires with its claim.
+# The lid switch is held on mains only; a turn or subagent count whose stop hook never ran expires with its claim.
 use scripts/agent-guard.nu [claim-of inhibits-wanted session-busy]
 
 use std/assert
@@ -25,5 +25,11 @@ def main [] {
     assert (session-busy $dir s) "a fresh subagent count is idle"
     ^touch --date "1 hour ago" ($dir | path join s.pid)
     assert (not (session-busy $dir s)) "an orphaned subagent count stays busy"
+
+    claim-of ($nu.pid | into string) | save --force ($dir | path join s.pid)
+    touch ($dir | path join s.turn)
+    assert (session-busy $dir s) "a fresh turn is idle"
+    ^touch --date "1 hour ago" ($dir | path join s.pid)
+    assert (not (session-busy $dir s)) "an interrupted turn stays busy"
     rm --recursive $dir
 }

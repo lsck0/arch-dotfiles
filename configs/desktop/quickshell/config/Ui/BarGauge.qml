@@ -30,7 +30,6 @@ Row {
       required property int index
       width: index === root.segments - 1 ? root.width - (root.segmentWidth + root.gap) * (root.segments - 1) : root.segmentWidth
       height: root.height
-      radius: 0
       antialiasing: false
       color: index === root.holdIndex && index >= root.litCount ? root.headColor
              : index >= root.litCount ? Util.alpha(root.color, 0.13)

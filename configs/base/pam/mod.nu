@@ -26,7 +26,6 @@ const POLKIT_ACTIONS = "/usr/share/polkit-1/actions"
 const FPRINT_LINE = "auth       sufficient pam_fprintd.so"
 # PAM_TTY is "" without a terminal: no factor, so an agent's shell cannot raise an unseen touch or pipe a password
 const TTY_LINE = "auth       requisite  pam_succeed_if.so quiet_success tty =~ ?*"
-# the uids of human logins
 const HUMAN_UIDS = 1000..59999
 const PASSWD = "/etc/passwd"
 const NO_LOGIN_SHELL = '(nologin|false)$'

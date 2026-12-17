@@ -33,7 +33,7 @@ def record-load [unit: string]: nothing -> record {
 
 def record-save [record: record]: nothing -> nothing { json-save-atomic $record (record-path $record.unit) }
 
-# the minutes in the unit name, for the "<n>-min reminder" label
+# the minutes in the unit name, for the "<n>m reminder" label
 def unit-minutes [unit: string]: nothing -> int { $unit | parse $"($UNIT_PREFIX){minutes}m-{set_at}" | get 0.minutes | into int }
 
 def unit-from-target [target: string, verb: string]: nothing -> string {
@@ -75,7 +75,7 @@ def reminder-list []: nothing -> table {
         let at_time = epoch-to-date $timer.at | format date "%-H:%M"
 
         let label = if $record.message != "" { $record.message } else if $record.clock { $"reminder at ($at_time)" } else {
-            $"($minutes)-min reminder"
+            $"($minutes)m reminder"
         }
 
         {
@@ -96,7 +96,7 @@ def timer-arm [unit: string, at: int]: nothing -> record {
         ($env.CURRENT_FILE | path expand) _fire $unit) | complete
 }
 
-# the minutes in the unit name are reminder-list's "<n>-min reminder" label; --clock labels it by the time of day
+# the minutes in the unit name are reminder-list's "<n>m reminder" label; --clock labels it by the time of day
 def reminder-set [at: int, message: string, --clock]: nothing -> nothing {
     let minutes = [1 ((($at - (epoch-now)) / 60) | math round)] | math max
 
@@ -133,8 +133,8 @@ def --wrapped main [...words]: nothing -> nothing {
     let at = (epoch-now) + $minutes * 60
     reminder-set $at $message
 
-    let unit_label = if $minutes == 1 { "1 minute" } else { $"($minutes) minutes" }
-    let title = if $message != "" { $"($message) in ($unit_label)" } else { $"Reminder set for ($unit_label)" }
+    let span = remaining-format ($minutes * 60)
+    let title = if $message != "" { $"($message) in ($span)" } else { $"Reminder set for ($span)" }
     action-notify $BELL_GLYPH $title $"Due at (epoch-format-time $at)"
 }
 
@@ -176,7 +176,7 @@ def "main cancel" [target: string]: nothing -> nothing {
     action-notify $BELL_GLYPH "Reminder cancelled" $pending.label
 }
 
-# name a pending reminder, or with no name drop it back to "<n>-min reminder"
+# name a pending reminder, or with no name drop it back to "<n>m reminder"
 def --wrapped "main rename" [target, ...words]: nothing -> nothing {
     let unit = unit-from-target ($target | into string) rename
     let pending = reminder-list | where unit == $unit | get --optional 0
@@ -206,7 +206,7 @@ def "main _fire" [unit: string]: nothing -> nothing {
 
     let body = if ($record.missed? | default false) { $"missed at (epoch-format-time $record.at)" } else if $record.clock {
         $"reminder for (epoch-format-time $record.at)"
-    } else { $"(unit-minutes $unit) minute reminder" }
+    } else { $"(unit-minutes $unit)m reminder" }
 
     let shown = do { ^$ALERT ({title: $title, body: $body, glyph: $BELL_GLYPH, kind: reminder, message: $record.message} | to json -r) } | complete
 

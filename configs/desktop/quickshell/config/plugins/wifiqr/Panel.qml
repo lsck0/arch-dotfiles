@@ -200,7 +200,6 @@ Item {
         implicitHeight: implicitWidth
         // fixed dark on light, not theme tokens: scanners need that contrast whatever the palette
         color: "white"
-        radius: Style.shape.data
         Layout.alignment: Qt.AlignHCenter
 
         Grid {

@@ -382,7 +382,8 @@ def imports-outside [dir: path, by_dir: record, map: record, mapped: record]: no
     $seen | sort
 }
 
-# A path that cannot be read (a nas link while the nas is down) counts as missing, never a crash.
+# Name, size and mtime of each input path or glob match as nuon; an unreadable path (a nas link while the nas is
+# down) counts as missing, never a crash.
 def stat [repo: path, paths: list<string>]: nothing -> string {
     if ($paths | is-empty) { return "" }
 
@@ -409,7 +410,7 @@ def outputs-clean [outputs: list<record>, seen: record]: nothing -> bool {
     }
 }
 
-# known: what pipeline-plan already observed of the previous outputs, nothing changed it since
+# Evaluates verb for mods and plans each; known: what pipeline-plan already observed of the previous outputs.
 def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, known: record = {paths: {}, units: {}}]: nothing -> table {
     let on = $mods | where cfg.enable
     let off = $mods | where not $it.cfg.enable | each {|m| {id: $m.id, ok: true, decls: [], error: null} }
@@ -435,12 +436,13 @@ def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record,
     }
 }
 
-# an empty dir (a submodule half set up) matches nothing, which glob answers with no files
+# A hash of every file's name and content under dir; an empty dir (a submodule half set up) globs no files.
 def files-stamp [dir: path]: nothing -> string {
     glob ($dir | path join "**" "*") --no-dir | sort | each {|f| $"($f | path relative-to $dir) (open --raw $f | hash sha256)" } | str join "\n" | hash sha256
 }
 
-# root hashes DOTFILES_SECRETS' content (a fresh dir each run), the user git's index of keys/ (60M, too much to hash)
+# The secrets' stamp: root hashes DOTFILES_SECRETS' content (a fresh dir each run), a user git's index of keys/ (60M,
+# too much to hash).
 export def secrets-stamp [repo: path]: nothing -> string {
     let dir = $env.DOTFILES_SECRETS? | default ""
     if $dir != "" and ($dir | path exists) { return (files-stamp $dir) }

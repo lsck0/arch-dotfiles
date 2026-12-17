@@ -1,5 +1,5 @@
 # Maintainer: Luca Sandrock <luca.sandrock@proton.me>
-# Reason for custom package: not on the AUR
+# Reason for custom package: the AUR has only a new samloader-rs-bin with 0 votes
 
 pkgname=samloader-rs
 pkgver=2.2.0

@@ -1,9 +1,5 @@
 return {
-    {
-        "chrisgrieser/nvim-early-retirement",
-        event = "VeryLazy",
-        opts = { retirementAgeMins = 3 },
-    },
+    { "chrisgrieser/nvim-early-retirement", event = "VeryLazy", opts = { retirementAgeMins = 3 } },
     {
         "folke/flash.nvim",
         event = "VeryLazy",
@@ -20,13 +16,7 @@ return {
             },
         },
     },
-    {
-        "hat0uma/csvview.nvim",
-        ft = "csv",
-        opts = {
-            parser = { comments = { "#", "//" } },
-        },
-    },
+    { "hat0uma/csvview.nvim", ft = "csv", opts = { parser = { comments = { "#", "//" } } } },
     { "jbyuki/venn.nvim", cmd = { "VBox", "VBoxD", "VBoxH", "VBoxO" } },
     {
         "mg979/vim-visual-multi",
@@ -37,10 +27,7 @@ return {
         },
         init = function()
             -- M-d, not M-n: herdr binds alt+n to next_agent and would swallow it
-            vim.g.VM_maps = {
-                ["Find Under"] = "<M-d>",
-                ["Find Subword Under"] = "<M-d>",
-            }
+            vim.g.VM_maps = { ["Find Under"] = "<M-d>", ["Find Subword Under"] = "<M-d>" }
             vim.g.VM_show_warnings = 0
         end,
     },
@@ -52,11 +39,7 @@ return {
         -- outside tmux (plain ghostty, herdr) plain window movement is the intended fallback
         opts = { mux = { backend = "smart-splits-backend-tmux", warn_if_unusable = false } },
     },
-    {
-        "nacro90/numb.nvim",
-        event = "VeryLazy",
-        opts = {},
-    },
+    { "nacro90/numb.nvim", event = "VeryLazy", opts = {} },
     {
         "nosduco/remote-sshfs.nvim",
         cmd = {
@@ -81,19 +64,14 @@ return {
         "laytan/cloak.nvim",
         -- a telescope preview of an .env is cloaked too, so that event loads it as well
         event = { "BufReadPre *.env*", "BufNewFile *.env*", "User TelescopePreviewerLoaded" },
-        opts = {
-            cloak_character = "#",
-            patterns = { { file_pattern = { "*.env*" }, cloak_pattern = "=.+" } },
-        },
+        opts = { cloak_character = "#", patterns = { { file_pattern = { "*.env*" }, cloak_pattern = "=.+" } } },
     },
     {
         "trixnz/sops.nvim",
         -- not lazy: its BufReadPost decrypt must be registered before the first sops file opens
         lazy = false,
         opts = { disabled = false },
-        keys = {
-            { "<leader>ks", "<cmd>SopsToggle<cr>", desc = "Sops: toggle transparent en/decryption" },
-        },
+        keys = { { "<leader>ks", "<cmd>SopsToggle<cr>", desc = "Sops: toggle transparent en/decryption" } },
     },
     {
         "folke/twilight.nvim",
@@ -113,11 +91,7 @@ return {
             },
         },
     },
-    {
-        "folke/zen-mode.nvim",
-        cmd = "ZenMode",
-        opts = {},
-    },
+    { "folke/zen-mode.nvim", cmd = "ZenMode", opts = {} },
 
     {
         "dijeferson/gpg.nvim",
@@ -129,20 +103,9 @@ return {
             "BufFilePost *.gpg",
             "BufWriteCmd *.gpg",
         },
-        opts = {
-            use_armor = true,
-            allow_clipboard = true,
-            show_progress = "toast",
-        },
+        opts = { use_armor = true, allow_clipboard = true, show_progress = "toast" },
     },
-    {
-        "icarios-dev/privymd.nvim",
-        ft = "markdown",
-        opts = {
-            auto_decrypt = true,
-            auto_encrypt = true,
-        },
-    },
+    { "icarios-dev/privymd.nvim", ft = "markdown", opts = { auto_decrypt = true, auto_encrypt = true } },
     {
         "matthandzel/taskwarrior.nvim",
         main = "taskwarrior",
@@ -171,13 +134,5 @@ return {
         },
     },
 
-    {
-        "nvzone/showkeys",
-        event = "VeryLazy",
-        opts = {
-            timeout = 1,
-            maxkeys = 5,
-            position = "top-right",
-        },
-    },
+    { "nvzone/showkeys", event = "VeryLazy", opts = { timeout = 1, maxkeys = 5, position = "top-right" } },
 }

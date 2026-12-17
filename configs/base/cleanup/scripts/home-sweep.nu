@@ -35,6 +35,8 @@ def main []: nothing -> nothing {
         logs-in $app.dir $LOG_EXTENSIONS | where modified < ((date now) - $LOG_AGE_MAX) | each { rm $in.name } | ignore
     }
 
-    # clear the failed state of user units so an old failure does not mask a fresh one
-    ^systemctl --user reset-failed | complete | ignore
+    # only units whose file is gone: a real failure stays visible to dot status and the doctor
+    let gone = ^systemctl --user list-units --state=failed --all --output=json | from json
+        | where load == not-found | get unit
+    if ($gone | is-not-empty) { ^systemctl --user reset-failed ...$gone | complete | ignore }
 }

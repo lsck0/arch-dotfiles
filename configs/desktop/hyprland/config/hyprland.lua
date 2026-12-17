@@ -10,9 +10,10 @@ local MODULES = {
     "hyprland_powersave",
 }
 
--- other modules' ~/.config/hypr/dropins/<name>.lua, loaded after the rest and before the power-save overrides
+-- other modules' $XDG_CONFIG_HOME/hypr/dropins/<name>.lua, loaded after the rest and before the power-save overrides
 local function dropins()
-    local ok, pipe = pcall(io.popen, "ls " .. os.getenv("HOME") .. "/.config/hypr/dropins 2>/dev/null")
+    local config_home = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+    local ok, pipe = pcall(io.popen, "ls '" .. config_home .. "/hypr/dropins' 2>/dev/null")
     if not ok or not pipe then
         return {}
     end

@@ -19,7 +19,7 @@ export const options = {
         type: float
         default: 10.5
         doc: "raddbg's font size before the X11 scale; set once per value, a size picked in the app stays"
-        label: "raddbg font size"
+        label: "Raddbg font size"
         min: 6
         max: 32
         step: 0.5
@@ -58,7 +58,7 @@ export def system [cfg: record] {
         # rr ships its unit executable; the hook fixes each upgrade, the step the copy installed now
         (file-copy config/rr-unit-mode.hook /etc/pacman.d/hooks/rr-unit-mode.hook --then [/usr/bin/chmod 644 $RR_UNIT])
         (if $zen { unit-enable zen_workaround.service --now })
-    ] | compact
+    ]
 }
 
 export def link [cfg: record] {
@@ -71,8 +71,8 @@ export def link [cfg: record] {
         (files-into ($nu.home-dir | path join .cgdb) config/cgdbrc)
         (files-into ($nu.home-dir | path join .nnd) config/nnd/keys)
         # once per scale, so a size picked in the app stays; only after raddbg wrote its file, so nothing waits on it
-        (if (which raddbg | is-not-empty) and ($user | path exists) { step raddbg-font $font --creates $user --key $font })
-        (if (which tracy-profiler | is-not-empty) {
+        (if (command-exists raddbg) and ($user | path exists) { step raddbg-font $font --creates $user --key $font })
+        (if (command-exists tracy-profiler) {
             ini-merge (xdg config tracy tracy.ini) {achievements: {enabled: 0, asked: 1}} --missing-only
         })
         (json-merge (xdg data qrenderdoc UI.config) [
@@ -81,7 +81,7 @@ export def link [cfg: record] {
         ])
         # qrenderdoc cannot capture wayland windows; qt on xcb ignores GDK_SCALE, so it takes xwayland's scale itself
         (desktop-exec renderdoc.desktop qrenderdoc --env-vars {QT_QPA_PLATFORM: xcb, QT_SCALE_FACTOR: $scale})
-        (if (which uv | is-not-empty) {
+        (if (command-exists uv) {
             (step nietzschian-install --key $"($NIETZSCHIAN_COMMIT) ($NIETZSCHIAN_FROZEN)"
                 --undo [uv tool uninstall nietzschian-debugger] --network)
         })

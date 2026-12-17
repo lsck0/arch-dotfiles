@@ -4,7 +4,6 @@ import Quickshell
 import qs.Commons
 import qs.Ui
 import "../../notifications/components"
-import "../../notifications/NotificationLogic.js" as NotificationLogic
 
 BarWidget {
   id: root
@@ -47,20 +46,20 @@ BarWidget {
     return null
   }
 
+  // as a popup opens: a running window of the app comes forward, its desktop entry launches only when none runs
   function openEntry(entry) {
-    if (!entry) return
-    var argv = NotificationLogic.parseExecArgv(entry.execArgv)
+    if (!entry || !root.service) return
+    var launch = []
     var candidates = [entry.appIcon, entry.app]
 
-    for (let i = 0; !argv && i < candidates.length; i++) {
+    for (let i = 0; launch.length === 0 && i < candidates.length; i++) {
       let id = String(candidates[i] || "").trim()
       if (!id) continue
       let de = DesktopEntries.byId(id) || DesktopEntries.heuristicLookup(id) || root.findEntry(id)
-      if (de) argv = ["gtk-launch", de.id + ".desktop"]
+      if (de) launch = ["gtk-launch", de.id + ".desktop"]
     }
 
-    if (!argv) return
-    Quickshell.execDetached(["uwsm-app", "--"].concat(argv))
+    root.service.openEntry(entry, launch)
     root.closePanel()
   }
 

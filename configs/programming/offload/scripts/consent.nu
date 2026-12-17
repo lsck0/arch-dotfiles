@@ -23,7 +23,7 @@ export def request-pending [request: any, answer: any, now: datetime]: nothing -
     not (($answer | describe) =~ '^record' and $answer.nonce? == $request.nonce?)
 }
 
-# The answer a notification action stands for; always also trusts the device.
+# The answer a notification action stands for; "always" also trusts the device.
 export def action-answer [action: string]: nothing -> record<answer: string, trust: bool> {
     match $action {
         "once" => {answer: once, trust: false}

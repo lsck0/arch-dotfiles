@@ -466,20 +466,27 @@ Item {
 
   function invokePopupDefault(index) {
     if (index < 0 || index >= popupModel.count) return
-    var entry = popupModel.get(index)
-    var argv = NotificationLogic.parseExecArgv(entry.execArgv)
-    if (argv) Quickshell.execDetached(["uwsm-app", "--"].concat(argv))
-    else if (!invokeLiveAction(entry, "default")) focusApp(entry)
+    openEntry(popupModel.get(index), [])
     removePopupGroup(index)
   }
 
-  function focusApp(entry) {
-    if (!entry.app) return
+  // a popup's or history row's open: its own link, else the live notification's default action, else a running
+  // window of its app, else launchArgv (the bar history's desktop entry; empty launches nothing)
+  function openEntry(entry, launchArgv) {
+    var argv = NotificationLogic.parseExecArgv(entry.execArgv)
+    if (argv) Quickshell.execDetached(["uwsm-app", "--"].concat(argv))
+    else if (!invokeLiveAction(entry, "default")) focusApp(String(entry.app || ""), launchArgv)
+  }
+
+  function focusApp(app, launchArgv) {
+    if (!app && launchArgv.length === 0) return
     focusAppProc.command = ["bash", "-c",
-      "addr=$(hyprctl clients -j | jq -r --arg app \"$1\" " +
+      "app=$1; shift; addr=; " +
+      "[[ -n $app ]] && addr=$(hyprctl clients -j | jq -r --arg app \"$app\" " +
       "'[.[] | select((.class // \"\") | ascii_downcase | contains($app | ascii_downcase))][0].address // empty'); " +
-      "[[ -n $addr ]] && hyprctl dispatch \"hl.dsp.focus({ window = 'address:$addr' })\"",
-      "--", String(entry.app)]
+      "if [[ -n $addr ]]; then hyprctl dispatch \"hl.dsp.focus({ window = 'address:$addr' })\"; " +
+      "elif (( $# > 0 )); then exec uwsm-app -- \"$@\"; fi",
+      "--", app].concat(launchArgv)
     focusAppProc.running = true
   }
 

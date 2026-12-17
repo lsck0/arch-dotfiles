@@ -13,11 +13,7 @@ local RULE_SMALL = " " .. string.rep("-", 57)
 ---@param close string last line of the comment block
 function M.create(open, line, mid, close)
     local function banner(trigger, rule)
-        return s(trigger, {
-            t({ "", open, line .. rule, mid }),
-            i(1),
-            t({ "", line .. rule, close, "" }),
-        })
+        return s(trigger, { t({ "", open, line .. rule, mid }), i(1), t({ "", line .. rule, close, "" }) })
     end
     return { banner("banner", RULE_WIDE), banner("smallbanner", RULE_SMALL) }
 end

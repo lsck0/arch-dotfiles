@@ -31,7 +31,7 @@ def after-short [after: list<string>, groups: table]: nothing -> list<string> {
 
 # What dot plan reports of a layer's undeclared packages: pacman for system, flatpak and nix for user.
 def packages-report [ctx: record]: nothing -> record {
-    let declared = with-env {DOT_LAYER: $ctx.layer} { modules-packages $REPO $ctx.modules $ctx.platform }
+    let declared = with-env {DOT_LAYER: $ctx.layer} { modules-packages $ctx.modules $ctx.platform }
 
     if $ctx.layer == "system" {
         {layer: system, remove: (packages-convergence $declared.pacman $ctx.platform.packages_keep).remove}
@@ -45,13 +45,13 @@ def packages-report [ctx: record]: nothing -> record {
 def "main plan" [...mods: string, --system, --force, --order, --modules, --json]: nothing -> any {
     modules-known $REPO $mods
     let layer = if $system { "system" } else { "user" }
+    let verb = if $system { "system" } else { "link" }
 
     if $order or $modules {
         return (guarded plan --read-only {
             let ctx = pipeline-load $REPO $layer
 
             let rows = if $order {
-                let verb = if $system { "system" } else { "link" }
                 let ran = $ctx.modules | where {|m| $verb in $m.verbs and $m.cfg.enable }
                 let groups = $ran | where group != "" | group-by group | items {|group, members| {group: $group, ids: $members.id} }
 
@@ -84,7 +84,6 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
             try { {report: (packages-report $planned_ctx)} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OWN_TAG
         } | ignore
 
-        let verb = if $system { "system" } else { "link" }
         let planned = pipeline-plan $planned_ctx $verb $mods $force
         plan-print $planned $verb $planned_ctx.modules $mods
         let failed = $planned | any { $in.error != null }

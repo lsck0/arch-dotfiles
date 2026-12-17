@@ -222,7 +222,7 @@ export def theme [cfg: record, wallpaper: string] {
 
     let font = file-text (xdg cache $THEME_FONT) $"(font-load | select mono size | to json)\n" --generated
 
-    [$roles $font (step theme-push)] | compact
+    [$roles $font (step theme-push)]
 }
 
 export def theme-push []: nothing -> nothing {
@@ -292,7 +292,7 @@ def plugins-cool []: nothing -> nothing {
     for u in $moved { log-info $"nvim: ($u.name) ($u.url) ($u.from)..($cooled.pins | get $u.name)" }
     let held = $updates | where name not-in ($moved.name)
     if ($held | is-not-empty) { log-info $"nvim: held back under the ($UPDATE_COOLDOWN) cooldown: ($held.name | str join ' ')" }
-    # `update` is this module's verb
+    # upsert, not update: `update` here is this module's verb
     $moved | reduce --fold $lock {|u, acc| $acc | upsert $u.name ($acc | get $u.name | upsert commit ($cooled.pins | get $u.name)) }
     | to json --indent 2 | save --force config/lazy-lock.json
 }

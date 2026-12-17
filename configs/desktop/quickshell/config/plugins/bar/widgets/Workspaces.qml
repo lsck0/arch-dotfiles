@@ -97,7 +97,6 @@ BarWidget {
     y: Style.bar.pillInset
     width: Math.max(0, root.pillRight - root.pillX)
     height: parent.height - Style.bar.pillInset * 2
-    radius: Style.shape.data
     color: Style.selectedFill
   }
 

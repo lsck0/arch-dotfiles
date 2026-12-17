@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Scenario plans and refusals, the network and teardown they plan, a dry run writing nothing, and vm-verify by logs.
-use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines vm-pool-target vm-pools-owned]
+use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines vm-pool-target vm-pools-owned vm-pools-stale]
 use ../../platforms/homelab.nu [HOMELAB]
 use state.nu [xdg]
 use invariants.nu [invariants-load]
@@ -167,6 +167,18 @@ def pool-cases []: nothing -> nothing {
     let got = vm-pools-owned $pools archlinux-test $dirs
 
     assert equal $got [vm-test archlinux-test vm-test-archlinux-test-0] $"vm-pools-owned: ($got | to nuon)"
+
+    let here = $env.FILE_PWD
+    let stale = [
+        [name path];
+        [vmtest-lsck0 /nonexistent/vmtest-lsck0]
+        [vm-test-old-0 /nonexistent/isos]
+        [vm-test-live-0 $here]
+        [vm-test-norbd ""]
+        [gnome-boxes /nonexistent/gnome-boxes]
+    ]
+    let pruned = vm-pools-stale $stale
+    assert equal $pruned [vmtest-lsck0 vm-test-old-0] $"vm-pools-stale: ($pruned | to nuon)"
 }
 
 # A dry run plans every run and writes nothing, not even the vm's cache dir.

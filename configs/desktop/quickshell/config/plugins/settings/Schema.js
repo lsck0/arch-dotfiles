@@ -282,6 +282,13 @@ function toggleEntries(toggles, needle, fuzzy) {
   for (let t = 0; t < sorted.length; t++) {
     let toggle = sorted[t]
     if (!toggle.available) continue
+    // a broken options verb reads as its error under the toggle's header, never as a toggle with no options
+    if (toggle.options_error) {
+      if (needle && !toggleMatches(needle, toggle, fuzzy)) continue
+      grouped.push({ kind: "header", id: "#" + togglesId + "/" + toggle.name, text: toggleLabel(toggle) })
+      grouped.push({ kind: "check", id: togglesId + "." + toggle.name + ".options", level: "FAIL", name: "options", text: String(toggle.options_error) })
+      continue
+    }
     if ((toggle.options || []).length === 0) {
       if (!needle || toggleMatches(needle, toggle, fuzzy)) plain.push(toggleRow(toggle))
       continue

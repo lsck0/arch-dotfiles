@@ -24,7 +24,7 @@ export const options = {
         type: int
         default: 2222
         doc: "The port sshd listens on, reached through the port-knock (sshk, wake-pc, nftables)"
-        label: "sshd port"
+        label: "SSH port"
         min: 1
         max: 65535
     }

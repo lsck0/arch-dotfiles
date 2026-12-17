@@ -27,7 +27,8 @@ The buttons come in report 1 on interface 2 as `01 80 <in range> 00 <mask4> <mas
 | `mask5 0x01..0x08`   | `F21..F24` on the same keyboard        |
 
 Bit order may not match the physical layout, so press each key and watch the F-code. Bind them like any key, for example
-`hl.bind("F13", hl.dsp.exec_cmd("..."))` in `hyprland_keybindings.lua`.
+`hl.bind("F13", hl.dsp.exec_cmd("..."))` in `hyprland_keybindings.lua`. The first express key sends `F13`, which
+Hyprland gives TeamSpeak as its push-to-talk, see the keybinds in `FEATURES.md`.
 
 These check that it works.
 

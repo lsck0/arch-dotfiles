@@ -1,3 +1,1 @@
-return {
-    { "rluba/jai.vim", ft = "jai" },
-}
+return { { "rluba/jai.vim", ft = "jai" } }

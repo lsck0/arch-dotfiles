@@ -30,7 +30,7 @@ def ledger-lines []: nothing -> list<string> {
     $raw | lines | drop
 }
 
-# Sorted.
+# The names of kind in the ledger, sorted.
 export def ledger-get [kind: string]: nothing -> list<string> {
     ledger-lines | where ($it | str starts-with $"($kind) ") | each { str substring (($kind | str length) + 1).. } | sort
 }
@@ -91,13 +91,14 @@ export def ledger-units [repo: path, modules: table, scope: string]: nothing -> 
     let disable = ($dropped | is-not-empty) and (tty-confirm $"ledger: disable ($dropped | str join ' ')?")
 
     if $disable { ^systemctl $"--($scope)" disable --now ...$dropped }
-    let owned = $enabled | where $it in $declared | append (if $disable { [] } else { $dropped })
+    let left = if $disable { [] } else { $dropped }
+    let owned = $enabled | where $it in $declared | append $left
     ledger-set unit ($owned | each { $"($scope) ($in)" } | append (ledger-get unit | where not ($it | str starts-with $"($scope) ")))
 
     let by_hand = ^systemctl $"--($scope)" list-unit-files --state=enabled --no-legend | lines
         | parse --regex '^(?<unit>\S+)\s+(?<state>\S+)\s+(?<preset>\S+)' | where preset != enabled and unit not-in $owned | get unit
 
-    {owned: $owned, dropped: (if $disable { [] } else { $dropped }), by_hand: $by_hand}
+    {owned: $owned, dropped: $left, by_hand: $by_hand}
 }
 
 # Installed packages the declared names and groups resolve to.
@@ -142,7 +143,7 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     if $removing { packages-orphans-remove $resolved $dropped | ignore }
     let owned = $resolved ++ (if $removing { [] } else { $dropped })
     ledger-set pkg $owned
-    # the base system bootstrap's pacstrap installs (PACKAGES_DENY) is no one's by hand
+    # what the bootstrap's pacstrap installs (PACKAGES_DENY) is no one's by hand
     let by_hand = ^pacman -Qqe | lines | where $it not-in $owned and not ($it =~ $PACKAGES_DENY)
     if ($by_hand | is-not-empty) { log-info $"installed by hand, not managed: ($by_hand | str join ' ')" }
 }

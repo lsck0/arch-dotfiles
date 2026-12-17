@@ -45,7 +45,7 @@ def answers [line: string]: nothing -> bool {
     (^curl -fs -m $PROBE_TIMEOUT_S -r 0-0 -o /dev/null $probe | complete).exit_code == 0
 }
 
-# Plain-http RFC1918 lab mirror: only on a home link or wg0, never because a foreign network's host answers there.
+# The lab mirror is reached only through the lab, a home link or wg0; anywhere else a probe only waits out its timeout.
 def homelab-reachable [line: string]: nothing -> bool {
     let home = ($HOME_NETWORK | path exists) and (open --raw $HOME_NETWORK | str trim) != ""
     ($home or ($WG_LINK | path exists)) and (answers $line)

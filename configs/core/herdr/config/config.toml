@@ -74,83 +74,83 @@ height = "60%"
 [[keys.command]]
 key = "prefix+shift+n"
 type = "popup"
-command = "direnv exec . rustnet"
+command = "@POPUP@ rustnet"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+shift+s"
 type = "popup"
-command = "direnv exec . lazysql"
+command = "@POPUP@ lazysql"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+d"
 type = "popup"
-command = "direnv exec . lazydocker"
+command = "@POPUP@ lazydocker"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+g"
 type = "popup"
-command = "direnv exec . gh-dash"
+command = "@POPUP@ gh-dash"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+j"
 type = "popup"
-command = "direnv exec . lazyjj"
+command = "@POPUP@ lazyjj"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+shift+j"
 type = "popup"
-command = "direnv exec . sh -c 'lazyjournal -T \"$(date +%:z)\"'"
+command = "@POPUP@ lazyjournal -T \"$(date +%:z)\""
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+k"
 type = "popup"
-command = "direnv exec . k9s"
+command = "@POPUP@ k9s"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+m"
 type = "popup"
-command = "direnv exec . $DOTFILES/scripts/toggles/menu.nu --fzf"
+command = "@POPUP@ $DOTFILES/scripts/toggles/menu.nu --fzf"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+n"
 type = "popup"
-command = "direnv exec . netscanner"
+command = "@POPUP@ netscanner"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+p"
 type = "popup"
-command = "direnv exec . btop"
+command = "@POPUP@ btop"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+t"
 type = "popup"
-command = "direnv exec . taskwarrior-tui"
+command = "@POPUP@ taskwarrior-tui"
 width = "90%"
 height = "90%"
 
 [[keys.command]]
 key = "prefix+z"
 type = "popup"
-command = "direnv exec . zsh"
+command = "@POPUP@ zsh"
 width = "90%"
 height = "90%"

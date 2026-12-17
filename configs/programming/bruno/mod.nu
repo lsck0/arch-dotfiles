@@ -6,9 +6,8 @@ export const meta = {packages: {pacman: [bruno-bin bruno-cli]}}
 def preferences []: nothing -> record {
     let file = xdg config bruno preferences.json
     let current = try { open $file } catch { {} }
-    let installed = package-version bruno-bin
     # declared every run: a key declared only while missing is dropped, and so deleted, by the next run
-    let seen = $current.preferences?.onboarding?.lastSeenVersion? | default $installed
+    let seen = $current.preferences?.onboarding?.lastSeenVersion? | default (package-version bruno-bin)
     let seen = if $seen == null { [] } else { [(json-set [preferences onboarding lastSeenVersion] $seen)] }
 
     json-merge $file ([

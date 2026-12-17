@@ -43,17 +43,17 @@ const DBUS_SERVICE = "org.kde.kdeconnect.service"
 const DBUS_RELOAD = [busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig]
 const DEVICES_PATH = "/modules/kdeconnect/devices"
 
-# a running daemon keeps a device's plugins loaded until told to reload them; a stopped one reads the config on start
+# a running daemon keeps a device's plugins loaded until told to reload them; a stopped one reads the config on start.
+# The id is the phone's own, so it reaches sh as an argument, never as script text.
 def device-plugins-reload [id: string]: nothing -> list<string> {
-    let call = $"busctl --user --auto-start=no call org.kde.kdeconnect ($DEVICES_PATH)/($id) org.kde.kdeconnect.device reloadPlugins"
-    [sh -c $"! busctl --user --auto-start=no status org.kde.kdeconnect >/dev/null 2>&1 || ($call)"]
+    let script = '! busctl --user --auto-start=no status org.kde.kdeconnect >/dev/null 2>&1 || exec busctl --user --auto-start=no call org.kde.kdeconnect "$0" org.kde.kdeconnect.device reloadPlugins'
+    [sh -c $script $"($DEVICES_PATH)/($id)"]
 }
 
 export def link [cfg: record] {
     let config = xdg config kdeconnect
     let trusted = $config | path join trusted_devices
 
-    # one section per paired device
     let ids = if ($trusted | path exists) {
         ini-rows (open --raw $trusted) | get section | uniq | where $it != ""
     } else { [] }

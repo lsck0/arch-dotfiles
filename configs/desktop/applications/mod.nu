@@ -36,7 +36,7 @@ const NEWT_COLORS = [
 ]
 # need KWin: shown in the plasma session only
 const KWIN_ONLY = [org.kde.spectacle]
-# caido keeps the 8080 stirling-pdf defaults to
+# stirling-pdf's default 8080 is caido's
 const STIRLING_PORT = 8090
 const APPS = "config/apps.nuon"
 

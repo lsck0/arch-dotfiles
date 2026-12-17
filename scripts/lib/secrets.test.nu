@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Only an existing file without git-crypt's header is plaintext; live state the repo never seeded fails the seed guard.
-use secrets.nu [secret-is-plaintext secret-path secret-seed-guard secret-seed-mark secrets-keys-chmod]
+use secrets.nu [secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark secrets-keys-chmod]
 use std/assert
 
 const GITCRYPT_BLOB = 0x[00 47 49 54 43 52 59 50 54 00 9a 3c]
@@ -82,9 +82,19 @@ def chmod-cases [work: path]: nothing -> nothing {
     secrets-keys-chmod ($work | path join absent)
 }
 
+def generate-cases [work: path]: nothing -> nothing {
+    let file = $work | path join generated sub login.env
+    secret-file-generate $file {|password| $"PASS=($password)\n" }
+    let text = open --raw $file
+    assert ($text =~ '^PASS=[0-9a-f]{48}\n$') $"a 48 hex password in render's text: ($text | to nuon)"
+    assert equal (mode $file) "600" "the generated file"
+    secret-file-generate $file {|password| "other\n" }
+    assert equal (open --raw $file) $text "an existing file stays"
+}
+
 def main []: nothing -> nothing {
     let work = mktemp --directory
-    let outcome = try { plaintext-cases $work; seed-cases $work; path-cases; chmod-cases $work; null } catch {|e| $e }
+    let outcome = try { plaintext-cases $work; seed-cases $work; path-cases; chmod-cases $work; generate-cases $work; null } catch {|e| $e }
     rm --recursive --force $work
     if $outcome != null { error make $outcome }
 }

@@ -135,10 +135,9 @@ config.set("content.local_content_can_access_remote_urls", True, _startpage)
 # explicit: once the page has a per-url setting, qtwebengine drops this default and links.js never loads
 config.set("content.local_content_can_access_file_urls", True, _startpage)
 
-_ddg = "https://duckduckgo.com/?q={}"
 c.url.searchengines = {
     "DEFAULT": "@SEARCH@",
-    "ddg": _ddg,
+    "ddg": "https://duckduckgo.com/?q={}",
     "g": "https://www.google.com/search?q={}",
     "ap": "https://archlinux.org/packages/?q={}",
     "aur": "https://aur.archlinux.org/packages?K={}",

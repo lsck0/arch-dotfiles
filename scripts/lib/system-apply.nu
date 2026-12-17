@@ -321,14 +321,17 @@ def "main apply" [sha: string, stage: string, run?: string, --unattended, --forc
     exit (stages-exit $rows.code)
 }
 
-# set <target> <json value> [--default]: a machine option or platform key into root's file; value is a positional (argv)
-def "main set" [target: string, value: string, --default]: nothing -> nothing {
+# set <target> [--default], the json value on stdin: a machine option or platform key into root's file. Not argv: nu
+# refuses a bare true, false, null or -5 there before main runs.
+def "main set" [target: string, --default]: nothing -> nothing {
     let repo = repo-guard
     locked
     run-open "system set"
 
     let ok = try {
-        let module = root-store $repo $target (if $default { null } else { $value | from json }) $default
+        # read only under the lock: the re-exec hands stdin on, so the first process leaves it unread
+        let value = if $default { null } else { ^cat | from json }
+        let module = root-store $repo $target $value $default
         log-info $"set ($target)"
 
         if $module == null { true } else {
@@ -391,7 +394,7 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     for id in (phase-ids $ctx early) { if not (module-system $ctx $id --packages-unchecked) { exit $EXIT_ABORTED } }
     # a power cut mid-transaction leaves the lock, and every retry boot would fail on it
     if ($PACMAN_LOCK | path exists) and not (process-running pacman) { rm --force $PACMAN_LOCK }
-    let declared = modules-packages $repo $ctx.modules $ctx.platform
+    let declared = modules-packages $ctx.modules $ctx.platform
 
     # at a terminal a lab outage skips the packages now, not after DOWNLOAD_TRIES warnings; unattended waits it out
     if not $unattended and not $offline and $ctx.platform.facts.homelab? == true and (mirror-silent) {
@@ -524,7 +527,7 @@ def "main packages" [--yes, --unattended]: nothing -> nothing {
 
 def packages-run [repo: path, yes: bool]: nothing -> nothing {
     let ctx = pipeline-load $repo system
-    let declared = modules-packages $repo $ctx.modules $ctx.platform
+    let declared = modules-packages $ctx.modules $ctx.platform
 
     if ($declared.incomplete | is-not-empty) {
         error make {msg: $"not removing anything, these modules declare no packages right now: ($declared.incomplete | str join ' ')"}

@@ -19,6 +19,9 @@ BorderSurface {
   property bool focusable: false
   property bool focused: activeFocus
   property bool bordered: false
+  // destructive: clicked fires only once a press armed it and Y/ENTER or a second click confirmed (ConfirmArm)
+  property bool confirm: false
+  readonly property bool armed: arm.armed
 
   property color foreground: variant === "action" || variant === "chip" ? Colors.menu.text : Colors.foreground
   property color background: "transparent"
@@ -50,10 +53,20 @@ BorderSurface {
   readonly property color _dangerText: isChip && danger ? Colors.textOnFill(Colors.urgent, Util.alpha(Colors.urgent, _dangerHotFillAlpha)) : foreground
   readonly property bool _showFocusRing: (focusable || isAction) && activeFocus
 
+  function press(event) {
+    if (!root.confirm) root.clicked()
+    else if (!event || !event.isAutoRepeat) arm.press(event !== null)
+  }
+
+  ConfirmArm { id: arm; onConfirmed: root.clicked() }
+  onConfirmChanged: arm.armed = false
+  onActiveFocusChanged: if (!activeFocus) arm.armed = false
+
   activeFocusOnTab: focusable
-  Keys.onReturnPressed: if (focusable) root.clicked()
-  Keys.onEnterPressed: if (focusable) root.clicked()
-  Keys.onSpacePressed: if (focusable) root.clicked()
+  Keys.onReturnPressed: function(event) { if (focusable) root.press(event) }
+  Keys.onEnterPressed: function(event) { if (focusable) root.press(event) }
+  Keys.onSpacePressed: function(event) { if (focusable) root.press(event) }
+  Keys.onPressed: function(event) { arm.answer(event) }
 
   leftPadding: horizontalPadding
   rightPadding: horizontalPadding
@@ -64,7 +77,6 @@ BorderSurface {
   implicitHeight: isIcon ? size
     : isAction || isChip ? Style.row.control
     : row.implicitHeight + (verticalPadding + _reservedBorder) * 2
-  radius: Style.shape.data
   opacity: enabled ? 1 : (isAction || isChip ? Style.emphasis.disabled : 1)
 
   readonly property var _focusBorderSpec: Border.controlSpec("focus", root.foreground, root.accent)
@@ -85,7 +97,7 @@ BorderSurface {
     : _showFocusRing ? _focusBorderSpec
     // a pointer hover is the fill alone; the keyboard cursor also takes the outline, so it reads without a pointer
     : (hasCursor && enabled || hot && bordered) && (isPlain || bordered) ? _hoverBorderSpec
-    : selected && isPlain ? (Style.selectedBorderWidth > 0 ? _selectedBorderSpec : (bordered ? _normalBorderSpec : Border.none()))
+    : selected && isPlain ? _selectedBorderSpec
     : bordered ? _normalBorderSpec
     : Border.none()
 
@@ -118,7 +130,7 @@ BorderSurface {
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)
 
   // a selected chip is marked like an on PanelRow: its fill and a bar on the left edge, no outline
-  SelectedMark { visible: root.isChip && root.selected; foreground: root.foreground; accent: root.accent }
+  SelectedMark { visible: root.isChip && root.selected; accent: root.accent }
 
   PanelToolTip {
     visible: root.tooltipText !== "" && mouseArea.containsMouse
@@ -148,7 +160,7 @@ BorderSurface {
       width: root.isChip ? Math.min(implicitWidth, root.width - Style.spacing.xs * 2) : implicitWidth
       horizontalAlignment: Text.AlignHCenter
       elide: root.isChip ? Text.ElideRight : Text.ElideNone
-      text: root.isAction ? "[ " + root.text + " ]" : root.text
+      text: root.isAction ? "[ " + root.text + (root.armed ? "?" : "") + " ]" : root.text + (root.armed ? "?" : "")
       color: root._textColor
       font.family: root.fontFamily
       font.pixelSize: root.fontSize
@@ -171,7 +183,7 @@ BorderSurface {
       // a chip keeps the keyboard focus where it was, its ring only follows the keyboard
       if (root.focusable && !root.isChip) root.forceActiveFocus()
       if (mouse.button === Qt.RightButton) root.rightClicked()
-      else root.clicked()
+      else root.press(null)
     }
   }
 }

@@ -47,7 +47,7 @@ Label {
     font.pixelSize: root.font.pixelSize
   }
 
-  // the glow as an outline, as Hero's live number and the OSD do: a blur layer per header cost a texture each
+  // the glow as an outline, as Hero's live number and the OSD do: a blur layer per header costs a texture each
   style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
   styleColor: Util.alpha(Style.fx.glowColor, 0.35)
 }

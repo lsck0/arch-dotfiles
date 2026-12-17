@@ -71,7 +71,6 @@ QtObject {
 
   function ago(minutes) { return span(minutes) + " ago" }
 
-  // a count with its noun: 1 reminder, 2 reminders
   function count(n, noun) { return n + " " + noun + (Number(n) === 1 ? "" : "s") }
 
   readonly property real bytesPerMib: 1024 * 1024
@@ -141,7 +140,6 @@ QtObject {
       .concat(glyph ? ["-h", "string:lsck0-glyph:" + glyph] : [], ["--", title, body]))
   }
 
-  // a key event's text that types one visible character
   function printable(text) { return !!text && text.length === 1 && text.charCodeAt(0) >= 32 && text.charCodeAt(0) !== 127 }
 
   // the readline and vim chords a list takes beside the arrows: Ctrl+N or Ctrl+J down, Ctrl+P or Ctrl+K up

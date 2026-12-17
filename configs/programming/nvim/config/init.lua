@@ -39,10 +39,7 @@ if lazy_missing then
     end
 
     if vim.v.shell_error ~= 0 then
-        vim.api.nvim_echo({
-            { "Failed to clone lazy.nvim:\n", "ErrorMsg" },
-            { out, "WarningMsg" },
-        }, true, {})
+        vim.api.nvim_echo({ { "Failed to clone lazy.nvim:\n", "ErrorMsg" }, { out, "WarningMsg" } }, true, {})
 
         -- headless (dot's prefetch) has no key to press: waiting for one hangs it forever
         if #vim.api.nvim_list_uis() > 0 then
@@ -57,11 +54,7 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
-    spec = {
-        { "nvim-lua/plenary.nvim" },
-        { import = "plugins" },
-        { import = "languages" },
-    },
+    spec = { { "nvim-lua/plenary.nvim" }, { import = "plugins" }, { import = "languages" } },
     -- dot's plan-time probes set vim.g.dot_probe (--cmd): never clone missing plugins as a side effect of planning
     install = { missing = not vim.g.dot_probe },
 })

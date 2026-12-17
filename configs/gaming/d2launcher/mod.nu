@@ -120,9 +120,6 @@ def wine-fetch-decl []: nothing -> list<record> {
     fetch-file $WINE_URL $WINE_SHA256 (vendor-dir | path join bin wine) --extract $WINE_TOP
 }
 
-# Whether wine is there or arrives with this apply: fetched into dot's own vendor dir, or in the owner's NAS copy.
-def wine-ready [source: any]: nothing -> bool { (wine-bin | path exists) or (vendor-own) or $source != null }
-
 # lutris prefixes first, then ~/sync/games/d2 (a fresh install has no lutris entry)
 def lod-detect []: nothing -> any {
     let games = xdg data lutris games
@@ -204,10 +201,12 @@ export def link [cfg: record] {
             Name: "Median XL", Icon: ($dir | path join res icon.svg), Exec: $'"($script)"', Type: Application
             Terminal: false, StartupWMClass: zenity
         })
-        (if $base != null and (wine-ready $source) { [(vanilla-decls $cfg $base) (s14-decls $cfg $base) (s3-decls $cfg $base)] })
+        # wine is there or arrives with this apply: fetched into dot's own vendor dir, or in the owner's NAS copy
+        (if $base != null and ((wine-bin | path exists) or $own or $source != null) {
+            [(vanilla-decls $cfg $base) (s14-decls $cfg $base) (s3-decls $cfg $base)]
+        })
     ]
 }
-
 
 # The environment every wine call of this module runs under: no window system, no debug output.
 def wine-env [prefix: path]: nothing -> record {
@@ -259,9 +258,7 @@ def save-path-decl [prefix: path, save: path]: nothing -> record {
 }
 
 # A windows path in the prefix's Z: drive, with the trailing separator diablo ii wants.
-def z-path [dir: path]: nothing -> string {
-    $"Z:($dir | str replace --all '/' '\')\\"
-}
+def z-path [dir: path]: nothing -> string { $"Z:($dir | str replace --all '/' '\')\\" }
 
 def save-path-set [prefix: path, save: path]: nothing -> bool {
     let reg = $prefix | path join user.reg
@@ -292,7 +289,6 @@ def vanilla-decls [cfg: record, base: path]: nothing -> list {
         })
     ]
 }
-
 
 # project diablo 2's dll checks that its own dir sits inside a lord of destruction install, hence PD2_DIR in the tree
 def season-launcher [cfg: record, season: record, exe: string, id: string, title: string, comment: string]: nothing -> list<record> {
@@ -331,7 +327,6 @@ def s3-decls [cfg: record, base: path]: nothing -> list {
     ]
 }
 
-
 # Every key, or the script appends the missing ones.
 def config []: nothing -> string {
     [
@@ -353,29 +348,18 @@ def parse-wxh [text: string]: nothing -> record {
     $text | parse "{w}x{h}" | get 0 | {w: ($in.w | into int), h: ($in.h | into int)}
 }
 
-def resolution [cfg: record]: nothing -> record {
-    let text = $cfg.resolution | default ($RESOLUTION_FALLBACK | get --optional ($env.FORM_FACTOR? | default desktop)
-        | default $RESOLUTION_FALLBACK.desktop)
-    parse-wxh $text
-}
-
 # Height a multiple of 12 (4:3 sides whole and even); with no monitor answering, gamescope.sh's size stays.
 def render-size [cfg: record]: nothing -> record {
-    if $cfg.render_size != null {
-        return (parse-wxh $cfg.render_size)
-    }
-
+    if $cfg.render_size != null { return (parse-wxh $cfg.render_size) }
     let script = home-dir | path join gamescope.sh
 
     let kept = if $cfg.resolution == null and ($script | path exists) {
         open --raw $script | parse --regex 'gamescope -w (?<w>\d+) -h (?<h>\d+)' | get --optional 0
     }
 
-    if $kept != null {
-        return {w: ($kept.w | into int), h: ($kept.h | into int)}
-    }
-
-    let h = (resolution $cfg).h | $in - ($in mod 12)
+    if $kept != null { return (parse-wxh $"($kept.w)x($kept.h)") }
+    let fallback = $RESOLUTION_FALLBACK | get --optional ($env.FORM_FACTOR? | default desktop) | default $RESOLUTION_FALLBACK.desktop
+    let h = (parse-wxh ($cfg.resolution | default $fallback)).h | $in - ($in mod 12)
     {w: ($h // 3 * 4), h: $h}
 }
 
@@ -436,9 +420,7 @@ export def vendor-copy [source: string]: nothing -> nothing {
 def save-live []: nothing -> path { prefix-dir | path join drive_c users steamuser AppData Roaming MedianXL save }
 def save-synced []: nothing -> path { games-dir | path join Save-MedianXL }
 
-export def save-link []: nothing -> nothing {
-    sync-link (save-live) (save-synced) d2launcher --same
-}
+export def save-link []: nothing -> nothing { sync-link (save-live) (save-synced) d2launcher --same }
 
 # The launcher asks for the game dir only while bin/diablo2 is missing, so an empty one cannot start.
 export def game-seed [base: string]: nothing -> nothing {
@@ -492,10 +474,7 @@ export def mxl-install []: nothing -> nothing {
 
             do { cd $tmp; ^zip -q -r -0 $"($zip).part" . }
             mv $"($zip).part" $zip
-        } catch {|e|
-            rm -rf $tmp
-            error make $e
-        }
+        } catch {|e| rm -rf $tmp; error make $e }
 
         rm -rf $tmp
     }

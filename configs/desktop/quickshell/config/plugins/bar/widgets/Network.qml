@@ -41,11 +41,6 @@ BarWidget {
     onChanged: function(state) { if (state !== value) root.runToggle(toggle, "set", state) }
   }
 
-  // a password, identity or pairing code: while it has focus the panel stays pinned
-  component SecretField: TextField {
-  }
-
-  // one toggle as a chip, lit while it is on
   component RadioChip: Button {
     property string toggle: ""
     variant: "chip"
@@ -104,7 +99,6 @@ BarWidget {
   property string connectSsid: ""
   readonly property string connectingSsid: connectProc.running ? connectSsid : ""
   property string connectError: ""
-  property bool passwordFocused: false
 
   // bluez through Quickshell.Bluetooth; the section shows only while the default adapter is powered
   readonly property BluetoothAdapter btAdapter: Bluetooth.defaultAdapter // qmllint disable unresolved-type
@@ -242,7 +236,7 @@ BarWidget {
     if (connectProc.running) return
     root.connectSsid = ssid
     root.connectError = ""
-    connectProc.command = [Paths.barWidget("network-wifi.nu"), "connect", ssid]
+    connectProc.command = [Paths.barWidget("network-wifi.nu"), "connect", "--", ssid]
     connectProc.stdinEnabled = true
     connectProc.running = true
     connectProc.write((password || "") + "\n" + (identity || "") + "\n")
@@ -474,7 +468,7 @@ BarWidget {
     id: panel
     anchorWidget: root
     onOpened: root.panelOpened()
-    pinned: root.passwordFocused || !!BluetoothAgent.request
+    pinned: !!BluetoothAgent.request
     title: "NETWORK"
     implicitWidth: Style.panelWidth.normal
 
@@ -514,7 +508,6 @@ BarWidget {
         width: content.width
         spacing: Style.spacing.xs
 
-        // one sample draws no line, only an empty box
         StatRow { label: "rx"; value: root.speedText(root.detailsRxKbps) }
         Sparkline { width: parent.width; height: Style.space(30); values: root.rxHist }
 
@@ -576,7 +569,7 @@ BarWidget {
               leftPadding: Style.spacing.sm
               bottomPadding: Style.spacing.xs
 
-              SecretField {
+              TextField {
                 id: idInput
                 width: parent.width - parent.leftPadding
                 placeholderText: "user@university.edu"
@@ -590,7 +583,7 @@ BarWidget {
               spacing: Style.spacing.xs
               leftPadding: Style.spacing.sm
 
-              SecretField {
+              TextField {
                 id: pwInput
                 width: parent.width - parent.leftPadding - connectButton.width - parent.spacing
                 password: true
@@ -664,7 +657,7 @@ BarWidget {
             spacing: Style.spacing.xs
             leftPadding: Style.spacing.sm
 
-            SecretField {
+            TextField {
               id: btCodeInput
               visible: root.btRequestInput
               width: parent.width - parent.leftPadding - btAccept.width - btReject.width - parent.spacing * 2
@@ -828,7 +821,7 @@ BarWidget {
         toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
 
-      // one chip per radio, lit while it is on: four toggle rows took a row each; a radio the machine lacks has none
+      // one chip per radio, lit while it is on; a radio the machine lacks has none
       Flow {
         id: radios
         width: content.width

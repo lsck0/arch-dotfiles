@@ -62,14 +62,10 @@ def claude-dir []: nothing -> path {
     | get 0? | default ($nu.home-dir | path join .claude)
 }
 
-# push stamp under XDG state; only its mtime is read, to tell whether usage changed since the last post
-def push-stamp []: nothing -> path {
-    xdg state trmnl-claude last-push
-}
+# only its mtime is read, to tell whether usage changed since the last post
+def push-stamp []: nothing -> path { xdg state trmnl-claude last-push }
 
-def limits-cache []: nothing -> path {
-    xdg state trmnl-claude limits.nuon
-}
+def limits-cache []: nothing -> path { xdg state trmnl-claude limits.nuon }
 
 def tokens-format [n: int]: nothing -> string {
     if $n >= 1_000_000_000 { $"($n / 1_000_000_000 | into string --decimals 1)B" } else if $n >= 1_000_000 {
@@ -399,10 +395,8 @@ def plugin-post [payload: record]: nothing -> nothing {
         exit 1
     }
 
-    let stamp = push-stamp
-    mkdir ($stamp | path dirname)
-
-    touch $stamp
+    mkdir (push-stamp | path dirname)
+    touch (push-stamp)
 }
 
 # Post this machine's Claude Code usage to the TRMNL plugin (--dry-run prints the payload instead).
@@ -436,8 +430,8 @@ def "main changed" []: nothing -> nothing {
                 0
             } else {
                 let dirs = [projects sessions] | each {|d| $claude | path join $d } | where ($it | path exists)
-                let files = $dirs | each {|d| glob ($d | path join "**" "*") } | flatten
-                if ($files | is-not-empty) and (ls --all --directory ...$files | any { $in.modified > $at }) { 0 } else { 1 }
+                let newer = if ($dirs | is-empty) { "" } else { ^find ...$dirs -newer $pushed -print -quit | str trim }
+                if $newer != "" { 0 } else { 1 }
             }
         }
     } catch {|e|

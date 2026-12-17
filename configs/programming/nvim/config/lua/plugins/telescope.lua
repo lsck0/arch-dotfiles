@@ -57,9 +57,7 @@ return {
                 },
                 -- find_files previews through the grep previewer, which titles itself "Grep Preview"
                 pickers = { find_files = { preview_title = "File Preview" } },
-                extensions = {
-                    fzf = {},
-                },
+                extensions = { fzf = {} },
             })
 
             require("telescope").load_extension("fzf")

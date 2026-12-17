@@ -139,7 +139,8 @@ Singleton {
   // the switch to second ticks looks one minute tick ahead, since nowSec only moves when this timer fires
   Timer {
     interval: root.overlayOpen || root.pomoTicking || root.soonestReminderS - 60 < root.secondsShownBelowS ? 1000 : 60000
-    running: root.overlayOpen || root.pomoTicking || root.reminderList.length > 0
+    // a fired reminder may linger in the index: only a future one keeps the clock going
+    running: root.overlayOpen || root.pomoTicking || root.soonestReminderS < Infinity
     repeat: true
     triggeredOnStart: true
     onTriggered: root.tick()

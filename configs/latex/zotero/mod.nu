@@ -1,11 +1,10 @@
 use module.nu *
 use proc.nu [wait-until]
+use ../../base/nftables/mod.nu [devtools-guard]
 
 export const meta = {packages: {pacman: [zotero uv]}}
 
-export const options = {
-    mcp: {type: bool, default: true, doc: "Register zotero-mcp with the coding agents; off, no agent session starts its server", label: "MCP server"}
-}
+export const options = {mcp: $MCP_OPTION}
 
 const ZOTERO_HOME = ".zotero/zotero"
 # MCP_FROZEN cuts off its deps (mcp-uvx); bump both together
@@ -17,7 +16,8 @@ const BBT_SHA256 = "a5f1d2baf8ff42c85761b7a3d8f6799ffc306f082e8024d5b83ce80e8592
 const BBT_ID = "better-bibtex@iris-advies.com"
 const BBT_TRANSLATOR_BIBTEX = "ca65189f-8815-4afe-8c8b-8c7c15f0edca"
 const ZOTERO_USER_LIBRARY_ID = 1
-const ZOTERO_SERVER = "http://127.0.0.1:23119"
+const ZOTERO_PORT = 23119
+const ZOTERO_SERVER = $"http://127.0.0.1:($ZOTERO_PORT)"
 const BBT_READY = $"($ZOTERO_SERVER)/better-bibtex/cayw?probe=true"
 const BBT_EXPORT = $"($ZOTERO_SERVER)/better-bibtex/export/library?/($ZOTERO_USER_LIBRARY_ID)/library.bibtex"
 const PROFILE_TIMEOUT_S = 20
@@ -70,6 +70,12 @@ export def link [cfg: record] {
                 --gate {probe: ($ZOTERO_SERVER | str replace "http://" ""), app: Zotero})
         })
     ]
+}
+
+# the local API and Better BibTeX export the whole library unauthenticated: fw-devtools (base/nftables) keeps every
+# uid but the desktop owners' off it
+export def system [cfg: record] {
+    devtools-guard zotero $ZOTERO_PORT
 }
 
 def bbt-ready []: nothing -> bool {

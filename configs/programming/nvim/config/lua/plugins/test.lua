@@ -73,12 +73,8 @@ return {
             patch_rust_test_binary()
             require("neotest").setup({
                 adapters = {
-                    require("neotest-rust")({
-                        dap_adapter = "codelldb",
-                    }),
-                    require("neotest-python")({
-                        dap = { justMyCode = false },
-                    }),
+                    require("neotest-rust")({ dap_adapter = "codelldb" }),
+                    require("neotest-python")({ dap = { justMyCode = false } }),
                     require("neotest-vitest"),
                 },
             })

@@ -8,6 +8,8 @@ const KEYS_PUBLIC = ['*.pub' '*public*']
 const SECRET_KINDS = [keys state]
 # in a dir the repo seeded from secrets: a backup from it carries no unseeded live state over the repo's
 export const SECRET_SEED_MARKER = ".from-secrets"
+# a generated password's random bytes, 48 hex characters
+const SECRET_GENERATE_BYTES = 24
 
 # Whether the bytes are a locked git-crypt blob (those start with "\0GITCRYPT").
 export def secret-bytes-locked []: binary -> bool {
@@ -55,6 +57,14 @@ export def secrets-keys-chmod [secrets: path]: nothing -> nothing {
 export def secret-path [kind: string, app: string, ...parts: string]: nothing -> path {
     if $kind not-in $SECRET_KINDS { error make {msg: $"secret-path: ($kind) is none of ($SECRET_KINDS | str join ', ')"} }
     $env.DOTFILES | path join configs secrets $kind $app ...$parts
+}
+
+# A new file of render's text around a random password, 0600 before the password lands; an existing one stays.
+export def secret-file-generate [file: path, render: closure]: nothing -> nothing {
+    if ($file | path exists) { return }
+    mkdir ($file | path dirname)
+    ^install -m 600 /dev/null $file
+    do $render (^openssl rand -hex $SECRET_GENERATE_BYTES | str trim) | save --force $file
 }
 
 # Marks dir as seeded from secrets, which lets secret-seed-guard pass its backups.

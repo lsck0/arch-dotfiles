@@ -23,8 +23,15 @@ def main [...names: string, --options] {
         let toggle = $parsed | default {name: $name, label: $name, state: error, text: error, states: [], on: false, available: true}
 
         if $options and (open --raw $script | str contains $OPTIONS_VERB) {
-            let rows = ^$script options | complete
-            $toggle | insert options (if $rows.exit_code == 0 { $rows.stdout | from json } else { [] })
+            # raised like the get reply: a broken options verb marks this toggle, never the whole list
+            let rows = try { ^$script options | complete } catch {|err| {exit_code: 127, stdout: "", stderr: $err.msg} }
+            let parsed = if $rows.exit_code == 0 { try { $rows.stdout | from json } catch { null } }
+            let stderr_last = $rows.stderr | str trim | lines | last 1
+            let error = if $parsed != null { null } else if $rows.exit_code == 0 { "options printed no JSON" } else if ($stderr_last | is-empty) {
+                $"options exited ($rows.exit_code)"
+            } else { $stderr_last.0 }
+
+            $toggle | insert options ($parsed | default []) | insert options_error $error
         } else {
             $toggle
         }

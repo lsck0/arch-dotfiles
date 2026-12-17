@@ -12,7 +12,7 @@ const MCP_BIN = "kubernetes-mcp-server"
 export def link [cfg: record] {
     let kubeconfig = $env.KUBECONFIG? | default ($nu.home-dir | path join .kube config) | split row ":" | first
     let prefix = xdg data $MCP_PREFIX
-    let wanted = ($kubeconfig | path exists) and (which npm | is-not-empty)
+    let wanted = ($kubeconfig | path exists) and (command-exists npm)
 
     let mcp = if $wanted {
         {type: stdio, command: ($prefix | path join node_modules .bin $MCP_BIN), args: [--read-only], env: {OTEL_SDK_DISABLED: "true"}}

@@ -90,7 +90,6 @@ BorderSurface {
 
   implicitWidth: root.isRow ? Style.panelWidth.normal : Style.space(420)
   implicitHeight: mainColumn.implicitHeight + edge * 2
-  radius: Style.shape.data
   color: isRow && activeFocus ? Style.focusFill
     : isRow && hovered ? Style.hoverFill
     : "transparent"
@@ -119,7 +118,6 @@ BorderSurface {
     anchors.verticalCenter: parent.verticalCenter
     width: Style.space(2)
     height: parent.height - (root.isRow ? Style.space(8) : (root.edge + Style.fx.bracketLen + Style.spacing.xs) * 2)
-    radius: Style.shape.data
     color: Colors.urgent
   }
 
@@ -295,7 +293,6 @@ BorderSurface {
       Layout.bottomMargin: Style.spacing.md
       implicitHeight: Style.spacing.xxs
       visible: !root.isRow && root.segmentsLeft > 0
-      radius: Style.shape.data
       color: Util.alpha(gaugeFill.color, Style.emphasis.disabled * 0.5)
 
       Rectangle {

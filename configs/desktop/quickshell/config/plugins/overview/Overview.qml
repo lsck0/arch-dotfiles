@@ -174,7 +174,6 @@ Item {
 
           width: panel.tileWidth
           height: Math.round(panel.tileWidth * outH / outW)
-          radius: Style.shape.data
           opacity: panel.boot.rowOpacity(index)
           color: Colors.panelFill
           // a resting tile is its dimmed preview alone; the border marks the selection

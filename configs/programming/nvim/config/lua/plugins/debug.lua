@@ -13,10 +13,7 @@ local DAP_SIGNS = {
 return {
     {
         "mfussenegger/nvim-dap",
-        dependencies = {
-            "rcarriga/nvim-dap-ui",
-            "theHamsta/nvim-dap-virtual-text",
-        },
+        dependencies = { "rcarriga/nvim-dap-ui", "theHamsta/nvim-dap-virtual-text" },
         cmd = { "DapToggleBreakpoint", "DapContinue", "DapStepOver", "DapStepInto", "DapStepOut", "DapTerminate" },
         init = function()
             local tunnels = {}
@@ -97,11 +94,7 @@ return {
                             { id = "watches", size = 0.25 },
                         },
                     },
-                    {
-                        position = "bottom",
-                        size = 10,
-                        elements = { { id = "repl", size = 1.0 } },
-                    },
+                    { position = "bottom", size = 10, elements = { { id = "repl", size = 1.0 } } },
                 },
             })
 
@@ -189,11 +182,9 @@ return {
                     stopAtBeginningOfMainSubprogram = true,
                 },
             }, native_attach)
-            dap.configurations.cpp = dap.configurations.c
-            dap.configurations.asm = dap.configurations.c
-            dap.configurations.nim = dap.configurations.c
-            dap.configurations.odin = dap.configurations.c
-            dap.configurations.zig = dap.configurations.c
+            for _, ft in ipairs({ "cpp", "asm", "nim", "odin", "zig" }) do
+                dap.configurations[ft] = dap.configurations.c
+            end
 
             -- runs in dap's coroutine; the binary comes from cargo's artifact list (workspace members, target-dir)
             local function cargo_build_binary()
@@ -292,12 +283,7 @@ return {
                         return { host = "127.0.0.1", port = input_port("5678")() }
                     end,
                     pathMappings = function()
-                        return {
-                            {
-                                localRoot = vim.fn.getcwd(),
-                                remoteRoot = vim.fn.input("Remote root: ", "/"),
-                            },
-                        }
+                        return { { localRoot = vim.fn.getcwd(), remoteRoot = vim.fn.input("Remote root: ", "/") } }
                     end,
                     justMyCode = false,
                 },
@@ -345,12 +331,7 @@ return {
             end
 
             dap.configurations.java = {
-                {
-                    name = "Launch main class",
-                    type = "java",
-                    request = "launch",
-                    cwd = "${workspaceFolder}",
-                },
+                { name = "Launch main class", type = "java", request = "launch", cwd = "${workspaceFolder}" },
                 {
                     name = "Attach to JDWP port (remote)",
                     type = "java",
@@ -366,10 +347,7 @@ return {
                 type = "server",
                 host = "127.0.0.1",
                 port = "${port}",
-                executable = {
-                    command = "node",
-                    args = { js_debug_server, "${port}", "127.0.0.1" },
-                },
+                executable = { command = "node", args = { js_debug_server, "${port}", "127.0.0.1" } },
             }
 
             -- the types .vscode/launch.json names; js-debug serves node only under its own pwa-node type
@@ -418,11 +396,5 @@ return {
         end,
     },
 
-    {
-        "leoluz/nvim-dap-go",
-        ft = "go",
-        dependencies = { "mfussenegger/nvim-dap" },
-        main = "dap-go",
-        opts = {},
-    },
+    { "leoluz/nvim-dap-go", ft = "go", dependencies = { "mfussenegger/nvim-dap" }, main = "dap-go", opts = {} },
 }

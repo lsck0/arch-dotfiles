@@ -36,7 +36,9 @@ const SECRET_READS_HOME = [
     ".ssh/id_*" ".gnupg/**" ".config/sops/age/**" ".config/gh/**" ".config/rclone/**" ".config/containers/auth.json"
     ".docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
     ".config/task/sync.taskrc" ".config/task/calendar.env" ".config/obs-studio/basic/profiles/*/service.json"
-    ".netrc" ".pgpass" ".local/share/pgpass" ".claude/.credentials.json" ".hermes/.env" ".hermes/**/.env"
+    ".netrc" ".pgpass" ".local/share/pgpass" ".kube/config" ".local/state/homelab/read-login" ".claude/.credentials.json"
+    ".hermes/.env" ".hermes/**/.env" ".local/state/syncthing/key.pem" ".local/state/syncthing/https-key.pem"
+    ".local/state/syncthing/config.xml" ".local/share/caido/secrets.db*"
     # base/xdg's link target of ~/.hermes
     ".local/share/hermes/.env" ".local/share/hermes/**/.env"
 ]
@@ -48,14 +50,10 @@ const LOOK_FILES = [.claude-plugin/plugin.json hooks/hooks.json hooks/register.t
 
 def look-dir []: nothing -> path { xdg data claude mods wallust-look }
 
-def home [...parts: string]: nothing -> path {
-    $nu.home-dir | path join ...$parts
-}
+def home [...parts: string]: nothing -> path { $nu.home-dir | path join ...$parts }
 
 # Per machine: it holds credentials, so a new machine logs in itself instead of being seeded.
-def backup-dir []: nothing -> path {
-    host-file (secret-path keys claude)
-}
+def backup-dir []: nothing -> path { host-file (secret-path keys claude) }
 
 # `//` is an absolute path in a permission rule, `~/` the home dir.
 def secret-reads-deny []: nothing -> list<string> {
@@ -149,10 +147,10 @@ def account-merge [restore: bool, backup: path]: nothing -> any {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
-    # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
     let wal = xdg cache wal colors.json
 
     [
+        # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
         (json-merge (home .claude settings.json) [(json-set [theme] (if $p.light == "1" { "light" } else { "dark" }))])
         # what the look mod reads at each session start: wal's own background, foreground and sixteen colours
         (file-text (look-dir | path join palette.json) $"(open $wal | select special colors | to json --indent 2)\n" --generated)

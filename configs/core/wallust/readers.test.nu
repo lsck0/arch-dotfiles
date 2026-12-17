@@ -1,38 +1,16 @@
 #!/usr/bin/env -S nu --no-config-file
-# Tools reading a pywal file by convention, unreferenced in the repo: this list keeps its template from looking unused.
+# Keys a tool reading a pywal file by convention requires: checked in its template while the tool is set up.
 
 const REPO = path self ../../..
 const TEMPLATES = path self config/templates/wal
-const WALLUST = path self config/wallust.toml
 
-# reader: who; present: a repo file and a string in it saying it is set up; file: what it reads from ~/.cache/wal
-const READERS = []
-
-# key: a key the reader requires in that file, checked in its template
+# present: a repo file and a string in it saying the reader is set up; key: what it requires in that template
 const KEYS = [
     [reader present needle file key];
     ["pywalfox (desktop/firefox), refuses colors.json without it" configs/desktop/firefox/mod.nu 'pywalfox update' colors.json '"wallpaper":']
 ]
 
-def written []: nothing -> list<string> {
-    let own = ls $TEMPLATES | get name | path basename
-    let targets = open $WALLUST | get templates | values | get target
-        | where ($it | str starts-with "@CACHE@/wal/") | each { path basename }
-    $own ++ $targets
-}
-
 def main [] {
-    let have = written
-
-    let missing = $READERS | where {|r|
-        let path = $REPO | path join $r.present
-        ($path | path exists) and (open --raw $path | str contains $r.needle) and $r.file not-in $have
-    }
-    if ($missing | is-not-empty) {
-        let lines = $missing | each { $"($in.file) for ($in.reader)" } | str join ", "
-        error make {msg: $"readers.test: no wallust template writes ($lines)"}
-    }
-
     let keyless = $KEYS | where {|r|
         let path = $REPO | path join $r.present
         let template = $TEMPLATES | path join $r.file

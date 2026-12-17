@@ -4,7 +4,7 @@
 const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
 use ($LIB | path join log.nu) *
-use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out argv-words]
+use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out argv-words root-runner]
 use ($LIB | path join usage.nu) [die command-table command-help words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
 use ($LIB | path join state.nu) [state-dir module-records SYSTEM_STATE admin]
@@ -66,7 +66,6 @@ prescribes and records it
         2 misuse, or an install given up; 3 done with work pending (a system
         part skipped, a module waiting on its packages); 130 interrupted"
 
-const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 # a mistyped command is offered the one within this many edits
 const COMMAND_TYPO_MAX = 2
 # --wrapped: they take any words
@@ -155,7 +154,7 @@ def "main module remove" [
         # a root-owned options file is stored through root, which already ran the module's system part
         let stored = option-write $mod enable false $machine
         if $machine and "system" in $m.verbs and (admin) and not $stored.system_done { system-part $"($mod).enable" }
-        let declared = modules-packages $REPO ($ctx.modules | where id != $mod) $ctx.platform
+        let declared = modules-packages ($ctx.modules | where id != $mod) $ctx.platform
 
         if ($declared.incomplete | is-not-empty) {
             error make {msg: $"not offering packages for removal, these modules declare none right now: ($declared.incomplete | str join ' ')"}
@@ -176,13 +175,19 @@ def "main module remove" [
         } else if ($only | is-not-empty) {
             print $"packages only ($mod) declares: ($only | str join ' ')"
 
-            if not (system-allowed) {
+            let runner = if (system-allowed) { root-runner } else { null }
+
+            if $runner == null {
                 print $"remove them as root: pacman -Rns ($only | str join ' ')"
-                if (admin) { system-skipped $"packages of ($mod)" false }
+                if (system-allowed) {
+                    system-skipped $"packages of ($mod)" false --why "no terminal or graphical session to ask for root from"
+                } else if (admin) {
+                    system-skipped $"packages of ($mod)" false
+                }
             } else if $yes or (tty-confirm "remove them?") {
                 # what other modules declare stays out of -s, even when it was first pulled in as a dependency
-                if ($others | is-not-empty) { ^sudo pacman -D --asexplicit ...$others | ignore }
-                ^sudo pacman -Rns ...$only
+                if ($others | is-not-empty) { ^$runner pacman -D --asexplicit ...$others | ignore }
+                ^$runner pacman -Rns ...$only
             }
         }
 

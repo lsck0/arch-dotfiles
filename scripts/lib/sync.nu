@@ -137,7 +137,8 @@ def secrets-plaintext-guard [secrets: path]: nothing -> nothing {
     }
 }
 
-def secrets-commit [secrets: path]: nothing -> nothing {
+# Commits the submodule's changes; gitleaks reads its plaintext with the repo's config, which skips keys/.
+def secrets-commit [secrets: path, gitleaks_config: path, --no-verify]: nothing -> nothing {
     if (^git -C $secrets status --porcelain | str trim | is-empty) { return }
     secrets-plaintext-guard $secrets
     ^git -C $secrets add -A
@@ -146,6 +147,13 @@ def secrets-commit [secrets: path]: nothing -> nothing {
     if ($clear | is-not-empty) {
         ^git -C $secrets reset --quiet
         error make {msg: $"secrets: ($clear | str join ' ') would be committed in clear, nothing committed: check ($secrets)/.gitattributes and git -C ($secrets) crypt status"}
+    }
+
+    if not $no_verify {
+        try { do { cd $secrets; ^gitleaks git --staged --redact --no-banner --config $gitleaks_config } } catch {
+            ^git -C $secrets reset --quiet
+            error make {msg: "secrets: gitleaks found a credential outside keys/, nothing committed: move it under configs/secrets/keys/ (dot sync --no-verify overrides)"}
+        }
     }
 
     ^git -C $secrets commit -m "chore(sync): back up live app state"
@@ -209,7 +217,7 @@ export def secrets-fast-forward [repo: path, secrets: path]: nothing -> nothing 
     }
 }
 
-# Commits secrets, then the signed generation, and pushes both; --no-verify skips dot test check and gitleaks.
+# Commits secrets, then the signed generation, and pushes both; --no-verify skips dot test check and both gitleaks runs.
 export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     sync-branch-check $repo
     let fpr = fingerprint $repo
@@ -222,9 +230,10 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     luks-header-sync $repo
     let secrets = $repo | path join configs secrets
     let secrets_backed_up = (secrets-wanted) and (secret-is-plaintext ($repo | path join $OWNER_WITNESS))
-    if $secrets_backed_up { secrets-commit $secrets }
+    if $secrets_backed_up { secrets-commit $secrets ($repo | path join .gitleaks.toml) --no-verify=$no_verify }
 
-    sync-catch-up $repo
+    origin-fetch $repo
+    origin-merge $repo
     generated-refresh $repo
     # not behind --no-verify: `git add .` would put whatever a tool left in the checkout into a signed generation
     let stray = lint-stray $repo
@@ -347,11 +356,6 @@ export def luks-header-sync [repo: path]: nothing -> nothing {
 def origin-fetch [repo: path]: nothing -> nothing {
     ^git -C $repo fetch --quiet --no-recurse-submodules origin
     origin-verified $repo
-}
-
-def sync-catch-up [repo: path]: nothing -> nothing {
-    origin-fetch $repo
-    origin-merge $repo
 }
 
 def origin-merge [repo: path]: nothing -> nothing {

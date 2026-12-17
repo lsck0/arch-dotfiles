@@ -1,9 +1,5 @@
 return {
-    {
-        "stevearc/oil.nvim",
-        cmd = { "Oil" },
-        opts = {},
-    },
+    { "stevearc/oil.nvim", cmd = { "Oil" }, opts = {} },
     -- a real split, not a snacks explorer float, which neovide stacks as a second, unmatched layer of glass
     {
         "nvim-neo-tree/neo-tree.nvim",
@@ -19,11 +15,7 @@ return {
                 position = "left",
                 width = 24,
                 -- the rest are neo-tree's defaults; <space> stays its toggle_node without nowait, so the leader works
-                mappings = {
-                    ["C"] = "close_all_subnodes",
-                    ["z"] = "expand_all_nodes",
-                    ["Z"] = "close_all_nodes",
-                },
+                mappings = { ["C"] = "close_all_subnodes", ["z"] = "expand_all_nodes", ["Z"] = "close_all_nodes" },
             },
             filesystem = {
                 -- hidden and ignored entries show dimmed, H hides them

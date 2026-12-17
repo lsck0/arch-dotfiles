@@ -1,7 +1,8 @@
 # Maintainer: Luca Sandrock <luca.sandrock@proton.me>
-# Reason for custom package: a window share stalls when the shared window resizes (upstream #445, #451; fix from #465),
-# and the portal segfaults when it shuts down with a stream attached (upstream #431, no upstream fix)
-# Based on Arch's PKGBUILD (Caleb Maclennan); drop once upstream ships a fix
+# Reason for custom package: a window share stalls when the shared window resizes (upstream #445, #451), and the portal
+# segfaults when it shuts down with a stream attached (#431); fixed on master by b52bfe4 and 7472006, drop this at the
+# first release after 1.5.0
+# Based on Arch's PKGBUILD (Caleb Maclennan)
 
 pkgname=xdg-desktop-portal-hyprland
 pkgver=1.5.0

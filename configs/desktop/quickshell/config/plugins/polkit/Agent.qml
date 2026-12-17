@@ -5,7 +5,7 @@ import Quickshell.Services.Polkit
 import qs.Commons
 import qs.Ui
 
-// The session's polkit agent: a window agent sits under every layer surface, so its prompt hid behind open panels.
+// The session's polkit agent as a layer surface: a window agent's prompt sits under every layer, behind open panels.
 Item {
   id: root
 

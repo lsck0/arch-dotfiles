@@ -253,10 +253,10 @@ def main [...args: string] {
             ^wg-quick $direction $WG_INTERFACE
             # NetworkManager may not dispatch a link wg-quick made
             if ($PERSONA_DISPATCHER | path exists) {
-            try { ^$PERSONA_DISPATCHER $WG_INTERFACE $direction } catch {|e|
-                print -e $"toggle-root: persona dispatcher on ($WG_INTERFACE) ($direction): ($e.msg)"
+                try { ^$PERSONA_DISPATCHER $WG_INTERFACE $direction } catch {|e|
+                    print -e $"toggle-root: persona dispatcher on ($WG_INTERFACE) ($direction): ($e.msg)"
+                }
             }
-        }
         }
         # runtime only: llm/vllm declares the socket enabled, so a disable here would be undone by the next apply
         [2, "vllm"] => {

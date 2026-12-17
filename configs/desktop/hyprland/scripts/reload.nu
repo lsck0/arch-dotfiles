@@ -1,4 +1,5 @@
-# A reload drops `hyprctl eval` state (lid.nu's panel off, the shader); the shader replays last, a later write drops it.
+# A reload drops `hyprctl eval` state (lid.nu's panel off, the monitor scale, the shader); the toggles replay it, the
+# shader last, since a later write drops it.
 
 const TOGGLES = path self ../../../../scripts/toggles
 

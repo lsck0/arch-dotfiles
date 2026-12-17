@@ -91,11 +91,11 @@ def gui-password-file []: nothing -> path {
     if (secret-is-plaintext $secret) { $secret } else { xdg state syncthing gui-password }
 }
 
-# Which password file api-config sets and its mtime: a rotated secret or a regenerated password differs.
+# A hash of the password api-config sets: a rotated secret or a regenerated password differs, an unlock alone does not.
 def gui-version []: nothing -> string {
     let file = gui-password-file
     if not ($file | path exists) { return "" }
-    $"($file) (ls --long $file | get 0.modified | format date '%+')"
+    open --raw $file | str trim | hash sha256
 }
 
 def gui-password []: nothing -> string {

@@ -1,4 +1,6 @@
-# Root never runs user-writable files: the user packs repo and secrets, the root copy unpacks them.
+# Root runs only its own copy: the user packs repo and secrets, the root copy unpacks them. One exception, the seed
+# (run.nu SYSTEM_SEED, sudo at a terminal only, when root's copy has no entry or one that does not parse): root nu
+# loads system.nu from the user's checkout (-I <checkout>/scripts/lib) to unpack the first copy.
 
 use log.nu *
 use state.nu [SYSTEM_REPO SYSTEM_STATE nu-bin tmp-dir-run xdg path-swap]
@@ -140,7 +142,6 @@ export def root-acts-on [checkout: path, recorded: list<string>, paths: list<str
     $run ++ ($rest | where $it in $reached)
 }
 
-# The ids of the modules root holds a system record of.
 export def system-recorded []: nothing -> list<string> {
     let dir = $SYSTEM_STATE | path join modules
     glob ($dir | path join "**" system.nuon) | each { path dirname | path relative-to $dir }

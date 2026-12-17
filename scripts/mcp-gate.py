@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An MCP server that bridges to an app only while the app runs (scripts/lib/module.nu mcp-servers, a spec's `gate`).
 
-mcp-gate.py --probe HOST:PORT --app NAME [--url URL] [-- COMMAND ARGS...]
+mcp-gate.py --probe HOST:PORT --app NAME [--name SERVER] [--url URL] [-- COMMAND ARGS...]
 
 A url's headers come as a json object in MCP_GATE_HEADERS, never argv: any local user reads a process's argv, only its
 owner its environment.

@@ -16,6 +16,8 @@ const VRAM_MIN = 8GiB
 const PORT = 11434
 const BACKEND_PORT = 11435
 const BACKEND_USER = "ollama"
+# the pinned models are tens of GB
+const MODELS_TIMEOUT = 6hr
 
 export const options = {
     vram_percent: {
@@ -54,8 +56,6 @@ export const options = {
         label: "Remove unpinned models"
     }
 }
-# the pinned models are tens of GB
-const MODELS_TIMEOUT = 6hr
 
 # Whether link pulls and builds the pinned models, LONG_CONTEXT among them; gpus: a gpu-list the caller already has.
 export def models-pulled [cfg: record, gpus?: table]: nothing -> bool {

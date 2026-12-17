@@ -1,5 +1,6 @@
 # Wallpaper credits
 
+<!-- prettier-ignore -->
 | file | author | source URL | license |
 |---|---|---|---|
 | akseli-gallen-kallela-lake-keitele.jpg | Akseli Gallen-Kallela: "Lake Keitele" (1905) | https://commons.wikimedia.org/wiki/File:Akseli_Gallen-Kallela_-_Lake_Keitele,_1905.JPG | public domain; cropped to 16:9 |

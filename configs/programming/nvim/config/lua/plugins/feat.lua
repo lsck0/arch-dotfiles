@@ -29,11 +29,7 @@ return {
         end,
     },
 
-    {
-        "MagicDuck/grug-far.nvim",
-        cmd = "GrugFar",
-        opts = {},
-    },
+    { "MagicDuck/grug-far.nvim", cmd = "GrugFar", opts = {} },
 
     {
         "dont-be-evil-company/kulala.nvim",
@@ -58,17 +54,13 @@ return {
         "jiaoshijie/undotree",
         dependencies = "nvim-lua/plenary.nvim",
         config = true,
-        keys = {
-            { "<leader>u", "<cmd>lua require('undotree').toggle()<cr>", desc = "Undotree" },
-        },
+        keys = { { "<leader>u", "<cmd>lua require('undotree').toggle()<cr>", desc = "Undotree" } },
     },
 
     {
         "piersolenski/import.nvim",
         opts = { picker = "telescope" },
-        keys = {
-            { "<leader>i", "<cmd>lua require('import').pick()<cr>", desc = "Add import statement (picker)" },
-        },
+        keys = { { "<leader>i", "<cmd>lua require('import').pick()<cr>", desc = "Add import statement (picker)" } },
     },
 
     {

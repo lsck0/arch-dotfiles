@@ -201,7 +201,7 @@ Item {
               id: phaseText
               anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
-              text: TimerState.pomoPhaseLabel + (TimerState.pomoPaused ? " (paused)" : "")
+              text: TimerState.pomoPhaseLabel + (TimerState.pomoPaused ? " :: paused" : "")
             }
 
             Label {
@@ -218,7 +218,6 @@ Item {
           Rectangle {
             width: parent.width
             height: Style.spacing.xs
-            radius: Style.shape.data
             color: Style.selectedFill
 
             Rectangle {
@@ -354,12 +353,16 @@ Item {
           censored: ObsProcess.live || Prefs.desktopBlur
 
           Label {
+            visible: NotesState.conflict
+            text: "changed on disk"
+            color: Colors.urgentText
+            caption: true
+          }
+
+          KeyHints {
             width: parent.width
             visible: NotesState.conflict
-            text: "changed on disk: ctrl+s overwrites it, ctrl+r takes it"
-            color: Colors.urgentText
-            wrapMode: Text.Wrap
-            caption: true
+            hints: [["CTRL+S", "overwrite disk"], ["CTRL+R", "take disk"]]
           }
 
           TextEdit {
@@ -367,7 +370,6 @@ Item {
             width: parent.width
             textFormat: TextEdit.PlainText
             color: Colors.foreground
-            opacity: (text.length > 0 || activeFocus) ? Style.emphasis.strong : Style.emphasis.faint
             wrapMode: TextEdit.Wrap
             readOnly: ObsProcess.live
             selectByMouse: true
@@ -456,7 +458,7 @@ Item {
     caption: true
     dim: true
     font.capitalization: Font.AllUppercase
-    font.letterSpacing: 1
+    font.letterSpacing: Style.labelTracking
   }
 
   component More: Label {

@@ -68,7 +68,8 @@ def dalamud-decls [p: record]: nothing -> list {
         (step dalamud-seed --creates $p.dalamud.config)
         ($manifests | each {|m|
             let name = $m | path parse | get stem
-            exec $"dalamud-plugin-($name)" [./scripts/plugin-restore.nu $m $p.dalamud.plugins] --creates ($p.dalamud.plugins | path join $name) --network
+            let plugin = $p.dalamud.plugins | path join $name
+            exec $"dalamud-plugin-($name)" [./scripts/plugin-restore.nu $m $p.dalamud.plugins] --creates $plugin --network
         })
     ]
 }

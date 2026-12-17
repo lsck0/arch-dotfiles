@@ -20,12 +20,10 @@ ScrollBar {
   minimumSize: 0.1
   background: Rectangle {
     implicitWidth: Style.spacing.xs + Style.spacing.xxs * 2
-    radius: Style.shape.data
     color: Util.alpha(Colors.menu.text, Style.hoverFillAlpha)
   }
   contentItem: Rectangle {
     implicitWidth: Style.spacing.xs
-    radius: Style.shape.data
     color: scrollBar.active || scrollBar.hovered ? Colors.menu.text : Colors.textDim
   }
 }

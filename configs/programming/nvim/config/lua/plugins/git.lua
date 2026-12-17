@@ -65,11 +65,7 @@ return {
         opts = { view = { merge_tool = { layout = "diff3_mixed" } } },
     },
 
-    {
-        "lewis6991/gitsigns.nvim",
-        event = { "BufReadPre", "BufNewFile" },
-        opts = {},
-    },
+    { "lewis6991/gitsigns.nvim", event = { "BufReadPre", "BufNewFile" }, opts = {} },
 
     {
         "nicolasgb/jj.nvim",
@@ -81,11 +77,7 @@ return {
     {
         "pwntester/octo.nvim",
         cmd = "Octo",
-        opts = {
-            picker = "telescope",
-            enable_builtin = true,
-            default_to_projects_v2 = true,
-        },
+        opts = { picker = "telescope", enable_builtin = true, default_to_projects_v2 = true },
         keys = {
             { "<leader>oi", "<CMD>Octo issue list<CR>", desc = "List GitHub Issues" },
             { "<leader>op", "<CMD>Octo pr list<CR>", desc = "List GitHub PullRequests" },
@@ -112,10 +104,6 @@ return {
             { "<leader>oc", "<CMD>Octo card set<CR>", desc = "Set project card (kanban)" },
             { "<leader>oC", "<CMD>Octo card remove<CR>", desc = "Remove project card" },
         },
-        dependencies = {
-            "nvim-lua/plenary.nvim",
-            "nvim-telescope/telescope.nvim",
-            "nvim-tree/nvim-web-devicons",
-        },
+        dependencies = { "nvim-lua/plenary.nvim", "nvim-telescope/telescope.nvim", "nvim-tree/nvim-web-devicons" },
     },
 }

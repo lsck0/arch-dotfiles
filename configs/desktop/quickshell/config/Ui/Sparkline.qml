@@ -115,7 +115,7 @@ Item {
 
   Rectangle {
     visible: (root.values || []).length > 0
-    width: Style.space(5); height: Style.space(5); radius: Style.shape.data
+    width: Style.space(5); height: Style.space(5)
     color: root.color
     x: root.lastPoint.x - width / 2
     y: root.lastPoint.y - height / 2
@@ -124,7 +124,7 @@ Item {
   }
   Rectangle {
     visible: (root.values || []).length > 0
-    width: Style.space(4); height: Style.space(4); radius: Style.shape.data
+    width: Style.space(4); height: Style.space(4)
     // toward the foreground, so the dot stands out on light themes too (Qt.lighter washes it out there)
     color: Qt.tint(root.color, Util.alpha(Colors.foreground, root.dotLift))
     x: root.lastPoint.x - width / 2

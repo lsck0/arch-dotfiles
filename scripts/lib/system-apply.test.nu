@@ -96,7 +96,7 @@ def extra-cases []: nothing -> nothing {
     }
 
     let platform = {form_factor: desktop, extra_packages: [$EXTRA_UNRESOLVABLE zsh]}
-    let declared = modules-packages "/nonexistent" [$module] $platform
+    let declared = modules-packages [$module] $platform
 
     assert ($EXTRA_UNRESOLVABLE in $declared.pacman) $"extra_packages not declared: ($declared.pacman | to nuon)"
     let r = packages-resolve $declared.pacman {|t| fake-sp $t }
@@ -144,6 +144,22 @@ def exit-cases []: nothing -> nothing {
     ]
 
     for c in $cases { assert equal (stages-exit $c.codes) $c.wants $"exit of ($c.codes | to nuon)" }
+}
+
+# root's set takes its value on stdin: in argv nu refuses a bare true, null or -1 before main runs
+def set-cases []: nothing -> nothing {
+    let entry = $env.FILE_PWD | path join system-apply.nu
+    let values = [true null -1]
+
+    for value in $values {
+        let json = $value | to json --raw
+        let run = $json | ^$nu.current-exe --no-config-file $entry set foo.bar | complete
+        assert ($run.stderr | str contains "run as root") $"set: ($json) on stdin never reached main: ($run.stderr)"
+        assert equal ($json | ^cat | from json) $value $"set: ($json) does not round-trip through stdin"
+    }
+
+    let defaulted = ^$nu.current-exe --no-config-file $entry set foo.bar --default | complete
+    assert ($defaulted.stderr | str contains "run as root") $"set --default never reached main: ($defaulted.stderr)"
 }
 
 # A --wrapped main evaluates `--flag=(expr)` before its body, here as root; each command must leave no marker.
@@ -279,6 +295,7 @@ def main [] {
     awaited-cases
     exit-cases
     argv-cases
+    set-cases
     wrapper-cases
     parse-cases
     resolve-cases

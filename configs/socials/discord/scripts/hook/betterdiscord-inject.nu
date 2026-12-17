@@ -42,7 +42,8 @@ def relaunch-fresh []: nothing -> nothing {
     if $etime.exit_code != 0 or (($etime.stdout | str trim | into int) >= $FRESH_SECONDS) { return }
     # without uwsm nothing could start it again
     if (which uwsm-app | is-empty) { return }
-    ^pkill -x Discord | complete | ignore
+    # a TERM to the GPU, zygote and renderer children trips a Chromium check that dumps core: only the browser gets it
+    ^kill -TERM $main | complete | ignore
 
     if not (wait-until $EXIT_WAIT 1sec { not (process-running Discord) }) {
         print --stderr $"betterdiscord-inject: Discord still running ($EXIT_WAIT) after TERM, not relaunched"

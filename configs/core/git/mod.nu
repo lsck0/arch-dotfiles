@@ -52,8 +52,9 @@ const GH_HOSTS = [github.com gist.github.com]
 
 # Renders [section, record] pairs as git ini; a list value repeats its key, one line per item.
 def ini [sections: list<list>]: nothing -> string {
-    $sections | each {|s|
-        $s.1 | items {|k, v| [$v] | flatten | each {|one| $"\t($k) = ($one)" } } | flatten | prepend $"[($s.0)]" | str join "\n"
+    $sections | each {|section|
+        $section.1 | items {|key, value| [$value] | flatten | each {|one| $"\t($key) = ($one)" } } | flatten
+        | prepend $"[($section.0)]" | str join "\n"
     } | to text
 }
 
@@ -101,34 +102,34 @@ export def link [cfg: record] {
 
 # On the raw background: delta draws in the terminal.
 export def theme [cfg: record, wallpaper: string] {
-    let p = palette-rgb git
-    if $p == null { return [] }
-    let r = $p | editor-roles $p.bg
+    let palette = palette-rgb git
+    if $palette == null { return [] }
+    let roles = $palette | editor-roles $palette.bg
 
     let keys = {
-        light: $r.light
-        plus-style: $"syntax ($r.diff_add)"
-        plus-emph-style: $"syntax ($r.diff_add_text)"
-        minus-style: $"syntax ($r.diff_delete)"
-        minus-emph-style: $"syntax ($r.diff_delete_text)"
-        line-numbers-plus-style: $r.added
-        line-numbers-minus-style: $r.removed
-        line-numbers-zero-style: $r.line_number
-        line-numbers-left-style: $r.border
-        line-numbers-right-style: $r.border
-        file-style: $"($r.function) bold"
-        file-decoration-style: $"($r.border) ul"
+        light: $roles.light
+        plus-style: $"syntax ($roles.diff_add)"
+        plus-emph-style: $"syntax ($roles.diff_add_text)"
+        minus-style: $"syntax ($roles.diff_delete)"
+        minus-emph-style: $"syntax ($roles.diff_delete_text)"
+        line-numbers-plus-style: $roles.added
+        line-numbers-minus-style: $roles.removed
+        line-numbers-zero-style: $roles.line_number
+        line-numbers-left-style: $roles.border
+        line-numbers-right-style: $roles.border
+        file-style: $"($roles.function) bold"
+        file-decoration-style: $"($roles.border) ul"
         hunk-header-style: "file line-number syntax"
-        hunk-header-decoration-style: $"($r.border) box"
-        hunk-header-file-style: $r.function
-        hunk-header-line-number-style: $r.line_number
-        commit-decoration-style: $"($r.keyword) box"
-        blame-palette: $"($r.bg) ($r.surface)"
-        merge-conflict-ours-diff-header-style: $"($r.added) bold"
-        merge-conflict-theirs-diff-header-style: $"($r.changed) bold"
+        hunk-header-decoration-style: $"($roles.border) box"
+        hunk-header-file-style: $roles.function
+        hunk-header-line-number-style: $roles.line_number
+        commit-decoration-style: $"($roles.keyword) box"
+        blame-palette: $"($roles.bg) ($roles.surface)"
+        merge-conflict-ours-diff-header-style: $"($roles.added) bold"
+        merge-conflict-theirs-diff-header-style: $"($roles.changed) bold"
     }
 
-    let body = $keys | items {|k, v| $"    ($k) = ($v | to json)" } | str join "\n"
+    let body = $keys | items {|key, value| $"    ($key) = ($value | to json)" } | str join "\n"
 
     file-text (xdg cache $DELTA_THEME) $"[delta]\n($body)\n" --generated
 }

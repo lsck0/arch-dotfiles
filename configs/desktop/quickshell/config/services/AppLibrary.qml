@@ -127,7 +127,6 @@ Item {
   }
 
   function beginLaunchFeedback(name) {
-
     root.launchSerial++
     root.launchToplevelCount = root.toplevelCount()
     root.launchActiveToplevel = root.lastActiveToplevel

@@ -9,7 +9,6 @@ use ($REPO | path join configs desktop quickshell config scripts lib shell.nu) [
 const LOOKUP_URL = "https://ipinfo.io/json"
 const LOOKUP_TIMEOUT = 8sec
 const RETRY_DELAY = 5sec
-const HOME_DISPATCHER = "/etc/NetworkManager/dispatcher.d/70-home-network"
 const TRUSTED_NETWORK = "/run/trusted-network"
 # core/timezone-auto's any_network option
 const ANY_NETWORK = "/etc/NetworkManager/timezone-auto-any-network"
@@ -34,8 +33,9 @@ def tunnel-up []: nothing -> any {
     null
 }
 
+# Without base/networkmanager's home dispatcher no link is ever trusted: only any_network lets the lookup run there.
 def off-trusted []: nothing -> bool {
-    not ($ANY_NETWORK | path exists) and ($HOME_DISPATCHER | path exists) and not (($TRUSTED_NETWORK | path exists) and (open --raw $TRUSTED_NETWORK | is-not-empty))
+    not ($ANY_NETWORK | path exists) and not (($TRUSTED_NETWORK | path exists) and (open --raw $TRUSTED_NETWORK | is-not-empty))
 }
 
 def tz-valid [tz: string]: nothing -> bool {

@@ -49,8 +49,7 @@ BarWidget {
   Label {
     anchors.centerIn: parent
     text: "::"
-    color: Colors.accentText
-    opacity: Style.emphasis.faint
+    color: Colors.textDim
     font.letterSpacing: Style.headerTracking
     layer.enabled: Style.fx.glow > 0
     layer.effect: Glow {}

@@ -13,7 +13,6 @@ const PLUGINS_INSTALL = path self scripts/unreal-install-plugins.nu
 # the engine zip unpacks to ~60 GB
 const INSTALL_TIMEOUT = 60min
 const FREE_MIN_PERCENT = 15
-# the editor's MCP server
 const MCP_ADDRESS = $"127.0.0.1:($MCP_PORT)"
 const MCP = {type: http, url: $"http://($MCP_ADDRESS)/mcp", gate: {probe: $MCP_ADDRESS, app: "the Unreal editor"}}
 

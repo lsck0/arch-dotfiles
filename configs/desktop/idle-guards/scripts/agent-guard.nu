@@ -9,9 +9,9 @@ const INHIBIT_LID = "handle-lid-switch"
 const BATTERY_DISCHARGING = "Discharging"
 # logind drops an inhibitor when its process is gone, a moment after the kill
 const RELEASE_SETTLE = 500ms
-# only the start hooks rewrite the claim; a subagent count with an older claim lost its stop hook and would hold up for
-# good, so a subagent running longer than this with no start hook after it stops counting
-const AGENTS_TTL = 30min
+# every start hook, tool calls included, rewrites the claim; an older claim's turn or subagent count lost its stop hook
+# (a turn interrupted with ESC fires none) and would hold up for good, so it stops counting past this
+const CLAIM_TTL = 30min
 
 def state-dir []: nothing -> path {
     let dir = $env.XDG_RUNTIME_DIR? | default $"/run/user/(^id -u | str trim)" | path join agent-busy
@@ -60,18 +60,19 @@ def parent-pid []: nothing -> string {
 
 export def session-busy [dir: path, sid: string]: nothing -> bool {
     let pid_file = $dir | path join $"($sid).pid"
+    let turn_file = $dir | path join $"($sid).turn"
     let agents_file = $dir | path join $"($sid).agents"
     let claim = read-or $pid_file ""
 
     if not (alive $claim) {
         # a dead session's turn or subagent count would come back with its claim
-        if (read-or $pid_file "") == $claim { rm --force $pid_file ($dir | path join $"($sid).turn") $agents_file }
+        if (read-or $pid_file "") == $claim { rm --force $pid_file $turn_file $agents_file }
         return false
     }
 
-    if ((date now) - (ls $pid_file).0.modified) > $AGENTS_TTL { rm --force $agents_file }
+    if ((date now) - (ls $pid_file).0.modified) > $CLAIM_TTL { rm --force $turn_file $agents_file }
 
-    ($dir | path join $"($sid).turn" | path exists) or ((read-or $agents_file "0" | into int) > 0)
+    ($turn_file | path exists) or ((read-or $agents_file "0" | into int) > 0)
 }
 
 def any-busy [dir: path]: nothing -> bool {

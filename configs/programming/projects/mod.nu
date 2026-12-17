@@ -109,7 +109,7 @@ export def link [cfg: record] {
     [
         (exec projects-dir [mkdir -p $root] --creates $root)
         (file-text ($root | path join .directory) $"[Desktop Entry]\nIcon=($ICON)\n")
-        (if (which gio | is-not-empty) and ($GVFS_METADATA | path exists) {
+        (if (command-exists gio) and ($GVFS_METADATA | path exists) {
             [(exec projects-icon [gio set $root metadata::custom-icon-name $ICON] --done=(($root | path exists) and (icon-set $root)))]
         })
         ($BARE | each {|b| exec $"bare ($b)" [git init --quiet --bare ($root | path join $b)] --creates ($root | path join $b HEAD) })

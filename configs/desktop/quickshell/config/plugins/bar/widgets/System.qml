@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
 import qs.Commons
@@ -419,7 +420,7 @@ BarWidget {
                     width: parent.width - procPct.width - parent.spacing
                     text: procRow.modelData.name
                     elide: Text.ElideRight
-                    opacity: procRow.modelData.pct === null ? Style.emphasis.disabled : Style.emphasis.strong
+                    dim: procRow.modelData.pct === null
                     caption: true
                   }
 
@@ -444,9 +445,24 @@ BarWidget {
 
       PanelSectionHeader { text: "POWER MODE" }
 
-      PowerModeSelector {
-        width: parent.width
+      ToggleState {
+        id: powerMode
+        script: "toggle-powermode.nu"
         active: panel.visible
+      }
+
+      ButtonGroup {
+        width: parent.width
+        fill: true
+        spacing: Style.spacing.xs
+        options: [
+          { value: "auto",        label: "AUTO" },
+          { value: "power-saver", label: "POWER SAVER" },
+          { value: "balanced",    label: "BALANCED" },
+          { value: "performance", label: "PERFORMANCE" }
+        ]
+        value: powerMode.state
+        onChanged: function(value) { Quickshell.execDetached([powerMode.path, String(value)]) }
       }
 
       PanelSeparator {}

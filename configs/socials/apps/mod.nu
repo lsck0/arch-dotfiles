@@ -3,7 +3,7 @@ use module.nu *
 export const meta = {
     packages: {
         pacman: [
-            chatuino-bin element-desktop hexchat proton-mail-bin proton-meet-bin signal-desktop teamspeak6-client zapzap
+            chatuino-bin element-desktop hexchat proton-mail-bin proton-meet-bin signal-desktop teamspeak zapzap
         ]
     }
 }
@@ -23,6 +23,6 @@ export def link [cfg: record] {
         (desktop-exec signal.desktop signal-desktop --args $ELECTRON_SECRET_STORE)
         (desktop-exec io.element.Element.desktop /usr/bin/element-desktop --args $ELECTRON_SECRET_STORE)
         # X11 on purpose: its push-to-talk helper reads keys through XInput only; Hyprland passes F13 to it
-        (desktop-override teamspeak6-client.desktop { desktop-set {Categories: "Network;Chat;Telephony;"} })
+        (desktop-override teamspeak.desktop { desktop-set {Categories: "Network;Chat;Telephony;"} })
     ]
 }

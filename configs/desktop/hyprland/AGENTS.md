@@ -1,8 +1,8 @@
 # desktop/hyprland
 
-- `config/hyprland.lua` requires each `hyprland_*.lua`, then every other module's `~/.config/hypr/dropins/<name>.lua`
-  (sorted; `<name>` only letters, digits and `_`, else it is skipped), with `powersave` last because it overrides the
-  rest. `config/uwsm/` is the session's environment, read by uwsm at login.
+- `config/hyprland.lua` requires each `hyprland_*.lua`, then every other module's
+  `$XDG_CONFIG_HOME/hypr/dropins/<name>.lua` (sorted; `<name>` only letters, digits and `_`, else it is skipped), with
+  `powersave` last because it overrides the rest. `config/uwsm/` is the session's environment, read by uwsm at login.
 - `platform.lua` is generated from the module's options (monitors, workspaces, xwayland scale, input, gaps and effects,
   keyboard from `00-keyboard.conf`) and base/xdg's default apps for SUPER+a, e and n; per-machine behavior comes from
   there, never a hostname check (`l-dotfiles-platform-facts`).

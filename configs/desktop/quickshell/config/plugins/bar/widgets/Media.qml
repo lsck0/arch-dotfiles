@@ -257,7 +257,6 @@ BarWidget {
           id: artFrame
           width: Style.space(80)
           height: width
-          radius: Style.shape.surface
           color: Style.selectedFillFor(Colors.menu.text, MediaState.accent)
           clip: true
 

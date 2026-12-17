@@ -46,7 +46,6 @@ export def build []: nothing -> record {
     {commit: $head, dirty: $dirty, nu: (version | get version)}
 }
 
-# The crash record next to a runs dir.
 export def crash-file [runs: path]: nothing -> path {
     $runs | path dirname | path join $CRASH_FILE
 }

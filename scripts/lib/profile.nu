@@ -51,14 +51,6 @@ export def profile-owner []: nothing -> bool {
     (try { open --raw $PROFILE_OWNERS_FILE } catch { "" } | str trim) != ""
 }
 
-# Records login as an owner in the owners file under root ("" for this system, the target's mount while installing).
-export def profile-owner-add [login: string, root: string = ""]: nothing -> nothing {
-    let owners = $"($root)($PROFILE_OWNERS_FILE)"
-    mkdir ($owners | path dirname)
-    let have = if ($owners | path exists) { open --raw $owners | lines } else { [] }
-    if $login not-in $have { $"($login)\n" | save --append $owners }
-}
-
 # The names of the repo's profiles (profiles/*.nuon), sorted; custom is none of them.
 export def profile-names [repo: path]: nothing -> list<string> {
     glob ($repo | path join profiles *.nuon) | each { path parse | get stem } | sort
@@ -74,7 +66,12 @@ export def profile-file-capabilities [file: string]: nothing -> list<string> {
     if $file == "" { [] } else { open $file | get --optional capabilities | default [] }
 }
 
-# Records login as an owner (under root) where its profile's capabilities make it one.
+# Records login in the owners file under root ("" for this system, the target's mount while installing) where its
+# profile's capabilities make it an owner.
 export def profile-owner-grant [login: string, capabilities: list<string>, root: string = ""]: nothing -> nothing {
-    if $PROFILE_OWNER_CAPABILITY in $capabilities { profile-owner-add $login $root }
+    if $PROFILE_OWNER_CAPABILITY not-in $capabilities { return }
+    let owners = $"($root)($PROFILE_OWNERS_FILE)"
+    mkdir ($owners | path dirname)
+    let have = if ($owners | path exists) { open --raw $owners | lines } else { [] }
+    if $login not-in $have { $"($login)\n" | save --append $owners }
 }

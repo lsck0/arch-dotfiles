@@ -1,9 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
+# Files, links and text to the paired phone over KDE Connect; what the phone sends lands on its own.
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [notify]
-
-# Files, links and text to the paired phone over KDE Connect; what the phone sends lands on its own.
 
 const APP = "phone"
 const URI_LIST = "text/uri-list"
@@ -83,7 +82,7 @@ def "main share" [...targets: string, --notify]: nothing -> nothing {
         let items = $raw | each {|t| share-target $t ((not $clipboard or ($t | str starts-with "/")) and ($t | path exists)) }
         let urls = $items | where kind != text | get value
 
-        if ($urls | is-not-empty) { kdeconnect $device --share ($urls | first) ...($urls | skip 1) }
+        if ($urls | is-not-empty) { kdeconnect $device --share ...$urls }
         for text in ($items | where kind == text | get value) { kdeconnect $device --share-text $text }
 
         report $notify $"Sent to ($device.name)" ($items | length | $"($in) item(if $in != 1 { 's' })")

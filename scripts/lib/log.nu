@@ -2,7 +2,7 @@
 
 use state.nu [state-dir clock-now SYSTEM_STATE]
 
-const LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
+export const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 const LEVEL_DEFAULT = "INFO"
 const RUNS_KEEP = 50
 const RUNS_READ_ONLY_KEEP = 20
@@ -19,8 +19,8 @@ const ERROR_MARK = '^(x|\x{d7}) '
 
 # An unrecognized DOT_LOG ranks as LEVEL_DEFAULT rather than crashing every log call.
 def rank [level: string]: nothing -> int {
-    let known = $level | str uppercase | if $in in $LEVELS { $in } else { $LEVEL_DEFAULT }
-    $LEVELS | enumerate | where item == $known | get 0.index
+    let known = $level | str uppercase | if $in in $LOG_LEVELS { $in } else { $LEVEL_DEFAULT }
+    $LOG_LEVELS | enumerate | where item == $known | get 0.index
 }
 
 export def since-ms [start: datetime]: nothing -> int {

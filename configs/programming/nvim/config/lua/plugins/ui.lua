@@ -29,12 +29,7 @@ return {
 
     { "folke/tokyonight.nvim", lazy = true },
     { "Shatur/neovim-ayu", lazy = true },
-    {
-        "catppuccin/nvim",
-        name = "catppuccin",
-        lazy = true,
-        opts = { term_colors = true },
-    },
+    { "catppuccin/nvim", name = "catppuccin", lazy = true, opts = { term_colors = true } },
     { "shaunsingh/nord.nvim", lazy = true },
     { "ellisonleao/gruvbox.nvim", lazy = true },
     { "oxfist/night-owl.nvim", lazy = true },
@@ -121,15 +116,9 @@ return {
         },
     },
 
-    {
-        "xiyaowong/virtcolumn.nvim",
-        event = "VeryLazy",
-    },
+    { "xiyaowong/virtcolumn.nvim", event = "VeryLazy" },
 
-    {
-        "HiPhish/rainbow-delimiters.nvim",
-        event = { "BufReadPost", "BufNewFile" },
-    },
+    { "HiPhish/rainbow-delimiters.nvim", event = { "BufReadPost", "BufNewFile" } },
 
     {
         "NvChad/nvim-colorizer.lua",
@@ -272,16 +261,7 @@ return {
         end,
     },
 
-    {
-        "folke/trouble.nvim",
-        cmd = "Trouble",
-        opts = {},
-    },
+    { "folke/trouble.nvim", cmd = "Trouble", opts = {} },
 
-    {
-        "yorickpeterse/nvim-pqf",
-        event = "VeryLazy",
-        main = "pqf",
-        opts = {},
-    },
+    { "yorickpeterse/nvim-pqf", event = "VeryLazy", main = "pqf", opts = {} },
 }

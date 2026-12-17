@@ -75,11 +75,8 @@ def changes-committed []: nothing -> record {
 
 # recorded, committed: rotations-recorded and changes-committed. A renamed file is in neither: its log follows it.
 def rotation-date [path: string, recorded: record, committed: record]: nothing -> string {
-    let recorded_day = $recorded | get --optional $path
-    if $recorded_day != null { return $recorded_day }
-
-    let committed_day = $committed | get --optional $path
-    if $committed_day != null { return $committed_day }
+    let known = $recorded | get --optional $path | default ($committed | get --optional $path)
+    if $known != null { return $known }
 
     let followed = ^git -C $SECRETS log -1 --follow --diff-filter=AM --format=%cs -- $path | str trim
     if $followed != "" { return $followed }
@@ -172,11 +169,9 @@ def recovery []: nothing -> list<record> {
 
     [
         (if $recipients == 0 {
-            let file = "configs/secrets/yubikey/recipients.txt"
-            finding fail $"($file) holds no paper age recipient, losing every yubikey loses configs/secrets/"
+            finding fail "configs/secrets/yubikey/recipients.txt holds no paper age recipient, losing every yubikey loses configs/secrets/"
         } else if $stanzas < $recipients {
-            let sealed = $"sealed to ($stanzas) of ($recipients) recipients.txt keys"
-            finding fail $"secrets.key.age is ($sealed), reseal: dot secrets seal"
+            finding fail $"secrets.key.age is sealed to ($stanzas) of ($recipients) recipients.txt keys, reseal: dot secrets seal"
         })
         (if $luks and not ($SECRETS | path join (luks-header-name) | path exists) {
             finding fail $"no configs/secrets/keys/(luks-header-name), run configs/base/boot/luks/scripts/header-backup.nu"

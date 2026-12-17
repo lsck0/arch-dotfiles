@@ -199,7 +199,6 @@ Item {
                 id: badge
                 width: Style.space(48)
                 height: width
-                radius: Style.shape.data
                 color: Style.selectedFillFor(Colors.menu.text, Colors.accent)
                 Label {
                   anchors.centerIn: parent

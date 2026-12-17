@@ -14,7 +14,7 @@ export def link [cfg: record] {
 
     [
         (file-copy config/nix.conf (xdg config nix nix.conf))
-        (if (which direnv | is-not-empty) and ($devenv | path exists) {
+        (if (command-exists direnv) and ($devenv | path exists) {
             file-text (xdg config direnv direnvrc) $"(^$devenv direnvrc)\n"
         })
     ]
@@ -23,8 +23,5 @@ export def link [cfg: record] {
 export def system [cfg: record] {
     if not ($DAEMON | path exists) { return [] }
     # KillMode=process: a restart spares running builds; it reloads first, the engine does only after the module
-    [
-        (dropin nix-daemon.service services/10-priority.conf --then [sh -c $RESTART])
-        (dropin nix-daemon.service services/20-download-buffer.conf --then [sh -c $RESTART])
-    ]
+    [services/10-priority.conf services/20-download-buffer.conf] | each {|conf| dropin nix-daemon.service $conf --then [sh -c $RESTART] }
 }

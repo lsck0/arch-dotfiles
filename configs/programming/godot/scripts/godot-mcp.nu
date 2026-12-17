@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# claude's godot mcp bridge; it has no auth, so loopback.cjs keeps every listener on 127.0.0.1
+# the agents' godot mcp bridge; it has no auth, so loopback.cjs keeps every listener on 127.0.0.1
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [xdg]

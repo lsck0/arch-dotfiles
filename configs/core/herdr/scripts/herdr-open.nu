@@ -17,7 +17,7 @@ def pane-run [pane: string, ...argv: string]: nothing -> nothing {
 
 def create-line [create: path]: nothing -> string { $"(open --raw $create | hash sha256)  ($create)" }
 
-export def create-allowed [create: path]: nothing -> bool {
+def create-allowed [create: path]: nothing -> bool {
     let trust = trust-file
     ($trust | path exists) and ((create-line $create) in (open --raw $trust | lines))
 }

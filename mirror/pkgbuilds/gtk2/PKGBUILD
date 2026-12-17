@@ -1,8 +1,11 @@
+# Maintainer: Luca Sandrock <luca.sandrock@proton.me>
+# Reason for custom package: the AUR one hangs in a build container while it rebuilds its icon cache
+# That step decodes the stock icons through gdk-pixbuf's glycin, whose bwrap sandbox cannot unshare there and waits out
+# a timeout per image (it ignores GLYCIN_DISABLE_SANDBOX). The release tarball ships gtkbuiltincache.h, and
+# --disable-rebuilds keeps it
+# Based on the AUR recipe by:
 # Maintainer: Jan Alexander Steffens (heftig) <heftig@archlinux.org>
 # Maintainer: Jan de Groot <jgc@archlinux.org>
-# Reason for custom package: the AUR one hangs in a build container: its icon cache step decodes the stock icons
-# through gdk-pixbuf's glycin, whose bwrap sandbox cannot unshare there and waits out a timeout per image (it ignores
-# GLYCIN_DISABLE_SANDBOX). The release tarball ships gtkbuiltincache.h, and --disable-rebuilds keeps it
 
 pkgname=gtk2
 pkgver=2.24.33

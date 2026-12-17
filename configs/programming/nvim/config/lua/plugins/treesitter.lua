@@ -7,9 +7,7 @@ return {
         event = { "BufReadPost", "BufNewFile" }, -- before FileType highlight
         cmd = { "TSUpdate", "TSInstall", "TSInstallSync" },
         build = ":TSUpdate",
-        dependencies = {
-            { "nvim-treesitter/nvim-treesitter-context" },
-        },
+        dependencies = { { "nvim-treesitter/nvim-treesitter-context" } },
         config = function()
             local treesitter = require("nvim-treesitter")
             -- setup() fires TSUpdate, so the parser autocmd goes first

@@ -28,7 +28,7 @@ BarWidget {
     }
   }
 
-  // one process at a time sets every monitor, the newest asked level next: detached sets per notch landed out of order
+  // one process at a time sets every monitor, the newest asked level next: detached sets per notch land out of order
   property int brightnessPending: -1
   readonly property int brightnessStepPct: 5
   property int brightnessApplying: -1
@@ -475,7 +475,6 @@ BarWidget {
     }
   }
 
-  // one command at a time through ProcessQueue; idle once the last queued one has exited
   component CommandQueue: Process {
     id: queueProcess
     signal idle()

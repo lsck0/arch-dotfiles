@@ -85,17 +85,17 @@ def offline-enter []: nothing -> nothing {
 
     radios | where soft == unblocked | get type | uniq | str join "\n" | save --force (state-file offline-rfkill)
     state-set offline-vpn (if $vpn { "on" } else { "off" })
-    ^nmcli networking off
-    ^rfkill block all
+    ^nmcli networking off | complete | failure-raise nmcli
+    ^rfkill block all | complete | failure-raise rfkill
 }
 
 def offline-leave []: nothing -> nothing {
     let saved = state-file offline-rfkill
 
     # no record: leave every radio as it is, rather than lifting a block set outside this switch
-    for type in (file-lines $saved) { ^rfkill unblock $type }
+    for type in (file-lines $saved) { ^rfkill unblock $type | complete | failure-raise rfkill }
 
-    ^nmcli networking on
+    ^nmcli networking on | complete | failure-raise nmcli
     let vpn_back = {|| try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn on o> /dev/null }; true } catch { false } }
 
     if (state-get offline-vpn) == on and not (do $vpn_back) {

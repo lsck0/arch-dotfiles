@@ -315,7 +315,6 @@ def kdeglobals-back [live: string, template: string]: nothing -> string {
     } | compact | to text
 }
 
-# Drops the VOLATILE_KEYS lines from the backed-up copies so KDE's own runtime churn stays out of the repo.
 def strip-volatile []: nothing -> nothing {
     for v in $VOLATILE_KEYS {
         let dest = $DIR | path join $v.file

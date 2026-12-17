@@ -10,6 +10,8 @@ paths = [
   '''configs/base/yubikey/config/age-39779321\.identity''',
   '''configs/base/pacman/config/archrepo\.asc''',
   '''configs/secrets/.*''',
+  # git-crypt's diff driver shows keys/ decrypted to sync's gitleaks run inside the secrets submodule
+  '''^keys/''',
 ]
 regexes = [
   '''-----BEGIN (PGP PUBLIC KEY BLOCK|OPENSSH PUBLIC KEY|PUBLIC KEY)-----''',

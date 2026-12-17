@@ -8,9 +8,6 @@ const THEME_FILE = "wallust.tdesktop-theme"
 # the palette's key whose colour the chat background takes: a bare palette leaves Telegram's own green pattern
 const BACKGROUND_KEY = "windowBg"
 
-# the theme pass of an apply runs only the modules its link pass planned
-export def link [cfg: record] { [] }
-
 # Zips the palette and a plain tiled.png, which repeats to paint the chat background in the palette's colour.
 export def theme-build [rendered: path, dest: path]: nothing -> nothing {
     let text = open --raw $rendered
@@ -21,7 +18,7 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
     let stage = mktemp --directory
     let part = $"($dest).part"
 
-    let failure = try {
+    try {
         $text | save ($stage | path join colors.tdesktop-theme)
         ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
         # Telegram makes its data dir on first start: a fresh install themes it before then
@@ -29,11 +26,9 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
         do { cd $stage; ^bsdtar --format zip -cf $part colors.tdesktop-theme tiled.png }
         # in place, not renamed over: Telegram's watcher follows the file it applied
         open --raw $part | save --force $dest
-        null
-    } catch {|e| $e }
+    } catch {|e| rm --recursive --force $stage $part; error make $e }
 
     rm --recursive --force $stage $part
-    if $failure != null { error make $failure.raw }
 }
 
 export def theme [cfg: record, wallpaper: string] {

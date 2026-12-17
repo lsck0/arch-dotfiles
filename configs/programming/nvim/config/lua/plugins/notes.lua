@@ -1,9 +1,5 @@
 return {
-    {
-        "folke/todo-comments.nvim",
-        event = "VeryLazy",
-        opts = {},
-    },
+    { "folke/todo-comments.nvim", event = "VeryLazy", opts = {} },
 
     {
         -- calls the table form of vim.validate (removed at nvim 1.0); kept until upstream fixes it
@@ -18,10 +14,7 @@ return {
                     modes = { "n", "v" },
                 },
             },
-            todo_states = {
-                unchecked = { marker = "\u{25a1}" },
-                checked = { marker = "\u{2714}" },
-            },
+            todo_states = { unchecked = { marker = "\u{25a1}" }, checked = { marker = "\u{2714}" } },
         },
     },
 

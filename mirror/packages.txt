@@ -760,7 +760,7 @@ tcpdump
 tea
 teal
 tealdeer
-teamspeak6-client
+teamspeak
 tectonic
 telegram-desktop
 terminus-font-ttf

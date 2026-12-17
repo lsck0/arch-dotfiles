@@ -1,6 +1,6 @@
 # Maintainer: Luca Sandrock <luca.sandrock@proton.me>
-# Reason for custom package: the AUR one moved to the 3.7 beta, which draws Steam's library hero and the window under a
-# menu see-through; pinned to 3.6.3 (AUR 01e38c3, 2026-11-13), epoch 1 ranks it above the beta
+# Reason for custom package: the AUR one moved to 3.7.0, which still draws Steam's library hero and the window under a
+# menu see-through; pinned to 3.6.3 (AUR 01e38c3, 2026-11-13), epoch 1 ranks it above 3.7
 # Based on the AUR recipe by: SteamClientHomebrew <noreply@steambrew.app>
 
 _pkgname='millennium'

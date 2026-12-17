@@ -3,9 +3,7 @@ use scripts/theme-restore.nu [audacity-theme]
 
 export const meta = {packages: {pacman: [audacity uv]}}
 
-export const options = {
-    mcp: {type: bool, default: true, doc: "Register audacity-mcp with the coding agents; off, no agent session starts its server", label: "MCP server"}
-}
+export const options = {mcp: $MCP_OPTION}
 
 # MCP_FROZEN cuts off its deps (mcp-uvx); bump both together
 const MCP_VERSION = "0.1.23"

@@ -50,8 +50,6 @@ if hl.plugin.dynamic_cursors ~= nil then
                     speed = 4.0,
                     limit = 0.0, -- no ceiling
                     timeout = 500,
-                    -- no-op while mode is "none", explicit for a later mode switch
-                    effects = true,
                 },
                 hyprcursor = { enabled = true, nearest = true, resolution = -1, fallback = "clientside" },
             },

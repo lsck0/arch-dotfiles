@@ -42,6 +42,8 @@
       "type": "packages",
       "key": "PKGS",
       "format": "{pacman} packages",
+      // only pacman is shown: counting nix and flatpak too costs 30 ms on every shell start
+      "disabled": ["am", "apk", "brew", "choco", "dpkg", "emerge", "eopkg", "flatpak", "guix", "linglong", "lpkg", "lpkgbuild", "macports", "mport", "nix", "opkg", "paludis", "pacstall", "pisi", "pkg", "pkgtool", "qi", "rpm", "scoop", "snap", "soar", "sorcery", "winget", "xbps"],
     },
     {
       "type": "cpu",

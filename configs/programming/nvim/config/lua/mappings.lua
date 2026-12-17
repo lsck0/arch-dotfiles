@@ -119,21 +119,16 @@ local function trouble_cycle(step, wrap)
     end, { jump = true })
 end
 
-vim.keymap.set("n", "<C-n>", function()
-    quickfix_cycle("cnext", "cfirst")
-end, { desc = "Next quickfix item" })
-
-vim.keymap.set("n", "<C-S-n>", function()
-    quickfix_cycle("cprev", "clast")
-end, { desc = "Prev quickfix item" })
-
-vim.keymap.set("n", "]t", function()
-    trouble_cycle("next", "first")
-end, { desc = "Next trouble item" })
-
-vim.keymap.set("n", "[t", function()
-    trouble_cycle("prev", "last")
-end, { desc = "Prev trouble item" })
+for lhs, cycle in pairs({
+    ["<C-n>"] = { quickfix_cycle, "cnext", "cfirst", "Next quickfix item" },
+    ["<C-S-n>"] = { quickfix_cycle, "cprev", "clast", "Prev quickfix item" },
+    ["]t"] = { trouble_cycle, "next", "first", "Next trouble item" },
+    ["[t"] = { trouble_cycle, "prev", "last", "Prev trouble item" },
+}) do
+    vim.keymap.set("n", lhs, function()
+        cycle[1](cycle[2], cycle[3])
+    end, { desc = cycle[4] })
+end
 
 local function tb(fn, args)
     return function()

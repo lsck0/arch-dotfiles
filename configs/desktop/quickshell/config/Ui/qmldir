@@ -10,6 +10,7 @@ BootIn 1.0 BootIn.qml
 BorderSurface 1.0 BorderSurface.qml
 Button 1.0 Button.qml
 ButtonGroup 1.0 ButtonGroup.qml
+ConfirmArm 1.0 ConfirmArm.qml
 DataState 1.0 DataState.qml
 DockShape 1.0 DockShape.qml
 EmptyState 1.0 EmptyState.qml
@@ -36,7 +37,6 @@ PanelSubHeader 1.0 PanelSubHeader.qml
 PanelToolTip 1.0 PanelToolTip.qml
 PointerMoveGate 1.0 PointerMoveGate.qml
 PopupCard 1.0 PopupCard.qml
-PowerModeSelector 1.0 PowerModeSelector.qml
 PromptLine 1.0 PromptLine.qml
 RowHighlight 1.0 RowHighlight.qml
 Scanlines 1.0 Scanlines.qml
@@ -44,7 +44,6 @@ Scrim 1.0 Scrim.qml
 ScreenMoveRemap 1.0 ScreenMoveRemap.qml
 Slider 1.0 Slider.qml
 Sparkline 1.0 Sparkline.qml
-SpeedTestOverlay 1.0 SpeedTestOverlay.qml
 StatRow 1.0 StatRow.qml
 TextField 1.0 TextField.qml
 Toggle 1.0 Toggle.qml

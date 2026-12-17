@@ -86,6 +86,7 @@ Item {
 
   readonly property var hints: {
     if (root.discardArmed) return [["Y/ENTER", "discard " + root.queued.length + " changes"], ["CTRL+S", "apply"], ["N/ESC", "keep"]]
+    if (root.confirmId) return [["Y/ENTER", "reset"], ["N/ESC", "cancel"]]
     var out = [["TAB", "pane"], ["TYPE", root.expandedId ? "filter" : "search"]]
     if (root.enterHint) out.push(["ENTER", root.enterHint])
     if (root.pane === "rows" && cursorRow && root.adjustable(cursorRow)) out.push(["</>", "change"])
@@ -95,7 +96,7 @@ Item {
     if (queued.length > 0) out.push(["CTRL+S", "apply"], ["CTRL+Z", "revert"])
     else if (root.systemPending) out.push(["CTRL+S", root.systemFull ? "apply" : "apply system"])
     out.push(["CTRL+SHIFT+U", root.updateArmed ? "confirm sync" : "update"])
-    out.push(["ESC", root.confirmId ? "cancel" : root.editingId || root.expandedId ? "back" : root.query ? "clear" : "close"])
+    out.push(["ESC", root.editingId || root.expandedId ? "back" : root.query ? "clear" : "close"])
 
     return out
   }
@@ -321,9 +322,17 @@ Item {
       return true
     }
 
+    // an armed reset takes only its answer: any other key cancels it, as the discard prompt does
+    if (root.confirmId) {
+      if (autoRepeat) return true
+      const confirming = root.rowById(root.confirmId)
+      if (confirming && (key === Qt.Key_Y || key === Qt.Key_Return || key === Qt.Key_Enter)) root.runSystem(confirming, "reset")
+      else if (key !== Qt.Key_Shift) root.confirmId = ""
+      return true
+    }
+
     if (key === Qt.Key_Escape) {
-      if (root.confirmId) root.confirmId = ""
-      else if (root.editingId) root.endEdit(false)
+      if (root.editingId) root.endEdit(false)
       else if (root.choiceQuery) root.filterChoices("")
       else if (root.expandedId) root.expandedId = ""
       else if (root.query) root.setQuery("")
@@ -1155,7 +1164,7 @@ Item {
 
                   Label {
                     width: parent.width
-                    text: drift.confirming ? "> RESET? [ENTER] RESET [ESC] KEEP" : drift.entry.module + " :: " + drift.entry.drift
+                    text: drift.confirming ? "> RESET?" : drift.entry.module + " :: " + drift.entry.drift
                     color: drift.confirming ? Colors.warnText
                       : slot.hasCursor || driftMouse.containsMouse ? Colors.menu.selectedText : Colors.textDim
                     caption: true

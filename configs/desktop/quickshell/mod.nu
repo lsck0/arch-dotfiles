@@ -91,7 +91,7 @@ export const options = {
 }
 
 const CONFIG_NAME = "quickshell"
-# pomodoro.json's keys and the options behind them, as pomodoro.nu's OPTION_NAMES
+# pomodoro.json's keys and the options behind them; pomodoro.json carries the map too, for pomodoro.nu's set
 const POMODORO_OPTIONS = {focus: pomodoro_focus_min, break: pomodoro_break_min, long: pomodoro_long_break_min, cycles: pomodoro_cycles}
 const SKIP = [.qmllint.ini .gitignore dotfiles-settings.desktop theme.json]
 const SKIP_PATTERN = '(__pycache__|\.log$|\.qsb$|\.test\.(nu|sh)$)'
@@ -110,11 +110,12 @@ def json-generated [name: string, value: record]: nothing -> record {
     file-text (shell-path $name) $"($value | to json --raw)\n" --generated
 }
 
-# the lengths plus their option bounds, so the pomodoro steppers never step past what dot set accepts
+# the lengths plus their option bounds, so the pomodoro steppers never step past what dot set accepts, and the options
+# behind them, which pomodoro.nu set stores into
 def pomodoro-config [cfg: record]: nothing -> record {
     let config = $POMODORO_OPTIONS | update cells {|option| $cfg | get $option }
     let bounds = $POMODORO_OPTIONS | update cells {|option| $options | get $option | select min max }
-    json-generated pomodoro.json ($config | insert bounds $bounds)
+    json-generated pomodoro.json ($config | insert bounds $bounds | insert options $POMODORO_OPTIONS)
 }
 
 def clipboard-config [cfg: record]: nothing -> record {
@@ -190,17 +191,37 @@ def components-changed [src: path, dest: path]: nothing -> bool {
     (do $names $src) != (do $names $dest)
 }
 
+# When the running shell started, in unix seconds; null while it is down.
+def unit-started []: nothing -> oneof<int, nothing> {
+    let unit = ^systemctl --user show --property ActiveState,ActiveEnterTimestamp --timestamp=unix $UNIT | lines
+        | parse "{key}={value}" | transpose --header-row --as-record
+    if $unit.ActiveState? != "active" or ($unit.ActiveEnterTimestamp? | default "") == "" { return null }
+    $unit.ActiveEnterTimestamp | str replace "@" "" | into int
+}
+
 # Whether the running shell's last reload failed: it keeps serving the tree it loaded before, so a copy that leaves its
-# own files unchanged (no restart above) would never reach it
+# own files unchanged would never reach it
 def reload-failed []: nothing -> bool {
-    let since = ^systemctl --user show --property ActiveEnterTimestamp --value $UNIT | str trim
+    let since = unit-started
 
-    if $since == "" { return false }
+    if $since == null { return false }
 
-    let last = ^journalctl --user --unit $UNIT --since $since --output cat --no-pager --quiet | lines
+    let last = ^journalctl --user --unit $UNIT --since $"@($since)" --output cat --no-pager --quiet | lines
         | where {|l| $l =~ 'Configuration Loaded|Failed to load configuration' } | last 1
 
     ($last | is-not-empty) and ($last.0 =~ 'Failed to load')
+}
+
+# Written by restart-due, so the note repeats on every apply until the unit has started after it.
+def restart-mark []: nothing -> path {
+    $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join quickshell restart-due
+}
+
+# Whether a restart-due note still waits for a restart; a shell that is down loads the whole tree on its next start.
+def restart-pending []: nothing -> bool {
+    let mark = restart-mark
+    let started = unit-started
+    ($mark | path exists) and $started != null and ((ls $mark | get 0.modified | into int) // 1_000_000_000) >= $started
 }
 
 # the generated json beside the tree, written by link and on a live option change
@@ -212,11 +233,12 @@ export def link [cfg: record] {
     let dir = shell-path
     let files = ls --long ...(glob --no-dir config/**/*) | update name { path relative-to ($env.PWD | path join config) }
         | where {|f| ($f.name | path basename) not-in $SKIP and $f.name !~ $SKIP_PATTERN }
-    let restart = then-step shell-restart
+    let pending = if (reload-failed) { "its last reload failed" } else if (restart-pending) { "files an earlier apply copied need it" } else { "" }
+    let restart = then-step restart-due "new QML type files, changed library scripts or renamed inline components"
 
     [
         # in place: quickshell's watcher follows the inode; a new type file, changed library script or renamed inline
-        # component needs a restart
+        # component needs a restart, which only Luca starts
         ($files | each {|f|
             let dest = $dir | path join $f.name
             let src = "config" | path join $f.name
@@ -224,8 +246,7 @@ export def link [cfg: record] {
             let then = if $new_type or (library-js $src) or (components-changed $src $dest) { $restart } else { [] }
             file-copy $src $dest --in-place --then $then --mode (if ($f.mode | str substring 2..2) == "x" { "755" } else { "644" })
         })
-        # a shell stuck on a failed reload restarts once the tree is in place
-        (step shell-restart --done=(not (reload-failed)))
+        (step restart-due $pending --done=($pending == ""))
         (link-commands --prefix $COMMAND_PREFIX config/scripts/capture.nu config/scripts/media-key.nu config/scripts/monitor-brightness.nu config/scripts/reminder.nu config/scripts/wallpaper-picker.nu)
         # not enabled: hyprland_autostart.lua starts it
         (unit-file services/quickshell.service)
@@ -236,15 +257,18 @@ export def link [cfg: record] {
     ]
 }
 
-# Restarts the shell after a new type file, library script, renamed component or a failed reload; a run in its cgroup (settings apply) only reports
-export def shell-restart []: nothing -> nothing {
-    if (open --raw /proc/self/cgroup | str contains $"/($UNIT)") {
-        log-note $"quickshell: new QML files, changed library scripts or renamed inline components, its hot reload keeps the old code until restart.nu restarts ($UNIT)"
-        return
-    }
+# Notes that the running shell needs a restart its hot reload cannot replace; never restarts the live shell itself.
+# Once per run: the copies' --then and the pending step may both call it.
+export def restart-due [reason: string]: nothing -> nothing {
+    if (unit-started) == null { return }
 
-    if (do { ^systemctl --user is-active --quiet $UNIT } | complete).exit_code != 0 { return }
-    ^systemctl --user restart $UNIT
+    let mark = restart-mark
+    let run = $env.DOT_RUN_ID? | default ""
+    if $run != "" and ($mark | path exists) and (open --raw $mark | str trim) == $run { return }
+
+    mkdir ($mark | path dirname)
+    $run | save --force $mark
+    log-note $"quickshell: ($reason), the running shell keeps its old code until it restarts: SUPER+SHIFT+r or ~/.config/quickshell/restart.nu"
 }
 
 export def apply [cfg: record] {

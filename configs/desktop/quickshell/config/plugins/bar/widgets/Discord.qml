@@ -155,8 +155,6 @@ BarWidget {
           anchors.bottomMargin: -root.ringWidth
           width: 2 * Math.round(root.avatarSize * 0.58 / 2)
           height: width
-          radius: width / 2
-          antialiasing: true
           color: Colors.background
           border.width: root.ringWidth
           border.color: Util.alpha(Colors.urgent, 0.55)
@@ -196,9 +194,7 @@ BarWidget {
     property real imageOpacity: 1
     readonly property bool loaded: avatarImage.status === Image.Ready
 
-    radius: width / 2
     color: root.avatarBacking
-    antialiasing: true
 
     Image {
       id: avatarImage
@@ -219,9 +215,7 @@ BarWidget {
 
   component Ring: Rectangle {
     height: width
-    radius: width / 2
     color: "transparent"
-    antialiasing: true
     Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
   }
 
@@ -275,7 +269,7 @@ BarWidget {
             width: parent.width
             horizontalAlignment: Text.AlignRight
             visible: root.speakingCount > 0
-            text: root.speakingCount + " SPEAKING"
+            text: root.speakingCount + " speaking"
             color: Colors.textFor(Colors.semantic.speaking)
             caption: true
             font.capitalization: Font.AllUppercase

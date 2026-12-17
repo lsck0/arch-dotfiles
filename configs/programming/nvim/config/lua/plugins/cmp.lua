@@ -58,11 +58,7 @@ return {
                 "saghen/blink.compat",
                 version = "2.*",
                 opts = {},
-                dependencies = {
-                    "Dosx001/cmp-commit",
-                    "davidsierradz/cmp-conventionalcommits",
-                    "hrsh7th/cmp-calc",
-                },
+                dependencies = { "Dosx001/cmp-commit", "davidsierradz/cmp-conventionalcommits", "hrsh7th/cmp-calc" },
             },
         },
         config = function(_, opts)

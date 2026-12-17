@@ -88,7 +88,7 @@ def mirror-list [ctx: record]: nothing -> string {
     # every profile, option and owner_packages are in above; run again here the hooks would add only this caller's answer
     let fixed = $all | update native { where $it != "packages" }
 
-    modules-packages $REPO $fixed $platform | get pacman | to text
+    modules-packages $fixed $platform | get pacman | to text
 }
 
 # One row per typed option but enable, public modules only; a null default a detect hook names reads "detected".
@@ -177,7 +177,7 @@ def "main packages" [kind: string@[pacman flatpak nix] = "pacman", --groups: str
 
         let platform = if ($chosen | is-empty) { $ctx.platform } else { $ctx.platform | update extra_packages [] }
         let platform = if $form_factor == null { $platform } else { $platform | update form_factor $form_factor }
-        let out = modules-packages $REPO $mods $platform | get $kind
+        let out = modules-packages $mods $platform | get $kind
 
         print (if $kind == "flatpak" { $out | items {|app, commit| $"($app) ($commit)" } } else { $out } | str join "\n")
     }

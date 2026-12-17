@@ -145,9 +145,7 @@ def "main 3d" [
     }
 
     # flux still loaded makes comfyui's free_memory fail loading hunyuan (IndexError in model_management): unload first
-    let free = {unload_models: true, free_memory: true}
-
-    try { http post --content-type application/json $"($URL)/free" $free | ignore } catch {|e|
+    try { http post --content-type application/json $"($URL)/free" {unload_models: true, free_memory: true} | ignore } catch {|e|
         print --stderr $"comfy-gen: models not unloaded, hunyuan may fail to load: ($e.msg)"
     }
     # LoadImage reads ComfyUI's input dir; the recentred copy there needs no upload

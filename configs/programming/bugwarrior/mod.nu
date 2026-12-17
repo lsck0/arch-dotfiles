@@ -42,7 +42,7 @@ export def link [cfg: record] {
         (file-copy config/bugwarrior.toml ($dir | path join bugwarrior.toml))
         (exec bugwarrior-log-dir [mkdir -p $log] --creates $log)
         # `bugwarrior uda` opens the log file and the taskrc while planning; keep the empty placeholder until both exist
-        (if (which bugwarrior | is-empty) or not ($log | path exists) or not ($TASKRC | path exists) {
+        (if not (command-exists bugwarrior) or not ($log | path exists) or not ($TASKRC | path exists) {
             file-text $UDA ""
         } else {
             file-text $UDA $"(uda-render ($env.PWD | path join config bugwarrior.toml))\n"

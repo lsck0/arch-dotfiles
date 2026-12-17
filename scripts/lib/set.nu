@@ -88,8 +88,6 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
         root-set $"($mod).($key)" $value $default
     }
 
-    # root's set ran the module's system part in the same entry
-    let system_done = not $writable
     let after = pipeline-load $REPO user --only [$mod]
     let resolved = module-get $after $mod
     # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it
@@ -99,10 +97,12 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
 
     {
         module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine
-        system_done: $system_done, readers: $readers
+        # root's set ran the module's system part in the same entry
+        system_done: (not $writable), readers: $readers
     }
 }
 
+# Applies a stored option as its spec's apply says: live through the apply verb, else a relink (enable false unlinks).
 export def option-apply [target: string, set: record]: nothing -> nothing {
     mut results = []
 
@@ -133,9 +133,7 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
     }
 
     let failed = $results | where not ok | each {|r| $"($r.id): ($r.error | default 'failed')" }
-    let error = if ($failed | is-not-empty) { $"stored, the apply failed: ($failed | str join '; ')" } else { null }
-
-    if $error != null { error make {msg: $"($target): ($error)"} }
+    if ($failed | is-not-empty) { error make {msg: $"($target): stored, the apply failed: ($failed | str join '; ')"} }
     pending-exit
 }
 
@@ -172,8 +170,9 @@ def root-unsettable [file: any]: nothing -> string {
 # Stores target through root's copy (system-apply.nu set), behind sudo or pkexec's prompt.
 def root-set [target: string, value: any, default: bool]: nothing -> nothing {
     let runner = root-runner
-    let argv = [($SYSTEM_REPO | path join $ENTRY) set $target ($value | to json --raw)] ++ (if $default { [--default] } else { [] })
-    let ran = ^$runner ...$argv | complete
+    let argv = [($SYSTEM_REPO | path join $ENTRY) set $target] ++ (if $default { [--default] } else { [] })
+    # the value goes on stdin: nu refuses a bare true, false, null or -5 in argv before root's main runs
+    let ran = $value | to json --raw | ^$runner ...$argv | complete
 
     if $ran.exit_code != 0 {
         let why = $ran.stderr | str trim | lines | where $it != "" | last 1 | str join ""

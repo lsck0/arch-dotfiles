@@ -129,6 +129,10 @@ Item {
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
+    // a held key acts once: a repeat would delete, finish or undo task after task
+    var acting = (ctrl && (key === Qt.Key_S || key === Qt.Key_D || key === Qt.Key_Z)) || key === Qt.Key_Delete
+    if (acting && event.isAutoRepeat) return true
+
     if (key === Qt.Key_Tab || key === Qt.Key_Backtab) root.cycleView(key)
     else if (ctrl && key === Qt.Key_S) TaskState.toggleActive(root.selectedTask)
     else if (key === Qt.Key_Delete) TaskState.remove(root.selectedTask)
@@ -262,7 +266,7 @@ Item {
   IpcHandler {
     target: "tasks"
     function toggle(): string { root.toggle(); return "ok" }
-    function open(): string { root.open(null); return "ok" }
+    function open(): string { root.open(); return "ok" }
     function close(): string { root.close(); return "ok" }
     // capture.nu and task-sync.service call it after an add from outside the shell
     function refresh(): string { TaskState.refresh(); return "ok" }

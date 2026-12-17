@@ -4,15 +4,20 @@ export use log.nu [log-info log-note log-warn log-err log-debug]
 export use profile.nu [profile-has profile-load profile-owner]
 export use platform.nu [platform-has display-xwayland-scale gpu-list monitors-live monitors-main monitors-xwayland-scale]
 export use json.nu [json-set json-delete]
-export use secrets.nu [secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
+export use secrets.nu [secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
-use state.nu [nu-bin LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
+use state.nu [nu-bin LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
 # what a module may read of the engine's state, and the text and file primitives
 export use state.nu [xdg command-exists cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
 
 export const DECL_KEYS = [kind target source content mode generated inplace edits state now argv creates key done undo requires then network timeout]
 export const DECL_KINDS = [file link json ini unit exec step unreadable]
+# a module's option gating the MCP server it registers: `mcp: $MCP_OPTION`
+export const MCP_OPTION = {
+    type: bool, default: true, doc: "Register its MCP server with the coding agents; off, no agent session starts it"
+    label: "MCP server"
+}
 const MODE_FILE = "644"
 const BIN_DIR = ".local/bin"
 const PACKAGE_SYSUSERS_DIR = "/usr/lib/sysusers.d"
@@ -97,6 +102,17 @@ export def file-text [dest: path, content: string, --mode: string = $MODE_FILE, 
 # Writes src to dest with each @key@ replaced by its value (text-render).
 export def file-render [src: path, dest: path, values: record, --mode: string = $MODE_FILE, --generated, --then: list<string> = []]: nothing -> record {
     decl file $dest {content: (open --raw $src | text-render $values), mode: $mode, generated: $generated, then: $then}
+}
+
+# dirs appended to PATH for the session through environment.d, which zshenv sources too, not only an interactive zsh
+export def env-path-append [name: string, ...dirs: path]: nothing -> record {
+    file-text (xdg config environment.d $"($name).conf") $"PATH=${PATH}:($dirs | str join ':')\n"
+}
+
+# dir created or narrowed to 0700, for an app that writes its secrets 0644 into it.
+export def dir-private [dir: path]: nothing -> record {
+    let private = ($dir | path exists) and (ls --long --directory $dir | get 0.mode) == "rwx------"
+    exec $"private ($dir)" [install -d -m 700 $dir] --done=$private
 }
 
 # Copies each src into dir under its own name.
@@ -520,12 +536,13 @@ export def group-members-remove [group: string]: nothing -> list<record> {
     group-members $group | each {|member| exec $"($group) drops ($member)" [gpasswd -d $member $group] }
 }
 
-# A system group every wheel member is in.
+# A system group every admin (wheel member) is in.
 export def group-admins [group: string]: nothing -> record {
-    group-system $group ...(group-members wheel)
+    group-system $group ...(group-members $ADMIN_GROUP)
 }
 
-# Without --permanent it retires once undeclared.
+# Runs script as a user oneshot whenever a --watch path changes, braked against bursts unless --no-brake;
+# --permanent also runs it at every login.
 export def user-hook [name: string, script: path, --watch: list<string>, --permanent, --no-brake]: nothing -> list<record> {
     if (layer-is-system) { error make {msg: $"user-hook ($name): a user-layer helper, its --then starts a user unit"} }
     let dir = unit-dir

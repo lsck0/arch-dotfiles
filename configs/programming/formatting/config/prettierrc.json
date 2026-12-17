@@ -5,5 +5,9 @@
   "useTabs": false,
   "singleQuote": false,
   "semi": true,
-  "trailingComma": "all"
+  "trailingComma": "all",
+  "overrides": [
+    { "files": ["*.json", "*.jsonc", "*.json5", "*.qml", "*.js"], "options": { "tabWidth": 2 } },
+    { "files": "*.md", "options": { "embeddedLanguageFormatting": "off" } }
+  ]
 }

@@ -102,11 +102,7 @@ local GRUVBOX_CONTRAST = {
 local DEFAULT = "ayu-dark"
 local FALLBACK = "wal"
 
-local AYU_LINENR = {
-    ["ayu-dark"] = "#636A72",
-    ["ayu-light"] = "#8A9199",
-    ["ayu-mirage"] = "#6C7A8B",
-}
+local AYU_LINENR = { ["ayu-dark"] = "#636A72", ["ayu-light"] = "#8A9199", ["ayu-mirage"] = "#6C7A8B" }
 
 local CLEAR_BG = {
     "Normal",

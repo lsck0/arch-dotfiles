@@ -55,8 +55,9 @@ BarWidget {
   readonly property bool backupStale: lab.storage.backupAgeMin === null || lab.storage.backupAgeMin === undefined
     || lab.storage.backupAgeMin > 26 * 60
 
+  // web links only: the urls come over the network, and xdg-open would hand any other scheme to its handler
   function open(url) {
-    if (!url) return
+    if (!/^https?:\/\//.test(String(url))) return
     Quickshell.execDetached(["uwsm-app", "--", "xdg-open", url])
     root.closePanel()
   }
@@ -244,7 +245,6 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
           height: parent.height
           width: parent.width * Math.max(0, Math.min(100, entry.modelData.pct || 0)) / 100
-          radius: Style.shape.data
           color: Util.alpha(Colors.accent, Style.tintFillAlpha)
         }
         Label {
@@ -616,20 +616,31 @@ BarWidget {
         spacing: Style.spacing.sm
 
         PanelSeparator {}
-        PanelSectionHeader { text: "Offload :: trusted" }
+        PanelSectionHeader { text: "Offload"; suffix: ":: trusted" }
 
         Repeater {
+          id: trustedRows
           model: root.offloadTrusted
           delegate: PanelRow {
             required property var modelData
             width: parent.width
             label: modelData.device
             trailing: "Revoke"
+            confirm: true
             onActivated: {
               Quickshell.execDetached([Paths.bin("offload"), "trust", "revoke", modelData.device])
               root.offloadTrusted = root.offloadTrusted.filter(function(d) { return d.device !== modelData.device })
             }
           }
+        }
+
+        KeyHints {
+          width: parent.width
+          visible: {
+            for (let i = 0; i < trustedRows.count; i++) if ((trustedRows.itemAt(i) as PanelRow)?.armed) return true
+            return false
+          }
+          hints: [["Y/ENTER", "revoke"], ["N/ESC", "keep"]]
         }
       }
     }

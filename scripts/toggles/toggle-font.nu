@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Saves font.json and reruns the current theme; nothing in the repo is rewritten.
-use lib.nu [status-record status-print notify cycle-next]
+use lib.nu [status-record status-print notify notify-failed cycle-next]
 use ../../configs/core/wallust/scripts/font.nu [font-load font-save]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get wallpaper-set]
 
@@ -91,8 +91,8 @@ def "main toggle" [] {
     let available = shortlist
 
     if ($available | is-empty) {
-        print -e "no shortlist font installed"
-        return
+        notify-failed Font "no shortlist font installed"
+        exit 1
     }
 
     let next = $available | cycle-next (font-load).family

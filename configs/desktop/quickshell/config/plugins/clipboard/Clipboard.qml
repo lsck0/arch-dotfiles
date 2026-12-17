@@ -15,7 +15,10 @@ Item {
   property string filterText: ""
   property int selectedIndex: 0
   property bool cursorActive: false
-  property bool clearConfirmOpen: false
+  // the destructive key armed, "clear" (SHIFT+DEL) or "forget" (DEL): Y/ENTER runs it, any other key keeps
+  property string armedAction: ""
+  // the selected file path ALT+ENTER found missing, named in the preview header until the selection moves
+  property string openMissing: ""
   property var history: []
   // the last text saveHistory wrote: the watch fires on it too, and that load needs no parse
   property string savedText: ""
@@ -69,7 +72,7 @@ Item {
   }
 
   function close() {
-    root.clearConfirmOpen = false
+    root.armedAction = ""
     root.gpgReset()
     root.opened = false
   }
@@ -264,7 +267,6 @@ Item {
   function confirmClearHistory() {
     root.replaceHistory([])
     root.cursorActive = false
-    root.clearConfirmOpen = false
   }
 
   function removeDisplayIndex(index) {
@@ -404,10 +406,34 @@ Item {
     onFailed: function (error) { root.gpgFailed("decrypt", error) }
   }
 
+  // a captured image's file, else the row's text when it is a web link or an absolute path
+  function openTarget(row) {
+    if (!row) return ""
+    return row.entryType === "image" ? row.path : ClipboardHistory.openTarget(ClipboardHistory.fullText(root.rowEntry(row)))
+  }
+
   function openRow(row) {
-    if (!row) return
+    const target = root.openTarget(row)
+    if (target === "" || openCheckProc.running) return
+    if (target.startsWith("/")) {
+      openCheckProc.target = target
+      openCheckProc.running = true
+    } else root.openLaunch(target)
+  }
+
+  function openLaunch(target) {
     root.close()
-    Quickshell.execDetached(["uwsm-app", "--", "xdg-open", row.path || ClipboardHistory.fullText(root.rowEntry(row))])
+    Quickshell.execDetached(["uwsm-app", "--", "xdg-open", target])
+  }
+
+  Process {
+    id: openCheckProc
+    property string target: ""
+    command: ["test", "-e", target]
+    onExited: function(code) {
+      if (code === 0) root.openLaunch(target)
+      else root.openMissing = target
+    }
   }
 
   Timer {
@@ -548,12 +574,14 @@ Item {
     title: "clipboard"
     suffix: "[" + displayModel.count + (displayModel.count < root.history.length ? "/" + root.history.length : "") + "]"
     prompt: true
-    query: root.clearConfirmOpen ? "" : root.filterText
-    placeholder: root.clearConfirmOpen ? "clear history? [y/N]" : "search clipboard"
-    hints: root.clearConfirmOpen ? [["Y", "clear"], ["N/ESC", "cancel"]]
+    query: root.armedAction ? "" : root.filterText
+    placeholder: root.armedAction === "clear" ? "clear history?" : root.armedAction === "forget" ? "forget entry?" : "search clipboard"
+    hints: root.armedAction ? [["Y/ENTER", root.armedAction], ["N/ESC", "keep"]]
       : root.gpgMode === "encrypt" ? [["^/v", "key"], ["SPACE", "pick"], ["ENTER", "encrypt"], ["ESC", "back"]]
       : root.gpgMode === "decrypt" ? [["^/v", "scroll"], ["ESC", "back"]]
-      : [["ENTER", "copy"], ["SHIFT+ENTER", "paste"], ["ALT+ENTER", "open"], ["DEL", "forget"], ["SHIFT+DEL", "clear"], ["CTRL+E", "encrypt"], ["CTRL+D", "decrypt"], ["ESC", root.filterText ? "clear" : "close"]]
+      : [["ENTER", "copy"], ["SHIFT+ENTER", "paste"]]
+        .concat(root.openTarget(root.rowAt(root.selectedIndex)) ? [["ALT+ENTER", "open"]] : [])
+        .concat([["DEL", "forget"], ["SHIFT+DEL", "clear"], ["CTRL+E", "encrypt"], ["CTRL+D", "decrypt"], ["ESC", root.filterText ? "clear" : "close"]])
     keyboard: !root.gpgBusy
     cardWidth: Style.space(700)
     onDismissed: root.close()
@@ -565,9 +593,14 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        if (root.clearConfirmOpen) {
-          if (event.key === Qt.Key_Y) root.confirmClearHistory()
-          else if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.clearConfirmOpen = false
+        root.openMissing = ""
+        if (root.armedAction) {
+          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+          if (!event.isAutoRepeat && confirmed) {
+            if (root.armedAction === "clear") root.confirmClearHistory()
+            else root.removeDisplayIndex(root.selectedIndex)
+          }
+          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.armedAction = ""
           event.accepted = true
           return
         }
@@ -582,8 +615,9 @@ Item {
           if (event.accepted) return
         }
         if (event.key === Qt.Key_Delete) {
-          if (!(event.modifiers & Qt.ShiftModifier)) root.removeDisplayIndex(root.selectedIndex)
-          else if (root.history.length > 0) root.clearConfirmOpen = true
+          const clear = (event.modifiers & Qt.ShiftModifier) !== 0
+          if (!event.isAutoRepeat && (clear ? root.history.length > 0 : root.rowAt(root.selectedIndex)))
+            root.armedAction = clear ? "clear" : "forget"
           event.accepted = true
           return
         }
@@ -736,6 +770,7 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: root.contentMargin
             text: root.gpgMode === "encrypt" ? "encrypt to" : root.gpgMode === "decrypt" ? "decrypted" : "preview"
+            suffix: root.openMissing ? ":: no such file" : ""
           }
 
           Label {

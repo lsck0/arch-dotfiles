@@ -115,16 +115,6 @@ export def remote-command [argv: list<string>]: nothing -> string {
     $argv | each { sh-quote $in } | str join " "
 }
 
-def ssh-options [config: record, control: string, identities: list<path>]: nothing -> list<string> {
-    let ids = $identities | each { [-i $in] } | flatten
-    let only = if ($identities | is-empty) { [] } else { [-o IdentitiesOnly=yes] }
-
-    [
-        -p ($config.port | into string) -o ControlMaster=auto -o $"ControlPath=($control)"
-        -o $"ControlPersist=($CONTROL_PERSIST_S)" -o $"ServerAliveInterval=($SERVER_ALIVE_S)" ...$ids ...$only
-    ]
-}
-
 export def forward-spec [config: record, service: string, port_local?: int]: nothing -> string {
     let port = $config.forwards | get --optional $service
 
@@ -197,7 +187,14 @@ def identities []: nothing -> list<path> {
 }
 
 def ssh-base [config: record]: nothing -> list<string> {
-    ssh-options $config (xdg runtime "offload-%C") (identities)
+    let identities = identities
+    let only = if ($identities | is-empty) { [] } else { [-o IdentitiesOnly=yes] }
+
+    [
+        -p ($config.port | into string) -o ControlMaster=auto -o $"ControlPath=(xdg runtime offload-%C)"
+        -o $"ControlPersist=($CONTROL_PERSIST_S)" -o $"ServerAliveInterval=($SERVER_ALIVE_S)"
+        ...($identities | each { [-i $in] } | flatten) ...$only
+    ]
 }
 
 def master-alive [config: record]: nothing -> bool {

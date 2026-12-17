@@ -13,8 +13,9 @@ const THEME = "wal.theme.css"
 
 export def link [cfg: record] {
     # electron picks its secret store from XDG_CURRENT_DESKTOP, which hyprland is not, so the store is named
+    let args = [--password-store=gnome-libsecret $"--remote-debugging-port=($DEVTOOLS_PORT)"]
     [
-        (desktop-exec app.fluxer.FluxerDesktop.desktop /usr/bin/fluxer --args [--password-store=gnome-libsecret $"--remote-debugging-port=($DEVTOOLS_PORT)"])
+        (desktop-exec app.fluxer.FluxerDesktop.desktop /usr/bin/fluxer --args $args)
         (link-commands scripts/fluxer-voice.nu)
         (unit-file services/fluxer-voice.service)
         (dropin app-app.fluxer.FluxerDesktop-.scope services/fluxer-scope.conf)

@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [DOT status-record status-print notify notify-failed state-file state-check]
-use ../lib/log.nu [log-err]
+use lib.nu [DOT status-record status-print notify notify-failed state-file state-check toggle-log-err]
 use ../../configs/core/wallust/scripts/wallpaper-list.nu [wallpaper-resolve]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get theme-get]
 use ../../configs/core/wallust/scripts/palette.nu [hex-to-rgb is-light wal-colors-file palette-load]
@@ -76,7 +75,7 @@ def flip []: nothing -> nothing {
         notify "Theme" $"($to.mode | str capitalize)(if $to.theme != '' { $': ($to.theme)' })"
     } catch {|err|
         notify-failed Theme $err.msg
-        with-env {LOG_TAG: ($env.PROCESS_PATH | path basename)} { log-err $err.msg }
+        toggle-log-err $err.msg
         exit 1
     }
 }

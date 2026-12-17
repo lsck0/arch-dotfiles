@@ -40,7 +40,6 @@ export const options = {
     }
 }
 
-const CONF_DIR = ".config/pipewire"
 const PRESET_FILE = "eq-preset.txt"
 const SCRIPT_DIR = ".local/share/wireplumber/scripts"
 const LOOPBACK_SCRIPT = "app-loopback.lua"
@@ -80,7 +79,7 @@ context.modules = [
 }
 
 def eq-link [cfg: record]: nothing -> list<record> {
-    let conf = $nu.home-dir | path join $CONF_DIR
+    let conf = xdg config pipewire
     let preset = $conf | path join $PRESET_FILE
 
     # the chain reads the preset only at start, and its own conf does not change with the preset

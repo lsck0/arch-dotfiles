@@ -1,18 +1,13 @@
 {
-    "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
-    "runtime": {
-        "version": "LuaJIT",
-        "path": [
-            "?.lua",
-            "?/init.lua"
-        ]
-    },
-    "diagnostics": {
-        "globals": [
-            "hl"
-        ]
-    },
-    "workspace": {
-        "checkThirdParty": false
-    }
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime": {
+    "version": "LuaJIT",
+    "path": ["?.lua", "?/init.lua"]
+  },
+  "diagnostics": {
+    "globals": ["hl"]
+  },
+  "workspace": {
+    "checkThirdParty": false
+  }
 }

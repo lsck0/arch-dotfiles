@@ -212,7 +212,6 @@ export const options = {
     }
 }
 
-const CONFIG_DIR = ".config/hypr"
 # steam's library and store art turn to noise over the wallpaper at the shared window opacity
 const OPACITY_STEAM = 0.9
 const SHARE_PICKER_COLORS = ".local/state/omarchy/current/theme/colors.toml"
@@ -430,7 +429,7 @@ def hypridle-conf [cfg: record]: nothing -> string {
 }
 
 export def link [cfg: record] {
-    let dir = $nu.home-dir | path join $CONFIG_DIR
+    let dir = xdg config hypr
 
     let files = [
         (files-into $dir ...($CONFIG_FILES | each { $"config/($in)" }))
@@ -494,7 +493,7 @@ def share-picker-colors []: nothing -> any {
 export def theme [cfg: record, wallpaper: string] {
     let picker = share-picker-colors
     [
-        (file-text ($nu.home-dir | path join $CONFIG_DIR style.lua) $"return (lua-from (style-record $cfg))\n" --generated)
+        (file-text (xdg config hypr style.lua) $"return (lua-from (style-record $cfg))\n" --generated)
         # omarchy-share-picker reads ~/.local/state literally, whatever XDG_STATE_HOME says
         (if $picker != null { file-text ($nu.home-dir | path join $SHARE_PICKER_COLORS) $picker --generated })
         (step reload)

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use ../configs/core/wallust/scripts/palette.nu [contrast-floors hex-to-rgb is-light passes]
+use ../configs/core/wallust/scripts/palette.nu [ACCENT_RATIO contrast-floors hex-to-rgb is-light passes]
 
 const THEMES = path self .
 const WALLPAPERS = path self ../wallpapers
@@ -22,9 +22,14 @@ def schema-problems [name: string, spec: record]: nothing -> list<string> {
 def contrast-problems [name: string, spec: record]: nothing -> list<string> {
     let bg = $spec.special.background | hex-to-rgb
 
+    # the cursor is a non-text mark: WCAG's 3:1, the accents' floor
+    let cursor = {slot: cursor, hex: $spec.special.cursor, ratio: $ACCENT_RATIO}
+
     contrast-floors ($bg | is-light) | each {|r|
         let hex = if $r.slot == foreground { $spec.special.foreground } else { $spec.colors | get $r.slot }
-        if not (passes ($hex | hex-to-rgb) $bg $r.ratio) { $"($name): ($r.slot) ($hex) below ($r.ratio):1 on ($spec.special.background)" }
+        {slot: $r.slot, hex: $hex, ratio: $r.ratio}
+    } | append $cursor | each {|r|
+        if not (passes ($r.hex | hex-to-rgb) $bg $r.ratio) { $"($name): ($r.slot) ($r.hex) below ($r.ratio):1 on ($spec.special.background)" }
     } | compact
 }
 

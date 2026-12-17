@@ -71,6 +71,7 @@ export const options = {
         type: string?
         default: $HOMELAB.router
         doc: "The homelab's split-horizon resolver, asked for homelab_domain out a home link (homelab machines); default the lab's router"
+        label: "Homelab DNS"
     }
     homelab_router: {
         type: string

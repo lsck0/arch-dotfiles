@@ -149,7 +149,6 @@ Singleton {
     return "in " + Math.max(1, Math.floor(diff / root.msPerMinute)) + "m"
   }
 
-  // the time today, the weekday this week, else the date
   function dayText(d) {
     var now = new Date()
     if (d.toDateString() === now.toDateString()) return Qt.formatDateTime(d, Util.timeFormat)

@@ -60,6 +60,15 @@ def walk []: nothing -> list<path> {
     | each {|f| $REPO | path join $f } | where {|p| ($p | path type) == "file" }
 }
 
+# The secrets submodule's plaintext (skills, owner modules), never its keys/ or state/; empty where it is not checked out.
+def walk-secrets []: nothing -> list<path> {
+    let root = $REPO | path join $SUBMODULE
+    if not ($root | path join .git | path exists) { return [] }
+    ^git -C $root ls-files -z --cached --others --exclude-standard | split row (char nul)
+    | where {|f| $f != "" and not ($f | str starts-with "keys/") and not ($f | str starts-with "state/") }
+    | each {|f| $root | path join $f } | where {|p| ($p | path type) == "file" }
+}
+
 # What a module dir (or a dir of sibling modules) holds at its top; tms and herdr read their create files from it.
 const LAYOUT_FILES = [mod.nu AGENTS.md README.md dependencies.txt .gitignore .herdr-create .tms-create]
 const LAYOUT_DIRS = [config services scripts test]
@@ -258,7 +267,7 @@ const ROOT_FILES = [
     .editorconfig .gitattributes .gitignore .gitleaks.toml .gitmodules .ruff.toml .shellcheckrc AGENTS.md FEATURES.md
     LICENSE.md README.md TODO.md bootstrap.sh
 ]
-const ROOT_DIRS = [configs migrations mirror platforms profiles scripts showcase skills themes wallpapers]
+const ROOT_DIRS = [configs migrations mirror platforms profiles scripts showcase themes wallpapers]
 const GROUP_FILES = [AGENTS.md dependencies.txt]
 
 # dot sync commits with `git add .`: a file some tool dropped in the checkout must stop it, not ride along.
@@ -584,7 +593,7 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
     # the tests' own temp files: a child a test kills on purpose (a timeout case) never removes its mktemp
     let tmp = mktemp --directory --tmpdir dot-test-tmp-XXXXXX
 
-    let runs = glob $"($REPO)/{configs,themes,scripts,skills}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
+    let runs = glob $"($REPO)/{configs,themes,scripts}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
     | par-each --keep-order --threads (jobs) {|t|
         # null in: an external in each would otherwise read the test's own path as stdin
         let run = with-env {DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_NO_JOURNAL: 1, XDG_CACHE_HOME: $cache, TMPDIR: $tmp} {
@@ -688,9 +697,23 @@ def template [file: string]: nothing -> bool {
     (open --raw ($REPO | path join $file)) =~ '@[A-Za-z_]+@'
 }
 
+# Files another program writes back into the repo in its own layout, so prettier would fight it on every write.
+const PRETTIER_SKIP = [
+    # npm and lazy.nvim own their lockfiles
+    '-lock\.json$'
+    # obs's backup verb writes these back with nu's `to json`
+    '^configs/creating/obs/config/(scenes|profiles)/'
+    # plasma's backup verb copies kwin's own file back
+    '^configs/desktop/plasma/config/kwinoutputconfig\.json$'
+]
+
+def prettier-owned [file: string]: nothing -> bool {
+    not (template $file) and ($PRETTIER_SKIP | all {|pattern| $file !~ $pattern })
+}
+
 # Fixes first when apply; findings fail, a missing optional tool only warns.
 export def gate-tools [apply: bool]: nothing -> record {
-    let paths = walk
+    let paths = (walk) ++ (walk-secrets)
     let pick = {|exts| $paths | where { ($in | path parse | get extension) in $exts } | each { rel $in } | sort }
     let sh = $paths | where { shell-script $in } | each { rel $in } | sort
     let recipes = $paths | where { pkgbuild $in } | each { rel $in } | sort
@@ -717,7 +740,7 @@ export def gate-tools [apply: bool]: nothing -> record {
             $format ++ (if $checked.exit_code != 0 { $checked.stdout | lines | where {|l| ($l | str trim | is-not-empty) and not ($l | str starts-with "Found") } } else { [] })
         }]
         [stylua (do $pick [lua]) {|files| tool stylua ...$stylua_cfg ...$files } {|files| nonzero "stylua --check" (tool stylua ...$stylua_cfg --check ...$files) --stdout }]
-        [prettier ((do $pick [css scss yaml yml]) | where {|f| not (template $f) }) {|files| tool prettier --write ...$prettier_cfg ...$files } {|files|
+        [prettier ((do $pick [css scss yaml yml md json]) | where {|f| prettier-owned $f }) {|files| tool prettier --write ...$prettier_cfg ...$files } {|files|
             let run = tool prettier --check ...$prettier_cfg ...$files
             $run.stdout + "\n" + $run.stderr | lines | where {|l| ($l | str starts-with "[warn]") and not ($l | str contains "Code style issues") }
             | each { $"prettier would reformat ($in | split row ' ' | skip 1 | str join ' ')" }

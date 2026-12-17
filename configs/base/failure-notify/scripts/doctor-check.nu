@@ -24,8 +24,8 @@ def main []: nothing -> nothing {
 
     if ($findings | is-not-empty) {
         let body = $findings | first $SHOWN_LINES | str substring 0..<$SHOWN_WIDTH | append "dot status shows them all"
-        # no notification daemon yet: unrecorded, so the next run tries again
         let title = $"Doctor: ($findings | length) findings"
+        # no notification daemon yet: unrecorded, so the next run tries again
         if not (notify doctor $title ($body | str join "\n")) { return }
     }
 

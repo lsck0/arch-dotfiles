@@ -20,7 +20,7 @@ export def link [cfg: record] {
 
     [
         (if $json != null { file-text $target $"($json)\n" --mode 600 })
-        (if (which docker | is-not-empty) {
+        (if (command-exists docker) {
             if $unlocked {
                 # the undo names the url: it may run while locked, and sourcing the ciphertext would log out of docker hub
                 let key = open --raw $secret | hash sha256 | $"($in)-($LOGIN_VERSION)"
@@ -31,5 +31,5 @@ export def link [cfg: record] {
                 exec "docker login" [docker login] --done
             }
         })
-    ] | compact
+    ]
 }

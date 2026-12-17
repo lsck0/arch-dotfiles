@@ -97,6 +97,10 @@ def top-mem [procs: table, total_kib: int]: nothing -> list {
     $named | each {|p| {name: $p.name, pct: ($p.rss * $PAGE_KIB * 100 / $total_kib)} } | top-by-name
 }
 
+def vram-mb [device: string, kind: string]: nothing -> any {
+    number-or-null (line-read $"($device)/mem_info_vram_($kind)") $BYTES_PER_MIB | if $in != null { math round }
+}
+
 def hardware-detect []: nothing -> record {
     let gpu = ^lspci -mm | lines | where $it =~ 'VGA compatible controller|3D controller' | get 0? | default "" | split row '"'
     let gpu_vendor_raw = $gpu | get 3? | default unknown
@@ -144,7 +148,7 @@ def hardware-detect []: nothing -> record {
 }
 
 # --top adds the top processes by cpu and memory, the costliest part of a tick: only the open panel shows them
-# screen: the bar's screen, each System widget integrating the draw into its own file (one shared file counted it N times)
+# screen: the bar's screen; each System widget integrates the draw into its own file, a shared one would count it N times
 def main [interval_s: number = 5, --top, --screen: string = ""] {
     let hw = hardware-detect
     let amd = $hw.static.gpuVendor == amd
@@ -154,6 +158,7 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
     let energy_file = [($env.XDG_RUNTIME_DIR? | default /tmp) $"quickshell-energy-wh(if $screen == '' { '' } else { $'-($screen)' })"] | path join
 
     let tck = ^getconf CLK_TCK | into int
+    let batteries = glob /sys/class/power_supply/BAT*
     mut prev = {
         stat: (stat-read), rc6: (int-read $rc6_path), procs: (if $top { proc-ticks } else { [] }), time: (date now)
     }
@@ -187,24 +192,20 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
         let gpu_temp_c = number-or-null (line-read $hw.gpu_temp) 1000 | if $in != null { math round }
         let cpu_w = number-or-null (line-read $CPU_WATTS) 1
         # a laptop on battery reports its real draw; on ac it has no psu or desktop board, so cpu and gpu alone
-        let battery_w = glob /sys/class/power_supply/BAT*
+        let battery_w = $batteries
             | where { (line-read ($in | path join status)) == "Discharging" }
             | each { number-or-null (line-read ($in | path join power_now)) $UW_PER_W } | compact | get --optional 0
-        let laptop = glob /sys/class/power_supply/BAT* | is-not-empty
         let power_w = if $battery_w != null {
             $battery_w
         } else if $cpu_w != null or $gpu_w != null {
             let parts = ($cpu_w | default 0) + ($gpu_w | default 0)
-            if $laptop { $parts } else { ($parts + $OVERHEAD_W) / $PSU_EFFICIENCY }
+            if ($batteries | is-not-empty) { $parts } else { ($parts + $OVERHEAD_W) / $PSU_EFFICIENCY }
         }
 
         let energy_wh = (line-read $energy_file | default -e "0" | into float) + ($power_w | default 0) * $dt_ms / $MS_PER_HOUR
         if $power_w != null { $"($energy_wh | math round -p 4)\n" | save -f $energy_file }
-        def vram-mb [kind: string]: nothing -> any {
-            if $amd { number-or-null (line-read $"($device)/mem_info_vram_($kind)") $BYTES_PER_MIB | if $in != null { math round } }
-        }
-        let vram_used_mb = vram-mb used
-        let vram_total_mb = vram-mb total
+        let vram_used_mb = if $amd { vram-mb $device used }
+        let vram_total_mb = if $amd { vram-mb $device total }
         let mem_available_kb = meminfo-kib MemAvailable
 
         $hw.static | merge {
