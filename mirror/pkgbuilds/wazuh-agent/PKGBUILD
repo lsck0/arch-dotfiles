@@ -2,8 +2,8 @@
 # Reason for custom package: the AUR recipe takes its SCA policy from a branch and leaves client.keys world-readable
 
 pkgname=wazuh-agent
-pkgver=4.14.10
-pkgrel=2
+pkgver=4.14.11
+pkgrel=1
 _rpmrel=1
 # the lab's manager runs this version; an agent never runs newer than its manager
 pkgdesc="Wazuh agent: log collection, file integrity, rootcheck and SCA, reporting to a Wazuh manager"
@@ -24,7 +24,7 @@ source=(
     cis_arch_linux-arch-derivatives.patch
     wazuh-agent.sysusers
 )
-sha512sums=(0e0f9193aeb19a3bb85b3161f05dbecfa8efd57f06fdacb3be210b2fbde1896f3d56d27c127719980313134f1e08daf40ab7679120288baa5e3ccae2d84a7b63
+sha512sums=(7c7b4038ffce2b5b75c0623f4d9ac79eeaba5647f455939d20a2822fe9d22dcda88640e20cb046384aad8838cf8bfa4fc1f00f76922fdbf70cd201c9daf200a9
     3951de83f3f61191eb5ddc5c5474a2a049e86d6a9607cdcbbe9caa77cc58d3a33f9a3e6b2070381ff6285b8b41da544a9785d1fbe3fb1dd72d956c58c516b2c6
     41548675747387bc11ea755f41272d42456d82845fa9e469c3ad6f16254062ac220e6e5652721201884e2256941968b24b92d17e15b869eaf2a7ba2ba22a8d72
     eb7d3dea541c56b263e37c443b22a824c35ef5fd14bb5c12dafeab128f8b9f7cedd24369a1377aece2953d79d9555ef69aa95515067e7a61f81ee86994253ca3)

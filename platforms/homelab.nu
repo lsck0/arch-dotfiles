@@ -40,11 +40,11 @@ export const HOMELAB = {
         manager: "10.100.0.101"
         events: 1514
         enrollment: 1515
-        version: "4.14.10"
+        version: "4.14.11"
         secret: wazuh-enrollment-password
     }
     sccache: "rediss://sccache.lsck0.dev:443"
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-14T14:28:36+01:00"
+export const HOMELAB_SOURCE = "2026-12-18T04:36:24+01:00"
