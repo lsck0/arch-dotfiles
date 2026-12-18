@@ -78,7 +78,8 @@ def afl-runtimes []: nothing -> list<record> {
 
     if (^llvm-config --version | split row "." | first | into int) > ($llvm_max | into int) { return [] }
 
-    let version = try { ^cargo afl --version | str trim | split row " " | last } catch {|e|
+    # "cargo-afl 0.19.2 (AFL++ version 5.03c)": the crate's version names the runtime dir
+    let version = try { ^cargo afl --version | parse --regex '^cargo-afl (?<v>\S+)' | get 0.v } catch {|e|
         log-warn $"cargo: cargo afl --version failed, afl runtimes skipped: ($e.msg)"
     }
 
