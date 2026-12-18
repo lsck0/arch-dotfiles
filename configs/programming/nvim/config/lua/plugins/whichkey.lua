@@ -35,6 +35,7 @@ return {
                 { "<leader>C", group = "comment/doc" },
                 { "<leader>o", group = "github" },
                 { "<leader>m", group = "orgmode" },
+                { "<leader>M", group = "manim" },
                 { "<leader>r", group = "rest" },
             },
         },

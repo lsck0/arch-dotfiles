@@ -151,7 +151,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 |---|---|
 | `base` | `apparmor`, `boot/hardening`, `boot/luks`, `boot/remote-unlock`, `boot/sata`, `boot/sbctl`, `boot/systemd-boot`, `bootvine`, `cleanup`, `coredump`, `dot`, `endlessh`, `essentials`, `fail2ban`, `failure-notify`, `fprintd`, `fwupd`, `ghostmirror`, `hardening`, `hardware`, `i2c`, `networkmanager`, `nftables`, `oomd`, `pacman`, `pam`, `protonvpn-netns`, `resolved`, `sandbox`, `smartd`, `ssh`, `systemd`, `tlp`, `tor`, `wazuh`, `wireguard`, `xdg`, `yubikey`, `zram` |
 | `core` | `alloy`, `btop`, `cli`, `fastfetch`, `gh`, `git`, `gnupg`, `herdr`, `locale`, `nas`, `ntfy`, `nushell`, `proton/pass`, `proton/sessions`, `proton/vpn`, `starship`, `syncthing`, `timezone-auto`, `tmux`, `toggles`, `trash`, `veracrypt`, `wallust`, `yazi`, `yt-dlp`, `zsh` |
-| `creating` | `apps`, `audacity`, `blender`, `inkscape`, `obs`, `openscad`, `v4l2loopback` |
+| `creating` | `apps`, `audacity`, `blender`, `inkscape`, `manim`, `obs`, `openscad`, `v4l2loopback` |
 | `desktop` | `applications`, `bookokrat`, `chromium`, `color-grading`, `cursor`, `firefox`, `ghostty`, `gparted`, `graphics`, `gtk`, `hyprland`, `idle-guards`, `jdownloader`, `kdeconnect`, `kitty`, `lact`, `libreoffice`, `ly`, `mpv`, `nsxiv`, `obsidian`, `oomox`, `pipewire`, `plasma`, `portmaster`, `printing`, `qbittorrent`, `quickshell`, `qutebrowser`, `shimoji`, `tablet`, `thunderbird`, `tk`, `v4l-utils`, `zathura` |
 | `fonts` | `fonts` |
 | `gaming` | `d2launcher`, `ffxiv`, `gamemode`, `games`, `lutris`, `mangohud`, `modrinth`, `steam`, `vkbasalt`, `vpn-bypass` |

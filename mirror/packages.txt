@@ -558,6 +558,7 @@ pacman-contrib
 pam-u2f
 pamtester
 pandoc-cli
+pango
 parallel
 pass
 pastel
@@ -612,6 +613,7 @@ pwndbg
 py-spy
 python
 python-adblock
+python-cairo
 python-certipy-ad-git
 python-evdev
 python-faker
