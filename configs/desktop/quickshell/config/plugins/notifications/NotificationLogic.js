@@ -204,9 +204,11 @@ function persistablePopup(entry, imagesDir, sourceDirs) {
     var value = String(out[role] || "")
     if (!value) continue
     var source = localImageFile(value)
-    var copy = String(imagesDir || "") + imageStem(out) + "-" + role
-    if (source === copy) {
-      out[role] = "file://" + copy
+    var own = String(imagesDir || "") + imageStem(out) + "-"
+    var copy = own + role
+    // already this entry's own file: the earlier copy, or the png materializeImage grabbed from an image:// url
+    if (source.indexOf(own) === 0 && source.split("/").indexOf("..") < 0) {
+      out[role] = "file://" + source
     } else if (source && imageSourceAllowed(source, sourceDirs)) {
       copies.push({ from: source, to: copy })
       out[role] = "file://" + copy

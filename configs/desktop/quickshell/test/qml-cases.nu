@@ -285,6 +285,10 @@ TestCase {
     var own = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-7-image" }, "/s/images/", dirs)
     compare(own.copies.length, 0)
     compare(own.entry.image, "file:///s/images/5-7-image")
+    var grabbed = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-7-materialized.png" }, "/s/images/", dirs)
+    compare(grabbed.copies.length, 0)
+    compare(grabbed.entry.image, "file:///s/images/5-7-materialized.png")
+    compare(NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-8-image" }, "/s/images/", dirs).entry.image, "")
     compare(NotificationLogic.persistablePopup({ appIcon: "dialog-info" }, "/s/images/", dirs).entry.appIcon, "dialog-info")
   }
 
