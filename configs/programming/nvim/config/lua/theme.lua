@@ -1,5 +1,7 @@
 local M = {}
 
+local json_read = require("lib.json_read")
+
 local WAL = (vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/"
 local MARKER = WAL .. "nvim_theme"
 local STYLE_JSON = (vim.env.XDG_CONFIG_HOME or (vim.env.HOME .. "/.config")) .. "/dotfiles/style.json"
@@ -167,16 +169,6 @@ local function contrast(a, b)
     return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
 end
 
-local function json_read(path)
-    local fd = io.open(path, "r")
-    if not fd then
-        return nil
-    end
-    local ok, value = pcall(vim.json.decode, fd:read("*a"))
-    fd:close()
-    return ok and value or nil
-end
-
 local style = json_read(STYLE_JSON) or {}
 
 -- links by hand: with link = false nvim resolves through the current window's winhighlight (the dashboard's bg)
@@ -234,6 +226,20 @@ local function menu_apply()
         vim.api.nvim_set_hl(0, name, hl)
     end
     vim.api.nvim_set_hl(0, "BlinkCmpMenuBorder", { link = "FloatBorder" })
+end
+
+-- render-markdown links its heading rows to these whole groups, so a fg (kanagawa's red DiffDelete) recoloured the
+-- heading text; set first, a bg-only row beats its default link, and a theme's own rows stay
+local HEADING_ROW_SOURCES = { "DiffText", "DiffAdd", "DiffChange", "DiffDelete", "Visual", "CursorColumn" }
+
+local function heading_rows_apply()
+    for level, source in ipairs(HEADING_ROW_SOURCES) do
+        local name = "RenderMarkdownH" .. level .. "Bg"
+        local bg = hl_get(source).bg
+        if bg and not next(vim.api.nvim_get_hl(0, { name = name })) then
+            vim.api.nvim_set_hl(0, name, { bg = bg })
+        end
+    end
 end
 
 local function separator_apply()
@@ -295,6 +301,7 @@ local function overrides_apply()
     end
     selection_apply()
     menu_apply()
+    heading_rows_apply()
     separator_apply()
     vim.schedule(transparency_apply)
 end

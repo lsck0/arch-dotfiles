@@ -73,7 +73,7 @@ owner's machine); a new one appears after `dot apply secrets/skills programming/
 - `platforms/<name>.nuon` (facts, groups) and an optional `<name>.options.nuon` (`vm` has none): `luca-pc`,
   `luca-notebook`, `server`, `vm`, `wsl`; `dot set` and the settings window edit both, keeping each file's comments; the
   machine's choice is `/etc/dotfiles/platform`, server or custom answers `/etc/dotfiles/platform{,.options}.nuon`.
-  `profiles/<name>.nuon`: user identity and capabilities (`luca`, or `custom` for none).
+  `profiles/<name>.nuon`: user identity and capabilities (`luca`; `custom` has no file and none).
 - `platforms/homelab.nu`: the lab's values (`HOMELAB`), rendered from the homelab's `src/generated/lab.json` by
   `dot internal gen` and committed, so root and a fresh install read them without a checkout; never edited by hand.
 - Install: `bootstrap.sh`, `dot internal bootstrap`, then `dot internal stage` runs `dot apply --packages` and

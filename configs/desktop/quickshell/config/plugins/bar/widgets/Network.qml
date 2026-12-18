@@ -314,7 +314,7 @@ BarWidget {
 
   JsonProcess {
     id: wifiScanProc
-    onParsed: function(data) { root.wifiNetworks = data }
+    onParsed: function(data) { root.wifiNetworks = Util.isList(data) ? data : [] }
   }
 
   Process {
@@ -326,11 +326,12 @@ BarWidget {
         if (text && text.trim() !== "") root.connectError = text.trim()
       }
     }
+    // a failure names its exit code until stderr's text, when there is any, replaces it
     onExited: function(exitCode) {
       if (exitCode === 0) {
         root.connectError = ""
         Qt.callLater(function() { root.refreshWifiList(false); root.refreshAll() })
-      }
+      } else if (root.connectError === "") root.connectError = "connect failed (exit " + exitCode + ")"
     }
   }
 
@@ -469,7 +470,7 @@ BarWidget {
     anchorWidget: root
     onOpened: root.panelOpened()
     pinned: !!BluetoothAgent.request
-    title: "NETWORK"
+    title: "Network"
     implicitWidth: Style.panelWidth.normal
 
     Column {
@@ -477,7 +478,7 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.xs
 
-      PanelSectionHeader { visible: root.detailsConnected; text: "DETAILS" }
+      PanelSectionHeader { visible: root.detailsConnected; text: "Details" }
 
       Column {
         width: content.width
@@ -501,7 +502,7 @@ BarWidget {
       }
 
       PanelSeparator { visible: root.detailsConnected }
-      PanelSectionHeader { visible: root.detailsConnected; text: "THROUGHPUT" }
+      PanelSectionHeader { visible: root.detailsConnected; text: "Throughput" }
 
       Column {
         visible: root.detailsConnected
@@ -517,7 +518,7 @@ BarWidget {
 
       PanelSeparator { visible: root.detailsConnected && root.wifiOn }
       // with the radio off there is nothing to list: the RADIOS section turns it on
-      PanelSectionHeader { visible: root.wifiOn; text: "WI-FI NETWORKS" }
+      PanelSectionHeader { visible: root.wifiOn; text: "Wi-Fi networks" }
 
       Column {
         visible: root.wifiOn
@@ -629,7 +630,7 @@ BarWidget {
 
       PanelSeparator { visible: root.btOn }
       // with the adapter off there is nothing to list: the RADIOS section turns it on
-      PanelSectionHeader { visible: root.btOn; text: "BLUETOOTH" }
+      PanelSectionHeader { visible: root.btOn; text: "Bluetooth" }
 
       Column {
         visible: root.btOn
@@ -771,7 +772,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      ToggleSectionHeader { title: "FIREWALL"; toggles: ["firewall", "trust-network", "portal"] }
+      ToggleSectionHeader { title: "Firewall"; toggles: ["firewall", "trust-network", "portal"] }
       ModeGroup { width: content.width; options: root.firewallModes; toggle: "firewall" }
 
       // trusting lifts the lockdown on this link: the gateway joins networkmanager's trusted_gateways (home stays home)
@@ -789,7 +790,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      ToggleSectionHeader { title: "ROUTE"; toggles: ["route", "vpn", "anonymous-socks"] }
+      ToggleSectionHeader { title: "Route"; toggles: ["route", "vpn", "anonymous-socks"] }
 
       // the homelab chip toggles alone: wg0 is a full tunnel (AllowedIPs 0.0.0.0/0), so the internet goes out home
       Row {
@@ -817,7 +818,7 @@ BarWidget {
 
       ToggleSectionHeader {
         visible: radios.visibleChildren.length > 0
-        title: "RADIOS"
+        title: "Radios"
         toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
 
@@ -834,7 +835,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      PanelSectionHeader { text: "TOOLS" }
+      PanelSectionHeader { text: "Tools" }
 
       ToggleRow {
         label: "Internet speed test"

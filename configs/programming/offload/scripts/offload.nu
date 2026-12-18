@@ -30,7 +30,7 @@ const HERDR_OPEN = ".local/bin/herdr-open"
 const HERDR_POLLS = 100
 const HERDR_POLL_INTERVAL = 100ms
 # the worker's protocol entry, installed by the system verb on the target
-const WORKER = "/usr/local/lib/offload/worker.nu"
+export const OFFLOAD_WORKER = "/usr/local/lib/offload/worker.nu"
 const REF_PREFIX = "refs/offload"
 # finished jobs kept on the target with their logs and refs; older ones go when a new one starts
 const JOBS_KEPT = 50
@@ -160,11 +160,13 @@ def snapshot-create [top: path, all: bool]: nothing -> string {
 
     if ($index | path exists) { cp $index $scratch }
 
-    let tree = with-env {GIT_INDEX_FILE: $scratch} {
-        if not ($scratch | path exists) { ^git -C $top read-tree HEAD }
-        ^git -C $top add (if $all { "--all" } else { "--update" })
-        ^git -C $top write-tree | str trim
-    }
+    let tree = try {
+        with-env {GIT_INDEX_FILE: $scratch} {
+            if not ($scratch | path exists) { ^git -C $top read-tree HEAD }
+            ^git -C $top add (if $all { "--all" } else { "--update" })
+            ^git -C $top write-tree | str trim
+        }
+    } catch {|e| rm --recursive $dir; error make {msg: $"offload: no snapshot: ($e.msg)"} }
 
     rm --recursive $dir
 
@@ -420,7 +422,7 @@ def "main host exec" [job: string]: nothing -> nothing {
     }
 
     $code | into string | save --force ($dir | path join $EXIT_FILE)
-    metrics-finished $KIND_RUN $code $record.started (date now) (peak-mib)
+    metrics-finished $job $KIND_RUN $code $record.started (date now) (peak-mib)
 
     exit $code
 }
@@ -595,8 +597,8 @@ def "main status" []: nothing -> nothing {
 
 # The worker's protocol as this user: the same entry and job spec the lab's builder uses through its forced command.
 def "main worker" [device: string, command: string]: nothing -> nothing {
-    if not ($WORKER | path exists) { die $"no ($WORKER): the worker runs on the offload target" }
-    exec $nu.current-exe --no-config-file $WORKER local $device $command
+    if not ($OFFLOAD_WORKER | path exists) { die $"no ($OFFLOAD_WORKER): the worker runs on the offload target" }
+    exec $nu.current-exe --no-config-file $OFFLOAD_WORKER local $device $command
 }
 
 # The devices allowed to offload without asking (offload-consent's Always allow), --json for the bar.

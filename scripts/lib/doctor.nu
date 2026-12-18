@@ -22,6 +22,9 @@ const BOOT_BARRIER = "modules/base/boot/systemd-boot/barrier.nuon"
 const REPO = path self ../..
 const PROFILES_CONF = path self ../../configs/base/apparmor/config/profiles.conf
 const LUKS_TOKENS = [TPM2 FIDO2]
+# core/veracrypt's container (veracrypt-vault.nu), and that module's user record: it is applied here
+const VAULT_CONTAINER = [sync vault.hc]
+const VAULT_MODULE_RECORD = [modules core veracrypt link.nuon]
 # a sha256sum line: 64 hex digits, two separator chars, the path
 const SHA256SUM_PATH_AT = 66
 const LUKS_ROOT = 'rd\.luks\.(?:name|uuid)=(?<uuid>[0-9a-fA-F-]+)'
@@ -394,6 +397,13 @@ def crashes []: nothing -> list<record> {
     crash-reports ([(with-env {DOT_LAYER: user} { state-dir }) $SYSTEM_STATE] | uniq | each { crash-file ($in | path join runs) })
 }
 
+# Status only, never an apply note: a machine without a vault yet is a choice, not a fault.
+def vault []: nothing -> list<record> {
+    if not (with-env {DOT_LAYER: user} { state-dir } | path join ...$VAULT_MODULE_RECORD | path exists) { return [] }
+    if ($nu.home-dir | path join ...$VAULT_CONTAINER | path exists) { return [(report ok vault "the veracrypt container exists")] }
+    [(report note vault "no veracrypt container yet; create one in a terminal with: veracrypt-vault create [size]")]
+}
+
 def secrets []: nothing -> list<record> {
     if not (profile-has secrets) { return [] }
 
@@ -418,7 +428,7 @@ def preserved []: nothing -> list<record> {
 def checks-run [system: any = null]: nothing -> list<record> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}
-        {|| packages $system} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| secrets} {|| preserved}
+        {|| packages $system} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| vault} {|| secrets} {|| preserved}
     ] | par-each --keep-order {|c| do $c } | flatten
 }
 

@@ -1,8 +1,9 @@
 # The media path end to end, run by desktop.test.nu inside a private session bus and runtime dir, offline:
-# media-driver.py <shell tree> <work dir> <playback|selection>. Fake MPRIS players drive a copy of the shell (MediaState, the bar's Media
-# widget, the lock's media line) under an offscreen quickshell; each scenario checks what the bar and the lock show, and
-# the accent the media surfaces take from a generated cover. The copy stubs the PanelWindow hover panel, shortens the
-# pause linger and fetches remote art through a stub that serves one local image.
+# media-driver.py <shell tree> <work dir> <playback|selection>. Fake MPRIS players drive a copy of the shell
+# (MediaState, the bar's Media widget, the lock's media line) under an offscreen quickshell; each scenario checks what the
+# bar and the lock show, and the accent the media surfaces take from a generated cover. The copy takes the hover panel
+# stub desktop.test.nu wrote into the work dir, shortens the pause linger and fetches remote art through a stub that
+# serves one local image. The shell's log lands in <work dir>/quickshell.log, where desktop.test.nu reads QML errors.
 
 import hashlib
 import json
@@ -36,19 +37,6 @@ OBJ = "/org/mpris/MediaPlayer2"
 FETCH_DELAY_S = 0.3
 # MprisPlaybackState as the shell prints it
 STATUS = {"Stopped": 0, "Playing": 1, "Paused": 2}
-
-HOVER_STUB = """import QtQuick
-// test stand-in: the real one is a PanelWindow, which has no backend offscreen
-Item {
-  property var anchorWidget: null
-  property string title: ""
-  property color accent
-  property color accentText
-  default property alias body: inner.data
-  visible: false
-  Item { id: inner }
-}
-"""
 
 SHELL = """import QtQuick
 import Quickshell
@@ -94,14 +82,12 @@ ShellRoot {
 """
 
 
-def build(src, out, fetch):
+def build(src, out, fetch, hover):
     """A copy of the tree with window types stubbed, the linger shortened, the network gate open, fetch in place of
     curl and the lock's media properties lifted out of Lock.qml into a plain QtObject."""
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(src, out)
-
-    with open(os.path.join(out, "Ui/HoverPanel.qml"), "w") as f:
-        f.write(HOVER_STUB)
+    shutil.copyfile(hover, os.path.join(out, "Ui/HoverPanel.qml"))
 
     media_path = os.path.join(out, "plugins/bar/widgets/Media.qml")
     media = open(media_path).read()
@@ -900,13 +886,13 @@ GROUPS = {"playback": scenarios, "selection": selection}
 def main():
     src, work, group = sys.argv[1], sys.argv[2], sys.argv[3]
     shell_dir = os.path.join(work, "shell")
-    build(src, shell_dir, fetch_stub(work))
+    build(src, shell_dir, fetch_stub(work), os.path.join(work, "HoverPanel.qml"))
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     h = Harness(shell_dir)
 
     try:
-        if not h.wait(lambda s: True, 60):
+        if not h.wait(lambda s: True):
             raise SystemExit("no STATE from quickshell:\n" + "\n".join(h.log[-60:]))
         GROUPS[group](h, work)
     finally:
@@ -920,20 +906,12 @@ def main():
         except subprocess.TimeoutExpired:
             h.qs.kill()
 
+    with open(os.path.join(work, "quickshell.log"), "w") as f:
+        f.write("\n".join(h.log))
+
     invalid = art_sources_invalid(h.log)
     if invalid:
         h.fail("art source only ever empty or a local file", "none other", invalid)
-
-    errors = [
-        l
-        for l in h.log
-        if re.search(r"\bERROR\b|TypeError|ReferenceError|is not a type|Unable to assign", l)
-        and "pipewire context" not in l
-    ]
-
-    if errors:
-        h.failures.append(("qml errors", "none", errors))
-        print("qml errors:\n  " + "\n  ".join(errors[:30]))
 
     print(f"{len(h.failures)} failed")
     sys.exit(1 if h.failures else 0)

@@ -51,11 +51,11 @@ def main []: nothing -> nothing {
 
     let existing = $trees | where branch == $"refs/heads/($branch)" | get --optional 0.path
 
-    let wt = if $existing != null { $existing } else {
+    let worktree = if $existing != null { $existing } else {
         let slug = $branch | str replace --all "/" "-"
         let parent = parent-shared ($trees | skip 1)
 
-        let wt = if $parent != null {
+        let worktree = if $parent != null {
             $parent | path join $slug
         } else if not $main.bare {
             $nu.home-dir | path join $WORKTREES_DIR $repo $slug
@@ -67,11 +67,11 @@ def main []: nothing -> nothing {
 
         let added = try {
             if (succeeds git show-ref --verify --quiet $"refs/heads/($branch)") {
-                ^git worktree add $wt $branch
+                ^git worktree add $worktree $branch
             } else if (succeeds git show-ref --verify --quiet $"refs/remotes/origin/($branch)") {
-                ^git worktree add --track -b $branch $wt $"origin/($branch)"
+                ^git worktree add --track -b $branch $worktree $"origin/($branch)"
             } else {
-                ^git worktree add -b $branch $wt
+                ^git worktree add -b $branch $worktree
             }
             true
         } catch { false }
@@ -82,20 +82,20 @@ def main []: nothing -> nothing {
             exit 1
         }
 
-        $wt
+        $worktree
     }
 
     let label = $"($repo)-($branch | str replace --all '/' '-')"
 
     if ($env.HERDR_SESSION? | default "") + ($env.HERDR_ENV? | default "") != "" {
-        ^herdr-open $wt $label
+        ^herdr-open $worktree $label
     } else if ($env.TMUX? | default "") != "" {
         if not (succeeds tmux has-session -t $"=($label)") {
-            ^tmux new-session -d -s $label -c $wt
+            ^tmux new-session -d -s $label -c $worktree
         }
         ^tmux switch-client -t $"=($label)"
     } else {
-        cd $wt
+        cd $worktree
         exec $env.SHELL
     }
 }

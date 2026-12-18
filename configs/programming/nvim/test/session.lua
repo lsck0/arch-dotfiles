@@ -122,6 +122,26 @@ local function checks_run()
     vim.cmd.only()
     phase_end("bd")
 
+    -- markdown todos: <C-Space> toggles the box in the text; after a reload the heading carries no other plugin's marks
+    local todo_file = vim.fn.tempname() .. ".md"
+    vim.fn.writefile({ "- [ ] task", "", "### heading" }, todo_file)
+    vim.cmd.edit(vim.fn.fnameescape(todo_file))
+    vim.fn.maparg("<C-Space>", "n", false, true).callback()
+    expect("checkbox: toggles", "- [x] task", vim.api.nvim_get_current_line())
+    vim.cmd.write()
+    vim.fn.writefile({ "### heading", "", "- [x] task" }, todo_file)
+    vim.cmd.checktime()
+    local foreign = {}
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, { 0, 0 }, { 0, -1 }, { details = true })) do
+        local group = mark[4].hl_group
+        if group and not group:find("^RenderMarkdown") then
+            table.insert(foreign, group)
+        end
+    end
+    expect("checkbox: the reloaded heading's marks", {}, foreign)
+    vim.cmd("bwipeout!")
+    phase_end("checkbox")
+
     -- parsers
     for _, lang in ipairs(require("lib.treesitter_parsers")) do
         local ok, err = vim.treesitter.language.add(lang)

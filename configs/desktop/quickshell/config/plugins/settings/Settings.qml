@@ -33,12 +33,6 @@ Item {
   property var busyToggles: ({})
   property var dotStatus: null
   property var driftChoice: ({})
-  property string confirmId: ""
-  // closing the standalone window with unapplied changes asks first
-  property bool discardArmed: false
-  // a confirm this soon after its arm is the same double click, not a decision
-  property double armedAtMs: 0
-  readonly property int armSettleMs: 400
 
   property var pending: ({})
   property var errors: ({})
@@ -54,6 +48,7 @@ Item {
   property string notice: ""
   property bool noticeIsError: false
   property bool updateArmed: false
+  property double updateArmedAtMs: 0
   readonly property string updateArmedNotice: "press CTRL+SHIFT+U again to sync"
   readonly property int updateArmedMs: 3000
 
@@ -85,8 +80,8 @@ Item {
   }
 
   readonly property var hints: {
-    if (root.discardArmed) return [["Y/ENTER", "discard " + root.queued.length + " changes"], ["CTRL+S", "apply"], ["N/ESC", "keep"]]
-    if (root.confirmId) return [["Y/ENTER", "reset"], ["N/ESC", "cancel"]]
+    if (discardArm.armed) return [["Y/ENTER", "discard " + root.queued.length + " changes"], ["CTRL+S", "apply"], ["N/ESC", "keep"]]
+    if (resetArm.armed) return [["Y/ENTER", "reset"], ["N/ESC", "keep"]]
     var out = [["TAB", "pane"], ["TYPE", root.expandedId ? "filter" : "search"]]
     if (root.enterHint) out.push(["ENTER", root.enterHint])
     if (root.pane === "rows" && cursorRow && root.adjustable(cursorRow)) out.push(["</>", "change"])
@@ -102,7 +97,25 @@ Item {
   }
 
   onExpandedIdChanged: root.choiceQuery = ""
-  onRowIndexChanged: root.confirmId = ""
+  onRowIndexChanged: resetArm.disarm()
+
+  // closing the standalone window with unapplied changes asks first
+  ConfirmArm {
+    id: discardArm
+    onConfirmed: {
+      root.revertQueued()
+      root.close(true)
+    }
+  }
+
+  // a drift's reset overwrites a hand edit, so it asks twice; the target is the drift row's id
+  ConfirmArm {
+    id: resetArm
+    onConfirmed: function(id) {
+      var row = root.rowById(id)
+      if (row) root.runSystemNow(row, "reset")
+    }
+  }
 
   function open() {
     panel.screen = Util.focusedScreen()
@@ -121,11 +134,11 @@ Item {
   function close(discard) {
     root.endEdit(true)
     if (root.standalone && root.queued.length > 0 && !discard) {
-      root.discardArmed = true
+      discardArm.arm()
       return
     }
 
-    root.discardArmed = false
+    discardArm.disarm()
     root.expandedId = ""
     root.query = ""
     root.opened = false
@@ -233,16 +246,12 @@ Item {
     else root.setQuery(root.query + text)
   }
 
-  function arm() { root.armedAtMs = Date.now() }
-
-  function armSettled() { return Date.now() - root.armedAtMs >= root.armSettleMs }
-
   function update() { root.runSystem(Object.assign({ kind: "action" }, Schema.systemActions[0]), "") }
 
-  // Ctrl+Shift+U runs a full sync only on a second press, so one stray keystroke never starts one
+  // Ctrl+Shift+U runs a full sync only on a second press within updateArmedMs, so one stray keystroke never starts one
   function armOrUpdate() {
     if (root.updateArmed) {
-      if (!root.armSettled()) return
+      if (Date.now() - root.updateArmedAtMs < resetArm.clickDelayMs) return
       root.updateArmed = false
       updateDisarm.stop()
       root.update()
@@ -250,7 +259,7 @@ Item {
     }
 
     root.updateArmed = true
-    root.arm()
+    root.updateArmedAtMs = Date.now()
     root.say(root.updateArmedNotice, false)
     updateDisarm.restart()
   }
@@ -274,18 +283,14 @@ Item {
 
   function choiceOf(row) { return root.driftChoice[row.id] || Schema.driftChoices[0] }
 
-  // a terminal action leaves the window for its terminal; reset overwrites a hand edit, so it asks twice
   function runSystem(row, choice) {
-    if (row.kind === "drift" && choice === "reset") {
-      if (root.confirmId !== row.id) {
-        root.confirmId = row.id
-        root.arm()
-        return
-      }
-      if (!root.armSettled()) return
-    }
+    if (row.kind === "drift" && choice === "reset") resetArm.press(false, row.id)
+    else root.runSystemNow(row, choice)
+  }
 
-    root.confirmId = ""
+  // a terminal action leaves the window for its terminal
+  function runSystemNow(row, choice) {
+    resetArm.disarm()
     var argv = Schema.systemCommand(root.dot, row, choice)
 
     if (row.terminal) {
@@ -307,27 +312,21 @@ Item {
     var row = root.pane === "rows" ? root.cursorRow : null
 
     // a held key repeats into the second press of an armed confirm
-    if (autoRepeat && (root.confirmId || root.updateArmed || root.discardArmed)) return true
+    if (autoRepeat && root.updateArmed) return true
 
-    if (root.discardArmed) {
-      if (key === Qt.Key_Y || key === Qt.Key_Return || key === Qt.Key_Enter) {
-        root.revertQueued()
-        root.close(true)
-      } else if (ctrl && key === Qt.Key_S) {
-        root.discardArmed = false
+    // an armed discard or reset takes only its answer, the discard also CTRL+S to apply instead; any other key keeps
+    if (discardArm.armed) {
+      if (ctrl && key === Qt.Key_S && !autoRepeat) {
+        discardArm.disarm()
         root.applyQueued()
-      } else if (key !== Qt.Key_Shift) {
-        root.discardArmed = false
+      } else {
+        discardArm.answer({ key: key, isAutoRepeat: autoRepeat })
       }
       return true
     }
 
-    // an armed reset takes only its answer: any other key cancels it, as the discard prompt does
-    if (root.confirmId) {
-      if (autoRepeat) return true
-      const confirming = root.rowById(root.confirmId)
-      if (confirming && (key === Qt.Key_Y || key === Qt.Key_Return || key === Qt.Key_Enter)) root.runSystem(confirming, "reset")
-      else if (key !== Qt.Key_Shift) root.confirmId = ""
+    if (resetArm.armed) {
+      resetArm.answer({ key: key, isAutoRepeat: autoRepeat })
       return true
     }
 
@@ -459,7 +458,7 @@ Item {
       let at = Schema.driftChoices.indexOf(root.choiceOf(row))
       let n = Schema.driftChoices.length
       root.driftChoice = Util.mapSet(root.driftChoice, row.id, Schema.driftChoices[(at + direction + n) % n])
-      root.confirmId = ""
+      resetArm.disarm()
       return true
     }
 
@@ -1121,7 +1120,7 @@ Item {
                 id: drift
                 readonly property var entry: slot.modelData
                 readonly property string choice: root.choiceOf(entry)
-                readonly property bool confirming: root.confirmId === entry.id
+                readonly property bool confirming: resetArm.armed && resetArm.target === entry.id
 
                 implicitHeight: driftColumn.implicitHeight + Style.spacing.sm * 2
                 hasCursor: slot.hasCursor

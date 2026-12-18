@@ -137,7 +137,7 @@ def secrets-cases [repo: path]: nothing -> nothing {
         assert (do $refused $outside | str contains $"secrets outside keys/: ($outside)") $"wireguard ($outside) was not refused"
     }
 
-    do $declare base/escapes ["ssh-host/{host}/../../../yubikey/u2f_keys"]
+    do $declare base/escapes ["ssh-host/{host}/../../../yubikey/config/u2f_keys"]
     assert (do $refused null | str contains "secrets outside keys/") "a module's meta.secrets left keys/"
 }
 

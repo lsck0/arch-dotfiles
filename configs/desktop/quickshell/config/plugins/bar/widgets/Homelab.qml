@@ -345,7 +345,7 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "HOMELAB"
+    title: "Homelab"
     implicitWidth: Style.panelWidth.wide
 
     Column {

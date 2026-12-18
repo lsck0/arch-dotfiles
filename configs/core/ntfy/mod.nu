@@ -11,7 +11,5 @@ export def link [cfg: record] {
     }
 
     # topics from programming/projects' homelab clone when present, else the committed platforms/homelab.nu
-    [
-        (unit-file services/ntfy-notify.service --values {DIR: $env.PWD} --enable --now)
-    ]
+    unit-file services/ntfy-notify.service --values {DIR: $env.PWD} --enable --now
 }

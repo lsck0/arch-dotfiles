@@ -32,15 +32,31 @@ export const options = {
 # Credentials agent file tools never read; whole-file secrets only, so ~/.claude, ~/.hermes and ~/sync stay readable
 const SECRET_READS_REPO = ["configs/secrets/keys/**" ".git/git-crypt/**" ".git/modules/**/git-crypt/**"]
 
+# the lab's service-account tokens (core/nas)
+const SECRET_READS_ABSOLUTE = ["/mnt/labtokens/**"]
+
 const SECRET_READS_HOME = [
     ".ssh/id_*" ".gnupg/**" ".config/sops/age/**" ".config/gh/**" ".config/rclone/**" ".config/containers/auth.json"
     ".docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
     ".config/task/sync.taskrc" ".config/task/calendar.env" ".config/obs-studio/basic/profiles/*/service.json"
     ".netrc" ".pgpass" ".local/share/pgpass" ".kube/config" ".local/state/homelab/read-login" ".claude/.credentials.json"
-    ".hermes/.env" ".hermes/**/.env" ".local/state/syncthing/key.pem" ".local/state/syncthing/https-key.pem"
-    ".local/state/syncthing/config.xml" ".local/share/caido/secrets.db*"
-    # base/xdg's link target of ~/.hermes
-    ".local/share/hermes/.env" ".local/share/hermes/**/.env"
+    ".local/state/syncthing/key.pem" ".local/state/syncthing/https-key.pem" ".local/state/syncthing/config.xml"
+    ".local/share/caido/secrets.db*" ".local/share/msf4/rpc.env" ".local/share/msf4/database.yml"
+    # Claude Code's MCP bearer headers, the veracrypt vault's mount, ModrinthApp's account tokens
+    ".claude.json" "vault/**" ".local/share/ModrinthApp/app.db*"
+]
+
+# under ~/.<agent> and base/xdg's link target ~/.local/share/<agent>; .env* takes hermes' .env.bak-<time> copies along;
+# mcp-servers.json and each profile's .dot-configure.json carry the gated MCP servers' bearer headers
+const SECRET_READS_AGENT = [
+    "hermes/.env*" "hermes/**/.env*" "hermes/auth.json" "hermes/**/auth.json" "hermes/mcp-servers.json"
+    "hermes/.dot-configure.json" "hermes/**/.dot-configure.json" "gemini/gemini-credentials.json"
+]
+
+# a repo's .identity (scripts/identity/envrc), wherever identity-init put it
+const SECRET_READS_IDENTITY = [
+    env claude-token copilot-token zsh_history claude/.credentials.json hermes/.env* hermes/auth.json ssh/** gnupg/**
+    gh/** aws/** stackit/** terraform/** docker/** containers/** kube/** helm/** chromium/**
 ]
 
 const ACCOUNT_KEYS = [oauthAccount userID hasCompletedOnboarding lastOnboardingVersion]
@@ -57,8 +73,11 @@ def backup-dir []: nothing -> path { host-file (secret-path keys claude) }
 
 # `//` is an absolute path in a permission rule, `~/` the home dir.
 def secret-reads-deny []: nothing -> list<string> {
-    let repo = $SECRET_READS_REPO | each {|glob| $"Read\(/($env.DOTFILES | path join $glob)\)" }
-    $repo ++ ($SECRET_READS_HOME | each {|glob| $"Read\(~/($glob)\)" })
+    let absolute = ($SECRET_READS_REPO | each {|glob| $env.DOTFILES | path join $glob }) ++ $SECRET_READS_ABSOLUTE
+    let agent = $SECRET_READS_AGENT | each {|glob| [$".($glob)" $".local/share/($glob)"] } | flatten
+    let home = $SECRET_READS_HOME ++ $agent ++ ($SECRET_READS_IDENTITY | each {|glob| $"**/.identity/($glob)" })
+
+    ($absolute | each {|path| $"Read\(/($path)\)" }) ++ ($home | each {|glob| $"Read\(~/($glob)\)" })
 }
 
 # A granted permission prompt resumes the turn without a new prompt, so every tool call re-arms the guard.

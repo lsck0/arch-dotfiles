@@ -138,14 +138,14 @@ Item {
         spacing: Style.spacing.xl
         Gauge {
           id: leftGauge
-          label: root.disk ? "READ" : "DOWNLOAD"
+          label: root.disk ? "Read" : "Download"
           value: root.leftValue
           live: test.running && !root.rightStarted
           history: root.leftHist
         }
         Gauge {
           id: rightGauge
-          label: root.disk ? "WRITE" : "UPLOAD"
+          label: root.disk ? "Write" : "Upload"
           value: root.rightValue
           live: test.running && root.rightStarted
           history: root.rightHist
@@ -210,11 +210,6 @@ Item {
 
     width: gaugeWidth
     spacing: Style.spacing.md
-    opacity: engaged ? 1 : 0.5
-
-    Behavior on opacity {
-      NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
-    }
 
     Behavior on shown {
       enabled: !ignition.running
@@ -245,6 +240,7 @@ Item {
     Hero {
       value: g.reading < 10 ? g.reading.toFixed(1) : String(Math.round(g.reading))
       unit: root.unit
+      color: g.engaged ? Colors.accentText : Colors.textDim
       live: true
     }
 

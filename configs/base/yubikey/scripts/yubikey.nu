@@ -6,7 +6,7 @@ use ../../../../scripts/lib/state.nu [SECRETS_ISSUE]
 
 const REPO = path self ../../../..
 const KEY_DIR = path self ../config
-const OWNER_DIR = path self ../../../secrets/yubikey
+const OWNER_DIR = path self ../../../secrets/yubikey/config
 const SECRETS = path self ../../../secrets
 const SEALED_KEY = path self ../config/secrets.key.age
 const WITNESS = path self ../../../secrets/keys/pgp/private.asc

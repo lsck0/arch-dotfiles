@@ -204,11 +204,13 @@ def consent-cases [] {
     assert equal (consent-decide false ($once | update time ($now + 1hr)) null $now) ask "consent: a future answer"
 
     let request = {device: lab-builder, verb: submit, user: labworker, nonce: n1, time: $now}
-    assert (request-pending $request null $now) "pending: a new request"
-    assert not (request-pending $request $once $now) "pending: answered"
-    assert (request-pending $request ($once | update nonce n0) $now) "pending: an older answer"
-    assert not (request-pending ($request | update time ($now - 2min)) null $now) "pending: expired"
-    assert not (request-pending ($request | update device "../x") null $now) "pending: a bad device"
+    assert (request-pending $request labworker null $now) "pending: a new request"
+    assert not (request-pending $request labworker $once $now) "pending: answered"
+    assert (request-pending $request labworker ($once | update nonce n0) $now) "pending: an older answer"
+    assert not (request-pending ($request | update time ($now - 2min)) labworker null $now) "pending: expired"
+    assert not (request-pending ($request | update device "../x") labworker null $now) "pending: a bad device"
+    assert not (request-pending $request mallory null $now) "pending: a user the file's owner is not"
+    assert not (request-pending ($request | reject nonce) labworker null $now) "pending: no nonce"
     assert equal (action-answer once) {answer: once, trust: false}
     assert equal (action-answer always) {answer: once, trust: true}
     assert equal (action-answer deny) {answer: deny, trust: false}
@@ -323,7 +325,10 @@ exit 0'
 const STUB_SYSTEMD_RUN = '#!/bin/sh
 printf "%s\n" "$@" > "$STUB_LOG.systemd-run"'
 
-const STUB_SYSTEMCTL = "#!/bin/sh\nexit 0"
+# the unit a run stands in lists itself as active, as systemd does for the unit's own process
+const STUB_SYSTEMCTL = '#!/bin/sh
+[ "$2" = list-units ] && [ -n "$STUB_ACTIVE" ] && echo "offload-$STUB_ACTIVE.service loaded active running x"
+exit 0'
 # admission wants DISK_MIN (20 GiB) free under the jobs dir, more than a laptop's /tmp tmpfs holds: 1 TiB, any host
 const STUB_DF = "#!/bin/sh\nprintf 'Avail\\n1099511627776\\n'"
 
@@ -407,7 +412,7 @@ def flow-cases [] {
     }
 
     let worker = {|...args| with-env $env_flow { ^$nu.current-exe --no-config-file $SCRIPT ...$args | complete } }
-    let run = {|id: string| do $worker run $id }
+    let run = {|id: string| with-env {STUB_ACTIVE: $id} { do $worker run $id } }
     let status = {|id: string| do $worker local $host $"status ($id)" | get stdout | from json }
     let toolchain = $"localhost/static-site-toolchain-site@($image.id)"
 
@@ -447,6 +452,7 @@ def flow-cases [] {
     assert equal (^tar --extract --zstd --to-stdout --file ($out | path join artifact.tar.zst) public/index.html | str trim) built
     let metrics = open ($scratch | path join root run offload metrics $"(^id -u | str trim).json")
     assert equal $metrics.last.static-site.exit 0 "metrics: the finished job"
+    assert equal $metrics.running 0 "metrics: the finished job's own unit counted as running"
     let offer = do $worker local $host offer | get stdout | from json
     assert ($image.id in $offer.images) $"offer: the loaded image is not listed: ($offer.images)"
 

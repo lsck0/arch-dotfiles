@@ -233,7 +233,7 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "SYSTEM"
+    title: "System"
     implicitWidth: Style.panelWidth.normal
 
     onVisibleChanged: {
@@ -261,7 +261,7 @@ BarWidget {
         }
 
         Meter {
-          label: "TEMP"
+          label: "Temp"
           history: root.tempHist
           fraction: root.stats.tempC / 100
           tint: root.critTemp(root.stats.tempC)
@@ -269,7 +269,7 @@ BarWidget {
         }
 
         Meter {
-          label: "MEM"
+          label: "Mem"
           history: root.memHist
           fraction: root.memPct / 100
           tint: root.critLoad(root.memPct)
@@ -300,7 +300,7 @@ BarWidget {
 
       PanelSeparator {}
 
-      PanelSectionHeader { text: "HARDWARE" }
+      PanelSectionHeader { text: "Hardware" }
 
       HardwareLine {
         visible: root.stats.cpuName.length > 0
@@ -331,7 +331,7 @@ BarWidget {
 
         HudStat {
           visible: root.stats.gpuTempC !== null
-          label: "GPU TEMP"
+          label: "GPU temp"
           value: root.stats.gpuTempC + "\u00b0C"
           tint: root.critTemp(root.stats.gpuTempC)
         }
@@ -350,21 +350,21 @@ BarWidget {
 
         HudStat {
           visible: root.stats.powerW !== null
-          label: "POWER (EST.)"
+          label: "Power (est.)"
           value: Math.round(root.stats.powerW) + " W"
           note: (root.stats.powerW / 1000 * root.pricePerKwh * 100).toFixed(1) + " ct/h"
         }
 
         HudStat {
           visible: root.stats.powerW !== null
-          label: "SINCE LOGIN"
+          label: "Since login"
           value: root.stats.energyKwh.toFixed(3) + " kWh"
           note: (root.stats.energyKwh * root.pricePerKwh).toFixed(2) + " \u20ac"
         }
 
         HudStat {
           visible: root.batteryPresent
-          label: "BATTERY"
+          label: "Battery"
           value: Math.round(root.batteryFraction * 100) + "%" + (root.batteryTime ? " :: " + root.batteryTime : "")
           note: root.batteryNote
           tint: root.batteryLow ? Colors.warnText : Colors.menu.text
@@ -378,7 +378,7 @@ BarWidget {
 
         PanelSeparator {}
 
-        PanelSectionHeader { text: "TOP PROCESSES" }
+        PanelSectionHeader { text: "Top processes" }
 
         Row {
           id: procSplit
@@ -443,7 +443,7 @@ BarWidget {
 
       PanelSeparator {}
 
-      PanelSectionHeader { text: "POWER MODE" }
+      PanelSectionHeader { text: "Power mode" }
 
       ToggleState {
         id: powerMode

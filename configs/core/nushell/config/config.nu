@@ -37,18 +37,16 @@ $env.config = {
     hooks: {
         pre_prompt: [{ ||
             if (which direnv | is-empty) { return }
-            let changed = (($env.DIRENV_LAST_PWD? | default "") != $env.PWD)
+            let changed = ($env.DIRENV_LAST_PWD? | default "") != $env.PWD
             if not ($changed or (".envrc" | path exists)) { return }
             $env.DIRENV_LAST_PWD = $env.PWD
-            let export = (direnv export json | complete)
+            let export = direnv export json | complete
             if $export.exit_code != 0 or ($export.stdout | str trim | is-empty) { return }
-            let vars = ($export.stdout | from json)
-            let pairs = ($vars | transpose key value)
+            let vars = $export.stdout | from json
+            let unset = $vars | items {|name, value| if $value == null { $name } } | compact
 
-            for name in ($pairs | where value == null | get key) { hide-env -i $name }
-            let set = ($pairs | where value != null)
-            # load-env errors on an empty record
-            if ($set | is-not-empty) { $set | transpose -r -d | load-env }
+            for name in $unset { hide-env --ignore-errors $name }
+            $vars | reject ...$unset | load-env
         }]
     }
 
@@ -118,6 +116,8 @@ const WAL = if ($WAL_COLORS | path exists) { $WAL_COLORS }
 source $STARSHIP
 source $ZOXIDE
 source $WAL
+# core/wallust's fzf.conf names a cache file fzf refuses to start without
+if not ($env.FZF_DEFAULT_OPTS_FILE? | default "" | path exists) { hide-env --ignore-errors FZF_DEFAULT_OPTS_FILE }
 
 # config.nu also loads for `nu -l -c`, whose stdout a caller reads; as zshrc, not in tmux, herdr or nvim terminals
 let nested = [TMUX HERDR_ENV NVIM] | any {|name| $name in $env }

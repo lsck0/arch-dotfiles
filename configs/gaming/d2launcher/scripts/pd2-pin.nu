@@ -33,6 +33,8 @@ def main []: nothing -> nothing {
     let rows = try {
         let files = metadata-load | sort-by { $in.name | str lowercase }
         $files | each {|f|
+            # names become paths here and in the apply's fetches: one leaving the client dir is refused
+            if ($f.name | path basename) != $f.name or $f.name in [. ..] { error make {msg: $"($f.name): not a plain file name"} }
             let dest = $work | path join $f.name
             http get --raw $"($S14_URL)/($f.name | url encode)" | save --force $dest
             let md5 = open --raw $dest | hash md5
@@ -40,9 +42,9 @@ def main []: nothing -> nothing {
 
             {name: $f.name, sha256: (open --raw $dest | hash sha256), md5: $f.md5}
         }
-    } catch {|e| rm -rf $work; error make $e }
+    } catch {|e| rm --recursive --force $work; error make $e }
 
-    rm -rf $work
+    rm --recursive --force $work
     let body = $rows | each { $"    [($in.name | to json) \"($in.sha256)\" \"($in.md5)\"]" } | str join "\n"
 
     [

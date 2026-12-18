@@ -90,7 +90,7 @@ def main [...sources: path]: nothing -> nothing {
 
         mkdir $bought
 
-        $imports | each {|i|
+        for i in $imports {
             cp $i.image ($bought | path join $i.target)
 
             let size = ^magick identify -format "%wx%h" $"($i.image)[0]"
@@ -98,7 +98,7 @@ def main [...sources: path]: nothing -> nothing {
             let distance = if $i.best == null { "n/a" } else { $i.best.distance | into string --decimals 1 }
 
             print $"($i.image | path basename)  ($size)  as ~/sync/wallpapers/($i.target)  \(($how), distance ($distance)\)"
-        } | ignore
+        }
     } catch {|err|
         rm --recursive --force $unzipped
         die $err.msg

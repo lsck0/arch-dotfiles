@@ -77,10 +77,9 @@ Item {
       id: panel
       required property var modelData
       readonly property var bar: root.shellHost ? root.shellHost.barFor(modelData) : null
-      readonly property bool panelOverWidgets: panelOver(widgetColumn)
-      readonly property bool panelOverQuote: panelOver(quoteCard)
       // toasts draw above in the same corner (overlay layer); the widgets stay, hiding them per toast disrupts more
-      readonly property bool widgetsHidden: panelOverWidgets
+      readonly property bool widgetsHidden: panelOver(widgetColumn)
+      readonly property bool panelOverQuote: panelOver(quoteCard)
 
       // the bar's open panel drops from the top, so it covers an item it overlaps sideways and reaches down to
       function panelOver(item) {
@@ -222,7 +221,6 @@ Item {
 
             Rectangle {
               height: parent.height
-              radius: parent.radius
               width: parent.width * (TimerState.pomoTotalSeconds > 0 ? Math.max(0, Math.min(1, 1 - TimerState.pomoRemainingSeconds / TimerState.pomoTotalSeconds)) : 0)
               color: TimerState.pomo.phase === "work" ? Colors.accent : Colors.ok
             }
@@ -377,10 +375,8 @@ Item {
             font.family: Style.font.family
             font.pixelSize: Style.font.body
             Component.onCompleted: text = NotesState.text
-            onTextChanged: if (activeFocus)
-              NotesState.edit(text)
-            onActiveFocusChanged: if (!activeFocus)
-              NotesState.save()
+            onTextChanged: if (activeFocus) NotesState.edit(text)
+            onActiveFocusChanged: if (!activeFocus) NotesState.save()
             Keys.onEscapePressed: notesEdit.focus = false
             Keys.onPressed: function(event) {
               event.accepted = NotesState.conflictKey(event.key, event.modifiers)

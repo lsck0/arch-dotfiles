@@ -10,11 +10,11 @@ const REPO = path self ../../../..
 const PLATFORMS = path self ../../../../platforms
 const SECRETS = path self ../../../secrets/keys
 const KEY_DIR = path self ../config
-const OWNER_DIR = path self ../../../secrets/yubikey
+const OWNER_DIR = path self ../../../secrets/yubikey/config
 const ROTATION = path self ../../../secrets/keys/rotation.txt
 const WITNESS = path self ../../../secrets/keys/pgp/private.asc
 const DRILL = "recovery-drill"
-const DRILL_HOW = 'RECOVERY.md "Test it", then dot secrets audit drilled'
+const DRILL_HOW = 'configs/secrets/yubikey/README.md "Test it", then dot secrets audit drilled'
 const REMIND_STATE = "secrets-audit/reminded"
 const REMIND_EVERY = 28day
 const SEALED_HEADER_BYTES = 4096
@@ -169,7 +169,7 @@ def recovery []: nothing -> list<record> {
 
     [
         (if $recipients == 0 {
-            finding fail "configs/secrets/yubikey/recipients.txt holds no paper age recipient, losing every yubikey loses configs/secrets/"
+            finding fail "configs/secrets/yubikey/config/recipients.txt holds no paper age recipient, losing every yubikey loses configs/secrets/"
         } else if $stanzas < $recipients {
             finding fail $"secrets.key.age is sealed to ($stanzas) of ($recipients) recipients.txt keys, reseal: dot secrets seal"
         })
@@ -243,7 +243,7 @@ export def audit-remind []: nothing -> nothing {
     let state = xdg state $REMIND_STATE
     if ($state | path exists) and (ls $state | get 0.modified) > ((date now) - $REMIND_EVERY) { return }
 
-    let how = 'RECOVERY.md "Test it": unlock a scratch clone with the paper key, then dot secrets audit drilled'
+    let how = 'configs/secrets/yubikey/README.md "Test it": unlock a scratch clone with the paper key, then dot secrets audit drilled'
     let body = $"last: ($drilled | default --empty never). ($how)"
 
     if not (notify secrets "Recovery drill due" $body) { return }

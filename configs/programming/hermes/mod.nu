@@ -42,8 +42,6 @@ const OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 const OLLAMA_KEYS = [model_aliases.ollama providers.ollama]
 const ORCHESTRATOR_SETTINGS = {compression.threshold_tokens: 500000}
 const REQUIRED_EXTRAS = [anthropic audio-io stt-whisper piper]
-# rewritten by every hermes-agent package update, which may need a venv sync
-const HERMES_LOCK = "/opt/hermes-agent/uv.lock"
 
 const GUARD_EVENTS = {
     pre_llm_call: turn-start
@@ -112,22 +110,15 @@ def system-agent [settings: record, voice: record, remove: list<string>, mcp: re
     ]
 }
 
-# a package update rewrites the lock, which may need a sync; the step still checks the receipt itself
-def extras-key []: nothing -> string {
-    let lock = try { open --raw $HERMES_LOCK | hash sha256 } catch { "" }
-    [$lock ...$REQUIRED_EXTRAS] | str join " "
+# Whether pm's own check finds the venv in step with uv.lock (each package update rewrites it) and the extras in it.
+# Not `pm status`: it prints the latest receipt of any kind, a plugin check's too, which names no extras.
+def extras-current []: nothing -> bool {
+    let check = 'import sys, pm; sys.exit(0 if pm.venv_is_current(extras=sys.argv[1:]) else 1)'
+    ($PYTHON | path exists) and (do { ^$PYTHON -I -c $check ...$REQUIRED_EXTRAS } | complete).exit_code == 0
 }
 
-# Syncs the extras only when the receipt lacks one or predates uv.lock: pm mistakes packaged tools for missing ones.
+# Only when out of step: pm mistakes packaged tools for missing ones.
 export def required-extras []: nothing -> nothing {
-    # before the first sync it prints prose, which `from json` reads as a string
-    let parsed = try { ^hermes pm status | from json } catch { {} }
-    let receipt = if ($parsed | describe | str starts-with record) { $parsed } else { {} }
-    let features = $receipt.feature_list? | default []
-    let fresh = try { ($receipt.finished_at | into datetime) > (ls $HERMES_LOCK | get 0.modified) } catch { false }
-
-    if $receipt.outcome? == ok and ($REQUIRED_EXTRAS | all {|e| $e in $features }) and $fresh { return }
-
     ^hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)
 }
 
@@ -207,7 +198,7 @@ export def link [cfg: record] {
     let mcp = try { open ($home | path join mcp-servers.json) } catch { {} }
 
     [
-        (step required-extras --key (extras-key) --network)
+        (step required-extras --done=(extras-current) --network)
         (profile orchestrator "Orchestrator. Not for interactive chat." ($settings | merge $ORCHESTRATOR_SETTINGS) $remove $mcp $skills)
         (configure $home $settings $remove $mcp)
         (anthropic-key $home)

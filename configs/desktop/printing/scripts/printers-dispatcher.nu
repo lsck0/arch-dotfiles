@@ -5,7 +5,7 @@ use state.nu [file-lines]
 
 const HOME_NETWORK = "/run/home-network"
 
-def main [iface: string = "", action: string = "", ...rest: string]: nothing -> nothing {
+def main [iface: string = "", action: string = ""]: nothing -> nothing {
     if $action != "up" { return }
     let home = file-lines $HOME_NETWORK
     if $iface not-in $home { return }

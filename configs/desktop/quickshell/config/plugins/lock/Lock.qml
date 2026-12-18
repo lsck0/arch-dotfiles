@@ -476,7 +476,6 @@ Item {
           anchors.centerIn: clockBlock
           width: clockBlock.width + Style.surface.padding * 2
           height: clockBlock.height + Style.surface.padding * 2
-          radius: height / 2
           blur: Style.space(112)
           color: Colors.panelFill
         }
@@ -597,7 +596,6 @@ Item {
           }
         }
 
-        // the clock's shade, not a box: blurred past the line it fades into the field
         Item {
           anchors.left: parent.left
           anchors.bottom: parent.bottom
@@ -610,7 +608,6 @@ Item {
             anchors.centerIn: parent
             width: parent.width + Style.surface.padding * 2
             height: parent.height + Style.surface.padding * 2
-            radius: height / 2
             blur: Style.space(48)
             color: Colors.panelFill
           }

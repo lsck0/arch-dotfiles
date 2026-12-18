@@ -3,15 +3,16 @@
 
 const SOCKET_PREFIX = "@mangohud-"
 const COMMAND_HUD = ":hud;"
+# a dead game can leave its socket name behind: the write is bounded
+const SEND_TIMEOUT_S = "2"
 
 def sockets []: nothing -> list<string> {
     open --raw /proc/net/unix | lines | skip 1 | each { split row " " | last }
     | where { str starts-with $SOCKET_PREFIX } | uniq
 }
 
-# a dead game can leave its socket name behind: bound the write
 def send [socket: string]: nothing -> nothing {
-    $COMMAND_HUD | ^timeout 2 socat -u - $"ABSTRACT-CONNECT:($socket | str substring 1..)" | complete | ignore
+    $COMMAND_HUD | ^timeout $SEND_TIMEOUT_S socat -u - $"ABSTRACT-CONNECT:($socket | str substring 1..)" | complete | ignore
 }
 
 # the focused window's control socket name; empty without hyprctl or an answer from it

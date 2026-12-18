@@ -19,15 +19,12 @@ Item {
     { label: "Reboot", hotkey: "R", icon: "\u{f0709}", cmd: ["systemctl", "reboot"], confirm: true },
     { label: "Firmware", hotkey: "F", icon: "\u{f0493}", cmd: ["systemctl", "reboot", "--firmware-setup"], confirm: true }
   ]
-  property int pendingIndex: -1
-  // a confirm closer than this to the arming press is the same press held or double-clicked
-  property double armedAt: 0
-  readonly property int armDelay: 400
+  readonly property int pendingIndex: arm.armed ? arm.target : -1
   readonly property var pendingAction: pendingIndex >= 0 ? actions[pendingIndex] : null
 
   function open() {
     root.selectedIndex = 0
-    root.pendingIndex = -1
+    arm.disarm()
     pointerGate.reset()
     root.opened = true
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
@@ -35,26 +32,30 @@ Item {
 
   function close() {
     root.opened = false
-    root.pendingIndex = -1
+    arm.disarm()
   }
 
   function toggle() { root.opened ? root.close() : root.open() }
 
-  function activate(index) {
+  function activate(index, byKey) {
     var action = root.actions[index]
     if (!action) return
 
-    if (action.confirm && root.pendingIndex !== index) {
-      root.selectedIndex = index
-      root.pendingIndex = index
-      root.armedAt = Date.now()
+    if (!action.confirm) {
+      root.run(action)
       return
     }
 
-    if (action.confirm && Date.now() - root.armedAt < root.armDelay) return
+    root.selectedIndex = index
+    arm.press(byKey, index)
+  }
+
+  function run(action) {
     Quickshell.execDetached(action.cmd)
     root.close()
   }
+
+  ConfirmArm { id: arm; onConfirmed: function(index) { root.run(root.actions[index]) } }
 
   function hotkeyIndex(key) {
     var letter = String.fromCharCode(key).toUpperCase()
@@ -85,7 +86,7 @@ Item {
     title: "power"
     suffix: root.userName.length > 0 ? "@" + root.userName : ""
     hints: root.pendingAction
-      ? [["Y/ENTER", root.pendingAction.label.toLowerCase()], ["N/ESC", "cancel"]]
+      ? [["Y/ENTER", root.pendingAction.label.toLowerCase()], ["N/ESC", "keep"]]
       : [["</>", "select"], ["ENTER", "run"], [root.actions.map(function(action) { return action.hotkey }).join("/"), "direct"], ["ESC", "close"]]
     cardWidth: actionRow.implicitWidth + chromeWidth
     cardHeight: actionRow.implicitHeight + chromeHeight
@@ -97,11 +98,10 @@ Item {
       focus: true
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
+        // the armed action's own hotkey confirms it too, as Y/ENTER does
         if (root.pendingAction) {
-          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-            || root.hotkeyIndex(event.key) === root.pendingIndex
-          if (!event.isAutoRepeat && confirmed) root.activate(root.pendingIndex)
-          else if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.pendingIndex = -1
+          if (!event.isAutoRepeat && root.hotkeyIndex(event.key) === root.pendingIndex) arm.press(true, root.pendingIndex)
+          else arm.answer(event)
           event.accepted = true
           return
         }
@@ -109,11 +109,11 @@ Item {
         // arrows and tab only: a letter is always an action's hotkey (L is lock)
         else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) root.select(-1)
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab) root.select(1)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate(root.selectedIndex)
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate(root.selectedIndex, true)
         else {
           let index = root.hotkeyIndex(event.key)
           if (index < 0) return
-          root.activate(index)
+          root.activate(index, true)
         }
         event.accepted = true
       }

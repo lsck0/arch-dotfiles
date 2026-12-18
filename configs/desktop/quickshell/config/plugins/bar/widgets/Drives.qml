@@ -136,7 +136,7 @@ BarWidget {
     anchorWidget: root
     // usage moves while files copy, which udisks does not report
     onOpened: root.refresh()
-    title: "DRIVES"
+    title: "Drives"
     implicitWidth: Style.panelWidth.normal
 
     Column {

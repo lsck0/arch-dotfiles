@@ -53,7 +53,7 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "AUDIO"
+    title: "Audio"
     implicitWidth: Style.panelWidth.wide
     onShownChanged: if (!shown) root.routingStreamId = -1
 
@@ -62,7 +62,7 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.sm
 
-      PanelSectionHeader { text: "OUTPUT" }
+      PanelSectionHeader { text: "Output" }
 
       NodeFader {
         width: content.width
@@ -101,7 +101,7 @@ BarWidget {
 
       PanelSeparator {}
 
-      PanelSectionHeader { text: "MICROPHONE" }
+      PanelSectionHeader { text: "Microphone" }
 
       Label {
         visible: !root.hasMic
@@ -163,7 +163,7 @@ BarWidget {
 
         PanelSeparator {}
 
-        PanelSectionHeader { text: "APPS" }
+        PanelSectionHeader { text: "Apps" }
 
         Repeater {
           model: ScriptModel {

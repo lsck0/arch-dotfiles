@@ -14,7 +14,7 @@ def devtools-eval [expression: string]: nothing -> nothing {
     if $page == null { return }
     {id: 1, method: Runtime.evaluate, params: {expression: $expression}} | to json --raw
     | ^websocat --one-message --no-close $page.webSocketDebuggerUrl | complete
-    | if $in.exit_code != 0 { print -e $"spotify-reload: devtools eval failed: ($in.stderr | str trim)" }
+    | if $in.exit_code != 0 { print --stderr $"spotify-reload: devtools eval failed: ($in.stderr | str trim)" }
 }
 
 # Recolours a running spotify in place; --page reloads it, for a patch whose js only a reload runs.
@@ -27,7 +27,7 @@ def main [--page]: nothing -> nothing {
     if (which spicetify | is-empty) { return }
     let refreshed = do { ^spicetify -n -q refresh } | complete
     if $refreshed.exit_code != 0 {
-        print -e $"spotify-reload: spicetify refresh failed: ($refreshed.stderr | default --empty $refreshed.stdout | str trim)"
+        print --stderr $"spotify-reload: spicetify refresh failed: ($refreshed.stderr | default --empty $refreshed.stdout | str trim)"
         return
     }
     devtools-eval $CSS_RELOAD

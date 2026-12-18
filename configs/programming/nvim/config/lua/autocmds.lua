@@ -163,7 +163,7 @@ autocmd("VimEnter", {
             return
         end
         for _, w in ipairs(vim.api.nvim_list_wins()) do
-            if vim.api.nvim_get_option_value("filetype", { buf = vim.api.nvim_win_get_buf(w) }) == "neo-tree" then
+            if vim.bo[vim.api.nvim_win_get_buf(w)].filetype == "neo-tree" then
                 return
             end
         end

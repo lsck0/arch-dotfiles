@@ -29,8 +29,8 @@ Rectangle {
   }
 
   ConfirmArm { id: arm; onConfirmed: root.activated() }
-  onConfirmChanged: arm.armed = false
-  onActiveFocusChanged: if (!activeFocus) arm.armed = false
+  onConfirmChanged: arm.disarm()
+  onActiveFocusChanged: if (!activeFocus) arm.disarm()
 
   activeFocusOnTab: enabled
   Keys.onReturnPressed: function(event) { root.press(event) }

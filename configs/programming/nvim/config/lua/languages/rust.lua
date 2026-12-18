@@ -1,1 +1,1 @@
-return { { "saecki/crates.nvim", ft = "toml", opts = {} } }
+return { { "saecki/crates.nvim", event = "BufRead Cargo.toml", opts = {} } }

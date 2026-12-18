@@ -189,10 +189,12 @@ function M.setup()
     local group = vim.api.nvim_create_augroup("unreal", { clear = true })
     vim.api.nvim_create_autocmd("BufEnter", {
         group = group,
+        -- once per buffer: the upward .uproject search lists every parent dir, too much for each window switch
         callback = function(args)
-            if vim.bo[args.buf].buftype ~= "" then
+            if vim.bo[args.buf].buftype ~= "" or vim.b[args.buf].unreal_checked then
                 return
             end
+            vim.b[args.buf].unreal_checked = true
             local name = vim.api.nvim_buf_get_name(args.buf)
             attach(name ~= "" and vim.fs.dirname(name) or vim.fn.getcwd(), args.buf)
         end,

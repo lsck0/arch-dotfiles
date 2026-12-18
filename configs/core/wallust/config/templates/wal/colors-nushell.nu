@@ -62,7 +62,3 @@ $env.config.color_config = {{
     shape_variable: "{color5}"
     shape_vardecl: "{color5}"
 }}
-
-# fzf reads its colours at each start, as colors.sh sets for zsh
-const FZF_COLORS = path self colors-fzf
-$env.FZF_DEFAULT_OPTS_FILE = $FZF_COLORS

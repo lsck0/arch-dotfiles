@@ -226,7 +226,7 @@ BarWidget {
 
   HoverPanel {
     anchorWidget: root
-    title: "VOICE"
+    title: "Voice"
     implicitWidth: Style.panelWidth.narrow
 
     Column {
@@ -348,7 +348,7 @@ BarWidget {
             Label {
               id: nameLabel
               width: Math.min(implicitWidth, parent.width - (youLabel.visible ? youLabel.implicitWidth + parent.spacing : 0))
-              text: participant.person.name
+              text: participant.person.name || ""
               color: participant.person.speaking ? Colors.accentText : Colors.menu.text
               elide: Text.ElideRight
               layer.enabled: Style.fx.glow > 0 && participant.person.speaking

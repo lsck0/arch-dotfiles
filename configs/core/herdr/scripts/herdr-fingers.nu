@@ -1,6 +1,4 @@
 #!/usr/bin/env -S nu --no-config-file
-const REPO = path self | path expand | path dirname --num-levels 5
-use ($REPO | path join scripts lib state.nu) [xdg]
 
 # most specific first: a later match inside an earlier one is dropped
 const PATTERNS = [
@@ -29,9 +27,6 @@ def main []: nothing -> nothing {
         | reduce --fold [] {|t, kept| if ($kept | any { str contains $t }) { $kept } else { $kept | append $t } }
 
     if ($tokens | is-empty) { return }
-    # the theme's fzf colours, as every shell's fzf, whatever env the herdr server started with
-    let colors = xdg cache wal colors-fzf
-    if ($colors | path exists) { $env.FZF_DEFAULT_OPTS_FILE = $colors }
     let picked = try { $tokens | str join "\n" | ^fzf ...$FZF_ARGS } catch { "" } | str trim --right
     if $picked == "" { return }
     if (which wl-copy | is-empty) { print $picked; return }

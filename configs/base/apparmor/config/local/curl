@@ -5,3 +5,5 @@ owner @{run}/user/@{uid}/homelab-sync.*/** r,
 owner @{run}/user/@{uid}/quickshell-mediaart/*.part w,
 # curl built with libssh2 reads known_hosts on every run, needed only for scp and sftp: refused without a log line
 deny owner @{HOME}/.ssh/known_hosts r,
+# lake runs curl (mathlib's cache get) with the elan toolchain's lib dir on LD_LIBRARY_PATH
+owner @{user_share_dirs}/elan/toolchains/*/lib/*.so* mr,

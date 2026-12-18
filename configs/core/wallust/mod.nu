@@ -30,6 +30,10 @@ export const options = {
 
 const STAND_IN = "void"
 const STYLE_JSON = "dotfiles/style.json"
+# fzf reads its colours at each start, so a theme switch reaches every open shell; fzf exits 2 on a missing file, so
+# the variable comes only with the stand-in palette that renders it, and the shells drop it while the file is gone;
+# the file's current line is the background on color12, the pair whose 4.5:1 every palette keeps
+const FZF_ENV = "FZF_DEFAULT_OPTS_FILE=${XDG_CACHE_HOME:-${HOME}/.cache}/wal/colors-fzf\n"
 
 export def link [cfg: record] {
     let dir = xdg config wallust
@@ -45,7 +49,10 @@ export def link [cfg: record] {
         (unit-file services/dot-theme.path --enable --now)
         # theme verbs of later modules read colors.json now, before a fresh home's first theme switch
         (if (which wallust | is-not-empty) {
-            exec palette-stand-in [wallust cs -q -s ($dir | path join colorschemes $"($STAND_IN).json")] --creates (wal-colors-file)
+            [
+                (exec palette-stand-in [wallust cs -q -s ($dir | path join colorschemes $"($STAND_IN).json")] --creates (wal-colors-file))
+                (file-text (xdg config environment.d fzf.conf) $FZF_ENV)
+            ]
         })
     ]
 }

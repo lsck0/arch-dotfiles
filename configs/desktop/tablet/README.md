@@ -4,7 +4,7 @@ This drives the SZ PENG YI T1161 graphics tablet, USB `08f2:6811`. No kernel dri
 `tablet-driver.py` reads it over hidraw and republishes a clean uinput tablet. udev hides the kernel's nodes through
 `71-graphics-tablet.rules` and starts `tablet-driver.service` on plug-in.
 
-It runs in userspace for these reasons.
+It runs in userspace because the pad has these quirks.
 
 - It boots in a shrunken mode. A feature handshake on report 8 toggles modes, and that is neither idempotent nor
   readable. So the driver always sends it and re-toggles when the reports have the wrong format. From power-on one
@@ -45,7 +45,7 @@ Calibrate at the pad as root. It writes `/var/lib/tablet-driver/calibration.json
 sudo systemctl stop tablet-driver && sudo scripts/tablet-driver.py --calibrate 20 && sudo systemctl start tablet-driver
 ```
 
-A few things to watch out for.
+Some traps when changing it.
 
 - The output mapping is `input:tablet:output` in `hyprland_input.lua`. It is global, never per device, since the
   compositor's `-1` suffix on the two pen interfaces is unstable.

@@ -248,7 +248,7 @@ BarWidget {
       anchors.fill: parent
       spacing: Style.spacing.sm
 
-      PanelSectionHeader { text: "TRAY ICONS" }
+      PanelSectionHeader { text: "Tray icons" }
 
       Label {
         visible: root.allItems.length === 0

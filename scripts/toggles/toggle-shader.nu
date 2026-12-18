@@ -134,6 +134,8 @@ def apply [entry: string, shaders: table]: nothing -> nothing {
 }
 
 def "main get" [--json] {
+    if (hyprland-instance) == "" { return (status-print (status-record Shader none --available=false) $json) }
+
     let entry = current
     if not $json { return $entry }
 

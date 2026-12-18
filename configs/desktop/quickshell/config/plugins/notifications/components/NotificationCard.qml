@@ -299,7 +299,6 @@ BorderSurface {
         id: gaugeFill
         width: gauge.width * (root.gaugeSmooth ? root.gaugeFraction : Math.min(1, root.segmentsLeft / root.gaugeSegments))
         height: gauge.height
-        radius: gauge.radius
         color: root.critical ? Colors.urgent : Colors.accent
         opacity: Style.emphasis.dim
         Behavior on width { enabled: !root.gaugeSmooth; NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }

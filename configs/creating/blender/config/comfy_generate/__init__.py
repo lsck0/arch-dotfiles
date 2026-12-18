@@ -144,10 +144,12 @@ class COMFY_OT_mesh(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         image = bpy.path.abspath(scene.comfy_image) if scene.comfy_image else ""
-        source = image if image and os.path.isfile(image) else scene.comfy_prompt
+        if image and not os.path.isfile(image):
+            self.report({"ERROR"}, "no image at " + image)
+            return {"CANCELLED"}
 
         scene.comfy_status = "generating mesh (minutes)..."
-        _start("3d", [source])
+        _start("3d", [image or scene.comfy_prompt])
         return {"FINISHED"}
 
 

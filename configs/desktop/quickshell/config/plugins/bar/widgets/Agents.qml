@@ -122,7 +122,7 @@ BarWidget {
 
   HoverPanel {
     anchorWidget: root
-    title: "CLAUDE CODE"
+    title: "Claude Code"
 
     onOpened: {
       root.today = new Date().toDateString()

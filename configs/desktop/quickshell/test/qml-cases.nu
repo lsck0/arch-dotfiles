@@ -670,7 +670,7 @@ TestCase {
 
   function key(code, autoRepeat) { return { key: code, isAutoRepeat: autoRepeat, accepted: false } }
 
-  function init() { arm.armed = false; confirmedSpy.clear() }
+  function init() { arm.disarm(); confirmedSpy.clear() }
 
   function test_key_arms_then_confirms() {
     arm.press(true)
@@ -719,6 +719,33 @@ TestCase {
     arm.armedAtMs -= arm.clickDelayMs
     arm.press(false)
     compare(confirmedSpy.count, 1)
+  }
+
+  function test_enter_confirms_its_target() {
+    arm.press(true, "forget")
+    var enter = key(Qt.Key_Return, false)
+    arm.answer(enter)
+    verify(enter.accepted)
+    compare(confirmedSpy.count, 1)
+    compare(confirmedSpy.signalArguments[0][0], "forget")
+    verify(!arm.armed && arm.target === undefined)
+  }
+
+  // a press on another target arms that one instead of confirming the first
+  function test_other_target_rearms() {
+    arm.press(true, 1)
+    arm.press(true, 2)
+    verify(arm.armed)
+    compare(arm.target, 2)
+    compare(confirmedSpy.count, 0)
+  }
+
+  // CTRL or SHIFT alone is the start of a chord: the arm stays, the key passes on
+  function test_modifier_keeps_armed() {
+    arm.press(true)
+    var ctrl = key(Qt.Key_Control, false)
+    arm.answer(ctrl)
+    verify(!ctrl.accepted && arm.armed)
   }
 
   function test_unarmed_answer_ignores() {

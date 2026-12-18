@@ -19,13 +19,17 @@ Item {
   property int selectedIndex: 0
 
   readonly property var pomo: TimerState.pomo
+  readonly property int pomoLongEvery: pomo.longEvery || 4
   readonly property var reminders: TimerState.reminders
   // clamped, so a fired or cancelled last row leaves the new last one selected
   readonly property int selectedRow: Math.min(selectedIndex, reminders.length - 1)
   readonly property var selectedReminder: selectedRow >= 0 ? reminders[selectedRow] : null
   readonly property int pendingShownMax: 6
-  // the pending reminder DEL armed: Y/ENTER cancels it, any other key keeps it
-  property string cancelArmedUnit: ""
+  // the pending reminder DEL or its cancel button armed, its unit the target: Y/ENTER or a second click cancels it
+  ConfirmArm {
+    id: cancelArm
+    onConfirmed: function(unit) { root.run([root.reminderScript, "cancel", unit]) }
+  }
 
   readonly property string reminderScript: Paths.script("reminder.nu")
   readonly property string pomodoroScript: Paths.script("pomodoro.nu")
@@ -44,7 +48,7 @@ Item {
     root.when = ""
     root.filterText = ""
     root.renameTarget = null
-    root.cancelArmedUnit = ""
+    cancelArm.disarm()
   }
 
   function open() {
@@ -166,7 +170,7 @@ Item {
     else if (event.text === "S" && root.pomo.running) root.run([root.pomodoroScript, "stop"])
     else if ((event.key === Qt.Key_Down || event.text === "j") && root.reminders.length > 0) root.selectMove(1)
     else if ((event.key === Qt.Key_Up || event.text === "k") && root.reminders.length > 0) root.selectMove(-1)
-    else if (event.key === Qt.Key_Delete && root.selectedReminder && !event.isAutoRepeat) root.cancelArmedUnit = root.selectedReminder.unit
+    else if (event.key === Qt.Key_Delete && root.selectedReminder && !event.isAutoRepeat) cancelArm.arm(root.selectedReminder.unit)
     else if ((event.text === "r" || event.text === "R") && root.selectedReminder) root.askRename(root.selectedReminder)
     else return false
     return true
@@ -187,7 +191,7 @@ Item {
     prompt: true
     query: root.filterText
     placeholder: root.promptText
-    hints: root.cancelArmedUnit ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
+    hints: cancelArm.armed ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
       : root.step !== "minutes" ? [["ENTER", "set"], ["ESC", root.filterText ? "clear" : "back"]]
       : root.filterText !== "" ? [["0-9", "duration or time"], ["ENTER", "next"], ["ESC", "clear"]]
       : [["0-9", "duration or time"], ["SPACE", !root.pomo.running ? "pomodoro" : root.pomo.paused ? "resume" : "pause"]]
@@ -207,11 +211,8 @@ Item {
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-        if (root.cancelArmedUnit) {
-          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-          if (!event.isAutoRepeat && confirmed) root.run([root.reminderScript, "cancel", root.cancelArmedUnit])
-          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.cancelArmedUnit = ""
-        } else if (event.key === Qt.Key_Escape) {
+        if (cancelArm.armed) cancelArm.answer(event)
+        else if (event.key === Qt.Key_Escape) {
           if (root.filterText) root.filterText = ""
           else if (root.step !== "minutes") root.reset()
           else root.close()
@@ -338,7 +339,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.spacing.xs
                 Label {
-                  text: reminderRow.modelData.unit === root.cancelArmedUnit ? "> CANCEL?" : "in " + (reminderRow.modelData.remaining || "")
+                  text: cancelArm.armed && reminderRow.modelData.unit === cancelArm.target ? "> CANCEL?" : "in " + (reminderRow.modelData.remaining || "")
                   color: reminderRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
                 }
                 Label {
@@ -362,7 +363,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "\u{f0156}"
                 tooltipText: "Cancel reminder"
-                onClicked: root.run([root.reminderScript, "cancel", reminderRow.modelData.unit])
+                onClicked: {
+                  root.selectedIndex = reminderRow.index
+                  cancelArm.press(false, reminderRow.modelData.unit)
+                }
               }
 
               HudFrame { shown: reminderRow.hasCursor }
@@ -392,12 +396,12 @@ Item {
             visible: root.pomo.running
 
             Repeater {
-              model: root.pomo.longEvery || 4
+              model: root.pomoLongEvery
 
               Rectangle {
                 required property int index
                 readonly property int done: root.pomo.cycle > 0
-                  ? (root.pomo.cycle - 1) % (root.pomo.longEvery || 4) + (root.pomo.phase === "work" ? 0 : 1) : 0
+                  ? (root.pomo.cycle - 1) % root.pomoLongEvery + (root.pomo.phase === "work" ? 0 : 1) : 0
                 width: Style.space(8)
                 height: width
                 color: index < done ? Colors.accent : "transparent"

@@ -81,7 +81,7 @@ const CONTENT_ACCENT_RATIO = 3.0
 const TOR_INI = ".local/share/torbrowser/tbb/x86_64/tor-browser/Browser/TorBrowser/Data/Browser/profiles.ini"
 const FIREFOX_DIR = "/usr/lib/firefox"
 const POLICIES = "/etc/firefox/policies/policies.json"
-# a secrets module's firefox-policies.json (work sso sites); found by name, so the public tree names no module
+# a secrets module's config/firefox-policies.json (work sso sites); found by name, so the public tree names no module
 const SECRETS_DIR = path self ../../secrets
 const NATIVE_HOSTS = ".mozilla/native-messaging-hosts"
 const PLASMA_HOST_BIN = "/usr/bin/plasma-browser-integration-host"
@@ -371,7 +371,7 @@ def search-engines [engine: record]: nothing -> record {
 }
 
 export def system [cfg: record] {
-    let extra = if (owner-system-unlocked) { glob ($SECRETS_DIR | path join * firefox-policies.json) | sort | each { open $in } } else { [] }
+    let extra = if (owner-system-unlocked) { glob ($SECRETS_DIR | path join * config firefox-policies.json) | sort | each { open $in } } else { [] }
 
     # the homelab engine goes in before the fold, so engines a secrets policy appends stay
     let base = open config/policies.json

@@ -52,9 +52,7 @@ export def link [cfg: record] {
         (if $cfg.millennium {
             [
                 (files-into $theme ...(glob config/themes/cyberpunk/*))
-                (json-merge (xdg config millennium config.json) [
-                    (json-set [themes activeTheme] cyberpunk)
-                ])
+                (json-merge (xdg config millennium config.json) [(json-set [themes activeTheme] cyberpunk)])
             ]
         })
         (if $cfg.launch_options != $LAUNCH_OPTIONS_DEFAULT { file-text (wanted-file) $cfg.launch_options })

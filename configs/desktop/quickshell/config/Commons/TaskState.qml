@@ -267,7 +267,7 @@ Singleton {
         due: dueText(t.due),
         scheduled: scheduledText(t.scheduled),
         until: untilText(t.until),
-        // the raw values the edit line writes back as a command: dates as taskwarrior's yyyy-mm-ddThh:mm in local time
+        // the values the edit line writes back as a command, dates in cmdDate form
         fields: {
           project: String(t.project || ""), priority: String(t.priority || ""), due: cmdDate(t.due),
           scheduled: cmdDate(t.scheduled), wait: cmdDate(t.wait), until: cmdDate(t.until), recur: String(t.recur || "")

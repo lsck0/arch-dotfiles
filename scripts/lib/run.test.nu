@@ -239,7 +239,6 @@ def plan-cases []: nothing -> nothing {
     assert equal ($plain | length) 6 $"plan, not secreted: ($plain | to nuon)"
 }
 
-# A root copy whose entry logs each call into <copy>/calls and exits FIXTURE_EXIT.
 # A theme-only module (a theme verb, no link) has no row in the link plan: the theme pass names it all the same.
 def theme-ids-cases []: nothing -> nothing {
     let module = {|id, native, enable, broken| {id: $id, native: $native, cfg: {enable: $enable}, broken: $broken} }
@@ -269,6 +268,7 @@ def theme-ids-cases []: nothing -> nothing {
     }
 }
 
+# A root copy whose entry logs each call into <copy>/calls and exits FIXTURE_EXIT.
 def copy-fixture [copy: path]: nothing -> nothing {
     mkdir ($copy | path join ($ENTRY | path dirname))
 

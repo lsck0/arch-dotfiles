@@ -67,11 +67,6 @@ BarWidget {
     if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
-  property bool clearArmed: false
-  property double clearArmedAt: 0
-  // a confirm closer than this to the arming press is the same press held or double-clicked
-  readonly property int clearArmDelay: 400
-
   BarIconButton {
     id: button
     anchors.fill: parent
@@ -96,13 +91,13 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "NOTIFICATIONS"
+    title: "Notifications"
     implicitWidth: Style.panelWidth.normal
     maxBodyHeight: Style.space(400)
 
     onOpened: if (root.service) root.service.refreshHistory()
     // seen once the panel closes again: while it is open the new ones are on screen
-    onShownChanged: if (!shown) { if (root.service) root.service.historyMarkSeen(); root.expandedKey = ""; root.clearArmed = false }
+    onShownChanged: if (!shown) { if (root.service) root.service.historyMarkSeen(); root.expandedKey = "" }
 
     property double nowMs: Date.now()
 
@@ -134,7 +129,7 @@ BarWidget {
           suffix: root.history.length > 0 ? "[" + root.history.length + "]" : ""
         }
 
-        // a control in the panel's focus chain, so the keyboard reaches it too
+        // destructive: armed, it takes the keyboard for Y/ENTER and N/ESC; a closed panel disarms it
         Button {
           id: clearButton
           anchors.right: parent.right
@@ -142,21 +137,22 @@ BarWidget {
           visible: root.history.length > 0
           variant: "chip"
           focusable: true
-          // destructive: the first press arms, a second one past the arm delay clears
-          text: root.clearArmed ? "CONFIRM CLEAR" : "CLEAR"
-          selected: root.clearArmed
+          confirm: panel.shown
+          danger: armed
+          text: "CLEAR"
+          onArmedChanged: if (armed) forceActiveFocus()
 
           onClicked: {
-            if (!root.clearArmed) {
-              root.clearArmed = true
-              root.clearArmedAt = Date.now()
-            } else if (Date.now() - root.clearArmedAt >= root.clearArmDelay) {
-              root.clearArmed = false
-              if (root.service) root.service.clearHistory()
-              root.closePanel()
-            }
+            if (root.service) root.service.clearHistory()
+            root.closePanel()
           }
         }
+      }
+
+      KeyHints {
+        width: parent.width
+        visible: clearButton.armed
+        hints: [["Y/ENTER", "clear"], ["N/ESC", "keep"]]
       }
 
       Label {

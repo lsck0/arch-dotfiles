@@ -2,10 +2,10 @@
 # offload consent, login half: each pending request as a notification; no answer within its wait is a deny
 
 const REPO = path self | path expand | path dirname --num-levels 5
-use ($REPO | path join configs programming offload scripts worker.nu) [TRUST_DIR DEVICE CONSENT_WAIT state-at save-atomic]
+use ($REPO | path join configs programming offload scripts worker.nu) [
+    ANSWER_DIR CONSENT_DIR CONSENT_WAIT DEVICE TRUST_DIR state-at save-atomic
+]
 
-const CONSENT_DIR = "/run/offload/consent"
-const ANSWER_DIR = "/run/offload/answers"
 const GLYPH = "\u{f0c2e}"
 
 def answer-file [device: string]: nothing -> path { state-at $ANSWER_DIR | path join $"($device).nuon" }
@@ -15,9 +15,11 @@ def trust-file [device: string]: nothing -> path {
     state-at $TRUST_DIR | path join $"($device).nuon"
 }
 
-# Whether a request file ({device, verb, user, nonce, time}) is one, still waiting and not answered yet.
-export def request-pending [request: any, answer: any, now: datetime]: nothing -> bool {
+# Whether a request file ({device, verb, user, nonce, time}) is one, from its owner, still waiting and not answered yet.
+export def request-pending [request: any, owner: string, answer: any, now: datetime]: nothing -> bool {
     if ($request | describe) !~ '^record' or not ($request.device? | default "" | into string) =~ $DEVICE { return false }
+    # the dir is open to every account: the user shown is the file's owner, never a name a request claims
+    if $request.user? != $owner or ([$request.verb? $request.nonce?] | any { ($in | describe) != string }) { return false }
     let time = try { $request.time | into datetime } catch { return false }
     if $now - $time > $CONSENT_WAIT or $time > $now { return false }
     not (($answer | describe) =~ '^record' and $answer.nonce? == $request.nonce?)
@@ -53,7 +55,7 @@ def ask [request: record]: nothing -> nothing {
     let action = do {
         (^timeout ($CONSENT_WAIT / 1sec | into int) notify-send -a Offload -u critical -t $wait_ms
             -h $"string:lsck0-glyph:($GLYPH)" -A "once=Allow once" -A "always=Always allow this device" -A "deny=Deny"
-            $"($request.device) wants to offload work" $"($request.verb) as ($request.user? | default '?')")
+            $"($request.device) wants to offload work" $"($request.verb) as ($request.user)")
     } | complete | get stdout | str trim
 
     let decided = action-answer $action
@@ -69,7 +71,7 @@ def "main ask" []: nothing -> nothing {
         let pending = glob $"(state-at $CONSENT_DIR)/*.nuon" | each {|f|
             let request = try { open $f } catch { null }
             let answer = try { open (answer-file $request.device) } catch { null }
-            if (request-pending $request $answer (date now)) { $request }
+            if (request-pending $request (ls --long $f | get 0.user) $answer (date now)) { $request }
         } | compact
 
         if ($pending | is-empty) { return }

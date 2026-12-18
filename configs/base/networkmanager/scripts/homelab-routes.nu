@@ -78,8 +78,8 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
 
     # NM resolves its connectivity probe on the link
     let domains = [($lab.HOMELAB_DOMAIN? | default '') (probe-host)] | where $it != "" | each { $"~($in)" }
-    # NM re-pushes the link's resolved config on every ip change; the reapply re-enters here, so skip it
 
+    # NM re-pushes the link's resolved config on every ip change; the reapply re-enters here, so skip it
     let dns = out nmcli -g IP4.DNS,IP6.DNS device show $iface | lines | where $it != ""
     let current = out resolvectl domain $iface | split row ":" | get --optional 1 | default "" | split row " "
         | where $it != ""

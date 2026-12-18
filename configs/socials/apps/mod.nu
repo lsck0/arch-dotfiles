@@ -22,7 +22,7 @@ export def link [cfg: record] {
         (ini-merge (xdg config ZapZap ZapZap.conf) $ZAPZAP_SEEN)
         (desktop-exec signal.desktop signal-desktop --args $ELECTRON_SECRET_STORE)
         (desktop-exec io.element.Element.desktop /usr/bin/element-desktop --args $ELECTRON_SECRET_STORE)
-        # X11 on purpose: its push-to-talk helper reads keys through XInput only; Hyprland passes F13 to it
+        # no wayland flag on purpose: its push-to-talk helper reads keys through XInput only; Hyprland passes F13 to it
         (desktop-override teamspeak.desktop { desktop-set {Categories: "Network;Chat;Telephony;"} })
     ]
 }

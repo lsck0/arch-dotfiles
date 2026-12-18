@@ -8,9 +8,9 @@ def --wrapped main [...argv]: nothing -> nothing {
     if $direnv {
         let exported = do { ^direnv export json } | complete | get stdout
         let vars = if $exported == "" { {} } else { $exported | from json }
-        let unset = $vars | items {|k, v| if $v == null { $k } } | compact
+        let unset = $vars | items {|name, value| if $value == null { $name } } | compact
 
-        for k in $unset { hide-env --ignore-errors $k }
+        for name in $unset { hide-env --ignore-errors $name }
 
         $vars | reject ...$unset | load-env
     }

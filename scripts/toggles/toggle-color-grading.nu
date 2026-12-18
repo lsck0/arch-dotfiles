@@ -1,12 +1,15 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [notify cycle-next status-record status-print]
+use lib.nu [notify notify-failed cycle-next status-record status-print failure-raise]
 
 const GRADING = path self ../../configs/desktop/color-grading/scripts/color-grading.py
 
 def grading []: nothing -> record { ^$GRADING status | from json }
 
 def apply [preset: string]: nothing -> nothing {
-    ^$GRADING set preset $preset
+    try { ^$GRADING set preset $preset | complete | failure-raise color-grading } catch {|err|
+        notify-failed "Color grading" $err.msg --to $preset
+        exit 1
+    }
     notify "Color grading" (grading | get presets | where name == $preset | get label.0)
 }
 

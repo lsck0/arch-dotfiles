@@ -102,7 +102,7 @@ BarWidget {
   JsonProcess {
     id: offsetsProc
     command: [Paths.barWidget("timezone-offsets.nu")]
-    onParsed: function(data) { root.zoneOffsets = data }
+    onParsed: function(data) { root.zoneOffsets = Util.isList(data) ? data : [] }
   }
 
   // the next fire is taken from the wall clock each minute; a suspend stops the timer's clock, so a wake ticks too
@@ -148,7 +148,7 @@ BarWidget {
 
   HoverPanel {
     anchorWidget: root
-    title: "CLOCK"
+    title: "Clock"
     onOpened: { offsetsProc.run(); TimerState.reload() }
     // a travel lasts while the panel shows: reopened, it shows the real time again
     onShownChanged: if (!shown) root.travelHours = 0
@@ -182,7 +182,7 @@ BarWidget {
         font.letterSpacing: Style.labelTracking
       }
 
-      PanelSectionHeader { text: "CALENDAR" }
+      PanelSectionHeader { text: "Calendar" }
 
       Item {
         width: parent.width
@@ -321,7 +321,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      PanelSectionHeader { text: "TIMETRAVEL" }
+      PanelSectionHeader { text: "Timetravel" }
 
       // the slider's readout, and what it moves: the clock, the date, the calendar and the timezones
       StatRow {

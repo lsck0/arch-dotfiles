@@ -2,28 +2,32 @@ return {
     { "folke/todo-comments.nvim", event = "VeryLazy", opts = {} },
 
     {
-        -- calls the table form of vim.validate (removed at nvim 1.0); kept until upstream fixes it
-        "bngarren/checkmate.nvim",
-        ft = "markdown",
-        opts = {
-            files = { "*.md" },
-            keys = {
-                ["<C-Space>"] = {
-                    rhs = "<cmd>Checkmate cycle_next<CR>",
-                    desc = "Cycle todo item(s) to the next state",
-                    modes = { "n", "v" },
-                },
-            },
-            todo_states = { unchecked = { marker = "\u{25a1}" }, checked = { marker = "\u{2714}" } },
-        },
-    },
-
-    {
         "MeanderingProgrammer/render-markdown.nvim",
         ft = "markdown",
         dependencies = { "nvim-treesitter/nvim-treesitter", "echasnovski/mini.nvim" },
+        keys = {
+            {
+                "<C-Space>",
+                function()
+                    local cursor = vim.api.nvim_win_get_cursor(0)[1]
+                    local other = vim.fn.mode() == "n" and cursor or vim.fn.line("v")
+                    local first, last = math.min(cursor, other), math.max(cursor, other)
+                    local lines = vim.api.nvim_buf_get_lines(0, first - 1, last, true)
+                    for i, line in ipairs(lines) do
+                        lines[i] = line:gsub("^(%s*%S+%s+)%[([ xX])%]", function(marker, state)
+                            return marker .. (state == " " and "[x]" or "[ ]")
+                        end)
+                    end
+                    vim.api.nvim_buf_set_lines(0, first - 1, last, true, lines)
+                end,
+                mode = { "n", "x" },
+                ft = "markdown",
+                desc = "Toggle checkbox(es)",
+            },
+        },
         opts = {
             completions = { lsp = { enabled = true } },
+            checkbox = { unchecked = { icon = "\u{25a1} " }, checked = { icon = "\u{2714} " } },
             -- not "hide": mermaid images anchor to the fence and would vanish
             code = { border = "thin" },
             -- The cursor's line stays rendered outside insert: a double-click's first click put the cursor there, the

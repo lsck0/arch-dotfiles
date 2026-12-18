@@ -32,8 +32,8 @@ One look for every surface; the shared component owns it, a caller never restyle
   never faded with `opacity`: dim is `Colors.textDim`.
 - Casing belongs to the component, sources are written in sentence case: titles, section headers, field labels and
   actions (buttons, chips, menu rows) render UPPERCASE; values and states stay lowercase (`sleeping`, `online`, `[on]`),
-  acronyms and names keep theirs (Wi-Fi, NVMe). A unit never sits inside uppercased text: it goes in the mixed-case
-  `suffix` of `HudTitle` or `PanelSectionHeader`.
+  acronyms and names keep theirs (Wi-Fi, NVMe), so a chip holding a name (a player, scene, device, app action) does too.
+  A unit never sits inside uppercased text: it goes in the mixed-case `suffix` of `HudTitle` or `PanelSectionHeader`.
 - Brackets: accent bold `[KEY]` means a key, only in `KeyHints`; tags (`[default]`, `[relink]`) are plain
   `Colors.textDim`; `[on]`/`[off]` are a toggle's value; a title's count is `[n]` or `[i/n]`.
 - Separators: `::` adds a qualifier, never "or"; `/` joins alternatives and parts of one total unspaced (`3/3`,
@@ -42,8 +42,9 @@ One look for every surface; the shared component owns it, a caller never restyle
   physical units spaced (`20 W`, `1042 hPa`); percent unspaced.
 - No explanatory help sentences: short labels, values, key hints and terse empty states (`> NO TRAY ICONS`) only.
 - Keys, every overlay: arrows move within a list, TAB between panes or views, ENTER runs the primary non-destructive
-  action, ESC peels one layer (confirm, edit, filter, close). A destructive action arms first and confirms with
-  `[Y/ENTER] <verb> [N/ESC] cancel`, ignoring key autorepeat. Hints show only keys that act in the current state.
+  action, ESC peels one layer (confirm, edit, filter, close). A destructive action arms first, confirming with
+  `[Y/ENTER] <verb> [N/ESC] keep` and ignoring key autorepeat (`Ui/ConfirmArm`), or offers undo (Tasks: DEL deletes,
+  CTRL+Z restores). Hints show only keys that act in the current state.
 - Hover panels stay compact: a reading appears once per panel (a number with a sparkline or a gauge, not both), empty
   sections, zero readings and one-point sparklines hide, a long list caps with a `PanelRow` expand row
   (`trailing: "+N"`), about 1000 logical px a panel.

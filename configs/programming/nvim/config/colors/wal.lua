@@ -1,15 +1,9 @@
 -- The wal palette's editor roles (core/wallust editor.nu), written by this module's theme verb
 local ROLES = (vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/nvim-roles.json"
 
-local fd = io.open(ROLES, "r")
-local ok, c = false, nil
+local c = require("lib.json_read")(ROLES)
 
-if fd then
-    ok, c = pcall(vim.json.decode, fd:read("*a"))
-    fd:close()
-end
-
-if not ok or type(c) ~= "table" then
+if type(c) ~= "table" then
     error("wal: cannot read " .. ROLES .. ", run dot apply programming/nvim")
 end
 
@@ -64,7 +58,6 @@ local groups = {
     WinBar = { fg = c.fg, bold = true },
     WinBarNC = { fg = c.comment },
     Pmenu = { fg = c.fg, bg = c.surface },
-    PmenuSel = { fg = c.accent_text, bg = c["function"], bold = true },
     PmenuSbar = { bg = c.surface_hover },
     PmenuThumb = { bg = c.border },
     PmenuMatch = { fg = c["function"], bold = true },

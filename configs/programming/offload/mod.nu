@@ -1,5 +1,5 @@
 # before module.nu: a file imported after it parses its exec calls as module.nu's exec declaration
-use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET]
+use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET OFFLOAD_WORKER]
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -35,7 +35,6 @@ const FORWARD_SERVICES = [ollama vllm comfyui]
 const LISTEN_LOOPBACK = '(?m)^ListenStream=127\.0\.0\.1:(?<port>\d+)\s*$'
 const UNLOCK_CONF = path self ../../base/boot/remote-unlock/services/tinysshd.conf
 const UNLOCK_PORT = '(?m)^Environment=SSHD_PORT=(?<port>\d+)\s*$'
-const WORKER = "/usr/local/lib/offload/worker.nu"
 const TMPFILES = "/etc/tmpfiles.d/offload.conf"
 const USER_UNITS = "/etc/systemd/user"
 const ENFORCE = "offload-enforce.path"
@@ -142,7 +141,7 @@ def uid-of [user: string]: nothing -> any {
 
 # The lab's builder as its own locked-down device, labworker; declared only once the lab published its key.
 def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
-    let entry = $"/usr/bin/nu --no-config-file ($WORKER) serve ($LAB_DEVICE)"
+    let entry = $"/usr/bin/nu --no-config-file ($OFFLOAD_WORKER) serve ($LAB_DEVICE)"
     let key = $"restrict,from=\"($builder.ip)\",command=\"($entry)\" ($builder.key)\n"
     let uid = uid-of $LABWORKER
     let linger = $"/var/lib/systemd/linger/($LABWORKER)"
@@ -184,7 +183,7 @@ export def system [cfg: record] {
         (group-admins offload)
         (file-text $TMPFILES ((open --raw config/offload.tmpfiles) + (group-acls)) --then $setup)
         (file-text /etc/offload/limits.nuon ({memoryMiB: $memory, cpus: $cpus} | to nuon))
-        (file-copy scripts/worker.nu $WORKER)
+        (file-copy scripts/worker.nu $OFFLOAD_WORKER)
         (file-render services/offload.slice ($USER_UNITS | path join offload.slice) {MEMORY: $memory, CPU_QUOTA: ($cpus * 100)})
         (files-into $USER_UNITS services/offload-enforce.path services/offload-enforce.service)
         (if $lab { labworker $builder $setup })

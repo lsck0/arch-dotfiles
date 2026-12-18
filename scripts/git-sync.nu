@@ -84,7 +84,7 @@ def sync-one [dir: path, bare: bool]: nothing -> list<string> {
     let pushed = if (do $ahead) { if (remote-git $dir push --quiet).exit_code == 0 { "PUSHED" } else { "PUSH FAILED" } }
 
     $local
-    | append (if $unpushed { if $pushed == "PUSHED" { "PUSHED" } else { "UNPUSHED COMMITS" } })
+    | append (if $pushed == "PUSHED" { "PUSHED" } else if $unpushed { "UNPUSHED COMMITS" })
     | append (if $fetch_failed { "FETCH FAILED" })
     | append (if $fetched { "FETCHED" })
     | append $pulled

@@ -852,9 +852,10 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Style.spacing.sm
         anchors.left: titleLine.left
-        hints: [["</>", "select"], ["PGUP/PGDN", "ten"], ["^/v", root.mode === 1 ? "wallpapers" : "themes"]]
-          .concat(recentGroups.visible ? [["CTRL+</>", "recent"]] : [],
-            [["TYPE", "filter"], ["CTRL+R", "lottery"], ["CTRL+T", "theme lottery"], ["ENTER", "apply"], ["ESC", root.lotteryRunning || root.lotteryPending ? "stop" : root.recentIndex >= 0 ? "back" : root.filterText ? "clear" : "close"]])
+        hints: root.lotteryRunning || root.lotteryPending ? [["ESC", "stop"]]
+          : [["</>", "select"], ["PGUP/PGDN", "ten"], ["^/v", root.mode === 1 ? "wallpapers" : "themes"]]
+            .concat(recentGroups.visible ? [["CTRL+</>", "recent"]] : [],
+              [["TYPE", "filter"], ["CTRL+R", "lottery"], ["CTRL+T", "theme lottery"], ["ENTER", "apply"], ["ESC", root.recentIndex >= 0 ? "back" : root.filterText ? "clear" : "close"]])
       }
 
       HudFrame {

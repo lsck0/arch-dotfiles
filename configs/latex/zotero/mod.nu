@@ -67,7 +67,7 @@ export def link [cfg: record] {
         (if $cfg.mcp {
             (mcp-uvx zotero-mcp $"zotero-mcp-server==($MCP_VERSION)" $MCP_FROZEN [zotero-mcp serve] zotero_mcp.server
                 --env-vars {ZOTERO_LOCAL: "true", ZOTERO_MCP_SCHEMA_REFRESH: "0", ZOTERO_NO_CLAUDE: "true"}
-                --gate {probe: ($ZOTERO_SERVER | str replace "http://" ""), app: Zotero})
+                --gate {probe: $"127.0.0.1:($ZOTERO_PORT)", app: Zotero})
         })
     ]
 }

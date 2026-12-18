@@ -62,9 +62,11 @@ export def secret-path [kind: string, app: string, ...parts: string]: nothing ->
 # A new file of render's text around a random password, 0600 before the password lands; an existing one stays.
 export def secret-file-generate [file: path, render: closure]: nothing -> nothing {
     if ($file | path exists) { return }
+    # rendered before the file exists: a failed openssl or render leaves no empty file that later runs keep
+    let text = do $render (^openssl rand -hex $SECRET_GENERATE_BYTES | str trim)
     mkdir ($file | path dirname)
     ^install -m 600 /dev/null $file
-    do $render (^openssl rand -hex $SECRET_GENERATE_BYTES | str trim) | save --force $file
+    $text | save --force $file
 }
 
 # Marks dir as seeded from secrets, which lets secret-seed-guard pass its backups.

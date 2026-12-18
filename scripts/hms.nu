@@ -47,9 +47,6 @@ def main []: nothing -> nothing {
     if ($entries | is-empty) { die "no git repos or bookmarks found in tms's config" }
     let rows = $entries | each { $"($in.display)\t($in.full)" } | str join "\n"
 
-    # the theme's fzf colours, as every shell's fzf, whatever env the caller started with
-    let colors = xdg cache wal colors-fzf
-    if ($colors | path exists) { $env.FZF_DEFAULT_OPTS_FILE = $colors }
     let picked = try { $rows | ^fzf ...$FZF_ARGS } catch { "" }
     if $picked == "" { return }
     let selected = $picked | str trim --right | split row "\t" | get 1

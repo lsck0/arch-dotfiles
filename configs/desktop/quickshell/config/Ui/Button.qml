@@ -59,8 +59,8 @@ BorderSurface {
   }
 
   ConfirmArm { id: arm; onConfirmed: root.clicked() }
-  onConfirmChanged: arm.armed = false
-  onActiveFocusChanged: if (!activeFocus) arm.armed = false
+  onConfirmChanged: arm.disarm()
+  onActiveFocusChanged: if (!activeFocus) arm.disarm()
 
   activeFocusOnTab: focusable
   Keys.onReturnPressed: function(event) { if (focusable) root.press(event) }
@@ -135,7 +135,6 @@ BorderSurface {
   PanelToolTip {
     visible: root.tooltipText !== "" && mouseArea.containsMouse
     text: root.tooltipText
-    fontFamily: root.fontFamily
   }
 
   Row {

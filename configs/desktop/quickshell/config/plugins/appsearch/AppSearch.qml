@@ -20,8 +20,6 @@ Item {
   property string homeText: ""
   property int selectedIndex: 0
   property var rows: []
-  // the pending reminder DEL armed: Y/ENTER cancels it, any other key keeps it
-  property string reminderArmedUnit: ""
 
   readonly property int rowHeight: Style.space(44)
   readonly property int iconSize: Style.space(28)
@@ -88,7 +86,7 @@ Item {
   function close() {
     root.opened = false
     root.copyWhenReady = false
-    root.reminderArmedUnit = ""
+    reminderArm.disarm()
     calcDebounce.stop()
     calcProc.running = false
     bindsProc.running = false
@@ -209,14 +207,15 @@ Item {
   // what is already set, so a duplicate is seen and cancelled (DEL) without the overlay
   function reminderPendingRows() {
     return TimerState.reminders.map(function(r) {
-      return root.row("reminder", "\u{f009c}", r.label, r.unit === root.reminderArmedUnit ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
+      return root.row("reminder", "\u{f009c}", r.label, reminderArm.armed && r.unit === reminderArm.target ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
     })
   }
 
-  // unit "" disarms; the row's line shows the armed state
-  function reminderArm(unit) {
-    root.reminderArmedUnit = unit
-    root.rebuild()
+  // the pending reminder DEL armed, its unit the target; the row's line shows the armed state
+  ConfirmArm {
+    id: reminderArm
+    onConfirmed: function(unit) { Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", unit]) }
+    onArmedChanged: root.rebuild()
   }
 
   // capture.nu takes the words as separate arguments, so taskwarrior's own attribute syntax goes through unchanged
@@ -455,7 +454,7 @@ Item {
     query: root.mode === "apps" || root.modeQuery ? root.filterText : ""
     placeholder: (root.mode === "apps" ? "" : root.filterText.charAt(0) + " ") + root.modePlaceholders[root.mode]
     // pending reminders and run history sit below the first row, reached only by arrowing down
-    hints: root.reminderArmedUnit ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
+    hints: reminderArm.armed ? [["Y/ENTER", "cancel"], ["N/ESC", "keep"]]
       : ((root.mode === "remind" && TimerState.reminders.length > 0) || (root.mode === "run" && root.rows.length > 1)
             ? [["^/v", "select"]] : [])
       .concat(root.modeHints[root.mode])
@@ -469,16 +468,14 @@ Item {
 
       Keys.priority: Keys.BeforeItem
       Keys.onPressed: function(event) {
-        if (root.reminderArmedUnit) {
-          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-          if (!event.isAutoRepeat && confirmed) Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", root.reminderArmedUnit])
-          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.reminderArm("")
+        if (reminderArm.armed) {
+          reminderArm.answer(event)
           event.accepted = true
           return
         }
         if (event.key === Qt.Key_Delete && root.mode === "remind") {
           const selected = root.rows[root.selectedIndex]
-          if (!event.isAutoRepeat && selected && selected.kind === "reminder") root.reminderArm(selected.payload)
+          if (!event.isAutoRepeat && selected && selected.kind === "reminder") reminderArm.arm(selected.payload)
         } else if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
                  || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) root.paste()
         else {

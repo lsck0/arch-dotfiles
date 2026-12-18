@@ -2,7 +2,7 @@
 # sccache fails every compile when its redis is down: plain rustc then; the probe is cached so not paid per crate
 host=@HOST@
 port=@PORT@
-cache="${XDG_RUNTIME_DIR:-/tmp}/sccache-probe-$host-$port"
+cache="${XDG_RUNTIME_DIR:-$HOME/.cache}/sccache-probe-$host-$port"
 cache_ttl_s=10
 
 up=

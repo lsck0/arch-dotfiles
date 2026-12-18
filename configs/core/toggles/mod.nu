@@ -12,9 +12,7 @@ const APPROVAL_MINUTES = 5
 const REAPPLY_UNIT = "toggles-reapply.service"
 
 export def link [cfg: record] {
-    [
-        (unit-file $"services/($REAPPLY_UNIT)" --values {DOTFILES: $env.DOTFILES} --enable)
-    ]
+    unit-file $"services/($REAPPLY_UNIT)" --values {DOTFILES: $env.DOTFILES} --enable
 }
 
 export def system [cfg: record] {

@@ -181,7 +181,7 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "MEDIA"
+    title: "Media"
     accent: MediaState.accent
     accentText: MediaState.accentText
     implicitWidth: Style.panelWidth.normal

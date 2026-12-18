@@ -474,13 +474,13 @@ export def mxl-install []: nothing -> nothing {
 
             do { cd $tmp; ^zip -q -r -0 $"($zip).part" . }
             mv $"($zip).part" $zip
-        } catch {|e| rm -rf $tmp; error make $e }
+        } catch {|e| rm --recursive --force $tmp; error make $e }
 
-        rm -rf $tmp
+        rm --recursive --force $tmp
     }
 
     ^unzip -q -o (install-dir | path join res d2-patch.zip) -d $game
     ^unzip -q -o $zip -d $game
 
-    $name | save -f ($game | path join $PATCH_VERSION)
+    $name | save --force ($game | path join $PATCH_VERSION)
 }

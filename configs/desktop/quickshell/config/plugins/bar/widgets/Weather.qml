@@ -300,7 +300,7 @@ BarWidget {
   HoverPanel {
     id: panel
     anchorWidget: root
-    title: "WEATHER"
+    title: "Weather"
     onOpened: { forecastProc.refresh(); alertsProc.refresh() }
     implicitWidth: Style.panelWidth.wide
 
@@ -460,7 +460,7 @@ BarWidget {
         StatCell {
           // a zero reading hides: dry, no chance, night-time uv say nothing a cell must show
           visible: root.current !== null && Number(root.current.precip) > 0
-          glyph: "\u{f0597}"; label: "RAIN NOW"
+          glyph: "\u{f0597}"; label: "Rain now"
           // an inch takes two decimals for what a millimetre shows in one
           value: root.current ? root.precip(root.current.precip) + " " + root.precipUnits : "--"
         }
@@ -471,21 +471,21 @@ BarWidget {
           value: root.hourly.length > 0 ? root.n0(root.hourly[0].pop) + "%" : "--"
         }
 
-        StatCell { glyph: "\u{f058e}"; label: "HUMIDITY"; value: root.current ? root.n0(root.current.humidity) + "%" : "--" }
-        StatCell { glyph: "\u{f0590}"; label: "CLOUD"; value: root.current ? root.n0(root.current.cloud) + "%" : "--" }
+        StatCell { glyph: "\u{f058e}"; label: "Humidity"; value: root.current ? root.n0(root.current.humidity) + "%" : "--" }
+        StatCell { glyph: "\u{f0590}"; label: "Cloud"; value: root.current ? root.n0(root.current.cloud) + "%" : "--" }
 
         StatCell {
           glyph: "\u{f0390}"; glyphRotation: root.current ? Number(root.current.windDir) + 180 : 0
-          label: "WIND"
+          label: "Wind"
           value: root.current
             ? root.n0(root.current.wind) + " " + root.windUnits + " " + root.compass(root.current.windDir)
             : "--"
         }
 
-        StatCell { glyph: "\u{f059d}"; label: "GUSTS"; value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--" }
+        StatCell { glyph: "\u{f059d}"; label: "Gusts"; value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--" }
 
         StatCell {
-          glyph: "\u{f029a}"; label: "PRESSURE"
+          glyph: "\u{f029a}"; label: "Pressure"
           value: root.current ? root.n0(root.current.pressure) + " " + root.pressureUnits : "--"
         }
 
@@ -497,7 +497,7 @@ BarWidget {
       }
 
       PanelSeparator { visible: root.hourly.length > 0 }
-      PanelSectionHeader { visible: root.hourly.length > 0; text: "NEXT 24 HOURS" }
+      PanelSectionHeader { visible: root.hourly.length > 0; text: "Next 24 hours" }
 
       // one meteogram: the temperature curve with precip-chance bars behind it, on a shared time axis
       Item {

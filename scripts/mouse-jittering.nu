@@ -49,16 +49,16 @@ def main [
             }
 
             let angle = random float 0..$FULL_TURN_RAD
-            let dist = random float 0..($radius | into float)
+            let distance = random float 0..($radius | into float)
             let target = {
-                x: ($centre.x + ($angle | math cos) * $dist | math round)
-                y: ($centre.y + ($angle | math sin) * $dist | math round)
+                x: ($centre.x + ($angle | math cos) * $distance | math round)
+                y: ($centre.y + ($angle | math sin) * $distance | math round)
             }
 
             $last = glide $target
             # a --pause under PAUSE_MIN_MS would make a descending range
-            let hi = [$PAUSE_MIN_MS ($pause / 1ms | into int)] | math max
-            sleep (random int $PAUSE_MIN_MS..$hi | into duration --unit ms)
+            let pause_max_ms = [$PAUSE_MIN_MS ($pause / 1ms | into int)] | math max
+            sleep (random int $PAUSE_MIN_MS..$pause_max_ms | into duration --unit ms)
         }
     } finally {
         if $started { ^systemctl --user stop ydotool }

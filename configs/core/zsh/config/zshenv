@@ -5,5 +5,7 @@ if [[ -d $_envd ]]; then
   set +a
 fi
 unset _envd _f
+# core/wallust's fzf.conf names a cache file fzf refuses to start without
+[[ -n $FZF_DEFAULT_OPTS_FILE && ! -f $FZF_DEFAULT_OPTS_FILE ]] && unset FZF_DEFAULT_OPTS_FILE
 typeset -U path
 path=("$HOME/.local/bin" $path)

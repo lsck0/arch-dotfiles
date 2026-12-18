@@ -39,9 +39,9 @@ const IMAGE_UNUSED = 7day
 const RUNNING_MAX = 1
 
 const SELF = path self
-const GATE_DIR = "/run/offload/gate"
-const CONSENT_DIR = "/run/offload/consent"
-const ANSWER_DIR = "/run/offload/answers"
+export const GATE_DIR = "/run/offload/gate"
+export const CONSENT_DIR = "/run/offload/consent"
+export const ANSWER_DIR = "/run/offload/answers"
 const METRICS_DIR = "/run/offload/metrics"
 export const TRUST_DIR = "/var/lib/offload/trust"
 # {memoryMiB, cpus}: the module's caps, written by its system verb
@@ -461,20 +461,20 @@ export def admit [device: string, verb: string, local: bool]: nothing -> any {
 def metrics-file []: nothing -> path { state-at $METRICS_DIR | path join $"(uid).json" }
 
 # Refreshes this user's metrics state; finished: the job that just ended, {kind, exit, seconds, peakMiB, ended}.
-export def metrics-update [finished: any = null]: nothing -> nothing {
+export def metrics-update [finished: any = null, done: string = ""]: nothing -> nothing {
     if not (state-at $METRICS_DIR | path exists) { return }
     let file = metrics-file
     let previous = try { open $file } catch { null }
 
-    try { metrics-state $previous (units-active | length) $finished | to json --raw | save-atomic $file } catch {|e|
+    try { metrics-state $previous (units-active | where $it != $done | length) $finished | to json --raw | save-atomic $file } catch {|e|
         print --stderr $"offload: metrics not saved to ($file): ($e.msg)"
     }
 }
 
-# Refreshes the metrics with a job of kind that ran from started to ended.
-export def metrics-finished [kind: string, exit: int, started: datetime, ended: datetime, peak: int]: nothing -> nothing {
+# Refreshes the metrics with job id of kind that ran from started to ended; its unit, still active, is not running.
+export def metrics-finished [id: string, kind: string, exit: int, started: datetime, ended: datetime, peak: int]: nothing -> nothing {
     let seconds = ($ended - $started) / 1sec | math round
-    metrics-update {kind: $kind, exit: $exit, seconds: $seconds, peakMiB: $peak, ended: (($ended | into int) // 1_000_000_000)}
+    metrics-update {kind: $kind, exit: $exit, seconds: $seconds, peakMiB: $peak, ended: (($ended | into int) // 1_000_000_000)} $id
 }
 
 def job-dir [id: string]: nothing -> path {
@@ -965,7 +965,7 @@ def "main run" [id: string]: nothing -> nothing {
     if ($src | path exists) { unshare-rm $src }
     rm --force ($dir | path join $ARTIFACT) ($dir | path join $IMAGE_FILE) ($dir | path join $PACK_FILE)
     $exit | into string | save --force ($dir | path join $EXIT_FILE)
-    metrics-finished $job.kind $exit $started $ended $peak
+    metrics-finished $id $job.kind $exit $started $ended $peak
 
     exit $exit
 }

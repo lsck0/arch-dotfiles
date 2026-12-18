@@ -16,7 +16,7 @@ Item {
   property int selectedIndex: 0
   property bool cursorActive: false
   // the destructive key armed, "clear" (SHIFT+DEL) or "forget" (DEL): Y/ENTER runs it, any other key keeps
-  property string armedAction: ""
+  readonly property string armedAction: destructiveArm.armed ? destructiveArm.target : ""
   // the selected file path ALT+ENTER found missing, named in the preview header until the selection moves
   property string openMissing: ""
   property var history: []
@@ -72,7 +72,7 @@ Item {
   }
 
   function close() {
-    root.armedAction = ""
+    destructiveArm.disarm()
     root.gpgReset()
     root.opened = false
   }
@@ -262,6 +262,14 @@ Item {
     Quickshell.execDetached(["bash", "-c",
       'dir=$1; shift; shopt -s nullglob; declare -A keep; for p in "$@"; do keep[$p]=1; done; for f in "$dir"/*; do [ -n "${keep[$f]:-}" ] || rm -f -- "$f"; done',
       "clipboard-sweep", root.imagesDir].concat(root.imagePaths()))
+  }
+
+  ConfirmArm {
+    id: destructiveArm
+    onConfirmed: function(action) {
+      if (action === "clear") root.confirmClearHistory()
+      else root.removeDisplayIndex(root.selectedIndex)
+    }
   }
 
   function confirmClearHistory() {
@@ -577,8 +585,9 @@ Item {
     query: root.armedAction ? "" : root.filterText
     placeholder: root.armedAction === "clear" ? "clear history?" : root.armedAction === "forget" ? "forget entry?" : "search clipboard"
     hints: root.armedAction ? [["Y/ENTER", root.armedAction], ["N/ESC", "keep"]]
-      : root.gpgMode === "encrypt" ? [["^/v", "key"], ["SPACE", "pick"], ["ENTER", "encrypt"], ["ESC", "back"]]
-      : root.gpgMode === "decrypt" ? [["^/v", "scroll"], ["ESC", "back"]]
+      : root.gpgMode === "encrypt" && root.gpgKeys.length > 0 ? [["^/v", "key"], ["SPACE", "pick"], ["ENTER", "encrypt"], ["ESC", "back"]]
+      : root.gpgMode === "decrypt" && root.gpgResult ? [["^/v", "scroll"], ["ESC", "back"]]
+      : root.gpgMode ? [["ESC", "back"]]
       : [["ENTER", "copy"], ["SHIFT+ENTER", "paste"]]
         .concat(root.openTarget(root.rowAt(root.selectedIndex)) ? [["ALT+ENTER", "open"]] : [])
         .concat([["DEL", "forget"], ["SHIFT+DEL", "clear"], ["CTRL+E", "encrypt"], ["CTRL+D", "decrypt"], ["ESC", root.filterText ? "clear" : "close"]])
@@ -595,12 +604,7 @@ Item {
       Keys.onPressed: function(event) {
         root.openMissing = ""
         if (root.armedAction) {
-          const confirmed = event.key === Qt.Key_Y || event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-          if (!event.isAutoRepeat && confirmed) {
-            if (root.armedAction === "clear") root.confirmClearHistory()
-            else root.removeDisplayIndex(root.selectedIndex)
-          }
-          if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.armedAction = ""
+          destructiveArm.answer(event)
           event.accepted = true
           return
         }
@@ -617,7 +621,7 @@ Item {
         if (event.key === Qt.Key_Delete) {
           const clear = (event.modifiers & Qt.ShiftModifier) !== 0
           if (!event.isAutoRepeat && (clear ? root.history.length > 0 : root.rowAt(root.selectedIndex)))
-            root.armedAction = clear ? "clear" : "forget"
+            destructiveArm.arm(clear ? "clear" : "forget")
           event.accepted = true
           return
         }

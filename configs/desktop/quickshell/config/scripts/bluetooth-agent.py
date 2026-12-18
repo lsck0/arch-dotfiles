@@ -18,6 +18,7 @@ except ValueError, ImportError:
     UnixInputStream = Gio.UnixInputStream
 
 AGENT_PATH = "/dev/lsck0/quickshell/bluetooth_agent"
+BLUEZ = "org.bluez"
 CAPABILITY = "KeyboardDisplay"
 
 INTROSPECTION = """
@@ -52,7 +53,7 @@ def emit(record):
 def device_name(path):
     try:
         reply = bus.call_sync(
-            "org.bluez",
+            BLUEZ,
             path,
             "org.freedesktop.DBus.Properties",
             "Get",
@@ -67,6 +68,25 @@ def device_name(path):
         return path.rsplit("/", 1)[-1].removeprefix("dev_").replace("_", ":")
 
 
+# The unique name holding org.bluez now: a bluetoothd restart moves it, so it is asked per call (calls are rare).
+def bluez_owner():
+    try:
+        reply = bus.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            GLib.Variant("(s)", (BLUEZ,)),
+            GLib.VariantType("(s)"),
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+        )
+        return reply.unpack()[0]
+    except GLib.Error:
+        return None
+
+
 def reject(invocation, reason="Rejected"):
     invocation.return_dbus_error("org.bluez.Error." + reason, reason)
 
@@ -79,7 +99,11 @@ def request(kind, device, invocation=None, passkey=""):
     emit({"id": next_id, "type": kind, "device": device, "name": device_name(device), "passkey": passkey})
 
 
-def on_call(_conn, _sender, _path, _iface, method, params, invocation):
+# Only bluetoothd may ask: any other local process could otherwise raise a fake pairing prompt in the shell.
+def on_call(_conn, sender, _path, _iface, method, params, invocation):
+    if sender != bluez_owner():
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "only " + BLUEZ + " calls this agent")
+        return
     args = params.unpack()
     if method == "Release":
         invocation.return_value(None)
@@ -139,7 +163,7 @@ def on_stdin(stream, result):
 
 def register():
     manager = Gio.DBusProxy.new_sync(
-        bus, Gio.DBusProxyFlags.NONE, None, "org.bluez", "/org/bluez", "org.bluez.AgentManager1", None
+        bus, Gio.DBusProxyFlags.NONE, None, BLUEZ, "/org/bluez", "org.bluez.AgentManager1", None
     )
     manager.call_sync("RegisterAgent", GLib.Variant("(os)", (AGENT_PATH, CAPABILITY)), Gio.DBusCallFlags.NONE, -1, None)
     manager.call_sync("RequestDefaultAgent", GLib.Variant("(o)", (AGENT_PATH,)), Gio.DBusCallFlags.NONE, -1, None)

@@ -3,9 +3,8 @@
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join configs desktop quickshell config plugins bar widgets obs-status.nu) [config-read socket-open socket-identify request]
-use ($REPO | path join configs programming offload scripts worker.nu) [state-at save-atomic]
+use ($REPO | path join configs programming offload scripts worker.nu) [GATE_DIR state-at save-atomic]
 
-const GATE_DIR = "/run/offload/gate"
 const GAMEMODE = [com.feralinteractive.GameMode /com/feralinteractive/GameMode com.feralinteractive.GameMode]
 const TAG_GAMEMODE = 7
 # while obs is away the next connect waits twice as long each miss, up to the max; connected, only its events wake the loop

@@ -72,14 +72,19 @@ def walk-secrets []: nothing -> list<path> {
 # What a module dir (or a dir of sibling modules) holds at its top; tms and herdr read their create files from it.
 const LAYOUT_FILES = [mod.nu AGENTS.md README.md dependencies.txt .gitignore .herdr-create .tms-create]
 const LAYOUT_DIRS = [config services scripts test]
+# the skills module's top holds one dir per skill, each in the agent skill layout: every harness links them by name
+# (skills-link) and the homelab bundles configs/secrets/skills/*/SKILL.md, so they stay where those readers look
+const LAYOUT_SKILLS = {module: "secrets/skills", prefix: "l-"}
 const UNIT_EXT = '\.(service|timer|socket|path|target|mount|automount|slice)$'
 
 def lint-layout []: nothing -> list<string> {
     let configs = $REPO | path join configs
 
     # a deletion not yet staged is still listed: only files on disk have a shape to check
-    let tracked = ^git -C $configs ls-files -z | split row (char nul) | where $it != "" and not ($it | str starts-with $"($SECRETS_GROUP)/")
+    let public = ^git -C $configs ls-files -z | split row (char nul) | where $it != "" and not ($it | str starts-with $"($SECRETS_GROUP)/")
         | where {|f| $configs | path join $f | path exists }
+    # the owner's modules in the submodule keep the same shape; its keys/ and state/ are data, not modules
+    let tracked = $public ++ (walk-secrets | each { path relative-to $configs })
 
     # every dir with a mod.nu, and every dir between a group and a nested module
     let modules = $tracked | where ($it | path basename) == "mod.nu" | each { path dirname }
@@ -95,7 +100,7 @@ def lint-layout []: nothing -> list<string> {
         let ok = if $is_file {
             $top in $LAYOUT_FILES or ($top | str ends-with ".test.nu")
         } else {
-            $top in $LAYOUT_DIRS or ($"($home)/($top)" in $dirs)
+            $top in $LAYOUT_DIRS or ($"($home)/($top)" in $dirs) or ($home == $LAYOUT_SKILLS.module and ($top | str starts-with $LAYOUT_SKILLS.prefix))
         }
 
         if not $ok { return $"configs/($f): outside the module layout, belongs under config/, services/, scripts/ or test/" }

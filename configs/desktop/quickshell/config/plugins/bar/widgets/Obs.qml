@@ -377,7 +377,7 @@ BarWidget {
             id: recordButton
             iconText: root.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
             text: root.recording ? "Stop rec" : "Record"
-            foreground: root.recording ? root.liveActionText : Colors.menu.text
+            foreground: root.recording ? root.recordingActionText : Colors.menu.text
             danger: root.recording
             confirm: root.recording
             onClicked: root.send({ "cmd": "toggleRecord" })
@@ -399,7 +399,7 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "SCENES" }
+        PanelSectionHeader { text: "Scenes" }
 
         Flow {
           width: parent.width
@@ -429,7 +429,7 @@ BarWidget {
         }
 
         PanelSeparator { visible: root.mixerInputs.length > 0 }
-        PanelSectionHeader { visible: root.mixerInputs.length > 0; text: "MIXER" }
+        PanelSectionHeader { visible: root.mixerInputs.length > 0; text: "Mixer" }
 
         Repeater {
           model: root.mixerShown
@@ -463,14 +463,14 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "STATUS" }
+        PanelSectionHeader { text: "Status" }
         StatRow { visible: root.active; label: "Output FPS"; value: root.fps.toFixed(1) }
         StatRow { label: "Frame render"; value: root.frameTimeMs.toFixed(2) + " ms" }
         StatRow { label: "OBS CPU"; value: root.cpu.toFixed(1) + "%" }
         StatRow { label: "OBS memory"; value: root.mibText(root.memMb) }
 
         PanelSeparator { visible: root.streaming }
-        PanelSectionHeader { visible: root.streaming; text: "STREAM" }
+        PanelSectionHeader { visible: root.streaming; text: "Stream" }
         StatRow { visible: root.streaming; label: "Sent"; value: Util.bytes(root.streamBytes) }
 
         StatRow {
@@ -498,7 +498,7 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "RECORDING" }
+        PanelSectionHeader { text: "Recording" }
         StatRow { visible: root.streaming && root.recording; label: "Elapsed"; value: root.clock(root.recordSeconds) }
         StatRow { visible: root.streaming && root.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
         StatRow { visible: root.recording; label: "Written"; value: Util.bytes(root.recordBytes) }
@@ -512,7 +512,7 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "SKIPPED FRAMES" }
+        PanelSectionHeader { text: "Skipped frames" }
 
         StatRow {
           label: "Rendering"

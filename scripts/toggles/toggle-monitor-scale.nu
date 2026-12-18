@@ -217,6 +217,9 @@ def scale-check [scale: string]: nothing -> nothing {
 }
 
 def "main get" [monitor?: string, --json] {
+    # outside a Hyprland session (WSL, a tty, the server) there is no monitor to scale: hidden
+    if (hyprland-instance) == "" { return (status-print (status-record "Monitor scale" none --available=false) $json) }
+
     let monitor = $monitor | default (monitor-default)
     let scale = scale-get $monitor
     let shown = $scale | into float | math round --precision 2

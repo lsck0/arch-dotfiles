@@ -231,7 +231,7 @@ BarWidget {
     id: monitorsProc
     command: ["hyprctl", "monitors", "all", "-j"]
     onParsed: function(data) {
-      root.monitors = data
+      root.monitors = Util.isList(data) ? data : []
       if (!root.brightnessKnown) root.refreshAllBrightness()
     }
   }
@@ -268,14 +268,14 @@ BarWidget {
       root.refreshAllBrightness()
     }
 
-    title: "DISPLAY"
+    title: "Display"
 
     Column {
       id: content
       width: parent.width
       spacing: Style.spacing.sm
 
-      PanelSectionHeader { text: "BRIGHTNESS" }
+      PanelSectionHeader { text: "Brightness" }
 
       // the slider is the gauge; the monitor list below counts the monitors
       Fader {
@@ -294,7 +294,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      PanelSectionHeader { text: "MONITORS" }
+      PanelSectionHeader { text: "Monitors" }
 
       // one row per monitor; its settings open under it, one monitor at a time, a lone monitor always
       Repeater {
@@ -405,7 +405,7 @@ BarWidget {
       }
 
       PanelSeparator {}
-      PanelSectionHeader { text: "COLOR GRADING" }
+      PanelSectionHeader { text: "Color grading" }
 
       Column {
         width: parent.width
@@ -432,7 +432,7 @@ BarWidget {
       }
 
       PanelSeparator { visible: shaderList.visible }
-      PanelSectionHeader { visible: shaderList.visible; text: "SHADERS" }
+      PanelSectionHeader { visible: shaderList.visible; text: "Shaders" }
 
       Column {
         id: shaderList

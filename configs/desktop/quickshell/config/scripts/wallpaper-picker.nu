@@ -47,7 +47,7 @@ def main [--themes] {
     # summon exits 0 with "unknown" when the plugin failed to load, so only "ok" means a picker is open
     let summoned = shell-call shell summon panel.image-picker ($payload | to json -r) | complete
 
-    if not ($summoned.stdout =~ ok) {
+    if ($summoned.stdout | str trim) != "ok" {
         print -e "quickshell picker unavailable; falling back to bemenu"
         fallback-pick $themes
     }

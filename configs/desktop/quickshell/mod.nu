@@ -199,14 +199,10 @@ def unit-started []: nothing -> oneof<int, nothing> {
     $unit.ActiveEnterTimestamp | str replace "@" "" | into int
 }
 
-# Whether the running shell's last reload failed: it keeps serving the tree it loaded before, so a copy that leaves its
-# own files unchanged would never reach it
-def reload-failed []: nothing -> bool {
-    let since = unit-started
-
-    if $since == null { return false }
-
-    let last = ^journalctl --user --unit $UNIT --since $"@($since)" --output cat --no-pager --quiet | lines
+# Whether the shell running since `started` failed its last reload: it keeps serving the tree it loaded before, so a
+# copy that leaves its own files unchanged would never reach it
+def reload-failed [started: int]: nothing -> bool {
+    let last = ^journalctl --user --unit $UNIT --since $"@($started)" --output cat --no-pager --quiet | lines
         | where {|l| $l =~ 'Configuration Loaded|Failed to load configuration' } | last 1
 
     ($last | is-not-empty) and ($last.0 =~ 'Failed to load')
@@ -217,11 +213,18 @@ def restart-mark []: nothing -> path {
     $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join quickshell restart-due
 }
 
-# Whether a restart-due note still waits for a restart; a shell that is down loads the whole tree on its next start.
-def restart-pending []: nothing -> bool {
+# Whether a restart-due note written after the shell started at `started` still waits for a restart.
+def restart-pending [started: int]: nothing -> bool {
     let mark = restart-mark
+    ($mark | path exists) and ((ls $mark | get 0.modified | into int) // 1_000_000_000) >= $started
+}
+
+# Why the running shell needs a restart before any copy, "" for none; a shell that is down loads the whole tree on start.
+def restart-reason []: nothing -> string {
     let started = unit-started
-    ($mark | path exists) and $started != null and ((ls $mark | get 0.modified | into int) // 1_000_000_000) >= $started
+    if $started == null { return "" }
+    if (reload-failed $started) { return "its last reload failed" }
+    if (restart-pending $started) { "files an earlier apply copied need it" } else { "" }
 }
 
 # the generated json beside the tree, written by link and on a live option change
@@ -233,7 +236,7 @@ export def link [cfg: record] {
     let dir = shell-path
     let files = ls --long ...(glob --no-dir config/**/*) | update name { path relative-to ($env.PWD | path join config) }
         | where {|f| ($f.name | path basename) not-in $SKIP and $f.name !~ $SKIP_PATTERN }
-    let pending = if (reload-failed) { "its last reload failed" } else if (restart-pending) { "files an earlier apply copied need it" } else { "" }
+    let pending = restart-reason
     let restart = then-step restart-due "new QML type files, changed library scripts or renamed inline components"
 
     [

@@ -21,10 +21,6 @@ color13='{color13}'
 color14='{color14}'
 color15='{color15}'
 
-# fzf reads its colours at each start, so a theme switch reaches every open shell; the current line is the background
-# on color12, the pair whose 4.5:1 every palette keeps (color0 is dark on many light themes)
-export FZF_DEFAULT_OPTS_FILE="${{XDG_CACHE_HOME:-$HOME/.cache}}/wal/colors-fzf"
-
 # guarded so a nested shell does not append the same entries again
 if [ -z "$WAL_SHELL_COLORS" ]; then
     export WAL_SHELL_COLORS=1

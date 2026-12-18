@@ -63,7 +63,7 @@ def proton-connect []: nothing -> nothing {
 
 def proton-disconnect []: nothing -> nothing {
     if not (proton-up) { return }
-    ^protonvpn disconnect o+e> /dev/null
+    ^protonvpn disconnect | complete | failure-raise protonvpn
     portmaster-restore
 }
 

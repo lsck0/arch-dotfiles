@@ -50,10 +50,8 @@ Repeater {
 
     source: Util.fileUrl(Paths.barWidget(modelData + ".qml"))
 
-    onStatusChanged: if (status === Loader.Error) {
-      var detail = sourceComponent ? sourceComponent.errorString() : "(no detail)"
-      console.warn("BarSection[" + root.section + "] failed " + modelData + ": " + detail)
-    }
+    // the component's own error is already logged; this names the section and slot it left empty
+    onStatusChanged: if (status === Loader.Error) console.warn("BarSection[" + root.section + "] failed " + modelData)
 
     readonly property var widget: item
     readonly property bool dropped: root.dropped[index] === true

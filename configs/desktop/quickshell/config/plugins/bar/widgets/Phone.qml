@@ -137,7 +137,7 @@ BarWidget {
     id: panel
     anchorWidget: root
     onOpened: statusProc.run()
-    title: "PHONE"
+    title: "Phone"
     implicitWidth: Style.panelWidth.narrow
 
     Column {

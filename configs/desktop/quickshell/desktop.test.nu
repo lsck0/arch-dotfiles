@@ -325,7 +325,7 @@ def phases [current: record]: nothing -> list<record> {
 }
 
 # the nas and dashboard links by lab-wide role (route, else the holder's url, else none), minecraft rows per server
-def homelab-checks []: nothing -> list<record> {
+def homelab-checks [root: path]: nothing -> list<record> {
     let routes = {
         homepage: ($LAB_ROUTE | merge {host: home.lab.test, vmid: 7, port: 8086})
         nas: ($LAB_ROUTE | merge {host: nas.lab.test, vmid: 7, port: 8085})
@@ -389,8 +389,7 @@ def homelab-checks []: nothing -> list<record> {
     ] | each {|c| check $"minecraft: ($c.name)" $c.want (minecraft-from $c.series) }
 
     # the lab's read login (core/alloy's host:password copy): basic auth once it exists, no header before
-    let scratch = mktemp --directory --tmpdir homelab-login-XXXXXX
-    let login = $scratch | path join read-login
+    let login = $root | path join read-login
     let https = "https://prometheus.lab.test"
     let unauthed = auth-headers $login $https
     "pc:pass:word\n" | save $login
@@ -399,7 +398,6 @@ def homelab-checks []: nothing -> list<record> {
         (check "homelab: read login as basic auth over https" {Authorization: $"Basic ("pc:pass:word" | encode base64)"} (auth-headers $login $https))
         (check "homelab: no read login over plain http" {} (auth-headers $login "http://10.9.0.100:9090"))
     ]
-    rm --recursive $scratch
 
     $sources ++ $auth ++ [(check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
 }
@@ -544,7 +542,7 @@ def weather-alerts-cached [dir: path, key: string]: nothing -> nothing {
 
 def units [root: path]: nothing -> list<record> {
     let weather = if (missing [magick] | is-empty) { weather-checks $root } else { tier-skip "weather" "needs magick" }
-    (drive-checks) ++ (homelab-checks) ++ (phone-checks) ++ $weather
+    (drive-checks) ++ (homelab-checks $root) ++ (phone-checks) ++ $weather
 }
 
 const ART_BLUE = "#2050E0"
@@ -597,6 +595,7 @@ def capture-checks [root: path]: nothing -> list<record> {
 
     let env_test = {
         PATH: ([$bin] ++ $env.PATH), HOME: ($root | path join home), XDG_RUNTIME_DIR: ($root | path join run)
+        XDG_CONFIG_HOME: ($root | path join home .config), XDG_STATE_HOME: ($root | path join home .local state)
         TASKRC: ($root | path join taskrc), TASKDATA: ($root | path join task)
     }
 
@@ -679,7 +678,8 @@ def reminder-scenario [root: path]: nothing -> nothing {
 
     let env_test = {
         PATH: ([$bin] ++ $env.PATH), HOME: ($root | path join home), XDG_RUNTIME_DIR: ($root | path join run)
-        XDG_STATE_HOME: ($root | path join state), FAKE: ($root | path join fake)
+        XDG_STATE_HOME: ($root | path join state), XDG_CONFIG_HOME: ($root | path join home .config)
+        FAKE: ($root | path join fake)
     }
 
     with-env $env_test {
@@ -859,12 +859,17 @@ def media-run [root: path]: nothing -> list<record> {
         let dir = $root | path join $group
         mkdir $dir
 
+        hover-panel-stub | save ($dir | path join HoverPanel.qml)
+
         let run = session-run $dir $MEDIA_WAIT_MAX [python3 -I $MEDIA_DRIVER $TREE $dir $group]
 
-        let failed = $run.stdout | lines | where $it =~ '^(FAIL|  expected|  actual|qml errors|  )' | str trim
+        let log = $dir | path join quickshell.log
+        let errors = if ($log | path exists) { qml-errors (open --raw $log) } else { [] }
+        let failed = $run.stdout | lines | where $it =~ '^(FAIL|  expected|  actual)' | str trim
         let unexplained = if $run.exit_code != 0 and ($failed | is-empty) { [$run.stdout $run.stderr] } else { [] }
 
-        check $"media: every ($group) scenario" {exit: 0, failed: []} {exit: $run.exit_code, failed: ($failed ++ $unexplained)}
+        let got = {exit: $run.exit_code, failed: ($failed ++ $unexplained ++ $errors)}
+        check $"media: every ($group) scenario, no QML error" {exit: 0, failed: []} $got
     }
 }
 
@@ -923,7 +928,7 @@ def main [] {
     let tiers = [
         [name run];
         [static {|dir| static-checks }]
-        [qml {|dir| if (missing [qmltestrunner bash] | is-empty) { qml-units $dir } else { tier-skip qml "needs qmltestrunner" } }]
+        [qml {|dir| if (missing [qmltestrunner bash] | is-empty) { qml-units $dir } else { tier-skip qml "needs qmltestrunner and bash" } }]
         [units {|dir| units $dir }]
         [scripts {|dir| scripts-run $dir }]
         [widgets {|dir| widgets-load $dir }]

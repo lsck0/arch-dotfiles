@@ -70,6 +70,8 @@ return {
     {
         "nvim-lualine/lualine.nvim",
         event = "VeryLazy",
+        -- lualine_c calls the global dropbar(), defined only once dropbar loaded
+        dependencies = { "Bekaboo/dropbar.nvim" },
         opts = {
             options = {
                 theme = "glass",

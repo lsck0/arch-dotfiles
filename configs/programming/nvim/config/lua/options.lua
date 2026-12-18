@@ -37,15 +37,11 @@ set.fillchars = { eob = " " }
 
 do
     -- the terminals' font (configs/core/wallust/scripts/font.nu) as this module's theme verb resolves it, for neovide
-    local f = io.open((vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/nvim-font.json")
+    local font =
+        require("lib.json_read")((vim.env.XDG_CACHE_HOME or (vim.env.HOME .. "/.cache")) .. "/wal/nvim-font.json")
 
-    if f then
-        local ok, font = pcall(vim.json.decode, f:read("*a"))
-        f:close()
-
-        if ok and type(font) == "table" and font.mono and font.size then
-            set.guifont = font.mono .. ":h" .. font.size
-        end
+    if type(font) == "table" and font.mono and font.size then
+        set.guifont = font.mono .. ":h" .. font.size
     end
 end
 

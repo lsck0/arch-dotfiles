@@ -3,7 +3,6 @@ return {
         "kristijanhusak/vim-dadbod-ui",
         cmd = { "DBUI", "DBUIToggle", "DBUIAddConnection", "DBUIFindBuffer" },
         dependencies = {
-            { "nvim-neotest/nvim-nio" },
             { "tpope/vim-dadbod" },
             { "kristijanhusak/vim-dadbod-completion", ft = { "sql", "mysql", "plsql" } },
         },
