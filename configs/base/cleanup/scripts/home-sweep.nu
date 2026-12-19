@@ -35,6 +35,13 @@ def main []: nothing -> nothing {
         logs-in $app.dir $LOG_EXTENSIONS | where modified < ((date now) - $LOG_AGE_MAX) | each { rm $in.name } | ignore
     }
 
+    # uv's cache is content-addressed and hardlinked into venvs, so only uv itself may trim it: prune drops the
+    # entries nothing current names, taking uv's cache lock first
+    if (which uv | is-not-empty) {
+        let pruned = ^uv cache prune --quiet | complete
+        if $pruned.exit_code != 0 { print --stderr $"uv cache prune failed: ($pruned.stderr | str trim)" }
+    }
+
     # only units whose file is gone: a real failure stays visible to dot status and the doctor
     let gone = ^systemctl --user list-units --state=failed --all --output=json | from json
         | where load == not-found | get unit

@@ -26,9 +26,10 @@ export const options = {
 const RELAXED = [init_on_alloc=0 init_on_free=0 iommu.strict=0 retbleed=stuff]
 
 # not set: lockdown (unsigned it87-dkms, bpf), debugfs=off (bpftrace), module.sig_enforce (dkms), iommu=pt
+# split_lock_detect=off: warn mode only logs, and spotify's misaligned atomics alone wrote 1391 journal lines a boot
 const TOKENS = [
     slab_nomerge init_on_alloc=1 init_on_free=1 randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1
-    intel_iommu=on iommu.strict=1
+    intel_iommu=on iommu.strict=1 split_lock_detect=off
 ]
 const VULNS = [/sys/devices/system/cpu/vulnerabilities/mds /sys/devices/system/cpu/vulnerabilities/mmio_stale_data]
 

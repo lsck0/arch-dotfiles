@@ -441,9 +441,10 @@ BarWidget {
         interactive: contentHeight > height
 
         // square like ListScrollBar's: the default style's handle is round
+        // AsNeeded lives in the style's own handle, so a custom one picks the policy from size
         ScrollBar.vertical: ScrollBar {
           id: trayMenuBar
-          policy: ScrollBar.AsNeeded
+          policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
           contentItem: Rectangle {
             implicitWidth: Style.spacing.xs
             color: trayMenuBar.active || trayMenuBar.hovered ? Colors.menu.text : Colors.textDim

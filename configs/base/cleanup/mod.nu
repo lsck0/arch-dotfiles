@@ -26,6 +26,10 @@ export const options = {
 # fetch.nu touches a blob on reuse, so the age counts from the last apply that needed it
 const FETCH_CACHE_AGE = "60d"
 
+# poetry keeps every wheel it ever resolved (torch and cuda ones at 0.5 GB each) and never prunes; a plain download
+# cache with no index, so an aged file only costs its re-download
+const POETRY_CACHE_AGE = "30d"
+
 def fetch-cache-rule [dir: string]: nothing -> string { $"e ($dir) - - - ($FETCH_CACHE_AGE)\n" }
 
 export def system [cfg: record] {
@@ -44,6 +48,7 @@ export def link [cfg: record] {
     [
         (link-commands scripts/home-sweep.nu)
         (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule (cache-dir fetch)))
+        (file-text (xdg config user-tmpfiles.d poetry-cache.conf) $"e (xdg cache pypoetry) - - - ($POETRY_CACHE_AGE)\n")
         (unit-timer home-sweep.timer "Weekly home directory log sweep" --service
             --calendar weekly --delay 1h --enable --now)
         (if (which nix-collect-garbage | is-not-empty) {
