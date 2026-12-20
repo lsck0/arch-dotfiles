@@ -22,7 +22,9 @@ def "main json-update" []: string -> nothing {
     }
 
     let owned = ($raw | is-not-empty) and ($raw | hash sha256) == $args.recorded_sum
-    $merged | to json --indent 2 | $"($in)\n" | save-atomic $args.file
+    # a new file may hold tokens (mcp specs): private from its first byte
+    let mode = if not ($args.file | path exists) { "600" }
+    $merged | to json --indent 2 | $"($in)\n" | save-atomic $args.file --mode $mode
     print ({changed: true, owned: $owned, keys: $keys} | to json --raw)
 }
 

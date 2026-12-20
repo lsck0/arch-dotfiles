@@ -123,6 +123,7 @@ def modules-table [ctx: record]: nothing -> string {
 }
 
 def section-replace [text: string, begin: string, end: string, body: string]: nothing -> string {
+    if not ($text | str contains $begin) or not ($text | str contains $end) { error make {msg: $"FEATURES.md lacks ($begin) or ($end)"} }
     let head = $text | split row $begin | first
     let tail = $text | split row $end | last
     $"($head)($begin)\n($body)\n($end)($tail)"

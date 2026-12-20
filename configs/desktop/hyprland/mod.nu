@@ -12,10 +12,10 @@ use ../cursor/scripts/size.nu [cursor-size]
 
 export const meta = {
     deps: [base/essentials]
-    # base/xdg's default apps (SUPER+a, e, n), desktop/cursor's size and desktop/shimoji's enable reach platform.lua
+    # base/xdg's default apps (SUPER+a, e, n), desktop/cursor's size and desktop/shimeji's enable reach platform.lua
     # core/locale: dot set's keyboard change re-links this module so platform.lua follows localectl's new X11 file
     # core/wallust: its opacity boost raises the faded windows' opacity in style.lua
-    reads: [base/xdg core/locale core/wallust desktop/cursor desktop/shimoji]
+    reads: [base/xdg core/locale core/wallust desktop/cursor desktop/shimeji]
     packages: {
         pacman: [
             app2unit bemenu-wayland brightnessctl ddcutil grim hyprcursor hypridle hyprland hyprlock hyprpicker
@@ -369,7 +369,7 @@ def platform-lua [cfg: record]: nothing -> string {
             follow_mouse: (if $cfg.focus_follows_mouse { $FOLLOW_MOUSE.on } else { $FOLLOW_MOUSE.off })
         }
         cursor: {shake: $cfg.cursor_shake, size: (cursor-size $cfg.deps?."desktop/cursor"?)}
-        mascots: ($cfg.deps?."desktop/shimoji"?.enable? | default false)
+        mascots: ($cfg.deps?."desktop/shimeji"?.enable? | default false)
         input: {
             repeat_rate: $cfg.repeat_rate_hz, repeat_delay: $cfg.repeat_delay_ms, numlock: $cfg.numlock
             tap_to_click: $cfg.tap_to_click, scroll_factor: $cfg.touchpad_scroll_factor, cursor_hide_s: $cfg.cursor_hide_s

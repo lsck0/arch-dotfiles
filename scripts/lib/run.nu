@@ -890,7 +890,8 @@ export def --env update-run [yes: bool, system: bool]: nothing -> record {
 }
 
 export def managed-drift []: nothing -> table {
-    let records = module-records | each { {id: $in.id, outs: ($in.record.outputs? | default [])} }
+    # apply reruns part of link or theme live, whose records hold the same files: its own goes stale
+    let records = module-records | where verb != apply | each { {id: $in.id, outs: ($in.record.outputs? | default [])} }
 
     # one observation for every record: one stat, one readlink and one systemctl for the lot
     let every = $records | get outs | flatten

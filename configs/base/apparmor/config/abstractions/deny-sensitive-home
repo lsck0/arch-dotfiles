@@ -34,7 +34,7 @@
   deny @{user_config_dirs}/gh/{,**}       mrwkl,
   deny @{HOME}/.pgpass                    mrwkl,
   # the per-repo copies identity-init keeps; .identity/chromium is the identity browser's own profile
-  deny @{user_projects_dirs}/*/.identity/{env,zsh_history,claude-token,npmrc,ssh,gnupg,aws,gh,kube,docker,helm,stackit,terraform,claude,copilot,hermes,jj,rtk,state}{,/**} mrwkl,
+  deny @{user_projects_dirs}/**/.identity/{env,zsh_history,claude-token,copilot-token,npmrc,ssh,gnupg,aws,gh,kube,docker,containers,helm,stackit,terraform,claude,copilot,hermes,jj,rtk,state}{,/**} mrwkl,
   deny @{user_share_dirs}/pgpass          mrwkl,
 
   deny @{run}/user/@{uid}/keyring**       mrwkl,

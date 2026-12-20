@@ -101,8 +101,11 @@ def is-list [value: any, max: int]: nothing -> bool {
 # A file's text trimmed, null when it cannot be read.
 def text-read [path: path]: nothing -> any { try { open --raw $path | str trim } catch { null } }
 
-# Removes a tree the container's uids own part of, inside podman's user namespace.
-def unshare-rm [path: path]: nothing -> nothing { do { ^podman unshare rm --recursive --force -- $path } | complete | ignore }
+# Removes a tree the container's uids own part of, inside podman's user namespace; whether it is gone.
+def unshare-rm [path: path]: nothing -> bool {
+    do { ^podman unshare rm --recursive --force -- $path } | complete | ignore
+    not ($path | path exists)
+}
 
 def unshare-copy [from: path, to: path]: nothing -> nothing {
     mkdir ($to | path dirname)
@@ -649,10 +652,7 @@ def verb-gc [device: string, local: bool]: nothing -> record {
         let state = job-state $d $active
         ($job.kind? in $OCI_KINDS and ($local or $job.client? == $device) and $state.state != "running"
             and (ls --directory $d | get 0.modified) < $cutoff)
-    } | each {|d|
-        unshare-rm $d
-        $d | path basename
-    }
+    } | where {|d| unshare-rm $d } | path basename
 
     {removed: $removed, images: (images-gc), cache: (cache-trim 0 null)}
 }
@@ -797,7 +797,7 @@ def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
     }
 
     let evict = cache-evict (cache-entries) $CACHE_TOTAL_MAX $incoming $keep
-    for key in $evict { unshare-rm (cache-root | path join $key) }
+    for key in $evict { unshare-rm (cache-root | path join $key) | ignore }
 
     $evict
 }
@@ -835,7 +835,7 @@ def cache-restore [src: path, key: string, paths: list<string>]: nothing -> noth
 
         if (links-escape $src $dest) {
             print --stderr $"offload worker: cache ($p) carried a link out of the checkout; dropped"
-            unshare-rm $dest
+            unshare-rm $dest | ignore
         }
     }
 
@@ -861,7 +861,7 @@ def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing
     let fresh = $root | path join $".($key).(random binary $NONCE_BYTES | encode hex --lower)"
     for p in $kept { unshare-copy ($src | path join $p) ($fresh | path join $CACHE_TREE $p) }
     "" | save --force ($fresh | path join $CACHE_USED)
-    if ($entry | path exists) { unshare-rm $entry }
+    if ($entry | path exists) { unshare-rm $entry | ignore }
 
     ^mv $fresh $entry
 }
@@ -962,7 +962,7 @@ def "main run" [id: string]: nothing -> nothing {
 
     let members = [$MANIFEST] ++ (if $sha != null { [$ARTIFACT] } else { [] })
     ^tar --create --file ($dir | path join $RESULT) --directory $dir -- ...$members
-    if ($src | path exists) { unshare-rm $src }
+    if ($src | path exists) { unshare-rm $src | ignore }
     rm --force ($dir | path join $ARTIFACT) ($dir | path join $IMAGE_FILE) ($dir | path join $PACK_FILE)
     $exit | into string | save --force ($dir | path join $EXIT_FILE)
     metrics-finished $id $job.kind $exit $started $ended $peak

@@ -139,7 +139,7 @@ def shapes-recolor [shapes: path, colors: record, src: path]: nothing -> nothing
 def hyprcursor-build [src: path, out: path]: nothing -> nothing {
     let built = cache-dir | path join stage-hyprcursor
     mkdir $built
-    ^hyprcursor-util --create $src -o $built | ignore
+    ^hyprcursor-util --create $src -o $built out> /dev/null
     cp --recursive ($built | path join $"theme_($CURSOR_THEME)" "*" | into glob) $out
 }
 
@@ -191,7 +191,7 @@ export def build [colors_json: string, size: string]: nothing -> nothing {
     if (hyprland-live) {
         # dynamic-cursors caches the theme by name and size (highres.cpp): its hyprcursor off drops the stale copy
         ^hyprctl eval "hl.config({ plugin = { dynamic_cursors = { hyprcursor = { enabled = false } } } })" | ignore
-        ^hyprctl setcursor $CURSOR_THEME $size | ignore
+        ^hyprctl setcursor $CURSOR_THEME $size out> /dev/null
         ^systemctl --user set-environment $"XCURSOR_THEME=($CURSOR_THEME)" $"HYPRCURSOR_THEME=($CURSOR_THEME)"
         reload
     }

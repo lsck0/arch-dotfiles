@@ -3,7 +3,7 @@
 
 use ../../../../scripts/lib/state.nu [file-lines xdg]
 
-const MARKER = "shimoji-manual-link.done"
+const MARKER = "shimeji-manual-link.done"
 const SETTINGS = {BREEDING: false, WINDOW_INTERACTIONS: true}
 
 def main []: nothing -> nothing {
@@ -14,7 +14,7 @@ def main []: nothing -> nothing {
     let done = file-lines $marker
 
     # private packs live in the secrets submodule, present only on an owner checkout
-    let packs = [($env.FILE_PWD | path join .. config) ($env.FILE_PWD | path join .. .. .. secrets state shimoji)]
+    let packs = [($env.FILE_PWD | path join .. config) ($env.FILE_PWD | path join .. .. .. secrets state shimeji)]
         | each { glob ($in | path join "*.wlshm") } | flatten | where { ($in | path basename) not-in $done }
 
     # imports first: only the started overlay writes the config file the settings edit
@@ -26,7 +26,7 @@ def main []: nothing -> nothing {
         let ok = $packs | where {|pack| (^shimejictl import $pack | complete).exit_code == 0 }
         let failed = $packs | where $it not-in $ok
 
-        if ($failed | is-not-empty) { print --stderr $"shimoji: import failed: ($failed | path basename | str join ', ')" }
+        if ($failed | is-not-empty) { print --stderr $"shimeji: import failed: ($failed | path basename | str join ', ')" }
 
         mkdir ($marker | path dirname)
         $done ++ ($ok | each { path basename }) | uniq | sort | str join "\n" | save --force $marker
@@ -34,6 +34,6 @@ def main []: nothing -> nothing {
 
     $SETTINGS | items {|key, value|
         let set = ^shimejictl config set $key ($value | into string) | complete
-        if $set.exit_code != 0 { print --stderr $"shimoji: config set ($key) failed: ($set.stderr | str trim)" }
+        if $set.exit_code != 0 { print --stderr $"shimeji: config set ($key) failed: ($set.stderr | str trim)" }
     } | ignore
 }

@@ -186,7 +186,7 @@ def "main module remove" [
                 }
             } else if $yes or (tty-confirm "remove them?") {
                 # what other modules declare stays out of -s, even when it was first pulled in as a dependency
-                if ($others | is-not-empty) { ^$runner pacman -D --asexplicit ...$others | ignore }
+                if ($others | is-not-empty) { ^$runner pacman -D --asexplicit ...$others out> /dev/null }
                 ^$runner pacman -Rns ...$only
             }
         }

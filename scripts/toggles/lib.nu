@@ -1,5 +1,5 @@
 use ../lib/log.nu [log-err]
-use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP]
+use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP save-atomic]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
 use ../lib/proc.nu [succeeds]
@@ -30,7 +30,7 @@ export def state-get [name: string, --volatile]: nothing -> string {
 }
 
 export def state-set [name: string, value: string, --volatile]: nothing -> nothing {
-    $value | save --force (state-file $name --volatile=$volatile)
+    $value | save-atomic (state-file $name --volatile=$volatile)
 }
 
 export def state-clear [name: string, --volatile]: nothing -> nothing {

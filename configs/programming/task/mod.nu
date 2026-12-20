@@ -78,7 +78,7 @@ export def link [cfg: record] {
         (if ($HOOK | path exists) { file-copy $HOOK ($nu.home-dir | path join .task hooks on-modify.timewarrior) --mode 755 })
         (file-text ($nu.home-dir | path join $SYNC_RC) $sync --mode 600)
         (if ($calendar | is-not-empty) { file-text ($nu.home-dir | path join $CALENDAR_ENV) $calendar --mode 600 })
-        (link-commands scripts/task-calendar.nu)
+        (link-commands scripts/task-calendar.nu scripts/task-dashboard.nu scripts/taskwarrior-init.nu)
         (if ($sync | is-not-empty) {
             [
                 (unit-file services/task-sync.service)

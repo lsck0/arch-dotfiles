@@ -57,7 +57,7 @@ export const options = {
 
 const KBD_DROPIN = "systemd-backlight@.service"
 const AVAHI_ALIAS = "/etc/systemd/system/dbus-org.freedesktop.Avahi.service"
-const ENABLED = [avahi-daemon.socket bluetooth.service cups.socket fstrim.timer]
+const ENABLED = [avahi-daemon.socket bluetooth.service fstrim.timer]
 # unused (luks binds pcr 7+15, cryptenroll makes the srk); systemd 258 fails them on a tpm without nvpcr indices
 const TPM_UNUSED = [systemd-pcrproduct.service systemd-pcrlogin@.service systemd-tpm2-setup-early.service]
 const MASKED = [NetworkManager-wait-online.service ...$TPM_UNUSED]

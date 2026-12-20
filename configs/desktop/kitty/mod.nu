@@ -29,6 +29,7 @@ export def theme [cfg: record, wallpaper: string] {
     [
         (file-text (xdg config kitty dotfiles-font.conf) $"font_family ($font.mono)\nfont_size ($font.size)\n" --generated)
         (file-text (xdg config kitty dotfiles-style.conf) $"background_opacity (opacity-shell (opacity-boost $cfg))\n($dim)" --generated)
-        (if (process-running kitty) { exec kitty-reload [pkill -USR1 -x kitty] })
+        # exit 1: kitty quit since the check, nothing left to reload
+        (if (process-running kitty) { exec kitty-reload [sh -c 'pkill -USR1 -x kitty; [ $? -le 1 ]'] })
     ]
 }

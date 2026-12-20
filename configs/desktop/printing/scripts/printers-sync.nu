@@ -42,7 +42,8 @@ def main []: nothing -> nothing {
             let key = if ($found.uuid | is-empty) { $found.instance } else { $found.uuid }
             if $key in $seen { continue }
             $seen = $seen | append $key
-            if ($existing | str contains $key) { continue }
+            # whole tokens: one instance name can be another's prefix
+            if ($existing | str contains $"uuid=($key)") or ($existing | str contains $"//($key)._") { continue }
             let name = queue-name $found.instance
             if ($name | is-empty) { continue }
 

@@ -52,9 +52,8 @@ export def system [cfg: record] {
     let zen = $cpu.vendor_id? == "AuthenticAMD" and ($cpu."cpu family"? | default "0" | into int) >= $ZEN_FAMILY_MIN
 
     [
-        (if $cfg.user_profiling {
-            file-text $PERF_SYSCTL "kernel.perf_event_paranoid = 1\n" --then [/usr/lib/systemd/systemd-sysctl $PERF_SYSCTL]
-        })
+        (file-text $PERF_SYSCTL $"kernel.perf_event_paranoid = (if $cfg.user_profiling { 1 } else { 2 })\n"
+            --then [/usr/lib/systemd/systemd-sysctl $PERF_SYSCTL])
         # rr ships its unit executable; the hook fixes each upgrade, the step the copy installed now
         (file-copy config/rr-unit-mode.hook /etc/pacman.d/hooks/rr-unit-mode.hook --then [/usr/bin/chmod 644 $RR_UNIT])
         (if $zen { unit-enable zen_workaround.service --now })

@@ -10,8 +10,8 @@ export const meta = {
 
 # what the bar options' entries name: plugins/bar/widgets/<name>.qml, BarSection aside (desktop.test.nu)
 export const BAR_WIDGETS = [
-    Agents AppMenu AudioIO Clock Discord Display Drives Exit Fluxer Homelab Indicators KeyboardLayout Media Network
-    Notifications Obs Phone Separator Submap System Tray Weather Workspaces
+    Agents AppMenu AudioIO Clock Discord Display Drives Exit Fluxer Homelab Indicators KeyboardLayout Media
+    Network Notifications Obs Separator Submap System Tray Weather Workspaces
 ]
 
 export const options = {
@@ -24,7 +24,7 @@ export const options = {
     bar_center: {type: list<string>, default: [Clock Weather Media Obs Discord Fluxer], doc: "Widgets in the middle of the main bar", label: "Center", group: bar, choices: $BAR_WIDGETS, ordered: true, apply: live, scope: user}
     bar_right: {
         type: list<string>
-        default: [Tray Separator Agents Phone Homelab System Drives Network Display AudioIO Notifications KeyboardLayout Indicators Exit]
+        default: [Tray Separator Agents Homelab System Drives Network Display AudioIO Notifications KeyboardLayout Indicators Exit]
         doc: "Widgets on the right of the main bar"
         label: "Right"
         group: bar

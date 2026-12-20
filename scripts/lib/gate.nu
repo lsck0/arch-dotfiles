@@ -466,7 +466,7 @@ export def linked-scripts []: nothing -> list<path> {
 
 # ASCII only, except where the bytes are content: keyboard legend, prompt glyphs, KDE rc text, accents, names.
 const ASCII_ALLOW = [
-    '^configs/base/keyboard/sofle_choc/keymap\.c$' '\.age$' '^configs/core/herdr/scripts/herdr-open\.nu$'
+    '^configs/base/keyboard/config/sofle_choc/keymap\.c$' '\.age$' '^configs/core/herdr/scripts/herdr-open\.nu$'
     '^configs/core/starship/config/starship\.toml$' '^configs/desktop/plasma/.*rc$'
     '^configs/programming/nvim/config/snippets/tex\.lua$' '^configs/programming/trmnl-claude/config/template-.*\.html$'
     '^wallpapers/CREDITS\.md$'

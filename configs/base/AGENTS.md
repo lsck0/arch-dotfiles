@@ -48,7 +48,7 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   fw-egress accepts loopback by address (`base/tor/tor-router.test.nu` runs both rulesets). The uids are looked up at
   unit start, so nftables never waits on base/tor (lint: `FAIL_CLOSED` in `scripts/lib/gate.nu`).
 - `nftables` fw-devtools (always on, every network and policy): loopback connections to the ports other modules declare
-  with `devtools-guard` (Chrome DevTools, MCP bridges, local APIs and proxies: blender, comfyui, ollama, spotify,
+  with `devtools-guard` (Chrome DevTools, MCP bridges, local APIs and proxies: blender, comfyui, ollama, vllm, spotify,
   fluxer, zotero 23119, caido 8080, zaproxy 8081; one `/etc/nftables.d/devtools.d/<module>.nft` each, from their system
   verb) get a reset unless their uid is a desktop owner's; the unit fills `owner_uid` at start from
   `/var/lib/dotfiles/owners`, every login's uid (1000 to 59999) on a machine without an owner. A new owner counts from
@@ -63,4 +63,4 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   `authorize`, failure-notify's `recovery-drill`): what they need from the secrets is checked at run time (`ssh-add`'s
   `ExecCondition`, `authorize` appends only readable keys), so they work after an unlock without a re-apply. Personal
   files that point at owner state (the NAS bookmark) gate on `owner-unlocked`.
-- `keyboard` (qmk keymap) and `wsl` (`wsl.conf` template) are not modules.
+- `keyboard`: no verbs, `scripts/build.nu` builds the qmk firmware into the cache for flashing by hand.

@@ -68,9 +68,11 @@ def exposition []: list<record> -> string {
 def save-atomic [path: path, mode: string]: string -> nothing {
     let text = $in
     let tmp = ^mktemp --tmpdir=($path | path dirname) $".($path | path basename).XXXXXX" | str trim
-    $text | save --force $tmp
-    ^chmod $mode $tmp
-    ^mv --force $tmp $path
+    try {
+        $text | save --force $tmp
+        ^chmod $mode $tmp
+        ^mv --force $tmp $path
+    } catch {|e| rm --force $tmp; $e.raw }
 }
 
 def metric [name: string, type: string, labels: record, value: any]: nothing -> record {

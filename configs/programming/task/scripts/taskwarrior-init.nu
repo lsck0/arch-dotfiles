@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
-const REPO = path self | path expand | path dirname --num-levels 2
+const REPO = path self | path expand | path dirname --num-levels 5
 const SCAFFOLD = $REPO | path join configs secrets skills l-agent-task-db scripts scaffold.nu
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 

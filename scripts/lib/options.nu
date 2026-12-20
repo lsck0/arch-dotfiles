@@ -264,6 +264,9 @@ export def options-nuon-set [cell: list<string>, value: any, --remove]: string -
     let spliced = try { nuon-splice $chars (nuon-skip $chars 0) $cell $value $remove | str join } catch { null }
 
     if $spliced != null and (try { ($spliced | from nuon) == $wanted } catch { false }) { return $spliced }
+    if ($text | lines | any { str trim | str starts-with "#" }) {
+        error make {msg: $"cannot set ($cell | str join '.') without losing the file's comments: edit it by hand"}
+    }
 
     $"($wanted | options-to-nuon)\n"
 }

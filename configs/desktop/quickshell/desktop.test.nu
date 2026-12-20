@@ -8,7 +8,7 @@ use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit sandbox-dirs env-args stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
 use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from source-load]
-use config/plugins/bar/widgets/phone-status.nu [device-choose status-from]
+use config/plugins/bar/widgets/devices-status.nu [devices-order status-from syncthing-from]
 use config/plugins/bar/widgets/weather.nu [
     alerts-current area-tokens-map base-current base-for base-ink base-plan place-current place-key radar-bbox radar-extent
     radar-plan-dwd reply-current windy-threshold
@@ -50,7 +50,7 @@ def tier-skip [tier: string, reason: string]: nothing -> list<record> {
     []
 }
 
-const NOT_WIDGETS = [BarSection]
+const NOT_WIDGETS = [BarSection HomelabDevices]
 const UNBLURRED = [background notification-image-grab]
 const QUOTE_KEYS = [text author cite source]
 const QUOTE_CHARS_MAX = 300
@@ -413,12 +413,30 @@ def phone-checks []: nothing -> list<record> {
     let empty = status-from $PHONE [] {hasBattery: false, charge: -1, isCharging: false} {} false
 
     [
-        (check "phone: none" null (device-choose []))
-        (check "phone: phone first" $PHONE (device-choose [$NOTEBOOK $PHONE]))
-        (check "phone: no phone" $NOTEBOOK (device-choose [$NOTEBOOK]))
+        (check "devices: none" [] (devices-order []))
+        (check "devices: phone first" [$PHONE $NOTEBOOK] (devices-order [$NOTEBOOK $PHONE]))
         (check "phone: full status" {battery: 44, charging: true, signal: 3, network: "5G", mounted: true, actions: {ring: true, ping: true, share: true, clipboard: true, browse: true}} ($full | select battery charging signal network mounted actions))
         (check "phone: bare status" {battery: null, charging: false, signal: null, actions: {ring: false, ping: true, share: false, clipboard: false, browse: false}} ($bare | select battery charging signal actions))
         (check "phone: no battery, no report" {battery: null, signal: null} ($empty | select battery signal))
+    ] ++ (syncthing-checks)
+}
+
+def syncthing-checks []: nothing -> list<record> {
+    let own = "AAAAAAA-1"
+    let nas = "BBBBBBB-2"
+    let laptop = "CCCCCCC-3"
+    let config = {
+        devices: [{deviceID: $own, name: pc, paused: false} {deviceID: $nas, name: nas, paused: false} {deviceID: $laptop, name: notebook, paused: true}]
+        folders: [{id: sync, label: "", path: "/s", type: sendreceive, paused: false, devices: [{deviceID: $own} {deviceID: $nas} {deviceID: $laptop}]}]
+    }
+    let connections = {$nas: {connected: true, paused: false, address: "10.0.0.1:22000", isLocal: true, startedAt: "t", inBytesTotal: 5, outBytesTotal: 6}}
+    let status = syncthing-from $connections $config $own
+
+    [
+        (check "syncthing: own device left out" [BBBBBBB CCCCCCC] $status.devices.id)
+        (check "syncthing: connected peer" {connected: true, local: true, since: "t", in: 5} ($status.devices.0 | select connected local since in))
+        (check "syncthing: unseen peer" {connected: false, paused: true, since: "", in: 0} ($status.devices.1 | select connected paused since in))
+        (check "syncthing: folder by peer names, id as label" {label: sync, devices: [nas notebook]} ($status.folders.0 | select label devices))
     ]
 }
 

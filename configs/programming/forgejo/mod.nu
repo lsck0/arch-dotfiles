@@ -10,10 +10,11 @@ def kept [target: path]: nothing -> any {
 export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
     let secret = secret-path keys forgejo.env
-    let store = xdg config git forgejo-credentials
     let inc = xdg config git forgejo.inc
-    let tea = xdg config tea config.yml
     let ssh = $nu.home-dir | path join .ssh config.d forgejo
+    let helper = $nu.home-dir | path join .local bin forgejo-credential
+    # the token comes from the lab's share, so https git and tea work only where the lab is
+    let lab = platform-has homelab
     let unlocked = secret-is-plaintext $secret
     let f = if $unlocked { env-file-load $secret }
 
@@ -22,26 +23,26 @@ export def link [cfg: record] {
         let ssh_url = $f.FORGEJO_SSH | url parse
 
         {
-            store: $"https://($f.FORGEJO_USER):($f.FORGEJO_TOKEN)@($host)\n"
             # proactiveAuth: the token goes with the first request, as Authelia redirects an anonymous one to its login
-            inc: $"[credential \"($f.FORGEJO_URL)\"]\n\thelper =\n\thelper = store --file ($store)\n[http \"($f.FORGEJO_URL)\"]\n\tproactiveAuth = basic\n"
-            tea: ({logins: [{name: lsck0, url: $f.FORGEJO_URL, token: $f.FORGEJO_TOKEN, default: true, ssh_host: $host, user: $f.FORGEJO_USER}]} | to yaml)
+            inc: (if $lab {
+                $"[credential \"($f.FORGEJO_URL)\"]\n\thelper =\n\thelper = ($helper)\n\tusername = ($f.FORGEJO_USER)\n[http \"($f.FORGEJO_URL)\"]\n\tproactiveAuth = basic\n"
+            } else { "" })
             ssh: ([$"Host ($host)" $"    HostName ($ssh_url.host)" $"    Port ($ssh_url.port)" "    User git"
                 "    UserKnownHostsFile ~/.ssh/known_hosts.forgejo" "    StrictHostKeyChecking yes"] | to text)
         }
     } else {
-        {store: (kept $store), inc: (kept $inc), tea: (kept $tea), ssh: (kept $ssh)}
+        {inc: (kept $inc), ssh: (kept $ssh)}
     }
 
-    if $texts.store == null { return [] }
+    if $texts.inc == null { return [] }
 
     [
-        ([[target text]; [$store $texts.store] [$tea $texts.tea] [$ssh $texts.ssh]] | where text != null
-            | each {|t| file-text $t.target $t.text --mode 600 })
-        (if $texts.inc != null { file-text $inc $texts.inc })
+        (if $lab { [(link-commands scripts/forgejo-credential.sh) (shell-aliases tea)] })
+        (file-text $inc $texts.inc)
+        (if $texts.ssh != null { file-text $ssh $texts.ssh --mode 600 })
         (file-copy config/known_hosts ($nu.home-dir | path join .ssh known_hosts.forgejo) --mode 600)
         # keyed by the key set and account: a new key or account registers again; away from the forge it waits
-        (if $unlocked {
+        (if $unlocked and $lab {
             let fingerprint = [$f.FORGEJO_URL $f.FORGEJO_USER ...(keys-local | sort)] | str join "\n" | hash sha256
             step keys-register --key $fingerprint --network
         })
@@ -62,7 +63,9 @@ export def keys-register []: nothing -> nothing {
     if not (secret-is-plaintext $secret) { return }
     let f = env-file-load $secret
     let api = $"($f.FORGEJO_URL)/api/v1/user/keys"
-    let auth = [Authorization $"token ($f.FORGEJO_TOKEN)"]
+    let token = try { ^($nu.home-dir | path join .local bin forgejo-credential) token | str trim } catch { "" }
+    if $token == "" { print "forgejo: the lab's token is not readable"; exit $EXIT_PENDING }
+    let auth = [Authorization $"token ($token)"]
 
     let have = try { http get --max-time 10sec --headers $auth $api | get key | each { split row ' ' | get 1 } } catch {|e|
         print $"forgejo not reachable: ($e.msg)"

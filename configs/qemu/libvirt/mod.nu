@@ -45,12 +45,12 @@ export def network []: nothing -> nothing {
     let taken = ^ip -j -4 route | from json | where dst == $DEFAULT_SUBNET and dev != $DEFAULT_BRIDGE | get --optional 0.dev
 
     if $taken != null {
-        virsh-system net-autostart --disable default | ignore
+        virsh-system net-autostart --disable default out> /dev/null
         log-note $"libvirt: ($DEFAULT_SUBNET) is already this machine's network on ($taken), the default network stays off"
         return
     }
 
-    virsh-system net-autostart default | ignore
+    virsh-system net-autostart default out> /dev/null
     if (virsh-system net-info default | lines | any { $in =~ '^Active:.*yes' }) { return }
     virsh-system net-start default
 }

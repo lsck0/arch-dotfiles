@@ -352,6 +352,15 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.sm
 
+      HomelabDevices {
+        id: devices
+        width: parent.width
+        shown: panel.shown
+        onDone: root.closePanel()
+      }
+
+      PanelSeparator { visible: devices.visible }
+
       LinkStat {
         visible: !root.ok
         label: "Status"

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
-const SCRIPTS = path self | path expand | path dirname
-use ($SCRIPTS | path join lib state.nu) [xdg command-exists]
+const LIB = path self | path expand | path dirname --num-levels 5 | path join scripts lib
+use ($LIB | path join state.nu) [xdg command-exists]
 
 const HUMAN_TASKRC = [task taskrc]
 const AGENT_DB_GLOB = "projects/*/tasks/.taskrc"

@@ -11,6 +11,10 @@ const SHIMS = [ani-cli yt-dlp mpv-stream]
 const VPN_FORCED = [gallery-dl spotdl nicotine]
 const DNS_DEFAULT = "10.2.0.1"
 
+export def link [cfg: record] {
+    if $env.FORM_FACTOR? != "wsl" { link-commands scripts/vpn.sh }
+}
+
 export def system [cfg: record] {
     # a run without secrets never undoes it; the unit stands in for the config the unprivileged plan cannot read
     let configured = [(system-secret protonvpn-netns.conf) $CONF $"/etc/systemd/system/($UNIT)"] | any { path exists }

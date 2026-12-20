@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # tablet-driver.py's offline decode test (scripts/test-driver.py): FIFOs stand in for the tablet's two HID nodes.
 
-const TEST = path self scripts/test-driver.py
+const TEST = path self test/test-driver.py
 
 def main [] {
     # python-evdev comes with this module's packages: a machine without them has no driver to test

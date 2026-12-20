@@ -2,6 +2,12 @@
 
   abi <abi/4.0>,
 
+  include <abstractions/dotfiles/deny-sensitive-home>
+
+  owner @{HOME}/ r,
+  owner @{HOME}/[^.]*{,/**} r,
+  owner @{MOUNTS}/ r,
+  owner @{MOUNTS}/** r,
   /mnt/homelab/ r,
   /mnt/homelab/** r,
   owner /tmp/** r,

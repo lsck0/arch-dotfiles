@@ -30,13 +30,11 @@ def books-entry []: nothing -> string {
 
 def hex [] { rgb-to-hex --prefix "#" }
 
-# rgb() with an alpha percentage, for the gradients feishin layers over album art
 def rgb-alpha [percent: int]: list<float> -> string {
     let channels = $in | rgb-to-hex | hex-rgb255 | str join " "
     $"rgb\(($channels) / ($percent)%\)"
 }
 
-# A feishin custom theme from the wal palette, or null before the first theme.
 def feishin-theme []: nothing -> any {
     let p = palette-rgb "feishin theme"
     if $p == null { return null }
@@ -69,8 +67,7 @@ def feishin-theme []: nothing -> any {
     }
 }
 
-# The ui font over feishin's own font setting, which it sets inline on the root; a stylesheet is re-read only when its
-# json changes, so a font change alone shows at the next theme switch or start
+# feishin re-reads a stylesheet only when its json changes: a font change alone shows at the next theme switch
 def feishin-css []: nothing -> string {
     let font = font-load
     let size_px = $FEISHIN_ROOT_FONT_PX * $font.scale | math round

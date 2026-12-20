@@ -42,3 +42,5 @@
     - `offload forward <service>` puts a target's model socket on this loopback. A client with the llm group holds the
       same port with its own socket: forward refuses a taken port (`--port` picks another), and ssh exits when a forward
       fails.
+- `forgejo`: git over https and tea read the token at each use from `/mnt/labtokens/forgejo-desktop.token`, which the
+  lab mints and re-mints on its own (`forgejo-credential`, the `tea` shell function); never copy it into `keys/`.

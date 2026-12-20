@@ -124,8 +124,8 @@ export def packages-convergence [declared: list<string>, keep: list<string>]: no
 
 # Removes what of remove is orphaned once marked as deps (resolved explicit, so -s keeps them); returns the rest.
 export def packages-orphans-remove [resolved: list<string>, remove: list<string>]: nothing -> list<string> {
-    if ($resolved | is-not-empty) { ^pacman -D --asexplicit ...$resolved | ignore }
-    ^pacman -D --asdeps ...$remove | ignore
+    if ($resolved | is-not-empty) { ^pacman -D --asexplicit ...$resolved out> /dev/null }
+    ^pacman -D --asdeps ...$remove out> /dev/null
     let orphans = ^pacman -Qdttq | complete | get stdout | lines | where $it in $remove
     if ($orphans | is-not-empty) { ^pacman -Rns --noconfirm ...$orphans }
 

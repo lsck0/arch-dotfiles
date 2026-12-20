@@ -1,4 +1,5 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 
 # rocminfo decides whether vllm is set up: an input, so ROCm arriving later re-plans it
 export const meta = {deps: [base/essentials rocm/compute], packages: {pacman: [uv]}, inputs: [/opt/rocm/bin/rocminfo]}
@@ -162,6 +163,8 @@ export def system [cfg: record] {
         (unit-sandbox vllm-proxy.service)
         (unit-sandbox vllm.service --then [systemctl try-restart vllm.service])
         (unit-file services/vllm.socket --enable --now)
+        # the proxy's port only: it is a DynamicUser, so the backend's 8001 cannot name it as --backend-user
+        (devtools-guard vllm 8000)
     ]
 }
 

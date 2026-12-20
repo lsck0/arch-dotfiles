@@ -97,7 +97,6 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
     # with tpm2-measure-pcr, fido2-device=auto and no enrolled token fail the unlock without asking the passphrase
     let fido = "systemd-fido2" in $types
 
-    # tries=0: the default 3, one spent on the token, drops a typo into an emergency shell whose root is locked
     # tpm2-device=auto without a tpm2 token logs "No valid TPM2 token data found" on every boot
     let tpm2 = "systemd-tpm2" in $types
 
@@ -121,6 +120,7 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
         (if $header_changed { "luks: keyslots changed, back up the header: configs/base/boot/luks/scripts/header-backup.nu (as the admin)" })
     ] | compact
 
+    # tries=0: the default 3, one spent on the token, drops a typo into an emergency shell whose root is locked
     {cmdline: $"rd.luks.options=($devices | append [tpm2-measure-pcr=yes tries=0] | str join ',')", notes: $notes}
 }
 

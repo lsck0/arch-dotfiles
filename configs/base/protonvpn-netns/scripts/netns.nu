@@ -5,7 +5,7 @@ const NS = "protonvpn"
 const IFACE = "wg-protonvpn"
 const CONF = "/etc/wireguard/protonvpn-netns.conf"
 const FWMARK = "51820"
-const MTU = "1420"
+const MTU_DEFAULT = "1420"
 
 def "main down" []: nothing -> nothing {
     do { ^ip netns del $NS } | complete | ignore
@@ -27,7 +27,8 @@ def "main up" []: nothing -> nothing {
 
     for address in $addresses { ^ip -n $NS addr add $address dev $IFACE }
 
-    ^ip -n $NS link set $IFACE mtu $MTU up
+    let mtu = open --raw $CONF | lines | parse --regex '^\s*MTU\s*=\s*(?<v>\d+)\s*$' | get --optional 0.v | default $MTU_DEFAULT
+    ^ip -n $NS link set $IFACE mtu $mtu up
     ^ip -n $NS route add default dev $IFACE
 
     if ($addresses | any { $in | str contains ":" }) {

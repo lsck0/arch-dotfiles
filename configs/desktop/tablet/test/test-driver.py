@@ -20,7 +20,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-spec = importlib.util.spec_from_file_location("td", os.path.join(HERE, "tablet-driver.py"))
+spec = importlib.util.spec_from_file_location("td", os.path.join(HERE, "..", "scripts", "tablet-driver.py"))
 td = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(td)
 

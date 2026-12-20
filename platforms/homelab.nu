@@ -47,4 +47,4 @@ export const HOMELAB = {
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-20T05:01:40+01:00"
+export const HOMELAB_SOURCE = "2026-12-20T07:27:00+01:00"

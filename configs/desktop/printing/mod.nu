@@ -33,6 +33,7 @@ export def system [cfg: record] {
 
     [
         (file-render scripts/printers-sync.nu $SYNC {PAGE_SIZE: $cfg.page_size} --mode 755)
+        (unit-enable cups.socket)
         (unit-file services/printers-sync.service)
         (file-copy scripts/printers-dispatcher.nu $DISPATCHER --mode 755)
         # mdns host lookup, for the printers' .local names; the rest of the file stays the package's

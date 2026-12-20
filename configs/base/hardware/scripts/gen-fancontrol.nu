@@ -53,7 +53,7 @@ def main []: nothing -> nothing {
     if ($CONFIG | path exists) and not ($original | path exists) { ^cp -a $CONFIG $original }
 
     [
-        "# managed by arch-dotfiles/fancontrol; regenerated each boot by fancontrol-gen.service"
+        "# managed by arch-dotfiles/hardware; regenerated each boot by fancontrol-gen.service"
         $"INTERVAL=($INTERVAL_S)"
         $"DEVPATH=($it87)=(do $devpath $it87) ($k10)=(do $devpath $k10)"
         $"DEVNAME=($it87)=(sysfs-read $'($HWMON)/($it87)/name') ($k10)=(sysfs-read $'($HWMON)/($k10)/name')"

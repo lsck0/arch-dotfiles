@@ -2,7 +2,7 @@
 
 use log.nu *
 use cause.nu [cause-from-error cause-text]
-use state.nu [state-dir]
+use state.nu [state-dir save-atomic]
 export use state.nu [flag]
 export use reexec.nu [self-argv supervise locks-held state-lock-hold]
 
@@ -66,7 +66,7 @@ def crash-record [crashes: list<record>]: nothing -> any {
 
 def crash-save [file: path, crashes: list<record>]: nothing -> nothing {
     let record = crash-record $crashes
-    if $record == null { rm --force $file } else { $record | to json | save --force $file }
+    if $record == null { rm --force $file } else { $record | to json | save-atomic $file }
 }
 
 # Whether a run of <name> that went through resolves crash c; a --read-only run resolves only a read-only crash.

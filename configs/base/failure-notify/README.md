@@ -16,6 +16,6 @@ It sends desktop notifications for things that would otherwise sit in the journa
 - `update-check` runs daily and shows pending updates and fixable security advisories.
 - `lynis-audit` runs monthly as root, where lynis is installed. It logs the hardening index and the first warnings as a
   `dotfiles-health` report that `system-notify` shows.
-- `doctor-check` runs `dot status --brief` hourly and notifies once per new set of findings.
+- `doctor-check` runs `dot status --json` hourly (pending work left out) and notifies once per new set of findings.
 - `recovery-drill` runs monthly with secrets and reminds you when the paper-key drill is over a year old.
   `dot secrets audit drilled` records the drill.

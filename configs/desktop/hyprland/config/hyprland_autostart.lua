@@ -129,9 +129,9 @@ hl.on("hyprland.start", function()
         hl.exec_cmd("uwsm-app -s b -- $DOTFILES/configs/desktop/hyprland/scripts/plugins.nu")
     end
 
-    -- desktop/shimoji's mascots, only while that module is enabled: its package stays when the module is turned off
+    -- desktop/shimeji's mascots, only while that module is enabled: its package stays when the module is turned off
     if platform.mascots then
-        hl.exec_cmd("uwsm-app -s b -- $DOTFILES/configs/desktop/shimoji/scripts/packs.nu")
+        hl.exec_cmd("uwsm-app -s b -- $DOTFILES/configs/desktop/shimeji/scripts/packs.nu")
     end
 
     -- monitors a crash or power loss left dimmed keep the low level in their own firmware

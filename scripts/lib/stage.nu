@@ -79,7 +79,7 @@ def note [message: string]: nothing -> nothing {
 # A login banner (/etc/issue.d), root's.
 def banner-write [file: path, text: string]: nothing -> nothing {
     ^sudo mkdir -p ($file | path dirname)
-    $"\n($text)\n\n" | ^sudo tee $file | ignore
+    $"\n($text)\n\n" | ^sudo tee $file out> /dev/null
 }
 
 # A beacon to the watcher at url, and over the vm's channel when there is one; --sudo when the channel is root's.
@@ -313,7 +313,7 @@ export def stage-run [repo: path]: nothing -> nothing {
         exit 1
     }
 
-    $"($attempts)\n" | ^sudo tee $attempts_file | ignore
+    $"($attempts)\n" | ^sudo tee $attempts_file out> /dev/null
     if $stage == "install" { ^sudo rm -f $INSTALL_PASS_FILE }
 
     let status = if $stage == "config" and $attempts > $CONFIG_ATTEMPTS_MAX {
@@ -346,7 +346,7 @@ export def stage-run [repo: path]: nothing -> nothing {
     note "rebooting"
 
     if ($decided.next | is-not-empty) {
-        $"($decided.next)\n" | ^sudo tee $STAGE_NEXT | ignore
+        $"($decided.next)\n" | ^sudo tee $STAGE_NEXT out> /dev/null
         boot-next-here
         ^sudo systemctl reboot
         return

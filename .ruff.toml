@@ -2,6 +2,7 @@ line-length = 120
 target-version = "py314"
 extend-exclude = ["secrets", "mirror/pkgbuilds"]
 force-exclude = true
+cache-dir = "~/.cache/ruff"
 
 [lint]
 select = ["F", "I", "E9", "UP", "B"]

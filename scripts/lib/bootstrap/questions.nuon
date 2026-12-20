@@ -174,7 +174,7 @@
             plain: "disk ({choices}): "
             confirm: {title: "erase", text: "Everything on {disk} will be erased. Type {disk} to confirm:"}
             none: "no disk found (set BOOTSTRAP_DISK)"
-            several: "several disks ({choices}), set BOOTSTRAP_DISK (the answer file's disk) to the one to erase"
+            several: "unattended, no disk named ({choices}): set BOOTSTRAP_DISK (the answer file's disk) to the one to erase"
             in_progress: "{disk} is still in its install chain: remove the stick and reboot to let it finish, or set BOOTSTRAP_REINSTALL=1 (boot parameter lsck0.reinstall=1) to erase it"
             in_progress_stopped: "{disk}'s install chain stopped and is disarmed: boot it and resume at the console with `{resume}`, or set BOOTSTRAP_REINSTALL=1 (boot parameter lsck0.reinstall=1) to erase it"
             invalid: "{value} is not a block device"

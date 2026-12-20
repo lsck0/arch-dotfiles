@@ -857,9 +857,9 @@ def answer-disk [m: record, e: record, c: record]: nothing -> record {
 
     let disk = env-or $e.env | if ($in | is-not-empty) { $in } else if ($disks | is-empty) {
         die $e.none
-    } else if ($disks | length) == 1 { $disks.0 } else if (assume) {
+    } else if (assume) {
         die (text-fill $e.several {choices: ($disks | str join " ")})
-    } else if (tui) {
+    } else if ($disks | length) == 1 { $disks.0 } else if (tui) {
         menu $e.title $e.text $disks.0 ($disks | each {|d| [$d (disk-model $d)] } | flatten)
     } else {
         ^lsblk -dpo NAME,SIZE,MODEL ...$disks
@@ -1069,7 +1069,7 @@ def wsl-install [q: record, c: record]: nothing -> nothing {
     if (tui) { ^clear }
     user-setup ($c | merge {target_root: ""})
     $"($c.hostname)\n" | save --force /etc/hostname
-    open --raw ($c.repo | path join configs base wsl wsl.conf) | str replace --all "@USER@" $c.username | str replace --all "@HOSTNAME@" $c.hostname | save --force /etc/wsl.conf
+    open --raw ($c.repo | path join scripts lib bootstrap wsl.conf) | str replace --all "@USER@" $c.username | str replace --all "@HOSTNAME@" $c.hostname | save --force /etc/wsl.conf
     log-info $q.messages.wsl_done
 }
 
