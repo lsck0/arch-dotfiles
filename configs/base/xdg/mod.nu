@@ -195,11 +195,9 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         [$"($h)/documents" Documents folder-documents true true] [$"($h)/downloads" Downloads folder-downloads true true]
         [$"($h)/music" Music folder-music true true] [$"($h)/pictures" Pictures folder-pictures true true]
         [$"($h)/videos" Videos folder-videos true true] [$"($h)/projects" Projects folder-development true $projects]
-        [$"($h)/vault" Vault folder-locked true true] [$"($h)/sync" Sync folder-sync true true]
-    ] ++ (device-places $nas) ++ [
-        [href title icon gtk shown];
-        [$"file://($NAS_MOUNT)" NAS folder-network true $nas] [trash:/ Trash user-trash false true]
-    ]
+        [$"($h)/vault" Vault folder-locked true true] [trash:/ Trash user-trash false true]
+        [$"($h)/sync" Sync folder-sync true true] [$"file://($NAS_MOUNT)" NAS folder-network true $nas]
+    ] ++ (device-places $nas)
 
     $rows | where shown | each {|r|
         let icon = $'<metadata owner="http://freedesktop.org"><bookmark:icon name="($r.icon)" /></metadata>'
@@ -209,8 +207,15 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
     }
 }
 
-# The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone;
-# a missing mark goes in after the nearest mark before it that the file holds, else at the end.
+# Where the bookmark of href sits in text, its closing tag included; null when text has none.
+def bookmark-span [text: string, href: string]: nothing -> any {
+    let start = $text | str index-of $'<bookmark href="($href)"'
+    if $start < 0 { return null }
+    {start: $start, end: ($start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length))}
+}
+
+# The live places file (kio rewrites it on every change) with the marks in their order, so an apply writes only when
+# one is gone or out of place. A mark kio holds keeps its own xml (kio adds an id); other bookmarks stay where they are.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
     let live = if ($file | path exists) { open --raw $file } else { "" }
 
@@ -219,15 +224,18 @@ def places-xbel [file: path, marks: list<record>]: nothing -> string {
         return $"($head)($marks.xml | str join)($XBEL_END)"
     }
 
-    let missing = $marks | where {|m| not ($live | str contains $'href="($m.href)"') }
+    let held = $marks | each {|m| $m | insert span (bookmark-span $live $m.href) }
+    let order = $held | where span != null | sort-by span.start | get href
+    if ($order == $marks.href) { return $live }
 
-    $missing | reduce --fold $live {|mark, text|
-        let anchor = $marks | take until {|m| $m.href == $mark.href } | where {|m| $text | str contains $'href="($m.href)"' } | last 1 | get 0?
-        if $anchor == null { return ($text | str replace $XBEL_END $"($mark.xml)($XBEL_END)") }
-        let start = $text | str index-of $'<bookmark href="($anchor.href)"'
-        let end = $start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length)
-        ($text | str substring ..<$end) + $mark.xml + ($text | str substring $end..)
+    let blocks = $held | each {|m| if $m.span == null { $m.xml } else { $live | str substring $m.span.start..<$m.span.end } }
+    # cut from the back, so the earlier spans stay where they were found
+    let rest = $held | where span != null | sort-by span.start --reverse | reduce --fold $live {|m, text|
+        ($text | str substring ..<$m.span.start) + ($text | str substring $m.span.end..)
     }
+    let starts = $held | where span != null | get span.start
+    let at = if ($starts | is-empty) { $rest | str index-of $XBEL_END } else { $starts | math min }
+    ($rest | str substring ..<$at) + ($blocks | str join) + ($rest | str substring $at..)
 }
 
 # mimeapps.list's value for desktop entries: each followed by a semicolon
