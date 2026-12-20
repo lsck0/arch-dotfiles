@@ -47,6 +47,12 @@ export def platform-files [repo: path]: nothing -> list<path> {
     glob ($repo | path join platforms *.nuon) | where not ($it | str ends-with ".options.nuon") | sort
 }
 
+# A named platform's options file, {} for one without (vm).
+export def platform-options-read [repo: path, name: string]: nothing -> record {
+    let file = $repo | path join platforms $"($name).options.nuon"
+    if ($file | path exists) { open $file } else { {} }
+}
+
 # The platform file in effect: root's local one, the checkout's local one, else the named one; null for none.
 # A name with no platform file is an error, never a fallback to every group.
 export def platform-file [repo: path]: nothing -> any {
@@ -164,10 +170,10 @@ export def platform-load [repo: path]: nothing -> record {
 
     if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
     let all = platform-groups-all $repo
-    let groups = $raw.groups? | default [] | if ($in | is-empty) { $all } else { $in }
+    let groups = $raw.groups? | default --empty $all
 
     let form_factor = $env.FORM_FACTOR? | default ($raw.form_factor? | default "")
-        | if ($in | is-empty) { platform-probe-form-factor } else { $in }
+        | default --empty { platform-probe-form-factor }
 
     let source = if ($env.FORM_FACTOR? | is-not-empty) { "FORM_FACTOR" } else { $file | default "platform" }
     if $form_factor not-in $FORM_FACTORS { error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }

@@ -1,6 +1,6 @@
 # dot test bench: warm runs against felt budgets; each dot it starts skips the system and leaves no run log behind.
 
-use state.nu [xdg]
+use state.nu [xdg tmp-dir-run]
 use log.nu [runs-dir]
 use cli.nu [build]
 
@@ -276,25 +276,27 @@ export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
     let chosen = benches | where {|b| if $only != null { $b.name | str starts-with $only } else { $b.group == $group } }
 
     if ($chosen | is-empty) { error make {msg: $"no bench named ($only)*; one of: (benches | get name | str join ' ')"} }
-    let scratch = mktemp --directory --tmpdir dot-bench.XXXXXX
-    let snapshot = $scratch | path join runs
+    let outcome = tmp-dir-run {|scratch|
+        let snapshot = $scratch | path join runs
 
-    mkdir $snapshot
-    glob (runs-dir | path join "*") | each { cp $in $snapshot } | ignore
+        mkdir $snapshot
+        glob (runs-dir | path join "*") | each { cp $in $snapshot } | ignore
 
-    let outcome = try {
-        let results = $chosen | each {|b|
-            let count = $runs | default $b.runs
-            print --stderr $"dot bench: ($b.name), ($count) runs"
-            let samples = do $b.measure $count $WARMUP_RUNS $scratch
-            {name: $b.name} | merge ($samples | samples-summary $b.budget_ms)
-        }
+        let outcome = try {
+            let results = $chosen | each {|b|
+                let count = $runs | default $b.runs
+                print --stderr $"dot bench: ($b.name), ($count) runs"
+                let samples = do $b.measure $count $WARMUP_RUNS $scratch
+                {name: $b.name} | merge ($samples | samples-summary $b.budget_ms)
+            }
 
-        {ok: true, results: $results}
-    } catch {|e| {ok: false, error: $e} }
+            {ok: true, results: $results}
+        } catch {|e| {ok: false, error: $e} }
 
-    runs-restore $snapshot
-    rm --recursive --force $scratch
+        runs-restore $snapshot
+        $outcome
+    }
+
     if not $outcome.ok { error make $outcome.error }
     let deltas = $outcome.results | results-delta (results-earlier)
     results-print $outcome.results $deltas

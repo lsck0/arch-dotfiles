@@ -1,4 +1,5 @@
 use module.nu *
+use proc.nu [succeeds]
 
 # needs Qt6/KF6, which only the desktop group installs; the generic pinentry where it is absent (wsl, headless)
 const PINENTRY_QT = "/usr/bin/pinentry-qt"
@@ -30,19 +31,15 @@ export const options = {
     }
 }
 
-def --wrapped gpg-ok [...args: string]: nothing -> bool {
-    (^gpg --batch ...$args | complete).exit_code == 0
-}
-
 def public-key [fpr: string]: nothing -> list<path> {
     glob ($env.PWD | path join config *.pub.asc) | where {|f| ^gpg --show-keys --with-colons $f | lines | any { $in == $"fpr:::::::::($fpr):" } }
 }
 
 def identity [fpr: string]: nothing -> list {
     let private = secret-path keys pgp private.asc
-    let has_secret = gpg-ok --list-secret-keys $fpr
+    let has_secret = succeeds gpg --batch --list-secret-keys $fpr
     let trusted = ^gpg --export-ownertrust | lines | any { $in == $"($fpr):6:" }
-    let listed = gpg-ok --list-keys $fpr
+    let listed = succeeds gpg --batch --list-keys $fpr
 
     [
         (public-key $fpr | each { exec $"gpg-import ($in | path basename)" [gpg --batch --import $in] --done=$listed })

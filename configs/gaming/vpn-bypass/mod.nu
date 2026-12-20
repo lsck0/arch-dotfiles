@@ -2,12 +2,14 @@ use module.nu *
 use ../../base/networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 use scripts/games-route.nu [links-physical]
 
+export const meta = {native_only: [system]}
+
 const DISPATCHER = "/etc/NetworkManager/dispatcher.d/86-games-route"
 const UNIT = "games-bypass.service"
 const GROUP = "vpn-bypass"
 
 export def system [cfg: record] {
-    if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if not (command-exists nft) { return [] }
     let reload = unit-restart $UNIT --reload
 
     [

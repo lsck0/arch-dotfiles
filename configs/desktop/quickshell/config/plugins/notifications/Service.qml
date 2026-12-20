@@ -120,10 +120,7 @@ Item {
 
   ListModel { id: popupModel }
 
-  // fallback only; link always writes notify.json from the notification_* options in mod.nu
-  readonly property string optionsPath: Paths.shellDir + "/notify.json"
-  readonly property int historyLimitDefault: 30
-  property int historyLimit: historyLimitDefault
+  readonly property int historyLimit: Prefs.notificationHistoryMax
 
   property double popupNowMs: Date.now()
 
@@ -137,24 +134,8 @@ Item {
 
   readonly property int msPerSecond: 1000
   // by urgency: low, normal, critical (0: until dismissed)
-  readonly property var popupMinMsDefault: [5000, 8000, 0]
-  readonly property int popupMaxMsDefault: 30000
-  property var popupMinMs: popupMinMsDefault
-  property int popupMaxMs: popupMaxMsDefault
-
-  WatchedFile {
-    path: service.optionsPath
-    blockLoading: true
-
-    onLoaded: {
-      const options = Util.parseObject(text())
-      const positive = (value, fallback) => Number(value) > 0 ? Math.round(Number(value)) : fallback
-      const ms = (key, fallback) => positive(options[key], fallback / service.msPerSecond) * service.msPerSecond
-      service.popupMinMs = [ms("low_s", service.popupMinMsDefault[0]), ms("normal_s", service.popupMinMsDefault[1]), 0]
-      service.popupMaxMs = ms("max_s", service.popupMaxMsDefault)
-      service.historyLimit = positive(options.history, service.historyLimitDefault)
-    }
-  }
+  readonly property var popupMinMs: [Prefs.notificationLowSeconds * msPerSecond, Prefs.notificationNormalSeconds * msPerSecond, 0]
+  readonly property int popupMaxMs: Prefs.notificationMaxSeconds * msPerSecond
 
   // expireTimeout is the D-Bus value in ms (quickshell passes it through, its doc's seconds are wrong); -1 (server's
   // choice) and 0 (never) are stored as 0 and get the urgency's minimum

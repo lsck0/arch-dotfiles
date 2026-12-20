@@ -12,7 +12,7 @@ export const options = {
 }
 
 export def system [cfg: record] {
-    if (which smartd | is-empty) { return [] }
+    if not (command-exists smartd) { return [] }
     if (^smartctl --scan | str trim | is-empty) { return (unit-disable smartd.service --now) }
 
     [

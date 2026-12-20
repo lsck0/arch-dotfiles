@@ -41,7 +41,7 @@ def autoexport-job [file: path]: nothing -> string {
 }
 
 export def link [cfg: record] {
-    if (which zotero | is-empty) { return [] }
+    if not (command-exists zotero) { return [] }
     let home = $nu.home-dir | path join $ZOTERO_HOME
     let ini = $home | path join profiles.ini
 

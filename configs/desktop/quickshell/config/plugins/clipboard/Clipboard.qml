@@ -45,11 +45,8 @@ Item {
   readonly property string imagesDir: Paths.runtime + "/clipboard-images"
   readonly property int historyLimit: 500
   readonly property int displayLimit: 50
-  readonly property string configPath: Paths.shellDir + "/clipboard.json"
   readonly property int msPerHour: 3600000
-  // fallback only; link always writes clipboard.json from clipboard_history_max_age_h in mod.nu
-  readonly property int maxAgeHoursDefault: 12
-  property int maxAgeMs: maxAgeHoursDefault * msPerHour
+  readonly property int maxAgeMs: Prefs.clipboardMaxAgeHours * msPerHour
   onMaxAgeMsChanged: root.expireHistory()
   // the startup sweep waits so the current-clipboard capture can land in history first
   readonly property int imageSweepDelayMs: 3000
@@ -68,7 +65,7 @@ Item {
     root.cursorActive = true
     pointerGate.reset()
     root.rebuildDisplay()
-    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
   }
 
   function close() {
@@ -455,7 +452,7 @@ Item {
   }
 
   // back from a pinentry: the card maps again and takes the keyboard
-  onGpgHiddenChanged: if (!root.gpgHidden && root.opened) Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+  onGpgHiddenChanged: if (!root.gpgHidden && root.opened) Qt.callLater(panel.focusKeys)
 
   Component.onCompleted: initProc.running = true
 
@@ -469,15 +466,6 @@ Item {
     id: expiryTimer
     readonly property int intervalMinMs: 1000
     onTriggered: root.expireHistory()
-  }
-
-  WatchedFile {
-    path: root.configPath
-
-    onLoaded: {
-      var hours = Number(Util.parseObject(text()).max_age_h)
-      root.maxAgeMs = (hours > 0 ? hours : root.maxAgeHoursDefault) * root.msPerHour
-    }
   }
 
   ListModel { id: displayModel }
@@ -595,38 +583,31 @@ Item {
     cardWidth: Style.space(700)
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function(event) {
-        root.openMissing = ""
-        if (root.armedAction) {
-          destructiveArm.answer(event)
-          event.accepted = true
-          return
-        }
-        if (root.gpgMode !== "") {
-          event.accepted = root.gpgKey(event)
-          return
-        }
-        if (event.modifiers & Qt.ControlModifier) {
-          if (event.key === Qt.Key_E) root.startEncrypt()
-          else if (event.key === Qt.Key_D) root.startDecrypt()
-          event.accepted = event.key === Qt.Key_E || event.key === Qt.Key_D
-          if (event.accepted) return
-        }
-        if (event.key === Qt.Key_Delete) {
-          const clear = (event.modifiers & Qt.ShiftModifier) !== 0
-          if (!event.isAutoRepeat && (clear ? root.history.length > 0 : root.rowAt(root.selectedIndex)))
-            destructiveArm.arm(clear ? "clear" : "forget")
-          event.accepted = true
-          return
-        }
-        event.accepted = listKeys.handle(event)
+    onKeyPressed: function(event) {
+      root.openMissing = ""
+      if (root.armedAction) {
+        destructiveArm.answer(event)
+        event.accepted = true
+        return
       }
+      if (root.gpgMode !== "") {
+        event.accepted = root.gpgKey(event)
+        return
+      }
+      if (event.modifiers & Qt.ControlModifier) {
+        if (event.key === Qt.Key_E) root.startEncrypt()
+        else if (event.key === Qt.Key_D) root.startDecrypt()
+        event.accepted = event.key === Qt.Key_E || event.key === Qt.Key_D
+        if (event.accepted) return
+      }
+      if (event.key === Qt.Key_Delete) {
+        const clear = (event.modifiers & Qt.ShiftModifier) !== 0
+        if (!event.isAutoRepeat && (clear ? root.history.length > 0 : root.rowAt(root.selectedIndex)))
+          destructiveArm.arm(clear ? "clear" : "forget")
+        event.accepted = true
+        return
+      }
+      event.accepted = listKeys.handle(event)
     }
 
     FilterListKeys {

@@ -20,7 +20,7 @@ def start-screen-set [file: path]: nothing -> bool {
 }
 
 export def link [cfg: record] {
-    if (which inkscape | is-empty) { return [] }
+    if not (command-exists inkscape) { return [] }
     let preferences = xdg config inkscape preferences.xml
 
     [

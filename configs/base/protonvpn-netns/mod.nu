@@ -1,4 +1,5 @@
 use module.nu *
+use ../wireguard/mod.nu [wireguard-config-check]
 
 export const meta = {packages: {native: [wireguard-tools]}, volatile: true, secrets: [protonvpn-netns.conf]}
 
@@ -9,21 +10,16 @@ const UNIT = "protonvpn-netns.service"
 const SHIMS = [ani-cli yt-dlp mpv-stream]
 const VPN_FORCED = [gallery-dl spotdl nicotine]
 const DNS_DEFAULT = "10.2.0.1"
-const PRIVATE_KEY = '^\s*PrivateKey\s*=\s*[A-Za-z0-9+/]{43}=\s*$'
-const HOOKS = '(?im)^\s*(PreUp|PostUp|PreDown|PostDown|SaveConfig)\s*='
 
 export def system [cfg: record] {
     # a run without secrets never undoes it; the unit stands in for the config the unprivileged plan cannot read
     let configured = [(system-secret protonvpn-netns.conf) $CONF $"/etc/systemd/system/($UNIT)"] | any { path exists }
 
     # netns up brings the tunnel up with wg and wg-quick
-    if $env.FORM_FACTOR? == "wsl" or not $configured or (which wg-quick | is-empty) { return [] }
+    if $env.FORM_FACTOR? == "wsl" or not $configured or not (command-exists wg-quick) { return [] }
 
     let restart = unit-restart $UNIT
     let shims = $SHIMS ++ ($VPN_FORCED | where { $"/usr/bin/($in)" | path exists })
-
-    # validated first, a broken drop-in would lock every admin out
-    if (^visudo -cf config/sudoers | complete).exit_code != 0 { error make {msg: "protonvpn-netns: sudoers does not parse"} }
 
     let nsswitch = open --raw /etc/nsswitch.conf
         | str replace --regex --multiline '^hosts:.*$' "hosts: files myhostname dns"
@@ -35,7 +31,7 @@ export def system [cfg: record] {
         ($shims | each { file-copy scripts/shim.sh $"/usr/local/bin/($in)" --mode 755 })
         # glibc in the namespace asks the tunnel's resolver directly, never resolved over its unix socket (a leak)
         (file-text $"($NS_ETC)/nsswitch.conf" $nsswitch)
-        (file-copy config/sudoers /etc/sudoers.d/20-protonvpn-netns --mode 440)
+        (sudoers-dropin config/sudoers 20-protonvpn-netns)
         (unit-file $"services/($UNIT)" --enable --now --then $restart)
     ]
 }
@@ -47,10 +43,7 @@ export def tunnel []: nothing -> nothing {
 
     let text = open --raw $secret
 
-    if not ($text =~ '(?m)^\[Interface\]') or ($text =~ $HOOKS) or not ($text | lines | any { $in =~ $PRIVATE_KEY }) {
-        let why = "is no wireguard config with a real PrivateKey (hooks are refused)"
-        error make {msg: $"protonvpn-netns: configs/secrets/keys/protonvpn-netns.conf ($why)"}
-    }
+    wireguard-config-check $text "protonvpn-netns: configs/secrets/keys/protonvpn-netns.conf" --private-key
 
     let dns = $text | lines | parse --regex '^\s*DNS\s*=\s*(?<v>.*)$' | get --optional 0.v | default ""
         | split row "," | str trim | where { $in != "" and not ($in | str contains ":") } | get --optional 0

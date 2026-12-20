@@ -5,13 +5,13 @@ use lib.nu [DOT switch-run trusted-links option-value failure-raise secrets-unlo
 use ../lib/secrets.nu [secret-is-plaintext]
 use ../lib/profile.nu [profile-has]
 use ../lib/state.nu [EXIT_PENDING file-lines save-atomic]
+# the links 70-home-network decided home; trusted too, but by home_gateways, which this switch does not change
+use ../lib/network.nu [HOME_NETWORK]
 
 const SECRET = path self ../../configs/secrets/keys/trusted-gateways
 const MODULE = "base/networkmanager"
 const KEY = "trusted_gateways"
 const OPTION = $"($MODULE).($KEY)"
-# the links 70-home-network decided home; trusted too, but by home_gateways, which this switch does not change
-const HOME_NETWORK = "/run/home-network"
 
 # The physical link of the default route and its gateway's mac, null without one.
 def uplink []: nothing -> any {

@@ -117,11 +117,6 @@ def extras-current []: nothing -> bool {
     ($PYTHON | path exists) and (do { ^$PYTHON -I -c $check ...$REQUIRED_EXTRAS } | complete).exit_code == 0
 }
 
-# Only when out of step: pm mistakes packaged tools for missing ones.
-export def required-extras []: nothing -> nothing {
-    ^hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)
-}
-
 # merges the key into each home's .env, keeping keys it does not own; locked secrets keep the live file
 def anthropic-key [home: path]: nothing -> list<record> {
     let secret = secret-path keys hermes-anthropic.env
@@ -139,7 +134,7 @@ def anthropic-key [home: path]: nothing -> list<record> {
 def configure [home: path, settings: record, remove: list<string>, mcp: record]: nothing -> list<record> {
     let guard = $nu.home-dir | path join $AGENT_GUARD
     let hooks = if ($guard | path exists) { $GUARD_EVENTS | items {|event, action| {$event: $"($guard) ($action)"} } | into record } else { {} }
-    let have = try { open ($home | path join config.yaml) } catch { {} }
+    let have = open-or-empty ($home | path join config.yaml)
     # through a mode-600 file, not argv: the mcp specs carry the gated servers' bearer headers
     let input = $home | path join .dot-configure.json
 
@@ -195,10 +190,12 @@ export def link [cfg: record] {
     let roots = if (profile-has secrets) and (owner-unlocked) { [configs/secrets/skills] } else { [] }
     let skills = $roots | each {|root| skill-dirs ($env.DOTFILES | path join $root) } | flatten
     let home = homes | get default
-    let mcp = try { open ($home | path join mcp-servers.json) } catch { {} }
+    let mcp = open-or-empty ($home | path join mcp-servers.json)
 
     [
-        (step required-extras --done=(extras-current) --network)
+        # only when out of step: pm mistakes packaged tools for missing ones
+        (exec required-extras [hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)]
+            --done=(extras-current) --network)
         (profile orchestrator "Orchestrator. Not for interactive chat." ($settings | merge $ORCHESTRATOR_SETTINGS) $remove $mcp $skills)
         (configure $home $settings $remove $mcp)
         (anthropic-key $home)

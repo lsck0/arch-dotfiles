@@ -48,12 +48,11 @@ export def system [cfg: record] {
 
 # Locally signs archrepo.asc's key, read in a throwaway gpg home so no /root/.gnupg stays behind.
 export def trust []: nothing -> nothing {
-    let home = mktemp --directory
+    let fingerprint = tmp-dir-run {|home|
+        ^gpg --homedir $home --show-keys --with-colons config/archrepo.asc | lines | parse "fpr:{rest}"
+            | get --optional 0.rest | default "" | split row ":" | get --optional 8
+    }
 
-    let fingerprint = ^gpg --homedir $home --show-keys --with-colons config/archrepo.asc | lines | parse "fpr:{rest}"
-        | get --optional 0.rest | default "" | split row ":" | get --optional 8
-
-    rm --recursive --force $home
     if ($fingerprint | is-empty) { error make {msg: "pacman: no fingerprint in archrepo.asc"} }
 
     ^pacman-key --add config/archrepo.asc

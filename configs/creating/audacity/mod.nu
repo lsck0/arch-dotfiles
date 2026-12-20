@@ -13,7 +13,7 @@ const SCRIPT_PIPE = "/usr/lib/audacity/modules/mod-script-pipe.so"
 const PREFS_VERSION = "1.1.1r1"
 
 export def link [cfg: record] {
-    if (which audacity | is-empty) or not ($SCRIPT_PIPE | path exists) { return [] }
+    if not (command-exists audacity) or not ($SCRIPT_PIPE | path exists) { return [] }
     let built = ls $SCRIPT_PIPE | get 0.modified | format date "%Y-%m-%dT%H:%M:%S"
     let cfg_file = xdg config audacity audacity.cfg
     let version = package-version audacity | parse --regex '(?<Major>\d+)\.(?<Minor>\d+)\.(?<Micro>\d+)' | first
@@ -37,7 +37,7 @@ export def link [cfg: record] {
 }
 
 export def theme [cfg: record, wallpaper: string] {
-    if (which audacity | is-empty) { return [] }
+    if not (command-exists audacity) { return [] }
     # a switch while it runs: its exit save reverts this merge, the audacity-theme hook redoes it
     [(ini-merge (xdg config audacity audacity.cfg) {GUI: {Theme: (audacity-theme)}})]
 }

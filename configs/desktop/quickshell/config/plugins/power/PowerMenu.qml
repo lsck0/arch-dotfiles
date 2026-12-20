@@ -27,7 +27,7 @@ Item {
     arm.disarm()
     pointerGate.reset()
     root.opened = true
-    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
   }
 
   function close() {
@@ -92,31 +92,25 @@ Item {
     cardHeight: actionRow.implicitHeight + chromeHeight
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function(event) {
-        // the armed action's own hotkey confirms it too, as Y/ENTER does
-        if (root.pendingAction) {
-          if (!event.isAutoRepeat && root.hotkeyIndex(event.key) === root.pendingIndex) arm.press(true, root.pendingIndex)
-          else arm.answer(event)
-          event.accepted = true
-          return
-        }
-        if (event.key === Qt.Key_Escape) root.close()
-        // arrows and tab only: a letter is always an action's hotkey (L is lock)
-        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) root.select(-1)
-        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab) root.select(1)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate(root.selectedIndex, true)
-        else {
-          let index = root.hotkeyIndex(event.key)
-          if (index < 0) return
-          root.activate(index, true)
-        }
+    onKeyPressed: function(event) {
+      // the armed action's own hotkey confirms it too, as Y/ENTER does
+      if (root.pendingAction) {
+        if (!event.isAutoRepeat && root.hotkeyIndex(event.key) === root.pendingIndex) arm.press(true, root.pendingIndex)
+        else arm.answer(event)
         event.accepted = true
+        return
       }
+      if (event.key === Qt.Key_Escape) root.close()
+      // arrows and tab only: a letter is always an action's hotkey (L is lock)
+      else if (event.key === Qt.Key_Left || event.key === Qt.Key_Backtab) root.select(-1)
+      else if (event.key === Qt.Key_Right || event.key === Qt.Key_Tab) root.select(1)
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.activate(root.selectedIndex, true)
+      else {
+        let index = root.hotkeyIndex(event.key)
+        if (index < 0) return
+        root.activate(index, true)
+      }
+      event.accepted = true
     }
 
     Row {

@@ -6,20 +6,45 @@ import Quickshell
 QtObject {
   id: root
 
-  property bool motion: true
-  property bool glitch: true
-  property bool desktopQuote: true
-  property string desktopQuotesFile: ""
-  property bool desktopAgenda: true
-  property bool desktopBlur: false
-  property bool lockMedia: true
-  property bool lockNotifications: true
-  property string notificationPosition: "right"
-  property bool barSpectrum: true
-  property string trayDefault: "drawer"
-  // electricity_price_per_kwh's default in mod.nu, in euro
-  readonly property real electricityPriceDefault: 0.35
-  property real electricityPricePerKwh: electricityPriceDefault
+  // the options' defaults in mod.nu
+  readonly property var defaults: ({
+    motion: true,
+    glitch: true,
+    desktopQuote: true,
+    desktopQuotesFile: "",
+    desktopAgenda: true,
+    desktopBlur: false,
+    lockMedia: true,
+    lockNotifications: true,
+    notificationPosition: "right",
+    notificationLowSeconds: 5,
+    notificationNormalSeconds: 8,
+    notificationMaxSeconds: 30,
+    notificationHistoryMax: 30,
+    clipboardMaxAgeHours: 12,
+    barSpectrum: true,
+    trayDefault: "drawer",
+    // in euro
+    electricityPricePerKwh: 0.35
+  })
+
+  property bool motion: defaults.motion
+  property bool glitch: defaults.glitch
+  property bool desktopQuote: defaults.desktopQuote
+  property string desktopQuotesFile: defaults.desktopQuotesFile
+  property bool desktopAgenda: defaults.desktopAgenda
+  property bool desktopBlur: defaults.desktopBlur
+  property bool lockMedia: defaults.lockMedia
+  property bool lockNotifications: defaults.lockNotifications
+  property string notificationPosition: defaults.notificationPosition
+  property int notificationLowSeconds: defaults.notificationLowSeconds
+  property int notificationNormalSeconds: defaults.notificationNormalSeconds
+  property int notificationMaxSeconds: defaults.notificationMaxSeconds
+  property int notificationHistoryMax: defaults.notificationHistoryMax
+  property int clipboardMaxAgeHours: defaults.clipboardMaxAgeHours
+  property bool barSpectrum: defaults.barSpectrum
+  property string trayDefault: defaults.trayDefault
+  property real electricityPricePerKwh: defaults.electricityPricePerKwh
 
   property WatchedFile file: WatchedFile {
     path: Quickshell.shellDir + "/prefs.json"
@@ -27,20 +52,19 @@ QtObject {
     onLoaded: root.apply(Util.parseObject(text()))
   }
 
+  // booleans and counts by their default's type; strings, enums and the price by their own guard
   function apply(prefs) {
-    const flag = (key, fallback) => typeof prefs[key] === "boolean" ? prefs[key] : fallback
-    root.motion = flag("motion", true)
-    root.glitch = flag("glitch", true)
-    root.desktopQuote = flag("desktopQuote", true)
-    root.desktopQuotesFile = typeof prefs.desktopQuotesFile === "string" ? prefs.desktopQuotesFile : ""
-    root.desktopAgenda = flag("desktopAgenda", true)
-    root.desktopBlur = flag("desktopBlur", false)
-    root.lockMedia = flag("lockMedia", true)
-    root.lockNotifications = flag("lockNotifications", true)
-    root.notificationPosition = prefs.notificationPosition === "left" ? "left" : "right"
-    root.barSpectrum = flag("barSpectrum", true)
-    root.trayDefault = ["pinned", "hidden"].indexOf(prefs.trayDefault) >= 0 ? prefs.trayDefault : "drawer"
+    const defaults = root.defaults
+    for (const key in defaults) {
+      const fallback = defaults[key]
+      const value = prefs[key]
+      if (typeof fallback === "boolean") root[key] = typeof value === "boolean" ? value : fallback
+      else if (Number.isInteger(fallback)) root[key] = Number(value) > 0 ? Math.round(Number(value)) : fallback
+    }
+    root.desktopQuotesFile = typeof prefs.desktopQuotesFile === "string" ? prefs.desktopQuotesFile : defaults.desktopQuotesFile
+    root.notificationPosition = prefs.notificationPosition === "left" ? "left" : defaults.notificationPosition
+    root.trayDefault = ["pinned", "hidden"].indexOf(prefs.trayDefault) >= 0 ? prefs.trayDefault : defaults.trayDefault
     const price = prefs.electricityPricePerKwh
-    root.electricityPricePerKwh = typeof price === "number" && price >= 0 ? price : root.electricityPriceDefault
+    root.electricityPricePerKwh = typeof price === "number" && price >= 0 ? price : defaults.electricityPricePerKwh
   }
 }

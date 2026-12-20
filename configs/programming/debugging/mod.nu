@@ -82,15 +82,11 @@ export def link [cfg: record] {
         # qrenderdoc cannot capture wayland windows; qt on xcb ignores GDK_SCALE, so it takes xwayland's scale itself
         (desktop-exec renderdoc.desktop qrenderdoc --env-vars {QT_QPA_PLATFORM: xcb, QT_SCALE_FACTOR: $scale})
         (if (command-exists uv) {
-            (step nietzschian-install --key $"($NIETZSCHIAN_COMMIT) ($NIETZSCHIAN_FROZEN)"
-                --undo [uv tool uninstall nietzschian-debugger] --network)
+            let source = $"nietzschian-debugger @ git+($NIETZSCHIAN_URL)@($NIETZSCHIAN_COMMIT)"
+            (exec nietzschian-install [uv tool install -q --force --exclude-newer $NIETZSCHIAN_FROZEN $source]
+                --key $"($NIETZSCHIAN_COMMIT) ($NIETZSCHIAN_FROZEN)" --undo [uv tool uninstall nietzschian-debugger] --network)
         })
     ]
-}
-
-export def nietzschian-install []: nothing -> nothing {
-    let source = $"nietzschian-debugger @ git+($NIETZSCHIAN_URL)@($NIETZSCHIAN_COMMIT)"
-    ^uv tool install -q --force --exclude-newer $NIETZSCHIAN_FROZEN $source
 }
 
 # Sets every window's font size in the user file raddbg keeps.

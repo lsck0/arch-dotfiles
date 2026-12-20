@@ -1,7 +1,7 @@
 # Proton sign-ins across a reinstall: per app a tar of session files and Secret Service items, never over a live one.
 
 use ../../../../../scripts/lib/secrets.nu [secret-is-plaintext]
-use ../../../../../scripts/lib/state.nu [sqlite-snapshot xdg]
+use ../../../../../scripts/lib/state.nu [sqlite-snapshot xdg tmp-dir-run]
 
 # files: under the app's state dir; items: the Secret Service search that finds its items
 export const APPS = [
@@ -83,15 +83,9 @@ def tree-copy [src: path, dest: path]: nothing -> nothing {
     }
 }
 
-# Runs body on a fresh private dir, removed afterwards even when body fails: it holds session copies.
+# Runs body on a fresh private dir in the runtime dir, removed afterwards even when body fails: it holds session copies.
 def stage-with [body: closure]: nothing -> any {
-    let stage = mktemp --directory --tmpdir-path (xdg runtime)
-    let outcome = try { {value: (do $body $stage)} } catch {|error| {error: $error} }
-
-    ^rm -rf $stage
-    if "error" in $outcome { error make $outcome.error.raw }
-
-    $outcome.value
+    tmp-dir-run --parent (xdg runtime) $body
 }
 
 # Whether any part of the app's session is on this machine: one of its files or one of its items.

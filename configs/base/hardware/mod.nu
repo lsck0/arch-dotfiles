@@ -79,7 +79,7 @@ export def system [cfg: record] {
     let apst = $cfg.nvme_apst_max_latency_us
     let apst_step = if $apst == null { step cmdline-unset $APST_KEY } else { step cmdline-set $"($APST_KEY)=($apst)" }
     let powercap_restart = unit-restart powercap-watts.service
-    let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (which scx_lavd | is-not-empty)
+    let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (command-exists scx_lavd)
 
     [
         $nvidia

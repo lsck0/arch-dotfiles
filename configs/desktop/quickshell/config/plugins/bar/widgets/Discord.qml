@@ -180,10 +180,7 @@ BarWidget {
     }
   }
 
-  component ActionButton: Button {
-    focusable: true
-    variant: "action"
-    width: (parent.width - Style.spacing.xs * 2) / 3
+  component VoiceButton: ActionButton {
     foreground: danger ? Colors.urgentText : Colors.menu.text
   }
 
@@ -285,21 +282,21 @@ BarWidget {
         width: parent.width
         spacing: Style.spacing.xs
 
-        ActionButton {
+        VoiceButton {
           iconText: root.selfMute ? "\u{f036d}" : "\u{f036c}"
           text: root.selfMute ? "Unmute" : "Mute"
           danger: root.selfMute
           onClicked: DiscordControl.send("toggleSelfMute")
         }
 
-        ActionButton {
+        VoiceButton {
           iconText: root.selfDeaf ? "\u{f0581}" : "\u{f02cb}"
           text: root.selfDeaf ? "Undeafen" : "Deafen"
           danger: root.selfDeaf
           onClicked: DiscordControl.send("toggleSelfDeaf")
         }
 
-        ActionButton {
+        VoiceButton {
           iconText: "\u{f03f5}"   // md-phone_hangup
           text: "Leave"
           danger: true

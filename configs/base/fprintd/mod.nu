@@ -10,7 +10,7 @@ const UDEV_RULES_DIR = "/etc/udev/rules.d"
 
 # The python-validity sensor ids present; masking fprintd without one would leave a real sensor without a driver.
 export def validity-sensor-ids []: nothing -> list<string> {
-    if (which lsusb | is-empty) { return [] }
+    if not (command-exists lsusb) { return [] }
     $VALIDITY_USB_FILTERS | each {|filter| ^lsusb -d $filter | complete | get stdout | lines }
     | flatten | parse --regex 'ID (?<id>[0-9a-f]{4}:[0-9a-f]{4})' | get id | uniq
 }

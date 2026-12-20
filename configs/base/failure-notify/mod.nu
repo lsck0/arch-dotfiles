@@ -3,7 +3,7 @@ use module.nu *
 export const meta = {packages: {pacman: [arch-audit lynis]}}
 
 export def system [cfg: record] {
-    if (which lynis | is-empty) { return [] }
+    if not (command-exists lynis) { return [] }
 
     [
         (file-copy scripts/lynis-audit.nu /usr/local/bin/lynis-audit --mode 755)
@@ -13,7 +13,7 @@ export def system [cfg: record] {
 }
 
 export def link [cfg: record] {
-    if (which notify-send | is-empty) { return [] }
+    if not (command-exists notify-send) { return [] }
 
     [
         # the handler must not be its own OnFailure=
@@ -33,7 +33,7 @@ export def link [cfg: record] {
         # ly holds tty1, where agetty would show the install chain's /etc/issue.d banners
         (unit-file services/banners-login.service --enable)
         (unit-enable system-notify.service --now)
-        (unit-switch update-check.timer (which checkupdates | is-not-empty))
+        (unit-switch update-check.timer (command-exists checkupdates))
         (unit-enable doctor-check.timer)
         (unit-switch recovery-drill.timer (profile-has secrets))
     ]

@@ -1,9 +1,8 @@
 # Wake through the router's wol-pc and wait for sshd behind the knock; ipv4 only: the knock sets hold ipv4 only.
 use ../../../../scripts/lib/state.nu [file-lines]
 use ../../../../scripts/lib/usage.nu [die]
+use ../../../../scripts/lib/network.nu [HOME_NETWORK WG_IFACE]
 
-const HOME_NETWORK = "/run/home-network"
-const WG_IFACE = "wg0"
 const PROBE_TIMEOUT_S = 2
 const ROUTER_TIMEOUT_S = 5
 const WAKE_TRIES = 45

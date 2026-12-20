@@ -82,6 +82,11 @@ def link-observe [link: string]: nothing -> any {
         return {mac: "", gateway: $gateway, dhcp_server: null}
     }
 
+    link-seen $link $gateway
+}
+
+# What a link on its hardware mac sees of its default route's gateway: its mac, its address, the dhcp server.
+export def link-seen [link: string, gateway: string]: nothing -> record {
     let mac = gateway-mac $link $gateway | str lowercase
     {mac: $mac, gateway: $gateway, dhcp_server: (dhcp-server (out nmcli -t -f DHCP4.OPTION device show $link))}
 }

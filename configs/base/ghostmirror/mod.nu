@@ -31,10 +31,12 @@ export def system [cfg: record] {
         (if $homelab != null { file-text $HOMELAB_FILE $"($homelab)\n" })
         (if ($cfg.mirror_countries | is-not-empty) { file-text $COUNTRIES_FILE $"($cfg.mirror_countries | str join ',')\n" })
         (step place ($homelab | default ""))
-        (unit-timer ghostmirror.timer "Weekly ghostmirror sorting" --service --calendar weekly --delay 30m
+        (unit-file services/ghostmirror.service --values {DESCRIPTION: "Sort the pacman mirrorlist with ghostmirror", MODE: sort})
+        (unit-timer ghostmirror.timer "Weekly ghostmirror sorting" --calendar weekly --delay 30m --ac-power --enable --now)
+        (unit-file services/ghostmirror.service --name ghostmirror-refresh.service
+            --values {DESCRIPTION: "Rebuild ghostmirror mirror pool from upstream", MODE: rebuild})
+        (unit-timer ghostmirror-refresh.timer "Monthly ghostmirror mirror pool rebuild" --calendar monthly --delay 1h
             --ac-power --enable --now)
-        (unit-timer ghostmirror-refresh.timer "Monthly ghostmirror mirror pool rebuild" --service
-            --calendar monthly --delay 1h --ac-power --enable --now)
     ]
 }
 

@@ -21,6 +21,10 @@ PanelWindow {
   property bool keyboard: true
 
   signal dismissed()
+  // every key while the key catcher has the focus, before any item under it: set event.accepted on the ones acted on
+  signal keyPressed(var event)
+
+  function focusKeys() { keyCatcher.forceActiveFocus() }
 
   default property alias content: body.data
   readonly property alias card: card
@@ -42,6 +46,13 @@ PanelWindow {
   WlrLayershell.namespace: "quickshell-" + root.name
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: root.open && root.keyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+  Item {
+    id: keyCatcher
+    focus: true
+    Keys.priority: Keys.BeforeItem
+    Keys.onPressed: function(event) { root.keyPressed(event) }
+  }
 
   BootIn {
     id: bootIn

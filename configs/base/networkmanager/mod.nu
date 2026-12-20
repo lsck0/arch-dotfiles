@@ -1,7 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
-use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE out route-gateway]
-use scripts/home-network.nu [TIER_NONE dhcp-server gateway-mac gateways-parse link-tier links-save]
+use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE route-gateway]
+use scripts/home-network.nu [TIER_NONE gateways-parse link-seen link-tier links-save]
 
 export const meta = {
     packages: {native: [ethtool modemmanager networkmanager wpa_supplicant]}
@@ -125,7 +125,7 @@ export def detect [cfg: record]: nothing -> record {
 def has-modem []: nothing -> bool {
     (
         (glob /sys/class/net/{wwan,wwp}* | append (glob /dev/cdc-wdm*) | is-not-empty)
-        or ((which mmcli | is-not-empty) and (^mmcli -L | complete | get stdout | str contains /Modem/))
+        or ((command-exists mmcli) and (^mmcli -L | complete | get stdout | str contains /Modem/))
         or (^nmcli -t -f TYPE device | complete | get stdout | lines | any { $in == gsm })
     )
 }
@@ -160,7 +160,7 @@ export def system [cfg: record] {
     let dispatcher = {|src, name| file-copy $src $"($DISPATCHERS)/($name)" --mode 755 }
 
     [
-        (if (which ModemManager | is-not-empty) and (has-modem) { unit-enable ModemManager.service --now })
+        (if (command-exists ModemManager) and (has-modem) { unit-enable ModemManager.service --now })
         # before the dispatchers: a missing policy means lockdown-tor, cutting this run's egress
         (file-text $"($NM)/untrusted-policy" $"($cfg.untrusted_policy)\n")
         (file-text $"($NM)/portal-seconds" $"($cfg.portal_window_s)\n")
@@ -245,7 +245,7 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
         let mac = ^nmcli -g 802-11-wireless.cloned-mac-address connection show $p.uuid | str trim
 
         if (^nmcli -g 802-11-wireless.ssid connection show $p.uuid | str trim) in $ssids and $mac != "permanent" {
-            ^nmcli connection modify $p.uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
+            wifi-mac-permanent $p.uuid
             if $p.uuid in $active { ^nmcli connection up $p.uuid | ignore }
         }
     }
@@ -272,6 +272,11 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     }
 }
 
+# Puts a wifi profile on the hardware mac, with ipv6 back on.
+def wifi-mac-permanent [uuid: string]: nothing -> nothing {
+    ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
+}
+
 # A wifi whose gateway 70-home-network would trust keeps the hardware mac (it needs it); untrusted gets random back.
 def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssids: list<string>]: nothing -> nothing {
     let uuid = ^nmcli -g GENERAL.CON-UUID device show $dev | str trim
@@ -280,11 +285,7 @@ def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssid
     let gateway = route-gateway (^ip -4 route show default dev $dev)
     if $gateway == null { return }
 
-    let seen = {
-        mac: (gateway-mac $dev $gateway | str lowercase)
-        gateway: $gateway
-        dhcp_server: (dhcp-server (out nmcli -t -f DHCP4.OPTION device show $dev))
-    }
+    let seen = link-seen $dev $gateway
 
     # no arp reply says nothing about the network: keep the mac it has
     if $seen.mac == "" { return }
@@ -294,7 +295,7 @@ def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssid
     let ssid = ^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim
 
     if $trusted and not $permanent {
-        ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
+        wifi-mac-permanent $uuid
     } else if not $trusted and $permanent and $ssid not-in $ssids {
         ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address ""
     } else { return }

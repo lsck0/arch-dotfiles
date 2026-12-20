@@ -57,7 +57,7 @@ Item {
     root.selectedIndex = 0
     root.pomoDraft = ({})
     TimerState.reload()
-    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
   }
 
   function close() { root.opened = false }
@@ -74,7 +74,7 @@ Item {
   function ask(step) {
     root.step = step
     root.filterText = ""
-    keyCatcher.forceActiveFocus()
+    panel.focusKeys()
   }
 
   function askName(when) {
@@ -185,6 +185,7 @@ Item {
   Binding { target: TimerState; property: "overlayOpen"; value: root.opened }
 
   OverlayCard {
+    id: panel
     open: root.opened
     name: "reminders"
     title: "reminders"
@@ -203,31 +204,24 @@ Item {
     cardHeight: flowContent.implicitHeight + chromeHeight
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function(event) {
-        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-        if (cancelArm.armed) cancelArm.answer(event)
-        else if (event.key === Qt.Key_Escape) {
-          if (root.filterText) root.filterText = ""
-          else if (root.step !== "minutes") root.reset()
-          else root.close()
-        } else if (Util.isNext(event.key, event.modifiers)) root.selectMove(1)
-        else if (Util.isPrev(event.key, event.modifiers)) root.selectMove(-1)
-        else if (ctrl && event.key === Qt.Key_U) root.filterText = ""
-        else if (Util.isWordDelete(event.key, event.modifiers)) root.filterText = Util.wordDelete(root.filterText)
-        else if (event.key === Qt.Key_Backspace) root.filterText = root.filterText.slice(0, -1)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.submit()
-        else if (root.step === "minutes" && root.filterText === "" && root.pomoKey(event)) {}
-        else if (Util.printable(event.text)) {
-          if (root.step !== "minutes" || /[0-9]/.test(event.text) || /^[0-9]/.test(root.filterText)) root.filterText += event.text
-        } else return
-        event.accepted = true
-      }
+    onKeyPressed: function(event) {
+      const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+      if (cancelArm.armed) cancelArm.answer(event)
+      else if (event.key === Qt.Key_Escape) {
+        if (root.filterText) root.filterText = ""
+        else if (root.step !== "minutes") root.reset()
+        else root.close()
+      } else if (Util.isNext(event.key, event.modifiers)) root.selectMove(1)
+      else if (Util.isPrev(event.key, event.modifiers)) root.selectMove(-1)
+      else if (ctrl && event.key === Qt.Key_U) root.filterText = ""
+      else if (Util.isWordDelete(event.key, event.modifiers)) root.filterText = Util.wordDelete(root.filterText)
+      else if (event.key === Qt.Key_Backspace) root.filterText = root.filterText.slice(0, -1)
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.submit()
+      else if (root.step === "minutes" && root.filterText === "" && root.pomoKey(event)) {}
+      else if (Util.printable(event.text)) {
+        if (root.step !== "minutes" || /[0-9]/.test(event.text) || /^[0-9]/.test(root.filterText)) root.filterText += event.text
+      } else return
+      event.accepted = true
     }
 
     Column {

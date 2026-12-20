@@ -9,8 +9,12 @@ use ($REPO | path join configs base apparmor scripts profile-flags.nu) [
 
 const INCLUDE = "/etc/apparmor/include.d/manual.conf"
 
-def available []: nothing -> list<string> {
+def aa-required []: nothing -> nothing {
     if (which aa-install | is-empty) { die "apparmor.d (aa-install) is not installed" }
+}
+
+def available []: nothing -> list<string> {
+    aa-required
 
     let etc = if ($ETC | path exists) { ls $ETC | where type == file | get name } else { [] }
 
@@ -51,7 +55,7 @@ def mode-set [profile: string, mode: string]: nothing -> nothing {
 
 # Show the loaded profiles and their modes, plus your manual choices.
 def main []: nothing -> nothing {
-    if (which aa-install | is-empty) { die "apparmor.d (aa-install) is not installed" }
+    aa-required
 
     print "# loaded profiles and modes"
     ^sudo aa-status --show=profiles

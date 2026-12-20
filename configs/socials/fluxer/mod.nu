@@ -1,5 +1,6 @@
 use module.nu *
 use ../spotify/mod.nu [spicetify-palette]
+use ../apps/mod.nu [ELECTRON_SECRET_STORE]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/fluxer-voice.nu [DEVTOOLS_PORT]
@@ -12,8 +13,7 @@ export const meta = {deps: [socials/spotify], packages: {pacman: [fluxer-bin web
 const THEME = "wal.theme.css"
 
 export def link [cfg: record] {
-    # electron picks its secret store from XDG_CURRENT_DESKTOP, which hyprland is not, so the store is named
-    let args = [--password-store=gnome-libsecret $"--remote-debugging-port=($DEVTOOLS_PORT)"]
+    let args = [...$ELECTRON_SECRET_STORE $"--remote-debugging-port=($DEVTOOLS_PORT)"]
     [
         (desktop-exec app.fluxer.FluxerDesktop.desktop /usr/bin/fluxer --args $args)
         (link-commands scripts/fluxer-voice.nu)

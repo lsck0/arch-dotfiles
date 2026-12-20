@@ -152,3 +152,13 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
 export def awaited-names [recorded: list<string>, built: any]: nothing -> list<string> {
     $recorded | parse "{name} {asked}" | where {|r| $built != null and $built < ($r.asked | into datetime) } | get name
 }
+
+# When [lsck0]'s database was last synced, null without one.
+export def lsck0-built []: nothing -> any {
+    if ($LSCK0_DB | path exists) { ls $LSCK0_DB | get 0.modified }
+}
+
+# The packages only [lsck0]'s next build can bring: awaited names first asked for after its database was built.
+export def mirror-awaits []: nothing -> list<string> {
+    awaited-names (with-env {DOT_LAYER: system} { ledger-get $LEDGER_AWAITED }) (lsck0-built)
+}

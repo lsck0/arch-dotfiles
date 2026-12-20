@@ -1,7 +1,8 @@
 # The VM test: a libvirt guest from the lsck0 iso with an answer file, watched through beacons, per vm/scenarios.nuon.
 
 use state.nu [xdg file-trim]
-use platform.nu [PLATFORM_NAME_FILE]
+use platform.nu [PLATFORM_NAME_FILE platform-options-read]
+use proc.nu [wait-until]
 use iso.nu [iso-signer-verify ISO_LATEST]
 use log.nu [log-warn]
 use invariants.nu [invariants-load]
@@ -43,6 +44,7 @@ const NETDEV_SLOT = "0x10"
 const NICENESS = 19
 const LOW_PRIORITY = $"nice -n ($NICENESS) ionice -c3"
 const SOCKET_WAIT = 10sec
+const SOCKET_POLL = 200ms
 # desktop/portmaster's launcher, unprompted via polkit: pasta and passt as group vmnet, whose DoT portmaster passes
 const VM_NET = "/usr/local/bin/vm-net"
 const FIRMWARE_DIR = "/usr/share/edk2/x64"
@@ -84,13 +86,9 @@ def --wrapped low [...args: string]: any -> any {
     $in | run-external ...($LOW_PRIORITY | split row " ") ...$args
 }
 
-def cache-base []: nothing -> path {
-    xdg cache $CACHE_NAME
-}
-
 # The vm's cache dir, not created: a plan and a teardown write nothing.
 def cache-path [name: string]: nothing -> path {
-    cache-base | path join $name
+    xdg cache $CACHE_NAME | path join $name
 }
 
 def cache-dir [name: string]: nothing -> path {
@@ -181,8 +179,7 @@ def home-expect [platform: string]: record -> record {
     let expect = $in
     if ($expect.home_network? | default "") != "yes" { return $expect }
     let facts = open ($REPO | path join platforms $"($platform).nuon")
-    let options = $REPO | path join platforms $"($platform).options.nuon"
-    let set = if ($options | path exists) { open $options | get --optional $NETWORK_MODULE | get --optional home_wired } else { null }
+    let set = platform-options-read $REPO $platform | get --optional $NETWORK_MODULE | get --optional home_wired
     let wired_home = $set | default (($facts.form_factor? | default vm) in [desktop vm])
 
     if $wired_home { $expect } else { $expect | upsert home_network "no" }
@@ -266,8 +263,7 @@ export def vm-homelab [platforms: list<string>]: nothing -> record {
     let lab = {homelab_subnets: $homelab.HOMELAB.subnets, homelab_dns: $homelab.HOMELAB.router}
 
     let options = $platforms | uniq | each {|p|
-        let file = $REPO | path join platforms $"($p).options.nuon"
-        let set = if ($file | path exists) { open $file | get --optional $NETWORK_MODULE } else { null }
+        let set = platform-options-read $REPO $p | get --optional $NETWORK_MODULE
         let lab_platform = try { open ($REPO | path join platforms $"($p).nuon") | get --optional facts.homelab | default false } catch { false }
         if $lab_platform { $lab | merge ($set | default {}) } else { $set }
     } | compact
@@ -347,11 +343,8 @@ def network-start [name: string, net: record]: nothing -> nothing {
         ^bash $launch
     }
 
-    let deadline = (date now) + $SOCKET_WAIT
-
-    while not ($net.socket | path exists) {
-        if (date now) > $deadline { error make {msg: $"passt did not come up, see ($net.log)"} }
-        sleep 200ms
+    if not (wait-until $SOCKET_WAIT $SOCKET_POLL { $net.socket | path exists }) {
+        error make {msg: $"passt did not come up, see ($net.log)"}
     }
 }
 
@@ -437,7 +430,7 @@ def channel-lines [name: string, tag: string]: nothing -> list<string> {
 
 # The published iso, cached and checked against its .sha256 and the lab's iso signer; --iso takes a local build.
 def iso-latest []: nothing -> path {
-    let iso = cache-base | path join ($ISO_URL | path basename)
+    let iso = xdg cache $CACHE_NAME | path join ($ISO_URL | path basename)
     mkdir ($iso | path dirname)
     ^curl -fsSL -o $"($iso).sha256" $"($ISO_URL).sha256"
     ^curl -fsSL -o $"($iso).sig" $"($ISO_URL).sig"
@@ -550,7 +543,7 @@ export def vm-destroy [name: string]: nothing -> nothing {
     let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
     let known = pools
-    pools-remove (vm-pools-owned $known $name [$dir (cache-base)] | append (vm-pools-stale $known) | uniq)
+    pools-remove (vm-pools-owned $known $name [$dir (xdg cache $CACHE_NAME)] | append (vm-pools-stale $known) | uniq)
     network-stop $name
     host-stop $name
 }

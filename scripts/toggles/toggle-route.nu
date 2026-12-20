@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # direct, proton, tor or offline; wg0 and the SOCKS pool are not routes. Offline also cycles wg0.
 use lib.nu [notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file root-run unit-active exclusive-run state-check failure-raise]
-use ../lib/state.nu [xdg file-lines]
+use ../lib/state.nu [xdg file-lines flag]
 
 const ROUTES = {direct: Direct, proton: ProtonVPN, tor: Tor, offline: Offline}
 const COUNTRY = "CH"
@@ -154,7 +154,7 @@ def "main get" [--json] {
 
 def "main set" [route: string, --keep-tor] {
     state-check route $route ($ROUTES | columns)
-    exclusive-run Route _apply $route ...(if $keep_tor { [--keep-tor] } else { [] })
+    exclusive-run Route _apply $route ...(flag keep-tor $keep_tor)
 }
 
 def "main direct" [] { main set direct }

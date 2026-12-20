@@ -4,7 +4,7 @@ use ../../base/boot/scripts/boot.nu [KERNEL_HEADERS]
 # out of tree and unsigned: loading it taints the kernel, so only machines with OBS's virtual camera carry it
 export const meta = {
     packages: {native: ([v4l2loopback-dkms v4l2loopback-utils] ++ $KERNEL_HEADERS)}
-    native_only: [system]
+    native_only: [system link]
 }
 
 export const options = {
@@ -40,7 +40,7 @@ export def system [cfg: record] {
 }
 
 export def link [cfg: record] {
-    if (which pipewire | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if not (command-exists pipewire) { return [] }
     let config = xdg config
 
     [

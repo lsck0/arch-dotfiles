@@ -1,6 +1,6 @@
 # User capabilities and identity from ~/.config/dotfiles/profile.nuon; the system layer never reads them.
 
-use state.nu [SYSTEM_STATE xdg]
+use state.nu [SYSTEM_STATE xdg layer-system file-trim file-lines]
 
 const PROFILE_KEYS = [capabilities name email gpg_fingerprint]
 export const PROFILE_CAPABILITIES = [secrets]
@@ -47,8 +47,8 @@ export def profile-has [capability: string]: nothing -> bool {
 
 # Whether an owner uses this machine; the system layer reads no profile, so it asks the owners file instead.
 export def profile-owner []: nothing -> bool {
-    if not (is-admin) and $env.DOT_LAYER? != "system" { return (profile-has $PROFILE_OWNER_CAPABILITY) }
-    (try { open --raw $PROFILE_OWNERS_FILE } catch { "" } | str trim) != ""
+    if not (layer-system) { return (profile-has $PROFILE_OWNER_CAPABILITY) }
+    (file-trim $PROFILE_OWNERS_FILE) != ""
 }
 
 # The names of the repo's profiles (profiles/*.nuon), sorted; custom is none of them.
@@ -72,6 +72,6 @@ export def profile-owner-grant [login: string, capabilities: list<string>, root:
     if $PROFILE_OWNER_CAPABILITY not-in $capabilities { return }
     let owners = $"($root)($PROFILE_OWNERS_FILE)"
     mkdir ($owners | path dirname)
-    let have = if ($owners | path exists) { open --raw $owners | lines } else { [] }
+    let have = file-lines $owners
     if $login not-in $have { $"($login)\n" | save --append $owners }
 }

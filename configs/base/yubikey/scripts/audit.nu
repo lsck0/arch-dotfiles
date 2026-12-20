@@ -14,7 +14,7 @@ const OWNER_DIR = path self ../../../secrets/yubikey/config
 const ROTATION = path self ../../../secrets/keys/rotation.txt
 const WITNESS = path self ../../../secrets/keys/pgp/private.asc
 const DRILL = "recovery-drill"
-const DRILL_HOW = 'configs/secrets/yubikey/README.md "Test it", then dot secrets audit drilled'
+const DRILL_HOW = 'configs/secrets/yubikey/README.md "Test it": unlock a scratch clone with the paper key, then dot secrets audit drilled'
 const REMIND_STATE = "secrets-audit/reminded"
 const REMIND_EVERY = 28day
 const SEALED_HEADER_BYTES = 4096
@@ -63,6 +63,11 @@ def rotations-recorded []: nothing -> record {
     # a line without a date is no record: its path falls back to git, as one never recorded
     open --raw $ROTATION | lines | split column " " path date | where {|r| ($r.date? | default "") != "" }
     | each {|r| [$r.path $r.date] } | into record
+}
+
+# The day the recovery drill was last recorded, "" for never.
+def drilled-day []: nothing -> string {
+    rotations-recorded | get --optional $DRILL | default ""
 }
 
 # Every path's last add or change, newest first in one git log: a log --follow per path cost 400 ms an audit.
@@ -165,7 +170,7 @@ def recovery []: nothing -> list<record> {
     } else { 0 }
 
     let luks = ^lsblk -nro FSTYPE | lines | any { $in == crypto_LUKS }
-    let drilled = rotations-recorded | get --optional $DRILL | default ""
+    let drilled = drilled-day
 
     [
         (if $recipients == 0 {
@@ -237,14 +242,13 @@ export def audit-drilled []: nothing -> nothing { audit-rotated $DRILL }
 export def audit-remind []: nothing -> nothing {
     if not (secret-is-plaintext $WITNESS) { return }
 
-    let drilled = rotations-recorded | get --optional $DRILL | default ""
+    let drilled = drilled-day
     if $drilled != "" and (days-since $drilled) <= $MAX_DAYS.recovery-drill { return }
 
     let state = xdg state $REMIND_STATE
     if ($state | path exists) and (ls $state | get 0.modified) > ((date now) - $REMIND_EVERY) { return }
 
-    let how = 'configs/secrets/yubikey/README.md "Test it": unlock a scratch clone with the paper key, then dot secrets audit drilled'
-    let body = $"last: ($drilled | default --empty never). ($how)"
+    let body = $"last: ($drilled | default --empty never). ($DRILL_HOW)"
 
     if not (notify secrets "Recovery drill due" $body) { return }
 

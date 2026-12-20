@@ -259,16 +259,12 @@ def "main set" [
         let t = option-target-parse $target
         if $json { return (options-list $t.mod true) }
 
-        if $default {
-            option-apply $target (option-write $t.mod $t.key null $machine --default)
-            return
-        }
-
-        if not $given {
+        if not $default and not $given {
             return (options-list $t.mod false | where option == $t.key | first)
         }
 
-        option-apply $target (option-write $t.mod $t.key (value-parse $value) $machine)
+        let parsed = if $default { null } else { value-parse $value }
+        option-apply $target (option-write $t.mod $t.key $parsed $machine --default=$default)
     }
 }
 

@@ -95,13 +95,17 @@ export def group-exists [name: string]: nothing -> bool {
     succeeds getent group $name
 }
 
+# A switch as the argv it was given: [--name] when on.
+export def flag [name: string, on: bool]: nothing -> list<string> {
+    if $on { [$"--($name)"] } else { [] }
+}
+
 export def unit-active [unit: string, --user]: nothing -> bool {
-    let scope = if $user { [--user] } else { [] }
-    succeeds systemctl ...$scope is-active --quiet $unit
+    succeeds systemctl ...(flag user $user) is-active --quiet $unit
 }
 
 # Whether the running layer is root's: root itself, or a user planning the system layer.
-def layer-system []: nothing -> bool {
+export def layer-system []: nothing -> bool {
     (is-admin) or ($env.DOT_LAYER? == "system")
 }
 
@@ -155,6 +159,12 @@ export def tmp-dir-run [body: closure, --parent: path]: nothing -> any {
     $result
 }
 
+# The regular files under dir, absolute; --every-kind: every entry but a directory, links and devices too.
+export def files-under [dir: path, --every-kind]: nothing -> list<path> {
+    let kind = if $every_kind { [! -type d] } else { [-type f] }
+    ^find $dir -mindepth 1 ...$kind -print0 | split row (char nul) | where $it != ""
+}
+
 # Puts next in dest's place by one renameat2 RENAME_EXCHANGE, never neither; both sit on one filesystem.
 export def path-swap [next: path, dest: path]: nothing -> nothing {
     if (path-kind $dest) == "" { mv $next $dest; return }
@@ -196,4 +206,18 @@ export def outputs-hashes []: list<record> -> record {
 
 export def command-exists [name: string]: nothing -> bool {
     which $name | is-not-empty
+}
+
+export def home [...parts: string]: nothing -> path {
+    $nu.home-dir | path join ...$parts
+}
+
+# The system python's major.minor, as a venv over its site-packages is bound to it.
+export def python-minor []: nothing -> string {
+    ^/usr/bin/python3 -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" | str trim
+}
+
+# A structured file's contents, {} when it is missing or does not parse.
+export def open-or-empty [file: path]: nothing -> any {
+    try { open $file } catch { {} }
 }

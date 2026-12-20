@@ -18,7 +18,7 @@ export def link [cfg: record] {
     let names = $env.TEXMFVAR | path join $NAMES_DB
     [
         (file-copy config/latexmkrc (xdg config latexmk latexmkrc))
-        (if (which luaotfload-tool | is-not-empty) {
+        (if (command-exists luaotfload-tool) {
             exec luaotfload-names [luaotfload-tool --update] --creates $names --timeout $NAMES_TIMEOUT
         })
     ]

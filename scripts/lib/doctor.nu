@@ -2,7 +2,7 @@
 
 use proc.nu [succeeds]
 use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim save-atomic unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
-use ledger.nu [ledger-get awaited-names LEDGER_AWAITED LSCK0_DB]
+use ledger.nu [ledger-get mirror-awaits]
 use platform.nu [platform-load]
 use profile.nu [profile-has]
 use secrets.nu [secret-is-plaintext OWNER_WITNESS]
@@ -211,9 +211,9 @@ def snapshot []: nothing -> list<record> {
 }
 
 # A missing name asked for after the mirror's last build only awaits its next one, so a note; others are pending.
-export def packages-reports [missing: list<string>, recorded: list<string>, built: any]: nothing -> list<record> {
+export def packages-reports [missing: list<string>, awaits: list<string>]: nothing -> list<record> {
     if ($missing | is-empty) { return [(report ok packages "every declared package installed")] }
-    let awaited = awaited-names $recorded $built | where $it in $missing
+    let awaited = $awaits | where $it in $missing
     let pending = $missing | where $it not-in $awaited
 
     [
@@ -298,9 +298,7 @@ def packages [ctx: any]: nothing -> list<record> {
 
     # one query for every unmet name that may be a group: -Qg lists "<group> <member>" for those installed
     let groups = if ($unmet | is-empty) { [] } else { ^pacman -Qg ...$unmet | complete | get stdout | lines | each { split row " " | first } | uniq }
-    let built = if ($LSCK0_DB | path exists) { ls $LSCK0_DB | get 0.modified } else { null }
-
-    packages-reports ($unmet | where $it not-in $groups) (with-env {DOT_LAYER: system} { ledger-get $LEDGER_AWAITED }) $built
+    packages-reports ($unmet | where $it not-in $groups) (mirror-awaits)
 }
 
 def firewall []: nothing -> list<record> {

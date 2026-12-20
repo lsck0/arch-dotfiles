@@ -111,8 +111,12 @@ export def --wrapped sbctl-quiet [...args: string]: nothing -> nothing {
     if $out.exit_code != 0 { error make {msg: $"sbctl ($args | str join ' '): ($out.stdout)($out.stderr)"} }
 }
 
-def sbctl-sign [...files: path]: nothing -> nothing {
-    for f in ($files | where ($it | path type) == file) { sbctl-quiet sign -s $f }
+# Signs each file that exists and lists it in sbctl's database; --announce prints each one first.
+export def sbctl-sign [...files: path, --announce]: nothing -> nothing {
+    for f in ($files | where ($it | path type) == file) {
+        if $announce { print $"sbctl: signing ($f)" }
+        sbctl-quiet sign -s $f
+    }
 }
 
 # What sbctl verify reports unsigned, but plain kernels: signed, a type #1 esp entry could boot one with any cmdline.

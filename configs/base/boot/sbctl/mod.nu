@@ -1,5 +1,5 @@
 use module.nu *
-use ../scripts/boot.nu [EFI_SYSFS SDBOOT_ESP_FILES UKI_DIR sbctl-quiet sbctl-ready sbctl-unsigned]
+use ../scripts/boot.nu [EFI_SYSFS SDBOOT_ESP_FILES UKI_DIR sbctl-ready sbctl-sign sbctl-unsigned]
 
 export const meta = {packages: {native: [sbctl]}, volatile: true}
 
@@ -24,10 +24,7 @@ def sign-unsigned []: nothing -> nothing {
         ($f | path exists) and $f not-in $listed and not (^sbctl verify $f | str contains "is signed")
     }
 
-    for file in ($listed ++ $extra) {
-        print $"sbctl: signing ($file)"
-        sbctl-quiet sign -s $file
-    }
+    sbctl-sign ...($listed ++ $extra) --announce
 }
 
 # Whether our PK is enrolled: some firmware (ami) clears SetupMode only at the next reset, the PK variable is proof.

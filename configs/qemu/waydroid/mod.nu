@@ -25,7 +25,7 @@ const FREEFORM_STAMP = "waydroid-freeform"
 def status []: nothing -> string { ^waydroid status | complete | get stdout }
 
 export def system [cfg: record] {
-    if (which waydroid | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if not (command-exists waydroid) or $env.FORM_FACTOR? == "wsl" { return [] }
     let current = file-trim ($IMAGES | path join $PINS_FILE)
 
     let images = if $current != $PINS {

@@ -21,7 +21,7 @@ export def link [cfg: record] {
             ((open --raw config/tealdeer.toml) + $"\n[directories]\ncache_dir = \"(tldr-dir)\"\n"))
         (unit-timer tldr-update.timer "Weekly tldr pages refresh" --service --calendar weekly --delay 1h --enable --now)
         # the first fetch here, so the pages are there before the timer's first run
-        (if (which tldr | is-not-empty) {
+        (if (command-exists tldr) {
             exec tldr-pages [tldr --update] --creates (tldr-dir | path join tldr-pages) --network
         })
     ]

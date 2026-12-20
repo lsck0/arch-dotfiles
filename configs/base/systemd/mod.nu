@@ -64,6 +64,11 @@ const MASKED = [NetworkManager-wait-online.service ...$TPM_UNUSED]
 # the user preset enables these but arch never applies user presets, so they are linked as --global enable would
 const USER_PRESET = [[unit target]; [systemd-tmpfiles-setup.service basic.target] [systemd-tmpfiles-clean.timer timers.target]]
 
+# The units this layer's systemd knows.
+def installed [units: list<string>]: nothing -> list<string> {
+    $units | where {|u| unit-installed $u }
+}
+
 def binfmt-rules []: nothing -> list<string> {
     [/usr/lib /etc /run] | each {|d| glob ($d | path join binfmt.d *.conf) } | flatten | path basename
 }
@@ -71,7 +76,7 @@ def binfmt-rules []: nothing -> list<string> {
 export def system [cfg: record] {
     [
         (if (unit-installed proton.VPN.service) { unit-disable proton.VPN.service })
-        ($ENABLED | where {|u| unit-installed $u } | each {|u| unit-enable $u })
+        (installed $ENABLED | each {|u| unit-enable $u })
         (if (unit-installed paccache.timer) { unit-enable paccache.timer --now })
         (if (unit-installed avahi-daemon.service) { file-link /usr/lib/systemd/system/avahi-daemon.service $AVAHI_ALIAS })
         # geoclue looks for gps sources over avahi, which stays off away from home: each lookup fails an activation
@@ -86,7 +91,7 @@ export def system [cfg: record] {
         (if (open --raw /proc/cpuinfo | str contains GenuineIntel) and (unit-installed thermald.service) {
             unit-enable thermald.service
         })
-        ($MASKED | where {|u| unit-installed $u } | each {|u| unit-mask $u })
+        (installed $MASKED | each {|u| unit-mask $u })
         # wine's rule alone needs no unit, whose automount holds sysinit.target ~1 s; any other rule unmasks it
         (if (unit-installed systemd-binfmt.service) and (binfmt-rules | where $it != wine.conf | is-empty) {
             unit-mask systemd-binfmt.service
@@ -116,9 +121,9 @@ export def system [cfg: record] {
 
 export def link [cfg: record] {
     [
-        ([gnome-keyring-daemon.service gnome-keyring-daemon.socket] | where {|u| unit-installed $u } | each {|u| unit-mask $u --now })
+        (installed [gnome-keyring-daemon.service gnome-keyring-daemon.socket] | each {|u| unit-mask $u --now })
         # its secrets component waits for --start, which gnome's OnlyShowIn=GNOME autostart entry would send
-        (if (which gnome-keyring-daemon | is-not-empty) { unit-file services/keyring-secrets.service --enable })
-        ([pipewire-pulse.service pipewire-pulse.socket] | where {|u| unit-installed $u } | each {|u| unit-enable $u })
+        (if (command-exists gnome-keyring-daemon) { unit-file services/keyring-secrets.service --enable })
+        (installed [pipewire-pulse.service pipewire-pulse.socket] | each {|u| unit-enable $u })
     ]
 }

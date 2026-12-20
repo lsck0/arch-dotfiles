@@ -11,6 +11,14 @@ export def notify [app: string, title: string, body: string = "", --urgency: str
     succeeds notify-send -a $app -u $urgency -- $title $body
 }
 
+# Runs show unless file already holds digest, and records digest there once show returns true: shown, or nothing to
+# show. A false (no notification daemon yet) leaves it unrecorded, so the next run tries again.
+export def notify-on-change [file: path, digest: string, show: closure]: nothing -> nothing {
+    let recorded = try { open --raw $file | str trim } catch { "" }
+    if $digest == $recorded { return }
+    if (do $show) { $digest | save --force $file }
+}
+
 # Whether condition holds within timeout, polled every interval and once more at the deadline.
 export def wait-until [timeout: duration, interval: duration, condition: closure]: nothing -> bool {
     let deadline = (date now) + $timeout
@@ -21,4 +29,14 @@ export def wait-until [timeout: duration, interval: duration, condition: closure
     }
 
     do $condition
+}
+
+# Whether condition holds within tries attempts, backoff apart; no sleep after the last.
+export def retry [tries: int, backoff: duration, condition: closure]: nothing -> bool {
+    for attempt in 1..$tries {
+        if (do $condition) { return true }
+        if $attempt < $tries { sleep $backoff }
+    }
+
+    false
 }

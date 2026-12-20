@@ -1,6 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use scripts/pairing.nu [pairing-read]
+use proc.nu [succeeds wait-until]
 
 export const meta = {
     backup: {secrets: true}
@@ -25,7 +26,8 @@ export const options = {
 }
 
 const IDENTITY = [[file mode]; [config.xml 600] [cert.pem 644] [key.pem 600]]
-const API_WAIT_S = 30
+const API_WAIT = 30sec
+const API_POLL = 1sec
 const GUI_TRIES = 3
 const PASSWORD_SHAPE = '^[A-Za-z0-9+/=._~-]+$'
 # third-party archives (engine zips, launchers) live on the NAS's bulk/vendor, outside syncthing
@@ -47,15 +49,14 @@ def gui-secret []: nothing -> path {
     secret-path keys syncthing gui-password
 }
 
-def st [...args: string]: nothing -> string {
+def --wrapped st [...args]: nothing -> string {
     ^syncthing cli ...$args | str trim
 }
 
 def api-wait []: nothing -> nothing {
-    let up = 1..$API_WAIT_S | each { $in } | any {|_|
-        if (^syncthing cli show system | complete).exit_code == 0 { true } else { sleep 1sec; false }
+    if not (wait-until $API_WAIT $API_POLL { succeeds syncthing cli show system }) {
+        error make {msg: $"syncthing: the api did not answer in ($API_WAIT), settings not applied"}
     }
-    if not $up { error make {msg: $"syncthing: the api did not answer in ($API_WAIT_S)s, settings not applied"} }
 }
 
 def stignore-file []: nothing -> path {
@@ -126,7 +127,7 @@ def gui-login [user: string, password: string]: nothing -> nothing {
     if $password !~ $PASSWORD_SHAPE { error make {msg: "syncthing: the gui password may only hold base64 characters"} }
     # one call per setting, read back: a gui change restarts the listener and `cli -` silently loses the next line
     let set = 1..$GUI_TRIES | each { $in } | any {|_|
-        try { ^syncthing cli config gui user set $user }
+        try { st config gui user set $user }
         api-wait
         try { $"config gui password set ($password)\n" | ^syncthing cli - o+e>| ignore }
         api-wait
@@ -143,28 +144,28 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
     if $nas != "" {
         for id in (st config devices list | lines) {
             if (st config devices $id name get) =~ $NAS_NAME and (try { st config devices $id addresses 0 get } catch { "" }) != $nas {
-                ^syncthing cli config devices $id addresses 0 set $nas
+                st config devices $id addresses 0 set $nas
             }
         }
     }
 
     for option in [local-ann-enabled global-ann-enabled relays-enabled natenabled crenabled] {
-        ^syncthing cli config options $option set false
+        st config options $option set false
     }
 
-    ^syncthing cli config options reconnect-intervals set ($RECONNECT_INTERVAL_S | into string)
-    ^syncthing cli config options uraccepted set -- -1
+    st config options reconnect-intervals set ($RECONNECT_INTERVAL_S | into string)
+    st config options uraccepted set -- -1
     gui-login (^id -un | str trim) (gui-password)
     let sync = $nu.home-dir | path join sync
 
     if $paired != "true" and "sync" not-in (st config folders list | lines) {
         let folder = {id: sync, label: sync, path: $sync, type: sendreceive, fsWatcherEnabled: true, ignorePerms: true}
-        ^syncthing cli config folders add-json ($folder | to json --raw)
+        st config folders add-json ($folder | to json --raw)
     }
 
     if "sync" in (st config folders list | lines) {
-        ^syncthing cli config folders sync versioning type set staggered
-        ^syncthing cli config folders sync versioning params set maxAge $versions_max_age_s
+        st config folders sync versioning type set staggered
+        st config folders sync versioning params set maxAge $versions_max_age_s
 
         if (st config folders sync versioning type get) != "staggered" {
             error make {msg: "syncthing: staggered versioning on sync did not stick"}

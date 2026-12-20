@@ -34,13 +34,16 @@ export def system [cfg: record] {
         (if $present and (try { open --raw $CRED } catch { "" }) != (open --raw $secret) {
             exec homelab-cred [install -Dm600 -o root -g root $secret $CRED]
         })
-        (unit-file services/mnt-homelab.mount --values {SHARE: $cfg.share, CRED: $CRED})
-        (unit-file services/mnt-homelab.automount --enable --now)
-        # the tokens the lab mints for this desktop, once lab.json names the share
-        (if $HOMELAB.nas.tokens? != null {
+        # the share, then the tokens the lab mints for this desktop once lab.json names their share
+        ([
+            [name share what];
+            [homelab $cfg.share "NAS homelab share"]
+            [labtokens $HOMELAB.nas.tokens? "the homelab's token share"]
+        ] | where share != null | each {|m|
             [
-                (unit-file services/mnt-labtokens.mount --values {SHARE: $HOMELAB.nas.tokens, CRED: $CRED})
-                (unit-file services/mnt-labtokens.automount --enable --now)
+                (unit-file $"services/mnt-($m.name).mount" --values {SHARE: $m.share, CRED: $CRED})
+                (unit-file services/mnt.automount --name $"mnt-($m.name).automount" --values {NAME: $m.name, WHAT: $m.what}
+                    --enable --now)
             ]
         })
     ]

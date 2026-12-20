@@ -1,7 +1,7 @@
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
 
-export const meta = {deps: [base/essentials], packages: {pacman: [uv]}}
+export const meta = {deps: [base/essentials], packages: {pacman: [uv]}, native_only: [link]}
 
 const COMFYUI_URL = "https://github.com/comfyanonymous/ComfyUI"
 # v0.44.2, 2026-11-06; pyproject.toml carries this tag's requirements.txt, bump both together
@@ -42,7 +42,7 @@ def root []: nothing -> path { xdg data comfyui }
 def gpu-fits []: nothing -> bool { gpu-list | any {|g| $g.vendor == amd and $g.vram >= $VRAM_MIN } }
 
 export def link [cfg: record] {
-    if $env.FORM_FACTOR? == "wsl" or not (gpu-fits) { return [] }
+    if not (gpu-fits) { return [] }
     let root = root
     let src = $root | path join src
 

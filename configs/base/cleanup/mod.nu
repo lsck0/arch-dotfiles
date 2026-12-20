@@ -51,7 +51,7 @@ export def link [cfg: record] {
         (file-text (xdg config user-tmpfiles.d poetry-cache.conf) $"e (xdg cache pypoetry) - - - ($POETRY_CACHE_AGE)\n")
         (unit-timer home-sweep.timer "Weekly home directory log sweep" --service
             --calendar weekly --delay 1h --enable --now)
-        (if (which nix-collect-garbage | is-not-empty) {
+        (if (command-exists nix-collect-garbage) {
             [
                 (unit-timer nix-gc.timer "Weekly nix store garbage collection" --service --values {DAYS: $cfg.nix_gc_days}
                     --calendar weekly --delay 1h --enable --now)

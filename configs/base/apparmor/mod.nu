@@ -88,7 +88,7 @@ export def system [cfg: record] {
         (file-text ($ETC | path join $TUNABLES) (tunables))
         (step build)
     # base-strict is aa-install's output: gating on it alone would leave a fresh machine's first run without ours
-    ] ++ (if not ($"($ETC)/abstractions/base-strict" | path exists) and (which aa-install | is-empty) {
+    ] ++ (if not ($"($ETC)/abstractions/base-strict" | path exists) and not (command-exists aa-install) {
         []
     } else {
         let modes = modes
@@ -115,7 +115,7 @@ export def build []: nothing -> nothing {
     let missing = $PARSER_LINES | where $it not-in $have
     $missing | to text | save --append $PARSER_CONF
 
-    let built = if (which aa-install | is-empty) { null } else { ^aa-install --install --no-reload | complete }
+    let built = if not (command-exists aa-install) { null } else { ^aa-install --install --no-reload | complete }
 
     # Own profile is the only source: drop apparmor.d's build, keep the stock unconfined stub disabled.
     let own = own
@@ -155,7 +155,7 @@ export def profile-built [name: string, etc: path = $ETC, --own: list<string> = 
 
     let text = open --raw $stub
     let stock = ($text =~ 'flags=\(unconfined\)') and not ($text | str contains $MARKER)
-    not $stock or (which $name | is-not-empty)
+    not $stock or (command-exists $name)
 }
 
 # The profiles of built whose loaded mode is not the one modes wants.
@@ -177,7 +177,7 @@ export def load []: nothing -> nothing {
     let own = own
     let modes = modes
 
-    let listed = if (which aa-install | is-empty) { [] } else {
+    let listed = if not (command-exists aa-install) { [] } else {
         let list = ^aa-install --list | complete
 
         if $list.exit_code != 0 { error make {msg: $"apparmor: aa-install --list failed:\n($list.stderr | str trim)"} }

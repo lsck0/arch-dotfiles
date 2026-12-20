@@ -3,6 +3,7 @@
 use log.nu *
 use cause.nu [cause-from-error cause-text]
 use state.nu [state-dir]
+export use state.nu [flag]
 export use reexec.nu [self-argv supervise locks-held state-lock-hold]
 
 const REPO = path self ../..
@@ -14,11 +15,6 @@ const ROWS_PIPED_WIDTH = 100_000
 # The words after the script in this process's argv: the command and its arguments as typed.
 export def argv-words []: nothing -> list<string> {
     self-argv | skip 1 | skip while { $in | str starts-with "-" } | skip 1
-}
-
-# A switch as the argv it was given: [--name] when on.
-export def flag [name: string, on: bool]: nothing -> list<string> {
-    if $on { [$"--($name)"] } else { [] }
 }
 
 # A command's rows: the table at a terminal, piped one unwrapped row a line so grep finds whole ids.

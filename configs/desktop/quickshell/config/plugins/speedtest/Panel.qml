@@ -114,20 +114,18 @@ Item {
     onOpenChanged: {
       if (open) Qt.callLater(function() {
         if (!overlay.open) return
-        keyCatcher.forceActiveFocus()
+        overlay.focusKeys()
         leftGauge.ignite()
         rightGauge.ignite()
       })
     }
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-
-      Keys.onEscapePressed: root.close()
-      Keys.onReturnPressed: if (!test.running) root.start()
-      Keys.onEnterPressed: if (!test.running) root.start()
+    onKeyPressed: function(event) {
+      if (event.key === Qt.Key_Escape) root.close()
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        if (!test.running) root.start()
+      } else return
+      event.accepted = true
     }
 
     Column {

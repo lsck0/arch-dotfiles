@@ -52,7 +52,7 @@ export def system [cfg: record] {
         return ($UNITS | each { unit-disable $in } | append (step teardown))
     }
 
-    if (which tinysshd | is-empty) or not ($HOOK_INSTALL | path exists) { return [] }
+    if not (command-exists tinysshd) or not ($HOOK_INSTALL | path exists) { return [] }
 
     [
         (step keys)

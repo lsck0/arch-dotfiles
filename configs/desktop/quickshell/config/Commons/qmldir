@@ -13,6 +13,7 @@ singleton Style 1.0 Style.qml
 singleton Theme 1.0 Theme.qml
 singleton ToggleEvents 1.0 ToggleEvents.qml
 singleton Util 1.0 Util.qml
+CollectedProcess 1.0 CollectedProcess.qml
 JsonProcess 1.0 JsonProcess.qml
 ToggleState 1.0 ToggleState.qml
 WatchedFile 1.0 WatchedFile.qml

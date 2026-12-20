@@ -137,14 +137,14 @@ export def sshd [port: string]: nothing -> nothing {
 # sshd -t on the live config with dropin in place of the installed drop-in, in a copy: nothing live changes
 def sshd-accepts [dropin: string]: nothing -> bool {
     let conf_d = $DROPIN | path dirname
-    let dir = mktemp --directory --tmpdir sshd-test.XXXXXX
 
-    glob $"($conf_d)/*.conf" | where {|f| $f != $DROPIN } | each {|f| cp $f $dir } | ignore
-    $dropin | save ($dir | path join ($DROPIN | path basename))
-    open --raw /etc/ssh/sshd_config | str replace --all $"($conf_d)/" $"($dir)/" | save ($dir | path join sshd_config)
+    let result = tmp-dir-run {|dir|
+        glob $"($conf_d)/*.conf" | where {|f| $f != $DROPIN } | each {|f| cp $f $dir } | ignore
+        $dropin | save ($dir | path join ($DROPIN | path basename))
+        open --raw /etc/ssh/sshd_config | str replace --all $"($conf_d)/" $"($dir)/" | save ($dir | path join sshd_config)
+        ^sshd -t -f ($dir | path join sshd_config) | complete
+    }
 
-    let result = ^sshd -t -f ($dir | path join sshd_config) | complete
-    rm --recursive --force $dir
     if $result.exit_code != 0 { print --stderr ($result.stderr | str trim) }
 
     $result.exit_code == 0

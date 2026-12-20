@@ -39,7 +39,7 @@ Item {
       password.text = ""
       password.forceActiveFocus()
     } else {
-      keyCatcher.forceActiveFocus()
+      panel.focusKeys()
     }
   }
 
@@ -54,6 +54,7 @@ Item {
   }
 
   OverlayCard {
+    id: panel
     open: root.opened
     name: "polkit"
     title: "authenticate"
@@ -64,11 +65,10 @@ Item {
     cardHeight: authBody.implicitHeight + chromeHeight
     onDismissed: root.cancel()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-      Keys.onEscapePressed: root.cancel()
+    onKeyPressed: function(event) {
+      if (event.key !== Qt.Key_Escape) return
+      root.cancel()
+      event.accepted = true
     }
 
     ColumnLayout {

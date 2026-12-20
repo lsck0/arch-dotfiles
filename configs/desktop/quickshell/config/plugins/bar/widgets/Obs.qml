@@ -260,12 +260,6 @@ BarWidget {
     }
   }
 
-  component ActionButton: Button {
-    focusable: true
-    variant: "action"
-    width: (parent.width - Style.spacing.xs * 2) / 3
-  }
-
   HoverPanel {
     anchorWidget: root
     title: "OBS"

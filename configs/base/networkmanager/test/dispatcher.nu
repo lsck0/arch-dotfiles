@@ -4,12 +4,15 @@ use std/assert
 use checks.nu [stubs-save]
 
 const SCRIPTS = path self ../scripts
+# the paths dispatch.nu re-exports, staged beside it so the copy finds it before the -I one
+const NETWORK = path self ../../../../scripts/lib/network.nu
 
-# The dispatcher script and its lib copied into dir, every moved path and /sys/class/net/<iface> under dir/root, and
+# The dispatcher script and its libs copied into dir, every moved path and /sys/class/net/<iface> under dir/root, and
 # a stub in dir/bin per name of stubs that logs its argv to dir/calls before running its body; returns the copy.
 export def dispatcher-stage [dir: path, script: string, iface: string, moved: list<string>, stubs: record]: nothing -> path {
     let root = $dir | path join root
     let sources = [$script lib/dispatch.nu] | each {|f| {file: $f, text: (open --raw ($SCRIPTS | path join $f))} }
+        | append {file: lib/network.nu, text: (open --raw $NETWORK)}
 
     let staged = $moved | reduce --fold $sources {|p, acc|
         let quoted = $"\"($p)\""

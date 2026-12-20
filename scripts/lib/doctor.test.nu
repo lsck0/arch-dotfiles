@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each check's level and wording, the lines sorted by what needs action, never a false untrusted_policy way through.
+use ledger.nu [awaited-names]
 use doctor.nu [luks-reports crash-reports packages-reports pending-reports doctor-lines units-owned stuck-candidates stuck-reports cores-reports]
 use online.nu [OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert
@@ -57,11 +58,11 @@ def packages-cases []: nothing -> nothing {
     ]
 
     for c in $cases {
-        let got = packages-reports $c.missing $c.recorded $c.built
+        let got = packages-reports $c.missing (awaited-names $c.recorded $c.built)
         assert equal ($got | get level) $c.levels $"packages ($c.name): ($got | to nuon)"
     }
 
-    let mixed = packages-reports [htop new-tool] [$after] $built
+    let mixed = packages-reports [htop new-tool] (awaited-names [$after] $built)
     assert (($mixed.0.text | str contains htop) and not ($mixed.0.text | str contains new-tool)) $"packages: the todo names an awaited package: ($mixed.0.text)"
     assert ($mixed.1.text | str contains new-tool) $"packages: the note lacks the awaited name: ($mixed.1.text)"
 }

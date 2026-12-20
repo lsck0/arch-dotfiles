@@ -215,11 +215,8 @@ export const options = {
 # steam's library and store art turn to noise over the wallpaper at the shared window opacity
 const OPACITY_STEAM = 0.9
 const SHARE_PICKER_COLORS = ".local/state/omarchy/current/theme/colors.toml"
-const CONFIG_FILES = [
-    hyprland.lua hyprland_autostart.lua hyprland_input.lua hyprland_keybindings.lua hyprland_layout.lua
-    hyprland_monitors.lua hyprland_powersave.lua hyprland_windowrules.lua hyprland_windows.lua wal_colors.lua
-    hyprlock.conf xdph.conf
-]
+# config/ files link leaves out: the API stub, and hypridle.conf, which it renders
+const CONFIG_SKIP = [hl.meta.lua hypridle.conf]
 const COMMANDS = [dpms.nu lockscreen-stats.nu quickshell-lock-launch.nu screen-dim.nu]
 const KEYBOARD_CONF = "/etc/X11/xorg.conf.d/00-keyboard.conf"
 const WORKSPACE_COUNT = 10
@@ -432,7 +429,7 @@ export def link [cfg: record] {
     let dir = xdg config hypr
 
     let files = [
-        (files-into $dir ...($CONFIG_FILES | each { $"config/($in)" }))
+        (files-into $dir ...(ls config | where type == file and ($it.name | path basename) not-in $CONFIG_SKIP | get name))
         (glob config/shaders/* | each {|f| file-copy $f ($dir | path join shaders ($f | path basename)) })
         ($COMMANDS | each {|f| file-copy $"scripts/($f)" ($dir | path join $f) --mode 755 })
         (unit-enable hypridle.service --now)

@@ -55,8 +55,14 @@ def unquote [line: string, keep: closure]: nothing -> string {
     $line | parse --regex $"\(?<q>($QUOTED)\)" | get q | reduce --fold $line {|q, acc| if (do $keep $q) { $acc } else { $acc | str replace $q "''" } }
 }
 
+# root's files git tracks, relative; --untracked adds the untracked ones it does not ignore.
+def tracked-files [root: path, --untracked]: nothing -> list<string> {
+    let flags = if $untracked { [--cached --others --exclude-standard] } else { [] }
+    ^git -C $root ls-files -z ...$flags | split row (char nul) | where $it != ""
+}
+
 def walk []: nothing -> list<path> {
-    ^git -C $REPO ls-files -z --cached --others --exclude-standard | split row (char nul) | where $it != "" and not ($it | str starts-with $WALK_EXCLUDE)
+    tracked-files $REPO --untracked | where not ($it | str starts-with $WALK_EXCLUDE)
     | each {|f| $REPO | path join $f } | where {|p| ($p | path type) == "file" }
 }
 
@@ -64,8 +70,8 @@ def walk []: nothing -> list<path> {
 def walk-secrets []: nothing -> list<path> {
     let root = $REPO | path join $SUBMODULE
     if not ($root | path join .git | path exists) { return [] }
-    ^git -C $root ls-files -z --cached --others --exclude-standard | split row (char nul)
-    | where {|f| $f != "" and not ($f | str starts-with "keys/") and not ($f | str starts-with "state/") }
+    tracked-files $root --untracked
+    | where {|f| not ($f | str starts-with "keys/") and not ($f | str starts-with "state/") }
     | each {|f| $root | path join $f } | where {|p| ($p | path type) == "file" }
 }
 
@@ -81,7 +87,7 @@ def lint-layout []: nothing -> list<string> {
     let configs = $REPO | path join configs
 
     # a deletion not yet staged is still listed: only files on disk have a shape to check
-    let public = ^git -C $configs ls-files -z | split row (char nul) | where $it != "" and not ($it | str starts-with $"($SECRETS_GROUP)/")
+    let public = tracked-files $configs | where not ($it | str starts-with $"($SECRETS_GROUP)/")
         | where {|f| $configs | path join $f | path exists }
     # the owner's modules in the submodule keep the same shape; its keys/ and state/ are data, not modules
     let tracked = $public ++ (walk-secrets | each { path relative-to $configs })
@@ -277,8 +283,7 @@ const GROUP_FILES = [AGENTS.md dependencies.txt]
 
 # dot sync commits with `git add .`: a file some tool dropped in the checkout must stop it, not ride along.
 export def lint-stray [repo: path = $REPO]: nothing -> list<string> {
-    let files = ^git -C $repo ls-files --cached --others --exclude-standard -z | split row (char nul)
-        | where {|f| $f != "" and ($repo | path join $f | path exists) }
+    let files = tracked-files $repo --untracked | where {|f| $repo | path join $f | path exists }
 
     $files | each {|f|
         let parts = $f | split row "/"
@@ -333,8 +338,8 @@ export def interpolation-words-find [text: string, known: list<string>]: nothing
     $words | each {|w| {n: ($bytes | first $w.start | decode utf-8 | split row "\n" | length), name: $w.name} }
 }
 
-def lint-interpolation []: nothing -> list<string> {
-    let files = walk | where { nu-script $in } | each {|f| {file: $f, text: (open --raw $f)} }
+def lint-interpolation [scripts: list<path>]: nothing -> list<string> {
+    let files = $scripts | each {|f| {file: $f, text: (open --raw $f)} }
     let defined = $files | each { $in.text | parse --regex $NU_DEFINED | get name } | flatten | uniq
 
     $files | par-each {|f|
@@ -377,7 +382,7 @@ def lint-patterns [files: list<path>, patterns: table]: nothing -> list<string> 
 
 # A shebang script runs directly, so it needs its executable bit in git; untracked ones count too.
 def lint-exec-bits []: nothing -> list<string> {
-    ^git -C $REPO ls-files --cached --others --exclude-standard | lines | uniq
+    tracked-files $REPO --untracked | uniq
     | where {|f| let p = $REPO | path join $f; ($p | path type) == file and (open --raw $p | into binary | bytes at 0..1) == 0x[2321] }
     | where {|f| not (succeeds test -x ($REPO | path join $f)) }
     | each { $"($in): has a shebang but is not executable, chmod +x it" }
@@ -412,15 +417,15 @@ export def wrapped-typed-find [text: string]: nothing -> list<int> {
 }
 
 # Every wrapped main of the repo's nu scripts takes its argv untyped; a test's fixtures are text, not a main.
-def lint-wrapped-rest []: nothing -> list<string> {
-    walk | where {|f| (nu-script $f) and not ($f | str ends-with ".test.nu") } | each {|f|
+def lint-wrapped-rest [scripts: list<path>]: nothing -> list<string> {
+    $scripts | where not ($it | str ends-with ".test.nu") | each {|f|
         wrapped-typed-find (open --raw $f) | each {|n| $"(rel $f):($n): a wrapped main's typed parameter refuses true, false and null in argv; leave it untyped" }
     } | flatten
 }
 
 # `path self | path expand | path dirname --num-levels <n>` must climb exactly to the repo root (or an existing join).
-def lint-self-depth []: nothing -> list<string> {
-    walk | where { nu-script $in } | where ($it | path basename) != "gate.test.nu" | each {|f|
+def lint-self-depth [scripts: list<path>]: nothing -> list<string> {
+    $scripts | where ($it | path basename) != "gate.test.nu" | each {|f|
         code-lines $f | each {|l|
             let hit = $l.line | parse --regex 'path self \| path expand \| path dirname --num-levels (?<n>\d+)(?<rest>.*)' | get --optional 0
             if $hit == null { return null }
@@ -618,10 +623,12 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
 
 # Every lint finding, one line each, empty when the repo passes; notes are the warnings of passing tests.
 export def gate-lint []: nothing -> record<findings: list<string>, notes: list<string>> {
+    let scripts = walk | where { nu-script $in }
+
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
-        {|| lint-patterns (walk | where { nu-script $in }) $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth } {|| lint-ascii } {|| lint-loaded }
-        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest } {|| lint-interpolation }
+        {|| lint-patterns $scripts $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth $scripts } {|| lint-ascii } {|| lint-loaded }
+        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest $scripts } {|| lint-interpolation $scripts }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
 
@@ -641,7 +648,7 @@ def shell-script [path: path]: nothing -> bool {
 
 def nonzero [label: string, run: record, --stdout]: nothing -> list<string> {
     if $run.exit_code == 0 { return [] }
-    let out = (if $stdout { $run.stdout } else { $run.stderr }) | str trim | if ($in | is-empty) { $run.stderr | str trim } else { $in }
+    let out = (if $stdout { $run.stdout } else { $run.stderr }) | str trim | default --empty ($run.stderr | str trim)
     [(if ($out | is-empty) { $label } else { $"($label):\n($out)" })]
 }
 

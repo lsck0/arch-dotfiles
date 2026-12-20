@@ -1,6 +1,6 @@
 # Lines to stderr at DOT_LOG's level, every record as json in <runs>/<id>.jsonl.
 
-use state.nu [state-dir clock-now SYSTEM_STATE]
+use state.nu [state-dir clock-now file-trim SYSTEM_STATE]
 
 export const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 const LEVEL_DEFAULT = "INFO"
@@ -86,12 +86,12 @@ export def bounded [timeout: duration, body: closure]: nothing -> record {
         procs-kill [$"($mark)=1"] KILL
     }
 
-    let run = try { {value: (with-env {$mark: "1"} { do $body }), error: null} } catch {|e| {value: null, error: $e.msg} }
+    let run = try { {value: (with-env {$mark: "1"} { do $body }), error: null} } catch {|e| {value: null, error: $e} }
     try { job kill $watchdog }
     let timed_out = $fired | path exists
     rm --recursive --force $private
     if $timed_out { return {value: null, timed_out: true} }
-    if $run.error != null { error make {msg: $run.error} }
+    if $run.error != null { $run.error.raw }
     {value: $run.value, timed_out: false}
 }
 
@@ -128,7 +128,8 @@ export def --env failures-begin [file: path]: nothing -> nothing {
 export def --env failures-take []: nothing -> string {
     let file = $env.FAILURES_FILE? | default ""
     hide-env --ignore-errors FAILURES_FILE
-    if ($file | is-not-empty) and ($file | path exists) { open --raw $file | str trim } else { "" }
+    if ($file | is-empty) { return "" }
+    file-trim $file
 }
 
 def runs-list []: nothing -> record {

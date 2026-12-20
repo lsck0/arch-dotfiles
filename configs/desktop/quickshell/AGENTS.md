@@ -19,9 +19,9 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
   pickers, found by search too), system, then every module's options. `desktop.test.nu` covers `Schema.js`.
 - Bar tray: pinned icons, then the drawer; unpinned icons past its cap and hidden ones fold into one `+N` slot that
   opens the manage popup, so a hidden icon can always come back.
-- Options in `mod.nu` reach the shell as generated json beside the tree (`bar.json` the bar layout, `notify.json`,
-  `pomodoro.json`, `clipboard.json`, and `prefs.json` for the rest: QML through the `Prefs` singleton, the nu helpers by
-  opening it) and the `fx` section of `theme.json`; its other knobs stay in the repo copy.
+- Options in `mod.nu` reach the shell as generated json beside the tree (`bar.json` the bar layout, `pomodoro.json`, and
+  `prefs.json` for the rest: QML through the `Prefs` singleton, the nu helpers by opening it) and the `fx` section of
+  `theme.json`; its other knobs stay in the repo copy.
 
 ## UI language
 

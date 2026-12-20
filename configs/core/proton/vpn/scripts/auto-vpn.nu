@@ -1,10 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 # no connectivity check before a connect: until proton0 is up the system layer keeps the link on tor
 
-const TOGGLE = path self | path expand | path dirname --num-levels 6 | path join scripts toggles toggle-route.nu
-    | path expand
+const REPO = path self | path expand | path dirname --num-levels 6
+const TOGGLE = $REPO | path join scripts toggles toggle-route.nu
 # trusted, not only home: a trusted network needs no vpn either
-const TRUSTED_NETWORK = "/run/trusted-network"
+use ($REPO | path join scripts toggles lib.nu) [trusted-links]
 const LAST_TRUSTED = "trusted"
 const LINK_TYPES = [ethernet wifi gsm bt]
 const MOBILE_TYPES = [gsm bt]
@@ -33,7 +33,7 @@ def decide [state: record]: nothing -> record {
         | where type in $LINK_TYPES and state == connected
 
     if ($links | is-empty) or (user-tor) { return ($state | update retry_at null) }
-    let trusted_links = if ($TRUSTED_NETWORK | path exists) { open --raw $TRUSTED_NETWORK | lines } else { [] }
+    let trusted_links = trusted-links
 
     if ($links | all { $in.type not-in $MOBILE_TYPES and $in.dev in $trusted_links }) {
         if $state.last != $LAST_TRUSTED and (vpn-on) and not (try { ^$TOGGLE direct; true } catch { false }) {

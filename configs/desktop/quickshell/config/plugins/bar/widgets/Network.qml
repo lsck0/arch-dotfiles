@@ -317,21 +317,14 @@ BarWidget {
     onParsed: function(data) { root.wifiNetworks = Util.isList(data) ? data : [] }
   }
 
-  Process {
+  // a failure names stderr's text, else its exit code
+  CollectedProcess {
     id: connectProc
-    stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        if (text && text.trim() !== "") root.connectError = text.trim()
-      }
-    }
-    // a failure names its exit code until stderr's text, when there is any, replaces it
     onExited: function(exitCode) {
       if (exitCode === 0) {
         root.connectError = ""
         Qt.callLater(function() { root.refreshWifiList(false); root.refreshAll() })
-      } else if (root.connectError === "") root.connectError = "connect failed (exit " + exitCode + ")"
+      } else root.connectError = connectProc.errText.trim() || "connect failed (exit " + exitCode + ")"
     }
   }
 

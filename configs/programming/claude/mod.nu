@@ -1,5 +1,5 @@
 use module.nu *
-use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
+use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hooks-merge]
 
 # after idle-guards: guard hooks only once its agent-guard exists (a dep outside the platform's groups is dropped)
 export const meta = {
@@ -66,8 +66,6 @@ const LOOK_FILES = [.claude-plugin/plugin.json hooks/hooks.json hooks/register.t
 
 def look-dir []: nothing -> path { xdg data claude mods wallust-look }
 
-def home [...parts: string]: nothing -> path { $nu.home-dir | path join ...$parts }
-
 # Per machine: it holds credentials, so a new machine logs in itself instead of being seeded.
 def backup-dir []: nothing -> path { host-file (secret-path keys claude) }
 
@@ -89,27 +87,17 @@ const GUARD_EVENTS = {
 const NOTIFICATION_MATCHER = "idle_prompt|permission_prompt|agent_needs_input|elicitation_dialog"
 
 def guard-hooks [guard: path]: nothing -> record {
+    if not ($guard | path exists) { return {} }
+
     $GUARD_EVENTS | items {|event, action|
         let entry = {hooks: [{type: command, command: $"($guard) ($action)"}]}
         {$event: [(if $event == Notification { {matcher: $NOTIFICATION_MATCHER} | merge $entry } else { $entry })]}
     } | into record
 }
 
-# Every event's entries others put there, then the guard's while it exists; an event left empty is dropped.
-def hooks-merge [current: record, guard: path]: nothing -> record {
-    let wanted = if ($guard | path exists) { guard-hooks $guard } else { {} }
-
-    $current | columns | append ($wanted | columns) | uniq | each {|event|
-        let entries = $current | get --optional $event | default []
-            | where { not ($in | guard-hook) }
-            | append ($wanted | get --optional $event | default [])
-        if ($entries | is-empty) { null } else { {$event: $entries} }
-    } | into record
-}
-
 export def link [cfg: record] {
     let settings = home .claude settings.json
-    let current = try { open $settings | get --optional hooks | default {} } catch { {} }
+    let current = open-or-empty $settings | get --optional hooks | default {}
     let creds = home .claude .credentials.json
     let backup = backup-dir
     let restore = (secret-is-plaintext ($backup | path join credentials.json)) and not ($creds | path exists)
@@ -137,7 +125,7 @@ export def link [cfg: record] {
             # ~80 l-* skills overflow the default 1% of the context, and the listing drops their descriptions
             (json-set [skillListingBudgetFraction] 0.04)
             (json-set [modelSettings $cfg.model effortLevel] $cfg.effort)
-            (json-set [hooks] (hooks-merge $current (home $AGENT_GUARD)))
+            (json-set [hooks] (guard-hooks-merge $current (guard-hooks (home $AGENT_GUARD))))
             # login via credentials.json only: settings.json is shared into every identity
             (json-delete [env CLAUDE_CODE_OAUTH_TOKEN])
         ])
@@ -149,7 +137,7 @@ export def link [cfg: record] {
 # Declared every run (the backup's only on restore): keys declared only while missing get deleted by the next run.
 def account-merge [restore: bool, backup: path]: nothing -> any {
     let file = home .claude.json
-    let current = try { open $file | select --optional ...$ACCOUNT_KEYS } catch { {} }
+    let current = open-or-empty $file | select --optional ...$ACCOUNT_KEYS
     let saved = if $restore { open ($backup | path join account.json) } else { {} }
 
     # a logged-in account skips the first-run walk: its one choice, the theme, is the theme verb's

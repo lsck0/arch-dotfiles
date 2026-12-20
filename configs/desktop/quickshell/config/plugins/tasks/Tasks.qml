@@ -72,7 +72,7 @@ Item {
       root.focusView()
     } else {
       NotesState.flush()
-      keyCatcher.forceActiveFocus()
+      panel.focusKeys()
     }
   }
 
@@ -81,7 +81,7 @@ Item {
       if (root.view === "notes") notesEdit.forceActiveFocus()
       else if (root.view === "inbox") inboxEdit.forceActiveFocus()
       else if (root.inputMode !== "") input.forceActiveFocus()
-      else keyCatcher.forceActiveFocus()
+      else panel.focusKeys()
     })
   }
 
@@ -121,7 +121,7 @@ Item {
 
   function endInput() {
     root.inputMode = ""
-    keyCatcher.forceActiveFocus()
+    panel.focusKeys()
   }
 
   // typing filters, as in every overlay list; an action on the selected task takes CTRL, so a typed word never acts
@@ -282,14 +282,7 @@ Item {
     cardHeight: Style.space(540)
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) { event.accepted = root.listKey(event) }
-    }
+    onKeyPressed: function (event) { event.accepted = root.listKey(event) }
 
     Item {
       anchors.fill: parent

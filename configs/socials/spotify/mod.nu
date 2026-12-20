@@ -92,7 +92,8 @@ export def configure [...wanted: string]: nothing -> nothing {
     }
 }
 
-def spicetify-colors []: nothing -> any {
+# The spicetify color scheme as a record of key to hex in the ini's order, null without a palette.
+export def spicetify-palette []: nothing -> any {
     let p = palette-rgb "spotify theme"
     if $p == null { return null }
     let bg = $p.bg | condition-bg
@@ -103,21 +104,14 @@ def spicetify-colors []: nothing -> any {
     let highlight = $bg | shade 0.075
     let highlight_elevated = $bg | shade $SHADE_CURRENT
 
-    [
-        [text $fg] [subtext ($fg | dim-toward $bg --ratio 4.6)] [main $bg] [main-elevated ($bg | shade $SHADE_CHROME)]
-        [highlight $highlight] [highlight-elevated $highlight_elevated] [sidebar $bg] [player $bg] [card $card]
-        [shadow [0.0 0.0 0.0]] [selected-row $fg] [button $accent] [button-active ($accent | lift 0.08)]
-        [button-disabled $muted] [tab-active $highlight_elevated] [notification ($accent | selection-pair $fg | first)]
-        [notification-error ($accent | semantic error $bg --ratio 3.0)] [misc $muted]
-        [card-background $highlight] [card-hover $highlight] [gradienttop $card] [gradientbottom $bg]
-    ] | each { {key: $in.0, hex: ($in.1 | rgb-to-hex)} }
-}
-
-# spicetify-colors as a record of key to hex, null without a palette
-export def spicetify-palette []: nothing -> any {
-    let colors = spicetify-colors
-    if $colors == null { return null }
-    $colors | reduce --fold {} {|c, acc| $acc | insert $c.key $c.hex }
+    {
+        text: $fg, subtext: ($fg | dim-toward $bg --ratio 4.6), main: $bg, main-elevated: ($bg | shade $SHADE_CHROME)
+        highlight: $highlight, highlight-elevated: $highlight_elevated, sidebar: $bg, player: $bg, card: $card
+        shadow: [0.0 0.0 0.0], selected-row: $fg, button: $accent, button-active: ($accent | lift 0.08)
+        button-disabled: $muted, tab-active: $highlight_elevated, notification: ($accent | selection-pair $fg | first)
+        notification-error: ($accent | semantic error $bg --ratio 3.0), misc: $muted
+        card-background: $highlight, card-hover: $highlight, gradienttop: $card, gradientbottom: $bg
+    } | items {|key, rgb| {$key: ($rgb | rgb-to-hex)} } | into record
 }
 
 # user.css with the radius and the font
@@ -132,11 +126,11 @@ def user-css []: nothing -> string {
 export def theme [cfg: record, wallpaper: string] {
     let ini = spicetify-dir | path join $THEME_INI
     let css = spicetify-dir | path join $THEME_CSS
-    let colors = spicetify-colors
+    let colors = spicetify-palette
 
     if $colors == null or not ($ini | path dirname --num-levels 2 | path exists) { return [] }
-    let width = $colors.key | str length | math max
-    let body = $colors | each { $"($in.key | fill --width $width) = ($in.hex)\n" } | str join
+    let width = $colors | columns | str length | math max
+    let body = $colors | items {|key, hex| $"($key | fill --width $width) = ($hex)\n" } | str join
 
     [
         (file-text $ini $"[pywal]\n($body)" --generated --then [./scripts/spotify-reload.nu])

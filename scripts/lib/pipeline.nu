@@ -1,13 +1,13 @@
 # One layer's run: load, plan (unchanged modules skipped), apply in dependency order as parallel jobs.
 
 use log.nu *
-use state.nu [LIB_DIR SYSTEM_STATE state-dir module-records save-atomic file-lines]
+use state.nu [LIB_DIR SYSTEM_STATE state-dir module-records save-atomic file-lines recorded-hashes]
 use platform.nu [platform-load platform-env]
 use profile.nu [profile-load]
 use options.nu [options-resolve]
 use modules.nu [modules-discover modules-graph modules-eval modules-packages-each modules-root-run imports-walk imports-map EVAL_LIB]
 use module.nu [agents-installed]
-use converge.nu [state-read state-path observe-outputs recorded-hashes decls-check plan-module json-claims apply-module state-write mode-normal unit-state-holds]
+use converge.nu [state-read state-path observe-outputs decls-check plan-module json-claims apply-module state-write mode-normal unit-state-holds]
 use secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use cause.nu [failure-line cause-from-error cause-text]
 use usage.nu [counted]
@@ -95,7 +95,7 @@ def detect [ctx: record, modules: table, only: any]: nothing -> record {
 def app-dirs-expand []: string -> string {
     let text = $in | str replace --all '${HOME}' $nu.home-dir
     $text | parse --regex '(?<all>\$\{(?<k>[A-Za-z_][A-Za-z0-9_]*):-(?<d>[^}]*)\})'
-    | reduce --fold $text {|m, acc| $acc | str replace $m.all ($env | get --optional $m.k | default "" | if ($in | is-empty) { $m.d } else { $in }) }
+    | reduce --fold $text {|m, acc| $acc | str replace $m.all ($env | get --optional $m.k | default --empty $m.d) }
 }
 
 # The install chain has no environment.d yet: load base/xdg's app dirs; session values win.

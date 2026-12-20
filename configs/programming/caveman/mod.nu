@@ -22,10 +22,6 @@ export const options = {
     }
 }
 
-def json-load [file: path]: nothing -> record {
-    if ($file | path exists) { open $file } else { {} }
-}
-
 def same-file [a: path, b: path]: nothing -> bool {
     ($a | path exists) and ($b | path exists) and (open --raw $a | hash sha256) == (open --raw $b | hash sha256)
 }
@@ -34,10 +30,10 @@ def claude-steps [dir: path, probe: path]: nothing -> list<any> {
     # the marketplace is the fetched checkout: before the fetch landed these wait instead of failing
     let plugins = $nu.home-dir | path join .claude plugins
 
-    let installed = json-load ($plugins | path join installed_plugins.json) | get --optional plugins."caveman@caveman"
+    let installed = open-or-empty ($plugins | path join installed_plugins.json) | get --optional plugins."caveman@caveman"
         | default [] | any { $in.gitCommitSha? == $COMMIT }
 
-    let market = json-load ($plugins | path join known_marketplaces.json) | get --optional caveman
+    let market = open-or-empty ($plugins | path join known_marketplaces.json) | get --optional caveman
     let added = $market.installLocation? == $dir
 
     [
@@ -52,7 +48,7 @@ def claude-steps [dir: path, probe: path]: nothing -> list<any> {
 # Links the fetched checkout: gemini's own `extensions install <url>` trips its simple-git on GIT_CONFIG_SYSTEM.
 def gemini-step [dir: path, probe: path]: nothing -> record {
     let ext = $nu.home-dir | path join .gemini extensions caveman
-    let meta = json-load ($ext | path join .gemini-extension-install.json)
+    let meta = open-or-empty ($ext | path join .gemini-extension-install.json)
     (exec "caveman gemini link" [gemini extensions link $dir --consent]
         --done=($meta.type? == "link" and $meta.source? == $dir) --undo [gemini extensions uninstall caveman] --requires $probe)
 }

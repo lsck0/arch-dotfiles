@@ -6,9 +6,10 @@ export use platform.nu [platform-has display-xwayland-scale gpu-list monitors-li
 export use json.nu [json-set json-delete]
 export use secrets.nu [secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
-use state.nu [nu-bin LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
+use proc.nu [succeeds]
+use state.nu [nu-bin flag LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
 # what a module may read of the engine's state, and the text and file primitives
-export use state.nu [xdg command-exists cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
+export use state.nu [xdg command-exists home python-minor open-or-empty tmp-dir-run cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
 
 export const DECL_KEYS = [kind target source content mode generated inplace edits state now argv creates key done undo requires then network timeout]
@@ -32,6 +33,7 @@ const HOOK_SETTLE = "ExecStartPre=/usr/bin/sleep 2\n"
 const MCP_GATE = path self ../mcp-gate.py
 const MCP_LOCK_KEY_LENGTH = 16
 const UDEV_RULES_DIR = "/etc/udev/rules.d"
+const SUDOERS_DIR = "/etc/sudoers.d"
 const AC_RULES_PRIORITY = "99"
 const AC_SUPPLY_MATCH = 'SUBSYSTEM=="power_supply", ATTR{type}=="Mains"'
 const AC_SYSTEMCTL = "/usr/bin/systemctl --no-block"
@@ -104,6 +106,11 @@ export def file-render [src: path, dest: path, values: record, --mode: string = 
     decl file $dest {content: (open --raw $src | text-render $values), mode: $mode, generated: $generated, then: $then}
 }
 
+# src copied to dest, or rendered with values when given.
+def file-from [src: path, dest: path, values: any, then: list<string>]: nothing -> record {
+    if $values == null { file-copy $src $dest --then $then } else { file-render $src $dest $values --then $then }
+}
+
 # dirs appended to PATH for the session through environment.d, which zshenv sources too, not only an interactive zsh
 export def env-path-append [name: string, ...dirs: path]: nothing -> record {
     file-text (xdg config environment.d $"($name).conf") $"PATH=${PATH}:($dirs | str join ':')\n"
@@ -132,10 +139,16 @@ export def --wrapped udev-rules [src: path, ...trigger: string, --then: list<str
     file-copy $src ($UDEV_RULES_DIR | path join ($src | path basename)) --then ($then | default (udev-reload ...$trigger))
 }
 
+# Installs src into /etc/sudoers.d as name once visudo parses it: a broken drop-in locks every admin out.
+export def sudoers-dropin [src: path, name: string]: nothing -> record {
+    if not (succeeds visudo -cf $src) { error make {msg: $"sudoers: ($src) does not parse, nothing installed"} }
+    file-copy $src ($SUDOERS_DIR | path join $name) --mode 440
+}
+
 # Installs src into /etc/polkit-1/rules.d as name (default its own), rendered with values when given (file-render).
 export def polkit-rules [src: path, --name: string, --values: record]: nothing -> record {
     let dest = $"/etc/polkit-1/rules.d/($name | default ($src | path basename))"
-    if $values == null { file-copy $src $dest } else { file-render $src $dest $values }
+    file-from $src $dest $values []
 }
 
 # Symlinks dest to src in the repo, for an app that must read the repo live.
@@ -276,53 +289,64 @@ export def mcp-command [name: string, script: path, --env-vars: record = {}, --g
 }
 
 # An npm MCP server's dependencies: dir's package.json and lock installed into prefix by `npm ci` on a lock change.
-export def mcp-npm [name: string, dir: path, prefix: path, --ignore-scripts]: nothing -> list<record> {
+# --bin also registers node_modules/.bin/<bin> as the server (--server, default name); unwanted, nothing installs and
+# that registration is dropped.
+export def mcp-npm [
+    name: string, dir: path, prefix: path, --ignore-scripts
+    --bin: string, --args: list<string> = [], --env-vars: record = {}, --server: string, --wanted = true
+]: nothing -> list<record> {
     let lock = $dir | path join package-lock.json
     let node_modules = $prefix | path join node_modules
-    let flags = if $ignore_scripts { [--ignore-scripts] } else { [] }
+    let spec = if $wanted and $bin != null { mcp-stdio ($node_modules | path join .bin $bin) $args $env_vars {} }
+    let registered = if $bin == null { [] } else { mcp-servers {($server | default $name): $spec} }
+    if not $wanted { return $registered }
 
     [
         (file-copy ($dir | path join package.json) ($prefix | path join package.json))
         (file-copy $lock ($prefix | path join package-lock.json))
-        (exec $"($name)-install" [npm ci ...$flags --no-audit --no-fund --prefix $prefix] --creates $node_modules
+        (exec $"($name)-install" [npm ci ...(flag ignore-scripts $ignore_scripts) --no-audit --no-fund --prefix $prefix] --creates $node_modules
             --key (open --raw $lock | hash sha256 | str substring 0..<$MCP_LOCK_KEY_LENGTH) --undo [rm -rf $node_modules] --network)
-    ]
+    ] ++ $registered
 }
 
-# $0 the venv, $1 the cutoff date, $2 the package, $3 the module, $4 the entry point, the rest uv venv's flags
-const MCP_VENV_BUILD = 'venv=$0 cutoff=$1 pkg=$2 module=$3 entry=$4 && shift 4 && rm -rf "$venv.new" && uv venv --quiet --relocatable "$@" "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$pkg" && "$venv.new/bin/python" -c "import $module" && test -x "$venv.new/bin/$entry" && rm -rf "$venv" && mv "$venv.new" "$venv"'
+# $0 the venv, $1 the cutoff date, $2 "system" for the system python's site-packages, $3 uv venv's --python, $4 a module
+# that must import, $5 its python -W filter, $6 a command bin/ must hold ("" skips each), the rest the packages
+const VENV_BUILD = 'venv=$0 cutoff=$1 system=$2 python=$3 module=$4 warnings=$5 entry=$6 && shift 6 && rm -rf "$venv.new" && uv venv --quiet --relocatable ${system:+--system-site-packages --python /usr/bin/python3} ${python:+--python "$python"} "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" && { [ -z "$module" ] || "$venv.new/bin/python" ${warnings:+-W "$warnings"} -c "import $module"; } && { [ -z "$entry" ] || test -x "$venv.new/bin/$entry"; } && rm -rf "$venv" && mv "$venv.new" "$venv"'
 
-# A PyPI MCP server in its own venv, deps frozen at <frozen>; a rebuild swaps in only when whole, a failed one keeps it.
+# A uv venv in dir with packages, deps frozen at <frozen>; a rebuild swaps in only when whole, a failed one keeps it.
+# --system-site builds it over the system python's site-packages, so a minor python upgrade rebuilds it.
+export def venv-frozen [
+    name: string, dir: path, frozen: string, packages: list<string>
+    --system-site, --python: string, --import: string, --warning-filter: string, --entry: string
+]: nothing -> record {
+    let python_key = if $python == null { "" } else { $"-py($python)" }
+    let system_key = if $system_site { $"-system(python-minor)" } else { "" }
+    let key = $"($packages | str join ' ')@($frozen)($python_key)($system_key)"
+    let system = if $system_site { "system" } else { "" }
+    let argv = [sh -c $VENV_BUILD $dir $frozen $system ($python | default "") ($import | default "") ($warning_filter | default "") ($entry | default "") ...$packages]
+
+    exec $name $argv --creates ($dir | path join bin python) --key $key --undo [rm -rf $dir] --network
+}
+
+# A PyPI MCP server in its own venv (venv-frozen), its module imported and its entry point there before it swaps in.
 export def mcp-uvx [
     name: string, pkg: string, frozen: string, argv: list<string>, module: string
     --python: string, --env-vars: record = {}, --gate: record = {}
 ]: nothing -> list<record> {
-    if (which uv | is-empty) { return [] }
+    if not (command-exists uv) { return [] }
     let dir = xdg data mcp $name
-    let entry = $dir | path join bin $argv.0
-    let key = $"($pkg)@($frozen)" + (if $python == null { "" } else { $"-py($python)" })
-    let flags = if $python == null { [] } else { [--python $python] }
-    let spec = mcp-stdio $entry ($argv | skip 1) $env_vars $gate
+    let spec = mcp-stdio ($dir | path join bin $argv.0) ($argv | skip 1) $env_vars $gate
 
-    [(exec $"($name) venv" [sh -c $MCP_VENV_BUILD $dir $frozen $pkg $module $argv.0 ...$flags] --creates ($dir | path join bin python) --key $key --undo [rm -rf $dir] --network)]
+    [(venv-frozen $"($name) venv" $dir $frozen [$pkg] --python $python --import $module --entry $argv.0)]
     | append (mcp-servers {$name: $spec})
 }
 
 const MCP_COMPAT_FROZEN = "2026-11-20"
-# $0 the venv, $1 the cutoff date, the rest the pins
-const MCP_COMPAT_BUILD = 'venv=$0 cutoff=$1 && shift && rm -rf "$venv.new" && uv venv --quiet --relocatable --system-site-packages --python /usr/bin/python3 "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" && rm -rf "$venv" && mv "$venv.new" "$venv"'
 
 # A venv over system site-packages with pins, for servers Arch's python-mcp 2.x broke; returns {python, decl}.
 export def mcp-compat [name: string, pins: list<string>]: nothing -> record {
-    let py = ^python3 -c "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')" | str trim
     let dir = xdg data mcp-compat $name
-    let version = $"($MCP_COMPAT_FROZEN)-py($py)-($pins | str join '_' | hash sha256 | str substring 0..<8)"
-    let python = $dir | path join bin python
-
-    {
-        python: $python
-        decl: (exec $"mcp-compat ($name)" [sh -c $MCP_COMPAT_BUILD $dir $MCP_COMPAT_FROZEN ...$pins] --creates $python --key $version --undo [rm -rf $dir] --network)
-    }
+    {python: ($dir | path join bin python), decl: (venv-frozen $"mcp-compat ($name)" $dir $MCP_COMPAT_FROZEN $pins --system-site)}
 }
 
 # Forces only these keys ("" is the part before any section); --missing-only seeds absent keys only.
@@ -334,8 +358,7 @@ export def ini-merge [file: path, values: record, --missing-only, --then: list<s
 export def unit-file [src: path, --name: string, --values: record, --enable, --now, --then: list<string> = []]: nothing -> list<record> {
     let name = $name | default ($src | path basename)
     let dest = unit-dir | path join $name
-    let file = if $values == null { file-copy $src $dest --then $then } else { file-render $src $dest $values --then $then }
-    [$file] ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
+    [(file-from $src $dest $values $then)] ++ (if $enable { [(unit-enable $name --now=$now)] } else { [] })
 }
 
 # The udev rule stopping units on battery and starting them at the plug-in: <priority>-<name>-ac.rules, system only.
@@ -424,7 +447,7 @@ export def unit-mask [name: string, --now]: nothing -> record {
 # Copies src as a drop-in into <unit>.d, named --name or its basename, rendered with values when given (file-render).
 export def dropin [unit: string, src: path, --name: string, --values: record, --then: list<string> = []]: nothing -> record {
     let dest = unit-dir | path join $"($unit).d" ($name | default ($src | path basename))
-    if $values == null { file-copy $src $dest --then $then } else { file-render $src $dest $values --then $then }
+    file-from $src $dest $values $then
 }
 
 # A user copy of a system .desktop entry passed through edit; nothing when the app is not installed.
@@ -473,10 +496,8 @@ export def step [
     command: string, ...args: string, --creates: path, --key: string, --done, --undo: list<string> = [], --requires: path
     --network, --timeout: duration
 ]: nothing -> record {
-    decl step $command {
-        argv: $args, creates: $creates, key: $key, done: $done, undo: $undo, requires: $requires, network: $network
-        timeout: $timeout
-    }
+    exec $command $args --creates $creates --key $key --done=$done --undo $undo --requires $requires --network=$network --timeout $timeout
+    | merge {kind: step}
 }
 
 # A --then argv running one of the module's own exported commands; identical ones run once per module run.
@@ -492,9 +513,8 @@ def --wrapped internal [...args: string]: nothing -> list<string> {
 # Downloads url to dest checked against sha256; --extract a member or . for all; --in-place as file-text.
 export def fetch-file [url: string, sha256: string, dest: path, --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration]: nothing -> list<record> {
     let extract = if $extract == null { [] } else { [--extract $extract] }
-    let in_place = if $in_place { [--in-place] } else { [] }
     let done = fetch-file-done $sha256 $dest
-    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...$in_place) --creates $dest --key (fetch-key $sha256 $done) --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
+    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...(flag in-place $in_place)) --creates $dest --key (fetch-key $sha256 $done) --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
 }
 
 # Checks out url at a pinned commit into dir.

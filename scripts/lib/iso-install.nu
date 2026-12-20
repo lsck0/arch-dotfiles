@@ -1,6 +1,7 @@
 # The iso's second stage: answer file and lsck0.* params become BOOTSTRAP_* for the bootstrap.
 
 use log.nu *
+use proc.nu [succeeds]
 
 const DOT = path self ../dot.nu
 const QUESTIONS = path self bootstrap/questions.nuon
@@ -153,7 +154,7 @@ def answers-media []: nothing -> any {
 
         if not $mounted {
             mkdir $dir
-            if (^mount -o ro $d.name $dir | complete).exit_code != 0 { continue }
+            if not (succeeds mount -o ro $d.name $dir) { continue }
         }
 
         let a = answers-first (answers-in $dir) {|f| $"($d.name):($f | path relative-to $dir)" }
@@ -222,7 +223,7 @@ def answers-ask [questions: record, a: record]: nothing -> record {
         $questions.questions | where {|e| $e.id? == keymap } | first | get default
     } else { $in }
 
-    if (^loadkeys $keymap | complete).exit_code != 0 { error make {msg: $"answers: unknown keymap '($keymap)', nothing installed"} }
+    if not (succeeds loadkeys $keymap) { error make {msg: $"answers: unknown keymap '($keymap)', nothing installed"} }
 
     $asks | reduce --fold $a {|k, acc|
         let entries = $questions.questions | where {|e| $e.id? == $k }

@@ -3,7 +3,7 @@
 # loads system.nu from the user's checkout (-I <checkout>/scripts/lib) to unpack the first copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE nu-bin tmp-dir-run xdg path-swap]
+use state.nu [SYSTEM_REPO SYSTEM_STATE nu-bin tmp-dir-run xdg path-swap files-under]
 use secrets.nu [secret-is-plaintext]
 use platform.nu [PLATFORM_REPO_LOCAL]
 use modules.nu [modules-discover modules-root-run imports-map]
@@ -231,7 +231,7 @@ export def system-unpack [copy: path, sha: string]: binary -> nothing {
 
     $"($sha)\n" | save ($next | path join .source)
     let secrets = $next | path join $SECRETS_PREFIX
-    let private = if ($secrets | path exists) { ^find $secrets -type f -print0 | split row (char nul) | where $it != "" | path relative-to $next } else { [] }
+    let private = if ($secrets | path exists) { files-under $secrets | path relative-to $next } else { [] }
 
     secrets-digest $next $private | save ($next | path join $SECRETS_DIGEST)
     ^chmod -R go-w $next

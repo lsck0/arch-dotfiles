@@ -4,14 +4,14 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
-use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin]
+use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes]
 use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
-use converge.nu [state-read observe-outputs plan-module recorded-hashes outputs-hashes apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
-use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence awaited-names LEDGER_AWAITED LSCK0_DB]
+use converge.nu [state-read observe-outputs plan-module apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
+use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence mirror-awaits]
 use migrate.nu [migrations-run migrations-pending]
 use ../../configs/base/yubikey/scripts/yubikey.nu [yubikey-unlock]
 use system.nu [system-pack system-archive system-secrets-digest entry-parses ENTRY SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
@@ -411,30 +411,28 @@ def secrets-ready []: nothing -> nothing {
     if (which git-lfs | is-not-empty) { lfs-pull }
 }
 
+# argv under timeout, killed kill_after past it: null when it went through, else why not and whether the bound hit.
+def bounded-run [timeout: string, kill_after: string, argv: list<string>]: nothing -> any {
+    let failed = try { ^timeout $"--kill-after=($kill_after)" $timeout ...$argv; null } catch {|e| $e }
+    if $failed == null { return null }
+    let timed_out = $failed.exit_code? == $EXIT_TIMED_OUT
+    {timed_out: $timed_out, cause: (if $timed_out { $"ran past its ($timeout) bound, killed" } else { cause-text (cause-from-error $failed) })}
+}
+
 # nix profile under NIX_PROFILE_TIMEOUT; a run past it fails naming the bound.
 def nix-profile [...args: string]: nothing -> nothing {
-    let failed = try { ^timeout $"--kill-after=($NIX_PROFILE_KILL_AFTER)" $NIX_PROFILE_TIMEOUT nix ...$NIX_FLAGS profile ...$args; null } catch {|e| $e }
-    if $failed != null {
-        let timed_out = $failed.exit_code? == $EXIT_TIMED_OUT
-        error make {msg: (if $timed_out { $"ran past its ($NIX_PROFILE_TIMEOUT) bound, killed" } else { cause-text (cause-from-error $failed) })}
-    }
+    let failed = bounded-run $NIX_PROFILE_TIMEOUT $NIX_PROFILE_KILL_AFTER [nix ...$NIX_FLAGS profile ...$args]
+    if $failed != null { error make {msg: $failed.cause} }
 }
 
 # git lfs pull under its bound, retried after each of LFS_PULL_WAITS while it fails short of it.
 def lfs-pull []: nothing -> nothing {
-    let argv = [timeout $"--kill-after=($LFS_PULL_KILL_AFTER)" $LFS_PULL_TIMEOUT git -C $REPO ...$GIT_STALL_LIMITS ...$LFS_FILTER lfs pull]
-
     for wait in ($LFS_PULL_WAITS | append null) {
-        let failed = try { run-external ...$argv; null } catch {|e| $e }
+        let failed = bounded-run $LFS_PULL_TIMEOUT $LFS_PULL_KILL_AFTER [git -C $REPO ...$GIT_STALL_LIMITS ...$LFS_FILTER lfs pull]
         if $failed == null { return }
 
-        if $failed.exit_code? == $EXIT_TIMED_OUT {
-            fail (failure-line "git lfs pull" null $"ran past its ($LFS_PULL_TIMEOUT) bound, killed")
-            return
-        }
-
-        if $wait == null {
-            fail (failure-line "git lfs pull" null (cause-text (cause-from-error $failed)))
+        if $failed.timed_out or $wait == null {
+            fail (failure-line "git lfs pull" null $failed.cause)
             return
         }
 
@@ -703,12 +701,6 @@ export def system-due [checks: list<record>, facts: record, settled_elsewhere: l
 # The failures only root can clear: FAILURES.config's system layer lines and every FAILURES.install line.
 export def failures-system [config: path, install: path]: nothing -> list<string> {
     (file-lines $config | where {|l| failure-is-system $l }) ++ (file-lines $install)
-}
-
-# The packages only [lsck0]'s next build can bring: awaited names first asked for after its database was built.
-def mirror-awaits []: nothing -> list<string> {
-    let built = if ($LSCK0_DB | path exists) { ls $LSCK0_DB | get 0.modified } else { null }
-    awaited-names (with-env {DOT_LAYER: system} { ledger-get $LEDGER_AWAITED }) $built
 }
 
 # Pending modules (either layer) with only pacman packages, every missing one awaited; ctx: the system layer.

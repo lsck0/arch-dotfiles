@@ -1,12 +1,12 @@
 # The NAS's vendor dir of re-downloadable installers, outside syncthing; modules keep their local copy while it is away.
 use ../../../../platforms/homelab.nu [HOMELAB]
+use ../../../../scripts/lib/network.nu [HOME_NETWORK WG_IFACE]
 
 export const NAS_MOUNT = "/mnt/homelab"
 # what an install from the vendor dir writes into its target: the source's file name, read back as what is installed
 export const NAS_VENDOR_STAMP = ".installed-from"
 # mnt-homelab.mount's conditions: off both a stat fails at once, on them a dead route hangs until TimeoutSec
-const HOME_NETWORK = "/run/home-network"
-const WG_LINK = "/sys/class/net/wg0"
+const WG_LINK = $"/sys/class/net/($WG_IFACE)"
 
 # null while the share is not reachable (away from home without wg0, no homelab platform, the NAS down).
 export def nas-vendor-dir []: nothing -> any {

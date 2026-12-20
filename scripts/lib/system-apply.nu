@@ -2,12 +2,12 @@
 # Root's one entry: re-execs under one flock and interruptible.sh, only from the root-owned copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run group-exists save-atomic file-lines ADMIN_GROUP]
+use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run files-under group-exists save-atomic file-lines ADMIN_GROUP]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
 use options.nu [ROOT_OPTIONS_DIR option-target-parse option-store-check options-file-set]
 use platform.nu [platform-load platform-target platform-update]
 use modules.nu [modules-packages]
-use ledger.nu [packages-convergence packages-orphans-remove ledger-get ledger-set ledger-packages ledger-units awaited-names LEDGER_AWAITED LSCK0_DB]
+use ledger.nu [packages-convergence packages-orphans-remove ledger-get ledger-set ledger-packages ledger-units awaited-names lsck0-built LEDGER_AWAITED LSCK0_DB]
 use preserve.nu [tty-confirm]
 use migrate.nu [migrations-run]
 use system.nu [system-unpack system-secrets secrets-digest bootstrap-const signature-signer ENTRY FINGERPRINT_VALUE SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
@@ -416,7 +416,7 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
         fail $"($d.name): ($d.why), left out of this pass; what needs it stays pending"
     }
 
-    let built = if ($LSCK0_DB | path exists) { ls $LSCK0_DB | get 0.modified } else { null }
+    let built = lsck0-built
     let missing = $resolved.dropped | where why == $NOT_ON_MIRROR | get name
     # base/pacman leaves [lsck0] out while the lab does not answer: what only it carries waits, its ask times kept
     let lsck0_on = open --raw $PACMAN_CONF | lines | any {|l| ($l | str trim) == $LSCK0_SECTION }
@@ -474,7 +474,7 @@ export def secrets-refused [handed: list<record>, allowed: list<string>]: nothin
 
 # Records which secrets this config stage was handed, so a later sync can tell unprivileged that root has the same.
 def secrets-record [secrets: path]: nothing -> nothing {
-    let held = ^find $secrets -type f -print0 | split row (char nul) | where $it != "" | path relative-to $secrets
+    let held = files-under $secrets | path relative-to $secrets
     let group = if (group-exists $ADMIN_GROUP) { [-g $ADMIN_GROUP -m 640] } else { [-m 600] }
     ^install ...$group /dev/null $SYSTEM_SECRETS_DIGEST
     $"(secrets-digest $secrets $held)\n" | save --force --raw $SYSTEM_SECRETS_DIGEST
@@ -496,8 +496,7 @@ def config-run [repo: path, force: bool]: nothing -> nothing {
         ^tar -x --no-same-owner --no-same-permissions -C $secrets -f -
         let allowed = system-secrets $repo $ctx.platform.facts.wireguard?
 
-        let handed = ^find $secrets -mindepth 1 ! -type d -print0 | split row (char nul) | where $it != ""
-            | each {|f| {name: ($f | path relative-to $secrets), type: ($f | path type)} }
+        let handed = files-under $secrets --every-kind | each {|f| {name: ($f | path relative-to $secrets), type: ($f | path type)} }
 
         secrets-refused $handed $allowed | each { rm --force ($secrets | path join $in) } | ignore
         secrets-record $secrets

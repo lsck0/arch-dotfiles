@@ -11,6 +11,7 @@ const MCP_URL = "https://projects.blender.org/lab/blender_mcp.git"
 const MCP_COMMIT = "2cea8d566dde07fbac28a61d698909d69724e853"
 const MCP_PORT = "9876"
 const MCP_HOST = "127.0.0.1"
+const MCP_PACKAGE = $"blender-mcp @ git+($MCP_URL)@($MCP_COMMIT)#subdirectory=mcp"
 # apparmor keeps the venv read-only (no runtime __pycache__) and execs only a uv-managed python, never /usr/bin's
 const INSTALL_FLAGS = ["--compile-bytecode" "--managed-python"]
 const HERE = path self .
@@ -47,7 +48,8 @@ export def link [cfg: record] {
     if (which blender uv | length) < 2 { return [] }
     [
         (fetch-git $MCP_URL $MCP_COMMIT (src))
-        (step server-install --network --key (pin) --undo [uv tool uninstall blender-mcp])
+        (exec server-install [uv tool install -q --force ...$INSTALL_FLAGS --constraints $CONSTRAINTS $MCP_PACKAGE]
+            --network --key (pin) --undo [uv tool uninstall blender-mcp])
         # builds from the fetched tree: while the fetch is pending, so is the add-on
         (step addon-install --requires (addon-src) --key (addon-pin))
         (step generate-install --key (generate-pin))
@@ -68,11 +70,6 @@ export def link [cfg: record] {
 # the bridge execs whatever python reaches MCP_PORT: fw-devtools (base/nftables) keeps every uid but the owners off it
 export def system [cfg: record] {
     devtools-guard blender ($MCP_PORT | into int)
-}
-
-export def server-install []: nothing -> nothing {
-    let pkg = $"blender-mcp @ git+($MCP_URL)@($MCP_COMMIT)#subdirectory=mcp"
-    ^uv tool install -q --force ...$INSTALL_FLAGS --constraints $CONSTRAINTS $pkg
 }
 
 def blender-run [args: list<string>]: nothing -> nothing {

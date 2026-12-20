@@ -80,7 +80,7 @@ Item {
     // focusHistoryID for the @ order; lands before a typed @ is read
     Hyprland.refreshToplevels()
     root.rebuild()
-    Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
   }
 
   function close() {
@@ -461,29 +461,22 @@ Item {
       .concat(root.mode === "remind" && TimerState.reminders.length > 0 ? [["DEL", "cancel pending"]] : []).concat([["ESC", root.escClears ? "clear" : "close"]])
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function(event) {
-        if (reminderArm.armed) {
-          reminderArm.answer(event)
-          event.accepted = true
-          return
-        }
-        if (event.key === Qt.Key_Delete && root.mode === "remind") {
-          const selected = root.rows[root.selectedIndex]
-          if (!event.isAutoRepeat && selected && selected.kind === "reminder") reminderArm.arm(selected.payload)
-        } else if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
-                 || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) root.paste()
-        else {
-          event.accepted = listKeys.handle(event)
-          return
-        }
+    onKeyPressed: function(event) {
+      if (reminderArm.armed) {
+        reminderArm.answer(event)
         event.accepted = true
+        return
       }
+      if (event.key === Qt.Key_Delete && root.mode === "remind") {
+        const selected = root.rows[root.selectedIndex]
+        if (!event.isAutoRepeat && selected && selected.kind === "reminder") reminderArm.arm(selected.payload)
+      } else if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier))
+               || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) root.paste()
+      else {
+        event.accepted = listKeys.handle(event)
+        return
+      }
+      event.accepted = true
     }
 
     FilterListKeys {

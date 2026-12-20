@@ -87,7 +87,7 @@ export def link [cfg: record] {
     let managed = $picked.name | append (addon-name $VOICE_PLUGIN)
     let data = betterdiscord-dir | path join data stable
     let plugin_states = $data | path join plugins.json
-    let enabled = try { open $plugin_states } catch { {} }
+    let enabled = open-or-empty $plugin_states
     let disabled = $managed | where {|name| ($enabled | get --optional $name) != true }
 
     # betterdiscord reads plugins.json only at startup and rewrites it from memory: a running client keeps them off

@@ -101,10 +101,12 @@ def rate-cap-compare []: nothing -> nothing {
 # llm/ollama and llm/vllm declare their sockets enabled: a toggle that enables or disables them fights the next apply.
 def llm-toggles-runtime-only []: nothing -> nothing {
     let helper = open --raw $HELPER
+    let branch = $helper | parse --regex '(?s)\[2, \$server\] if \$server in \$MODEL_SERVERS => \{(?<body>.*?)\n        \}' | get 0?.body
+    assert ($branch != null) "no model server branch"
+    assert ($branch !~ 'systemctl (enable|disable)') "a model server must start and stop its socket, never enable or disable it"
+
     for unit in [vllm ollama] {
-        let branch = $helper | parse --regex ('(?s)\[2, "' + $unit + '"\] => \{(?<body>.*?)\n        \}') | get 0?.body
-        assert ($branch != null) $"no ($unit) branch"
-        assert ($branch !~ 'systemctl (enable|disable)') $"($unit) must start and stop its socket, never enable or disable it"
+        assert ($helper =~ $"\(?m\)^\\s+($unit): \\[($unit).socket ") $"no ($unit) row in MODEL_SERVERS, its socket first"
     }
 }
 

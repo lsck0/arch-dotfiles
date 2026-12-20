@@ -3,13 +3,13 @@
 const REPO = path self ../../../..
 const TOGGLES = $REPO | path join scripts toggles
 use ($REPO | path join scripts lib proc.nu) [notify]
-use ($REPO | path join scripts lib state.nu) [xdg]
+use ($REPO | path join scripts lib state.nu) [ADMIN_GROUP admin file-lines xdg]
+use ($REPO | path join scripts lib network.nu) [TRUSTED_NETWORK]
 use ($REPO | path join configs desktop quickshell config scripts lib shell.nu) [shell-call]
 # not ipapi.co: it 429ed about every second keyless request
 const LOOKUP_URL = "https://ipinfo.io/json"
 const LOOKUP_TIMEOUT = 8sec
 const RETRY_DELAY = 5sec
-const TRUSTED_NETWORK = "/run/trusted-network"
 # core/timezone-auto's any_network option
 const ANY_NETWORK = "/etc/NetworkManager/timezone-auto-any-network"
 const ZONEINFO = "/usr/share/zoneinfo"
@@ -35,7 +35,7 @@ def tunnel-up []: nothing -> any {
 
 # Without base/networkmanager's home dispatcher no link is ever trusted: only any_network lets the lookup run there.
 def off-trusted []: nothing -> bool {
-    not ($ANY_NETWORK | path exists) and not (($TRUSTED_NETWORK | path exists) and (open --raw $TRUSTED_NETWORK | is-not-empty))
+    not ($ANY_NETWORK | path exists) and (file-lines $TRUSTED_NETWORK | is-empty)
 }
 
 def tz-valid [tz: string]: nothing -> bool {
@@ -67,7 +67,7 @@ def suppressed []: nothing -> any {
     if (off-trusted) { return "off a trusted network" }
     let tunnel = tunnel-up
     if $tunnel != null { return $"tunnel ($tunnel)" }
-    if "wheel" not-in (^id -nG | complete | get stdout | str trim | split row " ") { return "not in wheel" }
+    if not (admin) { return $"not in ($ADMIN_GROUP)" }
     null
 }
 

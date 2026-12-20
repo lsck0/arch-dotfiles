@@ -100,13 +100,13 @@ const SELECT_BARE = {Profile: Recording, ProfileDir: Recording, SceneCollection:
 const LAUNCH_FLAGS = "--disable-features=LocalNetworkAccessChecks"
 
 def vaapi-encodes [node: string, profile: string]: nothing -> bool {
-    if (which vainfo | is-empty) { return false }
+    if not (command-exists vainfo) { return false }
     ^vainfo --display drm --device $node | complete | get stdout | lines
     | any { $in =~ $'VAProfile($profile).*EncSlice' }
 }
 
 def --wrapped pactl-read [...args: string]: nothing -> oneof<string, nothing> {
-    if (which pactl | is-empty) { return null }
+    if not (command-exists pactl) { return null }
     ^pactl ...$args | complete | if $in.exit_code == 0 { $in.stdout | str trim } else { null }
 }
 
@@ -365,7 +365,7 @@ def websocket-ok [file: path]: nothing -> bool {
 export def websocket-init [file: path]: nothing -> nothing {
     mkdir ($file | path dirname)
     let config = websocket-read $file
-    let password = $config.server_password? | default "" | if ($in | is-empty) { random chars --length $WEBSOCKET_PASSWORD_LENGTH } else { $in }
+    let password = $config.server_password? | default --empty { random chars --length $WEBSOCKET_PASSWORD_LENGTH }
 
     touch $file
     chmod 600 $file

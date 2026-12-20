@@ -127,7 +127,7 @@ Item {
     root.load()
     statusProc.refresh()
     dotStatusProc.refresh()
-    Qt.callLater(function () { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
   }
 
   // a draft left open counts as typed, as a click on another row keeps it; discard: the confirmed close of unapplied changes
@@ -505,7 +505,7 @@ Item {
       else root.errors = Util.mapSet(root.errors, row.id, "not a valid " + row.option.type + ": " + root.draft)
     }
 
-    keyCatcher.forceActiveFocus()
+    panel.focusKeys()
   }
 
   function submitEdit() {
@@ -676,14 +676,6 @@ Item {
     dotStatusProc.run()
   }
 
-  component CollectedProcess: Process {
-    readonly property string outText: outCollector.text
-    readonly property string errText: errCollector.text
-
-    stdout: StdioCollector { id: outCollector; waitForEnd: true }
-    stderr: StdioCollector { id: errCollector; waitForEnd: true }
-  }
-
   CollectedProcess {
     id: optionsProc
     command: [root.dot, "set", "--json"]
@@ -783,7 +775,7 @@ Item {
       root.picking = false
       var path = String(pickOut.text || "").trim()
       if (exitCode === 0 && path && pickProc.row) root.change(pickProc.row, path)
-      Qt.callLater(function () { keyCatcher.forceActiveFocus() })
+      Qt.callLater(panel.focusKeys)
     }
   }
 
@@ -839,496 +831,485 @@ Item {
     cardHeight: Style.space(640)
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
+    onKeyPressed: function (event) { event.accepted = root.handleKey(event.key, event.text, event.modifiers, event.isAutoRepeat) }
 
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) { event.accepted = root.handleKey(event.key, event.text, event.modifiers, event.isAutoRepeat) }
+    FadedList {
+      id: sectionList
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.left: parent.left
+      width: Style.space(200) - root.barGutter
+      model: root.sections
+      clip: true
+      spacing: Style.spacing.xs
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollBar.vertical: ListScrollBar { list: sectionList }
+      fade: sectionFade
+
+      delegate: CursorFill {
+        id: sectionRow
+        required property var modelData
+        required property int index
+
+        readonly property bool header: modelData.kind === "header"
+        readonly property bool current: !header && index === root.sectionIndex && !root.query
+        readonly property bool hasPending: Object.keys(root.pending).some(function (id) {
+          return id.indexOf(sectionRow.modelData.id + ".") === 0
+        })
+
+        width: ListView.view.width
+        height: header ? Style.row.list * 0.8 + (index > 1 ? Style.spacing.sm : 0) : Style.row.list
+        // a section with no hit for the query reads dim, in the token, not faded
+        readonly property bool empty: root.query !== "" && !header && modelData.count === 0
+        // lit only while this pane has the keyboard; in the rows pane only its mark and bold label stay
+        hasCursor: current && root.pane === "sections"
+        hovered: sectionMouse.containsMouse
+
+        HudFrame { shown: sectionRow.hasCursor }
+
+        SelectedMark { visible: sectionRow.current }
+
+        Label {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.spacing.md
+          anchors.right: count.left
+          anchors.rightMargin: Style.spacing.sm
+          anchors.verticalCenter: sectionRow.header ? undefined : parent.verticalCenter
+          anchors.bottom: sectionRow.header ? parent.bottom : undefined
+          text: sectionRow.header ? sectionRow.modelData.label.toUpperCase()
+            : (sectionRow.hasCursor ? "> " : "") + sectionRow.modelData.label + (sectionRow.hasPending ? " *" : "")
+          color: sectionRow.header || sectionRow.empty ? Colors.textDim : sectionRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+          caption: sectionRow.header
+          font.bold: sectionRow.current || sectionRow.header
+          font.letterSpacing: sectionRow.header ? Style.labelTracking : 0
+          elide: Text.ElideRight
+        }
+
+        Label {
+          id: count
+          visible: !sectionRow.header
+          anchors.right: parent.right
+          anchors.rightMargin: Style.spacing.md
+          anchors.verticalCenter: parent.verticalCenter
+          text: String(sectionRow.modelData.count)
+          dim: true
+          highlighted: sectionRow.hasCursor || sectionMouse.containsMouse
+          caption: true
+        }
+
+        MouseArea {
+          id: sectionMouse
+          enabled: !sectionRow.header
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.enterSection(sectionRow.index)
+        }
+      }
+    }
+
+    ListFade {
+      id: sectionFade
+      list: sectionList
+    }
+
+    ListCursor {
+      id: sectionCursor
+      list: sectionList
+      rowHeight: Style.row.list
+    }
+
+    Item {
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.left: sectionList.right
+      anchors.leftMargin: root.barGutter + Style.spacing.xl
+      anchors.right: parent.right
+
+      Label {
+        id: sourceLine
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        bottomPadding: Style.spacing.sm
+        visible: text !== ""
+        text: root.loadError ? "x " + root.loadError : ""
+        color: Colors.urgentText
+        caption: true
+        wrapMode: Text.Wrap
+      }
 
       FadedList {
-        id: sectionList
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
+        id: rowList
+        anchors.top: sourceLine.visible ? sourceLine.bottom : parent.top
         anchors.left: parent.left
-        width: Style.space(200) - root.barGutter
-        model: root.sections
+        anchors.right: parent.right
+        anchors.rightMargin: root.barGutter
+        anchors.bottom: pendingBar.top
+        anchors.bottomMargin: pendingBar.visible ? Style.spacing.lg : 0
+        model: root.rows
         clip: true
         spacing: Style.spacing.xs
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ListScrollBar { list: sectionList }
-        fade: sectionFade
+        ScrollBar.vertical: ListScrollBar { list: rowList }
+        fade: rowFade
 
-        delegate: CursorFill {
-          id: sectionRow
+        delegate: Item {
+          id: slot
           required property var modelData
           required property int index
 
-          readonly property bool header: modelData.kind === "header"
-          readonly property bool current: !header && index === root.sectionIndex && !root.query
-          readonly property bool hasPending: Object.keys(root.pending).some(function (id) {
-            return id.indexOf(sectionRow.modelData.id + ".") === 0
-          })
+          readonly property bool hasCursor: root.pane === "rows" && index === root.rowIndex
+          readonly property string mark: hasCursor ? "> " : "  "
 
           width: ListView.view.width
-          height: header ? Style.row.list * 0.8 + (index > 1 ? Style.spacing.sm : 0) : Style.row.list
-          // a section with no hit for the query reads dim, in the token, not faded
-          readonly property bool empty: root.query !== "" && !header && modelData.count === 0
-          // lit only while this pane has the keyboard; in the rows pane only its mark and bold label stay
-          hasCursor: current && root.pane === "sections"
-          hovered: sectionMouse.containsMouse
+          height: loader.height
 
-          HudFrame { shown: sectionRow.hasCursor }
-
-          SelectedMark { visible: sectionRow.current }
-
-          Label {
-            anchors.left: parent.left
-            anchors.leftMargin: Style.spacing.md
-            anchors.right: count.left
-            anchors.rightMargin: Style.spacing.sm
-            anchors.verticalCenter: sectionRow.header ? undefined : parent.verticalCenter
-            anchors.bottom: sectionRow.header ? parent.bottom : undefined
-            text: sectionRow.header ? sectionRow.modelData.label.toUpperCase()
-              : (sectionRow.hasCursor ? "> " : "") + sectionRow.modelData.label + (sectionRow.hasPending ? " *" : "")
-            color: sectionRow.header || sectionRow.empty ? Colors.textDim : sectionRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-            caption: sectionRow.header
-            font.bold: sectionRow.current || sectionRow.header
-            font.letterSpacing: sectionRow.header ? Style.labelTracking : 0
-            elide: Text.ElideRight
+          Loader {
+            id: loader
+            width: parent.width
+            sourceComponent: slot.modelData.kind === "header" ? headerRow
+              : slot.modelData.kind === "check" ? checkRow
+              : ["toggle", "action", "launch"].indexOf(slot.modelData.kind) >= 0 ? labelRow
+              : slot.modelData.kind === "drift" ? driftRow : optionRow
           }
 
-          Label {
-            id: count
-            visible: !sectionRow.header
-            anchors.right: parent.right
-            anchors.rightMargin: Style.spacing.md
-            anchors.verticalCenter: parent.verticalCenter
-            text: String(sectionRow.modelData.count)
-            dim: true
-            highlighted: sectionRow.hasCursor || sectionMouse.containsMouse
-            caption: true
+          // OptionRow draws its own
+          HudFrame { shown: slot.hasCursor && slot.modelData.kind !== "option" }
+
+          Component {
+            id: headerRow
+            PanelSectionHeader {
+              text: slot.modelData.text
+              topPadding: slot.index > 0 ? Style.spacing.lg : Math.ceil(fontSize * 0.15)
+            }
           }
 
-          MouseArea {
-            id: sectionMouse
-            anchors.fill: parent
-            enabled: !sectionRow.header
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.enterSection(sectionRow.index)
+          Component {
+            id: labelRow
+            // a toggle, an action and a launch share one label and value column
+            CursorFill {
+              readonly property var toggle: slot.modelData.kind === "toggle" ? slot.modelData.toggle : null
+              readonly property bool busy: toggle !== null && root.busyToggles[toggle.name] === true
+              readonly property bool switchShown: toggle !== null && Schema.toggleIsSwitch(toggle) && !busy
+              readonly property bool valueHighlighted: slot.hasCursor || labelMouse.containsMouse
+
+              implicitHeight: Style.row.list
+              enabled: toggle !== null || slot.modelData.kind === "launch" || !systemProc.running
+              opacity: enabled ? 1 : Style.emphasis.disabled
+              hasCursor: slot.hasCursor
+              hovered: labelMouse.containsMouse && enabled
+
+              Label {
+                anchors.left: parent.left
+                anchors.leftMargin: Style.spacing.md
+                anchors.right: parent.switchShown ? toggleState.left : rowValue.left
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                text: slot.mark + (parent.toggle ? parent.toggle.label : slot.modelData.name)
+                color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: Style.labelTracking
+                elide: Text.ElideRight
+              }
+
+              Toggle {
+                id: toggleState
+                visible: parent.switchShown
+                anchors.right: parent.right
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                checked: parent.toggle ? parent.toggle.on : false
+                interactive: false
+                hasCursor: slot.hasCursor
+              }
+
+              Label {
+                id: rowValue
+                visible: !parent.switchShown
+                anchors.right: parent.right
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                text: !parent.toggle ? slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
+                  : parent.busy ? "..." : "[" + String(parent.toggle.text).toLowerCase() + "]"
+                color: !parent.toggle ? (parent.valueHighlighted ? Colors.foreground : Colors.textDim)
+                  : parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText
+                caption: true
+                font.bold: parent.toggle !== null
+              }
+
+              MouseArea {
+                id: labelMouse
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  root.focusRow(slot.index)
+                  if (parent.toggle) root.runToggle(parent.toggle)
+                  else if (slot.modelData.kind === "launch") root.launch(slot.modelData)
+                  else root.runSystem(slot.modelData, "")
+                }
+              }
+            }
           }
+
+          Component {
+            id: checkRow
+            CursorFill {
+              readonly property var check: slot.modelData
+              readonly property color levelColor: check.level === "FAIL" ? Colors.urgentText
+                : check.level === "WARN" || check.level === "pending" || check.level === "todo" ? Colors.warnText
+                : check.level === "ok" ? Colors.okText : Colors.accentText
+
+              implicitHeight: Math.max(Style.row.list, checkText.implicitHeight + Style.spacing.sm * 2)
+              hasCursor: slot.hasCursor
+              hovered: checkMouse.containsMouse
+
+              Label {
+                id: checkLevel
+                anchors.left: parent.left
+                anchors.leftMargin: Style.spacing.md
+                anchors.top: parent.top
+                anchors.topMargin: Style.spacing.sm
+                width: Math.ceil(levelColumn.advanceWidth)
+                text: slot.mark + "[" + parent.check.level.toLowerCase() + "]"
+                color: parent.levelColor
+                caption: true
+                font.bold: true
+              }
+
+              Label {
+                id: checkText
+                anchors.left: checkLevel.right
+                anchors.leftMargin: Style.spacing.sm
+                anchors.right: parent.right
+                anchors.rightMargin: Style.spacing.md
+                anchors.top: parent.top
+                anchors.topMargin: Style.spacing.sm
+                text: parent.check.name + ": " + parent.check.text
+                color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                wrapMode: Text.Wrap
+              }
+
+              MouseArea {
+                id: checkMouse
+                hoverEnabled: true
+                onClicked: root.focusRow(slot.index)
+              }
+            }
+          }
+
+          Component {
+            id: driftRow
+            CursorFill {
+              id: drift
+              readonly property var entry: slot.modelData
+              readonly property string choice: root.choiceOf(entry)
+              readonly property bool confirming: resetArm.armed && resetArm.target === entry.id
+
+              implicitHeight: driftColumn.implicitHeight + Style.spacing.sm * 2
+              hasCursor: slot.hasCursor
+              hovered: driftMouse.containsMouse
+
+              MouseArea {
+                id: driftMouse
+                hoverEnabled: true
+                onClicked: root.focusRow(slot.index)
+              }
+
+              Label {
+                id: driftCursor
+                anchors.left: parent.left
+                anchors.leftMargin: Style.spacing.md
+                anchors.top: driftColumn.top
+                text: slot.mark
+                color: Colors.accentText
+              }
+
+              Column {
+                id: driftColumn
+                anchors.left: driftCursor.right
+                anchors.right: driftButtons.left
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.xxs
+
+                Label {
+                  width: parent.width
+                  text: {
+                    var t = drift.entry.target
+                    var h = Paths.home
+                    return (t === h || t.indexOf(h + "/") === 0) ? "~" + t.slice(h.length) : t
+                  }
+                  color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                  elide: Text.ElideMiddle
+                }
+
+                Label {
+                  width: parent.width
+                  text: drift.confirming ? "> RESET?" : drift.entry.module + " :: " + drift.entry.drift
+                  color: drift.confirming ? Colors.warnText
+                    : slot.hasCursor || driftMouse.containsMouse ? Colors.menu.selectedText : Colors.textDim
+                  caption: true
+                  elide: Text.ElideRight
+                }
+              }
+
+              Row {
+                id: driftButtons
+                anchors.right: parent.right
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.xs
+
+                Repeater {
+                  model: Schema.driftChoices
+                  Button {
+                    required property string modelData
+                    variant: "chip"
+                    text: modelData
+                    selected: drift.choice === modelData
+                    danger: modelData === "reset" && drift.confirming
+                    enabled: !systemProc.running
+                    onClicked: {
+                      root.focusRow(slot.index)
+                      root.driftChoice = Util.mapSet(root.driftChoice, drift.entry.id, modelData)
+                      root.runSystem(drift.entry, modelData)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          Component {
+            id: optionRow
+            OptionRow {
+              option: slot.modelData.option
+              title: slot.modelData.title || ""
+              value: root.valueOf(slot.modelData)
+              pending: slot.modelData.id in root.pending
+              error: root.errors[slot.modelData.id] || ""
+              hasCursor: slot.hasCursor
+              expanded: root.expandedId === slot.modelData.id
+              choiceCursor: root.choiceCursor
+              listed: root.expandedId === slot.modelData.id ? root.choiceList : []
+              choiceFilter: root.expandedId === slot.modelData.id ? root.choiceQuery : ""
+              editing: root.editingId === slot.modelData.id
+              draft: root.draft
+
+              onSelectRequested: root.focusRow(slot.index)
+              onChangeRequested: function (picked) { root.change(slot.modelData, picked) }
+              onResetRequested: root.reset(slot.modelData)
+              onEditRequested: root.beginEdit(slot.modelData)
+              onDraftEdited: function (text) { root.draft = text }
+              onFieldLeft: if (root.editingId === slot.modelData.id) root.endEdit(true)
+              onSubmitted: root.submitEdit()
+              onExpandRequested: {
+                root.focusRow(slot.index)
+                if (root.expandedId === slot.modelData.id) root.expandedId = ""
+                else root.activate(slot.modelData)
+              }
+              onBrowseRequested: root.browse(slot.modelData)
+            }
+          }
+        }
+
+        Label {
+          anchors.centerIn: parent
+          visible: root.rows.length === 0
+          text: root.loadError ? "> FAILED" : !root.loaded ? "> LOADING" : root.query ? "> NO MATCH" : "> NO OPTIONS"
+          dim: true
         }
       }
 
       ListFade {
-        id: sectionFade
-        list: sectionList
+        id: rowFade
+        list: rowList
       }
 
       ListCursor {
-        id: sectionCursor
-        list: sectionList
+        id: rowCursor
+        list: rowList
         rowHeight: Style.row.list
       }
 
-      Item {
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.left: sectionList.right
-        anchors.leftMargin: root.barGutter + Style.spacing.xl
+      Column {
+        id: pendingBar
+        anchors.left: parent.left
         anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.queued.length > 0 || root.notice !== "" || root.systemPending
+        spacing: Style.spacing.sm
 
-        Label {
-          id: sourceLine
-          anchors.top: parent.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          bottomPadding: Style.spacing.sm
-          visible: text !== ""
-          text: root.loadError ? "x " + root.loadError : ""
-          color: Colors.urgentText
-          caption: true
-          wrapMode: Text.Wrap
-        }
-
-        FadedList {
-          id: rowList
-          anchors.top: sourceLine.visible ? sourceLine.bottom : parent.top
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.rightMargin: root.barGutter
-          anchors.bottom: pendingBar.top
-          anchors.bottomMargin: pendingBar.visible ? Style.spacing.lg : 0
-          model: root.rows
-          clip: true
-          spacing: Style.spacing.xs
-          boundsBehavior: Flickable.StopAtBounds
-          ScrollBar.vertical: ListScrollBar { list: rowList }
-          fade: rowFade
-
-          delegate: Item {
-            id: slot
-            required property var modelData
-            required property int index
-
-            readonly property bool hasCursor: root.pane === "rows" && index === root.rowIndex
-            readonly property string mark: hasCursor ? "> " : "  "
-
-            width: ListView.view.width
-            height: loader.height
-
-            Loader {
-              id: loader
-              width: parent.width
-              sourceComponent: slot.modelData.kind === "header" ? headerRow
-                : slot.modelData.kind === "check" ? checkRow
-                : ["toggle", "action", "launch"].indexOf(slot.modelData.kind) >= 0 ? labelRow
-                : slot.modelData.kind === "drift" ? driftRow : optionRow
-            }
-
-            // OptionRow draws its own
-            HudFrame { shown: slot.hasCursor && slot.modelData.kind !== "option" }
-
-            Component {
-              id: headerRow
-              PanelSectionHeader {
-                text: slot.modelData.text
-                topPadding: slot.index > 0 ? Style.spacing.lg : Math.ceil(fontSize * 0.15)
-              }
-            }
-
-            Component {
-              id: labelRow
-              // a toggle, an action and a launch share one label and value column
-              CursorFill {
-                readonly property var toggle: slot.modelData.kind === "toggle" ? slot.modelData.toggle : null
-                readonly property bool busy: toggle !== null && root.busyToggles[toggle.name] === true
-                readonly property bool switchShown: toggle !== null && Schema.toggleIsSwitch(toggle) && !busy
-                readonly property bool valueHighlighted: slot.hasCursor || labelMouse.containsMouse
-
-                implicitHeight: Style.row.list
-                enabled: toggle !== null || slot.modelData.kind === "launch" || !systemProc.running
-                opacity: enabled ? 1 : Style.emphasis.disabled
-                hasCursor: slot.hasCursor
-                hovered: labelMouse.containsMouse && enabled
-
-                Label {
-                  anchors.left: parent.left
-                  anchors.leftMargin: Style.spacing.md
-                  anchors.right: parent.switchShown ? toggleState.left : rowValue.left
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: slot.mark + (parent.toggle ? parent.toggle.label : slot.modelData.name)
-                  color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-                  font.capitalization: Font.AllUppercase
-                  font.letterSpacing: Style.labelTracking
-                  elide: Text.ElideRight
-                }
-
-                Toggle {
-                  id: toggleState
-                  visible: parent.switchShown
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  checked: parent.toggle ? parent.toggle.on : false
-                  interactive: false
-                  hasCursor: slot.hasCursor
-                }
-
-                Label {
-                  id: rowValue
-                  visible: !parent.switchShown
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  text: !parent.toggle ? slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
-                    : parent.busy ? "..." : "[" + String(parent.toggle.text).toLowerCase() + "]"
-                  color: !parent.toggle ? (parent.valueHighlighted ? Colors.foreground : Colors.textDim)
-                    : parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText
-                  caption: true
-                  font.bold: parent.toggle !== null
-                }
-
-                MouseArea {
-                  id: labelMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  cursorShape: Qt.PointingHandCursor
-                  onClicked: {
-                    root.focusRow(slot.index)
-                    if (parent.toggle) root.runToggle(parent.toggle)
-                    else if (slot.modelData.kind === "launch") root.launch(slot.modelData)
-                    else root.runSystem(slot.modelData, "")
-                  }
-                }
-              }
-            }
-
-            Component {
-              id: checkRow
-              CursorFill {
-                readonly property var check: slot.modelData
-                readonly property color levelColor: check.level === "FAIL" ? Colors.urgentText
-                  : check.level === "WARN" || check.level === "pending" || check.level === "todo" ? Colors.warnText
-                  : check.level === "ok" ? Colors.okText : Colors.accentText
-
-                implicitHeight: Math.max(Style.row.list, checkText.implicitHeight + Style.spacing.sm * 2)
-                hasCursor: slot.hasCursor
-                hovered: checkMouse.containsMouse
-
-                Label {
-                  id: checkLevel
-                  anchors.left: parent.left
-                  anchors.leftMargin: Style.spacing.md
-                  anchors.top: parent.top
-                  anchors.topMargin: Style.spacing.sm
-                  width: Math.ceil(levelColumn.advanceWidth)
-                  text: slot.mark + "[" + parent.check.level.toLowerCase() + "]"
-                  color: parent.levelColor
-                  caption: true
-                  font.bold: true
-                }
-
-                Label {
-                  id: checkText
-                  anchors.left: checkLevel.right
-                  anchors.leftMargin: Style.spacing.sm
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.top: parent.top
-                  anchors.topMargin: Style.spacing.sm
-                  text: parent.check.name + ": " + parent.check.text
-                  color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-                  wrapMode: Text.Wrap
-                }
-
-                MouseArea {
-                  id: checkMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  onClicked: root.focusRow(slot.index)
-                }
-              }
-            }
-
-            Component {
-              id: driftRow
-              CursorFill {
-                id: drift
-                readonly property var entry: slot.modelData
-                readonly property string choice: root.choiceOf(entry)
-                readonly property bool confirming: resetArm.armed && resetArm.target === entry.id
-
-                implicitHeight: driftColumn.implicitHeight + Style.spacing.sm * 2
-                hasCursor: slot.hasCursor
-                hovered: driftMouse.containsMouse
-
-                MouseArea {
-                  id: driftMouse
-                  anchors.fill: parent
-                  hoverEnabled: true
-                  onClicked: root.focusRow(slot.index)
-                }
-
-                Label {
-                  id: driftCursor
-                  anchors.left: parent.left
-                  anchors.leftMargin: Style.spacing.md
-                  anchors.top: driftColumn.top
-                  text: slot.mark
-                  color: Colors.accentText
-                }
-
-                Column {
-                  id: driftColumn
-                  anchors.left: driftCursor.right
-                  anchors.right: driftButtons.left
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.spacing.xxs
-
-                  Label {
-                    width: parent.width
-                    text: {
-                      var t = drift.entry.target
-                      var h = Paths.home
-                      return (t === h || t.indexOf(h + "/") === 0) ? "~" + t.slice(h.length) : t
-                    }
-                    color: slot.hasCursor ? Colors.menu.selectedText : Colors.menu.text
-                    elide: Text.ElideMiddle
-                  }
-
-                  Label {
-                    width: parent.width
-                    text: drift.confirming ? "> RESET?" : drift.entry.module + " :: " + drift.entry.drift
-                    color: drift.confirming ? Colors.warnText
-                      : slot.hasCursor || driftMouse.containsMouse ? Colors.menu.selectedText : Colors.textDim
-                    caption: true
-                    elide: Text.ElideRight
-                  }
-                }
-
-                Row {
-                  id: driftButtons
-                  anchors.right: parent.right
-                  anchors.rightMargin: Style.spacing.md
-                  anchors.verticalCenter: parent.verticalCenter
-                  spacing: Style.spacing.xs
-
-                  Repeater {
-                    model: Schema.driftChoices
-                    Button {
-                      required property string modelData
-                      variant: "chip"
-                      text: modelData
-                      selected: drift.choice === modelData
-                      danger: modelData === "reset" && drift.confirming
-                      enabled: !systemProc.running
-                      onClicked: {
-                        root.focusRow(slot.index)
-                        root.driftChoice = Util.mapSet(root.driftChoice, drift.entry.id, modelData)
-                        root.runSystem(drift.entry, modelData)
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            Component {
-              id: optionRow
-              OptionRow {
-                option: slot.modelData.option
-                title: slot.modelData.title || ""
-                value: root.valueOf(slot.modelData)
-                pending: slot.modelData.id in root.pending
-                error: root.errors[slot.modelData.id] || ""
-                hasCursor: slot.hasCursor
-                expanded: root.expandedId === slot.modelData.id
-                choiceCursor: root.choiceCursor
-                listed: root.expandedId === slot.modelData.id ? root.choiceList : []
-                choiceFilter: root.expandedId === slot.modelData.id ? root.choiceQuery : ""
-                editing: root.editingId === slot.modelData.id
-                draft: root.draft
-
-                onSelectRequested: root.focusRow(slot.index)
-                onChangeRequested: function (picked) { root.change(slot.modelData, picked) }
-                onResetRequested: root.reset(slot.modelData)
-                onEditRequested: root.beginEdit(slot.modelData)
-                onDraftEdited: function (text) { root.draft = text }
-                onFieldLeft: if (root.editingId === slot.modelData.id) root.endEdit(true)
-                onSubmitted: root.submitEdit()
-                onExpandRequested: {
-                  root.focusRow(slot.index)
-                  if (root.expandedId === slot.modelData.id) root.expandedId = ""
-                  else root.activate(slot.modelData)
-                }
-                onBrowseRequested: root.browse(slot.modelData)
-              }
-            }
-          }
+        Item {
+          width: parent.width
+          height: visible ? applyButton.implicitHeight : 0
+          visible: root.queued.length > 0
 
           Label {
-            anchors.centerIn: parent
-            visible: root.rows.length === 0
-            text: root.loadError ? "> FAILED" : !root.loaded ? "> LOADING" : root.query ? "> NO MATCH" : "> NO OPTIONS"
-            dim: true
-          }
-        }
-
-        ListFade {
-          id: rowFade
-          list: rowList
-        }
-
-        ListCursor {
-          id: rowCursor
-          list: rowList
-          rowHeight: Style.row.list
-        }
-
-        Column {
-          id: pendingBar
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          visible: root.queued.length > 0 || root.notice !== "" || root.systemPending
-          spacing: Style.spacing.sm
-
-          Item {
-            width: parent.width
-            height: visible ? applyButton.implicitHeight : 0
-            visible: root.queued.length > 0
-
-            Label {
-              anchors.left: parent.left
-              anchors.right: buttons.left
-              anchors.rightMargin: Style.spacing.md
-              anchors.verticalCenter: parent.verticalCenter
-              text: root.queued.length + " PENDING" + (root.queuedNeeds ? " :: " + root.queuedNeeds.toUpperCase() : "")
-              color: Colors.accent2Text
-              elide: Text.ElideRight
-            }
-
-            Row {
-              id: buttons
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.spacing.sm
-
-              Button {
-                text: "revert"
-                bordered: true
-                onClicked: root.revertQueued()
-              }
-
-              Button {
-                id: applyButton
-                text: setProc.running ? "applying" : "apply"
-                bordered: true
-                selected: true
-                onClicked: root.applyQueued()
-              }
-            }
+            anchors.left: parent.left
+            anchors.right: buttons.left
+            anchors.rightMargin: Style.spacing.md
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.queued.length + " PENDING" + (root.queuedNeeds ? " :: " + root.queuedNeeds.toUpperCase() : "")
+            color: Colors.accent2Text
+            elide: Text.ElideRight
           }
 
-          Item {
-            width: parent.width
-            height: visible ? systemApplyButton.implicitHeight : 0
-            visible: root.systemPending
+          Row {
+            id: buttons
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.spacing.sm
 
-            Label {
-              anchors.left: parent.left
-              anchors.right: systemApplyButton.left
-              anchors.rightMargin: Style.spacing.md
-              anchors.verticalCenter: parent.verticalCenter
-              text: root.systemFull ? "APPLY PENDING" : "SYSTEM PENDING"
-              color: Colors.warnText
-              elide: Text.ElideRight
+            Button {
+              text: "revert"
+              bordered: true
+              onClicked: root.revertQueued()
             }
 
             Button {
-              id: systemApplyButton
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              text: systemApplyProc.running ? "applying" : root.systemFull ? "apply" : "apply system"
+              id: applyButton
+              text: setProc.running ? "applying" : "apply"
               bordered: true
               selected: true
-              onClicked: root.applySystem()
+              onClicked: root.applyQueued()
             }
           }
+        }
+
+        Item {
+          width: parent.width
+          height: visible ? systemApplyButton.implicitHeight : 0
+          visible: root.systemPending
 
           Label {
-            width: parent.width
-            visible: root.notice !== ""
-            text: root.notice
-            color: root.noticeIsError ? Colors.urgentText : root.updateArmed ? Colors.warnText : Colors.okText
-            caption: true
-            wrapMode: Text.Wrap
+            anchors.left: parent.left
+            anchors.right: systemApplyButton.left
+            anchors.rightMargin: Style.spacing.md
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.systemFull ? "APPLY PENDING" : "SYSTEM PENDING"
+            color: Colors.warnText
+            elide: Text.ElideRight
           }
+
+          Button {
+            id: systemApplyButton
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: systemApplyProc.running ? "applying" : root.systemFull ? "apply" : "apply system"
+            bordered: true
+            selected: true
+            onClicked: root.applySystem()
+          }
+        }
+
+        Label {
+          width: parent.width
+          visible: root.notice !== ""
+          text: root.notice
+          color: root.noticeIsError ? Colors.urgentText : root.updateArmed ? Colors.warnText : Colors.okText
+          caption: true
+          wrapMode: Text.Wrap
         }
       }
     }

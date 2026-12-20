@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -74,35 +73,14 @@ BarWidget {
 
   Component.onCompleted: refresh()
 
-  // the exit code and stderr's end come in either order: the result applies once both are in
-  property int actionExitCode: 0
-  property bool actionExited: false
-  property bool actionStderrDone: false
-
-  function actionFinish() {
-    if (!actionExited || !actionStderrDone) return
-
-    if (actionExitCode !== 0) {
-      let text = actionStderr.text.trim()
-      actionErrors = Util.mapSet(actionErrors, actionDevice, text !== "" ? text : "failed (" + actionExitCode + ")")
-    }
-
-    refresh()
-  }
-
-  Process {
+  CollectedProcess {
     id: actionProc
-    stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector {
-      id: actionStderr
-      waitForEnd: true
-      onStreamFinished: { root.actionStderrDone = true; root.actionFinish() }
-    }
-    onStarted: { root.actionExited = false; root.actionStderrDone = false }
     onExited: function (exitCode) {
-      root.actionExitCode = exitCode
-      root.actionExited = true
-      root.actionFinish()
+      if (exitCode !== 0) {
+        let text = actionProc.errText.trim()
+        root.actionErrors = Util.mapSet(root.actionErrors, root.actionDevice, text !== "" ? text : "failed (" + exitCode + ")")
+      }
+      root.refresh()
     }
   }
 
@@ -186,7 +164,7 @@ BarWidget {
                 clickable: true
                 onActivated: root.openInFileManager(volume.modelData.mountpoint)
               }
-              ActionButton {
+              DriveButton {
                 visible: !volume.modelData.locked
                 text: volume.busy ? (volume.mounted ? "Unmounting" : "Mounting") : (volume.mounted ? "Unmount" : "Mount")
                 onClicked: root.act(volume.mounted ? "unmount" : "mount", volume.modelData.path)
@@ -202,7 +180,7 @@ BarWidget {
             caption: true
           }
 
-          ActionButton {
+          DriveButton {
             visible: drive.modelData.canPowerOff
             text: root.busyDevice === drive.modelData.path ? "Ejecting" : "Eject"
             onClicked: root.act("eject", drive.modelData.path)
@@ -213,7 +191,7 @@ BarWidget {
     }
   }
 
-  component ActionButton: Button {
+  component DriveButton: Button {
     variant: "action"
     focusable: true
     enabled: !actionProc.running

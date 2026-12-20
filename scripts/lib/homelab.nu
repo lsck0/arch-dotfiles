@@ -80,14 +80,17 @@ export def homelab-subnet-glob [subnet: string]: nothing -> string {
     $parsed.net | split row "." | first ($bits // $OCTET_BITS) | append "*" | str join "."
 }
 
-def field [lab: record, path: cell-path, shape: string]: nothing -> string {
-    let value = $lab | get --optional $path
-
+# value, which lab.json holds at what, as a string of the shape; anything else stops the render.
+def shape-check [value: any, what: string, shape: string]: nothing -> string {
     if ($value | describe) != "string" or not ($value =~ $shape) {
-        error make {msg: $"homelab: lab.json ($path | to nuon) is ($value | to nuon), not of the shape ($shape)"}
+        error make {msg: $"homelab: lab.json ($what) is ($value | to nuon), not of the shape ($shape)"}
     }
 
     $value
+}
+
+def field [lab: record, path: cell-path, shape: string]: nothing -> string {
+    shape-check ($lab | get --optional $path) ($path | to nuon) $shape
 }
 
 def field-port [lab: record, path: cell-path]: nothing -> int {
@@ -101,13 +104,7 @@ def field-port [lab: record, path: cell-path]: nothing -> int {
 }
 
 def field-list [values: list<any>, path: string, shape: string]: nothing -> list<string> {
-    $values | each {|value|
-        if ($value | describe) != "string" or not ($value =~ $shape) {
-            error make {msg: $"homelab: lab.json ($path) has ($value | to nuon), not of the shape ($shape)"}
-        }
-
-        $value
-    }
+    $values | each { shape-check $in $"($path) item" $shape }
 }
 
 # A field the lab is still rolling out: null while absent, else of the shape.
@@ -120,11 +117,7 @@ def builder-render [lab: record, keys: any]: nothing -> any {
     let guests = $lab.guests? | default {} | values | where { $BUILDER_ROLE in ($in.roles? | default []) }
     if ($guests | is-empty) { return null }
     if ($guests | length) > 1 { error make {msg: $"homelab: lab.json has more than one ($BUILDER_ROLE) guest"} }
-    let ip = $guests.0.ip?
-
-    if ($ip | describe) != "string" or not ($ip =~ $IPV4) {
-        error make {msg: $"homelab: lab.json's ($BUILDER_ROLE) guest has the ip ($ip | to nuon)"}
-    }
+    let ip = shape-check $guests.0.ip? $"($BUILDER_ROLE) guest ip" $IPV4
 
     let key = if ($keys | describe) =~ '^record' { $keys | get --optional $BUILDER_KEY }
 

@@ -2,7 +2,9 @@ use ../lib/log.nu [log-err]
 use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
+use ../lib/proc.nu [succeeds]
 use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
+use ../lib/network.nu [TRUSTED_NETWORK]
 # the shell's own bounded ipc call, shared with its action scripts and the wallpaper switch
 export use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [shell-call]
 
@@ -10,7 +12,6 @@ export const TOGGLES_DIR = path self .
 export const DOT = path self ../dot.nu
 const ROOT_HELPER = "/usr/local/bin/toggle-root"
 const IPC_TIMEOUT_S = 3
-const TRUSTED_NETWORK = "/run/trusted-network"
 const LOCK_BUSY_EXIT = 75
 # A flip killed mid-run leaves its lock behind; a system apply (trust network) can run this long.
 const LOCK_STALE = 5min
@@ -96,7 +97,7 @@ export def toggle-run [name: string, ...args: string]: nothing -> any {
 
 # A machine without the module has no unit: the toggle is hidden there, not offered and failing.
 export def unit-exists [unit: string]: nothing -> bool {
-    (^systemctl cat $unit | complete).exit_code == 0
+    succeeds systemctl cat $unit
 }
 
 # An option's current value, as `dot set --json` reports it.
@@ -111,6 +112,17 @@ export def trusted-links []: nothing -> list<string> {
 
 # Saved hyprland state is tagged with it, so a restarted compositor never replays the last one's.
 export def hyprland-instance []: nothing -> string { $env.HYPRLAND_INSTANCE_SIGNATURE? | default "" }
+
+# A volatile state of this compositor instance, null when none is stored or another instance stored it.
+export def session-state-get [name: string]: nothing -> any {
+    # the instance is "" outside Hyprland, so only the right end is trimmed
+    let saved = try { open --raw (state-file $name --volatile) | str trim --right } catch { "" } | split row --number 2 " "
+    if ($saved | length) == 2 and $saved.0 == (hyprland-instance) { $saved.1 }
+}
+
+export def session-state-set [name: string, value: string]: nothing -> nothing {
+    state-set $name $"(hyprland-instance) ($value)" --volatile
+}
 
 # Also pings the bar, so nothing polls; TOGGLES_QUIET=1 (a combined toggle's parts) drops only the success toast.
 export def notify [summary: string, body: string, --critical]: nothing -> nothing {
@@ -168,10 +180,11 @@ def lock-take [lock: path]: nothing -> bool {
 
     if $age > $LOCK_STALE { rm --force --recursive $lock }
 
-    (^mkdir $lock | complete).exit_code == 0
+    succeeds mkdir $lock
 }
 
 # get/on/off/toggle for a switch, one flip at a time; an on/off closure may return {said: <body>} to replace the toast.
+# A switch with `missing` fails a flip with that text while `available` says false, before on or off runs.
 export def switch-run [switch: record, action: string, --json]: nothing -> any {
     let available_get = {|| if "available" in $switch { do $switch.available } else { true } }
     let state_get = {|available| if $available and (do $switch.is-on) { "on" } else { "off" } }
@@ -216,6 +229,7 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
             }
 
             let action = if $action != toggle { $action } else if $current == on { "off" } else { "on" }
+            if "missing" in $switch and not (do $available_get) { do $fail $switch.missing $action }
             let result = try { do ($switch | get $action) } catch {|err| do $fail $err.msg $action }
             rm --force --recursive $lock
 

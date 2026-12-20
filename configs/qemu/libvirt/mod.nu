@@ -26,7 +26,7 @@ def --wrapped virsh-system [...args: string]: nothing -> any {
 }
 
 export def system [cfg: record] {
-    if (which virsh | is-empty) or $env.FORM_FACTOR? in [vm wsl] { return [] }
+    if not (command-exists virsh) or $env.FORM_FACTOR? in [vm wsl] { return [] }
     let vendor = open /proc/cpuinfo | lines | parse --regex '^vendor_id\s*:\s*(?<v>\S+)' | get --optional 0.v
     let module = $NESTED | get --optional ($vendor | default "")
 

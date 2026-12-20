@@ -283,7 +283,7 @@ def plugins-cool []: nothing -> nothing {
     if $run.exit_code != 0 or $run.stderr =~ 'E5108' { error make {msg: $"the plugin check failed: ($run.stderr | str trim)"} }
     let updates = $run.stdout | lines | where $it starts-with "dot-update " | parse "dot-update {name} {from} {to} {dir} {url}"
     let seen_file = xdg state $PLUGINS_SEEN
-    let cooled = plugins-cooled $updates (if ($seen_file | path exists) { open $seen_file } else { {} }) (date now)
+    let cooled = plugins-cooled $updates (open-or-empty $seen_file) (date now)
     mkdir ($seen_file | path dirname)
     $cooled.seen | to nuon | save --force $seen_file
     let lock = open config/lazy-lock.json

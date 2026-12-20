@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each .frag carries @label/@variants/@animated/@themed headers; any shader costs direct scanout.
 
-use lib.nu [status-record status-print notify notify-failed state-get state-set shell-call hyprland-instance]
+use lib.nu [status-record status-print notify notify-failed state-get state-set session-state-get session-state-set shell-call hyprland-instance]
 use ../lib/state.nu [xdg save-atomic]
 
 const DAMAGE_FULL = 2
@@ -122,13 +122,13 @@ def apply [entry: string, shaders: table]: nothing -> nothing {
     if $entry == off {
         load $DAMAGE_FULL ""
         # tied to the instance, so this login's off holds over a login default
-        state-set shader $"(hyprland-instance) off" --volatile
+        session-state-set shader off
         notify Shader Off
         return
     }
 
     entry-load $entry $shaders
-    state-set shader $"(hyprland-instance) ($entry)" --volatile
+    session-state-set shader $entry
     state-set shader-last $entry
     notify Shader (entry-label $entry $shaders)
 }
@@ -152,8 +152,7 @@ def "main off" [] { apply off (shaders) }
 
 # This login's shader, else the login default; power saver drops all but colorblind correction.
 def "main reapply" [] {
-    let saved = state-get shader --volatile | split row " "
-    let picked = if $saved.0 == (hyprland-instance) and ($saved | length) >= 2 { $saved.1 } else { login-default }
+    let picked = session-state-get shader | default (login-default)
 
     if $picked == null or $picked == off { return }
     if (state-get powersaver --volatile) == on and not ($picked | str starts-with $SAVER_KEEPS) { return }

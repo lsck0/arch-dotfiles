@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [DOT status-record status-print notify state-set state-file hyprland-instance option-value]
+use lib.nu [DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value]
 use ../lib/platform.nu [monitors-live]
 
 const HYPRLAND = "desktop/hyprland"
@@ -100,7 +100,7 @@ def persisted-update [changes: list<record>]: nothing -> nothing {
 def "main reapply" [] {
     let saved = [layout scale] | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
         | sort-by {|file| ls --directory $file | get 0.modified }
-        | each { open --raw $in | split row --number 2 " " } | where { $in.0 == (hyprland-instance) } | each { $in.1 }
+        | each { session-state-get ($in | path basename) } | compact
 
     # a scale expression re-enables its output: a monitor turned off (lid closed) goes off again last
     for expr in ($saved ++ ($saved | where { $in =~ 'disabled = true' })) { ^hyprctl eval $expr o> /dev/null }
@@ -121,7 +121,7 @@ def monitor-eval [kind: string, fields: record]: nothing -> nothing {
 
     if $reply.stdout !~ ok { error make {msg: $"hyprctl rejected ($expr): ($reply.stdout)($reply.stderr)"} }
 
-    state-set $"monitor-($fields.output)-($kind)" $"(hyprland-instance) ($expr)" --volatile
+    session-state-set $"monitor-($fields.output)-($kind)" $expr
 }
 
 # The monitor as it runs with some fields changed, saved as a scale: a later one replaces it.

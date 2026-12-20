@@ -161,10 +161,6 @@ const XBEL_END = "</xbel>"
 # core/nas's automount; the share is browsed there, never through a link in $HOME
 const NAS_MOUNT = "/mnt/homelab"
 
-def home [...parts: string]: nothing -> path {
-    $nu.home-dir | path join ...$parts
-}
-
 # The places panel's marks; gtk: a sidebar bookmark, which only relabels gtk's built-in dirs (Desktop is none of them).
 def places [nas: bool, projects: bool]: nothing -> list<record> {
     let h = $"file://($nu.home-dir)"
@@ -242,7 +238,7 @@ export def link [cfg: record] {
             # an app that enables its own autostart on first launch (fluxer) writes over the entry: dot writes it back
             file-text ($config | path join autostart $"($id).desktop") $entry --generated
         })
-        (if (which Hyprland | is-not-empty) {[
+        (if (command-exists Hyprland) {[
             # the portal reads its routing only at start
             (file-copy config/hyprland-portals.conf ($portals | path join hyprland-portals.conf)
                 --then (unit-restart xdg-desktop-portal.service --if-running))
@@ -250,10 +246,10 @@ export def link [cfg: record] {
             (if ($PLASMA_MENU | path exists) { files-into ($config | path join menus) config/hyprland-applications.menu })
         ]})
         # a user kde-portals.conf replaces plasma's whole file, so it repeats plasma's lines
-        (if (which startplasma-wayland | is-not-empty) { files-into $portals config/kde-portals.conf })
+        (if (command-exists startplasma-wayland) { files-into $portals config/kde-portals.conf })
         (file-text ($config | path join gtk-3.0 bookmarks) ($bookmarks | to text))
         (file-text $xbel (places-xbel $xbel $places) --generated)
-        (if (which update-desktop-database | is-not-empty) and (desktop-database-stale) {
+        (if (command-exists update-desktop-database) and (desktop-database-stale) {
             exec "desktop database" [update-desktop-database (xdg data applications)]
         })
     ]

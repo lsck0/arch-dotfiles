@@ -1,8 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const REPO = path self | path expand | path dirname --num-levels 5
-use ($REPO | path join scripts lib proc.nu) [notify]
-use ($REPO | path join scripts lib state.nu) [xdg file-trim]
+use ($REPO | path join scripts lib proc.nu) [notify notify-on-change]
+use ($REPO | path join scripts lib state.nu) [xdg]
 
 const EXIT_NO_UPDATES = 2
 
@@ -27,17 +27,11 @@ def main []: nothing -> nothing {
     let advisories = if $audit.exit_code == 0 { $audit.stdout | lines | where $it != "" } else { [] }
 
     let digest = $updates ++ ["--"] ++ $advisories | str join "\n" | hash sha256
-    let last = $state | path join last
-    if $digest == (file-trim $last) { return }
 
-    if ($updates | is-not-empty) {
+    notify-on-change ($state | path join last) $digest {
+        if ($updates | is-empty) { return true }
         let security = if ($advisories | is-empty) { "" } else { $"\nsecurity fixes for: ($advisories | str join ' ')" }
         let urgency = if ($advisories | is-empty) { "low" } else { "normal" }
-        let body = $"($updates | length) packages, dot sync installs them($security)"
-
-        # no notification daemon yet: unrecorded, so tomorrow's run tries again
-        if not (notify updates "Updates available" $body --urgency $urgency) { return }
+        notify updates "Updates available" $"($updates | length) packages, dot sync installs them($security)" --urgency $urgency
     }
-
-    $digest | save --force $last
 }

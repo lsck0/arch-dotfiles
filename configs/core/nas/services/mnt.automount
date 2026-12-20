@@ -1,11 +1,11 @@
 [Unit]
-Description=Automount NAS homelab share on access
+Description=Automount @WHAT@ on access
 DefaultDependencies=no
 Conflicts=umount.target
 Before=umount.target
 
 [Automount]
-Where=/mnt/homelab
+Where=/mnt/@NAME@
 TimeoutIdleSec=5min
 
 [Install]

@@ -52,7 +52,7 @@ export def link [cfg: record] {
         (dropin session.slice services/session-protect.slice.conf --name 10-protect.conf
             --values {MEMORY_LOW: (systemd-size $cfg.session_memory_low)})
         # a server has no notification daemon to tell
-        (if (which notify-send | is-not-empty) {
+        (if (command-exists notify-send) {
             unit-file services/oom-notify.service --values {DOTFILES: $env.DOTFILES} --enable --now
         })
     ]

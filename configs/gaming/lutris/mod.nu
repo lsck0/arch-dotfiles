@@ -25,7 +25,7 @@ export def detect [cfg: record]: nothing -> record {
 
 # Lutris writes both LogPixels keys from a game's own wine options; battle.net's cef renders blank when they differ.
 export def link [cfg: record] {
-    if (which lutris | is-empty) or $cfg.dpi == null { return [] }
+    if not (command-exists lutris) or $cfg.dpi == null { return [] }
     let config = xdg config lutris
     let dir = if ($config | path exists) { $config } else { xdg data lutris }
     let file = $dir | path join runners wine.yml

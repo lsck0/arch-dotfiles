@@ -34,23 +34,8 @@ def origin-verified [repo: path]: nothing -> nothing {
 # Fast-forwards with local edits autostashed; conflicts stop the run, the submodule is skipped without secrets.
 export def sync-pull [repo: path]: nothing -> nothing {
     sync-branch-check $repo
-
-    try { ^git -C $repo fetch --quiet --no-recurse-submodules origin } catch {
-        error make {msg: "git fetch failed: offline?"}
-    }
-
-    origin-verified $repo
-
-    try { ^git -C $repo merge --ff-only --autostash $"origin/($BRANCH)" } catch {
-        error make {msg: $"git merge --ff-only failed: ($BRANCH) diverged from origin \(git -C ($repo) pull --rebase\)"}
-    }
-
-    let conflicts = ^git -C $repo diff --name-only --diff-filter=U | lines
-
-    if ($conflicts | is-not-empty) {
-        error make {msg: $"local edits conflict with the pulled generation: ($conflicts | str join ' '); resolve them, then git stash drop"}
-    }
-
+    origin-fetch $repo
+    origin-merge $repo $"git merge --ff-only failed: ($BRANCH) diverged from origin \(git -C ($repo) pull --rebase\)"
     secrets-follow $repo
 }
 
@@ -233,7 +218,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     if $secrets_backed_up { secrets-commit $secrets ($repo | path join .gitleaks.toml) --no-verify=$no_verify }
 
     origin-fetch $repo
-    origin-merge $repo
+    origin-merge $repo (sync-diverged $repo)
     generated-refresh $repo
     # not behind --no-verify: `git add .` would put whatever a tool left in the checkout into a signed generation
     let stray = lint-stray $repo
@@ -279,7 +264,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
         ^git -C $repo stash push --quiet --include-untracked
         let stashed = (stash-top $repo) != $stash_before
 
-        try { origin-merge $repo } catch {|e|
+        try { origin-merge $repo (sync-diverged $repo) } catch {|e|
             error make {msg: $"($e.msg)\nthis machine's changes are stashed, not lost: git -C ($repo) stash pop, then dot sync again"}
         }
 
@@ -354,14 +339,16 @@ export def luks-header-sync [repo: path]: nothing -> nothing {
 }
 
 def origin-fetch [repo: path]: nothing -> nothing {
-    ^git -C $repo fetch --quiet --no-recurse-submodules origin
+    try { ^git -C $repo fetch --quiet --no-recurse-submodules origin } catch { error make {msg: "git fetch failed: offline?"} }
     origin-verified $repo
 }
 
-def origin-merge [repo: path]: nothing -> nothing {
-    if not (succeeds git -C $repo merge --ff-only --autostash $"origin/($BRANCH)") {
-        error make {msg: $"($BRANCH) diverged from origin while syncing, nothing committed: git -C ($repo) pull --rebase"}
-    }
+def sync-diverged [repo: path]: nothing -> string {
+    $"($BRANCH) diverged from origin while syncing, nothing committed: git -C ($repo) pull --rebase"
+}
+
+def origin-merge [repo: path, diverged: string]: nothing -> nothing {
+    try { ^git -C $repo merge --ff-only --autostash $"origin/($BRANCH)" } catch { error make {msg: $diverged} }
 
     # a conflicting autostash pop still exits 0 and leaves markers that `git add .` would commit
     let conflicted = ^git -C $repo diff --name-only --diff-filter=U | lines

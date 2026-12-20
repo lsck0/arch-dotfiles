@@ -3,7 +3,7 @@ use module.nu *
 export const meta = {inputs: [/usr/bin/notify-send]}
 
 export def link [cfg: record] {
-    if not (owner-unlocked) or not (platform-has homelab) or (which notify-send | is-empty) { return [] }
+    if not (owner-unlocked) or not (platform-has homelab) or not (command-exists notify-send) { return [] }
     let token = secret-path keys ntfy-desktop-token
 
     if not (secret-is-plaintext $token) {

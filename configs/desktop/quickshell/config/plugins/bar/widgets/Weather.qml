@@ -197,7 +197,9 @@ BarWidget {
       try {
         const d = JSON.parse(text())
         if (d.ok) published(d)
-      } catch (e) {}
+      } catch (e) {
+        console.warn("radar cache: " + path + ": " + e)
+      }
     }
   }
 

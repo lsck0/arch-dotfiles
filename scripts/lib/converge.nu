@@ -1,8 +1,7 @@
 # Plan and apply for native modules; the per-verb records are the one record of what a module wrote.
 
 use log.nu *
-use state.nu [state-dir state-locked path-kind nu-bin save-atomic clock-now bound-env LIB_DIR SYSTEM_STATE EXIT_PENDING]
-export use state.nu [recorded-hashes outputs-hashes]
+use state.nu [state-dir state-locked path-kind nu-bin save-atomic clock-now bound-env recorded-hashes flag LIB_DIR SYSTEM_STATE EXIT_PENDING]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
 use json.nu [json-edits-apply json-keys-restore]
 use module.nu [DECL_KEYS DECL_KINDS unit-dir]
@@ -51,7 +50,7 @@ export def unit-states [scope: string, units: list<string>]: nothing -> list<str
     # a unit systemd does not know answers on stderr only, so the batch falls back to asking each
     let batch = ^systemctl $"--($scope)" is-enabled ...$units | complete | get stdout | lines
     if ($batch | length) == ($units | length) { return $batch }
-    $units | each {|u| ^systemctl $"--($scope)" is-enabled $u | complete | get stdout | str trim | if ($in | is-empty) { "not-found" } else { $in } }
+    $units | each {|u| ^systemctl $"--($scope)" is-enabled $u | complete | get stdout | str trim | default --empty "not-found" }
 }
 
 # One external call for every path, its NUL-ended answers in order; an answer short (a path gone meanwhile) asks each.
@@ -531,8 +530,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "enable" | "mask" => {
                     # systemctl enable refuses a masked unit
                     if $a.kind == "enable" and $a.before in [masked masked-runtime] { systemctl-retry $scope unmask $a.target }
-                    let now = if ($a.decl.now? | default false) { [--now] } else { [] }
-                    systemctl-retry $scope $a.kind ...$now $a.target
+                    systemctl-retry $scope $a.kind ...(flag now ($a.decl.now? | default false)) $a.target
                     {}
                 }
                 "unmask" => { systemctl-retry $scope unmask $a.target; {} }

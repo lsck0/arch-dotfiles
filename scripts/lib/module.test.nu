@@ -149,11 +149,11 @@ def main [] {
         let build = $decls | first
 
         assert equal ($build | select kind creates key network undo) {kind: exec, creates: ($venv | path join bin python), key: "tool-mcp==1.2@2026-01-01-py3.12", network: true, undo: [rm -rf $venv]} $"mcp-uvx build: ($build | to nuon)"
-        assert equal ($build.argv | skip 3) [$venv "2026-01-01" "tool-mcp==1.2" tool_mcp tool-mcp --python "3.12"] $"mcp-uvx build argv: ($build.argv | to nuon)"
+        assert equal ($build.argv | skip 3) [$venv "2026-01-01" "" "3.12" tool_mcp "" tool-mcp "tool-mcp==1.2"] $"mcp-uvx build argv: ($build.argv | to nuon)"
         # a build that fails leaves the live venv, and so the registered command, as it was
         mkdir ($venv | path join bin)
         "live\n" | save ($venv | path join bin tool-mcp)
-        let failed = with-env {UV_OFFLINE: 1, UV_CACHE_DIR: ($dir | path join uv-cache)} { ^$build.argv.0 ...($build.argv | skip 1 | update 4 "mcp-uvx-test-absent==0") | complete }
+        let failed = with-env {UV_OFFLINE: 1, UV_CACHE_DIR: ($dir | path join uv-cache)} { ^$build.argv.0 ...($build.argv | skip 1 | each { if $in == "tool-mcp==1.2" { "mcp-uvx-test-absent==0" } else { $in } }) | complete }
         assert ($failed.exit_code != 0) "mcp-uvx build: installing a package no index has went through"
         assert equal (open --raw ($venv | path join bin tool-mcp)) "live\n" "mcp-uvx build: a failed build replaced the live venv"
         # the done check follows bin/python, so a venv whose interpreter is gone counts as not built

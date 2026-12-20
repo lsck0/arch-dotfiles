@@ -38,10 +38,6 @@ Singleton {
   readonly property int undoCountMax: 20
   readonly property var lastAction: undoStack.length > 0 ? undoStack[undoStack.length - 1] : null
   property var mutateItem: null
-  // a mutation ends once it exited and its stderr finished, in either order
-  property bool mutateExited: false
-  property int mutateExit: 0
-  property bool mutateStreamed: false
 
   // add and modify hand their text back, so the panel can put it into the input again
   signal inputFailed(string op, string uuid, string text)
@@ -56,7 +52,7 @@ Singleton {
   property var notified: ({})
   property bool notifiedReady: false
   property ProcessQueue mutateQueue: ProcessQueue {
-    onRunItem: function (item) { root.mutateItem = item; mutateProc.command = item.argv; root.mutateStart() }
+    onRunItem: function (item) { root.mutateItem = item; mutateProc.command = item.argv; mutateProc.running = true }
   }
   property var tracked: ({})
 
@@ -432,42 +428,21 @@ Singleton {
     onParsed: function (data) { root.tracked = root.buildTracked(data) }
   }
 
-  Process {
+  CollectedProcess {
     id: mutateProc
-    stderr: StdioCollector {
-      id: mutateErr
-      waitForEnd: true
-      onStreamFinished: {
-        root.mutateStreamed = true
-        root.mutateEnded()
-      }
-    }
-    onExited: function (exitCode) {
-      root.mutateExit = exitCode
-      root.mutateExited = true
-      root.mutateEnded()
-    }
+    onExited: function (exitCode) { root.mutateEnded(exitCode) }
   }
 
-  function mutateStart() {
-    mutateExited = false
-    mutateStreamed = false
-    mutateProc.running = true
-  }
-
-  function mutateEnded() {
-    if (!mutateExited || !mutateStreamed) return
-    mutateExited = false
-    var exitCode = mutateExit
+  function mutateEnded(exitCode) {
     var item = root.mutateItem
 
-    if (exitCode !== 0 && !item.retried && /database is locked/.test(String(mutateErr.text || ""))) {
+    if (exitCode !== 0 && !item.retried && /database is locked/.test(String(mutateProc.errText || ""))) {
       item.retried = true
       lockRetry.start()
       return
     }
 
-    root.mutateFinish(item, exitCode, mutateErr.text)
+    root.mutateFinish(item, exitCode, mutateProc.errText)
     timewProc.refresh()
     root.mutateQueue.done()
     if (!root.mutateQueue.running) root.refresh()
@@ -487,7 +462,7 @@ Singleton {
   Timer {
     id: lockRetry
     interval: root.lockRetryMs
-    onTriggered: root.mutateStart()
+    onTriggered: mutateProc.running = true
   }
 
   // watched, never read: the db is binary, only its change matters

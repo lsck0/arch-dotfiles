@@ -48,7 +48,7 @@ export def link [cfg: record] {
         (unit-file services/dot-theme.service)
         (unit-file services/dot-theme.path --enable --now)
         # theme verbs of later modules read colors.json now, before a fresh home's first theme switch
-        (if (which wallust | is-not-empty) {
+        (if (command-exists wallust) {
             [
                 (exec palette-stand-in [wallust cs -q -s ($dir | path join colorschemes $"($STAND_IN).json")] --creates (wal-colors-file))
                 (file-text (xdg config environment.d fzf.conf) $FZF_ENV)

@@ -1,9 +1,9 @@
 # Install from the Arch ISO or set up WSL from bootstrap/questions.nuon; unattended from BOOTSTRAP_*.
 
 use log.nu *
-use state.nu [SYSTEM_REPO LIB_DIR path-kind file-trim nu-bin text-render]
+use state.nu [SYSTEM_REPO LIB_DIR path-kind file-trim nu-bin text-render flag]
 use system.nu [system-pack system-unpack]
-use platform.nu [platform-groups-all platform-files PLATFORM_NAME_FILE PLATFORM_LOCAL_FILES]
+use platform.nu [platform-groups-all platform-files platform-options-read PLATFORM_NAME_FILE PLATFORM_LOCAL_FILES]
 use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant]
 use stage.nu [
     STAGE_KEY_FILE STAGE_ESP_MARKER STAGE_ESP_RUNNING STAGE_ESP_STOPPED STAGE_RESUME STAGE_SUDOERS_DROPIN STAGE_NEXT STAGE_REPORT
@@ -12,7 +12,7 @@ use stage.nu [
 use ../../platforms/homelab.nu [HOMELAB]
 use homelab.nu [lsck0-reachable lsck0-drop LSCK0_SECTION]
 use iso-install.nu [when-holds]
-use proc.nu [wait-until]
+use proc.nu [wait-until retry succeeds]
 
 const MIRRORLIST = "/etc/pacman.d/mirrorlist"
 const PACMAN_CONF = "/etc/pacman.conf"
@@ -131,12 +131,7 @@ def online []: nothing -> bool {
 
     let probes = [(if $mirror == null { "https://archlinux.org" } else { $mirror | str replace '$repo' core | str replace '$arch' x86_64 | $"($in)/core.db" }) https://github.com]
 
-    for attempt in 1..$NETWORK_TRIES {
-        if ($probes | all {|u| (^curl -fsI -m $NETWORK_TIMEOUT_S $u | complete).exit_code == 0 }) { return true }
-        if $attempt < $NETWORK_TRIES { sleep $NETWORK_BACKOFF }
-    }
-
-    false
+    retry $NETWORK_TRIES $NETWORK_BACKOFF { $probes | all {|u| succeeds curl -fsI -m $NETWORK_TIMEOUT_S $u } }
 }
 
 def --env tui-init []: nothing -> nothing {
@@ -172,8 +167,7 @@ def height [text: string, rows: int]: nothing -> string {
 
 def screen [title: string, kind: string, text: string, ...init: string]: nothing -> string {
     let rows = if $kind in [inputbox passwordbox] { $TUI_INPUT_ROWS } else { $TUI_BOX_ROWS }
-    let extra = if $kind == "passwordbox" { [--insecure] } else { [] }
-    dlg --title $title --no-collapse ...$extra $"--($kind)" $text (height $text $rows) (tui-width) ...$init
+    dlg --title $title --no-collapse ...(flag insecure ($kind == "passwordbox")) $"--($kind)" $text (height $text $rows) (tui-width) ...$init
 }
 
 # Asks until check holds; a refused answer stays in the box, with invalid's reason for it above the question.
@@ -183,7 +177,7 @@ def ask [check: closure, invalid: closure, label: string, text: string, default:
     mut prefill = $default
 
     loop {
-        let answer = if (tui) { screen $label inputbox $"($note)($text)" $prefill } else { input $"($label) [($default)]: " | if ($in | is-empty) { $default } else { $in } }
+        let answer = if (tui) { screen $label inputbox $"($note)($text)" $prefill } else { input $"($label) [($default)]: " | default --empty $default }
         if (do $check $answer) { return $answer }
         $note = $"(do $invalid $answer)\n\n"
         $prefill = $answer
@@ -675,7 +669,7 @@ export def answer-valid [e: record, value: string, c: record]: nothing -> bool {
         "hostname" => ($value not-in ($c.platforms | where $it != $c.platform))
         "timezone" => (timezone-known $value)
         "locale" => ($value in (open --raw /etc/locale.gen | lines | each { str replace --regex '^#' '' | split row " " | first }))
-        "keymap" => ((^loadkeys $value | complete).exit_code == 0)
+        "keymap" => (succeeds loadkeys $value)
         _ => true
     }
 }
@@ -737,7 +731,7 @@ def answer-keymap [m: record, e: record, c: record]: nothing -> string {
     let valid = {|k| answer-valid $e $k $c }
     let invalid = {|k| answer-invalid-text $m $e $k $c }
     let given = env-or $e.env
-    let preset = $env.BOOTSTRAP_KEYMAP_DEFAULT? | default "" | if ($in | is-empty) { $e.default } else { $in }
+    let preset = $env.BOOTSTRAP_KEYMAP_DEFAULT? | default --empty $e.default
     let listed = $preset in $e.options.value
 
     let keymap = if ($given | is-not-empty) { $given } else if not (tui) { ask $valid $invalid $e.other.title "" $preset } else {
@@ -829,7 +823,7 @@ def stage-in-progress [disk: string]: nothing -> string {
     let dir = mktemp --directory
 
     let found = $esps | each {|p|
-        if (^mount -o ro $p $dir | complete).exit_code != 0 { return "" }
+        if not (succeeds mount -o ro $p $dir) { return "" }
         let state = stage-marker-state ($dir | path join ($STAGE_ESP_MARKER | path basename))
         ^umount $dir | complete | ignore
         $state
@@ -872,7 +866,7 @@ def answer-disk [m: record, e: record, c: record]: nothing -> record {
         input (text-fill $e.plain {choices: $disks})
     }
 
-    if (path-kind $disk) == "" or (^test -b $disk | complete).exit_code != 0 { die (text-fill $e.invalid {value: $disk}) }
+    if (path-kind $disk) == "" or not (succeeds test -b $disk) { die (text-fill $e.invalid {value: $disk}) }
     if (^lsblk -dno TYPE $disk | complete | get stdout | str trim) != "disk" { die (text-fill $e.invalid_part {value: $disk}) }
 
     if (assume) and (env-or BOOTSTRAP_REINSTALL) != "1" {
@@ -921,14 +915,13 @@ def step-platform-load [q: record, c: record]: nothing -> record {
 
         if ($p.hostname? | is-empty) { die $"($file) sets no hostname" }
         let all = platform-groups-all $c.repo
-        let options = $c.repo | path join platforms $"($c.platform).options.nuon" | if ($in | path exists) { open $in } else { {} }
+        let options = platform-options-read $c.repo $c.platform
         let secure_boot = if ($options | get --optional $SBCTL_MODULE | get --optional enable) == false { "off" } else if ($p.facts?.secure_boot_own_keys? | default false) { "own" } else { "microsoft" }
 
         $c | merge {hostname: $p.hostname, groups: ($p.groups? | default $all), form_factor: ($p.form_factor? | default ""), homelab: ($p.facts?.homelab? | default false), secure_boot: $secure_boot, options: $options}
     } else if $c.server {
         let template = $c.repo | path join platforms $"($SERVER).nuon"
-        let options = $template | path parse | $"($in.parent)/($in.stem).options.nuon"
-        $c | merge {form_factor: $SERVER, groups: (open $template | get groups), options: (if ($options | path exists) { open $options } else { {} })}
+        $c | merge {form_factor: $SERVER, groups: (open $template | get groups), options: (platform-options-read $c.repo $SERVER)}
     } else if $c.host_wsl { $c | merge {form_factor: "wsl"} } else { $c }
 
     let machine_wsl = $c.form_factor == "wsl"
@@ -1209,7 +1202,7 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         let ucode = if (open --raw /proc/cpuinfo | str contains GenuineIntel) { "intel-ucode" } else { "amd-ucode" }
         let base = $HOMELAB_MIRROR | split row '$' | first
 
-        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (^curl -fs -m $MIRROR_PROBE_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE | complete).exit_code == 0 {
+        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (succeeds curl -fs -m $MIRROR_PROBE_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE) {
             $"Server = ($HOMELAB_MIRROR)\n(open --raw $MIRRORLIST)" | save --force $MIRRORLIST
         }
 

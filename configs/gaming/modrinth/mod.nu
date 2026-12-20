@@ -29,7 +29,7 @@ def modrinth-running [data: path]: nothing -> bool {
 }
 
 export def link [cfg: record] {
-    if (which modrinth-app | is-empty) { return [] }
+    if not (command-exists modrinth-app) { return [] }
     let p = paths
     let busy = modrinth-running $p.data
     let relocate = (profile-has secrets) and (platform-has homelab) and ($p.saves | path exists) and not $busy and (unlinked $p | is-not-empty)
@@ -62,7 +62,7 @@ def logins [db: string]: nothing -> record {
 
 export def backup [cfg: record]: nothing -> nothing {
     let p = paths
-    if (which modrinth-app | is-empty) or not ($p.db | path exists) { return }
+    if not (command-exists modrinth-app) or not ($p.db | path exists) { return }
     secret-seed-guard $p.data $p.seed
     let live = logins $"file:($p.db)?mode=ro"
     if $live.exit_code == 0 and $live == (logins $"file:($p.saved)?immutable=1") { return }

@@ -17,7 +17,7 @@ def --wrapped gh-owner [...args: string] {
 
 export def link [cfg: record] {
     let token = token-file
-    if (which gh | is-empty) or not (secret-is-plaintext $token) or (open --raw $token) !~ $TOKEN_SHAPE { return [] }
+    if not (command-exists gh) or not (secret-is-plaintext $token) or (open --raw $token) !~ $TOKEN_SHAPE { return [] }
     step gh-login --network --creates (xdg config $HOSTS)
 }
 

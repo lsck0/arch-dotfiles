@@ -26,6 +26,13 @@ const APPROVAL_DIR = "@APPROVAL_DIR@"
 const APPROVAL_MINUTES = "@APPROVAL_MINUTES@"
 # ps reports the process age in whole seconds
 const APPROVAL_MARGIN = 5sec
+# socket-activated model servers, the socket first: on starts it, off stops every unit, or the next request starts it
+# again; runtime only: llm/vllm and llm/ollama declare the socket enabled, so a disable here would be undone by the
+# next apply
+const MODEL_SERVERS = {
+    vllm: [vllm.socket vllm-proxy.service vllm.service]
+    ollama: [ollama.socket ollama.service]
+}
 
 def usage []: nothing -> nothing {
     print -e ([
@@ -258,19 +265,12 @@ def main [...args: string] {
                 }
             }
         }
-        # runtime only: llm/vllm declares the socket enabled, so a disable here would be undone by the next apply
-        [2, "vllm"] => {
+        [2, $server] if $server in $MODEL_SERVERS => {
+            let units = $MODEL_SERVERS | get $server
+
             match $args.1 {
-                on => { ^systemctl start vllm.socket }
-                off => { ^systemctl stop vllm.socket vllm-proxy.service vllm.service }
-                _ => { usage }
-            }
-        }
-        # socket-activated like vllm: off has to take the socket too, or the next request starts it again
-        [2, "ollama"] => {
-            match $args.1 {
-                on => { ^systemctl start ollama.socket }
-                off => { ^systemctl stop ollama.socket ollama.service }
+                on => { ^systemctl start $units.0 }
+                off => { ^systemctl stop ...$units }
                 _ => { usage }
             }
         }

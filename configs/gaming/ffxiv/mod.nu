@@ -40,7 +40,7 @@ def paths []: nothing -> record {
 export def link [cfg: record] {
     let p = paths
     let launcher = if $cfg.mangohud { desktop-exec XIVLauncher.desktop xivlauncher-core --env-vars {MANGOHUD: "1"} }
-    if (which xivlauncher-core | is-empty) { return $launcher }
+    if not (command-exists xivlauncher-core) { return $launcher }
     [$launcher (game-decls $p) (dalamud-decls $p)]
 }
 

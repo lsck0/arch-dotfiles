@@ -1,8 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 # Hear the stream mix: stream-track inputs monitor, app-loopback mutes the per-app paths.
 
-use lib.nu [switch-run state-get state-set state-clear failure-raise]
-use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu [config-read socket-open socket-identify request]
+use lib.nu [switch-run state-get state-set state-clear failure-raise toggle-log-err]
+use ../lib/proc.nu [succeeds]
+use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu [request]
+use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu
 
 const STATE = "obs-listen"
 const LISTEN_KEY = "dot.obs-listen"
@@ -13,11 +15,8 @@ const MONITOR_AND_OUTPUT = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
 const FOR_ME_SUFFIX = " For Me"
 
 def obs-connect []: nothing -> int {
-    let config = config-read
-    if $config == null { error make {msg: "obs-websocket disabled"} }
-    let socket = socket-open $config.port
-    socket-identify $socket $config.password
-
+    let socket = obs-status obs-connect
+    if $socket == null { error make {msg: "obs-websocket disabled or refused the connection"} }
     $socket
 }
 
@@ -72,7 +71,9 @@ def listen-set [on: bool]: nothing -> nothing {
         state-clear $STATE
     }
 
-    let socket = try { obs-connect } catch { return }
+    # OBS closed: its monitors catch up through reconcile once the bar sees it connect
+    if not (succeeds pgrep -x obs) { return }
+    let socket = try { obs-connect } catch {|e| toggle-log-err $"monitors left as they were: ($e.msg)"; return }
     monitor-sync $socket $on
     job kill $socket
 }

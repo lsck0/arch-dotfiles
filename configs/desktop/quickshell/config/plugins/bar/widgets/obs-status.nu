@@ -110,6 +110,14 @@ export def socket-identify [socket: int, password: string]: nothing -> nothing {
     if $reply.op != $OP_IDENTIFIED { error make {msg: "identify rejected"} }
 }
 
+# An identified socket, null while obs-websocket is disabled, away or refuses it.
+export def obs-connect []: nothing -> any {
+    let config = config-read
+    if $config == null { return null }
+    let socket = socket-open $config.port
+    try { socket-identify $socket $config.password; $socket } catch { try { job kill $socket }; null }
+}
+
 def round-to [digits: int]: any -> float { default 0 | into float | math round --precision $digits }
 
 def timecode-seconds []: any -> int {

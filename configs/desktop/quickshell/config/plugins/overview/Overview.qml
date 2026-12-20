@@ -37,7 +37,7 @@ Item {
     root.selectedIndex = Math.max(0, list.findIndex(function (w) { return w.id === active }))
     pointerGate.reset()
     root.opened = true
-    Qt.callLater(function () { keyCatcher.forceActiveFocus() })
+    Qt.callLater(panel.focusKeys)
     Hyprland.dispatch("hl.dsp.submap(\"overview\")")
   }
 
@@ -128,25 +128,19 @@ Item {
     cardHeight: grid.implicitHeight + Style.spacing.xl * 2 + chromeHeight
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-      Keys.priority: Keys.BeforeItem
-      Keys.onPressed: function (event) {
-        if (event.key === Qt.Key_Escape) root.close()
-        else if (event.key === Qt.Key_Left) root.move(-1)
-        else if (event.key === Qt.Key_Right) root.move(1)
-        else if (event.key === Qt.Key_Up) root.move(-panel.columns)
-        else if (event.key === Qt.Key_Down) root.move(panel.columns)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.commit()
-        else if (event.key === Qt.Key_Tab) root.cycle(1)
-        else if (event.key === Qt.Key_Backtab) root.cycle(-1)
-        else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) root.focusAndClose(event.key - Qt.Key_0)
-        else if (event.key === Qt.Key_0) root.focusAndClose(10)
-        else return
-        event.accepted = true
-      }
+    onKeyPressed: function (event) {
+      if (event.key === Qt.Key_Escape) root.close()
+      else if (event.key === Qt.Key_Left) root.move(-1)
+      else if (event.key === Qt.Key_Right) root.move(1)
+      else if (event.key === Qt.Key_Up) root.move(-panel.columns)
+      else if (event.key === Qt.Key_Down) root.move(panel.columns)
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.commit()
+      else if (event.key === Qt.Key_Tab) root.cycle(1)
+      else if (event.key === Qt.Key_Backtab) root.cycle(-1)
+      else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) root.focusAndClose(event.key - Qt.Key_0)
+      else if (event.key === Qt.Key_0) root.focusAndClose(10)
+      else return
+      event.accepted = true
     }
 
     Grid {

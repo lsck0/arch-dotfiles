@@ -40,7 +40,7 @@ Item {
     root.opened = true
 
     Qt.callLater(function() {
-      if (root.opened) keyCatcher.forceActiveFocus()
+      if (root.opened) panel.focusKeys()
     })
   }
 
@@ -164,6 +164,7 @@ Item {
   }
 
   OverlayCard {
+    id: panel
     open: root.opened
     name: "wifiqr"
     title: root.ssid || "wi-fi"
@@ -174,14 +175,11 @@ Item {
     cardHeight: qrContent.implicitHeight + chromeHeight
     onDismissed: root.close()
 
-    Item {
-      id: keyCatcher
-      anchors.fill: parent
-      focus: true
-      Keys.onEscapePressed: root.close()
-      Keys.onReturnPressed: root.passwordKey()
-      Keys.onEnterPressed: root.passwordKey()
-      Keys.onSpacePressed: root.passwordKey()
+    onKeyPressed: function(event) {
+      if (event.key === Qt.Key_Escape) root.close()
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) root.passwordKey()
+      else return
+      event.accepted = true
     }
 
     ColumnLayout {

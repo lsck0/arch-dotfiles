@@ -44,7 +44,7 @@ systemctl is-active -q fw-inbound.service fw-lockdown.service || systemctl start
 
 export def system [cfg: record] {
     # nft also arrives under wsl as docker's dependency, where windows owns the firewall
-    if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if not (command-exists nft) or $env.FORM_FACTOR? == "wsl" { return [] }
 
     if not ($cfg.ssh_knock_window =~ $NFT_DURATION) {
         error make {msg: $"nftables: ssh_knock_window ($cfg.ssh_knock_window) is not an nft duration"}
@@ -107,7 +107,7 @@ export def system [cfg: record] {
 # --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone;
 # without --backend-user the proxy is an owner's user service, which the owners' rule already lets through.
 export def devtools-guard [name: string, port: int, --backend: int, --backend-user: string]: nothing -> any {
-    if (which nft | is-empty) or $env.FORM_FACTOR? == "wsl" { return null }
+    if not (command-exists nft) or $env.FORM_FACTOR? == "wsl" { return null }
     let ports = [$port $backend] | compact | str join ", "
     let proxy = if $backend == null or $backend_user == null { "" } else {
         if $backend_user !~ '^[a-z_][a-z0-9_-]*$' {

@@ -29,17 +29,17 @@ export def link [cfg: record] {
     let config = xdg config
     [
         # aseprite's own skin, not a toolkit's: its built-in dark one sits with the desktop
-        (if (which aseprite | is-not-empty) {
+        (if (command-exists aseprite) {
             ini-merge ($config | path join aseprite aseprite.ini) {theme: {selected: "default-dark"}}
         })
         # 0 is the system style, which the kde platform theme paints in the palette; tiled's own style ignores it
-        (if (which tiled | is-not-empty) {
+        (if (command-exists tiled) {
             ini-merge ($config | path join mapeditor.org tiled.conf) {Interface: {ApplicationStyle: "0"}}
         })
-        (if (which kdenlive | is-not-empty) {
+        (if (command-exists kdenlive) {
             ini-merge ($config | path join kdenliverc) {startup: {showWelcome: "false"}}
         })
-        (if (which famistudio | is-not-empty) {
+        (if (command-exists famistudio) {
             let ini = $config | path join FamiStudio FamiStudio.ini
             [
                 (ini-merge $ini {General: {Version: $FAMISTUDIO_SETTINGS_VERSION}} --missing-only)
@@ -47,18 +47,18 @@ export def link [cfg: record] {
                 (desktop-override famistudio.desktop { desktop-set {Version: "1.5", Categories: "AudioVideo;Audio;"} })
             ]
         })
-        (if (which rawtherapee-cli | is-not-empty) {
+        (if (command-exists rawtherapee-cli) {
             # -v exits 255
             let version = ^rawtherapee-cli -v | complete | get stdout | parse --regex 'version (?<v>[^,]+),' | get --optional 0.v
             if $version != null {
                 ini-merge ($config | path join RawTherapee options) {General: {Version: $version}}
             }
         })
-        (if (which kritarunner | is-not-empty) {
+        (if (command-exists kritarunner) {
             step krita-resource-db --creates (krita-data-dir | path join resourcecache.sqlite)
         })
-        (if (which gimp | is-not-empty) { gimp-decls })
-        (if (which lmms | is-not-empty) {
+        (if (command-exists gimp) { gimp-decls })
+        (if (command-exists lmms) {
             let workdir = user-dir DOCUMENTS | path join lmms
             [
                 (exec lmms-workdir [mkdir -p $workdir] --creates $workdir)

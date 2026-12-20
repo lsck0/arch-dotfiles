@@ -46,12 +46,7 @@ def auth-insert [lines: list<string>, line: string, before: string = $SYSTEM_AUT
 }
 
 export def system [cfg: record] {
-    # validated first, a broken drop-in locks every admin out
-    for dropin in $SUDOERS_DROPINS {
-        if (^visudo -cf $"config/($dropin)" | complete).exit_code != 0 { error make {msg: $"sudo: ($dropin) does not parse"} }
-    }
-
-    let sudoers = $SUDOERS_DROPINS | each {|dropin| file-copy $"config/($dropin)" $"/etc/sudoers.d/($dropin)" --mode 440 }
+    let sudoers = $SUDOERS_DROPINS | each {|dropin| sudoers-dropin $"config/($dropin)" $dropin }
 
     # WSLg is graphical too, so dot's root-runner can pick pkexec there
     let entry = $SYSTEM_REPO | path join $ENTRY
@@ -99,7 +94,7 @@ export def human-logins []: nothing -> list<string> {
 def has-fprint []: nothing -> bool {
     if not ($FPRINT_MODULE | path exists) { return false }
     if (unit-installed python3-validity.service) and (validity-sensor-ids | is-not-empty) { return true }
-    if (which fprintd-list | is-empty) { return false }
+    if not (command-exists fprintd-list) { return false }
 
     human-logins | any {|name| ^fprintd-list $name | complete | get stdout | str contains "Fingerprints for user" }
 }

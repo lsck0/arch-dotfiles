@@ -101,7 +101,7 @@ def main [dir?: path]: nothing -> nothing {
     let pad = $repos.name | each { str length } | append 0 | math max
     let failed = $repos | par-each --threads ($env.GIT_SYNC_JOBS? | default $JOBS_DEFAULT | into int) {|repo|
         let bare = $repo.kind == bare
-        let statuses = sync-one $repo.dir $bare | if ($in | is-empty) { ["UP TO DATE"] } else { $in }
+        let statuses = sync-one $repo.dir $bare | default --empty ["UP TO DATE"]
         print $"($repo.name | fill -w $pad)  ($statuses | str join ', ')(if $bare { '  (bare)' } else { '' })"
         $statuses | any { str ends-with " FAILED" }
     } | any { $in }

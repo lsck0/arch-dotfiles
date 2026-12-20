@@ -1,8 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const REPO = path self | path expand | path dirname --num-levels 5
-use ($REPO | path join scripts lib proc.nu) [notify]
-use ($REPO | path join scripts lib state.nu) [xdg file-trim]
+use ($REPO | path join scripts lib proc.nu) [notify notify-on-change]
+use ($REPO | path join scripts lib state.nu) [xdg]
 
 const DOT = $REPO | path join scripts dot.nu
 const SHOWN_LINES = 5
@@ -19,15 +19,10 @@ def main []: nothing -> nothing {
     # pending work (an apply, a reboot, packages) is no finding: the next sync clears it; a crash's empty output fails here
     let findings = $run.stdout | from json | get checks | where level == FAIL and not pending | each { $"($in.check): ($in.text)" }
     let digest = $findings | str replace --all --regex '[0-9]+' N | str join "\n" | hash sha256
-    let notified = $state | path join notified
-    if $digest == (file-trim $notified) { return }
 
-    if ($findings | is-not-empty) {
+    notify-on-change ($state | path join notified) $digest {
+        if ($findings | is-empty) { return true }
         let body = $findings | first $SHOWN_LINES | str substring 0..<$SHOWN_WIDTH | append "dot status shows them all"
-        let title = $"Doctor: ($findings | length) findings"
-        # no notification daemon yet: unrecorded, so the next run tries again
-        if not (notify doctor $title ($body | str join "\n")) { return }
+        notify doctor $"Doctor: ($findings | length) findings" ($body | str join "\n")
     }
-
-    $digest | save --force $notified
 }

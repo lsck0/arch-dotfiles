@@ -2,7 +2,7 @@
 
 use ../../../../scripts/lib/profile.nu [profile-load]
 use ../../../../scripts/lib/secrets.nu [secret-is-plaintext secrets-wanted secrets-keys-chmod]
-use ../../../../scripts/lib/state.nu [SECRETS_ISSUE]
+use ../../../../scripts/lib/state.nu [SECRETS_ISSUE tmp-dir-run]
 
 const REPO = path self ../../../..
 const KEY_DIR = path self ../config
@@ -141,18 +141,18 @@ def card-has-pgp []: nothing -> bool {
 }
 
 def pgp-to-card []: nothing -> nothing {
-    let home = mktemp --directory
-    "disable-ccid\npcsc-shared\n" | save ($home | path join scdaemon.conf)
+    tmp-dir-run {|home|
+        "disable-ccid\npcsc-shared\n" | save ($home | path join scdaemon.conf)
 
-    try {
-        ^gpg --homedir $home --import ($SECRETS | path join keys pgp/private.asc)
-        print "gpg prompt: keytocard -> 1 (signature), key 1, keytocard -> 2 (encryption), save"
-        # gpg exits non-zero after a quit without save although keytocard already wrote the card
-        do { ^gpg --homedir $home --edit-key (fingerprint) } | complete | ignore
-    }
+        try {
+            ^gpg --homedir $home --import ($SECRETS | path join keys pgp/private.asc)
+            print "gpg prompt: keytocard -> 1 (signature), key 1, keytocard -> 2 (encryption), save"
+            # gpg exits non-zero after a quit without save although keytocard already wrote the card
+            do { ^gpg --homedir $home --edit-key (fingerprint) } | complete | ignore
+        }
 
-    ^gpgconf --homedir $home --kill all
-    rm --recursive --force $home
+        ^gpgconf --homedir $home --kill all
+    } | ignore
 }
 
 def init-step [step: string, sn: string]: nothing -> nothing {

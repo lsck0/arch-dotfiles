@@ -118,19 +118,11 @@ def pomodoro-config [cfg: record]: nothing -> record {
     json-generated pomodoro.json ($config | insert bounds $bounds | insert options $POMODORO_OPTIONS)
 }
 
-def clipboard-config [cfg: record]: nothing -> record {
-    json-generated clipboard.json {max_age_h: $cfg.clipboard_history_max_age_h}
-}
-
 def bar-config [cfg: record]: nothing -> record {
     json-generated bar.json {
         bar: {left: $cfg.bar_left, center: $cfg.bar_center, right: $cfg.bar_right}
         barSecondary: {left: $cfg.bar_secondary_left, center: $cfg.bar_secondary_center, right: $cfg.bar_secondary_right}
     }
-}
-
-def notify-config [cfg: record]: nothing -> record {
-    json-generated notify.json {low_s: $cfg.notification_low_s, normal_s: $cfg.notification_normal_s, max_s: $cfg.notification_max_s, history: $cfg.notification_history_max}
 }
 
 # the shell's other options in one file: QML reads it through the Prefs singleton, the nu helpers open it
@@ -146,6 +138,11 @@ def prefs-config [cfg: record]: nothing -> record {
         lockNotifications: $cfg.lock_show_notifications
         sounds: $cfg.sounds
         notificationPosition: $cfg.notification_position
+        notificationLowSeconds: $cfg.notification_low_s
+        notificationNormalSeconds: $cfg.notification_normal_s
+        notificationMaxSeconds: $cfg.notification_max_s
+        notificationHistoryMax: $cfg.notification_history_max
+        clipboardMaxAgeHours: $cfg.clipboard_history_max_age_h
         weatherUnits: $cfg.weather_units
         weatherSources: $cfg.weather_location_sources
         clockZones: $cfg.clock_zones
@@ -229,7 +226,7 @@ def restart-reason []: nothing -> string {
 
 # the generated json beside the tree, written by link and on a live option change
 def generated [cfg: record]: nothing -> list {
-    [(pomodoro-config $cfg) (clipboard-config $cfg) (bar-config $cfg) (notify-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
+    [(pomodoro-config $cfg) (bar-config $cfg) (prefs-config $cfg) (theme-config $cfg)]
 }
 
 export def link [cfg: record] {

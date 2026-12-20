@@ -1,5 +1,5 @@
 [Unit]
-Description=Sort the pacman mirrorlist with ghostmirror
+Description=@DESCRIPTION@
 # offline, the probe fails and the run is retried the same day instead of at the next period
 Wants=network-online.target
 After=network-online.target
@@ -11,7 +11,7 @@ Type=oneshot
 Restart=on-failure
 RestartSec=30min
 ExecStartPre=/usr/bin/curl -sfI --max-time 10 -o /dev/null https://archlinux.org/mirrorlist/all/
-ExecStart=/usr/local/bin/mirrorlist-update sort
+ExecStart=/usr/local/bin/mirrorlist-update @MODE@
 ProtectSystem=strict
 ReadWritePaths=/etc/pacman.d
 ProtectHome=yes

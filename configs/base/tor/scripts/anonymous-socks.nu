@@ -1,6 +1,6 @@
 # Pool of isolated tor SOCKS ports on lo for toggle-anonymous-socks.
 
-use ../../../../scripts/lib/state.nu [unit-active xdg]
+use ../../../../scripts/lib/state.nu [admin unit-active xdg]
 
 # each overridable as ANONYMOUS_SOCKS_<KEY>, in the env or in ~/.config/anonymous-socks/config
 const DEFAULTS = {
@@ -64,7 +64,7 @@ def is-up [s: record]: nothing -> bool {
 
 # Refuses a non-admin before pkexec reaches polkit, so the bar never shows a password prompt.
 def root-netfilter [...args: string]: nothing -> nothing {
-    if not (^id -nG | complete | get stdout | str trim | split row " " | any { $in == wheel }) { error make {msg: "the netfilter guard needs an admin"} }
+    if not (admin) { error make {msg: "the netfilter guard needs an admin"} }
     ^pkexec $TOGGLE_ROOT anonsocks ...$args
 }
 

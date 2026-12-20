@@ -7,12 +7,8 @@ def main [action: string = "toggle", --json] {
         label: vLLM
         available: {|| unit-exists vllm.socket }
         is-on: {|| unit-active vllm.socket }
-        on: {||
-            if not (unit-exists vllm.socket) {
-                error make {msg: "vllm is not installed: dot apply sets it up through llm/vllm, on a ROCm GPU only"}
-            }
-            root-run vllm on
-        }
+        missing: "vllm is not installed: dot apply sets it up through llm/vllm, on a ROCm GPU only"
+        on: {|| root-run vllm on }
         off: {|| root-run vllm off }
     } $action --json=$json
 }

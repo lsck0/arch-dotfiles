@@ -3,11 +3,12 @@
 
 const REPO = "@DOTFILES@"
 use secrets.nu [secret-is-plaintext]
+# resolved against -I, the checkout's scripts/lib
+use ../../configs/base/ssh/scripts/wake.nu [knock-open]
 
 const KNOCK = [@KNOCK@]
 const PORT = "@PORT@"
 const SSH_DEFAULT_PORT = "22"
-const PROBE_TIMEOUT_S = 2
 const KNOCK_TRIES = 5
 
 # Knock, then ssh to [user@]<host> on the hidden port; the remaining arguments go to ssh.
@@ -23,10 +24,7 @@ def --wrapped main [target, ...args]: nothing -> nothing {
     let own_port = $config | where key == port | get 0.value
     let port = if $own_port == $SSH_DEFAULT_PORT { $PORT } else { $own_port }
 
-    for _ in 1..$KNOCK_TRIES {
-        ^knock -4 $host ...($KNOCK | each { into string })
-        if (do { ^nc -4 -z -w $PROBE_TIMEOUT_S $host $port } | complete).exit_code == 0 { break }
-    }
+    knock-open {host: $host, knock: $KNOCK, port: ($port | into int)} $KNOCK_TRIES | ignore
 
     let keys = [($REPO | path join configs secrets keys ssh/private.asc) ($nu.home-dir | path join .ssh id_ed25519_sk)]
         | where { secret-is-plaintext $in }

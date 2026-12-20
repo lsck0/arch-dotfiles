@@ -2,7 +2,7 @@
 
 const REPO = path self ../..
 use log.nu *
-use state.nu [SYSTEM_REPO save-atomic admin]
+use state.nu [SYSTEM_REPO save-atomic admin flag]
 use system.nu [ENTRY]
 use cli.nu [root-runner]
 use options.nu [OPTION_ENABLE ROOT_OPTIONS_DIR options-schema option-target-parse option-store-check options-file-set]
@@ -170,7 +170,7 @@ def root-unsettable [file: any]: nothing -> string {
 # Stores target through root's copy (system-apply.nu set), behind sudo or pkexec's prompt.
 def root-set [target: string, value: any, default: bool]: nothing -> nothing {
     let runner = root-runner
-    let argv = [($SYSTEM_REPO | path join $ENTRY) set $target] ++ (if $default { [--default] } else { [] })
+    let argv = [($SYSTEM_REPO | path join $ENTRY) set $target] ++ (flag default $default)
     # the value goes on stdin: nu refuses a bare true, false, null or -5 in argv before root's main runs
     let ran = $value | to json --raw | ^$runner ...$argv | complete
 

@@ -30,6 +30,17 @@ export def guard-hook []: record -> bool {
     [$in] ++ ($in.hooks? | default []) | any { $in.command? | default "" | str contains agent-guard }
 }
 
+# Every event's entries other tools put there, then wanted's (the guard's, {} while it is missing); an event left empty
+# is dropped.
+export def guard-hooks-merge [current: record, wanted: record]: nothing -> record {
+    $current | columns | append ($wanted | columns) | uniq | each {|event|
+        let entries = $current | get --optional $event | default []
+            | where { not ($in | guard-hook) }
+            | append ($wanted | get --optional $event | default [])
+        if ($entries | is-empty) { null } else { {$event: $entries} }
+    } | into record
+}
+
 export def link [cfg: record] {
     let dir = xdg config idle-guards
     [

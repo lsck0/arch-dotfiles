@@ -15,7 +15,7 @@ const ZAPZAP_SEEN = {
 }
 # electron picks its secret store from XDG_CURRENT_DESKTOP, which hyprland is not: without the store named it falls
 # back to the basic one, the database key in plain config.json
-const ELECTRON_SECRET_STORE = [--password-store=gnome-libsecret]
+export const ELECTRON_SECRET_STORE = [--password-store=gnome-libsecret]
 
 export def link [cfg: record] {
     [

@@ -48,7 +48,12 @@ Item {
 
     onLoaded: {
       var parsed
-      try { parsed = JSON.parse(text()) } catch (e) { parsed = [] }
+      try {
+        parsed = JSON.parse(text())
+      } catch (e) {
+        console.warn("desktop quotes: " + root.quotesPath + ": " + e)
+        parsed = []
+      }
       root.customQuotes = Quotes.fromList(parsed)
     }
 

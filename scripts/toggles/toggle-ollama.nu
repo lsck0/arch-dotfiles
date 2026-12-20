@@ -7,6 +7,7 @@ def main [action: string = "toggle", --json] {
         label: Ollama
         available: {|| unit-exists ollama.socket }
         is-on: {|| unit-active ollama.socket }
+        missing: "ollama is not installed: dot apply sets it up through llm/ollama"
         on: {|| root-run ollama on }
         off: {|| root-run ollama off }
     } $action --json=$json

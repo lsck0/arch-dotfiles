@@ -9,7 +9,7 @@ use cause.nu [failures-group names-shown ONLINE_ESCAPE SYSTEM_FIX]
 use platform.nu [platform-load]
 use options.nu [ROOT_OPTIONS_DIR]
 use run.nu [log-tee-argv]
-use proc.nu [succeeds]
+use proc.nu [succeeds retry]
 use online.nu [network-offline offline-escape]
 use pipeline.nu [pending-recorded pending-network]
 use usage.nu [counted]
@@ -126,12 +126,7 @@ export def stage-sudoers [user: string]: nothing -> string {
 
 # disarm, retried: a device busy for a moment is no reason to keep the key
 def disarm-retried []: nothing -> bool {
-    for attempt in 1..$DISARM_TRIES {
-        if (disarm) { return true }
-        if $attempt < $DISARM_TRIES { sleep $DISARM_BACKOFF }
-    }
-
-    false
+    retry $DISARM_TRIES $DISARM_BACKOFF { disarm }
 }
 
 # What follows a stage: config once any install pass went through, else install again, or the stop past the max.
