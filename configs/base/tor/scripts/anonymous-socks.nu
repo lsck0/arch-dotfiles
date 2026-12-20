@@ -153,7 +153,7 @@ def start [s: record]: nothing -> nothing {
     try {
         ^systemctl --user start $SLICE
         root-netfilter egress-on
-    } catch { error make {msg: "egress guard failed, not starting"} }
+    } catch {|e| error make {msg: $"egress guard failed, not starting: ($e.msg)"} }
 
     mkdir $s.DATADIR
     chmod 700 $s.DATADIR

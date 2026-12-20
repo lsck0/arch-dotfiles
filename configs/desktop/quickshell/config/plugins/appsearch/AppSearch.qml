@@ -384,7 +384,8 @@ Item {
     stdout: StdioCollector { id: bindsOut; waitForEnd: true }
     onExited: function(code) {
       var binds = null
-      try { if (code === 0) binds = JSON.parse(bindsOut.text) } catch (e) {}
+      try { if (code === 0) binds = JSON.parse(bindsOut.text) } catch (e) { console.warn("AppSearch: hyprctl binds not json:", e) }
+      if (code !== 0) console.warn("AppSearch: hyprctl binds exited", code)
       root.binds = Array.isArray(binds) ? binds : []
       root.bindsState = Array.isArray(binds) ? "" : "error"
       if (root.mode === "keys") root.rebuild()

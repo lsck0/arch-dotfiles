@@ -1,9 +1,14 @@
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
-use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS]
+use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS OLLAMA_PORT]
 
-# heretic-llm (abliteration) and llmfit (which models fit this machine) ride along with the local model runner
-export const meta = {packages: {pacman: [heretic-llm llmfit ollama]}}
+# arch's ollama is the cpu build; each of these dirs is a gpu backend package's (rocm/compute adds ollama-rocm,
+# ollama-cuda comes from the platform's extra_packages)
+const BACKENDS = {amd: "/usr/lib/ollama/rocm_*", nvidia: "/usr/lib/ollama/cuda_*"}
+
+# heretic-llm (abliteration) and llmfit (which models fit this machine) ride along with the local model runner;
+# a backend arriving re-plans the pull
+export const meta = {packages: {pacman: [heretic-llm llmfit ollama]}, inputs: [$BACKENDS.amd $BACKENDS.nvidia]}
 
 # restarting ollama alone stops its bound proxy, which cancels ollama's start job; the socket restarts both
 const RESTART = [systemctl stop ollama-proxy.service ollama.service]
@@ -13,7 +18,6 @@ const GPU_OVERHEAD_FALLBACK = 512MiB
 const VRAM_MIN = 8GiB
 # the api has no auth and its write endpoints (create, copy, delete, pull) rebuild what hermes and dictation run:
 # fw-devtools (base/nftables) keeps every uid but the desktop owners off the socket, and all but the proxy off ollama
-const PORT = 11434
 const BACKEND_PORT = 11435
 const BACKEND_USER = "ollama"
 # the pinned models are tens of GB
@@ -57,11 +61,18 @@ export const options = {
     }
 }
 
-# Whether link pulls and builds the pinned models, LONG_CONTEXT among them; gpus: a gpu-list the caller already has.
+# Whether ollama has the gpu backend for this gpu installed.
+def gpu-backed [gpu: record]: nothing -> bool {
+    let backend = $BACKENDS | get --optional $gpu.vendor
+    $backend != null and (glob $backend | is-not-empty)
+}
+
+# Whether link pulls and builds the pinned models, LONG_CONTEXT among them, which needs a gpu ollama can run them on;
+# gpus: a gpu-list the caller already has.
 export def models-pulled [cfg: record, gpus?: table]: nothing -> bool {
     if not $cfg.pull_models { return false }
     let gpus = if $gpus == null { gpu-list } else { $gpus }
-    $gpus | any { $in.vram >= $VRAM_MIN }
+    $gpus | any {|gpu| $gpu.vram >= $VRAM_MIN and (gpu-backed $gpu) }
 }
 
 export def link [cfg: record] {
@@ -72,9 +83,8 @@ export def link [cfg: record] {
         | str join "\n" | hash sha256 | str substring 0..<12
     let gpus = gpu-list
 
-    # arch's ollama is the cpu build; rocm/compute adds the amd backend, nothing here adds ollama-cuda
-    if ($gpus | any { $in.vendor == nvidia }) and (glob /usr/lib/ollama/cuda_*/libggml-cuda.so | is-empty) {
-        log-note "llm/ollama: runs on the cpu; ollama-cuda in the platform's extra_packages adds the nvidia gpu"
+    if ($gpus | any {|gpu| $gpu.vendor == nvidia and not (gpu-backed $gpu) }) {
+        log-note "llm/ollama: runs on the cpu and pulls no models; ollama-cuda in the platform's extra_packages adds the nvidia gpu"
     }
 
     [
@@ -88,7 +98,7 @@ export def link [cfg: record] {
 
 export def system [cfg: record] {
     [
-        (devtools-guard ollama $PORT --backend $BACKEND_PORT --backend-user $BACKEND_USER)
+        (devtools-guard ollama $OLLAMA_PORT --backend $BACKEND_PORT --backend-user $BACKEND_USER)
         (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min})
         (unit-sandbox ollama-proxy.service)
         (unit-file services/ollama.socket --enable --now)

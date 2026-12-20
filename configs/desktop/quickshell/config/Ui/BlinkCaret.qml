@@ -20,7 +20,7 @@ Label {
   font.pixelSize: size
   // the glow as an outline like HudTitle's; the block caret has no glyph to outline, so it keeps the blur layer
   style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
-  styleColor: Util.alpha(Style.fx.glowColor, 0.35)
+  styleColor: Util.alpha(Style.fx.glowColor, Style.fx.glowOutlineAlpha)
   layer.enabled: block && Style.fx.glow > 0
   layer.effect: Glow {}
 

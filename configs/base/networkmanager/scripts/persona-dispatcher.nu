@@ -2,8 +2,8 @@
 # NM dispatcher: every link stays locked down until 70-home-network decided it trusted; the nas follows home only
 
 use lib/dispatch.nu [
-    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines lab-env lab-nets
-    link-physical ok out untrusted-policy
+    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines ipv6-method-set
+    lab-env lab-nets link-domains link-physical ok out untrusted-policy
 ]
 
 const SELF = path self
@@ -166,8 +166,7 @@ def portal [iface: string]: nothing -> nothing {
         exit 1
     }
 
-    let domains = out resolvectl domain $iface | split row ":" | skip 1 | str join ":" | split row --regex '\s+'
-        | where $it != ""
+    let domains = link-domains $iface
     let back = [--quiet --collect $"--unit=($PORTAL_UNIT)-($iface)" $"--on-active=($seconds)s" $SELF $iface portal-end]
 
     if not (ok systemd-run ...$back ...$domains) {
@@ -229,7 +228,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
 
         if $action == up {
             ipv6-set $iface true
-            ok nmcli connection modify $uuid ipv6.method auto | ignore
+            ipv6-method-set $uuid auto
             ok resolvectl dnsovertls $iface (link-tls $iface true) | ignore
         }
     } else {
@@ -243,10 +242,10 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
 
         if $action == up and $policy == lockdown-tor {
             ipv6-set $iface false
-            if $untrusted { ok nmcli connection modify $uuid ipv6.method disabled | ignore }
+            if $untrusted { ipv6-method-set $uuid disabled }
         } else if $policy != lockdown-tor {
             ipv6-set $iface true
-            if $untrusted { ok nmcli connection modify $uuid ipv6.method auto | ignore }
+            if $untrusted { ipv6-method-set $uuid auto }
         }
     }
 

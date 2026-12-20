@@ -103,9 +103,8 @@ def device-read [id: string]: nothing -> record {
     {id: $id} | merge (properties-get $path $DEVICE_INTERFACE name type)
 }
 
-def kdeconnect-status [id: string]: nothing -> record {
-    let device = device-read $id
-    let path = $"($DEVICES_PATH)/($id)"
+def kdeconnect-status [device: record<id: string, name: string, type: string>]: nothing -> record {
+    let path = $"($DEVICES_PATH)/($device.id)"
     let plugins = method-call $path $DEVICE_INTERFACE loadedPlugins | default []
     let battery = if "kdeconnect_battery" in $plugins {
         properties-get $"($path)/battery" $"($DEVICE_INTERFACE).battery" charge isCharging hasBattery
@@ -129,7 +128,9 @@ def syncthing-status []: nothing -> record {
 
 def main []: nothing -> nothing {
     let ids = method-call $DAEMON_PATH $DAEMON_INTERFACE devices bb "true" "true" | default []
-    let kdeconnect = devices-order ($ids | each { device-read $in } | where name? != null) | each { kdeconnect-status $in.id }
+    # read once: a device that drops between two reads would come back without its name and type
+    let devices = $ids | each { device-read $in } | where name? != null and type? != null
+    let kdeconnect = devices-order $devices | each { kdeconnect-status $in }
     let syncthing = if (which syncthing | is-empty) { {available: false} } else { syncthing-status }
 
     print ({kdeconnect: $kdeconnect, syncthing: $syncthing} | to json --raw)

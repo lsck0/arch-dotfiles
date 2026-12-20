@@ -241,6 +241,7 @@ BarWidget {
             focusable: true
             iconText: modelData.playbackState === MprisPlaybackState.Playing ? "\u{f04b}" : "\u{f04c}"
             text: namesake > 0 ? name + " " + (namesake + 1) : name
+            upper: false
             selected: root.player === modelData
             onClicked: MediaState.pinnedPlayer = MediaState.pinnedPlayer === modelData.dbusName ? "" : modelData.dbusName
           }
@@ -466,7 +467,7 @@ BarWidget {
     property int rows: 4
     property real targetWidth: 0
     property real targetHeight: 0
-    readonly property int cellHeight: Math.max(2, Math.floor((targetHeight - (rows - 1)) / rows))
+    readonly property int cellHeight: Math.max(2, Math.floor((targetHeight - (rows - 1) * Style.spacing.hair) / rows))
     readonly property int cellWidth: Math.max(2, Math.floor((targetWidth - spacing * (Cava.barCount - 1)) / Cava.barCount))
     // BarGauge's segments: the cover's accent while it plays, a faint unlit track, a lighter head, the peak in accent2
     readonly property color litColor: MediaState.accent
@@ -479,7 +480,7 @@ BarWidget {
 
     spacing: Math.max(1, Style.spacing.xxs - 1)
     width: cellWidth * Cava.barCount + spacing * (Cava.barCount - 1)
-    height: cellHeight * rows + rows - 1
+    height: cellHeight * rows + (rows - 1) * Style.spacing.hair
 
     Repeater {
       model: Cava.barCount
@@ -488,7 +489,7 @@ BarWidget {
         required property int index
         readonly property int lit: Math.round(spec.heightFrac(Cava.values[sbar.index] || 0) * spec.rows)
         readonly property int cap: Math.ceil(spec.heightFrac(Cava.peaks[sbar.index] || 0) * spec.rows)
-        spacing: 1
+        spacing: Style.spacing.hair
         width: spec.cellWidth
 
         Repeater {

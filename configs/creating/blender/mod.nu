@@ -9,7 +9,7 @@ export const options = {mcp: $MCP_OPTION}
 const MCP_URL = "https://projects.blender.org/lab/blender_mcp.git"
 # v1.0.3, 2026-09-11; bump with constraints.txt (uv pip freeze of the tool env)
 const MCP_COMMIT = "2cea8d566dde07fbac28a61d698909d69724e853"
-const MCP_PORT = "9876"
+const MCP_PORT = 9876
 const MCP_HOST = "127.0.0.1"
 const MCP_PACKAGE = $"blender-mcp @ git+($MCP_URL)@($MCP_COMMIT)#subdirectory=mcp"
 # apparmor keeps the venv read-only (no runtime __pycache__) and execs only a uv-managed python, never /usr/bin's
@@ -61,7 +61,7 @@ export def link [cfg: record] {
         })
         (if $cfg.mcp { mcp-servers {blender-mcp: {
             type: stdio, command: (^uv tool dir --bin | str trim | path expand | path join blender-mcp), args: []
-            env: {BLENDER_MCP_HOST: $MCP_HOST, BLENDER_MCP_PORT: $MCP_PORT}
+            env: {BLENDER_MCP_HOST: $MCP_HOST, BLENDER_MCP_PORT: ($MCP_PORT | into string)}
             gate: {probe: $"($MCP_HOST):($MCP_PORT)", app: "Blender with its MCP bridge (blender-mcp-bridge)"}
         }} })
     ]
@@ -69,7 +69,7 @@ export def link [cfg: record] {
 
 # the bridge execs whatever python reaches MCP_PORT: fw-devtools (base/nftables) keeps every uid but the owners off it
 export def system [cfg: record] {
-    devtools-guard blender ($MCP_PORT | into int)
+    devtools-guard blender $MCP_PORT
 }
 
 def blender-run [args: list<string>]: nothing -> nothing {
@@ -100,7 +100,7 @@ def extension-install [source: path, id: string]: nothing -> nothing {
 
 export def addon-install []: nothing -> nothing {
     extension-install (addon-src) mcp
-    with-env {BLENDER_MCP_HOST: $MCP_HOST, BLENDER_MCP_PORT: $MCP_PORT} {
+    with-env {BLENDER_MCP_HOST: $MCP_HOST, BLENDER_MCP_PORT: ($MCP_PORT | into string)} {
         blender-run [-b --python-exit-code 1 --python $PREFS_SCRIPT]
     }
 }

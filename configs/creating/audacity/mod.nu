@@ -16,10 +16,10 @@ export def link [cfg: record] {
     if not (command-exists audacity) or not ($SCRIPT_PIPE | path exists) { return [] }
     let built = ls $SCRIPT_PIPE | get 0.modified | format date "%Y-%m-%dT%H:%M:%S"
     let cfg_file = xdg config audacity audacity.cfg
-    let version = package-version audacity | parse --regex '(?<Major>\d+)\.(?<Minor>\d+)\.(?<Micro>\d+)' | first
+    let version = package-version audacity | default "" | parse --regex '(?<Major>\d+)\.(?<Minor>\d+)\.(?<Micro>\d+)' | get --optional 0
 
     [
-        (ini-merge $cfg_file {"": {PrefsVersion: $PREFS_VERSION}, Version: $version} --missing-only)
+        (if $version != null { ini-merge $cfg_file {"": {PrefsVersion: $PREFS_VERSION}, Version: $version} --missing-only })
         (ini-merge $cfg_file {
             GUI: {ShowSplashScreen: 0}
             Module: {mod-script-pipe: 1}
@@ -31,7 +31,7 @@ export def link [cfg: record] {
         (user-hook audacity-theme scripts/theme-restore.nu --watch ["%h/.config/audacity/audacity.cfg"])
         (if $cfg.mcp {
             (mcp-uvx audacity $"audacity-mcp-server==($MCP_VERSION)" $MCP_FROZEN [audacity-mcp] audacity_mcp.tool_registry
-                --env-vars {HF_HUB_DISABLE_TELEMETRY: "1"})
+                --env-vars {HF_HUB_DISABLE_TELEMETRY: "1"} --gate {probe: "process:audacity", app: Audacity})
         })
     ]
 }

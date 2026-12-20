@@ -408,6 +408,7 @@ BarWidget {
               required property string modelData
 
               text: modelData
+              upper: false
               selected: modelData === root.scene
               onClicked: if (!selected) root.send({ "cmd": "setScene", "scene": modelData })
             }

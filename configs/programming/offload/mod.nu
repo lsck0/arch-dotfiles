@@ -3,14 +3,12 @@ use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET OF
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
-# volatile: labworker's uid, known only once sysusers made it, names its manager's drop-in
 export const meta = {
     deps: [base/ssh]
     inputs: [
         configs/llm/ollama/services/ollama.socket configs/llm/vllm/services/vllm.socket configs/llm/comfyui/services/comfyui.socket
         configs/base/boot/remote-unlock/services/tinysshd.conf
     ]
-    volatile: true
 }
 
 export const options = {
@@ -45,6 +43,9 @@ const LAB_SYSUSERS = "/etc/sysusers.d/offload-labworker.conf"
 const LAB_TMPFILES = "/etc/tmpfiles.d/offload-labworker.conf"
 const LAB_AUTHORIZED = "/etc/ssh/offload_authorized_keys"
 const LAB_SSHD = "/etc/ssh/sshd_config.d/20-offload.conf"
+const LAB_MANAGER_CONF = "services/labworker-user.conf"
+# under user@<uid>.service.d, a dir named by the uid sysusers picks, so a step resolves it once sysusers ran
+const LAB_MANAGER_DROPIN = "50-offload-lab.conf"
 # above SUB_UID_MAX, so useradd never hands this range to a login
 const LAB_SUBIDS = "600200000-600265535"
 
@@ -134,16 +135,10 @@ def subids-done []: nothing -> bool {
     }
 }
 
-def uid-of [user: string]: nothing -> any {
-    let got = do { ^id -u $user } | complete
-    if $got.exit_code == 0 { $got.stdout | str trim }
-}
-
 # The lab's builder as its own locked-down device, labworker; declared only once the lab published its key.
 def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
     let entry = $"/usr/bin/nu --no-config-file ($OFFLOAD_WORKER) serve ($LAB_DEVICE)"
     let key = $"restrict,from=\"($builder.ip)\",command=\"($entry)\" ($builder.key)\n"
-    let uid = uid-of $LABWORKER
     let linger = $"/var/lib/systemd/linger/($LABWORKER)"
     let manager = [systemctl --user -M $"($LABWORKER)@"]
 
@@ -164,9 +159,8 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
             --creates ($LAB_HOME | path join .config systemd user default.target.wants $ENFORCE)
             --undo [...$manager disable --now $ENFORCE] --requires $linger)
         # takes effect on the manager's next start (boot); a restart would kill a running job
-        (if $uid != null {
-            file-copy services/labworker-user.conf $"/etc/systemd/system/user@($uid).service.d/50-offload.conf" --then [systemctl daemon-reload]
-        })
+        (step labworker-manager-dropin --key (open --raw $LAB_MANAGER_CONF | hash sha256) --requires $LAB_HOME
+            --undo [sh -c $"rm -f \"/etc/systemd/system/user@$\(id -u ($LABWORKER)\).service.d/($LAB_MANAGER_DROPIN)\" && systemctl daemon-reload"])
     ]
 }
 
@@ -188,6 +182,13 @@ export def system [cfg: record] {
         (files-into $USER_UNITS services/offload-enforce.path services/offload-enforce.service)
         (if $lab { labworker $builder $setup })
     ]
+}
+
+# Installs labworker's manager drop-in under its uid's user@ unit.
+export def labworker-manager-dropin []: nothing -> nothing {
+    let uid = ^id -u $LABWORKER | str trim
+    open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin $"/etc/systemd/system/user@($uid).service.d/($LAB_MANAGER_DROPIN)"
+    ^systemctl daemon-reload
 }
 
 # Installs the labworker sshd drop-in beside base/ssh's, kept only when sshd accepts the whole config.

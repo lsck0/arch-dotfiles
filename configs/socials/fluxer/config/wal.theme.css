@@ -76,6 +76,19 @@ body,
     --font-sans-primary: "@font@", var(--font-fallback-sans) !important;
 }
 
+/* the ui font's scale, as discord, spotify and feishin take it; a coding font's calt ligatures fold a run of dots into
+   one glyph, so typed dots seem to vanish */
+html {
+    font-size: calc(@scale@ * 100%) !important;
+}
+*,
+*::placeholder {
+    font-variant-ligatures: none !important;
+    font-feature-settings:
+        "calt" 0,
+        "liga" 0 !important;
+}
+
 /* its frameless window draws a title bar of wordmark and window buttons; hyprland tiles it, so the bar goes and the
    offsets keyed to its height (layout, modals, overlays) close up */
 html.platform-native:not(.platform-macos) {

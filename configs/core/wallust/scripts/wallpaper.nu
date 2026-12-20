@@ -138,10 +138,11 @@ export def theme-serve []: nothing -> nothing {
     let request = request-take
     if $request == "" { return }
     let file = $request | lines | first
-    let palette = $request | lines | get 1
+    let palette = $request | lines | get --optional 1
 
     # a failed verb is the theme apply's own report; the run still succeeds, so dot-theme.service keeps a newer request
     try {
+        if $palette == null { error make {msg: "the request names no palette"} }
         if (recolor $file $palette) { ^nu --no-config-file $INTERNAL theme apply $file }
     } catch {|e|
         print --stderr $"theme: ($file | path basename): ($e.msg)"

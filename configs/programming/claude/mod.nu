@@ -1,5 +1,6 @@
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hooks-merge]
+use ../agent-rules/mod.nu [machine-rules-wanted]
 
 # after idle-guards: guard hooks only once its agent-guard exists (a dep outside the platform's groups is dropped)
 export const meta = {
@@ -105,7 +106,9 @@ export def link [cfg: record] {
     [
         # the wrapper that drops the session's DO_NOT_TRACK, only where remote control wants the feature flags
         (if $cfg.remote_control { shell-aliases claude })
-        (files-into (home .claude) config/CLAUDE.md config/RTK.md config/keybindings.json)
+        # MACHINE.md's import only where programming/agent-rules writes the file
+        (file-text (home .claude CLAUDE.md) ([(if (machine-rules-wanted) { "@MACHINE.md\n\n" }) (open --raw config/CLAUDE.md)] | str join))
+        (files-into (home .claude) config/RTK.md config/keybindings.json)
         ($LOOK_FILES | each {|f| file-copy ($LOOK_MOD | path join $f) (look-dir | path join $f) })
         (json-merge $settings [
             (json-set [env CLAUDE_CODE_PLUGIN_DIRS] (look-dir))

@@ -47,7 +47,7 @@ const FLATPAK_SYSTEM_EXPORTS = "/var/lib/flatpak/exports/share"
 const FLATPAK_USER_EXPORTS = ".local/share/flatpak/exports/share"
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
 # the first root copy, before root has an entry of its own: system-unpack from this checkout, under root's lock
-const SYSTEM_SEED = 'set -e; umask 022; mkdir -p "${1%/*}"; exec flock "${1%/*}/lock" /usr/bin/nu --no-config-file --stdin -I "$2" -c "use system.nu [system-unpack]; \$in | into binary | system-unpack \"$1\" $3"'
+const SYSTEM_SEED = 'set -e; umask 022; mkdir -p "${1%/*}"; exec flock "${1%/*}/lock" /usr/bin/nu --no-config-file --stdin -I "$2" -c "use system.nu [system-unpack]; \$in | into binary | system-unpack \"$1\" \"$3\""'
 # bash, $0 the log, "$@" the command; no pty of its own, so sudo still finds its ticket in the caller's session
 const LOG_TEE = 'printf "%s: %s\n" "$(date --iso-8601=seconds)" "$*" > "$0"; "$@" 2>&1 | tee --append --ignore-interrupts -- "$0"; exit "${PIPESTATUS[0]}"'
 # the actions undoing an output no longer declared; disable counts too unless its decl declares the unit disabled

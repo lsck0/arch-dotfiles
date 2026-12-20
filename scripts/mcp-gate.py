@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """An MCP server that bridges to an app only while the app runs (scripts/lib/module.nu mcp-servers, a spec's `gate`).
 
-mcp-gate.py --probe HOST:PORT --app NAME [--name SERVER] [--url URL] [-- COMMAND ARGS...]
+mcp-gate.py --probe HOST:PORT|process:NAME --app NAME [--name SERVER] [--url URL] [-- COMMAND ARGS...]
 
 A url's headers come as a json object in MCP_GATE_HEADERS, never argv: any local user reads a process's argv, only its
 owner its environment.
 
-At start it probes the app's port. Up: a command is exec'd in place (a stdio server), a url is relayed (stdio to
+At start it probes the app's port, or its process. Up: a command is exec'd in place (a stdio server), a url is relayed (stdio to
 streamable http, each request on its own thread so a long tool call holds up nothing behind it; a session the app
 dropped, as on its restart, is opened again with the client's own handshake). Down: it answers the handshake itself
 with no tools and an instruction to start the app, so an agent session shows no failed server; reconnecting the
@@ -36,7 +36,22 @@ HANDSHAKE = ("initialize", "notifications/initialized")
 stdout_lock = threading.Lock()
 
 
+def running(name: str) -> bool:
+    for pid in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{pid}/comm") as comm:
+                if comm.read().strip() == name:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+# HOST:PORT, a listening port; process:NAME, a running process by its comm, for an app with no port (a fifo outlives it)
 def up(probe: str) -> bool:
+    kind, _, name = probe.partition(":")
+    if kind == "process":
+        return running(name)
     host, _, port = probe.rpartition(":")
     try:
         with socket.create_connection((host, int(port)), timeout=PROBE_TIMEOUT_S):

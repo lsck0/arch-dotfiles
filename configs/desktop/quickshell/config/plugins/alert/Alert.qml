@@ -237,25 +237,42 @@ Item {
               }
             }
 
-            Row {
-              anchors.right: parent.right
-              spacing: Style.spacing.sm
+            Item {
+              width: parent.width
+              height: Math.max(actions.height, keyHints.visible ? keyHints.implicitHeight : 0)
 
-              Repeater {
-                model: card.kind === "reminder" ? [[root.snoozeShortMin, "5"], [root.snoozeLongMin, "1"]] : []
-
-                Button {
-                  required property var modelData
-                  variant: "chip"
-                  text: (card.newest && keyCatcher.activeFocus ? "[" + modelData[1] + "] " : "") + "SNOOZE " + modelData[0] + "m"
-                  onClicked: root.snoozeAt(card.index, modelData[0])
-                }
+              KeyHints {
+                id: keyHints
+                anchors.left: parent.left
+                anchors.right: actions.left
+                anchors.rightMargin: Style.spacing.md
+                anchors.verticalCenter: parent.verticalCenter
+                visible: card.newest && keyCatcher.activeFocus
+                hints: (card.kind === "reminder" ? [["5", "snooze"], ["1", "long snooze"]] : []).concat([["ESC", "dismiss"]])
               }
-              Button {
-                variant: "chip"
-                text: (card.newest && keyCatcher.activeFocus ? "[ESC] " : "") + "DISMISS"
-                selected: true
-                onClicked: root.dismissAt(card.index)
+
+              Row {
+                id: actions
+                anchors.right: parent.right
+                spacing: Style.spacing.sm
+
+                Repeater {
+                  model: card.kind === "reminder" ? [root.snoozeShortMin, root.snoozeLongMin] : []
+
+                  Button {
+                    required property int modelData
+                    variant: "chip"
+                    text: "Snooze"
+                    suffix: modelData + "m"
+                    onClicked: root.snoozeAt(card.index, modelData)
+                  }
+                }
+                Button {
+                  variant: "chip"
+                  text: "Dismiss"
+                  selected: true
+                  onClicked: root.dismissAt(card.index)
+                }
               }
             }
           }

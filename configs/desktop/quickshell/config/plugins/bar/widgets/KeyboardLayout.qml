@@ -104,7 +104,7 @@ BarWidget {
     bar: root.bar
     text: root.layoutLabel
     fontSize: Style.font.caption
-    horizontalMargin: 4
+    horizontalMargin: Style.spacing.xs
     hoverFill: true
     tooltipText: root.layoutFull
     onPressed: function() { root.cycleLayout() }

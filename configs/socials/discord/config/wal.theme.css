@@ -32,6 +32,7 @@
     --radius-md: var(--radius) !important;
     --radius-lg: var(--radius) !important;
     --radius-xl: var(--radius) !important;
+    --radius-xxl: var(--radius) !important;
 }
 
 :root {
@@ -240,10 +241,19 @@ html {
 
 button[class*="button"],
 [class*="card"],
+[class*="Card"],
 [class*="input"],
 [class*="textArea"],
 [class*="searchBar"],
-[class*="modal"] {
+[class*="modal"],
+/* rows and panels with a radius of their own, past the tokens: the channel and dm list, friends, the account panel */
+[class*="interactive_"],
+[class*="link_"],
+[class*="channel_"],
+[class*="peopleListItem"],
+[class*="rowButton"],
+[class*="fitInAccount"],
+section[class*="panels_"] > div {
     border-radius: var(--radius) !important;
 }
 

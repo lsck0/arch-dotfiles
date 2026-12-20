@@ -23,7 +23,7 @@ Row {
     font.letterSpacing: Style.displayTracking
     font.features: { "tnum": 1 }
     style: root.live && Style.fx.glow > 0 ? Text.Outline : Text.Normal
-    styleColor: Util.alpha(root.color, 0.35)
+    styleColor: Util.alpha(root.color, Style.fx.glowOutlineAlpha)
     layer.enabled: !root.live && Style.fx.glow > 0
     layer.effect: Glow { shadowColor: root.color }
   }

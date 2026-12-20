@@ -9,6 +9,10 @@ BorderSurface {
   property string variant: "plain"
 
   property string text: ""
+  // action and chip labels render uppercase; a chip holding a name (a player, scene, device, app action) opts out
+  property bool upper: true
+  // mixed case after an uppercased label: a unit, which the casing would garble
+  property string suffix: ""
   property string iconText: ""
   property string tooltipText: ""
 
@@ -89,6 +93,7 @@ BorderSurface {
     Border.width(_selectedBorderSpec),
     bordered ? Border.width(_normalBorderSpec) : 0) : 0
   readonly property bool isPlain: variant === "plain"
+  readonly property bool _upper: (isAction || isChip) && upper
 
   borderSpec: isAction ? (activeFocus ? Border.flat(Util.alpha(foreground, Style.focusBorderAlpha), Style.focusBorderWidth) : Border.none())
     : isChip ? (focused ? Border.flat(Util.alpha(Colors.accent, Style.focusBorderAlpha), Style.focusBorderWidth)
@@ -164,10 +169,19 @@ BorderSurface {
       font.family: root.fontFamily
       font.pixelSize: root.fontSize
       font.bold: root.selected && root.isPlain
-      font.capitalization: root.isAction ? Font.AllUppercase : Font.MixedCase
-      font.letterSpacing: root.isAction ? Style.labelTracking : 0
+      font.capitalization: root._upper ? Font.AllUppercase : Font.MixedCase
+      font.letterSpacing: root._upper ? Style.labelTracking : 0
       layer.enabled: root.isAction && root._textGlow
       layer.effect: Glow { shadowColor: root.foreground }
+    }
+
+    Label {
+      visible: root.suffix !== ""
+      anchors.verticalCenter: parent.verticalCenter
+      text: root.suffix
+      color: root._textColor
+      font.family: root.fontFamily
+      font.pixelSize: root.fontSize
     }
   }
 

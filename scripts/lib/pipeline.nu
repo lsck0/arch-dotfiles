@@ -410,8 +410,9 @@ def outputs-clean [outputs: list<record>, seen: record]: nothing -> bool {
     }
 }
 
-# Evaluates verb for mods and plans each; known: what pipeline-plan already observed of the previous outputs.
-def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, known: record = {paths: {}, units: {}}]: nothing -> table {
+# Evaluates verb for mods and plans each against recorded (recorded-hashes); known: what pipeline-plan already observed
+# of the previous outputs.
+def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, recorded: record, known: record = {paths: {}, units: {}}]: nothing -> table {
     let on = $mods | where cfg.enable
     let off = $mods | where not $it.cfg.enable | each {|m| {id: $m.id, ok: true, decls: [], error: null} }
 
@@ -426,7 +427,6 @@ def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record,
     let claimed_keys = ($declared | each {|r| json-claims $r.id $r.decls } | flatten) ++ ($prev | items {|mid, outs| if $mid in $declared.id { [] } else { json-claims $mid $outs } } | flatten)
     let olds = $prev | values | flatten
     let seen = span observe {} { observe-outputs ($decls ++ $olds) $ctx.layer $known }
-    let recorded = recorded-hashes
 
     $evaluated | each {|r|
         if not $r.ok { return {id: $r.id, actions: [], error: $r.error} }
@@ -469,19 +469,19 @@ export def secrets-stamp [repo: path]: nothing -> string {
 
 # Modules gone from the repo with outputs in verb's state; a gone group dir (secrets not checked out) is left alone.
 export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
-    module-records --verb $verb
+    module-records --verb $verb --except $ctx.modules.id
     | where {|r|
         let group = $ctx.repo | path join configs ($r.id | path split | first)
-        ($r.record.outputs? | default [] | is-not-empty) and $r.id not-in $ctx.modules.id and ($group | path exists)
+        ($r.record.outputs? | default [] | is-not-empty) and ($group | path exists)
     }
     | get id
 }
 
 # A gone module's row as unlink plans it; targets or json keys another module holds are forgotten, not removed.
-def module-gone-row [ctx: record, id: string, verb: string, force: bool, claimed: list<string>, claimed_keys: list<record>]: nothing -> record {
+def module-gone-row [ctx: record, id: string, verb: string, force: bool, recorded: record, claimed: list<string>, claimed_keys: list<record>]: nothing -> record {
     let prev = (state-read $id $verb).outputs
     let seen = observe-outputs $prev $ctx.layer
-    let planned = try { {actions: (plan-module $id [] $prev $seen (recorded-hashes) $ctx.repo $force $claimed $claimed_keys), error: null} } catch {|e| {actions: [], error: $"plan: ($e.msg)"} }
+    let planned = try { {actions: (plan-module $id [] $prev $seen $recorded $ctx.repo $force $claimed $claimed_keys), error: null} } catch {|e| {actions: [], error: $"plan: ($e.msg)"} }
     $ROW_OUTSIDE | merge {id: $id, dir: ($ctx.repo | path join configs $id), force: $force, prev: $prev, actions: $planned.actions, error: $planned.error}
 }
 
@@ -567,7 +567,9 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
     let to_eval = $graph | where {|m| $verb in $m.native and $m.id not-in $fresh }
     if $progress and ($to_eval | is-not-empty) { pipeline-progress $"($ctx.layer) layer: evaluating (counted ($to_eval | length) "changed module")" }
     let prev = $natives | each {|n| [$n.id $n.prev.outputs] } | into record
-    let planned = eval-plan $ctx $to_eval $verb $args $prev $force $before
+    # nothing writes a record until the apply: one read serves every plan here
+    let recorded = recorded-hashes
+    let planned = eval-plan $ctx $to_eval $verb $args $prev $force $recorded $before
     let gated = $to_eval | where id not-in $retired.id
 
     let waiting = if $verb not-in $GATED_VERBS or $packages_unchecked or ($gated | is-empty) { {} } else {
@@ -612,7 +614,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
         )
     }
 
-    $rows ++ ($gone | each {|id| module-gone-row $ctx $id $verb $force $claimed $claimed_keys }) ++ ($broken | where selected | each {|m|
+    $rows ++ ($gone | each {|id| module-gone-row $ctx $id $verb $force $recorded $claimed $claimed_keys }) ++ ($broken | where selected | each {|m|
         $ROW_OUTSIDE | merge {id: $m.id, dir: $m.dir, error: "mod.nu does not parse"}
     })
 }
@@ -621,7 +623,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
 def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> record {
     # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
     mut actions = if not ($m.replan? | default false) { $m.actions } else {
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) | first
+        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) (recorded-hashes) | first
 
         if $again.error != null {
             # its record may still say converged, and next run nothing replans it: cleared, so that run evaluates it
@@ -657,7 +659,7 @@ def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
         $prev = (state-read $m.id $verb).outputs
         $pass += 1
         log-info $"($m.id): pass ($pass) after ($ran.target | str join ', ')" {kind: pass}
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) | first
+        let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) | first
         if $again.error != null { error make {msg: $again.error} }
         # steps and plain execs plan on every pass; one that already went through this run does not run again, but
         # stays as a skip so state-write keeps its record (key, undo, creates) instead of dropping it

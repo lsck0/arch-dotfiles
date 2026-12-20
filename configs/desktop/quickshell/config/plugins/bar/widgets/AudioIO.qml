@@ -75,18 +75,17 @@ BarWidget {
         visible: ObsProcess.connected || ObsProcess.listening
         implicitHeight: hearGroup.implicitHeight
 
-        Caption {
+        PanelSubHeader {
           anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
-          text: "HEAR"
-          color: Colors.textDim
+          text: "Hear"
         }
 
         ButtonGroup {
           id: hearGroup
           anchors.right: parent.right
           spacing: Style.spacing.xs
-          options: [{ value: "me", label: "SYSTEM" }, { value: "obs", label: "OBS OUTPUT" }]
+          options: [{ value: "me", label: "System" }, { value: "obs", label: "OBS output" }]
           value: ObsProcess.listening ? "obs" : "me"
           onChanged: function(v) { ObsProcess.listenSet(v === "obs") }
         }
@@ -137,10 +136,7 @@ BarWidget {
         visible: Audio.micListeners.length > 0
         spacing: Style.spacing.xs
 
-        Caption {
-          text: "HEARD BY"
-          color: Colors.textDim
-        }
+        PanelSubHeader { text: "Heard by" }
 
         Repeater {
           model: ScriptModel {
@@ -205,12 +201,6 @@ BarWidget {
   component Chip: Button {
     variant: "chip"
     focusable: true
-  }
-
-  component Caption: Label {
-    color: Colors.menu.text
-    elide: Text.ElideRight
-    caption: true
   }
 
   component Tag: Rectangle {
@@ -298,6 +288,7 @@ BarWidget {
     signal picked(var node)
 
     spacing: Style.spacing.xs
+    upper: false
     options: nodes.map(n => ({ value: String(n.id), label: Audio.deviceName(n) }))
     value: current ? String(current.id) : ""
     onChanged: function(v) {
@@ -367,7 +358,7 @@ BarWidget {
       spacing: Style.spacing.xs
 
       Chip {
-        text: "AUTO"
+        text: "Auto"
         onClicked: {
           Audio.route(stream.node, null)
           stream.host.routingStreamId = -1
@@ -383,6 +374,7 @@ BarWidget {
           required property var modelData
 
           text: Audio.deviceName(modelData)
+          upper: false
           selected: stream.target === modelData
           onClicked: {
             Audio.route(stream.node, modelData)

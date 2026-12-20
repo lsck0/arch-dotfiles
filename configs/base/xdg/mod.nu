@@ -164,7 +164,8 @@ const BOOKMARK_END = "</bookmark>"
 const NAS_MOUNT = "/mnt/homelab"
 # the share's dir holding each device's syncthing backups (HOMELAB.nas.syncthing_folders paths are relative to it)
 const NAS_SYNCTHING = "syncthing"
-# a lab device's place in the places panel, in this order: its title and icon; one missing here shows by its own name
+# a lab device's place in the places panel, in this order: its name and icon; one missing here shows by its own name.
+# kio files every file:// mark under Places (Devices holds hardware only), so the title says these are backups
 const DEVICE_PLACES = {
     pc: {title: PC, icon: computer}
     notebook: {title: Notebook, icon: computer-laptop}
@@ -181,7 +182,7 @@ def device-places [nas: bool]: nothing -> list<record> {
     | each {|f|
         let place = $DEVICE_PLACES | get --optional $f.device | default {title: $f.device, icon: folder-sync}
         let href = $"file://($NAS_MOUNT)/($NAS_SYNCTHING)/($f.path | path dirname)"
-        {href: $href, title: $place.title, icon: $place.icon, gtk: true, shown: $nas}
+        {href: $href, title: $"($place.title) backup", icon: $place.icon, gtk: true, shown: $nas}
     }
 }
 
@@ -203,8 +204,13 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         let icon = $'<metadata owner="http://freedesktop.org"><bookmark:icon name="($r.icon)" /></metadata>'
         let system = '<metadata owner="http://www.kde.org"><isSystemItem>true</isSystemItem></metadata>'
 
-        $r | insert xml $'<bookmark href="($r.href)"><title>($r.title)</title><info>($icon)($system)</info></bookmark>'
+        $r | insert xml $'<bookmark href="($r.href)"><title>($r.title | xml-text)</title><info>($icon)($system)</info></bookmark>'
     }
+}
+
+# text as xml character data: a device's own name may hold & or <
+def xml-text []: string -> string {
+    str replace --all '&' '&amp;' | str replace --all '<' '&lt;' | str replace --all '>' '&gt;'
 }
 
 # Where the bookmark of href sits in text, its closing tag included; null when text has none.
@@ -214,8 +220,9 @@ def bookmark-span [text: string, href: string]: nothing -> any {
     {start: $start, end: ($start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length))}
 }
 
-# The live places file (kio rewrites it on every change) with the marks in their order, so an apply writes only when
-# one is gone or out of place. A mark kio holds keeps its own xml (kio adds an id); other bookmarks stay where they are.
+# The live places file (kio rewrites it on every change) with the marks in their order and titles, so an apply writes
+# only when one is gone, out of place or renamed. A mark kio holds keeps its own xml (kio adds an id) under the mark's
+# title; other bookmarks stay where they are.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
     let live = if ($file | path exists) { open --raw $file } else { "" }
 
@@ -224,11 +231,19 @@ def places-xbel [file: path, marks: list<record>]: nothing -> string {
         return $"($head)($marks.xml | str join)($XBEL_END)"
     }
 
-    let held = $marks | each {|m| $m | insert span (bookmark-span $live $m.href) }
+    let held = $marks | each {|m|
+        let span = bookmark-span $live $m.href
+        let kept = if $span == null { null } else { $live | str substring $span.start..<$span.end }
+        let block = if $kept == null { $m.xml } else {
+            let title = $kept | parse --regex '(?<tag><title>[^<]*</title>)' | get 0.tag
+            $kept | str replace $title $"<title>($m.title | xml-text)</title>"
+        }
+        $m | insert span $span | insert block $block | insert renamed ($kept != null and $block != $kept)
+    }
     let order = $held | where span != null | sort-by span.start | get href
-    if ($order == $marks.href) { return $live }
+    if ($order == $marks.href) and not ($held | any {|m| $m.renamed }) { return $live }
 
-    let blocks = $held | each {|m| if $m.span == null { $m.xml } else { $live | str substring $m.span.start..<$m.span.end } }
+    let blocks = $held.block
     # cut from the back, so the earlier spans stay where they were found
     let rest = $held | where span != null | sort-by span.start --reverse | reduce --fold $live {|m, text|
         ($text | str substring ..<$m.span.start) + ($text | str substring $m.span.end..)
@@ -263,6 +278,11 @@ export def link [cfg: record] {
     let xbel = xdg data user-places.xbel
     let links = $RECLAIM | where mode != move
         | where {|r| (reclaim-wanted $r) and (home $r.name | path type) not-in [dir file] }
+
+    # home-dirs counts these done, so the conflict would otherwise sit in $HOME unseen
+    for r in ($RECLAIM | where {|r| (home $r.name | path type) in [dir file] and (reclaim-target $r | path exists) }) {
+        log-warn $"xdg: ($r.name): both (home $r.name) and (reclaim-target $r) exist, merge them by hand"
+    }
 
     [
         (if not (home-dirs-done) { step home-dirs })

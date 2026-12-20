@@ -9,6 +9,8 @@ Item {
   property string note: ""
   property color valueColor: Colors.menu.text
   property bool dim: false
+  // labels render uppercase; a name (a device, a folder, a model) opts out, as on PanelRow
+  property bool upper: true
   property int valueElide: Text.ElideRight
   readonly property real valueShare: 0.65
   // a clickable row is a link: focusable, activated by Enter or Space, and as tall as any other control
@@ -41,8 +43,8 @@ Item {
     color: Colors.menu.text
     elide: Text.ElideRight
     caption: true
-    font.capitalization: Font.AllUppercase
-    font.letterSpacing: Style.labelTracking
+    font.capitalization: root.upper ? Font.AllUppercase : Font.MixedCase
+    font.letterSpacing: root.upper ? Style.labelTracking : 0
   }
 
   Label {

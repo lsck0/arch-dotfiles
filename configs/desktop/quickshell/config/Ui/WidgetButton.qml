@@ -11,7 +11,7 @@ Item {
   property color foreground: Colors.bar.text
   property color activeColor: Colors.bar.active
   property bool active: false
-  property real horizontalMargin: 8.5
+  property real horizontalMargin: Style.spacing.sm
   property real fixedWidth: -1
   property bool concealed: false
   property bool interactive: true
@@ -35,11 +35,9 @@ Item {
   onInteractiveChanged: if (!interactive) hideOwnTooltip()
   onConcealedChanged: if (concealed) hideOwnTooltip()
 
-  readonly property real scaledHorizontalMargin: Style.spaceReal(horizontalMargin)
-
   visible: hasVisualContent
   opacity: !hasVisualContent || concealed ? 0 : 1
-  implicitWidth: fixedWidth > 0 ? fixedWidth : Math.max(Style.bar.statusSlot, label.implicitWidth + scaledHorizontalMargin * 2)
+  implicitWidth: fixedWidth > 0 ? fixedWidth : Math.max(Style.bar.statusSlot, label.implicitWidth + horizontalMargin * 2)
   implicitHeight: Style.bar.sizeHorizontal
 
   FadeBehavior on opacity {}

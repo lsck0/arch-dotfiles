@@ -3,7 +3,9 @@
 const REGISTRY = "https://registry.ollama.ai/v2"
 const MANIFEST_TYPE = "application/vnd.docker.distribution.manifest.v2+json"
 const MODEL_LAYER_TYPE = "application/vnd.ollama.image.model"
-const OLLAMA_URL = "http://127.0.0.1:11434"
+# the proxy socket's port (services/ollama.socket), the one every client uses
+export const OLLAMA_PORT = 11434
+const OLLAMA_URL = $"http://127.0.0.1:($OLLAMA_PORT)"
 # a pin is the sha256sum of `curl -H 'Accept: <MANIFEST_TYPE>' <REGISTRY>/<namespace>/<name>/manifests/<tag>`
 # SMALL's layer: the MODEL_LAYER_TYPE digest of its pinned manifest, the base of its context variants
 export const SMALL = {

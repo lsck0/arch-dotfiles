@@ -2,6 +2,7 @@ use module.nu *
 use ../spotify/mod.nu [spicetify-palette]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255]
 use ../../core/wallust/scripts/font.nu [font-load]
+use ../../base/nftables/mod.nu [devtools-guard]
 
 # its theme reads spotify's spicetify colours, so it runs after spotify's
 export const meta = {deps: [socials/spotify], packages: {pacman: [discord discordo-git]}}
@@ -32,6 +33,9 @@ const PLUGINS = [
 ]
 const PLUGINS_ALL = [$PLUGIN_LIBRARY] ++ $PLUGINS
 const DEVTOOLS_KEY = "DANGEROUS_ENABLE_DEVTOOLS_ONLY_ENABLE_IF_YOU_KNOW_WHAT_YOURE_DOING"
+# chrome devtools protocol on loopback while devtools is on, to inspect the live theme as fluxer's and spotify's are;
+# on discord's launcher, as settings.json's chromiumSwitches take only discord's own list of bare flags
+const DEVTOOLS_PORT = 9237
 
 export const options = {
     plugins: {
@@ -100,6 +104,7 @@ export def link [cfg: record] {
     [
         # on to debug the self-authored plugin in plugins/; the self-XSS risk is accepted on this own machine
         (json-merge ($config | path join settings.json) ({} | insert $DEVTOOLS_KEY $cfg.devtools | merge $SETTINGS))
+        (if $cfg.devtools { desktop-exec discord.desktop /usr/bin/discord --args [$"--remote-debugging-port=($DEVTOOLS_PORT)"] })
         (file-copy config/discordo.toml (xdg config discordo config.toml))
         # never beside a running bootstrap: they share one download dir
         (if not $bootstrapping and ($BOOTSTRAP | path exists) {
@@ -133,8 +138,15 @@ export def link [cfg: record] {
     ]
 }
 
+# CDP on DEVTOOLS_PORT has no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners' off it
+export def system [cfg: record] {
+    if $cfg.devtools { devtools-guard discord $DEVTOOLS_PORT }
+}
+
 export def theme [cfg: record, wallpaper: string] {
-    let palette = spicetify-palette | default {}
+    # no palette yet: the live theme stays, never the template's placeholder colours
+    let palette = spicetify-palette
+    if $palette == null { return [] }
     let font = font-load
     let colours = $THEME_SLOTS | items {|var, key| {var: $var, hex: ($palette | get --optional $key)} }
         | where hex != null | each {|c| {var: $c.var, value: ($c.hex | hex-rgb255 | str join ", ")} }

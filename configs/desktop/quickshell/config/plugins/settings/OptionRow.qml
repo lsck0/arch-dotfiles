@@ -207,6 +207,7 @@ Item {
           sourceComponent: ButtonGroup {
             options: row.choices
             value: String(row.value)
+            upper: false
             focusable: false
             onChanged: function (picked) { row.changeRequested(row.option.choices.find(function (c) { return String(c) === picked })) }
           }
@@ -343,6 +344,7 @@ Item {
             required property var modelData
             required property int index
             text: Schema.choiceLabel(row.option, modelData) + (row.multi ? "" : "  x")
+            upper: false
             selected: row.multi
 
             onClicked: {
@@ -373,6 +375,7 @@ Item {
             required property int index
             readonly property bool cursor: row.pageStart + index === row.choiceCursor
             text: (row.sequence ? "+ " : "") + modelData.label
+            upper: false
             selected: row.multi ? (row.value || []).indexOf(modelData.value) >= 0 : cursor
             hasCursor: (row.multi || row.sequence) && cursor
             onClicked: row.changeRequested(Schema.choicePicked(row.option, row.value, modelData.value))

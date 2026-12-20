@@ -78,8 +78,12 @@ const CHANNEL_BEACON = "beacon"
 const CHANNEL_LOGS = "logs.tgz"
 const STATUS_FILE = "status.json"
 
+# virsh on the session connection, its stdout; a failure raises its stderr's last line.
 def --wrapped virsh [...args: string]: nothing -> string {
-    ^virsh -c $CONNECT ...$args | complete | get stdout
+    let run = ^virsh -q -c $CONNECT ...$args | complete
+    let cause = $run.stderr | str trim | lines | last 1 | get 0? | default $"exited ($run.exit_code)"
+    if $run.exit_code != 0 { error make {msg: $"virsh ($args | str join ' '): ($cause)"} }
+    $run.stdout
 }
 
 def --wrapped low [...args: string]: any -> any {
@@ -383,9 +387,7 @@ def network-stop [name: string]: nothing -> nothing {
 export def screenshot [name: string]: nothing -> path {
     let png = cache-dir $name | path join screen.png
     let ppm = cache-dir $name | path join screen.ppm
-    let shot = ^virsh -q -c $CONNECT screenshot $name $ppm | complete
-
-    if $shot.exit_code != 0 { error make {msg: $"no screenshot of ($name): ($shot.stderr | str trim | lines | last 1 | get 0? | default $'virsh exited ($shot.exit_code)')"} }
+    virsh screenshot $name $ppm | ignore
     ^magick $ppm $png
 
     $png
@@ -520,8 +522,7 @@ def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
 
     $dirs | uniq | where $it not-in $covered | enumerate | each {|d|
         let pool = $"(pool-prefix $name)($d.index)"
-        let made = ^virsh -c $CONNECT pool-create-as $pool dir --target $d.item | complete
-        if $made.exit_code != 0 { error make {msg: $"virsh pool-create-as ($pool) ($d.item): ($made.stderr | str trim)"} }
+        virsh pool-create-as $pool dir --target $d.item | ignore
         $pool
     }
 }
@@ -529,17 +530,18 @@ def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
 # Stops each pool, which ends a transient one, and undefines a persistent one; the files in its dir stay.
 def pools-remove [names: list<string>]: nothing -> nothing {
     for p in $names {
-        if $p in (virsh pool-list --name | lines | str trim) { ^virsh -c $CONNECT pool-destroy $p | complete | ignore }
+        # a pool another teardown stopped meanwhile is fine
+        if $p in (virsh pool-list --name | lines | str trim) { try { virsh pool-destroy $p | ignore } }
         let left = virsh pool-list --all --name | lines | str trim
         if $p not-in $left { continue }
-        let undefined = ^virsh -c $CONNECT pool-undefine $p | complete
-        if $undefined.exit_code != 0 { log-warn $"dot test: pool ($p) stays: ($undefined.stderr | str trim)" }
+        try { virsh pool-undefine $p | ignore } catch {|e| log-warn $"dot test: pool ($p) stays: ($e.msg)" }
     }
 }
 
 export def vm-destroy [name: string]: nothing -> nothing {
-    virsh destroy $name | ignore
-    virsh undefine $name --nvram | ignore
+    # a domain already down, or never defined, has nothing to stop or undefine
+    try { virsh destroy $name | ignore }
+    try { virsh undefine $name --nvram | ignore }
     let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
     let known = pools

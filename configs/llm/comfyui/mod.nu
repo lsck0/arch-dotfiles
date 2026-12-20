@@ -1,5 +1,6 @@
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
+use ../vllm/mod.nu [WAIT_READY_SCRIPT]
 
 export const meta = {deps: [base/essentials], packages: {pacman: [uv]}, native_only: [link]}
 
@@ -57,7 +58,7 @@ export def link [cfg: record] {
         (step venv --network --timeout 60min --requires ($src | path join main.py) --creates $values.PYTHON
             --key (venv-key))
         (step models --network --timeout $MODELS_TIMEOUT --key ($MODELS | get sha256 | str join " "))
-        (file-copy ../vllm/scripts/unit-wait-ready.nu $values.WAIT_READY --mode 755)
+        (file-copy $WAIT_READY_SCRIPT $values.WAIT_READY --mode 755)
         # the unit sees none of $HOME but its own tree and this dir, so it cannot make it itself
         (exec comfyui-output [mkdir -p $values.OUTPUT] --creates $values.OUTPUT)
         (unit-file services/comfyui.service --values $values --then [

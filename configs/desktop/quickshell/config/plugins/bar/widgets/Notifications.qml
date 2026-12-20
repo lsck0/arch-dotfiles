@@ -139,7 +139,7 @@ BarWidget {
           focusable: true
           confirm: panel.shown
           danger: armed
-          text: "CLEAR"
+          text: "Clear"
           onArmedChanged: if (armed) forceActiveFocus()
 
           onClicked: {
@@ -200,7 +200,7 @@ BarWidget {
             visible: entry.bodyLong
             anchors.right: parent.right
             variant: "chip"
-            text: entry.expanded ? "LESS" : "MORE"
+            text: entry.expanded ? "Less" : "More"
             onClicked: entry.toggleExpanded()
           }
         }

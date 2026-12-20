@@ -235,6 +235,7 @@ BarWidget {
             delegate: StatRow {
               required property var modelData
               label: modelData.name
+              upper: false
               value: modelData.tokens
               note: modelData.cost
             }

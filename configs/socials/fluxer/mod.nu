@@ -30,8 +30,9 @@ export def system [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let c = spicetify-palette
     if $c == null { return [] }
+    let font = font-load
     file-render config/wal.theme.css (xdg config fluxer $THEME) {
         bg: $c.main, fg: $c.text, subtext: $c.subtext, accent: $c.button, elevated: $c.main-elevated
-        highlight: $c.highlight, danger: $c.notification-error, radius: $RADIUS_PX, font: (font-load).family
+        highlight: $c.highlight, danger: $c.notification-error, radius: $RADIUS_PX, font: $font.family, scale: $font.scale
     } --generated
 }

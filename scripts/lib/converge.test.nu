@@ -428,6 +428,42 @@ def unmask-cases [work: path]: nothing -> nothing {
     assert equal $got ["--user unmask dot-test.service" "--user enable dot-test.service"] $"enable a masked unit ran ($got | to nuon)"
 }
 
+# A row of unit writes reloads systemd once, before the next other action and once more before the --then hooks; a
+# failed reload fails the writes it covered.
+def reload-batch-cases [work: path]: nothing -> nothing {
+    let bin = $work | path join reload-bin
+    let calls = $work | path join reload-calls
+    let units = $work | path join reload-config systemd user
+    let reload_exit = $work | path join reload-exit
+    let dir = $work | path join reload-module
+
+    mkdir $bin $dir
+    $"#!/bin/sh\necho \"$*\" >> ($calls)\nexit $\(cat ($reload_exit) 2>/dev/null || echo 0\)\n" | save --force ($bin | path join systemctl)
+    ^chmod +x ($bin | path join systemctl)
+
+    with-env {PATH: ([$bin] ++ $env.PATH), XDG_CONFIG_HOME: ($work | path join reload-config)} {
+        let decls = [
+            (file-text ($units | path join a.service) $CONTENT)
+            (file-text ($units | path join b.service.d x.conf) $CONTENT)
+            (exec e [sh -c $"echo exec >> ($calls)"])
+            (file-text ($units | path join c.service) $CONTENT --then [sh -c $"echo then >> ($calls)"])
+        ]
+        let seen = {paths: ($decls | where kind == file | each {|d| {$d.target: {target: $d.target, type: "", hash: null, link: null, mode: null}} } | into record), units: {}}
+        let apply = {|| apply-module (plan-module $ID $decls [] $seen {} $REPO false) $dir user }
+
+        let done = do $apply
+        assert ($done | all { $in.ok }) $"reload batch failed: ($done | where not ok | select target error | to nuon)"
+        let got = open --raw $calls | lines
+        assert equal $got ["--user daemon-reload" exec "--user daemon-reload" then] $"reload batch ran ($got | to nuon)"
+
+        rm --force $calls
+        "1" | save --force $reload_exit
+        let failed = do $apply | where not ok | get target
+        let want = [a.service b.service.d/x.conf c.service] | each {|name| $units | path join $name }
+        assert equal $failed $want $"failed reload fails its writes: ($failed | to nuon)"
+    }
+}
+
 def main [] {
     ask-batch-cases
     let work = mktemp --directory
@@ -446,6 +482,7 @@ def main [] {
             hidden-cases $work
             root-decides-cases
             unmask-cases $work
+            reload-batch-cases $work
 
             with-env {DOTFILES_UNATTENDED: "1", DOT_TEST_REMOVED: ($work | path join removed)} {
                 ledger-diff-cases

@@ -3,8 +3,8 @@ use ../../core/wallust/scripts/palette.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 use ../../desktop/hyprland/mod.nu [reload]
 use ../../llm/ollama/mod.nu [models-pulled]
-use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT]
-use ../../llm/vllm/mod.nu [served SOCKET_UNIT]
+use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT OLLAMA_PORT]
+use ../../llm/vllm/mod.nu [served SOCKET_UNIT VLLM_PORT]
 
 # after caveman and rtk: the orchestrator profile is a one-time clone of ~/.hermes, which they fill with skills
 export const meta = {
@@ -35,10 +35,10 @@ const SYSTEM = "profiles/system"
 const SYSTEM_UNIT = "hermes-system-agent.service"
 const PYTHON = "/opt/hermes-agent/venv/bin/python"
 const SKIN = "wallust"
-const VLLM_BASE_URL = "http://127.0.0.1:8000/v1"
+const VLLM_BASE_URL = $"http://127.0.0.1:($VLLM_PORT)/v1"
 const VLLM_KEYS = [model_aliases.vllm providers.vllm]
-# ollama's openai endpoint; its proxy socket is the 11434 every client uses
-const OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+# ollama's openai endpoint
+const OLLAMA_BASE_URL = $"http://127.0.0.1:($OLLAMA_PORT)/v1"
 const OLLAMA_KEYS = [model_aliases.ollama providers.ollama]
 const ORCHESTRATOR_SETTINGS = {compression.threshold_tokens: 500000}
 const REQUIRED_EXTRAS = [anthropic audio-io stt-whisper piper]

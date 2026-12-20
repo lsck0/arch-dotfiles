@@ -276,7 +276,8 @@ BorderSurface {
             Button {
               variant: "chip"
               required property var modelData
-              text: modelData.text.toUpperCase()
+              text: modelData.text
+              upper: false
               onClicked: root.actionInvoked(modelData.id)
             }
           }

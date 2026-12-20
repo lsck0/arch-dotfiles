@@ -876,11 +876,12 @@ Item {
           anchors.rightMargin: Style.spacing.sm
           anchors.verticalCenter: sectionRow.header ? undefined : parent.verticalCenter
           anchors.bottom: sectionRow.header ? parent.bottom : undefined
-          text: sectionRow.header ? sectionRow.modelData.label.toUpperCase()
+          text: sectionRow.header ? sectionRow.modelData.label
             : (sectionRow.hasCursor ? "> " : "") + sectionRow.modelData.label + (sectionRow.hasPending ? " *" : "")
           color: sectionRow.header || sectionRow.empty ? Colors.textDim : sectionRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
           caption: sectionRow.header
           font.bold: sectionRow.current || sectionRow.header
+          font.capitalization: sectionRow.header ? Font.AllUppercase : Font.MixedCase
           font.letterSpacing: sectionRow.header ? Style.labelTracking : 0
           elide: Text.ElideRight
         }
@@ -1250,8 +1251,9 @@ Item {
             anchors.right: buttons.left
             anchors.rightMargin: Style.spacing.md
             anchors.verticalCenter: parent.verticalCenter
-            text: root.queued.length + " PENDING" + (root.queuedNeeds ? " :: " + root.queuedNeeds.toUpperCase() : "")
+            text: root.queued.length + " pending" + (root.queuedNeeds ? " :: " + root.queuedNeeds : "")
             color: Colors.accent2Text
+            font.capitalization: Font.AllUppercase
             elide: Text.ElideRight
           }
 

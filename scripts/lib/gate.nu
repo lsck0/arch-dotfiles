@@ -20,8 +20,6 @@ const FMT_DIR = path self ../../configs/programming/formatting/config
 # templates carry @placeholders@, so no formatter or walk-based lint reads them
 const WALK_EXCLUDE = "configs/core/wallust/config/templates/"
 const SUBMODULE = "configs/secrets"
-# empty on purpose: shfmt reads .editorconfig only when no formatting flag is given
-const SHFMT_FLAGS = []
 const QMLLINT = "/usr/lib/qt6/bin/qmllint"
 const QML_DIR = "/usr/lib/qt6/qml"
 const PALETTE_NU = "configs/core/wallust/scripts/palette.nu"
@@ -734,11 +732,12 @@ export def gate-tools [apply: bool]: nothing -> record {
     let prettier_cfg = [--config ($FMT_DIR | path join prettierrc.json)]
     let output_lines = {|run| $run.stdout | lines | where ($it | str trim | is-not-empty) }
 
-    # each tool's files, its fix (null: it only checks) and its check, both run only where it is installed
+    # each tool's files, its fix (null: it only checks) and its check, both run only where it is installed; shfmt takes no
+    # formatting flag, or it ignores .editorconfig
     let tools = [
         [tool files fix check];
-        [shfmt $sh {|files| tool shfmt -w ...$SHFMT_FLAGS ...$files } {|files|
-            let run = tool shfmt -l ...$SHFMT_FLAGS ...$files
+        [shfmt $sh {|files| tool shfmt -w ...$files } {|files|
+            let run = tool shfmt -l ...$files
             let failed = if $run.exit_code != 0 and ($run.stderr | str trim | is-not-empty) { [$"shfmt: ($run.stderr | str trim)"] } else { [] }
             ($run.stdout | lines | where $it != "" | each { $"shfmt would reformat ($in)" }) ++ $failed
         }]

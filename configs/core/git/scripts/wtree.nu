@@ -2,7 +2,7 @@
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [succeeds]
 
-const WORKTREES_DIR = ".worktrees"
+const WORKTREES_DIR = "worktrees"
 const BARE_DIR = ".bare"
 
 def hold []: nothing -> nothing {
@@ -58,7 +58,7 @@ def main []: nothing -> nothing {
         let worktree = if $parent != null {
             $parent | path join $slug
         } else if not $main.bare {
-            $nu.home-dir | path join $WORKTREES_DIR $repo $slug
+            $env.XDG_DATA_HOME? | default ($nu.home-dir | path join .local share) | path join $WORKTREES_DIR $repo $slug
         } else if ($main.path | path basename) == $BARE_DIR {
             $main.path | path dirname | path join branches $slug
         } else {

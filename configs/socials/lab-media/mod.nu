@@ -1,15 +1,17 @@
 use module.nu *
 use ../apps/mod.nu [ELECTRON_SECRET_STORE]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME SHADE_HOVER accent-app condition-bg dim-toward hex-rgb255 is-light palette-rgb readable-on rgb-to-hex semantic shade]
+use ../spotify/mod.nu [spicetify-palette]
+use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255 hex-to-rgb is-light rgb-to-hex semantic]
 use ../../core/wallust/scripts/font.nu [font-load]
+use ../../../platforms/homelab.nu [HOMELAB]
 
 # Clients of the lab's media servers. navidrome is reached in Subsonic mode only: its native /api stays behind Authelia
 export const meta = {deps: [core/wallust], owner_packages: {pacman: [feishin jellyfin-desktop supersonic-desktop]}}
 
 # audiobookshelf has no linux client, its web app is the client
-const BOOKS_URL = "https://books.lsck0.dev"
+const BOOKS_URL = $"https://books.($HOMELAB.domain)"
 # feishin's add-server form, filled in: subsonic, as only navidrome's /rest skips authelia (its /api does not)
-const FEISHIN_ENV = {SERVER_NAME: Homelab, SERVER_TYPE: subsonic, SERVER_URL: "https://music.lsck0.dev"}
+const FEISHIN_ENV = {SERVER_NAME: Homelab, SERVER_TYPE: subsonic, SERVER_URL: $"https://music.($HOMELAB.domain)"}
 # feishin watches this folder and reloads a changed json at once; built-in theme ids win over a file's, hence the name
 const FEISHIN_THEMES = "feishin/Themes"
 const FEISHIN_THEME = "wallust"
@@ -30,40 +32,37 @@ def books-entry []: nothing -> string {
     ] | to text
 }
 
-def hex [] { rgb-to-hex --prefix "#" }
-
-def rgb-alpha [percent: int]: list<float> -> string {
-    let channels = $in | rgb-to-hex | hex-rgb255 | str join " "
+def hex-alpha [percent: int]: string -> string {
+    let channels = $in | hex-rgb255 | str join " "
     $"rgb\(($channels) / ($percent)%\)"
 }
 
+# Spotify's palette, as Discord and Fluxer take it, so the media clients look alike; warn and ok it has not.
 def feishin-theme [stylesheet: string]: nothing -> any {
-    let p = palette-rgb "feishin theme"
-    if $p == null { return null }
-    let bg = $p.bg | condition-bg
-    let fg = $p.fg | readable-on $bg --ratio 7.0
-    let accent = $p.c4 | accent-app | readable-on $bg --ratio 3.0
-    let muted = $p.c8 | readable-on $bg --ratio 1.9
+    let c = spicetify-palette
+    if $c == null { return null }
+    let hex = $c | items {|key, value| {$key: $"#($value)"} } | into record
+    let bg = $c.main | hex-to-rgb
+    let accent = $c.button | hex-to-rgb
     let radius = $"($RADIUS_PX)px"
 
     {
         mode: (if ($bg | is-light) { "light" } else { "dark" })
         stylesheets: [$stylesheet]
         colors: {
-            background: ($bg | hex), background-alternate: ($bg | shade $SHADE_CHROME | hex)
-            surface: ($bg | shade $SHADE_HOVER | hex), surface-foreground: ($fg | hex)
-            foreground: ($fg | hex), foreground-muted: ($fg | dim-toward $bg --ratio 4.6 | hex)
-            primary: ($accent | hex), state-info: ($accent | hex)
-            state-error: ($accent | semantic error $bg --ratio 3.0 | hex)
-            state-warning: ($accent | semantic warn $bg --ratio 3.0 | hex)
-            state-success: ($accent | semantic ok $bg --ratio 3.0 | hex)
+            background: $hex.main, background-alternate: $hex.main-elevated
+            surface: $hex.highlight, surface-foreground: $hex.text
+            foreground: $hex.text, foreground-muted: $hex.subtext
+            primary: $hex.button, state-info: $hex.button, state-error: $hex.notification-error
+            state-warning: ($accent | semantic warn $bg --ratio 3.0 | rgb-to-hex --prefix "#")
+            state-success: ($accent | semantic ok $bg --ratio 3.0 | rgb-to-hex --prefix "#")
         }
         app: {
-            overlay-header: $"linear-gradient\(transparent 0%, ($bg | rgb-alpha 85) 100%\), var\(--theme-background-noise\)"
-            overlay-subheader: $"linear-gradient\(180deg, ($bg | rgb-alpha 5) 0%, var\(--theme-colors-background\) 100%\), var\(--theme-background-noise\)"
-            scrollbar-handle-background: ($muted | rgb-alpha 40)
-            scrollbar-handle-hover-background: ($muted | rgb-alpha 70)
-            scrollbar-handle-active-background: ($muted | rgb-alpha 90)
+            overlay-header: $"linear-gradient\(transparent 0%, ($c.main | hex-alpha 85) 100%\), var\(--theme-background-noise\)"
+            overlay-subheader: $"linear-gradient\(180deg, ($c.main | hex-alpha 5) 0%, var\(--theme-colors-background\) 100%\), var\(--theme-background-noise\)"
+            scrollbar-handle-background: ($c.misc | hex-alpha 40)
+            scrollbar-handle-hover-background: ($c.misc | hex-alpha 70)
+            scrollbar-handle-active-background: ($c.misc | hex-alpha 90)
         }
         mantineOverride: {radius: ($FEISHIN_RADII | each {|size| {$size: $radius} } | into record), defaultRadius: $radius}
     }

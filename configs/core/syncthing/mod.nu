@@ -138,7 +138,7 @@ def gui-login-accepted [user: string, password: string]: nothing -> bool {
 def gui-login [user: string, password: string]: nothing -> nothing {
     if $password !~ $PASSWORD_SHAPE { error make {msg: "syncthing: the gui password may only hold base64 characters"} }
     # one call per setting, read back: a gui change restarts the listener and `cli -` silently loses the next line
-    let set = 1..$GUI_TRIES | each { $in } | any {|_|
+    let set = seq 1 $GUI_TRIES | any {|_|
         try { st config gui user set $user }
         api-wait
         try { $"config gui password set ($password)\n" | ^syncthing cli - o+e>| ignore }

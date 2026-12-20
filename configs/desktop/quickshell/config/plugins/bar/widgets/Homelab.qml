@@ -365,8 +365,8 @@ BarWidget {
       LinkStat {
         visible: !root.ok
         label: "Status"
-        value: !root.received ? "Connecting" : root.error === "source" ? "No homelab checkout"
-          : root.labFault ? root.error : root.vpnUp ? "VPN up, lab unreachable" : "Unreachable"
+        value: !root.received ? "connecting" : root.error === "source" ? "no homelab checkout"
+          : root.labFault ? root.error : root.vpnUp ? "vpn up :: lab unreachable" : "unreachable"
         alert: root.received
       }
 

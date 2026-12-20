@@ -245,6 +245,7 @@ Item {
             required property int modelData
             width: (chips.width - chips.spacing * (chips.presets.length - 1)) / chips.presets.length
             text: modelData + "m"
+            upper: false
             onClicked: root.askName(modelData)
           }
         }
@@ -421,7 +422,7 @@ Item {
             font.pixelSize: Style.font.display
             font.bold: true
             style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
-            styleColor: Util.alpha(Colors.accent, 0.35)
+            styleColor: Util.alpha(Style.fx.glowColor, Style.fx.glowOutlineAlpha)
           }
 
           Label {

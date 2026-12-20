@@ -392,8 +392,10 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     let ctx = pipeline-load $repo system --progress
     # pipeline-apply records the failure itself
     for id in (phase-ids $ctx early) { if not (module-system $ctx $id --packages-unchecked) { exit $EXIT_ABORTED } }
-    # a power cut mid-transaction leaves the lock, and every retry boot would fail on it
-    if ($PACMAN_LOCK | path exists) and not (process-running pacman) { rm --force $PACMAN_LOCK }
+    # a power cut mid-transaction leaves the lock, and every retry boot would fail on it; any libalpm frontend holds it open
+    if ($PACMAN_LOCK | path exists) and not (process-running pacman) and (^fuser --silent $PACMAN_LOCK | complete).exit_code != 0 {
+        rm --force $PACMAN_LOCK
+    }
     let declared = modules-packages $ctx.modules $ctx.platform
 
     # at a terminal a lab outage skips the packages now, not after DOWNLOAD_TRIES warnings; unattended waits it out

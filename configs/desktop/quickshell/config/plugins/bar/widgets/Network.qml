@@ -264,15 +264,15 @@ BarWidget {
   }
 
   readonly property var routeModes: [
-    { value: "direct", label: "DIRECT" },
-    { value: "proton", label: "PROTON" },
-    { value: "tor", label: "TOR" },
-    { value: "offline", label: "OFFLINE" }
+    { value: "direct", label: "Direct" },
+    { value: "proton", label: "Proton" },
+    { value: "tor", label: "Tor" },
+    { value: "offline", label: "Offline" }
   ]
   readonly property var firewallModes: [
-    { value: "permissive", label: "PERMISSIVE" },
-    { value: "default", label: "DEFAULT" },
-    { value: "restrictive", label: "RESTRICTIVE" }
+    { value: "permissive", label: "Permissive" },
+    { value: "default", label: "Default" },
+    { value: "restrictive", label: "Restrictive" }
   ]
 
   JsonProcess {
@@ -799,7 +799,7 @@ BarWidget {
         RadioChip {
           id: homelabChip
           visible: root.toggleAvailable("vpn")
-          text: "+ HOMELAB"
+          text: "+ Homelab"
           toggle: "vpn"
         }
       }
@@ -815,16 +815,16 @@ BarWidget {
         toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
 
-      // one chip per radio, lit while it is on; a radio the machine lacks has none
+      // one chip per radio, lit while it is on; a radio the machine lacks has none. Radios are names: Wi-Fi keeps its casing
       Flow {
         id: radios
         width: content.width
         spacing: Style.spacing.xs
 
-        RadioChip { visible: root.toggleAvailable("wifi"); text: "WI-FI"; toggle: "wifi" }
-        RadioChip { visible: root.toggleAvailable("ethernet"); text: "ETHERNET"; toggle: "ethernet" }
-        RadioChip { visible: root.toggleAvailable("mobile"); text: "MOBILE"; toggle: "mobile" }
-        RadioChip { visible: root.toggleAvailable("bluetooth"); text: "BLUETOOTH"; toggle: "bluetooth" }
+        RadioChip { visible: root.toggleAvailable("wifi"); text: "Wi-Fi"; upper: false; toggle: "wifi" }
+        RadioChip { visible: root.toggleAvailable("ethernet"); text: "Ethernet"; upper: false; toggle: "ethernet" }
+        RadioChip { visible: root.toggleAvailable("mobile"); text: "Mobile"; upper: false; toggle: "mobile" }
+        RadioChip { visible: root.toggleAvailable("bluetooth"); text: "Bluetooth"; upper: false; toggle: "bluetooth" }
       }
 
       PanelSeparator {}

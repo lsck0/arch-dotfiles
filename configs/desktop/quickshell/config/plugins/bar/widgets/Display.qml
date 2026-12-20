@@ -138,8 +138,8 @@ BarWidget {
   }
 
   readonly property var monitorRelations: [
-    { value: "left-of", label: "LEFT" }, { value: "right-of", label: "RIGHT" },
-    { value: "above", label: "ABOVE" }, { value: "below", label: "BELOW" }
+    { value: "left-of", label: "Left" }, { value: "right-of", label: "Right" },
+    { value: "above", label: "Above" }, { value: "below", label: "Below" }
   ]
 
   // an availableModes entry ("3840x2160@144.00Hz") in the form toggle-monitor-scale.nu mode takes, rate zeros dropped
@@ -334,12 +334,12 @@ BarWidget {
 
             ChoiceRow {
               visible: root.monitors.length > 1
-              caption: "LAYOUT"
+              caption: "Layout"
               options: {
                 const mirrors = root.monitors.filter(m => m.name !== monitorRow.name && root.monitorActive(m))
-                  .map(m => ({ value: "mirror:" + m.name, label: "MIRROR " + m.name }))
-                const off = mirrors.length > 0 || monitorRow.disabled ? [{ value: "off", label: "OFF" }] : []
-                return [{ value: "extend", label: "EXTEND" }].concat(mirrors, off)
+                  .map(m => ({ value: "mirror:" + m.name, label: "Mirror " + m.name }))
+                const off = mirrors.length > 0 || monitorRow.disabled ? [{ value: "off", label: "Off" }] : []
+                return [{ value: "extend", label: "Extend" }].concat(mirrors, off)
               }
               value: monitorRow.layoutValue
               onChanged: function(v) { if (v !== monitorRow.layoutValue) root.setMonitorLayout(monitorRow.name, v) }
@@ -348,7 +348,7 @@ BarWidget {
             ChoiceRow {
               id: positionChoice
               visible: monitorRow.active && options.length > 1
-              caption: "POSITION"
+              caption: "Position"
               options: root.monitorPlacementOptions(monitorRow.modelData)
               value: root.monitorPlacement(monitorRow.modelData)
               onChanged: function(v) { if (v !== positionChoice.value) root.setMonitorPosition(monitorRow.name, v) }
@@ -357,7 +357,8 @@ BarWidget {
             // a resolution takes its highest rate
             ChoiceRow {
               visible: monitorRow.active && options.length > 1
-              caption: "MODE"
+              caption: "Mode"
+              upper: false
               options: root.monitorResolutions(monitorRow.modelData).map(function(r) { return { value: r, label: r } })
               value: monitorRow.resolution
               onChanged: function(v) {
@@ -369,7 +370,8 @@ BarWidget {
             ChoiceRow {
               id: rateChoice
               visible: monitorRow.active && options.length > 1
-              caption: "RATE"
+              caption: "Rate"
+              upper: false
               options: monitorRow.rates.map(function(r) { return { value: r, label: r + " Hz" } })
               value: {
                 const current = monitorRow.rates.find(r => Math.abs(Number(r) - Number(monitorRow.modelData.refreshRate)) < 0.01)
@@ -380,7 +382,8 @@ BarWidget {
 
             ChoiceRow {
               visible: !monitorRow.disabled
-              caption: "SCALE"
+              caption: "Scale"
+              upper: false
               options: root.monitorScales.map(function(s) { return { value: String(s), label: (Math.round(s * 100) / 100) + "x" } })
               value: {
                 const current = root.monitorScales.find(s => Math.abs(Number(monitorRow.modelData.scale) - s) < 0.01)
@@ -417,7 +420,7 @@ BarWidget {
           width: parent.width
           fill: true
           spacing: Style.spacing.xs
-          options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label).toUpperCase() } })
+          options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label) } })
           value: root.grading.preset
           onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
         }
@@ -465,7 +468,7 @@ BarWidget {
               width: parent.width
               fill: true
               spacing: Style.spacing.xs
-              options: shaderItem.modelData.variants.map(function(v) { return { value: v, label: v.toUpperCase() } })
+              options: shaderItem.modelData.variants
               value: shaderItem.active ? root.shaderVariant(root.shaders.current) : ""
               onChanged: function(v) { colorQueue.enqueue([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
             }
@@ -494,6 +497,8 @@ BarWidget {
     property string caption: ""
     property alias options: group.options
     property alias value: group.value
+    // a choice of values (a mode, a rate, a scale) keeps their casing: units and the x in 3840x2160
+    property alias upper: group.upper
 
     signal changed(string value)
 
@@ -508,6 +513,7 @@ BarWidget {
       text: choice.caption
       dim: true
       caption: true
+      font.capitalization: Font.AllUppercase
     }
 
     ButtonGroup {

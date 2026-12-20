@@ -2,7 +2,7 @@
 # NM dispatcher: on a home link the homelab subnets route via the lab's router from their own table, ahead of a
 # full-tunnel vpn
 
-use lib/dispatch.nu [HOME_NETWORK WG_IFACE attempt file-lines lab-env lab-nets link-physical out route-gateway]
+use lib/dispatch.nu [HOME_NETWORK WG_IFACE attempt file-lines lab-env lab-nets link-domains link-physical out route-gateway]
 
 const NM_CONF = "/etc/NetworkManager/NetworkManager.conf"
 const NM = "org.freedesktop.NetworkManager"
@@ -81,8 +81,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
 
     # NM re-pushes the link's resolved config on every ip change; the reapply re-enters here, so skip it
     let dns = out nmcli -g IP4.DNS,IP6.DNS device show $iface | lines | where $it != ""
-    let current = out resolvectl domain $iface | split row ":" | get --optional 1 | default "" | split row " "
-        | where $it != ""
+    let current = link-domains $iface
 
     if $dns != [$lab.HOMELAB_DNS] or ($domains | any { $in not-in $current }) {
         (

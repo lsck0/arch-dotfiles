@@ -30,6 +30,7 @@ def main []: nothing -> nothing {
         let message = $entry.MESSAGE? | if ($in | describe) == string { $in } else { "OOM kill event" }
 
         # normal, not critical: nothing waits on an answer, so the card times out and the history keeps it
-        ^notify-send -u normal -a oomd -- $"Killed: ($unit)" $"($message) \(($source)\)"
+        let sent = ^notify-send -u normal -a oomd -- $"Killed: ($unit)" $"($message) \(($source)\)" | complete
+        if $sent.exit_code != 0 { print --stderr $"Killed: ($unit): not shown: ($sent.stderr | str trim)" }
     }
 }

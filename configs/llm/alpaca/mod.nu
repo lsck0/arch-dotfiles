@@ -1,6 +1,7 @@
 use module.nu *
-use ../vllm/mod.nu [served SOCKET_UNIT]
-use ../ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT LONG_CONTEXT_TOKENS]
+use ../vllm/mod.nu [served SOCKET_UNIT VLLM_PORT]
+use ../ollama/mod.nu [models-pulled]
+use ../ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT LONG_CONTEXT_TOKENS OLLAMA_PORT]
 
 export const meta = {
     deps: [llm/vllm llm/ollama]
@@ -30,25 +31,28 @@ export def link [cfg: record] {
     # llm/vllm may install nothing (no rocm gpu, no share): its socket unit tells, so no instance hits a dead port
     let vllm = $cfg.deps."llm/vllm"
     let vllm_model = if (served $vllm) { $vllm.model | default "" } else { "" }
-    let keep_alive_s = $cfg.deps."llm/ollama".keep_alive_min * 1min / 1sec | into int
+    # and llm/ollama's long-context model only where it pulls it, so the instance never defaults to a missing model
+    let ollama = $cfg.deps."llm/ollama"
+    let ollama_model = if $ollama.enable? == true and (models-pulled $ollama) { $LONG_CONTEXT } else { "" }
+    let keep_alive_s = $ollama.keep_alive_min * 1min / 1sec | into int
 
     [
-        (step seed $vllm_model ($keep_alive_s | into string) --done=(seeded $vllm_model $keep_alive_s))
+        (step seed $ollama_model $vllm_model ($keep_alive_s | into string) --done=(seeded $ollama_model $vllm_model $keep_alive_s))
         (fetch-file $WHISPER_URL $WHISPER.sha256 (db | path dirname | path join whisper $"($WHISPER.name).pt"))
         (ini-merge ($nu.home-dir | path join .var app $APP config glib-2.0 settings keyfile)
             {"com/jeffser/Alpaca": {stt-model: ($WHISPER.index | into string)}})
     ]
 }
 
-def ollama-instance [keep_alive_s: int]: nothing -> record {
+def ollama-instance [model: string, keep_alive_s: int]: nothing -> record {
     {
-        name: "System Ollama", url: "http://127.0.0.1:11434", api: EMPTY, temperature: 0.7, num_ctx: $LONG_CONTEXT_TOKENS
-        keep_alive: $keep_alive_s, default_model: $LONG_CONTEXT
+        name: "System Ollama", url: $"http://127.0.0.1:($OLLAMA_PORT)", api: EMPTY, temperature: 0.7
+        num_ctx: $LONG_CONTEXT_TOKENS, keep_alive: $keep_alive_s, default_model: $model
     }
 }
 
 # Whether the database holds every value the seed forces; read only, Alpaca may hold it open.
-def seeded [vllm_model: string, keep_alive_s: int]: nothing -> bool {
+def seeded [ollama_model: string, vllm_model: string, keep_alive_s: int]: nothing -> bool {
     let query = "SELECT i.id, i.properties, l.list FROM instance i LEFT JOIN online_instance_model_list l ON l.id = i.id WHERE i.id LIKE 'dotfiles-%'"
 
     let found = if not (db | path exists) { null } else {
@@ -58,8 +62,12 @@ def seeded [vllm_model: string, keep_alive_s: int]: nothing -> bool {
     if $found == null { return false }
     let rows = $found | each {|r| $r | update properties { from json } }
     let ollama = $rows | where id == dotfiles-ollama | get --optional 0.properties
-    let wanted = ollama-instance $keep_alive_s | select url api num_ctx keep_alive default_model
-    let ollama_set = $ollama != null and ($ollama | select --optional url api num_ctx keep_alive default_model) == $wanted
+
+    let ollama_set = if $ollama_model == "" { $ollama == null } else {
+        let wanted = ollama-instance $ollama_model $keep_alive_s | select url api num_ctx keep_alive default_model
+        $ollama != null and ($ollama | select --optional url api num_ctx keep_alive default_model) == $wanted
+    }
+
     let vllm = $rows | where id == dotfiles-vllm | get --optional 0
 
     let vllm_set = if $vllm_model == "" { $vllm == null } else {
@@ -70,19 +78,21 @@ def seeded [vllm_model: string, keep_alive_s: int]: nothing -> bool {
     $ollama_set and $vllm_set
 }
 
-export def seed [vllm_model: string, keep_alive_s: string]: nothing -> nothing {
+export def seed [ollama_model: string, vllm_model: string, keep_alive_s: string]: nothing -> nothing {
     mkdir (db | path dirname)
-    let ollama = ollama-instance ($keep_alive_s | into int)
-    let vllm = {name: vLLM, url: "http://127.0.0.1:8000/v1", api: EMPTY, max_tokens: 2048, override_parameters: true, temperature: 0.7, seed: 0, default_model: $vllm_model, title_model: $vllm_model}
+    let ollama = ollama-instance $ollama_model ($keep_alive_s | into int)
+    let vllm = {name: vLLM, url: $"http://127.0.0.1:($VLLM_PORT)/v1", api: EMPTY, max_tokens: 2048, override_parameters: true, temperature: 0.7, seed: 0, default_model: $vllm_model, title_model: $vllm_model}
 
     let rows = [["dotfiles-ollama" ollama $ollama] ["dotfiles-vllm" "openai:generic" $vllm]]
-        | where {|r| $r.0 != "dotfiles-vllm" or $vllm_model != "" }
+        | where {|r| ($r.0 != "dotfiles-ollama" or $ollama_model != "") and ($r.0 != "dotfiles-vllm" or $vllm_model != "") }
         | each {|r| $"\('($r.0)', 1, '($r.1)', json\('(sql-escape ($r.2 | to json --raw))'\)\)" } | str join ", "
 
     # Alpaca sends "Bearer <api>" unconditionally; an empty key makes "Bearer ", which httpx rejects
-    let ollama_follow = ($" UPDATE instance SET properties = json_set\(properties, '$.url', '(sql-escape $ollama.url)',"
-        + $" '$.api', '($ollama.api)', '$.num_ctx', ($ollama.num_ctx), '$.keep_alive', ($ollama.keep_alive),"
-        + $" '$.default_model', '(sql-escape $ollama.default_model)'\) WHERE id = 'dotfiles-ollama';")
+    let ollama_follow = if $ollama_model == "" { " DELETE FROM instance WHERE id = 'dotfiles-ollama';" } else {
+        ($" UPDATE instance SET properties = json_set\(properties, '$.url', '(sql-escape $ollama.url)',"
+            + $" '$.api', '($ollama.api)', '$.num_ctx', ($ollama.num_ctx), '$.keep_alive', ($ollama.keep_alive),"
+            + $" '$.default_model', '(sql-escape $ollama.default_model)'\) WHERE id = 'dotfiles-ollama';")
+    }
 
     let vllm_follow = if $vllm_model == "" { " DELETE FROM instance WHERE id = 'dotfiles-vllm';" } else {
         let model = sql-escape $vllm_model
@@ -93,7 +103,7 @@ export def seed [vllm_model: string, keep_alive_s: string]: nothing -> nothing {
             + $" AND NOT EXISTS \(SELECT 1 FROM json_each\(list\) WHERE value = '($model)'\);")
     }
 
-    let insert = $"INSERT OR IGNORE INTO instance \(id, pinned, type, properties\) VALUES ($rows);"
+    let insert = if $rows == "" { "" } else { $"INSERT OR IGNORE INTO instance \(id, pinned, type, properties\) VALUES ($rows);" }
 
     ^sqlite3 (db) $"($SCHEMA) ($insert)($ollama_follow)($vllm_follow)"
 }

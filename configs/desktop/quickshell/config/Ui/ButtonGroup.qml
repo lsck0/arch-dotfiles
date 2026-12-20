@@ -10,6 +10,8 @@ Flow {
   property string value: ""
   property bool focusable: true
   property bool fill: false
+  // choices render uppercase; a group of names (devices) opts out
+  property bool upper: true
 
   property int focusedIndex: -1
 
@@ -70,6 +72,7 @@ Flow {
       readonly property int share: Math.floor(root.slack / Math.max(1, chips.count))
       width: implicitWidth + (index === chips.count - 1 ? root.slack - share * (chips.count - 1) : share)
       text: root.optionLabel(modelData)
+      upper: root.upper
       selected: root.optionValue(modelData) === root.value
       hasCursor: focused
       focused: root.activeFocus && root.focusedIndex === index

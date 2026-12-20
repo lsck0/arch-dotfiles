@@ -1,16 +1,13 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
 # its own table, so portmaster's, docker's and fail2ban's rules stay untouched and stop is one table delete
 
-use state.nu [env-file-load file-lines text-render unit-active]
+use network.nu [HOME_NETWORK TRUSTED_NETWORK WG_IFACE lab-env lab-nets]
+use state.nu [file-lines text-render unit-active]
 
 const TABLE = "tor_router"
 const TRANS_PORT = 9040
 const DNS_PORT = 6669
 const TUNNEL_MARKS = "0x0ea13b2c, 0x0000ca6c"
-const HOME_NETWORK = "/run/home-network"
-const TRUSTED_NETWORK = "/run/trusted-network"
-const HOMELAB_ENV = "/etc/NetworkManager/homelab.env"
-const WG_IFACE = "wg0"
 # base/ssh's router and desktop: a full tunnel routes the house lan through table 51820, so the main table lacks them
 const WG_HOSTS = "@WG_HOSTS@"
 const RULESET = r#'add table inet @TABLE@
@@ -76,8 +73,8 @@ table inet @TABLE@ {
 '#
 
 def homelab []: nothing -> record {
-    let vars = env-file-load $HOMELAB_ENV
-    {dns: ($vars.HOMELAB_DNS? | default ""), nets: ($vars.HOMELAB_NETS? | default "" | split row " " | where $it != "")}
+    let lab = lab-env
+    {dns: ($lab.HOMELAB_DNS? | default ""), nets: (lab-nets $lab)}
 }
 
 # The prefixes the main table routes out link, never a full tunnel's default or its two /1 halves.
@@ -140,5 +137,6 @@ def "main restart" []: nothing -> nothing {
 
 # Transparent tor routing: start, stop, restart, or home (refill the lan bypass for the current trusted links).
 def main []: nothing -> nothing {
-    print "usage: tor-router {start|stop|restart|home}"
+    print --stderr "usage: tor-router {start|stop|restart|home}"
+    exit 2
 }

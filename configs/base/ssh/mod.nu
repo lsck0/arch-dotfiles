@@ -179,11 +179,13 @@ export def link [cfg: record] {
             --mode 755)
         (if $homelab and $cfg.wake_router != null and $cfg.wake_host != null {
             # the initramfs tinysshd's port, read where it is set (offload reads it the same way)
-            let unlock = open --raw ../boot/remote-unlock/services/tinysshd.conf | parse --regex '(?m)^Environment=SSHD_PORT=(?<p>\d+)'
+            let unlock_conf = "../boot/remote-unlock/services/tinysshd.conf"
+            let unlock = open --raw $unlock_conf | parse --regex '(?m)^Environment=SSHD_PORT=(?<p>\d+)' | get --optional 0.p
+            if $unlock == null { error make {msg: $"ssh: ($unlock_conf) sets no Environment=SSHD_PORT=, wake-pc needs its port"} }
             let values = {
                 DOTFILES: $env.DOTFILES, ROUTER: $cfg.wake_router, ROUTER_TUNNEL: ($cfg.wake_router_tunnel | default "")
                 HOST: $cfg.wake_host, PORT: $cfg.port, KNOCK: $knock
-                UNLOCK_PORT: $unlock.0.p
+                UNLOCK_PORT: $unlock
             }
             file-render scripts/wake-pc.nu ($bin | path join wake-pc) $values --mode 755
         })

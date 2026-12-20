@@ -279,7 +279,7 @@ Item {
             elide: Text.ElideRight
             maximumLineCount: 1
             style: Style.fx.glow > 0 ? Text.Outline : Text.Normal
-            styleColor: Util.alpha(Colors.accent, 0.35)
+            styleColor: Util.alpha(Style.fx.glowColor, Style.fx.glowOutlineAlpha)
           }
 
           BlinkCaret {

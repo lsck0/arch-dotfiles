@@ -470,7 +470,24 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     # what a download waits with, null online; asked only by a module that downloads
     let offline = if ($ordered | any { $in.kind in [exec step] and $in.decl.network? == true }) { network-offline } else { null }
 
-    let run = $ordered | reduce --fold {written: $recorded, outcomes: []} {|a, acc|
+    let unit_root = unit-dir
+    let unit_write = {|a| $a.kind in [create update] and ($a.target | str starts-with $unit_root) }
+    # one daemon-reload for a row of unit files and drop-ins, before the next other action or the --then hooks see them;
+    # a failed one fails the writes it covered, so the next apply reruns them
+    let reload_pending = {|acc|
+        if ($acc.unreloaded | is-empty) { $acc } else {
+            let error = try { systemctl-retry $scope daemon-reload; null } catch {|e| cause-text (cause-from-error $e) }
+            let outcomes = if $error == null { $acc.outcomes } else {
+                $acc.outcomes | each {|o|
+                    if $o.ok and (do $unit_write $o) and $o.target in $acc.unreloaded { $o | merge {ok: false, error: $"daemon-reload failed: ($error)"} } else { $o }
+                }
+            }
+            $acc | merge {outcomes: $outcomes, unreloaded: []}
+        }
+    }
+
+    let run = $ordered | reduce --fold {written: $recorded, outcomes: [], unreloaded: []} {|a, acc|
+        let acc = if (do $unit_write $a) { $acc } else { do $reload_pending $acc }
         let start = date now
 
         let result = if $cancel != "" and ($cancel | path exists) {
@@ -495,8 +512,6 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                     }
 
                     let at = now-ns
-                    # a --then (a restart) and every later step must see the new unit file or drop-in
-                    if ($a.target | str starts-with (unit-dir)) { systemctl-retry $scope daemon-reload }
                     {aside: $aside, hash: (if $a.decl.kind == "link" { null } else { $a.after }), at: $at}
                 }
                 "record" => { {hash: $a.after, at: (now-ns)} }
@@ -580,13 +595,13 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
         {
             written: (if $result.hash != null { $acc.written | upsert $a.target $result.hash } else { $acc.written })
             outcomes: ($acc.outcomes | append ($a | merge $result | insert ms $ms))
+            unreloaded: (if $result.ok and (do $unit_write $a) { $acc.unreloaded | append $a.target } else { $acc.unreloaded })
         }
     }
 
-    let outcomes = then-run $run.outcomes $dir
-    let unit_root = unit-dir
+    let outcomes = then-run (do $reload_pending $run).outcomes $dir
 
-    # a create or update under unit_root already reloaded right after its write
+    # a create or update under unit_root was reloaded before anything after it ran
     if ($outcomes | any {|o| $o.ok and $o.kind not-in [create update] and ($o.target | str starts-with $unit_root) }) {
         ^systemctl $"--($scope)" daemon-reload
     }

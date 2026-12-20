@@ -33,6 +33,17 @@ export def link-physical [link: string]: nothing -> bool {
     $"/sys/class/net/($link)/device" | path exists
 }
 
+# A link's search and routing domains from `resolvectl domain <link>` ("Link 2 (eth0): ~lab ~."); none when it has none.
+export def link-domains [link: string]: nothing -> list<string> {
+    out resolvectl domain $link | str replace --regex '^[^:]*:' '' | split row --regex '\s+' | where $it != ""
+}
+
+# Moves a profile's ipv6.method between auto and disabled, the two the persona switches; any other is the user's own.
+export def ipv6-method-set [uuid: string, method: string]: nothing -> nothing {
+    let current = out nmcli -g ipv6.method connection show $uuid | str trim
+    if $current in [auto disabled] and $current != $method { ok nmcli connection modify $uuid ipv6.method $method | ignore }
+}
+
 # `ip -4 route show default dev <link>`'s gateway.
 export def route-gateway [route: string]: nothing -> any {
     $route | lines | get --optional 0 | default "" | parse --regex '^default via (?<gw>\S+)' | get --optional 0.gw

@@ -77,6 +77,10 @@ const VRAM_MIN = 12GiB
 const NATIVE_CONTEXT = 32768
 const MAX_POSITIONS = 40960
 const SHARE_STEP = 0.05
+# the proxy socket's port (services/vllm.socket), the one every client uses
+export const VLLM_PORT = 8000
+# also copied for llm/comfyui's unit, which waits on its backend the same way
+export const WAIT_READY_SCRIPT = path self scripts/unit-wait-ready.nu
 # written only by system, so a user-layer reader sees whether vllm serves
 export const SOCKET_UNIT = "/etc/systemd/system/vllm.socket"
 # how long the proxy stays up when vllm did not start, refusing clients until the next request retries
@@ -106,7 +110,7 @@ export def detect [cfg: record]: nothing -> record {
     {gpu_memory_utilization: ([([$share 0.1] | math max) 0.95] | math min | math round --precision 2)}
 }
 
-# Whether vllm listens on 127.0.0.1:8000: system installs nothing without a ROCm GPU and a share.
+# Whether vllm listens on VLLM_PORT: system installs nothing without a ROCm GPU and a share.
 export def served [cfg: any]: nothing -> bool {
     ($cfg.enable? | default false) and $cfg.gpu_memory_utilization? != null and ($SOCKET_UNIT | path exists)
 }
@@ -156,7 +160,7 @@ export def system [cfg: record] {
         # at install: a cold download on the first request misses its ready timeout
         (step model-fetch $cfg.model $cfg.model_revision --key $"($cfg.model)@($cfg.model_revision)" --network
             --timeout 90min --requires ($PREFIX | path join venv bin hf))
-        (file-copy scripts/unit-wait-ready.nu /usr/local/bin/vllm-wait-ready --mode 755)
+        (file-copy $WAIT_READY_SCRIPT /usr/local/bin/vllm-wait-ready --mode 755)
         (file-copy scripts/vram-check.nu /usr/local/bin/vllm-vram-check --mode 755)
         (unit-file services/vllm-proxy.service --values {IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN})
         (unit-file services/vllm.service --values $values --then [systemctl try-restart vllm.service])
@@ -164,7 +168,7 @@ export def system [cfg: record] {
         (unit-sandbox vllm.service --then [systemctl try-restart vllm.service])
         (unit-file services/vllm.socket --enable --now)
         # the proxy's port only: it is a DynamicUser, so the backend's 8001 cannot name it as --backend-user
-        (devtools-guard vllm 8000)
+        (devtools-guard vllm $VLLM_PORT)
     ]
 }
 

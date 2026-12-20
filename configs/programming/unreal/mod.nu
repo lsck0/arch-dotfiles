@@ -1,4 +1,5 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 use ../../core/nas/scripts/vendor.nu [NAS_VENDOR_STAMP nas-vendor-dir nas-vendor-plan nas-vendor-set-aside]
 use scripts/mcp-port.nu [MCP_PORT]
 
@@ -109,4 +110,10 @@ export def link [cfg: record] {
         # base/xdg refreshes the desktop database
         (if $installed != "" { file-text (xdg data applications unreal-engine.desktop) (desktop-text (zip-version $installed)) })
     ]
+}
+
+# the editor's mcp server runs whatever tool call reaches MCP_PORT: fw-devtools (base/nftables) keeps every uid but the
+# owners off it
+export def system [cfg: record] {
+    if $env.FORM_FACTOR? == "desktop" { devtools-guard unreal $MCP_PORT }
 }

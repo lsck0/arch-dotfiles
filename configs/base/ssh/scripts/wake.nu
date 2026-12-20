@@ -72,9 +72,9 @@ export def host-wake [
 
     if not $home and not $wg { die (reach-blocker $home $wg "") }
 
-    let router_dev = if $config.router != null { route-dev $config.router } else { "" }
-    let router = router-address $config $home $router_dev
     if $config.router == null { die $"($config.host) does not answer and no router is set to wake it \(base/ssh.wake_router\)" }
+    let router_dev = route-dev $config.router
+    let router = router-address $config $home $router_dev
 
     if $router == null {
         die $"($config.router) routes out ($router_dev), not ($WG_IFACE), and no tunnel address is set \(base/ssh.wake_router_tunnel\)"

@@ -28,11 +28,12 @@ Column {
   readonly property int vpnRecentMin: 5
 
   readonly property var peers: syncthing.available ? syncthing.devices : []
+  readonly property var folders: syncthing.available ? syncthing.folders : []
   readonly property bool fromLab: labDevices.length > 0
   readonly property int shownCount: fromLab ? labDevices.length : peers.length
   readonly property int onlineCount: (fromLab ? labDevices : peers).filter(function (d) { return d.connected }).length
 
-  visible: kdeconnect.length > 0 || shownCount > 0 || statusError !== ""
+  visible: kdeconnect.length > 0 || shownCount > 0 || folders.length > 0 || statusError !== ""
   spacing: Style.spacing.xs
 
   // the holding panel is open: syncthing has no session bus signal, so its peers are reread then
@@ -129,6 +130,7 @@ Column {
     delegate: StatRow {
       required property var modelData
       label: modelData.name
+      upper: false
       value: root.labState(modelData)
       note: root.labNote(modelData)
       dim: !modelData.connected
@@ -141,21 +143,10 @@ Column {
     delegate: StatRow {
       required property var modelData
       label: modelData.name
+      upper: false
       value: root.peerState(modelData)
       note: modelData.connected ? Util.bytes(modelData.in + modelData.out) : ""
       dim: !modelData.connected
-    }
-  }
-
-  Repeater {
-    model: root.syncthing.available ? root.syncthing.folders : []
-    delegate: StatRow {
-      required property var modelData
-      label: modelData.label
-      value: modelData.paused ? "paused" : modelData.devices.join(", ")
-      dim: modelData.paused
-      clickable: true
-      onActivated: root.folderOpen(modelData)
     }
   }
 
@@ -169,7 +160,7 @@ Column {
       width: root.width
       spacing: Style.spacing.xs
 
-      PanelSubHeader { width: parent.width; text: device.modelData.name }
+      PanelSubHeader { width: parent.width; text: device.modelData.name; upper: false }
 
       StatRow {
         visible: device.hasBattery
@@ -198,6 +189,27 @@ Column {
         ActionButton { visible: device.modelData.actions.clipboard; text: "Clipboard"; onClicked: root.phoneSend("clipboard") }
         ActionButton { visible: device.modelData.actions.share; text: "Send file"; onClicked: root.filePick(device.modelData) }
       }
+    }
+  }
+
+  // the shared folders last, under their own heading, apart from the devices: their rows are links, control-tall
+  PanelSubHeader {
+    visible: root.folders.length > 0
+    width: parent.width
+    text: "Syncthing folders"
+    suffix: "[" + root.folders.length + "]"
+  }
+
+  Repeater {
+    model: root.folders
+    delegate: StatRow {
+      required property var modelData
+      label: modelData.label
+      upper: false
+      value: modelData.paused ? "paused" : modelData.devices.join("/")
+      dim: modelData.paused
+      clickable: true
+      onActivated: root.folderOpen(modelData)
     }
   }
 

@@ -13,8 +13,6 @@ export const DOT = path self ../dot.nu
 const ROOT_HELPER = "/usr/local/bin/toggle-root"
 const IPC_TIMEOUT_S = 3
 const LOCK_BUSY_EXIT = 75
-# A flip killed mid-run leaves its lock behind; a system apply (trust network) can run this long.
-const LOCK_STALE = 5min
 const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
@@ -71,15 +69,26 @@ export def root-run [...args: string]: nothing -> nothing {
     $run | raise-failed $"toggle-root ($args | str join ' ')"
 }
 
-# Reruns the calling script with `args` under a flock, for an n-state toggle; a press meanwhile exits 75, never queued.
-export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
-    let lock = state-file $"($env.CURRENT_FILE | path basename).flock" --volatile
+# The calling script's flock, which the kernel drops with its holder, so a killed flip never blocks the next press.
+def lock-file []: nothing -> path { state-file $"($env.CURRENT_FILE | path basename).flock" --volatile }
+
+# Reruns the calling script with `args` under its flock and returns the exit code; a press meanwhile gets 75, never queued.
+def locked-rerun [label: string, ...args: string]: nothing -> int {
+    let lock = lock-file
     let code = try {
-        ^flock --nonblock --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
+        with-env {TOGGLE_LOCK_HELD: $lock} {
+            ^flock --nonblock --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
+        }
         0
     } catch {|err| $err.exit_code? | default 1 }
 
     if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
+    $code
+}
+
+# For an n-state toggle, whose `args` name its own apply command; a press meanwhile exits 75.
+export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
+    let code = locked-rerun $label ...$args
     if $code != 0 { exit $code }
 }
 
@@ -173,16 +182,6 @@ export def status-print [status: record, json: bool]: nothing -> any {
     if $json { $status | to json --raw } else { $status.state }
 }
 
-# Taken by creating the dir, which fails when it exists (nushell's own mkdir does not); a stale one is taken over.
-def lock-take [lock: path]: nothing -> bool {
-    # the holder may drop it between the check and the stat: gone counts as not stale
-    let age = try { (date now) - (ls --directory $lock | get 0.modified) } catch { 0sec }
-
-    if $age > $LOCK_STALE { rm --force --recursive $lock }
-
-    succeeds mkdir $lock
-}
-
 # get/on/off/toggle for a switch, one flip at a time; an on/off closure may return {said: <body>} to replace the toast.
 # A switch with `missing` fails a flip with that text while `available` says false, before on or off runs.
 export def switch-run [switch: record, action: string, --json]: nothing -> any {
@@ -202,15 +201,14 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
             status-print $status $json
         }
         on | off | toggle => {
-            let lock = state-file $"($env.PROCESS_PATH | path basename).lock" --volatile
-
-            if not (lock-take $lock) {
-                notify $switch.label "Still switching"
+            # the flip reruns under the lock; a busy press is told so and exits 0
+            if $env.TOGGLE_LOCK_HELD? != (lock-file) {
+                let code = locked-rerun $switch.label $action
+                if $code not-in [0 $LOCK_BUSY_EXIT] { exit $code }
                 return
             }
 
             let fail = {|cause, to|
-                rm --force --recursive $lock
                 notify-failed $switch.label $cause --to $to
                 toggle-log-err $cause
                 exit 1
@@ -223,7 +221,6 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
             }
 
             if $action == $current {
-                rm --force --recursive $lock
                 notify $switch.label $"Already ($action)"
                 return
             }
@@ -231,7 +228,6 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
             let action = if $action != toggle { $action } else if $current == on { "off" } else { "on" }
             if "missing" in $switch and not (do $available_get) { do $fail $switch.missing $action }
             let result = try { do ($switch | get $action) } catch {|err| do $fail $err.msg $action }
-            rm --force --recursive $lock
 
             # anything else it returned is an external's captured stdout, passed on as it would have streamed
             let said = if ($result | describe) =~ '^record' { $result.said? } else {

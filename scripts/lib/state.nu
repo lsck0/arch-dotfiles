@@ -177,13 +177,13 @@ export def path-kind [path: path]: nothing -> string {
     try { $path | path type | default "" } catch { "" }
 }
 
-# Every module record under dir (the running layer's state by default), of verb and of ids when given:
-# id, verb and the record, an unparseable one read as {outputs: []}.
-export def module-records [dir?: path, --verb: string = "*", --ids: list<string>]: nothing -> table {
+# Every module record under dir (the running layer's state by default), of verb, of ids and outside except when given:
+# id, verb and the record, an unparseable one read as {outputs: []}; only those kept are opened.
+export def module-records [dir?: path, --verb: string = "*", --ids: list<string>, --except: list<string> = []]: nothing -> table {
     let root = $dir | default (state-dir) | path join modules
     glob ($root | path join "**" $"($verb).nuon") --no-dir
     | each {|f| {id: ($f | path dirname | path relative-to $root), verb: ($f | path parse | get stem), file: $f} }
-    | where {|r| $ids == null or $r.id in $ids }
+    | where {|r| ($ids == null or $r.id in $ids) and $r.id not-in $except }
     | par-each --keep-order {|r| {id: $r.id, verb: $r.verb, record: (try { open $r.file } catch { {outputs: []} })} }
 }
 

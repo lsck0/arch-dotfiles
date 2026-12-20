@@ -1,6 +1,6 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
-use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE route-gateway]
+use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE ipv6-method-set route-gateway]
 use scripts/home-network.nu [TIER_NONE gateways-parse link-seen link-tier links-save]
 
 export const meta = {
@@ -251,7 +251,7 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     }
 
     if $home_wired == "true" {
-        for p in ($profiles | where type == 802-3-ethernet) { ^nmcli connection modify $p.uuid ipv6.method auto }
+        for p in ($profiles | where type == 802-3-ethernet) { ipv6-method-set $p.uuid auto }
     }
 
     let connected = ^nmcli -g DEVICE,STATE device | lines | parse "{dev}:{state}" | where state == connected | get dev
@@ -274,7 +274,8 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
 
 # Puts a wifi profile on the hardware mac, with ipv6 back on.
 def wifi-mac-permanent [uuid: string]: nothing -> nothing {
-    ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent ipv6.method auto
+    ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent
+    ipv6-method-set $uuid auto
 }
 
 # A wifi whose gateway 70-home-network would trust keeps the hardware mac (it needs it); untrusted gets random back.

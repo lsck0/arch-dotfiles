@@ -5,24 +5,15 @@ import qs.Commons
 Label {
   id: root
 
-  // mixed case and dim after the uppercased text: a unit or a window, which the casing would garble
   property string suffix: ""
+  // headers render uppercase; one naming a thing (a device) opts out and keeps its casing
+  property bool upper: true
 
   rightPadding: suffix !== "" ? suffixText.implicitWidth + Style.spacing.xs : 0
   color: Colors.accentText
   caption: true
-  font.capitalization: Font.AllUppercase
-  font.letterSpacing: Style.headerTracking
+  font.capitalization: upper ? Font.AllUppercase : Font.MixedCase
+  font.letterSpacing: upper ? Style.headerTracking : 0
 
-  Text {
-    id: suffixText
-    visible: root.suffix !== ""
-    x: root.leftPadding + root.contentWidth + Style.spacing.xs
-    y: root.topPadding
-    textFormat: Text.PlainText
-    text: root.suffix
-    color: Colors.textDim
-    font.family: root.font.family
-    font.pixelSize: root.font.pixelSize
-  }
+  HeaderSuffix { id: suffixText; header: root; text: root.suffix }
 }

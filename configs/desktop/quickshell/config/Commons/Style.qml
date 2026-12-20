@@ -19,6 +19,8 @@ QtObject {
     readonly property real glow: Power.saver ? 0 : Theme.values.glowStrength
     readonly property color glowColor: Colors.accent
     readonly property int glowRadius: Math.max(2, Math.round(4 * root.scale))
+    // the glow drawn as a text outline instead of a blur layer: headers, titles, carets and live numbers
+    readonly property real glowOutlineAlpha: 0.35
     readonly property real scanlineOpacity: Power.saver ? 0 : Theme.values.scanlineOpacity
     readonly property int scanlineSpacing: Math.max(2, Theme.values.scanlineSpacing)
     readonly property bool brackets: Theme.values.cornerBrackets

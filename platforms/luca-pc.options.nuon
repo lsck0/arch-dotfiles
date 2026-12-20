@@ -67,13 +67,11 @@
                 class: "^discord$"
                 workspace: 5
                 silent: true
-                tabbed: true
             }
             {
                 class: "^app.fluxer.FluxerDesktop$"
                 workspace: 5
                 silent: true
-                tabbed: true
             }
             {
                 class: "^com.obsproject.Studio$"
@@ -83,14 +81,10 @@
         ]
         autostart: [
             {
-                cmd: discord
+                cmd: "gtk-launch discord"
             }
             {
                 cmd: "gtk-launch feishin"
-                after: discord
-            }
-            {
-                cmd: "fluxer --password-store=gnome-libsecret --remote-debugging-port=9234 --autostart"
                 after: discord
             }
             {

@@ -456,10 +456,10 @@ BarWidget {
         fill: true
         spacing: Style.spacing.xs
         options: [
-          { value: "auto",        label: "AUTO" },
-          { value: "power-saver", label: "POWER SAVER" },
-          { value: "balanced",    label: "BALANCED" },
-          { value: "performance", label: "PERFORMANCE" }
+          { value: "auto",        label: "Auto" },
+          { value: "power-saver", label: "Power saver" },
+          { value: "balanced",    label: "Balanced" },
+          { value: "performance", label: "Performance" }
         ]
         value: powerMode.state
         onChanged: function(value) { Quickshell.execDetached([powerMode.path, String(value)]) }

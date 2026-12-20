@@ -2,7 +2,8 @@
 
 local M = {}
 
-local WORKTREE_HOME = vim.fs.normalize("~/.worktrees")
+-- not stdpath("data"), which is nvim's own subdir of it
+local WORKTREE_HOME = vim.fs.joinpath(vim.env.XDG_DATA_HOME or vim.fs.normalize("~/.local/share"), "worktrees")
 -- free in telescope's prompt: C-n is its next-item key
 local CREATE_KEY = "<C-b>"
 
