@@ -8,10 +8,13 @@ export const meta = {deps: [core/wallust], owner_packages: {pacman: [feishin jel
 
 # audiobookshelf has no linux client, its web app is the client
 const BOOKS_URL = "https://books.lsck0.dev"
+# feishin's add-server form, filled in: subsonic, as only navidrome's /rest skips authelia (its /api does not)
+const FEISHIN_SERVER = {SERVER_NAME: Homelab, SERVER_TYPE: subsonic, SERVER_URL: "https://music.lsck0.dev"}
 # feishin watches this folder and reloads a changed json at once; built-in theme ids win over a file's, hence the name
 const FEISHIN_THEMES = "feishin/Themes"
 const FEISHIN_THEME = "wallust"
-const FEISHIN_ROOT_FONT_PX = 16
+# feishin sizes everything in rem; its own 16 reads oversized beside the rest of the desktop
+const FEISHIN_ROOT_FONT_PX = 13
 const FEISHIN_RADII = [xs sm md lg xl]
 
 def books-entry []: nothing -> string {
@@ -35,7 +38,7 @@ def rgb-alpha [percent: int]: list<float> -> string {
     $"rgb\(($channels) / ($percent)%\)"
 }
 
-def feishin-theme []: nothing -> any {
+def feishin-theme [stylesheet: string]: nothing -> any {
     let p = palette-rgb "feishin theme"
     if $p == null { return null }
     let bg = $p.bg | condition-bg
@@ -46,7 +49,7 @@ def feishin-theme []: nothing -> any {
 
     {
         mode: (if ($bg | is-light) { "light" } else { "dark" })
-        stylesheets: [$"($FEISHIN_THEME).css"]
+        stylesheets: [$stylesheet]
         colors: {
             background: ($bg | hex), background-alternate: ($bg | shade $SHADE_CHROME | hex)
             surface: ($bg | shade $SHADE_HOVER | hex), surface-foreground: ($fg | hex)
@@ -67,7 +70,6 @@ def feishin-theme []: nothing -> any {
     }
 }
 
-# feishin re-reads a stylesheet only when its json changes: a font change alone shows at the next theme switch
 def feishin-css []: nothing -> string {
     let font = font-load
     let size_px = $FEISHIN_ROOT_FONT_PX * $font.scale | math round
@@ -80,12 +82,16 @@ def feishin-css []: nothing -> string {
 }
 
 export def theme [cfg: record, wallpaper: string] {
-    let theme = feishin-theme
-    if $theme == null or (which feishin | is-empty) { return [] }
+    if (which feishin | is-empty) { return [] }
+    # feishin re-reads a stylesheet only when its json changes, so the stylesheet's name carries its content's hash
+    let css = feishin-css
+    let stylesheet = $"($FEISHIN_THEME)-($css | hash sha256 | str substring 0..<8).css"
+    let theme = feishin-theme $stylesheet
+    if $theme == null { return [] }
     let dir = xdg config $FEISHIN_THEMES
 
     [
-        (file-text ($dir | path join $"($FEISHIN_THEME).css") (feishin-css) --generated)
+        (file-text ($dir | path join $stylesheet) $css --generated)
         (file-text ($dir | path join $"($FEISHIN_THEME).json") ($theme | to json) --generated)
     ]
 }
@@ -96,6 +102,6 @@ export def link [cfg: record] {
     [
         (file-text (xdg data applications audiobookshelf.desktop) (books-entry))
         # feishin keeps the server password in electron's safe storage
-        (desktop-exec feishin.desktop /usr/bin/feishin --args $ELECTRON_SECRET_STORE)
+        (desktop-exec feishin.desktop /usr/bin/feishin --args $ELECTRON_SECRET_STORE --env-vars $FEISHIN_SERVER)
     ]
 }
