@@ -1,6 +1,6 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 # Every device this one talks to: KDE Connect's reachable paired ones (its D-Bus API, never starting it) and the
-# Syncthing peers with the folders each shares; one JSON record.
+# Syncthing peers; one JSON record.
 
 const SERVICE = "org.kde.kdeconnect"
 const DAEMON_PATH = "/modules/kdeconnect"
@@ -84,18 +84,7 @@ export def syncthing-from [connections: record, config: record, own_id: string]:
             out: ($c.outBytesTotal? | default 0)
         }
     }
-    let names = $peers | each {|d| {$d.deviceID: $d.name} } | into record
-    let folders = $config.folders | each {|f|
-        {
-            id: $f.id
-            label: (if ($f.label | is-empty) { $f.id } else { $f.label })
-            path: $f.path
-            type: $f.type
-            paused: $f.paused
-            devices: ($f.devices.deviceID | where $it != $own_id | each {|id| $names | get --optional $id | default $id })
-        }
-    }
-    {available: true, devices: $devices, folders: $folders}
+    {available: true, devices: $devices}
 }
 
 def device-read [id: string]: nothing -> record {
@@ -121,8 +110,8 @@ def syncthing-status []: nothing -> record {
     let system = ^syncthing cli show system | complete
     if $system.exit_code != 0 { return {available: false} }
     let connections = ^syncthing cli show connections | from json | get connections
-    # devices and folders only: the dump also holds the gui's api key
-    let config = ^syncthing cli config dump-json | from json | select devices folders
+    # devices only: the dump also holds the gui's api key
+    let config = ^syncthing cli config dump-json | from json | select devices
     syncthing-from $connections $config ($system.stdout | from json | get myID)
 }
 

@@ -7,6 +7,13 @@ use online.nu [remote-pending]
 const GIT_RETRY_WAITS = [5sec 20sec]
 # a dead connection never errors: git http gives up under 1 kB/s for 60 s, git-lfs after 30 s idle; -c reaches lfs
 export const GIT_STALL_LIMITS = [-c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 -c lfs.activitytimeout=30]
+# a file download under 100 kB/s for 60 s has stalled or hit a trickling mirror: curl drops it and retries, resuming;
+# a link that never connects gives up after 30 s a try, not curl's default 300 s
+const CURL_STALL_LIMITS = [--connect-timeout 30 --speed-limit 102400 --speed-time 60]
+const CURL_RETRY = [--retry 5 --retry-delay 3 --retry-all-errors]
+# a long download says how far it got this often, so a slow one never reads as a hung run
+const PROGRESS_INTERVAL = 30sec
+const PROGRESS_POLL = 1sec
 
 def fetch-cache []: nothing -> path {
     cache-dir fetch
@@ -38,6 +45,32 @@ def extract [archive: path, into: path]: nothing -> nothing {
     ^bsdtar -xof $archive -C $into
 }
 
+# Downloads url into part, resuming one there, saying every PROGRESS_INTERVAL how much has landed; curl's complete record.
+def curl-progress [url: string, part: path, name: string]: nothing -> record {
+    let result = $"($part).result"
+    rm --force $result
+    # a job, so this thread can report; a step timeout still ends curl, which carries the run's environment mark
+    let download = job spawn {
+        ^curl -fsSL ...$CURL_RETRY ...$CURL_STALL_LIMITS -C - -o $part $url | complete | to nuon | save --force $result
+    }
+
+    mut waited = 0sec
+    while $download in (job list | get id) {
+        sleep $PROGRESS_POLL
+        $waited += $PROGRESS_POLL
+        if $waited mod $PROGRESS_INTERVAL == 0sec {
+            let landed = if ($part | path exists) { ls $part | get 0.size } else { 0B }
+            print -e $"fetch ($name): ($landed) after ($waited)"
+        }
+    }
+
+    # a job that died before saving says nothing of its own: name it
+    if not ($result | path exists) { error make {msg: $"download of ($url) ended without a result"} }
+    let got = open --raw $result | from nuon
+    rm --force $result
+    $got
+}
+
 # --extract names an archive member, or . for all; --in-place keeps an existing file's inode for watchers.
 export def fetch-file-run [url: string, sha256: string, dest: path, --mode: string = "644", --extract: string, --in-place]: nothing -> nothing {
     let cached = fetch-cache | path join $sha256
@@ -45,9 +78,8 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
     if not ($cached | path exists) {
         mkdir ($cached | path dirname)
 
-        # mirrors drop mid-transfer outside curl's default retry set; a stall never errors, so 1 kB/s for 60 s is one
-        let got = (^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60
-            -C - -o $"($cached).part" $url | complete)
+        # mirrors drop mid-transfer outside curl's default retry set
+        let got = curl-progress $url $"($cached).part" ($dest | path basename)
 
         if $got.exit_code != 0 { error make {msg: $"download of ($url) failed: ($got.stderr | str trim | lines | last)"} }
 

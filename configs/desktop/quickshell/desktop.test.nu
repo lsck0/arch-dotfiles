@@ -446,7 +446,6 @@ def syncthing-checks []: nothing -> list<record> {
     let laptop = "CCCCCCC-3"
     let config = {
         devices: [{deviceID: $own, name: pc, paused: false} {deviceID: $nas, name: nas, paused: false} {deviceID: $laptop, name: notebook, paused: true}]
-        folders: [{id: sync, label: "", path: "/s", type: sendreceive, paused: false, devices: [{deviceID: $own} {deviceID: $nas} {deviceID: $laptop}]}]
     }
     let connections = {$nas: {connected: true, paused: false, address: "10.0.0.1:22000", isLocal: true, startedAt: "t", inBytesTotal: 5, outBytesTotal: 6}}
     let status = syncthing-from $connections $config $own
@@ -455,7 +454,6 @@ def syncthing-checks []: nothing -> list<record> {
         (check "syncthing: own device left out" [BBBBBBB CCCCCCC] $status.devices.id)
         (check "syncthing: connected peer" {connected: true, local: true, since: "t", in: 5} ($status.devices.0 | select connected local since in))
         (check "syncthing: unseen peer" {connected: false, paused: true, since: "", in: 0} ($status.devices.1 | select connected paused since in))
-        (check "syncthing: folder by peer names, id as label" {label: sync, devices: [nas notebook]} ($status.folders.0 | select label devices))
     ]
 }
 

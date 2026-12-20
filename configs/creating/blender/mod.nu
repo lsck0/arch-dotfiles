@@ -12,8 +12,9 @@ const MCP_COMMIT = "2cea8d566dde07fbac28a61d698909d69724e853"
 const MCP_PORT = 9876
 const MCP_HOST = "127.0.0.1"
 const MCP_PACKAGE = $"blender-mcp @ git+($MCP_URL)@($MCP_COMMIT)#subdirectory=mcp"
-# apparmor keeps the venv read-only (no runtime __pycache__) and execs only a uv-managed python, never /usr/bin's
-const INSTALL_FLAGS = ["--compile-bytecode" "--managed-python"]
+# apparmor keeps the venv read-only (no runtime __pycache__) and execs only a uv-managed python, never /usr/bin's; its
+# minor pinned, else uv takes the newest it can fetch, so two installs a release apart run different pythons
+const INSTALL_FLAGS = ["--compile-bytecode" "--managed-python" "--python" "3.13"]
 const HERE = path self .
 const CONSTRAINTS = $HERE | path join config constraints.txt
 const PREFS_SCRIPT = $HERE | path join scripts mcp-prefs.py

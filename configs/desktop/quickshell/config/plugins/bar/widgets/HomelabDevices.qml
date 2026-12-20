@@ -5,7 +5,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// The Homelab panel's devices section: KDE Connect's reachable devices and this machine's Syncthing peers and folders
+// The Homelab panel's devices section: KDE Connect's reachable devices and this machine's Syncthing peers
 Column {
   id: root
 
@@ -19,7 +19,7 @@ Column {
 
   // devices-status.nu's record: KDE Connect's devices phones first, and the Syncthing peers
   property var kdeconnect: []
-  property var syncthing: ({ available: false, devices: [], folders: [] })
+  property var syncthing: ({ available: false, devices: [] })
   property string statusError: ""
 
   // homelab-status.nu's devices: every lab device as the NAS and the router see it; without them this machine's peers
@@ -28,12 +28,11 @@ Column {
   readonly property int vpnRecentMin: 5
 
   readonly property var peers: syncthing.available ? syncthing.devices : []
-  readonly property var folders: syncthing.available ? syncthing.folders : []
   readonly property bool fromLab: labDevices.length > 0
   readonly property int shownCount: fromLab ? labDevices.length : peers.length
   readonly property int onlineCount: (fromLab ? labDevices : peers).filter(function (d) { return d.connected }).length
 
-  visible: kdeconnect.length > 0 || shownCount > 0 || folders.length > 0 || statusError !== ""
+  visible: kdeconnect.length > 0 || shownCount > 0 || statusError !== ""
   spacing: Style.spacing.xs
 
   // the holding panel is open: syncthing has no session bus signal, so its peers are reread then
@@ -72,11 +71,6 @@ Column {
     root.done()
   }
 
-  function folderOpen(folder) {
-    Qt.openUrlExternally("file://" + folder.path)
-    root.done()
-  }
-
   function filePick(device) {
     if (pickProc.running) return
     root.done()
@@ -91,7 +85,7 @@ Column {
     onParsed: function (d) {
       root.statusError = ""
       root.kdeconnect = d.kdeconnect || []
-      root.syncthing = d.syncthing || { available: false, devices: [], folders: [] }
+      root.syncthing = d.syncthing || { available: false, devices: [] }
     }
     onFailed: function (error) { root.statusError = error }
   }
@@ -189,27 +183,6 @@ Column {
         ActionButton { visible: device.modelData.actions.clipboard; text: "Clipboard"; onClicked: root.phoneSend("clipboard") }
         ActionButton { visible: device.modelData.actions.share; text: "Send file"; onClicked: root.filePick(device.modelData) }
       }
-    }
-  }
-
-  // the shared folders last, under their own heading, apart from the devices: their rows are links, control-tall
-  PanelSubHeader {
-    visible: root.folders.length > 0
-    width: parent.width
-    text: "Syncthing folders"
-    suffix: "[" + root.folders.length + "]"
-  }
-
-  Repeater {
-    model: root.folders
-    delegate: StatRow {
-      required property var modelData
-      label: modelData.label
-      upper: false
-      value: modelData.paused ? "paused" : (modelData.devices.length > 0 ? modelData.devices.join("/") : "local only")
-      dim: modelData.paused
-      clickable: true
-      onActivated: root.folderOpen(modelData)
     }
   }
 

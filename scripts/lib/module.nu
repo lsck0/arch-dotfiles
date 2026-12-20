@@ -314,16 +314,20 @@ export def mcp-npm [
 const VENV_BUILD = 'venv=$0 cutoff=$1 system=$2 python=$3 module=$4 warnings=$5 entry=$6 && shift 6 && rm -rf "$venv.new" && uv venv --quiet --relocatable ${system:+--system-site-packages --python /usr/bin/python3} ${python:+--python "$python"} "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" && { [ -z "$module" ] || "$venv.new/bin/python" ${warnings:+-W "$warnings"} -c "import $module"; } && { [ -z "$entry" ] || test -x "$venv.new/bin/$entry"; } && rm -rf "$venv" && mv "$venv.new" "$venv"'
 
 # A uv venv in dir with packages, deps frozen at <frozen>; a rebuild swaps in only when whole, a failed one keeps it.
-# --system-site builds it over the system python's site-packages, so a minor python upgrade rebuilds it.
+# Without --python it runs the system python, never the newest uv-managed one a third tool happened to fetch; that and
+# --system-site (over the system python's site-packages) rebuild it on a minor python upgrade.
 export def venv-frozen [
     name: string, dir: path, frozen: string, packages: list<string>
     --system-site, --python: string, --import: string, --warning-filter: string, --entry: string
 ]: nothing -> record {
+    let on_system = $system_site or $python == null
     let python_key = if $python == null { "" } else { $"-py($python)" }
-    let system_key = if $system_site { $"-system(python-minor)" } else { "" }
+    let system_key = if $on_system { $"-system(python-minor)" } else { "" }
     let key = $"($packages | str join ' ')@($frozen)($python_key)($system_key)"
     let system = if $system_site { "system" } else { "" }
-    let argv = [sh -c $VENV_BUILD $dir $frozen $system ($python | default "") ($import | default "") ($warning_filter | default "") ($entry | default "") ...$packages]
+    # --system-site names /usr/bin/python3 itself in VENV_BUILD
+    let python = if $python == null and not $system_site { "/usr/bin/python3" } else { $python | default "" }
+    let argv = [sh -c $VENV_BUILD $dir $frozen $system $python ($import | default "") ($warning_filter | default "") ($entry | default "") ...$packages]
 
     exec $name $argv --creates ($dir | path join bin python) --key $key --undo [rm -rf $dir] --network
 }
