@@ -11,7 +11,6 @@ use converge.nu [state-read state-path observe-outputs decls-check plan-module j
 use secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use cause.nu [failure-line cause-from-error cause-text]
 use usage.nu [counted]
-use style.nu [styled style-lines progress-on progress-draw progress-clear]
 use proc.nu [succeeds]
 use online.nu [pending-is-network]
 
@@ -39,8 +38,6 @@ const GLOB_META = '[*?\[{]'
 export const THEME_VERB_TIMEOUT = 60sec
 # how long pipeline-apply waits for a job's result before it checks the timeouts again
 const APPLY_POLL = 1sec
-# a progress line's frame: how often the spinner turns while modules run
-const PROGRESS_TICK = 120ms
 const CANCEL_PREFIX = "dot-cancel-"
 # a killed module's marker dir, bound dir and stream log outlive its run: one this old belongs to no live job
 const CANCEL_STALE = 1day
@@ -745,18 +742,8 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
     # a timed-out module's marker: apply-module stops at its next action and the job sends nothing
     let cancel_dir = if $timeout == null { "" } else { killed-leftovers-remove; mktemp --directory --tmpdir $"($CANCEL_PREFIX)XXXXXX" }
     mut killed = false
-    let progress = progress-on
-    # log lines printed while it shows erase it first (log-record)
-    if $progress { $env.DOT_PROGRESS_LIVE = "1" }
-    let total = $planned | length
-    let start = date now
-    mut tick = 0
 
     while ($pending | is-not-empty) or ($running | is-not-empty) {
-        if $progress {
-            progress-draw ($done | columns | length) $total ($running | columns) $start $tick
-            $tick += 1
-        }
         let finished = $done
         let busy = $running | columns | length
         let open = $waiting
@@ -776,8 +763,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
 
                 if not $result.ok {
                     if ($env.FAILURES_FILE? | is-not-empty) { fail (module-failure $result $verb true) {module: $h.id, verb: $verb} }
-                    if $progress { progress-clear }
-                    print $"(styled header $'--- ($h.id)')\n(styled error 'error:') ($error)"
+                    print $"--- ($h.id)\nerror: ($error)"
                 }
             }
 
@@ -830,9 +816,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
             error make {msg: $"nothing can start: ($pending.id | str join ' ') wait for each other"}
         }
 
-        let result = if $timeout == null {
-            if $progress { try { job recv --timeout $PROGRESS_TICK } catch { null } } else { job recv }
-        } else {
+        let result = if $timeout == null { job recv } else {
             let since = $started
             let late = $running | columns | where {|id| (date now) - ($since | get $id) > $timeout } | get --optional 0
 
@@ -845,7 +829,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
                 log-warn $"($late): ($verb) still running after ($timeout), killed" {module: $late}
                 result-bare $late {ok: false, error: $"timed out after ($timeout)", ms: ($timeout / 1ms)}
             } else {
-                try { job recv --timeout (if $progress { $PROGRESS_TICK } else { $APPLY_POLL }) } catch { null }
+                try { job recv --timeout $APPLY_POLL } catch { null }
             }
         }
 
@@ -866,15 +850,12 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         }
 
         if ($result.log | str trim | is-not-empty) or not $result.ok {
-            if $progress { progress-clear }
-            let seconds = $result.ms / 1000 | math round --precision 1
-            print $"(styled header $'--- ($result.id)') (styled dim $'[($seconds)s]')"
-            if ($result.log | str trim | is-not-empty) { print (style-lines ($result.log | str trim --right)) }
-            if not $result.ok { print $"(styled error 'error:') ($result.error)" }
+            print $"--- ($result.id) \(($result.ms / 1000 | math round --precision 1)s\)"
+            if ($result.log | str trim | is-not-empty) { print ($result.log | str trim --right) }
+            if not $result.ok { print $"error: ($result.error)" }
         }
     }
 
-    if $progress { progress-clear }
     # a killed job may still be between actions and must keep seeing its marker
     if $cancel_dir != "" and not $killed { rm --recursive --force $cancel_dir }
 

@@ -1,7 +1,6 @@
 # Lines to stderr at DOT_LOG's level, every record as json in <runs>/<id>.jsonl.
 
 use state.nu [state-dir clock-now file-trim SYSTEM_STATE]
-use style.nu [styled progress-clear]
 
 export const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 const LEVEL_DEFAULT = "INFO"
@@ -17,8 +16,6 @@ export const BOUND_PREFIX = "dot-bound-"
 export const STREAM_PREFIX = "dot-stream-"
 const ERROR_AT = '\[(?<file>[^\]\s]+):(?<line>\d+):\d+\]'
 const ERROR_MARK = '^(x|\x{d7}) '
-const LEVEL_ROLES = {TRACE: dim, DEBUG: dim, WARN: warn, ERROR: error, PANIC: error}
-const NOTE_MARK = "note: "
 
 # An unrecognized DOT_LOG ranks as LEVEL_DEFAULT rather than crashing every log call.
 def rank [level: string]: nothing -> int {
@@ -37,10 +34,8 @@ export def runs-dir []: nothing -> path {
 # Prints message at or above DOT_LOG and appends it with fields to the run file, if a run is open.
 export def log-record [level: string, message: string, fields: record = {}]: nothing -> nothing {
     if (rank $level) >= (rank ($env.DOT_LOG? | default $LEVEL_DEFAULT)) {
-        let prefix = if $level == "INFO" { "" } else { styled ($LEVEL_ROLES | get --optional $level | default dim) $"($level | str lowercase): " }
-        let message = if ($message | str starts-with $NOTE_MARK) { $"(styled note $NOTE_MARK)($message | str substring ($NOTE_MARK | str length)..)" } else { $message }
-        if ($env.DOT_PROGRESS_LIVE? == "1") { progress-clear }
-        print -e $"(styled tag $"($env.LOG_TAG? | default dotfiles):") ($prefix)($message)"
+        let prefix = if $level == "INFO" { "" } else { $"($level | str lowercase): " }
+        print -e $"($env.LOG_TAG? | default dotfiles): ($prefix)($message)"
     }
 
     if ($env.DOT_RUN_FILE? | is-empty) { return }
@@ -52,7 +47,7 @@ export def log-record [level: string, message: string, fields: record = {}]: not
         span: ($env.DOT_SPAN? | default "")
         module: ($env.DOTFILES_MODULE? | default "")
         verb: ($env.DOT_VERB? | default "")
-        msg: ($message | ansi strip)
+        msg: $message
     } | merge $fields | $"($in | to json --raw)\n" | save --append $env.DOT_RUN_FILE
 }
 
