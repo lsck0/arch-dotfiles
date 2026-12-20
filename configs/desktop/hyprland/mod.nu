@@ -172,7 +172,7 @@ export const options = {
     window_opacity: {
         type: float
         default: $OPACITY_WINDOW
-        doc: ("Opacity of the apps faded whole, text included (Discord, Fluxer, Spotify, Telegram, the file managers); "
+        doc: ("Opacity of the apps faded whole, text included (Discord, Feishin, Fluxer, Spotify, Telegram, the file managers); "
             + "below the default their dimmed text can drop under 3:1 over a bright wallpaper")
         label: "Window opacity"
         group: layout

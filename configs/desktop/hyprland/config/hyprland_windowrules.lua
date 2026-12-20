@@ -8,6 +8,7 @@ hl.window_rule({ match = { title = "^notificationtoasts" }, float = true, monito
 -- images, video or a canvas (okular, krita, inkscape, mpv, browsers) stays opaque, since opacity takes its content too
 for _, class in ipairs({
     "^[Ss]potify$",
+    "^feishin$",
     "^discord$",
     "^app.fluxer.FluxerDesktop$",
     "^org.telegram.desktop$",

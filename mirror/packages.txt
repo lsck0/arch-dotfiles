@@ -192,6 +192,7 @@ fastfetch
 fd
 feather-wallet-bin
 feh
+feishin
 feroxbuster-git
 ffmpeg
 ffuf-bin
@@ -325,6 +326,7 @@ it87-dkms-git
 jdk-openjdk
 jdk21-openjdk
 jdownloader2
+jellyfin-desktop
 jetbrains-toolbox
 jless
 john
@@ -748,6 +750,7 @@ stylua
 subfinder-bin
 sudo
 superseedr
+supersonic-desktop
 syncthing
 system-config-printer
 systemd-resolvconf

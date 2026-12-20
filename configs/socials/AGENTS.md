@@ -16,3 +16,8 @@
   another uid's listener is logged once and left alone.
 - Clients with an AppArmor profile run enforce; teamspeak, proton-meet-bin, chatuino-bin, discordo-git, fluxer-bin and
   spotify-player have none yet.
+- `lab-media`: owner-only clients of the lab's media (Feishin and Supersonic for navidrome, jellyfin-desktop), plus a
+  launcher entry for audiobookshelf's web app. Navidrome takes Subsonic mode only: its native `/api` sits behind
+  Authelia, `/rest` does not. Logins are made once in each app. Its `theme` verb writes Feishin's custom theme
+  `~/.config/feishin/Themes/wallust.{json,css}` (colours, radius, ui font), which Feishin reloads live; built-in theme
+  ids win over a file's, so `wallust` is picked once in Feishin's settings.

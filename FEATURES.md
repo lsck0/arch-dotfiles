@@ -161,7 +161,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | `programming` | `act`, `agent-rules`, `android`, `boards`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `docker`, `elan`, `emacs`, `forgejo`, `formatting`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kubernetes`, `math`, `nix`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
 | `qemu` | `libvirt`, `waydroid` |
 | `rocm` | `compute` |
-| `socials` | `apps`, `discord`, `fluxer`, `spotify`, `telegram` |
+| `socials` | `apps`, `discord`, `fluxer`, `lab-media`, `spotify`, `telegram` |
 <!-- modules end -->
 <!-- prettier-ignore-end -->
 
@@ -338,7 +338,7 @@ unset.
 | `desktop/hyprland.gaps_out_px` | `int` | `8` | Gap between tiled windows and the screen edge |
 | `desktop/hyprland.blur` | `bool` | `true` | Blur behind translucent windows (terminals, editors); off with Blur menus on, only the shell and menus blur |
 | `desktop/hyprland.blur_menus` | `bool` | `true` | Blur the screen behind an open shell card (its dimmed backdrop), popups and untitled floating X11 windows (menus, tooltips), apart from Blur; off, the shell's own surfaces keep their glass while Blur is on |
-| `desktop/hyprland.window_opacity` | `float` | `0.65` | Opacity of the apps faded whole, text included (Discord, Fluxer, Spotify, Telegram, the file managers); below the default their dimmed text can drop under 3:1 over a bright wallpaper |
+| `desktop/hyprland.window_opacity` | `float` | `0.65` | Opacity of the apps faded whole, text included (Discord, Feishin, Fluxer, Spotify, Telegram, the file managers); below the default their dimmed text can drop under 3:1 over a bright wallpaper |
 | `desktop/hyprland.shadows` | `bool` | `true` | Drop shadows under windows |
 | `desktop/hyprland.animations` | `bool` | `true` | Window, layer and workspace animations; power saver turns them off regardless |
 | `desktop/hyprland.vrr` | `string` | `"off"` | Adaptive sync; fullscreen_games: fullscreen video and game windows only |

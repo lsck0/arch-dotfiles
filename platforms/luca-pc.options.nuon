@@ -86,7 +86,7 @@
                 cmd: discord
             }
             {
-                cmd: "gtk-launch spotify"
+                cmd: "gtk-launch feishin"
                 after: discord
             }
             {
