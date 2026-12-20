@@ -2,7 +2,7 @@ use module.nu *
 use ../../core/wallust/scripts/palette.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
 use ../../desktop/hyprland/mod.nu [reload]
-use ../../llm/ollama/mod.nu [models-pulled]
+use ../../llm/ollama/mod.nu [models-pulled BACKEND_INPUTS]
 use ../../llm/ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT OLLAMA_PORT]
 use ../../llm/vllm/mod.nu [served SOCKET_UNIT VLLM_PORT]
 
@@ -12,7 +12,8 @@ export const meta = {
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
     # inputs re-plan the hooks when the guard appears after planning, pick up servers merged after this module ran, and
     # add the vllm provider once vllm's system part writes its socket (a user layer can run before it)
-    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT]
+    # and an ollama gpu backend arriving, which changes whether ollama serves the long-context model
+    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT ...$BACKEND_INPUTS]
 }
 
 export const options = {

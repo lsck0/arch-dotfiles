@@ -69,7 +69,8 @@ export def root-run [...args: string]: nothing -> nothing {
     $run | raise-failed $"toggle-root ($args | str join ' ')"
 }
 
-# The calling script's flock, which the kernel drops with its holder, so a killed flip never blocks the next press.
+# The calling script's flock, which the kernel drops with its holder, so a killed flip never blocks the next press;
+# flock holds it itself (--close), so a child the flip leaves running never keeps it.
 def lock-file []: nothing -> path { state-file $"($env.CURRENT_FILE | path basename).flock" --volatile }
 
 # Reruns the calling script with `args` under its flock and returns the exit code; a press meanwhile gets 75, never queued.
@@ -77,7 +78,7 @@ def locked-rerun [label: string, ...args: string]: nothing -> int {
     let lock = lock-file
     let code = try {
         with-env {TOGGLE_LOCK_HELD: $lock} {
-            ^flock --nonblock --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
+            ^flock --nonblock --close --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
         }
         0
     } catch {|err| $err.exit_code? | default 1 }

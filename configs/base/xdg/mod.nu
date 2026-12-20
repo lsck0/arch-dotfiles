@@ -235,8 +235,9 @@ def places-xbel [file: path, marks: list<record>]: nothing -> string {
         let span = bookmark-span $live $m.href
         let kept = if $span == null { null } else { $live | str substring $span.start..<$span.end }
         let block = if $kept == null { $m.xml } else {
-            let title = $kept | parse --regex '(?<tag><title>[^<]*</title>)' | get 0.tag
-            $kept | str replace $title $"<title>($m.title | xml-text)</title>"
+            # a block with no title element (kio's own, a self-closing one) stays as kio wrote it
+            let title = $kept | parse --regex '(?<tag><title>[^<]*</title>)' | get --optional 0.tag
+            if $title == null { $kept } else { $kept | str replace $title $"<title>($m.title | xml-text)</title>" }
         }
         $m | insert span $span | insert block $block | insert renamed ($kept != null and $block != $kept)
     }
@@ -281,7 +282,7 @@ export def link [cfg: record] {
 
     # home-dirs counts these done, so the conflict would otherwise sit in $HOME unseen
     for r in ($RECLAIM | where {|r| (home $r.name | path type) in [dir file] and (reclaim-target $r | path exists) }) {
-        log-warn $"xdg: ($r.name): both (home $r.name) and (reclaim-target $r) exist, merge them by hand"
+        log-note $"xdg: ($r.name): both (home $r.name) and (reclaim-target $r) exist, merge them by hand"
     }
 
     [

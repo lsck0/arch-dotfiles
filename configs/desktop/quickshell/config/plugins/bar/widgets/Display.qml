@@ -199,7 +199,7 @@ BarWidget {
     const opts = []
     for (const other of others)
       for (const relation of root.monitorRelations)
-        opts.push({ value: relation.value + ":" + other.name, label: relation.label + (others.length > 1 ? " " + other.name : "") })
+        opts.push({ value: relation.value + ":" + other.name, label: relation.label, suffix: others.length > 1 ? other.name : "" })
 
     return opts
   }
@@ -337,7 +337,7 @@ BarWidget {
               caption: "Layout"
               options: {
                 const mirrors = root.monitors.filter(m => m.name !== monitorRow.name && root.monitorActive(m))
-                  .map(m => ({ value: "mirror:" + m.name, label: "Mirror " + m.name }))
+                  .map(m => ({ value: "mirror:" + m.name, label: "Mirror", suffix: m.name }))
                 const off = mirrors.length > 0 || monitorRow.disabled ? [{ value: "off", label: "Off" }] : []
                 return [{ value: "extend", label: "Extend" }].concat(mirrors, off)
               }

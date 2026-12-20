@@ -383,6 +383,8 @@ Item {
     command: ["hyprctl", "binds", "-j"]
     stdout: StdioCollector { id: bindsOut; waitForEnd: true }
     onExited: function(code) {
+      // the launcher closed mid-read and stopped it: nothing failed, and nothing waits for the list
+      if (!root.opened) return
       var binds = null
       try { if (code === 0) binds = JSON.parse(bindsOut.text) } catch (e) { console.warn("AppSearch: hyprctl binds not json:", e) }
       if (code !== 0) console.warn("AppSearch: hyprctl binds exited", code)

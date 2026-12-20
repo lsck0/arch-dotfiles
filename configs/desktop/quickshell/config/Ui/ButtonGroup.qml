@@ -37,6 +37,10 @@ Flow {
   function optionValue(o) {
     return (o && typeof o === "object") ? String(o.value) : String(o)
   }
+  // a mixed-case tail after the label: a name (a monitor) the uppercasing would garble
+  function optionSuffix(o) {
+    return (o && typeof o === "object" && o.suffix !== undefined) ? String(o.suffix) : ""
+  }
   function optionLabel(o) {
     return (o && typeof o === "object" && o.label !== undefined) ? String(o.label) : String(o)
   }
@@ -72,6 +76,7 @@ Flow {
       readonly property int share: Math.floor(root.slack / Math.max(1, chips.count))
       width: implicitWidth + (index === chips.count - 1 ? root.slack - share * (chips.count - 1) : share)
       text: root.optionLabel(modelData)
+      suffix: root.optionSuffix(modelData)
       upper: root.upper
       selected: root.optionValue(modelData) === root.value
       hasCursor: focused

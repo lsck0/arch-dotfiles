@@ -2,10 +2,11 @@ use module.nu *
 use ../spotify/mod.nu [spicetify-palette]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255]
 use ../../core/wallust/scripts/font.nu [font-load]
-use ../../base/nftables/mod.nu [devtools-guard]
+use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-guard-file]
 
 # its theme reads spotify's spicetify colours, so it runs after spotify's
-export const meta = {deps: [socials/spotify], packages: {pacman: [discord discordo-git]}}
+# the guard file appearing (the system layer, after this) re-plans the devtools port
+export const meta = {deps: [socials/spotify], packages: {pacman: [discord discordo-git]}, inputs: [$"($DEVTOOLS_DIR)/discord.nft"]}
 
 const BOOTSTRAP = "/usr/share/discord/updater_bootstrap"
 const BOOTSTRAP_TIMEOUT = "900"
@@ -104,7 +105,10 @@ export def link [cfg: record] {
     [
         # on to debug the self-authored plugin in plugins/; the self-XSS risk is accepted on this own machine
         (json-merge ($config | path join settings.json) ({} | insert $DEVTOOLS_KEY $cfg.devtools | merge $SETTINGS))
-        (if $cfg.devtools { desktop-exec discord.desktop /usr/bin/discord --args [$"--remote-debugging-port=($DEVTOOLS_PORT)"] })
+        # the port only behind its guard: unguarded, every local uid could drive the client
+        (if $cfg.devtools and (devtools-guard-file discord | path exists) {
+            desktop-exec discord.desktop /usr/bin/discord --args [$"--remote-debugging-port=($DEVTOOLS_PORT)"]
+        })
         (file-copy config/discordo.toml (xdg config discordo config.toml))
         # never beside a running bootstrap: they share one download dir
         (if not $bootstrapping and ($BOOTSTRAP | path exists) {

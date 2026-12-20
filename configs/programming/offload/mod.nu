@@ -158,8 +158,10 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
         (exec "offload labworker enforce" [sh -c $"systemctl start user@$\(id -u ($LABWORKER)\).service && exec \"$@\"" sh ...$manager enable --now $ENFORCE]
             --creates ($LAB_HOME | path join .config systemd user default.target.wants $ENFORCE)
             --undo [...$manager disable --now $ENFORCE] --requires $linger)
-        # takes effect on the manager's next start (boot); a restart would kill a running job
+        # takes effect on the manager's next start (boot); a restart would kill a running job. --creates under the uid as
+        # planned: a deleted drop-in, or labworker made again under a new uid, runs it again (no user yet: it waits)
         (step labworker-manager-dropin --key (open --raw $LAB_MANAGER_CONF | hash sha256) --requires $LAB_HOME
+            --creates (labworker-dropin-path)
             --undo [sh -c $"rm -f \"/etc/systemd/system/user@$\(id -u ($LABWORKER)\).service.d/($LAB_MANAGER_DROPIN)\" && systemctl daemon-reload"])
     ]
 }
@@ -185,9 +187,14 @@ export def system [cfg: record] {
 }
 
 # Installs labworker's manager drop-in under its uid's user@ unit.
+# labworker's manager drop-in under its current uid; before the user exists a path that never does, so the step waits
+def labworker-dropin-path []: nothing -> path {
+    let uid = try { ^id -u $LABWORKER | str trim } catch { "unknown" }
+    $"/etc/systemd/system/user@($uid).service.d/($LAB_MANAGER_DROPIN)"
+}
+
 export def labworker-manager-dropin []: nothing -> nothing {
-    let uid = ^id -u $LABWORKER | str trim
-    open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin $"/etc/systemd/system/user@($uid).service.d/($LAB_MANAGER_DROPIN)"
+    open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin (labworker-dropin-path)
     ^systemctl daemon-reload
 }
 

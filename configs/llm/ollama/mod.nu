@@ -3,12 +3,15 @@ use ../../base/nftables/mod.nu [devtools-guard]
 use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS OLLAMA_PORT]
 
 # arch's ollama is the cpu build; each of these dirs is a gpu backend package's (rocm/compute adds ollama-rocm,
-# ollama-cuda comes from the platform's extra_packages)
-const BACKENDS = {amd: "/usr/lib/ollama/rocm_*", nvidia: "/usr/lib/ollama/cuda_*"}
+# ollama-cuda or ollama-vulkan come from the platform's extra_packages); vulkan serves every vendor
+const VULKAN = "/usr/lib/ollama/vulkan*"
+const BACKENDS = {amd: ["/usr/lib/ollama/rocm_*" $VULKAN], nvidia: ["/usr/lib/ollama/cuda_*" $VULKAN], intel: [$VULKAN]}
+# a backend arriving changes models-pulled: this module and every one asking models-pulled (alpaca, hermes) re-plan
+export const BACKEND_INPUTS = ["/usr/lib/ollama/rocm_*" "/usr/lib/ollama/cuda_*" $VULKAN]
 
 # heretic-llm (abliteration) and llmfit (which models fit this machine) ride along with the local model runner;
 # a backend arriving re-plans the pull
-export const meta = {packages: {pacman: [heretic-llm llmfit ollama]}, inputs: [$BACKENDS.amd $BACKENDS.nvidia]}
+export const meta = {packages: {pacman: [heretic-llm llmfit ollama]}, inputs: $BACKEND_INPUTS}
 
 # restarting ollama alone stops its bound proxy, which cancels ollama's start job; the socket restarts both
 const RESTART = [systemctl stop ollama-proxy.service ollama.service]
@@ -63,8 +66,7 @@ export const options = {
 
 # Whether ollama has the gpu backend for this gpu installed.
 def gpu-backed [gpu: record]: nothing -> bool {
-    let backend = $BACKENDS | get --optional $gpu.vendor
-    $backend != null and (glob $backend | is-not-empty)
+    $BACKENDS | get --optional $gpu.vendor | default [] | any {|pattern| glob $pattern | is-not-empty }
 }
 
 # Whether link pulls and builds the pinned models, LONG_CONTEXT among them, which needs a gpu ollama can run them on;
@@ -83,8 +85,11 @@ export def link [cfg: record] {
         | str join "\n" | hash sha256 | str substring 0..<12
     let gpus = gpu-list
 
-    if ($gpus | any {|gpu| $gpu.vendor == nvidia and not (gpu-backed $gpu) }) {
-        log-note "llm/ollama: runs on the cpu and pulls no models; ollama-cuda in the platform's extra_packages adds the nvidia gpu"
+    # a gpu big enough for the models but without a backend: say so, the pull would otherwise just not happen
+    for gpu in ($gpus | where {|gpu| $gpu.vram >= $VRAM_MIN and not (gpu-backed $gpu) }) {
+        let package = {amd: "ollama-rocm (rocm/compute's rocm option) or ollama-vulkan", nvidia: "ollama-cuda or ollama-vulkan"}
+            | get --optional $gpu.vendor | default "ollama-vulkan"
+        log-note $"llm/ollama: no backend for the ($gpu.vendor) gpu, so it runs on the cpu and pulls no models; ($package) in the platform's extra_packages adds it"
     }
 
     [

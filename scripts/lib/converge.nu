@@ -471,9 +471,10 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     let offline = if ($ordered | any { $in.kind in [exec step] and $in.decl.network? == true }) { network-offline } else { null }
 
     let unit_root = unit-dir
-    let unit_write = {|a| $a.kind in [create update] and ($a.target | str starts-with $unit_root) }
+    # record too: a unit whose earlier reload failed is on disk already, so it comes back as record and still needs one
+    let unit_write = {|a| $a.kind in [create update record] and ($a.target | str starts-with $unit_root) }
     # one daemon-reload for a row of unit files and drop-ins, before the next other action or the --then hooks see them;
-    # a failed one fails the writes it covered, so the next apply reruns them
+    # a failed one fails the writes it covered, so the next apply reloads before their --then hooks
     let reload_pending = {|acc|
         if ($acc.unreloaded | is-empty) { $acc } else {
             let error = try { systemctl-retry $scope daemon-reload; null } catch {|e| cause-text (cause-from-error $e) }
@@ -601,8 +602,8 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
 
     let outcomes = then-run (do $reload_pending $run).outcomes $dir
 
-    # a create or update under unit_root was reloaded before anything after it ran
-    if ($outcomes | any {|o| $o.ok and $o.kind not-in [create update] and ($o.target | str starts-with $unit_root) }) {
+    # a create, update or record under unit_root was reloaded before anything after it ran
+    if ($outcomes | any {|o| $o.ok and $o.kind not-in [create update record] and ($o.target | str starts-with $unit_root) }) {
         ^systemctl $"--($scope)" daemon-reload
     }
 

@@ -4,16 +4,19 @@ use ../apps/mod.nu [ELECTRON_SECRET_STORE]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/fluxer-voice.nu [DEVTOOLS_PORT]
-use ../../base/nftables/mod.nu [devtools-guard]
+use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-guard-file]
 
 # its theme reads spotify's spicetify colours, as discord's does, so it runs after spotify's
-export const meta = {deps: [socials/spotify], packages: {pacman: [fluxer-bin websocat]}}
+# the guard file appearing (the system layer, after this) re-plans the devtools port
+export const meta = {deps: [socials/spotify], packages: {pacman: [fluxer-bin websocat]}, inputs: [$"($DEVTOOLS_DIR)/fluxer.nft"]}
 
 # a stable path in Fluxer's own config dir for the one link in README.md; Fluxer watches a linked file
 const THEME = "wal.theme.css"
 
 export def link [cfg: record] {
-    let args = [...$ELECTRON_SECRET_STORE $"--remote-debugging-port=($DEVTOOLS_PORT)"]
+    # the port only behind its guard: unguarded, every local uid could drive the client (fluxer-voice then waits)
+    let port = if (devtools-guard-file fluxer | path exists) { [$"--remote-debugging-port=($DEVTOOLS_PORT)"] } else { [] }
+    let args = [...$ELECTRON_SECRET_STORE ...$port]
     [
         (desktop-exec app.fluxer.FluxerDesktop.desktop /usr/bin/fluxer --args $args)
         (link-commands scripts/fluxer-voice.nu)

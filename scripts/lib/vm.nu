@@ -544,7 +544,8 @@ export def vm-destroy [name: string]: nothing -> nothing {
     try { virsh undefine $name --nvram | ignore }
     let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
-    let known = pools
+    # libvirt down: no pools to drop, and the network and host still stop
+    let known = try { pools } catch { [] }
     pools-remove (vm-pools-owned $known $name [$dir (xdg cache $CACHE_NAME)] | append (vm-pools-stale $known) | uniq)
     network-stop $name
     host-stop $name
@@ -625,8 +626,9 @@ def vm-renice [name: string]: nothing -> nothing {
     }
 }
 
+# polled through hours of a run: a transient virsh failure (virtqemud restarting) reads as no state, and the poll goes on
 def domain-state [name: string]: nothing -> string {
-    virsh domstate $name | str trim
+    try { virsh domstate $name | str trim } catch { "" }
 }
 
 def beacon-seen [name: string, host: record, tag: string]: nothing -> bool {

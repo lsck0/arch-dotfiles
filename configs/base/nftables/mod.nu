@@ -30,7 +30,7 @@ const DIR = "/etc/nftables.d"
 const HOOK = "/etc/pacman.d/hooks/fw-egress-uids.hook"
 const UNITS = [fw-inbound.service fw-lockdown.service fw-egress.service fw-devtools.service]
 # where devtools-guard puts each module's port into fw-devtools' set, read by fw-devtools.nft's include
-const DEVTOOLS_DIR = $"($DIR)/devtools.d"
+export const DEVTOOLS_DIR = $"($DIR)/devtools.d"
 const NFT_DURATION = '^(\d+(ms|[dhms]))+$'
 const NFT_RATE = '^\d+/(second|minute|hour|day)( burst \d+ packets)?$'
 const PENTEST_LINKS = 'elements = { "tun0" }'
@@ -103,6 +103,11 @@ export def system [cfg: record] {
     ]
 }
 
+# The file devtools-guard writes for name: a user layer opens its port only once this exists, as the system layer may
+# run after it (a fresh install, DOT_SYSTEM=skip); a module lists it in meta.inputs (from DEVTOOLS_DIR, a const) so its
+# appearing re-plans that.
+export def devtools-guard-file [name: string]: nothing -> path { $"($DEVTOOLS_DIR)/($name).nft" }
+
 # Declares a module's unauthenticated loopback port, so fw-devtools lets only the desktop owners connect to it;
 # --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone;
 # without --backend-user the proxy is an owner's user service, which the owners' rule already lets through.
@@ -115,6 +120,6 @@ export def devtools-guard [name: string, port: int, --backend: int, --backend-us
         }
         $"insert rule inet fw_devtools output oifname \"lo\" tcp dport ($backend) meta skuid ($backend_user) accept\n"
     }
-    (file-text $"($DEVTOOLS_DIR)/($name).nft" $"add element inet fw_devtools ports { ($ports) }\n($proxy)"
+    (file-text (devtools-guard-file $name) $"add element inet fw_devtools ports { ($ports) }\n($proxy)"
         --then (unit-restart fw-devtools.service --reload --if-running))
 }

@@ -161,7 +161,7 @@ BorderSurface {
     Label {
       visible: root.text !== ""
       anchors.verticalCenter: parent.verticalCenter
-      width: root.isChip ? Math.min(implicitWidth, root.width - Style.spacing.xs * 2) : implicitWidth
+      width: root.isChip ? Math.min(implicitWidth, root.width - Style.spacing.xs * 2 - (suffixLabel.visible ? suffixLabel.implicitWidth + row.spacing : 0)) : implicitWidth
       horizontalAlignment: Text.AlignHCenter
       elide: root.isChip ? Text.ElideRight : Text.ElideNone
       text: root.isAction ? "[ " + root.text + (root.armed ? "?" : "") + " ]" : root.text + (root.armed ? "?" : "")
@@ -176,6 +176,7 @@ BorderSurface {
     }
 
     Label {
+      id: suffixLabel
       visible: root.suffix !== ""
       anchors.verticalCenter: parent.verticalCenter
       text: root.suffix

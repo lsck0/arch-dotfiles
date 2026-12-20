@@ -206,7 +206,7 @@ Column {
       required property var modelData
       label: modelData.label
       upper: false
-      value: modelData.paused ? "paused" : modelData.devices.join("/")
+      value: modelData.paused ? "paused" : (modelData.devices.length > 0 ? modelData.devices.join("/") : "local only")
       dim: modelData.paused
       clickable: true
       onActivated: root.folderOpen(modelData)
