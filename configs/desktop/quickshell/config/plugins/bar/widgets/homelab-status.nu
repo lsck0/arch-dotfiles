@@ -127,6 +127,8 @@ export def source-load [lab: record]: nothing -> record {
         mc_selector: (if $node_job.value != null and $mc_vm.value? != null { $'{job="($node_job.value)",vm="($mc_vm.value)"}' })
         warnings: $warnings
         nas_ip: ($nas.ip? | default "")
+        # the devices with syncthing backups on the NAS, in the lab's order
+        devices: ($lab.nas?.syncthingFolders? | default [] | get device | uniq)
         links: {
             homepage: (do $link $LINK_ROLES.homepage)
             dashboard: $dashboard
@@ -197,6 +199,27 @@ def clients [src: record]: nothing -> record {
     let traffic = $traffic | first 2 | update pct 0 | append ($traffic | skip 2)
 
     {window: $CLIENT_WINDOW, countries: $countries, agents: $agents, hosts: $hosts, traffic: $traffic}
+}
+
+def by-device []: list<record> -> record {
+    reduce --fold {} {|row, acc| $acc | upsert ($row.metric.device? | default "") $row.value }
+}
+
+# One row per lab device from the NAS's syncthing and the router's wireguard series: ages in minutes, null unseen.
+export def devices-from [devices: list<string>, series: record, now_s: number]: nothing -> list<record> {
+    let by = $series | items {|name, rows| {$name: ($rows | by-device)} } | into record
+    let age = {|stamp| if $stamp == null or $stamp <= 0 { null } else { [0 (($now_s - $stamp) / 60 | into int)] | math max } }
+    $devices | each {|device|
+        let completion = $by.completion | get --optional $device
+        {
+            name: $device
+            connected: (($by.connected | get --optional $device | default 0) == 1)
+            seenMin: (do $age ($by.lastSeen | get --optional $device))
+            handshakeMin: (do $age ($by.handshake | get --optional $device))
+            completionPct: (if $completion != null { $completion * 100 | math floor | into int })
+            needBytes: ($by.need | get --optional $device | default 0 | into int)
+        }
+    }
 }
 
 def by-server []: list<record> -> record {
@@ -294,6 +317,16 @@ def sample [src: record]: nothing -> record {
         }
     } catch { [] } }
 
+    let devices = if ($src.devices? | default [] | is-empty) { [] } else { try {
+        devices-from $src.devices {
+            connected: (do $query "max by (device) (homelab_syncthing_device_connected)")
+            lastSeen: (do $query "max by (device) (homelab_syncthing_device_last_seen_timestamp_seconds)")
+            handshake: (do $query "max by (device) (homelab_wireguard_peer_last_handshake_timestamp_seconds)")
+            completion: (do $query "min by (device) (homelab_syncthing_folder_completion_ratio)")
+            need: (do $query "sum by (device) (homelab_syncthing_folder_need_bytes)")
+        } $now_s
+    } catch { [] } }
+
     let host = $'instance="($src.host_ip):9100"'
     let nas = $'instance="($src.nas_ip):9100",mountpoint="/"'
     let mem_total = do $scalar $"node_memory_MemTotal_bytes{($host)}"
@@ -312,6 +345,7 @@ def sample [src: record]: nothing -> record {
         services: $services
         alerts: $alerts
         minecraft: $minecraft
+        devices: $devices
         host: {
             cpuPct: (do $rounded (do $scalar $"100 * \(1 - avg\(rate\(node_cpu_seconds_total{mode=\"idle\",($host)}[5m])))") 0)
             memUsedGb: (if ($mem_total | default 0) != 0 and $mem_avail != null { do $rounded (($mem_total - $mem_avail) / $GIB) 1 })

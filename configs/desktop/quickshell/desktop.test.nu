@@ -7,7 +7,7 @@ use test/qml-cases.nu *
 use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit sandbox-dirs env-args stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
-use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from source-load]
+use config/plugins/bar/widgets/homelab-status.nu [auth-headers devices-from minecraft-from source-load]
 use config/plugins/bar/widgets/devices-status.nu [devices-order status-from syncthing-from]
 use config/plugins/bar/widgets/weather.nu [
     alerts-current area-tokens-map base-current base-for base-ink base-plan place-current place-key radar-bbox radar-extent
@@ -418,7 +418,26 @@ def phone-checks []: nothing -> list<record> {
         (check "phone: full status" {battery: 44, charging: true, signal: 3, network: "5G", mounted: true, actions: {ring: true, ping: true, share: true, clipboard: true, browse: true}} ($full | select battery charging signal network mounted actions))
         (check "phone: bare status" {battery: null, charging: false, signal: null, actions: {ring: false, ping: true, share: false, clipboard: false, browse: false}} ($bare | select battery charging signal actions))
         (check "phone: no battery, no report" {battery: null, signal: null} ($empty | select battery signal))
-    ] ++ (syncthing-checks)
+    ] ++ (syncthing-checks) ++ (lab-device-checks)
+}
+
+def lab-device-checks []: nothing -> list<record> {
+    let row = {|device, value| {metric: {device: $device}, value: $value} }
+    let now = 10_000.0
+    let series = {
+        connected: [(do $row pc 1.0) (do $row phone 0.0)]
+        lastSeen: [(do $row pc $now) (do $row phone ($now - 7200))]
+        handshake: [(do $row phone ($now - 120))]
+        completion: [(do $row pc 1.0) (do $row phone 0.425)]
+        need: [(do $row phone 2048.0)]
+    }
+    let rows = devices-from [pc phone ipad] $series $now
+
+    [
+        (check "lab devices: online and complete" {name: pc, connected: true, seenMin: 0, handshakeMin: null, completionPct: 100, needBytes: 0} $rows.0)
+        (check "lab devices: away, behind, over the vpn" {connected: false, seenMin: 120, handshakeMin: 2, completionPct: 42, needBytes: 2048} ($rows.1 | reject name))
+        (check "lab devices: never seen" {connected: false, seenMin: null, handshakeMin: null, completionPct: null} ($rows.2 | select connected seenMin handshakeMin completionPct))
+    ]
 }
 
 def syncthing-checks []: nothing -> list<record> {

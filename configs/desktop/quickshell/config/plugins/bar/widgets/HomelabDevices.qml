@@ -22,15 +22,32 @@ Column {
   property var syncthing: ({ available: false, devices: [], folders: [] })
   property string statusError: ""
 
-  readonly property var peers: syncthing.available ? syncthing.devices : []
-  readonly property int peersOnline: peers.filter(function (d) { return d.connected }).length
+  // homelab-status.nu's devices: every lab device as the NAS and the router see it; without them this machine's peers
+  property var labDevices: []
+  // a wireguard handshake this recent counts as connected over the vpn
+  readonly property int vpnRecentMin: 5
 
-  visible: kdeconnect.length > 0 || peers.length > 0 || statusError !== ""
+  readonly property var peers: syncthing.available ? syncthing.devices : []
+  readonly property bool fromLab: labDevices.length > 0
+  readonly property int shownCount: fromLab ? labDevices.length : peers.length
+  readonly property int onlineCount: (fromLab ? labDevices : peers).filter(function (d) { return d.connected }).length
+
+  visible: kdeconnect.length > 0 || shownCount > 0 || statusError !== ""
   spacing: Style.spacing.xs
 
   // the holding panel is open: syncthing has no session bus signal, so its peers are reread then
   property bool shown: false
   onShownChanged: if (shown) statusProc.run()
+
+  function labState(d) {
+    if (d.connected) return d.handshakeMin !== null && d.handshakeMin <= vpnRecentMin ? "online :: vpn" : "online"
+    return d.seenMin === null ? "never seen" : "seen " + Util.ago(d.seenMin)
+  }
+
+  function labNote(d) {
+    if (d.needBytes > 0) return Util.bytes(d.needBytes) + " behind"
+    return d.completionPct !== null && d.completionPct < 100 ? d.completionPct + "%" : ""
+  }
 
   function peerState(d) {
     if (d.paused) return "paused"
@@ -104,12 +121,23 @@ Column {
   PanelSectionHeader {
     width: parent.width
     text: "Devices"
-    suffix: root.peers.length > 0 ? "[" + root.peersOnline + "/" + root.peers.length + "]" : ""
+    suffix: root.shownCount > 0 ? "[" + root.onlineCount + "/" + root.shownCount + "]" : ""
+  }
+
+  Repeater {
+    model: root.labDevices
+    delegate: StatRow {
+      required property var modelData
+      label: modelData.name
+      value: root.labState(modelData)
+      note: root.labNote(modelData)
+      dim: !modelData.connected
+    }
   }
 
   // a device picks its own name: never markup
   Repeater {
-    model: root.peers
+    model: root.fromLab ? [] : root.peers
     delegate: StatRow {
       required property var modelData
       label: modelData.name

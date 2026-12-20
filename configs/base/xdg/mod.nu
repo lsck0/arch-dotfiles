@@ -1,4 +1,5 @@
 use module.nu *
+use ../../../platforms/homelab.nu [HOMELAB]
 
 export const options = {
     browser: {
@@ -158,8 +159,31 @@ const DESKTOP_CACHE_SLACK = 1sec
 
 const XBEL_NS = "http://www.freedesktop.org/standards/desktop-bookmarks"
 const XBEL_END = "</xbel>"
+const BOOKMARK_END = "</bookmark>"
 # core/nas's automount; the share is browsed there, never through a link in $HOME
 const NAS_MOUNT = "/mnt/homelab"
+# the share's dir holding each device's syncthing backups (HOMELAB.nas.syncthing_folders paths are relative to it)
+const NAS_SYNCTHING = "syncthing"
+# a lab device's place in the places panel, in this order: its title and icon; one missing here shows by its own name
+const DEVICE_PLACES = {
+    pc: {title: PC, icon: computer}
+    notebook: {title: Notebook, icon: computer-laptop}
+    phone: {title: Phone, icon: smartphone}
+    s22: {title: S22, icon: smartphone}
+    ipad: {title: iPad, icon: tablet}
+}
+
+# Each lab device's syncthing backups on the NAS, in DEVICE_PLACES' order, unknown devices after.
+def device-places [nas: bool]: nothing -> list<record> {
+    let order = $DEVICE_PLACES | columns
+    $HOMELAB.nas.syncthing_folders | uniq-by device
+    | sort-by {|f| $order | enumerate | where item == $f.device | get --optional 0.index | default ($order | length) }
+    | each {|f|
+        let place = $DEVICE_PLACES | get --optional $f.device | default {title: $f.device, icon: folder-sync}
+        let href = $"file://($NAS_MOUNT)/($NAS_SYNCTHING)/($f.path | path dirname)"
+        {href: $href, title: $place.title, icon: $place.icon, gtk: true, shown: $nas}
+    }
+}
 
 # The places panel's marks; gtk: a sidebar bookmark, which only relabels gtk's built-in dirs (Desktop is none of them).
 def places [nas: bool, projects: bool]: nothing -> list<record> {
@@ -172,6 +196,8 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         [$"($h)/music" Music folder-music true true] [$"($h)/pictures" Pictures folder-pictures true true]
         [$"($h)/videos" Videos folder-videos true true] [$"($h)/projects" Projects folder-development true $projects]
         [$"($h)/vault" Vault folder-locked true true] [$"($h)/sync" Sync folder-sync true true]
+    ] ++ (device-places $nas) ++ [
+        [href title icon gtk shown];
         [$"file://($NAS_MOUNT)" NAS folder-network true $nas] [trash:/ Trash user-trash false true]
     ]
 
@@ -183,7 +209,8 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
     }
 }
 
-# The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone.
+# The live places file (kio rewrites it on every change) plus any missing mark, so an apply writes only if one is gone;
+# a missing mark goes in after the nearest mark before it that the file holds, else at the end.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
     let live = if ($file | path exists) { open --raw $file } else { "" }
 
@@ -193,9 +220,14 @@ def places-xbel [file: path, marks: list<record>]: nothing -> string {
     }
 
     let missing = $marks | where {|m| not ($live | str contains $'href="($m.href)"') }
-    if ($missing | is-empty) { return $live }
 
-    $live | str replace $XBEL_END $"($missing.xml | str join)($XBEL_END)"
+    $missing | reduce --fold $live {|mark, text|
+        let anchor = $marks | take until {|m| $m.href == $mark.href } | where {|m| $text | str contains $'href="($m.href)"' } | last 1 | get 0?
+        if $anchor == null { return ($text | str replace $XBEL_END $"($mark.xml)($XBEL_END)") }
+        let start = $text | str index-of $'<bookmark href="($anchor.href)"'
+        let end = $start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length)
+        ($text | str substring ..<$end) + $mark.xml + ($text | str substring $end..)
+    }
 }
 
 # mimeapps.list's value for desktop entries: each followed by a semicolon

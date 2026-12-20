@@ -2,6 +2,7 @@
 
 const REPO = path self ../..
 use log.nu *
+use style.nu [styled]
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
 use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes]
@@ -49,7 +50,8 @@ const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
 # the first root copy, before root has an entry of its own: system-unpack from this checkout, under root's lock
 const SYSTEM_SEED = 'set -e; umask 022; mkdir -p "${1%/*}"; exec flock "${1%/*}/lock" /usr/bin/nu --no-config-file --stdin -I "$2" -c "use system.nu [system-unpack]; \$in | into binary | system-unpack \"$1\" $3"'
 # bash, $0 the log, "$@" the command; no pty of its own, so sudo still finds its ticket in the caller's session
-const LOG_TEE = 'printf "%s: %s\n" "$(date --iso-8601=seconds)" "$*" > "$0"; "$@" 2>&1 | tee --append --ignore-interrupts -- "$0"; exit "${PIPESTATUS[0]}"'
+# the log file gets the text without the colours the terminal behind the tee shows
+const LOG_TEE = 'printf "%s: %s\n" "$(date --iso-8601=seconds)" "$*" > "$0"; "$@" 2>&1 | tee --ignore-interrupts >(sed -u "s/\x1b\[[0-9;]*m//g" >> "$0"); status=${PIPESTATUS[0]}; wait $!; exit "$status"'
 # the actions undoing an output no longer declared; disable counts too unless its decl declares the unit disabled
 const UNDO_KINDS = [remove unmask unmerge undo forget]
 # doctor checks that must report ok for a sync to leave root out; failures is absent, failures-system picks root's lines
@@ -81,7 +83,9 @@ def summary [results: table]: nothing -> nothing {
     let skipped = $total - ($busy ++ $waiting | uniq | length)
     let held = if ($waiting | is-empty) { "" } else { $", ($waiting | length) pending" }
 
-    log-info $"(counted $total module), ($skipped) unchanged($held)(if ($counts | is-empty) { '' } else { $', ($counts)' })" {kind: summary}
+    let counts = $outcomes | group-by kind | items {|k, v| $"($v | length) (styled $k $k)" } | str join ", "
+    let held = if ($waiting | is-empty) { "" } else { $", (styled warn $'($waiting | length) pending')" }
+    log-info $"(counted $total module), (styled dim $'($skipped) unchanged')($held)(if ($counts | is-empty) { '' } else { $', ($counts)' })" {kind: summary}
     let slow = $results | sort-by ms --reverse | first $SLOWEST_SHOWN | each { $"($in.ms / 1000 | math round --precision 1)s ($in.id)" } | str join ", "
     log-debug $"slowest: ($slow)"
 }
@@ -91,12 +95,12 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
 
     for m in $busy {
         if $m.pending? != null {
-            print $"($m.id): pending, ($m.pending)(if $m.error == null { '' } else { $'; error: ($m.error)' })"
+            print $"(styled header $m.id): (styled warn pending), ($m.pending)(if $m.error == null { '' } else { $'; (styled error error:) ($m.error)' })"
         } else if $m.error != null {
-            print $"($m.id): error: ($m.error)"
+            print $"(styled header $m.id): (styled error error:) ($m.error)"
         } else {
-            print $m.id
-            $m.actions | where kind != skip | each {|a| print $"  ($a.kind | fill --width 8) ($a.target)(if ($a.reason | is-empty) { '' } else { $'  (($a.reason))' })" } | ignore
+            print (styled header $m.id)
+            $m.actions | where kind != skip | each {|a| print $"  (styled $a.kind ($a.kind | fill --width 8)) ($a.target)(if ($a.reason | is-empty) { '' } else { styled dim $'  (($a.reason))' })" } | ignore
         }
     }
 
@@ -272,6 +276,7 @@ export def log-tee-argv [log: path, argv: list<string>]: nothing -> list<string>
 export def --env log-tee [name: string, argv: list<string>]: nothing -> nothing {
     if ($env.DOT_PTY_LOG? | is-not-empty) {
         $env.config.use_ansi_coloring = true
+        if ($env.NO_COLOR? | is-empty) { $env.DOT_COLOR = $env.DOT_COLOR? | default "1" }
         return
     }
 

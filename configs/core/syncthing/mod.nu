@@ -67,6 +67,18 @@ def stignore-lines []: nothing -> list<string> {
     if (stignore-file | path exists) { open --raw (stignore-file) | lines } else { [] }
 }
 
+# The lab names a device by its hostname's last word: luca-pc is pc.
+def lab-device []: nothing -> string {
+    sys host | get hostname | split row "-" | last
+}
+
+# This machine's backup folders on the NAS, each the home dir its path ends in: devices/pc/documents is ~/documents.
+def backup-folders []: nothing -> list<record> {
+    $HOMELAB.nas.syncthing_folders | where device == (lab-device) | each {|f|
+        {id: $f.id, path: ($nu.home-dir | path join ($f.path | path basename))}
+    }
+}
+
 # Adds the lines to ~/sync/.stignore, keeping edits: the one file in ~/sync the dotfiles touch (it never syncs).
 export def stignore []: nothing -> nothing {
     let lines = stignore-lines
@@ -138,7 +150,7 @@ def gui-login [user: string, password: string]: nothing -> nothing {
     if not $set { error make {msg: "syncthing: the gui login did not stick, the gui is open to every local user"} }
 }
 
-export def api-config [paired: string, versions_max_age_s: string, nas: string = ""]: nothing -> nothing {
+export def api-config [paired: string, versions_max_age_s: string, nas: string = "", backups: string = "[]"]: nothing -> nothing {
     api-wait
 
     if $nas != "" {
@@ -163,6 +175,16 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
         st config folders add-json ($folder | to json --raw)
     }
 
+    # send-only: the NAS keeps them receive-only, so nothing there ever writes back into this home
+    let nas_id = st config devices list | lines | where {|id| (st config devices $id name get) =~ $NAS_NAME } | get 0?
+    let folders = st config folders list | lines
+    for f in ($backups | from nuon) {
+        if $nas_id == null { error make {msg: $"syncthing: no NAS device paired, backup folder ($f.id) not added"} }
+        if $f.id in $folders { continue }
+        let folder = {id: $f.id, label: $f.id, path: $f.path, type: sendonly, fsWatcherEnabled: true, ignorePerms: true, devices: [{deviceID: $nas_id}]}
+        st config folders add-json ($folder | to json --raw)
+    }
+
     if "sync" in (st config folders list | lines) {
         st config folders sync versioning type set staggered
         st config folders sync versioning params set maxAge $versions_max_age_s
@@ -184,14 +206,15 @@ export def link [cfg: record] {
     let versions_max_age_s = $cfg.versions_max_age_days * $DAY_S | into string
     # a new identity replaces config.xml, so its secrets are part of what api-config last set
     let identity = if $paired { $IDENTITY.file | each {|f| open --raw ($secrets | path join $f) | hash sha256 } } else { [] }
-    let api_key = [(gui-version) $nas ($paired | into string) $versions_max_age_s ($RECONNECT_INTERVAL_S | into string) ...$identity] | str join "\n" | hash sha256
+    let backups = backup-folders | to nuon
+    let api_key = [(gui-version) $nas ($paired | into string) $versions_max_age_s ($RECONNECT_INTERVAL_S | into string) $backups ...$identity] | str join "\n" | hash sha256
 
     [
         (step stignore --done=($STIGNORE_LINES | all {|l| $l in (stignore-lines) }))
         (step identity-install --done=(not $changed))
         (dropin syncthing.service services/10-background.conf --then (unit-restart syncthing.service --if-running))
         (unit-enable syncthing.service --now)
-        (step api-config ($paired | into string) $versions_max_age_s $nas --key $api_key)
+        (step api-config ($paired | into string) $versions_max_age_s $nas $backups --key $api_key)
     ]
 }
 

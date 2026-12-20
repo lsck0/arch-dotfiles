@@ -356,6 +356,7 @@ BarWidget {
         id: devices
         width: parent.width
         shown: panel.shown
+        labDevices: root.lab.devices || []
         onDone: root.closePanel()
       }
 

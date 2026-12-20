@@ -13,6 +13,68 @@ export const HOMELAB = {
         tokens: "//10.100.0.100/lab-tokens"
         syncthing: "tcp://10.100.0.100:22000"
         vendor: "bulk/vendor"
+        syncthing_folders: [
+            {
+                id: ipad-files
+                device: ipad
+                path: "devices/ipad/files"
+            }
+            {
+                id: ipad-photos
+                device: ipad
+                path: "devices/ipad/photos"
+            }
+            {
+                id: notebook-desktop
+                device: notebook
+                path: "devices/notebook/desktop"
+            }
+            {
+                id: notebook-documents
+                device: notebook
+                path: "devices/notebook/documents"
+            }
+            {
+                id: notebook-pictures
+                device: notebook
+                path: "devices/notebook/pictures"
+            }
+            {
+                id: notebook-videos
+                device: notebook
+                path: "devices/notebook/videos"
+            }
+            {
+                id: pc-desktop
+                device: pc
+                path: "devices/pc/desktop"
+            }
+            {
+                id: pc-documents
+                device: pc
+                path: "devices/pc/documents"
+            }
+            {
+                id: pc-pictures
+                device: pc
+                path: "devices/pc/pictures"
+            }
+            {
+                id: pc-videos
+                device: pc
+                path: "devices/pc/videos"
+            }
+            {
+                id: phone-storage
+                device: phone
+                path: "devices/phone/storage"
+            }
+            {
+                id: s22-storage
+                device: s22
+                path: "devices/s22/storage"
+            }
+        ]
     }
     mirror: {
         arch: "https://archmirror.lsck0.dev/archlinux/$repo/os/$arch"

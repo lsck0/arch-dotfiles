@@ -180,6 +180,15 @@ export def homelab-render [lab: record, keys: any = null, source: any = null]: n
             syncthing: (field $lab $.nas.syncthing '^tcp://\S+:\d+$')
             # the share-relative dir of re-downloadable installers and engines, outside syncthing and every backup
             vendor: (field $lab $.nas.vendor '^[a-z0-9_-]+(/[a-z0-9_-]+)*$')
+            # each device's backup folders, receive-only on the NAS: core/syncthing sends this machine's, base/xdg
+            # marks each device's dir in the places panel; path is relative to the share's syncthing dir
+            syncthing_folders: ($lab.nas.syncthingFolders? | default [] | each {|f|
+                {
+                    id: (field $f $.id '^[a-z0-9-]+$')
+                    device: (field $f $.device '^[a-z0-9-]+$')
+                    path: (field $f $.path '^[a-z0-9_-]+(/[a-z0-9_-]+)*$')
+                }
+            })
         }
         mirror: {
             arch: (field $lab $.mirror.arch '^https?://\S+\$repo\S*\$arch$')
