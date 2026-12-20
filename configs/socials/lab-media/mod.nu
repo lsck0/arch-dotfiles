@@ -9,12 +9,11 @@ export const meta = {deps: [core/wallust], owner_packages: {pacman: [feishin jel
 # audiobookshelf has no linux client, its web app is the client
 const BOOKS_URL = "https://books.lsck0.dev"
 # feishin's add-server form, filled in: subsonic, as only navidrome's /rest skips authelia (its /api does not)
-const FEISHIN_SERVER = {SERVER_NAME: Homelab, SERVER_TYPE: subsonic, SERVER_URL: "https://music.lsck0.dev"}
+const FEISHIN_ENV = {SERVER_NAME: Homelab, SERVER_TYPE: subsonic, SERVER_URL: "https://music.lsck0.dev"}
 # feishin watches this folder and reloads a changed json at once; built-in theme ids win over a file's, hence the name
 const FEISHIN_THEMES = "feishin/Themes"
 const FEISHIN_THEME = "wallust"
-# feishin sizes everything in rem; its own 16 reads oversized beside the rest of the desktop
-const FEISHIN_ROOT_FONT_PX = 13
+const FEISHIN_ROOT_FONT_PX = 16
 const FEISHIN_RADII = [xs sm md lg xl]
 
 def books-entry []: nothing -> string {
@@ -102,6 +101,6 @@ export def link [cfg: record] {
     [
         (file-text (xdg data applications audiobookshelf.desktop) (books-entry))
         # feishin keeps the server password in electron's safe storage
-        (desktop-exec feishin.desktop /usr/bin/feishin --args $ELECTRON_SECRET_STORE --env-vars $FEISHIN_SERVER)
+        (desktop-exec feishin.desktop /usr/bin/feishin --args $ELECTRON_SECRET_STORE --env-vars $FEISHIN_ENV)
     ]
 }

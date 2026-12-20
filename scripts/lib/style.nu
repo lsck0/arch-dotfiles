@@ -1,11 +1,12 @@
 # dot's terminal look: colours on a terminal (DOT_COLOR=1 forces them, NO_COLOR or DOT_COLOR=0 drops them), and a
 # live progress line drawn straight on /dev/tty, so a piped stdout and the logs stay plain.
 
-# an action's word or a log level: its colour (nu's ansi names)
+# an action's word or a log level: its colour (nu's ansi names). Calm on purpose: colour marks only what adds, changes
+# or removes something and what went wrong; every other word stays the terminal's own colour.
 const ROLES = {
-    create: green, update: yellow, remove: red, unmerge: red, forget: dark_gray, skip: dark_gray
-    exec: blue, step: magenta, enable: green, disable: yellow, mask: red, adopt: cyan, keep: yellow
-    header: cyan_bold, tag: dark_gray, dim: dark_gray, note: cyan, warn: yellow_bold, error: red_bold, ok: green_bold
+    create: green, enable: green, update: yellow, disable: yellow, keep: yellow, remove: red, unmerge: red, mask: red
+    forget: dark_gray, skip: dark_gray, tag: dark_gray, dim: dark_gray
+    header: attr_bold, warn: yellow, error: red, ok: green
 }
 const SPINNER = ["|" "/" "-" "\\"]
 const BAR_WIDTH = 24
@@ -59,7 +60,7 @@ export def progress-draw [done: int, total: int, running: list<string>, start: d
     let more = if ($running | length) > $RUNNING_SHOWN { $" +(($running | length) - $RUNNING_SHOWN)" } else { "" }
     let elapsed = $"(((date now) - $start) / 1sec | math floor)s"
     let spin = $SPINNER | get ($tick mod ($SPINNER | length))
-    let line = $"(styled header $spin) [(styled ok $bar)($todo)] ($done)/($total) (styled dim $elapsed) ($shown)($more)"
+    let line = $"(styled dim $spin) [($bar)($todo)] ($done)/($total) (styled dim $elapsed) (styled dim $shown)($more)"
     try { $"($ERASE_LINE)($line)" | save --append $TTY }
 }
 
