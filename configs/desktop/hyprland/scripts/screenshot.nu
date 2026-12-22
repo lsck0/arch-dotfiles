@@ -1,15 +1,13 @@
 #!/usr/bin/env -S nu --no-config-file
-# A capture goes to ~/pictures/screenshots and the clipboard, then a toast with its thumbnail offers Edit and Open
-# until it closes; the next capture closes it first, so no screenshot catches the toast of the one before.
+# A capture goes to ~/pictures/screenshots and the clipboard; a success shows no toast, a failure says why.
 
 use ../../../../scripts/lib/proc.nu [wait-until]
 use ../../../core/wallust/scripts/palette.nu [palette-load]
-use ../../quickshell/config/scripts/lib/shell.nu [action-ask action-notify xdg-path]
+use ../../quickshell/config/scripts/lib/shell.nu [action-notify xdg-path]
 
 const FALLBACK = {bg: "#0b0e14", c4: "#39bae6"}
 const TITLE = "Screenshot"
 const GLYPH = "\u{f0100}"
-const EDITOR = "satty"
 # hyprpicker -r -z -d shows the screen as it was, frozen under slurp, so menus and tooltips stay for the capture;
 # -z and -d keep its zoom lens and colour preview at the cursor out of the frozen frame grim reads
 const FREEZE_NAMESPACE = "hyprpicker"
@@ -18,42 +16,10 @@ const FREEZE_POLL = 20ms
 const FREEZE_EXIT_WAIT = 500ms
 # hyprpicker's per-output shm buffers, a full frame each, in the runtime dir's tmpfs
 const FREEZE_BUFFERS = ".hyprpicker_*"
-# quickshell's Style.motion.exit plus a frame: the closed toast's fade out
-const TOAST_EXIT = 220ms
+# grim's png zlib level: its default 6 takes 1.3 s on a 4K output, 1 takes 0.25 s for a slightly larger file
+const PNG_LEVEL = 1
 
 def notify [body: string]: nothing -> nothing { action-notify $GLYPH $TITLE $body }
-
-# "<toast id> <pid>" of the toast shown, while its capture waits on it
-def toast-file []: nothing -> path { xdg-path runtime screenshot-toast }
-
-def toast-close []: nothing -> nothing {
-    let file = toast-file
-    if not ($file | path exists) { return }
-    let id = open $file | split words | first
-    rm -f $file
-    (^busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications
-        org.freedesktop.Notifications CloseNotification u $id) | complete | ignore
-    sleep $TOAST_EXIT
-}
-
-def toast-show [file: path]: nothing -> nothing {
-    let open = [xdg-open $file]
-    let actions = (if (which $EDITOR | is-empty) { {} } else { {edit: "Edit"} }) | insert open "Open"
-    let toast_file = toast-file
-    let body = $file | str replace $nu.home-dir "~"
-    let chosen = (action-ask $GLYPH $TITLE $body $actions --image $file --open $open
-        --on-shown {|id| $"($id) ($nu.pid)" | save -f $toast_file })
-
-    # unless a later capture closed this toast and took the file over
-    let owner = if ($toast_file | path exists) { open $toast_file | split words | last }
-    if $owner == ($nu.pid | into string) { rm -f $toast_file }
-
-    match $chosen {
-        edit => { ^uwsm-app -- $EDITOR --filename $file --output-filename $file }
-        open => { ^uwsm-app -- ...$open }
-        _ => {}
-    }
-}
 
 # grim into a file first: piping into wl-copy would set an empty clipboard when grim fails.
 # frozen: freeze's job, ended once grim has read the frozen frame.
@@ -61,7 +27,7 @@ def screenshot-save [grim_args: list<string>, --frozen: int]: nothing -> nothing
     let dir = $nu.home-dir | path join pictures screenshots
     mkdir $dir
     let file = $dir | path join $"(date now | format date '%Y-%m-%d_%H-%M-%S_%3f').png"
-    let shot = ^grim ...$grim_args $file | complete
+    let shot = ^grim -l $PNG_LEVEL ...$grim_args $file | complete
     unfreeze $frozen
 
     if $shot.exit_code != 0 or not ($file | path exists) or (ls $file | get 0.size) == 0b {
@@ -71,7 +37,6 @@ def screenshot-save [grim_args: list<string>, --frozen: int]: nothing -> nothing
     }
 
     open --raw $file | ^wl-copy --type image/png
-    toast-show $file
 }
 
 # The frozen frame's job, null when hyprpicker never mapped: slurp then selects over the live screen.
@@ -103,7 +68,6 @@ def main []: nothing -> nothing {
 }
 
 def "main region" []: nothing -> nothing {
-    toast-close
     let palette = palette-load | default $FALLBACK
     let bg = $palette.bg | str trim --left --char "#"
     let accent = $palette.c4 | str trim --left --char "#"
@@ -117,13 +81,11 @@ def "main region" []: nothing -> nothing {
 def "main output" []: nothing -> nothing {
     let output = ^hyprctl -j monitors | from json | where focused | get 0?.name
     if $output == null { notify "No focused output"; return }
-    toast-close
     screenshot-save [-o $output]
 }
 
 def "main window" []: nothing -> nothing {
     let window = ^hyprctl -j activewindow | from json
     if $window.at? == null or $window.size? == null { notify "No active window"; return }
-    toast-close
     screenshot-save [-g $"($window.at.0),($window.at.1) ($window.size.0)x($window.size.1)"]
 }

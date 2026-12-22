@@ -46,7 +46,11 @@ def "main prepare" [] {
     # each instance keeps its whole debug log in RAM until logout, so only this config's last one stays, for reading
     # after a crash; a test or headless shell's dead instances, killed rather than quit, all go
     let run = $env.XDG_RUNTIME_DIR | path join quickshell
-    let instances = {|flags| try { ^quickshell list --all --json ...$flags | complete | get stdout | from json | default [] } catch { [] } }
+    # with none to list, quickshell prints "No running instances." even under --json, which from json reads as a string
+    let instances = {|flags|
+        let parsed = try { ^quickshell list --all --json ...$flags | complete | get stdout | from json } catch { null }
+        if ($parsed | describe) =~ '^(list|table)' { $parsed } else { [] }
+    }
     # every instance before the live ones: a shell started between the two lists is in neither, never swept running
     let listed = do $instances [--show-dead]
     let live = do $instances [] | get id

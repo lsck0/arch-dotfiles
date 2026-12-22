@@ -13,8 +13,8 @@
   reload (the reload verb, the plugin loader, toggle-powermode): it replays the monitor-scale and shader toggles a
   reload drops, runs every step even when one fails and then names each failed one.
 - `scripts/screenshot.nu` (the Print keys, the launcher's `*` rows) freezes the screen with `hyprpicker -r -z -d` while
-  slurp selects, closes its previous toast before a capture and then shows one with the thumbnail, Edit (satty) and
-  Open; `desktop/quickshell/desktop.test.nu` covers it with stubs.
+  slurp selects, saves at png level 1 (the default 6 takes over a second on 4K) and copies; a success shows no toast;
+  `desktop/quickshell/desktop.test.nu` covers it with stubs.
 - The screen share picker is `omarchy-share-picker-git`, built from `mirror/pkgbuilds/` with a patch that lists floating
   windows too.
 - `GDK_SCALE` (`xwayland_scale`) reaches GTK only, never `Xft.dpi` (GTK would double its fonts). Every other xwayland

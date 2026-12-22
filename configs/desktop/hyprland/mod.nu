@@ -19,7 +19,7 @@ export const meta = {
         pacman: [
             app2unit bemenu-wayland brightnessctl ddcutil grim hyprcursor hypridle hyprland hyprlock hyprpicker
             libnotify mission-center omarchy-share-picker-git pavucontrol playerctl polkit
-            qt5-wayland qt6-wayland satty slurp wayland
+            qt5-wayland qt6-wayland slurp wayland
             wayland-boomer-git wl-clip-persist wl-clipboard xdg-desktop-portal-gtk xdg-desktop-portal-hyprland
             xdg-desktop-portal-kde xorg-xhost xorg-xrdb xorg-xwayland ydotool
             # uwsm runs the session; its env names ksshaskpass and the kde platform theme

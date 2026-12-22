@@ -695,7 +695,6 @@ samloader-rs
 samply
 sane
 sane-airscan
-satty
 sbctl
 sbt
 scanmem

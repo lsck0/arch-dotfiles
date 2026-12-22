@@ -712,9 +712,8 @@ def capture-checks [root: path]: nothing -> list<record> {
     }
 }
 
-const SCREENSHOT_LOGGERS = [busctl uwsm-app satty]
-# hyprctl answers for one focused output, grim writes a one-byte image to its last argument, the toast prints its id
-# and then the button $TOAST_ANSWER names
+const SCREENSHOT_LOGGERS = [busctl notify-send]
+# hyprctl answers for one focused output, grim writes a one-byte image to its last argument
 # its freeze, a hyprpicker that runs until killed; grim notes whether that freeze still held when it read the screen
 const SCREENSHOT_FREEZE = "sleep 31.7"
 const SCREENSHOT_STUBS = {
@@ -724,13 +723,11 @@ const SCREENSHOT_STUBS = {
 esac'#
     hyprpicker: $"touch \"$XDG_RUNTIME_DIR/.hyprpicker_test\"; exec ($SCREENSHOT_FREEZE)"
     slurp: 'echo "0,0 10x10"'
-    grim: 'pgrep -f "$FREEZE" > /dev/null && echo "grim frozen $*" >> "$LOG"; for last; do :; done; printf x > "$last"'
+    grim: 'pgrep -f "$FREEZE" > /dev/null && echo "grim frozen $*" >> "$LOG"; echo "grim $*" >> "$LOG"; for last; do :; done; printf x > "$last"'
     wl-copy: 'cat > /dev/null; echo "wl-copy $*" >> "$LOG"'
-    notify-send: 'echo "notify-send $*" >> "$LOG"; printf "42\n%s\n" "$TOAST_ANSWER"'
 }
 
-# screenshot.nu closes the toast before it before capturing, shows its own with the thumbnail and buttons, and runs the
-# button pressed; its toast file goes with its toast
+# screenshot.nu saves at the fast png level, copies, and shows no toast on success; a region reads the frozen frame
 def screenshot-checks [root: path]: nothing -> list<record> {
     let bin = $root | path join bin
     let log = $root | path join calls.log
@@ -739,33 +736,25 @@ def screenshot-checks [root: path]: nothing -> list<record> {
     mkdir $run $home
     stubs-logging $bin $SCREENSHOT_LOGGERS $log
     stubs-save $bin $SCREENSHOT_STUBS --shebang "#!/bin/sh"
-    "7 1" | save ($run | path join screenshot-toast)
 
     let env_test = {
         PATH: ([$bin] ++ $env.PATH), HOME: $home, XDG_RUNTIME_DIR: $run, LOG: $log, FREEZE: $SCREENSHOT_FREEZE
         XDG_CACHE_HOME: ($home | path join .cache)
     }
 
-    with-env ($env_test | insert TOAST_ANSWER edit) {
+    with-env $env_test {
         let r = ^nu --no-config-file $SCREENSHOT output | complete
         let calls = open --raw $log | lines
         let shot = ls ($home | path join pictures screenshots) | get 0?.name | default ""
-        let toast = $calls | where $it starts-with "notify-send" | get 0? | default ""
 
         [
             (check "screenshot: saved and copied" [0 true true] [$r.exit_code ($shot != "") ("wl-copy --type image/png" in $calls)])
-            (check "screenshot: the toast before closed" true ($calls | any { $in ends-with "CloseNotification u 7" }))
-            (check "screenshot: toast with thumbnail, buttons and a click that opens" [true true true true] [
-                ($toast | str contains $"string:image-path:($shot)") ($toast | str contains "--action=edit=Edit")
-                ($toast | str contains "--action=open=Open") ($toast | str contains "lsck0-exec-argv:[\"xdg-open\"")
-            ])
-            (check "screenshot: Edit opens the editor on the file" true
-                ($"uwsm-app -- satty --filename ($shot) --output-filename ($shot)" in $calls))
-            (check "screenshot: toast file gone with its toast" false ($run | path join screenshot-toast | path exists))
+            (check "screenshot: fast png level" true ($calls | any { $in starts-with "grim -l 1 -o DP-1" }))
+            (check "screenshot: no toast on success" false ($calls | any { $in starts-with "notify-send" }))
         ]
-    } | append (with-env ($env_test | insert TOAST_ANSWER "") {
+    } | append (with-env $env_test {
         let r = ^nu --no-config-file $SCREENSHOT region | complete
-        let frozen = open --raw $log | lines | where $it starts-with "grim frozen -g 0,0 10x10"
+        let frozen = open --raw $log | lines | where $it starts-with "grim frozen -l 1 -g 0,0 10x10"
         let left = ^pgrep -f $SCREENSHOT_FREEZE | complete
         let buffers = glob ($run | path join ".hyprpicker_*") | length
 
