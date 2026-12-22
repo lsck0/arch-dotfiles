@@ -260,7 +260,9 @@ def "main set" [
         }
 
         let t = option-target-parse $target
-        if $json and not ($default or $given) { return (options-list $t.mod true) }
+        # --json lists, it never sets: an apply's progress would land in the json on stdout
+        if $json and ($default or $given) { error make {msg: "dot set: --json lists options; set a value without it"} }
+        if $json { return (options-list $t.mod true) }
 
         if not $default and not $given {
             return (options-list $t.mod false | where option == $t.key | first)
@@ -268,7 +270,6 @@ def "main set" [
 
         let parsed = if $default { null } else { option-value-parse $spec (value-text $value) }
         option-apply $target (option-write $t.mod $t.key $parsed $machine --default=$default)
-        if $json { options-list $t.mod true }
     }
 }
 

@@ -66,7 +66,13 @@ export def option-value-parse [spec: record, text: any]: nothing -> any {
             let quoted = ($text | str substring 0..0) in $NUON_QUOTES
             # json too: the settings window quotes by JSON.stringify, whose \u0001 nuon does not read
             let unquoted = if $quoted { try { $text | from nuon } catch { try { $text | from json } catch { null } } }
-            if ($unquoted | describe) == "string" { $unquoted } else { $text }
+            let value = if ($unquoted | describe) == "string" { $unquoted } else { $text }
+            # nushell expands a bare ~/x in dot's argv: a path is stored as ~/x again, since the profile file is shared
+            # across machines and logins
+            let home = $nu.home-dir
+            if $type == "path" and ($value == $home or ($value | str starts-with $"($home)/")) {
+                $value | str replace $home "~"
+            } else { $value }
         }
         "int" if $text =~ $OPTION_INT_TEXT => {
             # into int saturates at the 64-bit bounds: one landing there from other digits did not fit
@@ -156,7 +162,9 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
 
     # a string value matches the pattern regex, so a verb parsing it never sees a malformed one
     if ($value | describe) == string and ($spec.pattern? != null) and $value !~ $spec.pattern {
-        return [$"($where): ($value | to nuon) does not match ($spec.pattern)"]
+        # the doc says in words what the regex wants
+        let wants = if ($spec.doc? | is-empty) { "" } else { $", wanted: ($spec.doc)" }
+        return [$"($where): ($value | to nuon) does not match ($spec.pattern)($wants)"]
     }
 
     let low = if $value != null and ($spec.min? != null) and $value < $spec.min { [$"($where): ($value) is below ($spec.min)"] } else { [] }

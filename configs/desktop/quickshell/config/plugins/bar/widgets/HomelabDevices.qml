@@ -116,6 +116,12 @@ Column {
     }
   }
 
+  PanelSectionHeader {
+    width: parent.width
+    text: "Devices"
+    suffix: root.shownCount > 0 ? "[" + root.onlineCount + "/" + root.shownCount + "]" : ""
+  }
+
   Repeater {
     model: root.labDevices
     delegate: StatRow {

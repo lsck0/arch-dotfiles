@@ -350,16 +350,30 @@ def imports-by-dir [map: record, mapped: record]: nothing -> record {
     | flatten | group-by dir | items {|d, rows| [$d $rows.file] } | into record
 }
 
-# A file's imports, from the map when it covered the file's dir, else read.
-def imports-of [file: string, map: record, mapped: record]: nothing -> list<string> {
-    let listed = $map | get --optional $file
-    if $listed != null { return $listed }
-    if (dirs-mapped-over $file $mapped | is-not-empty) { return [] }
-    imports-map [$file] | get --optional $file | default []
+# The map grown by every file it reaches outside the mapped dirs and the lib, one grep a depth, so no walk greps a file
+# again per module importing it (151 walks, 200 ms of a plan); such a file importing nothing maps to none.
+export def imports-closed [map: record, mapped: record]: nothing -> record {
+    mut closed = $map
+    mut found = $map | values | flatten
+
+    loop {
+        let known = $closed
+        let todo = $found | uniq | where {|f|
+            ($known | get --optional $f) == null and not ($f | str starts-with $LIB_DIR) and (dirs-mapped-over $f $mapped | is-empty) and ($f | path exists)
+        }
+
+        if ($todo | is-empty) { break }
+        let read = imports-map $todo
+        $closed = $closed | merge ($todo | each {|f| [$f ($read | get --optional $f | default [])] } | into record)
+        $found = $read | values | flatten
+    }
+
+    $closed
 }
 
-# Imports outside the module's dir, followed transitively, so a change there re-runs the module. by_dir: imports-by-dir.
-def imports-outside [dir: path, by_dir: record, map: record, mapped: record]: nothing -> list<string> {
+# Imports outside the module's dir, followed transitively, so a change there re-runs the module. by_dir: imports-by-dir;
+# map: imports-closed, a file of a mapped dir missing from it imports nothing.
+export def imports-outside [dir: path, by_dir: record, map: record]: nothing -> list<string> {
     mut seen = []
     mut todo = $by_dir | get --optional $dir | default []
 
@@ -367,7 +381,7 @@ def imports-outside [dir: path, by_dir: record, map: record, mapped: record]: no
         let file = $todo | first
         $todo = $todo | skip 1
 
-        let found = imports-of $file $map $mapped
+        let found = $map | get --optional $file | default []
             | where {|f| not ($f | str starts-with $"($dir)/") and not ($f | str starts-with $LIB_DIR) and $f not-in $seen and ($f | path exists) }
 
         $seen = $seen ++ $found
@@ -541,9 +555,9 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
     # a link depends only on its source existing; the probe is bounded, a stat() on a dead autofs mount blocks
     let alive = links-alive ($olds | each { $in.outside } | flatten | where kind == link | get --optional source | default [] | uniq)
     let mapped = $import_dirs | each {|d| [$d true] } | into record
-    let import_map = span imports {} { imports-map $import_dirs }
+    let import_map = span imports {} { imports-closed (imports-map $import_dirs) $mapped }
     let importing = imports-by-dir $import_map $mapped
-    let lib_imported = imports-outside $LIB_DIR $importing $import_map $mapped | each {|f| $"($f) (open --raw $f | hash sha256)" } | str join "\n"
+    let lib_imported = imports-outside $LIB_DIR $importing $import_map | each {|f| $"($f) (open --raw $f | hash sha256)" } | str join "\n"
 
     let global = [
         (lib-stamp ($stamped | get $LIB_DIR) ($olds | each { $in.m.dir })) $lib_imported ($ctx.platform.facts | to nuon) ($ctx.profile.capabilities? | default [] | to nuon)
@@ -554,7 +568,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
         (if $ctx.layer == "user" { agents-installed | str join " " } else { "" })
     ] | str join "\n"
 
-    let imports = $olds | each {|o| {id: $o.m.id, files: (imports-outside $o.m.dir $importing $import_map $mapped)} }
+    let imports = $olds | each {|o| {id: $o.m.id, files: (imports-outside $o.m.dir $importing $import_map)} }
     # a shared import (the wallust palette) is hashed once, not once per module importing it
     let import_hashes = $imports | get files | flatten | uniq | each {|f| [$f (open --raw $f | hash sha256)] } | into record
     let imports_by = $imports | each {|i| [$i.id $i.files] } | into record

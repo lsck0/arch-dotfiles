@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp barriers-run input-converged eval-plan]
-use modules.nu [modules-eval]
+use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan]
+use modules.nu [modules-eval imports-map]
 use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
 use checks.nu [stubs-save]
@@ -297,6 +297,29 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
 }
 
 # Only what a module's evaluation loads counts: an edit to bench.nu re-evaluates nothing, one to state.nu all.
+# A module's imports outside its dir, followed through a shared file into one that imports nothing, read once.
+def imports-closed-cases [work: path]: nothing -> nothing {
+    let root = $work | path join imports-closed
+    let dir = $root | path join module
+    let shared = $root | path join shared
+    mkdir $dir $shared
+    "use inner.nu\nuse ../shared/x.nu\n" | save --force ($dir | path join mod.nu)
+    "export def f [] { 1 }\n" | save --force ($dir | path join inner.nu)
+    "use y.nu\n" | save --force ($shared | path join x.nu)
+    "export def g [] { 2 }\n" | save --force ($shared | path join y.nu)
+    let mapped = {$dir: true}
+
+    let closed = imports-closed (imports-map [$dir]) $mapped
+    let x = $shared | path join x.nu
+    let y = $shared | path join y.nu
+    assert equal ($closed | get --optional $x) [$y] "imports-closed: the shared file's import read"
+    assert equal ($closed | get --optional $y) [] "imports-closed: a file importing nothing maps to none"
+    assert (($closed | get --optional ($dir | path join inner.nu)) == null) "imports-closed: a mapped dir's file is the map's, not read"
+
+    let outside = imports-outside $dir {$dir: [($dir | path join mod.nu)]} $closed
+    assert equal $outside ([$x $y] | sort) "imports-outside: followed through the shared file"
+}
+
 def lib-stamp-cases [work: path]: nothing -> nothing {
     let dir = $work | path join lib-stamp-module
     mkdir $dir
@@ -455,6 +478,7 @@ def main [] {
     native-only-cases $work
     secrets-stamp-cases $work
     lib-stamp-cases $work
+    imports-closed-cases $work
     barrier-cases $work
     orphan-claim-cases $work
     converged-cases

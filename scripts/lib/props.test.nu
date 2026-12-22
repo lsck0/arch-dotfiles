@@ -407,7 +407,7 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
         return [$"($where): (if $listed { $outside } else { $value } | to nuon) is not one of ($choices | to nuon)"]
     }
 
-    if $type == string and $spec.pattern? != null and not ($value =~ $spec.pattern) { return [$"($where): ($value | to nuon) does not match ($spec.pattern)"] }
+    if $type == string and $spec.pattern? != null and not ($value =~ $spec.pattern) { return [$"($where): ($value | to nuon) does not match ($spec.pattern)(if ($spec.doc? | is-empty) { '' } else { $', wanted: ($spec.doc)' })"] }
     let low = if $value != null and $spec.min? != null and $value < $spec.min { [$"($where): ($value) is below ($spec.min)"] } else { [] }
     let high = if $value != null and $spec.max? != null and $value > $spec.max { [$"($where): ($value) is above ($spec.max)"] } else { [] }
 
