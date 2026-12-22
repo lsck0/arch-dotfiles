@@ -352,16 +352,6 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.sm
 
-      HomelabDevices {
-        id: devices
-        width: parent.width
-        shown: panel.shown
-        labDevices: root.lab.devices || []
-        onDone: root.closePanel()
-      }
-
-      PanelSeparator { visible: devices.visible }
-
       LinkStat {
         visible: !root.ok
         label: "Status"
@@ -401,7 +391,7 @@ BarWidget {
         Column {
           width: parent.width
           visible: root.lab.alerts.length > 0
-          spacing: Style.spacing.sm
+          spacing: Style.spacing.xxs
 
           PanelSectionHeader { text: "Alerts"; foreground: Colors.urgent }
 
@@ -409,6 +399,7 @@ BarWidget {
             model: root.alertsShown
             delegate: LinkStat {
               required property var modelData
+              compact: true
               label: modelData.target || modelData.name
               value: modelData.target ? modelData.name : ""
               note: Util.ago(modelData.minutes)

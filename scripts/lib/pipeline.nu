@@ -586,7 +586,8 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
         let sources = if ($outside | is-empty) { [] } else { $outside | where kind == file | get source }
         let input = [$global ($stamped | get $m.dir) $imported ($m.cfg | to nuon) (stat $ctx.repo ($m.meta.inputs? | default [])) (stat $ctx.repo $sources) $links $packaged] | str join "\n" | hash sha256
 
-        {id: $m.id, prev: $o.prev, input: $input, volatile: ($m.meta.volatile? | default false)}
+        # volatile names machine state a link or system verb reads; a theme renders the palette, which input records
+        {id: $m.id, prev: $o.prev, input: $input, volatile: ($verb != "theme" and ($m.meta.volatile? | default false))}
     } }
 
     let prev_targets = $natives | get prev.outputs | flatten

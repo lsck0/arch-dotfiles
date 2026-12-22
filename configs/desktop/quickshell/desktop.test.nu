@@ -9,8 +9,7 @@ use checks.nu [check checks-exit stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
 use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
 use ../../base/tlp/mod.nu [UPOWER_LEVELS]
-use config/plugins/bar/widgets/homelab-status.nu [auth-headers devices-from minecraft-from source-load]
-use config/plugins/bar/widgets/devices-status.nu [devices-order status-from syncthing-from]
+use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from source-load]
 use config/plugins/bar/widgets/weather.nu [
     alerts-current area-tokens-map base-current base-for base-ink base-plan place-current place-key radar-bbox radar-extent
     radar-plan-dwd reply-current windy-threshold
@@ -53,7 +52,7 @@ def tier-skip [tier: string, reason: string]: nothing -> list<record> {
     []
 }
 
-const NOT_WIDGETS = [BarSection HomelabDevices]
+const NOT_WIDGETS = [BarSection]
 const UNBLURRED = [background notification-image-grab]
 const QUOTE_KEYS = [text author cite source]
 const QUOTE_CHARS_MAX = 300
@@ -456,61 +455,6 @@ def homelab-checks [root: path]: nothing -> list<record> {
     $sources ++ $auth ++ [(check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
 }
 
-const PHONE = {id: "_phone_", name: "Galaxy S22", type: phone}
-const NOTEBOOK = {id: "_notebook_", name: "luca-notebook", type: laptop}
-const PHONE_PLUGINS = [kdeconnect_battery kdeconnect_findmyphone kdeconnect_ping kdeconnect_share kdeconnect_clipboard kdeconnect_sftp]
-
-# which reachable device the phone widget shows, and its record from the D-Bus properties, gaps included
-def phone-checks []: nothing -> list<record> {
-    let full = status-from $PHONE $PHONE_PLUGINS {charge: 44, isCharging: true, hasBattery: true} {cellularNetworkStrength: 3, cellularNetworkType: "5G"} true
-    let bare = status-from $PHONE [kdeconnect_ping] {} {cellularNetworkStrength: -1, cellularNetworkType: ""} false
-    let empty = status-from $PHONE [] {hasBattery: false, charge: -1, isCharging: false} {} false
-
-    [
-        (check "devices: none" [] (devices-order []))
-        (check "devices: phone first" [$PHONE $NOTEBOOK] (devices-order [$NOTEBOOK $PHONE]))
-        (check "phone: full status" {battery: 44, charging: true, signal: 3, network: "5G", mounted: true, actions: {ring: true, ping: true, share: true, clipboard: true, browse: true}} ($full | select battery charging signal network mounted actions))
-        (check "phone: bare status" {battery: null, charging: false, signal: null, actions: {ring: false, ping: true, share: false, clipboard: false, browse: false}} ($bare | select battery charging signal actions))
-        (check "phone: no battery, no report" {battery: null, signal: null} ($empty | select battery signal))
-    ] ++ (syncthing-checks) ++ (lab-device-checks)
-}
-
-def lab-device-checks []: nothing -> list<record> {
-    let row = {|device, value| {metric: {device: $device}, value: $value} }
-    let now = 10_000.0
-    let series = {
-        connected: [(do $row pc 1.0) (do $row phone 0.0)]
-        lastSeen: [(do $row pc $now) (do $row phone ($now - 7200))]
-        handshake: [(do $row phone ($now - 120))]
-        completion: [(do $row pc 1.0) (do $row phone 0.425)]
-        need: [(do $row phone 2048.0)]
-    }
-    let rows = devices-from [pc phone ipad] $series $now
-
-    [
-        (check "lab devices: online and complete" {name: pc, connected: true, seenMin: 0, handshakeMin: null, completionPct: 100, needBytes: 0} $rows.0)
-        (check "lab devices: away, behind, over the vpn" {connected: false, seenMin: 120, handshakeMin: 2, completionPct: 42, needBytes: 2048} ($rows.1 | reject name))
-        (check "lab devices: never seen" {connected: false, seenMin: null, handshakeMin: null, completionPct: null} ($rows.2 | select connected seenMin handshakeMin completionPct))
-    ]
-}
-
-def syncthing-checks []: nothing -> list<record> {
-    let own = "AAAAAAA-1"
-    let nas = "BBBBBBB-2"
-    let laptop = "CCCCCCC-3"
-    let config = {
-        devices: [{deviceID: $own, name: pc, paused: false} {deviceID: $nas, name: nas, paused: false} {deviceID: $laptop, name: notebook, paused: true}]
-    }
-    let connections = {$nas: {connected: true, paused: false, address: "10.0.0.1:22000", isLocal: true, startedAt: "t", inBytesTotal: 5, outBytesTotal: 6}}
-    let status = syncthing-from $connections $config $own
-
-    [
-        (check "syncthing: own device left out" [BBBBBBB CCCCCCC] $status.devices.id)
-        (check "syncthing: connected peer" {connected: true, local: true, since: "t", in: 5} ($status.devices.0 | select connected local since in))
-        (check "syncthing: unseen peer" {connected: false, paused: true, since: "", in: 0} ($status.devices.1 | select connected paused since in))
-    ]
-}
-
 const NOW = 1_800_000_000
 const BERLIN = {lat: 52.52, lon: 13.40}
 const BERLIN_COORDS = "52.52,13.40"
@@ -631,7 +575,7 @@ def weather-alerts-cached [dir: path, key: string]: nothing -> nothing {
 
 def units [root: path]: nothing -> list<record> {
     let weather = if (missing [magick] | is-empty) { weather-checks $root } else { tier-skip "weather" "needs magick" }
-    (drive-checks) ++ (homelab-checks $root) ++ (phone-checks) ++ $weather
+    (drive-checks) ++ (homelab-checks $root) ++ $weather
 }
 
 const ART_BLUE = "#2050E0"
