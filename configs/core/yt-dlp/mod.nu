@@ -5,7 +5,7 @@ export const meta = {packages: {pacman: [yt-dlp]}, inputs: [configs/secrets/keys
 
 export const options = {
     download_dir: {
-        type: string
+        type: path
         default: "~/downloads/yt-dlp"
         doc: "Directory downloads and the download archive go to"
         label: "Download directory"

@@ -360,13 +360,15 @@ def nuon-set-seeds []: nothing -> list<string> {
     ] | compact)
 }
 
-const SPEC_TYPES = [string "string?" "list<string>" int float bool]
+const SPEC_TYPES = [string "string?" path "path?" "list<string>" int float bool]
 const SPEC_PATTERNS = ['^https?://' '^[a-z]+$']
-const SPEC_VALUES = [null "a" "media" "https://a.org" "A b" "a\nb" [] [media] [media x] 3 7 0.5 NaN true]
+const SPEC_VALUES = [null "a" "media" "https://a.org" "A b" "a\nb" '~/dl" --exec x "' [] [media] [media x] 3 7 0.5 NaN true]
 # most cases draw a value of the spec's own type, so choices, patterns and bounds are reached
 const SPEC_TYPED_VALUES = {
     string: [a media "https://a.org" "A b" mic "a\tb"]
     "string?": [null a media "https://a.org" "A b" "[Settings]\nx"]
+    path: ["~/downloads" "/a b/c" '~/dl" --exec x "' 'C:\dl' "a\nb"]
+    "path?": [null "~/downloads" 'a"b' 'a\']
     "list<string>": [[] [media] [media x] [mic ssh] [x] [a "b\nc"]]
     int: [1 2 3 5 7]
     float: [0.5 -2.5 3 NaN inf -inf]
@@ -383,6 +385,7 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
     let typed = match $base {
         "list<string>" => ($type in ["list<string>" "list<any>"])
         "float" => ($type in [float int])
+        "path" => ($type == string or ($nullable and $value == null))
         _ => ($type == $base or ($nullable and $value == null))
     }
 
@@ -392,6 +395,9 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
 
     if ($scalars | any {|v| ($v | describe) == string and ($v | split chars | any {|c| ($c | into binary | first) in 0..31 or $c == (char --integer 127) }) }) {
         return [$"($where): ($value | to json --raw) holds a newline or other control character"]
+    }
+    if $base == path and $type == string and ($value | split chars | any { $in in ['"' '\'] }) {
+        return [$"($where): ($value | to json --raw) holds a quote or backslash, which no path may"]
     }
     let choices = $spec.choices? | default []
     let listed = ($spec.type | str starts-with "list<") and $value != null
@@ -421,6 +427,23 @@ def value-errors-check [key: string]: nothing -> list {
     let want = value-errors-model $spec $value
 
     [(law ($got == $want) $"($spec | to nuon) on ($value | to nuon) gave ($got | to nuon), want ($want | to nuon)")]
+}
+
+# A path option's values as dot set takes them: one with a quote or backslash ends the quotes a config file holds it in.
+def value-errors-seeds []: nothing -> list<string> {
+    let rows = [
+        [type value refused];
+        [path '~/dl" --exec x "' true]
+        ["path?" 'C:\dl' true]
+        [path "~/dl:x" false]
+        [path "/a b/it's" false]
+        [string 'say "hi"' false]
+    ]
+
+    seeds option-value-errors $rows {|c|
+        let got = option-value-errors m k {type: $c.type} $c.value f
+        [(law ($got == (value-errors-model {type: $c.type} $c.value) and ($got | is-not-empty) == $c.refused) $"($c.type) ($c.value | to nuon) gave ($got | to nuon)")]
+    }
 }
 
 # options-resolve's enable layering: a layer turns a module off, or on over a layer that leaves it on, never on alone.
@@ -508,6 +531,7 @@ def options-family []: nothing -> list<string> {
         (prop options-nuon-set (cases 60) {|k| nuon-set-check $k })
         (nuon-set-seeds)
         (prop option-value-errors (cases 80) {|k| value-errors-check $k })
+        (value-errors-seeds)
         (prop option-value-parse (cases 40) {|k| value-parse-check $k })
         (value-parse-seeds)
         (prop options-resolve (cases 40) {|k| resolve-check $k })

@@ -84,11 +84,12 @@ BorderSurface {
   }
   readonly property string smallIconSource: imageSource.length > 0 && !imageFailed ? imageSource : Util.iconSource(appIcon)
   readonly property bool hasGlyph: glyph.length > 0
-  readonly property bool compactGlyph: hasGlyph && smallIconSource.length === 0 && singleLineToast
+  // a one-line toast tightens around its glyph or the summary's own; a history row keeps every row's icon slot and inset
+  readonly property bool compactGlyph: !isRow && hasGlyph && smallIconSource.length === 0 && singleLineToast
   readonly property bool hasSmallIcon: smallIconSource.length > 0
   readonly property bool summaryStartsWithGlyph: NotificationLogic.summaryStartsWithGlyph(summary)
   readonly property bool singleLineToast: sanitizedBody.length === 0
-  readonly property bool collapseRedundantIcon: singleLineToast && !hasGlyph && summaryStartsWithGlyph
+  readonly property bool collapseRedundantIcon: !isRow && singleLineToast && !hasGlyph && summaryStartsWithGlyph
   readonly property string sanitizedBody: NotificationLogic.sanitizeBody(body, app, appIcon)
   readonly property string styledBody: NotificationLogic.styledBody(sanitizedBody)
 
@@ -156,8 +157,8 @@ BorderSurface {
       Layout.fillWidth: true
       Layout.leftMargin: root.padX
       Layout.rightMargin: root.padX
-      Layout.topMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
-      Layout.bottomMargin: root.isRow ? (root.singleLineToast ? Style.spacing.xs : Style.spacing.sm) : Style.spacing.md
+      Layout.topMargin: root.isRow ? Style.spacing.sm : Style.spacing.md
+      Layout.bottomMargin: root.isRow ? Style.spacing.sm : Style.spacing.md
       spacing: root.collapseRedundantIcon ? 0 : (root.compactGlyph ? Style.spacing.sm : Style.spacing.md)
 
       Item {
@@ -165,7 +166,7 @@ BorderSurface {
         Layout.preferredWidth: visible ? (root.isRow ? Style.space(24) : Style.space(32)) : 0
         Layout.preferredHeight: visible ? (root.isRow ? Style.space(24) : Style.space(32)) : 0
         Layout.alignment: Qt.AlignTop
-        visible: !root.collapseRedundantIcon && !root.compactGlyph && (root.hasSmallIcon || root.hasGlyph) && (root.hasGlyph || smallIconImage.status !== Image.Error)
+        visible: root.isRow || (!root.collapseRedundantIcon && !root.compactGlyph && (root.hasSmallIcon || root.hasGlyph) && (root.hasGlyph || smallIconImage.status !== Image.Error))
 
         Image {
           id: smallIconImage

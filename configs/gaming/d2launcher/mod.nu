@@ -41,7 +41,7 @@ const S14_SAVE = "Save-S14"
 
 export const options = {
     base_dir: {
-        type: string?
+        type: path?
         default: null
         doc: "A Diablo II: Lord of Destruction install the game dir is seeded from; detected in the lutris prefixes"
         label: "Diablo II install"
@@ -67,21 +67,21 @@ export const options = {
         choices: [linear nearest fsr nis pixel]
     }
     pd2_game_dir: {
-        type: string?
+        type: path?
         default: null
         doc: "The project diablo 2 season 3 ProjectD2 dir; detected under ~/sync/games/d2"
         label: "Project Diablo 2 S3 install"
         scope: user
     }
     pd2_save_dir: {
-        type: string?
+        type: path?
         default: null
         doc: "Season 3's single player saves (.d2s, plugy's .d2x and .sss); detected as Save beside the install"
         label: "S3 save dir"
         scope: user
     }
     pd2_s14_save_dir: {
-        type: string?
+        type: path?
         default: null
         doc: "Season 14's single player saves and shared stash; detected as ~/sync/games/d2/Save-S14 when it exists"
         label: "S14 save dir"

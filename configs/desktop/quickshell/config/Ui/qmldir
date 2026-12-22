@@ -4,6 +4,7 @@ ActionButton 1.0 ActionButton.qml
 BarGauge 1.0 BarGauge.qml
 BarIconButton 1.0 BarIconButton.qml
 BarIndicator 1.0 BarIndicator.qml
+BarPill 1.0 BarPill.qml
 BarTrigger 1.0 BarTrigger.qml
 BarWidget 1.0 BarWidget.qml
 BlinkCaret 1.0 BlinkCaret.qml

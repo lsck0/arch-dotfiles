@@ -187,9 +187,10 @@ function moduleLabel(module) { return module.label || module.name }
 
 function segmented(option) { return option.type === "enum" && (option.choices || []).length <= segmentedMax }
 
-// a term's fit, -1 for none; fuzzy letters stay in one word from its first letter, so "light" never fits "playwright"
-function termScore(term, text, level) {
-  var hay = String(text === undefined || text === null ? "" : text).toLowerCase()
+// a term's fit in a field of fields(), -1 for none; fuzzy letters stay in one word from its first letter, so "light"
+// never fits "playwright"
+function termScore(term, field, level) {
+  var hay = field.hay
   if (hay === term) return 4000
   var inside = -1
   for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + 1)) {
@@ -198,11 +199,11 @@ function termScore(term, text, level) {
   }
   if (inside >= 0) return level >= levelInside ? inside : -1
   if (level < levelFuzzy) return -1
+  if (!field.words) field.words = hay.split(/([\s\/.]+)/)
   var best = -1
   var offset = 0
-  var words = hay.split(/([\s\/.]+)/)
-  for (let w = 0; w < words.length; offset += words[w].length, w++) {
-    let word = words[w]
+  for (let w = 0; w < field.words.length; offset += field.words[w].length, w++) {
+    let word = field.words[w]
     if (word[0] !== term[0]) continue
     let gaps = 0
     let last = 0
@@ -216,10 +217,15 @@ function termScore(term, text, level) {
   return best
 }
 
-// fields by kind as [text, weight, name]: only names fit as scattered letters, which fit nearly any sentence
+// fields by kind, each lowercased once (its words split on the first fuzzy look): only names fit as scattered letters,
+// which fit nearly any sentence
 function fields(names, context, prose, values) {
   var out = []
-  var add = function (list, weight, name) { (list || []).forEach(function (t) { out.push([t, weight, name]) }) }
+  var add = function (list, weight, name) {
+    (list || []).forEach(function (t) {
+      out.push({ hay: String(t === undefined || t === null ? "" : t).toLowerCase(), weight: weight, name: name, words: null })
+    })
+  }
   add(names, weights.name, true)
   add(context, weights.context, false)
   add(prose, weights.prose, false)
@@ -227,30 +233,44 @@ function fields(names, context, prose, values) {
   return out
 }
 
-// needle, then needle with each synonym phrase in it replaced, whole words only
-function variants(needle) {
-  var out = [needle]
-  for (let key in synonyms) {
-    let phrase = new RegExp("(^|\\s)" + key + "(?=\\s|$)")
-    out = out.concat(out.filter(function (v) { return phrase.test(v) }).map(function (v) { return v.replace(phrase, "$1" + synonyms[key]) }))
-  }
-  return out
+// an option's or toggle's fields by id, built on its first search and kept while that id holds the same object (a
+// reload makes new ones): a keystroke scores every option, and building them anew each time cost most of a search;
+// a Map, since V4 crashes on a WeakMap held by a library script
+const fieldsKept = new Map()
+
+function fieldsOf(id, item, build) {
+  var kept = fieldsKept.get(id)
+  if (kept && kept.item === item) return kept.list
+  var list = build()
+  fieldsKept.set(id, { item: item, list: list })
+  return list
 }
 
-// summed best weighted scores when every term fits a field (needle or a synonym variant), else -1; level: how loosely,
-// the loosest unless given
+const synonymPhrases = Object.keys(synonyms).map(function (key) { return [new RegExp("(^|\\s)" + key + "(?=\\s|$)"), "$1" + synonyms[key]] })
+
+// a needle's terms: needle, then needle with each synonym phrase in it replaced, whole words only, each split in terms
+function termForms(needle) {
+  var out = [String(needle).toLowerCase().trim()]
+  synonymPhrases.forEach(function (p) {
+    out = out.concat(out.filter(function (v) { return p[0].test(v) }).map(function (v) { return v.replace(p[0], p[1]) }))
+  })
+  return out.map(function (v) { return v.split(/\s+/).filter(function (t) { return t !== "" }) })
+}
+
+// summed best weighted scores when every term fits a field (needle or a synonym variant), else -1; needle: a string or
+// its termForms(), which a search makes once for every option; level: how loosely, the loosest unless given
 function matchScore(needle, list, level) {
   var loosest = level === undefined ? levelFuzzy : level
-  var forms = variants(String(needle).toLowerCase().trim())
+  var forms = Array.isArray(needle) ? needle : termForms(needle)
   var total = -1
   for (let v = 0; v < forms.length; v++) {
-    let terms = forms[v].split(/\s+/).filter(function (t) { return t !== "" })
+    let terms = forms[v]
     let sum = 0
     for (let t = 0; t < terms.length && sum >= 0; t++) {
       let best = -1
       for (let f = 0; f < list.length; f++) {
-        let score = termScore(terms[t], list[f][0], list[f][2] ? loosest : Math.min(loosest, levelInside))
-        if (score >= 0) best = Math.max(best, score * list[f][1])
+        let score = termScore(terms[t], list[f], list[f].name ? loosest : Math.min(loosest, levelInside))
+        if (score >= 0) best = Math.max(best, score * list[f].weight)
       }
       sum = best < 0 ? -1 : sum + best
     }
@@ -266,17 +286,25 @@ function valueWords(option) {
 }
 
 function optionScore(needle, module, option, level) {
-  return matchScore(needle, fields([option.label, option.key, option.group], [module.name, module.label], [option.doc], valueWords(option)), level)
+  var list = fieldsOf(module.name + "\n" + module.label + "\n" + option.key, option, function () {
+    return fields([option.label, option.key, option.group], [module.name, module.label], [option.doc], valueWords(option))
+  })
+  return matchScore(needle, list, level)
 }
 
 // a multi-state toggle's states are searchable ("dark" finds the theme mode), a switch's off and on are not
 function toggleScore(needle, toggle, level) {
-  var states = toggleIsSwitch(toggle) ? [] : toggle.states || []
-  return matchScore(needle, fields([toggle.label, toggle.name], [togglesLabel], [], states), level)
+  var list = fieldsOf(togglesId + "\n" + toggle.name, toggle, function () {
+    return fields([toggle.label, toggle.name], [togglesLabel], [], toggleIsSwitch(toggle) ? [] : toggle.states || [])
+  })
+  return matchScore(needle, list, level)
 }
 
 function toggleOptionScore(needle, toggle, option, level) {
-  return matchScore(needle, fields([option.label, option.key], [toggle.name, togglesLabel], [option.doc], valueWords(option)), level)
+  var list = fieldsOf(togglesId + "\n" + toggle.name + "\n" + option.key, option, function () {
+    return fields([option.label, option.key], [toggle.name, togglesLabel], [option.doc], valueWords(option))
+  })
+  return matchScore(needle, list, level)
 }
 
 // the launchers that fit, each with its score
@@ -312,21 +340,22 @@ function hits(list) { return list.some(function (r) { return r.kind !== "header"
 function search(modules, toggles, query, status, machine, standalone) {
   var needle = query.trim().toLowerCase()
   if (!needle) return { needle: "", level: levelFuzzy, standalone: standalone, open: launchEntries("", levelFuzzy, standalone) }
+  var forms = termForms(needle)
   var scores = function (module, level) {
-    return (module.options || []).map(function (o) { return optionScore(needle, module, o, level) })
+    return (module.options || []).map(function (o) { return optionScore(forms, module, o, level) })
   }
   var hit = function (s) { return s >= 0 }
   var out = null
   for (let level = levelWord; level <= levelFuzzy; level++) {
-    let blocks = toggleBlocks(toggles, needle, level)
+    let blocks = toggleBlocks(toggles, forms, level)
     out = {
       needle: needle,
       level: level,
       standalone: standalone,
-      open: launchEntries(needle, level, standalone),
+      open: launchEntries(forms, level, standalone),
       toggleBlocks: blocks,
       toggles: blocksFlat(blocks),
-      system: systemEntries(status, needle, level),
+      system: systemEntries(status, forms, level),
       machine: machine ? scores(machine, level) : [],
       modules: modules.map(function (m) { return scores(m, level) })
     }
@@ -354,10 +383,11 @@ function ranked(list, score) {
 
 function appearanceOption(option) { return option.group === appearanceGroup }
 
-// every module's appearance options as [module index, option index] pairs, in module order
-function appearancePairs(modules) {
+// every module's appearance options as [module index, option index] pairs, in module order (modulesOrdered's, when
+// the caller has it)
+function appearancePairs(modules, order) {
   var out = []
-  modulesOrdered(modules).forEach(function (m) {
+  ;(order || modulesOrdered(modules)).forEach(function (m) {
     (modules[m].options || []).forEach(function (option, o) { if (appearanceOption(option)) out.push([m, o]) })
   })
   return out
@@ -384,11 +414,8 @@ function modulesOrdered(modules) {
     var g = moduleGroup(m)
     return (g === "" ? "0" : g === groupFirst ? "1" : "2" + g) + "/" + (folded(m) ? "0" : "1") + m.name
   }
-  return modules.map(function (m, i) { return i }).sort(function (a, b) {
-    var ka = key(modules[a])
-    var kb = key(modules[b])
-    return ka < kb ? -1 : ka > kb ? 1 : 0
-  })
+  var keys = modules.map(key)
+  return modules.map(function (m, i) { return i }).sort(function (a, b) { return keys[a] < keys[b] ? -1 : keys[a] > keys[b] ? 1 : 0 })
 }
 
 // a section without an entry, or without a hit for the search, drops, and a group header with none left; members: the
@@ -407,13 +434,13 @@ function sections(modules, toggles, query, status, machine, found) {
   }
   if (machine) add(machineId, machineTitle(machine), needle ? hitCount(found.machine) : (machine.options || []).length, "")
   add(togglesId, togglesLabel, togglesJoined(found.open, needle ? found.toggles : toggleEntries(toggles, "")).filter(entry).length, "")
-  var appearance = appearancePairs(modules).filter(function (p) { return !needle || found.modules[p[0]][p[1]] >= 0 })
+  var order = modulesOrdered(modules)
+  var appearance = appearancePairs(modules, order).filter(function (p) { return !needle || found.modules[p[0]][p[1]] >= 0 })
   add(appearanceId, appearanceLabel, appearance.length, "", appearance.map(function (p) { return optionId(modules[p[0]], modules[p[0]].options[p[1]]) }))
   if (status) add(systemId, systemLabel, (needle ? found.system : systemEntries(status, "")).filter(entry).length, "")
   var count = function (i) {
     return (modules[i].options || []).filter(function (option, o) { return !appearanceOption(option) && (!needle || found.modules[i][o] >= 0) }).length
   }
-  var order = modulesOrdered(modules)
   var folds = {}
   order.forEach(function (i) {
     if (!folded(modules[i])) return
@@ -528,8 +555,13 @@ function toggleBlocks(toggles, needle, level) {
   var plain = []
   var blocks = []
   var header = function (toggle) { return { kind: "header", id: "#" + togglesId + "/" + toggle.name, text: toggleLabel(toggle) } }
-  // by what the row shows, not the script name: "Hear OBS output" files as obs-listen
-  var sorted = toggles.slice().sort(function (a, b) { return toggleLabel(a).localeCompare(toggleLabel(b)) })
+  // by what the row shows, not the script name: "Hear OBS output" files as obs-listen; case-folded code points, never
+  // localeCompare, whose order follows the process locale (C.UTF-8 files every capital before "route")
+  var sorted = toggles.slice().sort(function (a, b) {
+    var x = toggleLabel(a).toLowerCase()
+    var y = toggleLabel(b).toLowerCase()
+    return x < y ? -1 : x > y ? 1 : 0
+  })
   for (let t = 0; t < sorted.length; t++) {
     let toggle = sorted[t]
     if (!toggle.available) continue

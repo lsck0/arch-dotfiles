@@ -14,7 +14,11 @@ Item {
   // the window runs without the shell (settings-only.qml): closing quits it, and shell panels cannot open
   property bool standalone: false
   property bool picking: false
+  // what the search field shows, as typed
   property string query: ""
+  // what the sections and rows show: the query once typing pauses (searchNow), so a keystroke never waits on a search
+  property string searched: ""
+  readonly property int searchPauseMs: 120
   property string pane: "sections"
   // the cursor's section by id: one a search hides comes back once the search clears
   property string sectionId: Schema.togglesId
@@ -66,15 +70,15 @@ Item {
 
   readonly property string dot: Paths.bin("dot")
   // the query scored once, shared by the section counts and the rows
-  readonly property var found: Schema.search(modules, listedToggles, query, dotStatus, machine, standalone)
-  readonly property var sections: Schema.sections(modules, listedToggles, query, dotStatus, machine, found)
+  readonly property var found: Schema.search(modules, listedToggles, searched, dotStatus, machine, standalone)
+  readonly property var sections: Schema.sections(modules, listedToggles, searched, dotStatus, machine, found)
   readonly property int sectionIndex: {
     var at = sections.findIndex(function (s) { return s.id === root.sectionId })
     return at >= 0 ? at : Schema.selectable(sections, 0, 1)
   }
   readonly property var section: sections[sectionIndex] || null
-  readonly property var rows: Schema.rows(modules, listedToggles, section ? section.id : "", query, dotStatus, machine, found)
-  readonly property string sectionDoc: section && !query ? Schema.sectionDoc(modules, section.id) : ""
+  readonly property var rows: Schema.rows(modules, listedToggles, section ? section.id : "", searched, dotStatus, machine, found)
+  readonly property string sectionDoc: section && !searched ? Schema.sectionDoc(modules, section.id) : ""
   readonly property var cursorRow: rowIndex >= 0 && rowIndex < rows.length ? rows[rowIndex] : null
   readonly property var choiceList: expandedId && cursorRow && cursorRow.id === expandedId
     ? Schema.choicesMatching(cursorRow.option, choiceQuery) : []
@@ -173,6 +177,7 @@ Item {
     discardArm.disarm()
     root.expandedId = ""
     root.query = ""
+    root.searchNow()
     root.opened = false
   }
 
@@ -186,8 +191,26 @@ Item {
     root.endEdit(true)
     root.expandedId = ""
     root.query = text
-    root.pane = text ? "rows" : root.pane
+    searchPause.restart()
+  }
+
+  function searchNow() {
+    searchPause.stop()
+    if (root.searched === root.query) return
+    root.searched = root.query
+    root.pane = root.searched ? "rows" : root.pane
     root.selectFirstRow()
+  }
+
+  Timer {
+    id: searchPause
+    interval: root.searchPauseMs
+    onTriggered: root.searchNow()
+  }
+
+  // what only edits the query: every other key runs a waiting search first, so it acts on the rows of what was typed
+  function typing(key, text, modifiers) {
+    return key === Qt.Key_Backspace || Util.isWordDelete(key, modifiers) || ((modifiers & Qt.ControlModifier) === 0 && Util.printable(text))
   }
 
   function selectSection(index, direction) {
@@ -205,6 +228,7 @@ Item {
     if (index < 0) return
     root.sectionId = root.sections[index].id
     root.query = ""
+    root.searchNow()
     root.selectSection(root.sectionIndex)
     root.pane = "rows"
   }
@@ -332,6 +356,7 @@ Item {
 
     // a held key repeats into the second press of an armed confirm
     if (autoRepeat && syncArm.armed) return true
+    if (searchPause.running && !root.typing(key, text, modifiers)) root.searchNow()
 
     // an armed discard or reset takes only its answer, the discard also CTRL+S to apply instead; any other key keeps
     if (discardArm.armed) {
@@ -943,7 +968,7 @@ Item {
         readonly property bool header: modelData.kind === "header"
         readonly property bool current: !header && index === root.sectionIndex
         // the section the rows pane lists; a search lists its hits instead
-        readonly property bool listed: current && !root.query
+        readonly property bool listed: current && !root.searched
         readonly property bool hasPending: !header && Object.keys(root.pending).some(function (id) {
           return sectionRow.modelData.members.some(function (m) { return id === m || id.indexOf(m + ".") === 0 })
         })
@@ -1316,7 +1341,7 @@ Item {
         Label {
           anchors.centerIn: parent
           visible: root.rows.length === 0
-          text: root.loadError ? "> FAILED" : !root.loaded ? "> LOADING" : root.query ? "> NO MATCH" : "> NO OPTIONS"
+          text: root.loadError ? "> FAILED" : !root.loaded ? "> LOADING" : root.searched ? "> NO MATCH" : "> NO OPTIONS"
           dim: true
         }
       }

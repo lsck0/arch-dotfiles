@@ -14,6 +14,14 @@ WidgetButton {
   fontSize: Style.bar.iconFont
   fixedWidth: slotSize
 
+  // an on state wears the focused workspace's mark; an indicator's glyph shows only while on, so it needs none
+  BarPill {
+    visible: root.active && root.useActiveColor
+    anchors.fill: parent
+    z: -1
+    bar: root.bar
+  }
+
   Item {
     anchors.centerIn: parent
     width: root.opticalSize

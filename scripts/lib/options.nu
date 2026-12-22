@@ -45,6 +45,9 @@ const NUON_CLOSE = ["}" "]"]
 # no string value holds one: a newline or other control character would start a line or section of its own in the
 # ini, conf or env file the value lands in
 const OPTION_TEXT_CONTROL = '[\x00-\x1f\x7f]'
+# nor a path value a quote or backslash: a config file holds a path in quotes, where one would end the value early or
+# escape its closing quote, and the rest of the line would be read as options of its own
+const OPTION_PATH_QUOTE = '["\\]'
 const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
 const OPTION_INT_BOUNDS = [-9223372036854775808 9223372036854775807]
 # nan and inf too, so the check names them as no finite number
@@ -136,6 +139,10 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
     if ($scalars | any {|v| ($v | describe) == "string" and $v =~ $OPTION_TEXT_CONTROL }) {
         # json escapes the character nuon would print as it is
         return [$"($where): ($value | to json --raw) holds a newline or other control character"]
+    }
+
+    if ($spec.type | str trim --right --char "?") == "path" and ($value | describe) == "string" and $value =~ $OPTION_PATH_QUOTE {
+        return [$"($where): ($value | to json --raw) holds a quote or backslash, which no path may"]
     }
 
     let choices = $spec.choices? | default []

@@ -50,7 +50,8 @@ QtObject {
   component BarTokens: QtObject {
     property color background: root.panelFill
     property color text: root.foreground
-    property color active: root.urgentText
+    // on the selected fill of the bar's on mark (Ui/BarPill)
+    property color active: root.textOnFill(root.accent, Style.selectedFill)
   }
   readonly property BarTokens bar: BarTokens {}
 

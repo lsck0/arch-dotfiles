@@ -45,7 +45,7 @@ export const options = {
     fx_motion: {type: bool, default: true, doc: "Shell animations: glitch, shake, reveals, typing; off as under the power saver", label: "Motion", group: appearance, apply: live, scope: user}
     fx_glitch: {type: bool, default: true, doc: "Glitch flash on lock, unlock and launch", label: "Glitch", group: lock, apply: live, scope: user}
     desktop_quote: {type: bool, default: true, doc: "Daily quote on the wallpaper", label: "Quote", group: desktop, apply: live, scope: user}
-    desktop_quotes_file: {type: string?, default: null, doc: "JSON list of {text, author} to draw the daily quote from instead of the built-in one", label: "Quotes file", group: desktop, apply: live, scope: user}
+    desktop_quotes_file: {type: path?, default: null, doc: "JSON list of {text, author} to draw the daily quote from instead of the built-in one", label: "Quotes file", group: desktop, apply: live, scope: user}
     desktop_agenda: {type: bool, default: true, doc: "Tasks, reminders, events and the pomodoro on the wallpaper", label: "Agenda", group: desktop, apply: live, scope: user}
     desktop_privacy_blur: {type: bool, default: false, doc: "Blur the agenda and notes on the wallpaper past reading, as while streaming or recording", label: "Hide agenda and notes", group: desktop, apply: live, scope: user}
     lock_show_media: {type: bool, default: true, doc: "Playing track on the lock screen", label: "Media", group: lock, apply: live, scope: user}

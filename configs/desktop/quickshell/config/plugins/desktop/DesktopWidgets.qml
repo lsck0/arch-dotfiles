@@ -95,15 +95,18 @@ Item {
       }
 
       // under the xray blur, a layer with nothing drawn shows a shifted crop of the cached wallpaper blur; it unmaps.
-      // Only fades count: sizes read before the first map are placeholders, so a size test could keep it unmapped
-      readonly property bool contentShown: widgetColumn.opacity > 0 || quoteCard.visible && quoteCard.opacity > 0
+      // Only wants and fades count, never .visible or sizes: unmapped, every item reads invisible, and mapping resets
+      // the size to a placeholder first, so either test would keep it unmapped or loop on its own binding
+      readonly property bool contentShown: widgetColumn.opacity > 0 || quoteCard.wanted && quoteCard.opacity > 0
 
       screen: modelData
       visible: String(modelData.name) === root.mainScreenName && contentShown
       color: "transparent"
       WlrLayershell.namespace: "quickshell-desktop-widgets"
       WlrLayershell.layer: WlrLayer.Bottom
-      WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+      // the notes take keys on a click; mapped while a bar panel is open, an on-demand layer takes the focus and the
+      // panel's focus grab clears, closing it
+      WlrLayershell.keyboardFocus: bar && bar.activePanelWindow ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
       exclusionMode: ExclusionMode.Ignore
 
       anchors {
@@ -122,6 +125,8 @@ Item {
       Column {
         id: quoteCard
         readonly property int measure: Math.min(root.quoteWidth, panel.width - root.quoteMargin * 2)
+        // shown unless it does not fit; the window maps on this, sizes only count once mapped
+        readonly property bool wanted: Prefs.desktopQuote && !screenGuard.remapping
 
         anchors.bottom: parent.bottom
         anchors.right: parent.right
@@ -129,7 +134,7 @@ Item {
         anchors.rightMargin: root.quoteMargin
         width: measure
         spacing: Style.spacing.sm
-        visible: Prefs.desktopQuote && !screenGuard.remapping && measure >= root.quoteMinWidth
+        visible: wanted && measure >= root.quoteMinWidth
           && (!widgetColumn.visible || widgetColumn.y + widgetColumn.height < y)
         opacity: panel.panelOverQuote || root.wallpaperChanging ? 0 : 1
         layer.enabled: true

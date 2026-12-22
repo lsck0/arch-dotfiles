@@ -12,6 +12,8 @@ export const options = {
         default: ctrl+q
         doc: "herdr prefix key, in herdr key syntax"
         label: "Prefix key"
+        # lands inside a toml string: a quote or backslash would end it
+        pattern: '^[^"\\\s]+$'
         scope: user
     }
     sidebar_width: {

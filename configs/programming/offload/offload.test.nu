@@ -147,6 +147,8 @@ def offload-run [scratch: path, repo: path, args: list<string>, input: string = 
     }
 
     with-env $env_scratch {
+        # a run over ssh (lint on another machine) must still count as this desktop's own client, which needs no consent
+        hide-env --ignore-errors SSH_CONNECTION
         cd $repo
         $input | ^$nu.current-exe --no-config-file --stdin (if $worker { $WORKER } else { $SCRIPT }) ...$args | complete
     }

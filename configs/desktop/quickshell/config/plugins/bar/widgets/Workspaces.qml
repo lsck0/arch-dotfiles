@@ -91,25 +91,12 @@ BarWidget {
     }
   }
 
-  Rectangle {
+  BarPill {
     visible: root.pillShown
+    bar: root.bar
     x: root.pillX
-    y: Style.bar.pillInset
     width: Math.max(0, root.pillRight - root.pillX)
-    height: parent.height - Style.bar.pillInset * 2
-    color: Style.selectedFill
-  }
-
-  Rectangle {
-    visible: root.pillShown
-    x: root.pillX + Style.bar.pillInset
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: Style.bar.pillInset
-    width: Math.max(0, root.pillRight - root.pillX - Style.bar.pillInset * 2)
-    height: Math.max(1, Style.space(2))
-    color: Colors.accent
-    layer.enabled: Style.fx.glow > 0 && !(root.bar && root.bar.quiet)
-    layer.effect: Glow {}
+    height: parent.height
   }
 
   RowLayout {
@@ -146,7 +133,6 @@ BarWidget {
           // urgent carries a mark beside its colour
           text: String(cell.modelData % root.workspaceCount) + (cell.urgent ? "!" : "")
           active: cell.focused
-          activeColor: Colors.textOnFill(Colors.accent, Style.selectedFill)
           foreground: cell.urgent ? Colors.urgentText
             : cell.occupied ? Colors.bar.text : Colors.textDim
           hoverFill: !cell.focused

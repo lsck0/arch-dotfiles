@@ -1,0 +1,5 @@
+# managed by arch-dotfiles/apparmor
+# Arch puts the extcap helpers in /usr/lib/wireshark, not under the @{multiarch} dir apparmor.d expects
+@{lib}/wireshark/extcap/* rix,
+# libnl-route reads its traffic class names on load
+/etc/libnl/classid r,

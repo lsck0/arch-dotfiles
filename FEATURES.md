@@ -278,7 +278,7 @@ unset.
 | `core/wallust.palette` | `string` | `"salience"` | wallust palette that picks the colours from a wallpaper |
 | `core/yazi.show_hidden` | `bool` | `false` | Show dotfiles |
 | `core/yazi.sort_by` | `string` | `"alphabetical"` | File order in a directory |
-| `core/yt-dlp.download_dir` | `string` | `"~/downloads/yt-dlp"` | Directory downloads and the download archive go to |
+| `core/yt-dlp.download_dir` | `path` | `"~/downloads/yt-dlp"` | Directory downloads and the download archive go to |
 | `core/yt-dlp.container` | `string` | `"mp4"` | Container merged video and audio streams go into, --merge-output-format |
 | `core/yt-dlp.sub_langs` | `list<string>` | `["en.*", "de.*"]` | Subtitle languages embedded, as regexes, --sub-langs |
 | `core/yt-dlp.vpn_only` | `bool` | `true` | Run yt-dlp only inside base/protonvpn-netns' namespace, never the bare route; without that namespace yt-dlp and mpv's url playback run direct. Off drops the fail-closed wrapper and turns plain mpv's url playback on, but the namespace's /usr/local/bin/yt-dlp shim still runs yt-dlp in the VPN |
@@ -390,7 +390,7 @@ unset.
 | `desktop/quickshell.fx_motion` | `bool` | `true` | Shell animations: glitch, shake, reveals, typing; off as under the power saver |
 | `desktop/quickshell.fx_glitch` | `bool` | `true` | Glitch flash on lock, unlock and launch |
 | `desktop/quickshell.desktop_quote` | `bool` | `true` | Daily quote on the wallpaper |
-| `desktop/quickshell.desktop_quotes_file` | `string?` | unset | JSON list of {text, author} to draw the daily quote from instead of the built-in one |
+| `desktop/quickshell.desktop_quotes_file` | `path?` | unset | JSON list of {text, author} to draw the daily quote from instead of the built-in one |
 | `desktop/quickshell.desktop_agenda` | `bool` | `true` | Tasks, reminders, events and the pomodoro on the wallpaper |
 | `desktop/quickshell.desktop_privacy_blur` | `bool` | `false` | Blur the agenda and notes on the wallpaper past reading, as while streaming or recording |
 | `desktop/quickshell.lock_show_media` | `bool` | `true` | Playing track on the lock screen |
@@ -410,13 +410,13 @@ unset.
 | `desktop/qutebrowser.statusbar_show` | `string` | `"in-mode"` | When the status bar shows; in-mode, only outside normal mode |
 | `desktop/qutebrowser.startpage_links` | `list<record>` | `[]` | Start page links, also firefox's home: {group, sub?, name, url}; for a profile without secrets, whose weblinks module writes them |
 | `desktop/qutebrowser.lists_max_age_days` | `int` | `7` | Age at which the adblock lists are fetched again on the next apply |
-| `gaming/d2launcher.base_dir` | `string?` | detected | A Diablo II: Lord of Destruction install the game dir is seeded from; detected in the lutris prefixes |
+| `gaming/d2launcher.base_dir` | `path?` | detected | A Diablo II: Lord of Destruction install the game dir is seeded from; detected in the lutris prefixes |
 | `gaming/d2launcher.resolution` | `string?` | detected | The monitor the render size derives from, WxH; detected from the focused monitor |
 | `gaming/d2launcher.render_size` | `string?` | unset | The 4:3 size the game renders at inside gamescope, WxH; the monitor's full height by default |
 | `gaming/d2launcher.upscale_filter` | `string` | `"linear"` | gamescope's upscale filter for every Diablo II launcher, -F |
-| `gaming/d2launcher.pd2_game_dir` | `string?` | detected | The project diablo 2 season 3 ProjectD2 dir; detected under ~/sync/games/d2 |
-| `gaming/d2launcher.pd2_save_dir` | `string?` | detected | Season 3's single player saves (.d2s, plugy's .d2x and .sss); detected as Save beside the install |
-| `gaming/d2launcher.pd2_s14_save_dir` | `string?` | detected | Season 14's single player saves and shared stash; detected as ~/sync/games/d2/Save-S14 when it exists |
+| `gaming/d2launcher.pd2_game_dir` | `path?` | detected | The project diablo 2 season 3 ProjectD2 dir; detected under ~/sync/games/d2 |
+| `gaming/d2launcher.pd2_save_dir` | `path?` | detected | Season 3's single player saves (.d2s, plugy's .d2x and .sss); detected as Save beside the install |
+| `gaming/d2launcher.pd2_s14_save_dir` | `path?` | detected | Season 14's single player saves and shared stash; detected as ~/sync/games/d2/Save-S14 when it exists |
 | `gaming/ffxiv.mangohud` | `bool` | `true` | Start XIVLauncher with MANGOHUD=1, the overlay over the game |
 | `gaming/gamemode.gpu_device` | `int?` | detected | The amd or nvidia /dev/dri/cardN gamemode tunes in a game; none or another vendor's leaves the gpu alone |
 | `gaming/gamemode.amd_performance_level` | `string?` | detected | The amdgpu power_dpm_force_performance_level during a game; high holds the clocks up, wasteful on battery |

@@ -338,9 +338,8 @@ Item {
       dim: true
       highlighted: row.lit
       caption: true
+      // wrapped whole: an elided doc would cut the default at its end
       wrapMode: Text.Wrap
-      maximumLineCount: 3
-      elide: Text.ElideRight
     }
 
     Column {

@@ -229,14 +229,15 @@ def devtools-load [dir: path, owners: path]: nothing -> list {
 }
 
 # Connects to a listener on DEVTOOLS_PORT in a namespace holding fw-devtools with owner_uid {uid}: whether it got in.
+# The listener says when it listens: a fixed head start loses to a slow python start under lint's load, refused.
 const DEVTOOLS_PROBE = 'ip link set lo up
 nft -f @RULES@ && nft add element inet fw_devtools owner_uid { @UID@ } || exit 2
-python3 -I -c "import socket, time
-s = socket.socket(); s.bind((\"127.0.0.1\", @PORT@)); s.listen(); time.sleep(3)" &
-sleep 0.3
+coproc python3 -I -c "import socket, time
+s = socket.socket(); s.bind((\"127.0.0.1\", @PORT@)); s.listen(); print(flush=True); time.sleep(3)"
+read -r -t 10 -u "${COPROC[0]}" || exit 2
 timeout 1 bash -c "echo > /dev/tcp/127.0.0.1/@PORT@" 2>/dev/null
 rc=$?
-kill $!
+kill $COPROC_PID
 exit $rc'
 
 def devtools-reaches [ruleset: path, uid: int]: nothing -> bool {

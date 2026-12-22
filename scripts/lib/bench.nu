@@ -9,9 +9,7 @@ use ../../configs/desktop/quickshell/test/toggles-world.nu
 const DOT = path self ../dot.nu
 const TOGGLES_DIR = path self ../toggles
 const TOGGLE_STATUS = path self ../toggles/status.nu
-const SCHEMA = path self ../../configs/desktop/quickshell/config/plugins/settings/Schema.js
 const METRICS = path self ../../configs/core/alloy/scripts/desktop-metrics.nu
-const QML_RUNNER = "/usr/lib/qt6/bin/qmltestrunner"
 const SHELL_TREE = path self ../../configs/desktop/quickshell/config
 const SHELL_OFFSCREEN = path self ../../configs/desktop/quickshell/test/offscreen
 # what quickshell logs once the whole config is made; a test shell that has not got there by the wait is stuck
@@ -91,7 +89,7 @@ def process-time-ms [argv: list<string>, ok: list<int>, scratch: path]: nothing 
     $reply.ms
 }
 
-# What the settings window loads, captured once: the search bench times only the search, never the load.
+# What the settings window loads, captured once: the search bench times only the typing, never the load.
 def settings-data-js [scratch: path]: nothing -> string {
     let capture = {|argv: list<string>|
         let reply = process-run $argv $scratch
@@ -107,48 +105,73 @@ def settings-data-js [scratch: path]: nothing -> string {
     ] | str join "\n"
 }
 
-# Schema.js search(), sections() and rows() per keystroke as Settings.qml runs them, no outputs connected and not the
-# standalone window; QML's Date.now() has whole milliseconds only.
-def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<float> {
-    settings-data-js $scratch | save --force ($scratch | path join data.js)
+# The settings window as a person types into it, in a test shell offscreen: the loaded data set straight in, then each
+# query a key at a time through its key handler, every key timed up to its rows laid out (a search waiting on a pause
+# in typing runs at once); QML's Date.now() has whole milliseconds only.
+const SETTINGS_DRIVER = '
+import QtQuick
+import Quickshell
+import "plugins/settings"
+import "settings-data.js" as Data
 
-    $"import QtQuick
-import QtTest
-import \"file://($SCHEMA)\" as Schema
-import \"file://($scratch)/data.js\" as Data
-
-TestCase {
-  name: \"bench\"
-  readonly property var queries: ($SEARCH_QUERIES | to json --raw)
-
-  function keystroke\(modules, machine, query\) {
-    var found = Schema.search\(modules, Data.toggles, query, Data.status, machine, false\)
-    var sections = Schema.sections\(modules, Data.toggles, query, Data.status, machine, found\)
-    var section = sections[0] || null
-    return Schema.rows\(modules, Data.toggles, section ? section.id : \"\", query, Data.status, machine, found\).length
+ShellRoot {
+  Settings {
+    id: settings
+    standalone: true
   }
 
-  function test_search\() {
-    var modules = Data.options.modules.map\(function \(m\) { return Schema.moduleNormalize\(m, []\) }\)
-    var machine = Data.options.platform ? Schema.moduleNormalize\(Data.options.platform\) : null
-    for \(var w = 0; w < ($warmup); w++\) for \(var q = 0; q < queries.length; q++\) keystroke\(modules, machine, queries[q]\)
-    for \(var r = 0; r < ($runs); r++\) {
-      for \(var i = 0; i < queries.length; i++\) {
-        var start = Date.now\(\)
-        var count = keystroke\(modules, machine, queries[i]\)
-        console.log\(\"SAMPLE \" + \(Date.now\(\) - start\) + \" \" + count + \" \" + queries[i]\)
+  Timer {
+    running: true
+    interval: 0
+    onTriggered: {
+      settings.machineStore = String(Data.options.machine_store || "none")
+      settings.moduleData = Data.options.modules
+      settings.machineData = Data.options.platform || null
+      settings.toggles = Data.toggles
+      settings.dotStatus = Data.status
+      settings.loaded = true
+      settings.opened = true
+      var queries = @QUERIES@
+      for (var pass = 0; pass < @PASSES@; pass++) {
+        for (var q = 0; q < queries.length; q++) {
+          for (var i = 0; i < queries[q].length; i++) {
+            var start = Date.now()
+            settings.handleKey(0, queries[q][i], 0, false)
+            if (settings.searchNow) settings.searchNow()
+            if (pass >= @WARMUP@) console.log("SAMPLE " + (Date.now() - start) + " " + settings.rows.length + " " + queries[q].slice(0, i + 1))
+          }
+          settings.handleKey(Qt.Key_Escape, "", 0, false)
+          if (settings.searchNow) settings.searchNow()
+        }
       }
+      console.log("BENCH DONE")
+      Qt.quit()
     }
   }
 }
-" | save --force ($scratch | path join tst_bench.qml)
+'
+# a pass types every query: a few hundred keys, so the window bench runs fewer passes than a bench runs commands
+const SETTINGS_PASS_DIVISOR = 4
+const SETTINGS_WAIT_MAX = 10min
 
-    let run = with-env {QT_QPA_PLATFORM: offscreen} { ^$QML_RUNNER -input ($scratch | path join tst_bench.qml) | complete }
-    if $run.exit_code != 0 {
-        error make {msg: $"qmltestrunner failed; a changed Schema.js call is mirrored from Settings.qml's found, sections and rows\n($run.stdout)($run.stderr)"}
+def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<float> {
+    let root = $scratch | path join settings-window
+    let shell = $root | path join shell
+    mkdir $root
+    shell-offscreen-build $shell
+    settings-data-js $scratch | save --force ($shell | path join settings-data.js)
+    let warmup = [1 ($warmup // $SETTINGS_PASS_DIVISOR)] | math max
+    let passes = $warmup + ([1 ($runs // $SETTINGS_PASS_DIVISOR)] | math max)
+    $SETTINGS_DRIVER | str replace "@QUERIES@" ($SEARCH_QUERIES | to json --raw) | str replace "@PASSES@" ($passes | into string)
+    | str replace "@WARMUP@" ($warmup | into string) | save --force ($shell | path join settings-bench.qml)
+
+    let run = session-run $root $SETTINGS_WAIT_MAX [quickshell --no-color -p ($shell | path join settings-bench.qml)]
+    let log = $run.stdout + $run.stderr
+    if not ($log | str contains "BENCH DONE") {
+        error make {msg: $"the settings window bench never finished, exit ($run.exit_code)\n($log | lines | last 15 | str join "\n")"}
     }
 
-    $run.stdout + $run.stderr | lines | parse --regex 'qml: SAMPLE (?<ms>\d+) ' | get ms | into float
+    $log | lines | parse --regex 'SAMPLE (?<ms>\d+) ' | get ms | into float
 }
 
 # Warmup runs, then the timed ones: step takes the run's index, so a bench can take states in turn, and returns its ms.

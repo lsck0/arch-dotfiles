@@ -624,6 +624,10 @@ TestCase {
     var stale = Schema.search(one, [], "effort", null, null)
     compare(ids(Schema.rows(two, [], "", "effort", null, null, stale)), "#b/y,b/y.effort,#a/x,a/x.k")
     compare(Schema.sections(two, [], "effort", null, null, stale).length > 0, true)
+    // an option's fields are kept for its object only: a reload's new label is searched, the old one no more
+    compare(ids(Schema.rows([mod("r/x", [{ key: "k", label: "Before" }])], [], "", "before", null)), "#r/x,r/x.k")
+    compare(ids(Schema.rows([mod("r/x", [{ key: "k", label: "After" }])], [], "", "before", null)), "")
+    compare(ids(Schema.rows([mod("r/x", [{ key: "k", label: "After" }])], [], "", "after", null)), "#r/x,r/x.k")
     compare(Schema.choicePicked({ type: "sequence" }, ["a", "b"], "a").join(","), "a,b,a")
     compare(Schema.typeOf({ type: "string", fixed: true }), "fixed")
   }

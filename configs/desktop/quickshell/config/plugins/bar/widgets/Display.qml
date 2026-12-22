@@ -563,7 +563,8 @@ BarWidget {
 
     Label {
       id: choiceCaption
-      width: Style.space(52)
+      // a caption past the column keeps a gap to its chips
+      width: Math.max(Style.space(52), implicitWidth + Style.spacing.sm)
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       text: choice.caption
