@@ -28,6 +28,8 @@ export const options = {
 
 const DIR = "/etc/nftables.d"
 const HOOK = "/etc/pacman.d/hooks/fw-egress-uids.hook"
+# fw-egress' and fw-inbound's load, from scripts/fw-load.sh
+const LOAD = "/usr/local/bin/fw-load"
 const UNITS = [fw-inbound.service fw-lockdown.service fw-egress.service fw-devtools.service]
 # where devtools-guard puts each module's port into fw-devtools' set, read by fw-devtools.nft's include
 export const DEVTOOLS_DIR = $"($DIR)/devtools.d"
@@ -41,6 +43,13 @@ const SSH_RULES_ON = ""
 const SSH_RULES_OFF = "# "
 const LOCKDOWN_START = "systemctl try-reload-or-restart fw-lockdown.service
 systemctl is-active -q fw-inbound.service fw-lockdown.service || systemctl start fw-lockdown.service"
+
+# One --then reloading each running unit in turn, as a loader they share changed; one failing still reloads the rest,
+# and fails the --then.
+def units-reload [...units: string]: nothing -> list<string> {
+    let reloads = $units | each { $"\((unit-restart $in --reload --if-running | last)\) || status=1" }
+    [sh -c (["status=0" ...$reloads "exit $status"] | str join "; ")]
+}
 
 export def system [cfg: record] {
     # nft also arrives under wsl as docker's dependency, where windows owns the firewall
@@ -78,6 +87,8 @@ export def system [cfg: record] {
     [
         (file-copy scripts/fw-devtools-load.sh /usr/local/bin/fw-devtools-load --mode 755
             --then (unit-restart fw-devtools.service --reload --if-running))
+        (file-copy scripts/fw-load.sh $LOAD --mode 755
+            --then (units-reload fw-egress.service fw-inbound.service))
         # units first, so a fresh install's ruleset reload finds them
         ($UNITS | each {|u| unit-file $"services/($u)" --then (unit-restart $u --reload --if-running) })
         (file-render config/fw-inbound.nft $"($DIR)/fw-inbound.nft" $inbound
@@ -106,14 +117,20 @@ export def system [cfg: record] {
 # The file devtools-guard writes for name: a user layer opens its port only once this exists, as the system layer may
 # run after it (a fresh install, DOT_SYSTEM=skip); a module lists it in meta.inputs (from DEVTOOLS_DIR, a const) so its
 # appearing re-plans that.
-export def devtools-guard-file [name: string]: nothing -> path { $"($DEVTOOLS_DIR)/($name).nft" }
+def devtools-guard-file [name: string]: nothing -> path { $"($DEVTOOLS_DIR)/($name).nft" }
 
-# Declares a module's unauthenticated loopback port, so fw-devtools lets only the desktop owners connect to it;
+# A CDP client's launch args: its remote debugging port once name's guard file exists, else none, as unguarded every
+# local uid could drive the client.
+export def devtools-port-args [name: string, port: int]: nothing -> list<string> {
+    if (devtools-guard-file $name | path exists) { [$"--remote-debugging-port=($port)"] } else { [] }
+}
+
+# Declares a module's unauthenticated loopback port (or ports), so fw-devtools lets only the desktop owners connect;
 # --backend: the port a proxy on port forwards to, open to the owners and that proxy's --backend-user alone;
 # without --backend-user the proxy is an owner's user service, which the owners' rule already lets through.
-export def devtools-guard [name: string, port: int, --backend: int, --backend-user: string]: nothing -> any {
+export def devtools-guard [name: string, port: oneof<int, list<int>>, --backend: int, --backend-user: string]: nothing -> any {
     if not (command-exists nft) or $env.FORM_FACTOR? == "wsl" { return null }
-    let ports = [$port $backend] | compact | str join ", "
+    let ports = [$port $backend] | flatten | compact | str join ", "
     let proxy = if $backend == null or $backend_user == null { "" } else {
         if $backend_user !~ '^[a-z_][a-z0-9_-]*$' {
             error make {msg: $"devtools-guard ($name): --backend-user ($backend_user) is not a user name"}

@@ -2,7 +2,7 @@
 
 use log.nu *
 use secrets.nu [secret-is-plaintext secret-bytes-locked secrets-keys-chmod secrets-wanted OWNER_WITNESS]
-use state.nu [state-dir]
+use state.nu [dir-create state-dir]
 use gate.nu [lint-stray]
 use system.nu [bootstrap-const signature-signer FINGERPRINT_VALUE]
 use proc.nu [succeeds]
@@ -333,7 +333,7 @@ export def luks-header-sync [repo: path]: nothing -> nothing {
         if not (luks-header-due (luks-header-path $repo)) { return }
         ^nu --no-config-file ($repo | path join configs base boot luks scripts header-backup.nu)
         let stamp = luks-header-checked-stamp
-        mkdir ($stamp | path dirname)
+        dir-create ($stamp | path dirname)
         (date now | format date "%s") | save --force $stamp
     } catch {|e| log-warn $"luks header backup: ($e.msg)" }
 }

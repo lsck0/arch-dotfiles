@@ -1,8 +1,13 @@
-# The toggles the bar's network panel, focus mode and the power selector run, walked through their state machines in
-# bwrap sandboxes for desktop.test.nu: every system command is a stub over a fake world (NM, rfkill, units, tlp, links,
-# the bar), /run, /sys/class/net and /sys/class/bluetooth are fakes, the root helper runs from its source through a
-# pkexec stub, and no real bus, network or home is reachable, so nothing on the machine flips. Each group of cases gets
-# a world of its own and they run side by side; each step checks the toggle's `get --json`, the world and the toasts.
+# The toggles the bar's network panel, focus mode, the power selector, glass and night light run, walked through their
+# state machines in bwrap sandboxes for desktop.test.nu: every system command is a stub over a fake world (NM, rfkill,
+# units, tlp, links, the bar), /run, /sys/class/net and /sys/class/bluetooth are fakes, the root helper runs from its
+# source through a pkexec stub, and no real bus, network or home is reachable, so nothing on the machine flips. Each
+# group of cases gets a world of its own and they run side by side; each step checks the toggle's `get --json`, the
+# world and the toasts.
+
+use ../../../core/wallust/scripts/palette.nu [opacity-boost]
+# nu's mkdir sets the umask to 0 and back: the worlds are built side by side, so their dirs come from ^mkdir
+use ../../../../scripts/lib/state.nu [dir-create]
 
 const TOGGLES = path self ../../../../scripts/toggles
 const REPO = path self ../../../..
@@ -90,6 +95,8 @@ PKEXEC_UID=$(/usr/bin/id -u) exec /usr/bin/nu --no-config-file "$HELPER" "$@"'
 case $1 in
   performance) c=0 ;; balanced) c=1 ;; power-saver) c=2 ;;
   start) rm -f /run/tlp/manual_mode; exit 0 ;;
+  fullcharge) echo 100 > /sys/class/power_supply/BAT0/charge_control_end_threshold; exit 0 ;;
+  setcharge) echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold; exit 0 ;;
   *) exit 64 ;;
 esac
 mkdir -p /run/tlp; echo $c > /run/tlp/manual_mode'
@@ -130,9 +137,9 @@ if [ "$1" = -nG ]; then echo "$(/usr/bin/id -un) wheel"; else exec /usr/bin/id "
     hyprctl: ''
     color-grading: '
 case "$*" in
-  "get nightlight") cat $XDG_RUNTIME_DIR/nightlight 2>/dev/null || echo off ;;
-  "set nightlight "*) echo $3 > $XDG_RUNTIME_DIR/nightlight ;;
-  status) printf "{\"preset\":\"%s\",\"presets\":[{\"name\":\"off\",\"label\":\"Off\"},{\"name\":\"default\",\"label\":\"Default\"},{\"name\":\"grayscale\",\"label\":\"Grayscale\"}]}\n" "$(cat $W/preset)" ;;
+  "get nightlight") cat $W/nightlight 2>/dev/null || echo off ;;
+  "set nightlight "*) echo $3 > $W/nightlight ;;
+  status) printf "{\"preset\":\"%s\",\"default\":\"warm-contrast\",\"presets\":[{\"name\":\"off\",\"label\":\"Off\"},{\"name\":\"warm-contrast\",\"label\":\"Warm contrast\"},{\"name\":\"grayscale\",\"label\":\"Grayscale\"}]}\n" "$(cat $W/preset)" ;;
   "set preset "*) echo $3 > $W/preset ;;
 esac'
 }
@@ -172,7 +179,7 @@ def stub-write [path: path, body: string]: nothing -> nothing {
 }
 
 # A machine on its home-less wired link: networking on, wifi and bluetooth radios unblocked, the default firewall.
-def world-init [w: path]: nothing -> nothing {
+export def world-init [w: path]: nothing -> nothing {
     let files = {
         home/.config/dotfiles/profile.nuon: "{capabilities: [secrets]}"
         etc-dotfiles/platform: "luca-pc\n"
@@ -180,6 +187,7 @@ def world-init [w: path]: nothing -> nothing {
         net/enp16s0/address: "02:00:00:00:00:01\n"
         net/enp16s0/statistics/rx_bytes: "1000\n"
         net/enp16s0/statistics/tx_bytes: "1000\n"
+        power/BAT0/charge_control_end_threshold: "80\n"
         world/networking: enabled
         world/rfkill: "wlan unblocked\nbluetooth unblocked\n"
         world/devices: "enp16s0:ethernet:connected\nwlan0:wifi:disconnected\n"
@@ -197,13 +205,13 @@ def world-init [w: path]: nothing -> nothing {
 
     for f in ($files | transpose path text) {
         let path = $w | path join $f.path
-        mkdir ($path | path dirname)
+        dir-create ($path | path dirname)
         $f.text | save --force $path
     }
 
-    mkdir (runtime $w) (world $w fail) (world $w units system) (world $w units user) ($w | path join bin) ($w | path join dispatcher)
-    mkdir ($w | path join bt hci0) ($w | path join net enp16s0 device) ($w | path join net wlan0 device)
-    mkdir ($w | path join home .cache) ($w | path join home .local state) ($w | path join secrets)
+    dir-create (runtime $w) (world $w fail) (world $w units system) (world $w units user) ($w | path join bin) ($w | path join dispatcher)
+    dir-create ($w | path join bt hci0) ($w | path join net enp16s0 device) ($w | path join net wlan0 device)
+    dir-create ($w | path join home .cache) ($w | path join home .local state) ($w | path join secrets)
 
     for u in [fw-inbound.service portmaster.service bluetooth.service] { touch (world $w units system $u) }
     for s in ($STUBS | transpose name body) { stub-write ($w | path join bin $s.name) $s.body }
@@ -217,6 +225,7 @@ def --wrapped sb [w: path, ...argv: string]: nothing -> record {
         --ro-bind ($w | path join dot.nu) $DOT --ro-bind ($w | path join bin color-grading) $GRADING
         --bind ($w | path join secrets) ($REPO | path join configs secrets)
         --bind ($w | path join run) /run --bind ($w | path join net) /sys/class/net --bind ($w | path join bt) /sys/class/bluetooth
+        --bind ($w | path join power) /sys/class/power_supply
         --bind ($w | path join etc-dotfiles) /etc/dotfiles --bind ($w | path join etc-wg) /etc/wireguard
         --bind ($w | path join dispatcher) /etc/NetworkManager/dispatcher.d
         --proc /proc --unshare-user --unshare-pid --unshare-ipc --unshare-net --die-with-parent --clearenv
@@ -227,7 +236,7 @@ def --wrapped sb [w: path, ...argv: string]: nothing -> record {
         ...$argv) | complete
 }
 
-def --wrapped toggle [w: path, name: string, ...args: string]: nothing -> record {
+export def --wrapped toggle [w: path, name: string, ...args: string]: nothing -> record {
     sb $w ($TOGGLES | path join $"toggle-($name).nu") ...$args
 }
 
@@ -277,10 +286,10 @@ def failing [w: path, command: string, pattern: string, code: string, message: s
 # state and rfkill's blocks are restored by their services, units enabled stay.
 def reboot [w: path]: nothing -> nothing {
     rm --recursive --force ($w | path join run)
-    mkdir (runtime $w)
+    dir-create (runtime $w)
     for l in [wg0 proton0] { rm --force --recursive ($w | path join net $l) }
     rm --force --recursive (world $w units user)
-    mkdir (world $w units user)
+    dir-create (world $w units user)
     rm --force (world $w units system tor-router.service)
 }
 
@@ -290,13 +299,47 @@ def unit-up [w: path, unit: string, --user]: nothing -> bool {
 
 def state-file [w: path, name: string]: nothing -> path { $w | path join home .local state toggles $name }
 
-# Returns once another process holds the flock on file, or fails past LOCK_TAKEN_WAIT_MAX.
-def lock-taken [file: path]: nothing -> nothing {
+# Returns once ready answers true, or fails past LOCK_TAKEN_WAIT_MAX.
+def await [what: string, ready: closure]: nothing -> nothing {
     let deadline = (date now) + $LOCK_TAKEN_WAIT_MAX
-    while (^flock --nonblock $file true | complete).exit_code == 0 {
-        if (date now) > $deadline { error make {msg: $"($file) never taken within ($LOCK_TAKEN_WAIT_MAX)"} }
+    while not (do $ready) {
+        if (date now) > $deadline { error make {msg: $"($what) not within ($LOCK_TAKEN_WAIT_MAX)"} }
         sleep $LOCK_POLL
     }
+}
+
+# Returns once another process holds the flock on file.
+def lock-taken [file: path]: nothing -> nothing {
+    await $"($file) taken" { (^flock --nonblock $file true | complete).exit_code != 0 }
+}
+
+# Holds toggle-<name>.nu's flock from another process, as a flip in flight does; returns the holder's job id.
+def lock-hold [w: path, name: string]: nothing -> int {
+    let lock = runtime $w | path join toggles $"toggle-($name).nu.flock"
+    dir-create ($lock | path dirname)
+    # the sleep dies with its flock, so a kill of the job touches no other run's holder
+    let holder = job spawn { ^flock --close $lock setpriv --pdeathsig KILL sleep 29.25 }
+    lock-taken $lock
+    $holder
+}
+
+# Presses toggle-<name>.nu `presses` times while a flip in flight holds its flock, each press after the one before
+# stored its wish; returns once the flip is done and every press with it.
+def burst [w: path, name: string, presses: int, ...args: string]: nothing -> nothing {
+    let want = runtime $w | path join toggles $"toggle-($name).nu.want"
+    let wish = {|| if ($want | path exists) { open --raw $want } else { "" } }
+    let done = $w | path join $"burst-($name)"
+    rm --recursive --force $done
+    dir-create $done
+
+    let holder = lock-hold $w $name
+    for press in 1..$presses {
+        let before = do $wish
+        job spawn { toggle $w $name ...$args | ignore; touch ($done | path join ($press | into string)) }
+        await $"($name) press ($press) stored" { (do $wish) != $before }
+    }
+    job kill $holder
+    await $"($name) burst done" { (ls $done | length) == $presses }
 }
 
 def route-cases [w: path]: nothing -> nothing {
@@ -389,17 +432,12 @@ def route-cases [w: path]: nothing -> nothing {
     expect $w "tor cancelled: route stays" (rec $w route).state direct
 
     # a second press while one switch runs is reported, never queued
-    let lock = runtime $w | path join toggles toggle-route.nu.flock
-    mkdir ($lock | path dirname)
-    let holder = job spawn { ^flock --close $lock sleep 29.25 }
-    lock-taken $lock
+    let holder = lock-hold $w route
     let r = toggle $w route set tor
     expect $w "busy exit" $r.exit_code 75
     expect $w "busy toast" (take $w toasts) ["normal\tRoute\tStill switching"]
     expect $w "busy: route stays" (rec $w route).state direct
     job kill $holder
-    ^pkill -f $"flock --close ($lock) sleep" | complete | ignore
-    ^pkill -x -f "sleep 29.25" | complete | ignore
 
     # a press for the route already in effect (the bar's state was stale) still reports back
     let r = toggle $w route set direct
@@ -422,7 +460,7 @@ def focus-cases [w: path]: nothing -> nothing {
     switched $w on focus on
     expect $w "focus: dnd" (peek $w dnd) on
     expect $w "focus: keep-awake" (unit-up $w toggle-keep-awake.service --user) true
-    expect $w "focus: nightlight" (open --raw (runtime $w | path join nightlight) | str trim) on
+    expect $w "focus: nightlight" (peek $w nightlight) on
     expect $w "focus: grading" (peek $w preset) grayscale
     expect $w "focus toast" (take $w toasts) ["normal\tFocus mode\tTurned on"]
 
@@ -455,6 +493,21 @@ def focus-cases [w: path]: nothing -> nothing {
     expect $w "stuck part keeps focus on" (rec $w focus).state on
     toggle $w focus off | ignore
     expect $w "retry clears focus" (rec $w focus).state off
+    take $w toasts | ignore
+
+    # a part busy with its own flip exits 0 unchanged: on goes without it, off keeps focus and the record
+    let holder = lock-hold $w nightlight
+    toggle $w focus on | ignore
+    job kill $holder
+    expect $w "busy part: on without it" [(rec $w nightlight).state (take $w toasts)] [off ["normal\tFocus mode\tTurned on, without nightlight"]]
+    toggle $w focus off | ignore
+    toggle $w focus on | ignore
+    let holder = lock-hold $w nightlight
+    let r = toggle $w focus off
+    job kill $holder
+    expect $w "busy part: off refused" [$r.exit_code (rec $w focus).state (state-file $w focus-previous | path exists)] [1 on true]
+    toggle $w focus off | ignore
+    expect $w "busy part: retry clears focus" [(rec $w focus).state (rec $w nightlight).state] [off off]
     take $w toasts | ignore
 }
 
@@ -493,6 +546,136 @@ def powermode-cases [w: path]: nothing -> nothing {
     expect $w "toggle cycles from auto" ([1 2 3 4] | each { toggle $w powermode toggle | ignore; (rec $w powermode).state }) [balanced performance power-saver auto]
     expect $w "unknown mode exits 2" (toggle $w powermode set turbo).exit_code 2
     take $w toasts | ignore
+}
+
+# A notebook held at an 80% charge stop: a full charge lifts it until off or a reboot, which tlp undoes at boot.
+def charge-cases [w: path]: nothing -> nothing {
+    let stop = $w | path join power BAT0 charge_control_end_threshold
+    expect $w "charge starts held" (rec $w charge | select state available) {state: off, available: true}
+    switched $w on charge on
+    expect $w "charge lifts the stop" (open --raw $stop | str trim) "100"
+    expect $w "charge on toast" (take $w toasts) ["normal\tFull charge once\tTurned on"]
+    switched $w off charge toggle
+    expect $w "charge restores the stop" (open --raw $stop | str trim) "80"
+    take $w toasts | ignore
+
+    toggle $w charge on | ignore
+    reboot $w
+    "80\n" | save --force $stop
+    expect $w "reboot holds it again" (rec $w charge).state off
+    take $w toasts | ignore
+
+    let r = failing $w tlp '^fullcharge' 1 "Error: no battery" charge on
+    expect $w "charge failure" $r [1 ["critical\tFull charge once\tSwitch to on failed: Error: no battery"]]
+    expect $w "charge failure: stays held" (rec $w charge).state off
+
+    "100\n" | save --force $stop
+    expect $w "a full stop has nothing to lift" (rec $w charge).available false
+}
+
+def glass-cases [w: path]: nothing -> nothing {
+    let overlays = {|| [ghostty-glass.conf kitty-glass.conf] | each {|f| state-file $w $f | if ($in | path exists) { open --raw $in | str trim } else { "" } } }
+    expect $w "glass starts glass" (rec $w glass | select state on) {state: glass, on: false}
+
+    switched $w solid glass set solid
+    expect $w "solid overlays" (do $overlays) ["background-opacity = 1.0" "background_opacity 1.0"]
+    expect $w "solid toast" (take $w toasts) ["normal\tGlass\tSolid"]
+    expect $w "solid pings the bar" ("toggle-glass.nu" in (take $w events)) true
+    # a browser's chrome cannot follow live: its theme verb, rerun by the toggle, reads solid as opaque
+    let browser_boost = {|| with-env {XDG_STATE_HOME: ($w | path join home .local state)} { opacity-boost {} --toggled } }
+    expect $w "solid makes the browsers' chrome opaque" (do $browser_boost) 1.0
+    reboot $w
+    expect $w "solid survives a reboot" (rec $w glass).state solid
+
+    switched $w glass glass toggle
+    expect $w "glass drops the overlays" (do $overlays) ["" ""]
+    expect $w "glass gives the browsers back their glass" (do $browser_boost) 0.0
+    take $w toasts | ignore
+
+    # power saver's one blur pass lifts the glass a theme verb wrote; a terminal without one keeps its own
+    dir-create ($w | path join home .config dotfiles)
+    "background-opacity = 0.8\n" | save --force ($w | path join home .config dotfiles ghostty-style.conf)
+    dir-create (runtime $w | path join toggles)
+    "on" | save --force (runtime $w | path join toggles powersaver)
+    expect $w "saver sync exit" (toggle $w glass sync).exit_code 0
+    expect $w "saver lifts the glass" (do $overlays) ["background-opacity = 0.9" ""]
+    expect $w "saver sync is quiet" (take $w toasts) []
+    # a theme or glass_opacity change rewrites the style, whose --then sync lifts the new opacity, not the old one
+    "background-opacity = 0.7\n" | save --force ($w | path join home .config dotfiles ghostty-style.conf)
+    toggle $w glass sync | ignore
+    expect $w "a new style moves the lift" (do $overlays) ["background-opacity = 0.8" ""]
+    # the saver flag is volatile, the lift is not: the shell's powermode sync after a reboot drops it, no flip needed
+    reboot $w
+    expect $w "powermode sync exit" (toggle $w powermode sync).exit_code 0
+    expect $w "a reboot drops the saver lift" (do $overlays) ["" ""]
+    expect $w "unknown glass mode exits 2" (toggle $w glass set frosted).exit_code 2
+
+    # presses while a flip runs wait for it and step from the last one's wish: five from glass end solid, one apply
+    take $w toasts | ignore
+    burst $w glass 5 toggle
+    expect $w "burst ends where its last press aimed" (rec $w glass).state solid
+    expect $w "burst applies once" (take $w toasts) ["normal\tGlass\tSolid"]
+    toggle $w glass set glass | ignore
+    take $w toasts | ignore
+}
+
+# color grading cycles off, warm contrast, grayscale: a burst of four from off ends on warm contrast, set once
+def grading-cases [w: path]: nothing -> nothing {
+    take $w calls | ignore
+    burst $w color-grading 4 toggle
+    expect $w "grading burst ends where its last press aimed" (peek $w preset) warm-contrast
+    expect $w "grading burst sets once" (take $w calls | where $it starts-with "color-grading.py set preset") ["color-grading.py set preset warm-contrast"]
+    expect $w "grading burst toasts once" (take $w toasts) ["normal\tColor grading\tWarm contrast"]
+    switched $w off color-grading off
+    take $w toasts | ignore
+}
+
+# The schedule's plan is a pure function of the clock and the location, both injected; a run applies it and arms the
+# next change.
+def nightlight-cases [w: path]: nothing -> nothing {
+    let schedule = $w | path join home .local state color-grading schedule
+    let plan = {|text, now, coords|
+        dir-create ($schedule | path dirname)
+        $text | save --force $schedule
+        (toggle $w nightlight schedule --plan --now $now --coords $coords).stdout | from json
+    }
+    let at = {|moment| $moment | into datetime | into int }
+
+    let fixed = do $plan "20:00-07:00" "2026-12-22T21:00:00+01:00" ""
+    expect $w "fixed: on in the evening" [$fixed.on (do $at $fixed.next)] [true (do $at 2026-12-23T07:00:00+01:00)]
+    let fixed = do $plan "20:00-07:00" "2026-12-22T06:00:00+01:00" ""
+    expect $w "fixed: on before the end" [$fixed.on (do $at $fixed.next)] [true (do $at 2026-12-22T07:00:00+01:00)]
+    let fixed = do $plan "20:00-07:00" "2026-06-21T12:00:00+02:00" ""
+    expect $w "fixed: off at noon" [$fixed.on (do $at $fixed.next)] [false (do $at 2026-06-21T20:00:00+02:00)]
+
+    # Berlin: sunrise 08:16 and sunset 15:54 local on the winter solstice, within the equation's minute
+    let sun = do $plan sun "2026-12-22T12:00:00+01:00" "52.52,13.40"
+    let sunset = (do $at 2026-12-22T15:54:00+01:00)
+    expect $w "sun: off by day" [$sun.on (((do $at $sun.next) - $sunset | math abs) < 120_000_000_000)] [false true]
+    let sun = do $plan sun "2026-12-22T21:00:00+01:00" "52.52,13.40"
+    let sunrise = (do $at 2026-12-23T08:16:00+01:00)
+    expect $w "sun: on by night" [$sun.on (((do $at $sun.next) - $sunrise | math abs) < 120_000_000_000)] [true true]
+    # Longyearbyen: polar night on, polar day off, each held to the next local midnight
+    expect $w "sun: polar night" (do $plan sun "2026-12-22T12:00:00+01:00" "78.22,15.65").on true
+    expect $w "sun: polar day" (do $plan sun "2026-06-21T12:00:00+02:00" "78.22,15.65").on false
+    expect $w "sun without a location fails" (do { "sun" | save --force $schedule; (toggle $w nightlight schedule --plan --coords "").exit_code }) 1
+
+    "20:00-07:00" | save --force $schedule
+    take $w calls | ignore
+    expect $w "schedule run exit" (toggle $w nightlight schedule --now "2026-12-22T21:00:00+01:00").exit_code 0
+    expect $w "schedule turns it on" (rec $w nightlight).state on
+    let calls = take $w calls
+    expect $w "schedule arms the next change" ($calls | any { $in starts-with "systemd-run --user --quiet --unit=color-grading-schedule --on-calendar=" }) true
+    expect $w "schedule toast" (take $w toasts) ["normal\tNight light\tTurned on"]
+    # a login whose state already matches the plan switches nothing: no "Already on" toast
+    expect $w "schedule rerun exit" (toggle $w nightlight schedule --now "2026-12-22T22:00:00+01:00").exit_code 0
+    expect $w "schedule rerun is quiet" (take $w toasts) []
+    take $w calls | ignore
+
+    "off" | save --force $schedule
+    expect $w "schedule off exit" (toggle $w nightlight schedule).exit_code 0
+    expect $w "schedule off drops the timer" ((take $w calls) | any { $in == "systemctl --user stop color-grading-schedule.timer" }) true
+    expect $w "schedule off leaves the state" (rec $w nightlight).state on
 }
 
 def trust-cases [w: path]: nothing -> nothing {
@@ -536,7 +719,7 @@ def trust-cases [w: path]: nothing -> nothing {
 
     # unlocked: the secret takes the list and the system apply follows, the option stays empty
     let keys = $w | path join secrets keys
-    mkdir ($keys | path join pgp)
+    dir-create ($keys | path join pgp)
     "plaintext key\n" | save --force ($keys | path join pgp private.asc)
     take $w calls | ignore
     let r = toggle $w trust-network on
@@ -573,7 +756,7 @@ def service-cases [w: path]: nothing -> nothing {
 # reapply replays the saved expressions in the order they were saved: a mirror after a scale stays a mirror
 def monitor-cases [w: path]: nothing -> nothing {
     let dir = runtime $w | path join toggles
-    mkdir $dir
+    dir-create $dir
 
     let scale = 'hl.monitor({ output = "HDMI-A-1", scale = 1.5 })'
     let mirror = 'hl.monitor({ output = "HDMI-A-1", mirror = "DP-1" })'
@@ -616,7 +799,7 @@ def radio-cases [w: path]: nothing -> nothing {
     expect $w "bluetooth hang" [$r.0 ($r.1 | last | str starts-with "critical\tBluetooth\tSwitch to off failed")] [1 true]
     rm --force --recursive ($w | path join bt hci0)
     expect $w "no adapter: hidden" (rec $w bluetooth | select state available) {state: off, available: false}
-    mkdir ($w | path join bt hci0)
+    dir-create ($w | path join bt hci0)
 
     # a broken probe is an error, never a quiet off or a radio gone missing
     inject $w nmcli '^-t -f ' 8 "Error: NetworkManager is not running."
@@ -670,6 +853,10 @@ def groups []: nothing -> list<record> {
         [route {|w| route-cases $w }]
         [focus {|w| focus-cases $w }]
         [powermode {|w| powermode-cases $w }]
+        [charge {|w| charge-cases $w }]
+        [glass {|w| glass-cases $w }]
+        [grading {|w| grading-cases $w }]
+        [nightlight {|w| nightlight-cases $w }]
         [trust {|w| trust-cases $w }]
         [radio {|w| radio-cases $w }]
         [firewall {|w| firewall-cases $w }]
@@ -683,7 +870,7 @@ def groups []: nothing -> list<record> {
 export def toggles-run [root: path]: nothing -> list<record> {
     groups | par-each {|g|
         let w = $root | path join $g.name
-        mkdir $w
+        dir-create $w
 
         let outcome = try { world-init $w; do $g.cases $w; null } catch {|err| $err.rendered? | default $err.msg }
         let failures = if ($w | path join failures | path exists) { open --raw ($w | path join failures) | lines } else { [] }

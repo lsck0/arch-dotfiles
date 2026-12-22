@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp barriers-run input-converged]
+use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp barriers-run input-converged eval-plan]
 use modules.nu [modules-eval]
 use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
@@ -349,6 +349,50 @@ def barrier-cases [work: path]: nothing -> nothing {
     }
 }
 
+# A file another module's record holds is forgotten, not removed, when its old module drops it and that one is not evaluated.
+def orphan-claim-cases [work: path]: nothing -> nothing {
+    let dir = $work | path join orphan-claim
+    let moved = $work | path join orphan-moved
+    let kept = $work | path join orphan-kept
+    mkdir $dir
+    "x" | save --force $moved
+
+    $"use module.nu *\nexport def link [cfg: record] { file-text ($kept | to nuon) \"k\" }\n" | save --force ($dir | path join mod.nu)
+
+    let old = {kind: file, target: $moved, hash: ("x" | hash sha256), mode: null}
+    let ctx = {repo: $work, layer: user, platform: {facts: {dot_test: true}}}
+    let mods = [{id: o/old, dir: $dir, meta: {}, cfg: {enable: true}}]
+    let state = $work | path join orphan-state
+    let kind_of = {|| eval-plan $ctx $mods link [] {o/old: [$old]} false {} | first | get actions | where target == $moved | get kind }
+
+    with-env {XDG_STATE_HOME: $state} {
+        assert equal (do $kind_of) [remove] "an orphan no other module records was not removed"
+        # a replan: another module planned this run declares it, its record does not hold it yet
+        let alongside = [{id: o/new, targets: [$moved], keys: []}]
+        let replanned = eval-plan $ctx $mods link [] {o/old: [$old]} false {} --claims $alongside | first | get actions | where target == $moved | get kind
+        assert equal $replanned [forget] "a replan removed an orphan another planned module declares"
+        mkdir ($state | path join dotfiles modules o new)
+        {input: "", outputs: [$old]} | to nuon | save --force ($state | path join dotfiles modules o new link.nuon)
+        assert equal (do $kind_of) [forget] "an orphan another module's record holds was removed"
+    }
+
+    let shared = $work | path join orphan-shared.json
+    '{"x": 1}' | save --force $shared
+    let merged = {kind: json, target: $shared, hash: null, keys: [{path: [x], set: {value: 1}, before: {absent: true}}]}
+    let json_state = $work | path join orphan-json-state
+    let json_kind_of = {|| eval-plan $ctx $mods link [] {o/old: [$merged]} false {} | first | get actions | where target == $shared | get kind }
+
+    with-env {XDG_STATE_HOME: $json_state} {
+        assert equal (do $json_kind_of) [unmerge] "an orphan key no other module records was not unmerged"
+        let alongside = [{id: o/new, targets: [], keys: [{id: o/new, target: $shared, path: [x]}]}]
+        let replanned = eval-plan $ctx $mods link [] {o/old: [$merged]} false {} --claims $alongside | first | get actions | where target == $shared | get kind
+        assert equal $replanned [forget] "a replan unmerged an orphan key another planned module declares"
+        mkdir ($json_state | path join dotfiles modules o new)
+        {input: "", outputs: [$merged]} | to nuon | save --force ($json_state | path join dotfiles modules o new link.nuon)
+        assert equal (do $json_kind_of) [forget] "an orphan key another module's record holds was unmerged"
+    }
+}
+
 # Only an input seen while root held the same converged record skips evaluation; a root run since ends the skip.
 def converged-cases []: nothing -> nothing {
     let cases = [
@@ -412,6 +456,7 @@ def main [] {
     secrets-stamp-cases $work
     lib-stamp-cases $work
     barrier-cases $work
+    orphan-claim-cases $work
     converged-cases
     progress-cases $work
     rm --recursive --force $work

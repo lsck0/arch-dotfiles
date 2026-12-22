@@ -37,6 +37,9 @@ PanelWindow {
 
   readonly property real bodyHeight: bodyLoader.item && bodyLoader.item.visible ? bodyLoader.item.implicitHeight : 0
   readonly property real targetHeight: Math.min(maxHeight, bodyHeight + chromeHeight)
+  // the body's span on screen, in the body's own coordinates: a reading past it is scrolled away
+  readonly property real viewTop: inner.contentY
+  readonly property real viewBottom: inner.contentY + inner.height
 
   // the card glides to a new body height; the window resizes once, at once to grow and after the glide to shrink
   property real cardHeight: targetHeight
@@ -289,7 +292,6 @@ PanelWindow {
         bracketInset: bootIn.bracketInset
         bracketColor: root.accent
         scanlines: root.shown
-        flicker: true
 
         readonly property real contentLeftInset: shape.sideInset + shape.strokeWidth + root.padding
         readonly property real contentBottomInset: shape.strokeWidth + root.padding

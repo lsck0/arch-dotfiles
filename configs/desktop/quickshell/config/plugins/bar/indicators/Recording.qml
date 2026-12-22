@@ -38,7 +38,7 @@ BarIndicator {
   }
 
   text: "\u{f044a}"
-  foreground: Colors.urgentText
+  foreground: Colors.capturingText
   tooltipText: "Stop recording" + (startedSec > 0 && nowSec > 0 ? " " + Util.clock(nowSec - startedSec) : "") + (file ? "\n" + file : "")
 
   // the bar shows the tooltip text as of the hover, so the elapsed time is taken then instead of ticking

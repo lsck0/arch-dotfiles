@@ -147,7 +147,7 @@ BarWidget {
             required property var modelData
 
             text: Audio.appName(modelData)
-            tint: Audio.isObs(modelData) ? Colors.semantic.live : Colors.semantic.speaking
+            tint: Audio.isObs(modelData) ? Colors.live : Colors.ok
           }
         }
       }

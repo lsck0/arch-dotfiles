@@ -4,5 +4,5 @@ use module.nu *
 export const meta = {packages: {pacman: [wl_shimeji-git]}}
 
 export def link [cfg: record] {
-    link-commands scripts/spawn-shimeji.nu
+    [(link-commands scripts/spawn-shimeji.nu) (unit-file services/wl_shimeji.service)]
 }

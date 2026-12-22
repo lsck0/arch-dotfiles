@@ -4,7 +4,7 @@
 .netrc
 .kube
 .aws
-.docker
+.config/docker
 .claude
 .claude.json
 .codex

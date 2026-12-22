@@ -43,10 +43,10 @@ export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all
 }
 
 # Writes the links one per line, atomically; none removes the file.
-export def links-save [file: path, links: list<string>]: nothing -> nothing {
+export def links-save [file: path, links: list<string>, --mode: string = "644"]: nothing -> nothing {
     if ($links | is-empty) { rm --force $file; return }
 
-    $links | each { $"($in)\n" } | str join | save-atomic $file --mode 644
+    $links | each { $"($in)\n" } | str join | save-atomic $file --mode $mode
 }
 
 export def gateway-mac [link: string, gateway: string]: nothing -> string {

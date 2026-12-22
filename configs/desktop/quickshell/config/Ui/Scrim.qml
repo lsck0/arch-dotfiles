@@ -11,8 +11,26 @@ Variants {
   property bool shown: false
   property real progress: 1
   property bool interactive: true
+  // rises above the open overlay instead of replacing it: an auth prompt answers the overlay under it
+  property bool stacked: false
 
-  signal clicked()
+  // a click outside the card, or another overlay opening
+  signal dismissed()
+
+  function overlayClaim() {
+    if (root.stacked) return
+    var previous = Overlays.scrim
+    Overlays.scrim = root
+    if (previous && previous !== root) previous.dismissed()
+  }
+
+  function overlayRelease() {
+    if (Overlays.scrim === root) Overlays.scrim = null
+  }
+
+  onInteractiveChanged: interactive ? overlayClaim() : overlayRelease()
+  Component.onCompleted: if (interactive) overlayClaim()
+  Component.onDestruction: overlayRelease()
 
   model: Quickshell.screens
 
@@ -37,7 +55,7 @@ Variants {
     MouseArea {
       anchors.fill: parent
       enabled: root.interactive
-      onClicked: root.clicked()
+      onClicked: root.dismissed()
     }
   }
 }

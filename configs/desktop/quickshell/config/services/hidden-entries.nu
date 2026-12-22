@@ -2,6 +2,9 @@
 # launcher ids to hide beyond NoDisplay: Hidden=true, OnlyShowIn/NotShowIn against the desktops in $1 (a:b), or a
 # TryExec that names no installed program (the spec's rule: a group off this machine keeps its entries)
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../scripts/lib/shell.nu) [xdg-path]
+
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
 const SECTION = "[Desktop Entry]"
 
@@ -30,9 +33,9 @@ def entry-hidden [file: string, desktops: list<string>]: nothing -> bool {
 
 def main [desktops: string = ""] {
     let wanted = $desktops | split row ":"
-    $env.XDG_DATA_DIRS? | default $DATA_DIRS_DEFAULT | split row ":"
-        | prepend ($env.HOME | path join .local/share)
-        | append ($env.HOME | path join .nix-profile/share)
+    $env.XDG_DATA_DIRS? | default --empty $DATA_DIRS_DEFAULT | split row ":"
+        | prepend (xdg-path data)
+        | append (xdg-path state nix profile share)
         | each { path join applications }
         | where { ($in | path expand | path type) == dir }
         | each {|dir|

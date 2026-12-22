@@ -1,11 +1,10 @@
-import type { Register, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
-// written by programming/claude's theme verb, re-read when it changes; a missing palette leaves the app's own look
+// written by programming/claude's theme verb, repainted when the engine's watch reports it changed; a missing palette
+// leaves the app's own look
 const PALETTE = 'palette.json'
-// how often an open session looks at the palette's mtime: one stat, a theme switch shows within this
-const PALETTE_POLL_MS = 3000
 
 type Rgb = [number, number, number]
 
@@ -88,35 +87,35 @@ export function look(palette: Palette): {
   return { args: { colors: made.theme }, problems: made.problems }
 }
 
+function palettePath($: EngineInterface): string {
+  return `${$.plugin.root}/${PALETTE}`
+}
+
+// a palette Desktop refuses to paint is logged once per version and the look in place stays
+async function paint($: EngineInterface): Promise<void> {
+  try {
+    const { args, problems } = look(JSON.parse(await $.fs.read(palettePath($))) as Palette)
+    const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+    if (unpainted !== undefined) $.ui.log(`wallust-look: ${unpainted}`)
+    else await $.theme.set(args)
+  } catch (error) {
+    $.ui.log(`wallust-look: ${PALETTE}: ${String(error)}`)
+  }
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    const path = `${$.plugin.root}/${PALETTE}`
-    // a palette Desktop refuses to paint is logged once per version and the look in place stays
-    const paint = async (): Promise<void> => {
-      try {
-        const { args, problems } = look(JSON.parse(await $.fs.read(path)) as Palette)
-        const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
-        if (unpainted !== undefined) $.ui.log(`wallust-look: ${unpainted}`)
-        else await $.theme.set(args)
-      } catch (error) {
-        $.ui.log(`wallust-look: ${PALETTE}: ${String(error)}`)
-      }
-    }
-    const mtime = async (): Promise<number> => {
-      try {
-        return (await $.fs.stat(path)).mtimeMs
-      } catch {
-        return 0 // no palette (yet): the app's own look, nothing to say
-      }
-    }
-    let seen = await mtime()
-    if (seen !== 0) await paint()
-    $.clock.every(PALETTE_POLL_MS, async () => {
-      const now = await mtime()
-      if (now === seen) return
-      seen = now
-      if (now !== 0) await paint()
-    })
+    const present = await $.fs.stat(palettePath($)).then(() => true, () => false) // none yet: the app's own look
+    if (present) await paint($)
+    return next(e)
+  })
+  // the engine watches the palette for the session and reports each rewrite of the theme verb
+  on('classic.SessionStart', async ($, e, next) => {
+    const result = await next(e)
+    return { ...result, watchPaths: [...(result.watchPaths ?? []), palettePath($)] }
+  })
+  on('classic.FileChanged', async ($, e, next) => {
+    if (e.file_path === palettePath($) && e.event !== 'unlink') await paint($)
     return next(e)
   })
 }

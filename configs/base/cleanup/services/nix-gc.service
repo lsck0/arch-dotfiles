@@ -5,6 +5,8 @@ ConditionACPower=true
 
 [Service]
 Type=oneshot
+# devenv leaves a gc root per shell and never removes it once its store path went; "-": no devenv, no gc dir
+ExecStartPre=-/usr/bin/find %h/.local/share/devenv/gc -xtype l -delete
 ExecStart=/usr/bin/nix-collect-garbage --delete-older-than @DAYS@d
 Slice=background.slice
 Nice=19

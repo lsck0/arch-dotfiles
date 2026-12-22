@@ -7,11 +7,7 @@
         keyboard_options: ["ctrl:nocaps" "terminate:ctrl_alt_bksp"]
         wifi_country: DE
     }
-    "desktop/pipewire": {
-        eq_target: alsa_output.usb-Logitech_PRO_X_2_LIGHTSPEED_0000000000000000-00.analog-stereo
-    }
     "programming/task": {
-        sync_url: "https://tasks.lsck0.dev"
         recurrence: false
     }
     "base/systemd": {
@@ -43,8 +39,6 @@
                 scale: 1.0
             }
         ]
-        pointer_sensitivity: 0.1
-        natural_scroll: true
     }
     "base/networkmanager": {
         untrusted_policy: lockdown-tor

@@ -1,0 +1,13 @@
+[Unit]
+Description=Night light schedule: the state for now, then a timer to the next change
+Documentation=file:@DOTFILES@/scripts/toggles/toggle-nightlight.nu
+After=color-grading.service
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=oneshot
+ExecStart=@DOTFILES@/scripts/toggles/toggle-nightlight.nu schedule
+
+[Install]
+WantedBy=graphical-session.target

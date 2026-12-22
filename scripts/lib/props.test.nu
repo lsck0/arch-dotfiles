@@ -2,7 +2,7 @@
 # PROPS_SEED fixed by default, a failure prints it; PROPS_CASES=<n> runs more, PROPS_ONLY=<family,...> those alone.
 use state.nu [text-render file-lines sqlite-snapshot tmp-dir-run]
 use log.nu [run-records bounded]
-use options.nu [options-nuon-set option-value-errors options-resolve options-to-nuon]
+use options.nu [options-nuon-set option-value-errors option-value-parse options-resolve options-to-nuon]
 use platform.nu [platform-errors platform-value-errors platform-spec platform-cells platform-rows]
 use ini.nu [ini-apply]
 use bench.nu [percentile samples-summary results-delta]
@@ -360,15 +360,16 @@ def nuon-set-seeds []: nothing -> list<string> {
     ] | compact)
 }
 
-const SPEC_TYPES = [string "string?" "list<string>" int bool]
+const SPEC_TYPES = [string "string?" "list<string>" int float bool]
 const SPEC_PATTERNS = ['^https?://' '^[a-z]+$']
-const SPEC_VALUES = [null "a" "media" "https://a.org" "A b" [] [media] [media x] 3 7 true]
+const SPEC_VALUES = [null "a" "media" "https://a.org" "A b" "a\nb" [] [media] [media x] 3 7 0.5 NaN true]
 # most cases draw a value of the spec's own type, so choices, patterns and bounds are reached
 const SPEC_TYPED_VALUES = {
-    string: [a media "https://a.org" "A b" mic]
-    "string?": [null a media "https://a.org" "A b"]
-    "list<string>": [[] [media] [media x] [mic ssh] [x]]
+    string: [a media "https://a.org" "A b" mic "a\tb"]
+    "string?": [null a media "https://a.org" "A b" "[Settings]\nx"]
+    "list<string>": [[] [media] [media x] [mic ssh] [x] [a "b\nc"]]
     int: [1 2 3 5 7]
+    float: [0.5 -2.5 3 NaN inf -inf]
     bool: [true false]
 }
 
@@ -381,10 +382,17 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
 
     let typed = match $base {
         "list<string>" => ($type in ["list<string>" "list<any>"])
+        "float" => ($type in [float int])
         _ => ($type == $base or ($nullable and $value == null))
     }
 
     if not $typed { return [$"($where): ($value | to nuon) is ($type), wants ($spec.type)"] }
+    let scalars = if $type == "list<string>" { $value } else { [$value] }
+    if $type == float and ($value in [inf -inf] or $value != $value) { return [$"($where): ($value | to nuon) is no finite number"] }
+
+    if ($scalars | any {|v| ($v | describe) == string and ($v | split chars | any {|c| ($c | into binary | first) in 0..31 or $c == (char --integer 127) }) }) {
+        return [$"($where): ($value | to json --raw) holds a newline or other control character"]
+    }
     let choices = $spec.choices? | default []
     let listed = ($spec.type | str starts-with "list<") and $value != null
     let outside = if $listed { $value } else { [$value] } | where $it != null and $it not-in $choices
@@ -406,7 +414,7 @@ def value-errors-check [key: string]: nothing -> list {
     let spec = {type: $type}
         | if (coin $"($key)/choices") { insert choices (some $"($key)/c" [media mic ssh a]) } else { $in }
         | if ($type | str starts-with string) and (chance $"($key)/pattern" 3) { insert pattern (pick $"($key)/p" $SPEC_PATTERNS) } else { $in }
-        | if $type == int and (coin $"($key)/bounds") { insert min 2 | insert max 5 } else { $in }
+        | if $type in [int float] and (coin $"($key)/bounds") { insert min 2 | insert max 5 } else { $in }
 
     let value = pick $"($key)/value" (if (chance $"($key)/foreign" 3) { $SPEC_VALUES } else { $SPEC_TYPED_VALUES | get $type })
     let got = option-value-errors m k $spec $value f
@@ -453,11 +461,55 @@ def resolve-check [key: string]: nothing -> list {
     ]
 }
 
+# option-value-parse reads a value back from the text dot set takes for it: a string as typed, the rest as nuon.
+def value-parse-check [key: string]: nothing -> list {
+    let type = pick $"($key)/type" $SPEC_TYPES
+    let value = pick $"($key)/value" ($SPEC_TYPED_VALUES | get $type)
+    let text = if ($value | describe) == string { $value } else { $value | to nuon }
+    let got = option-value-parse {type: $type} $text
+    let want = if $type == float and ($value | describe) == int { $value | into float } else { $value }
+    # NaN equals nothing, itself included
+    let same = $got == $want or (($want | describe) == float and $want != $want and $got != $got)
+
+    [(law ($same and ($got | describe) == ($want | describe)) $"($type) from ($text | to nuon) gave ($got | to nuon), want ($want | to nuon)")]
+}
+
+# The texts a shell hands dot set as typed: a negative, a strftime string nuon reads as no string, a quoted one.
+def value-parse-seeds []: nothing -> list<string> {
+    let rows = [
+        [type text want];
+        [int "-1" -1]
+        [int "+007" 7]
+        [float "2" 2.0]
+        [float "-.5" -0.5]
+        [float "-inf" -inf]
+        [string "%H:%M:%S x" "%H:%M:%S x"]
+        [string "1.50" "1.50"]
+        [string "true" "true"]
+        [string '"quoted"' quoted]
+        # the settings window's JSON.stringify escape, which nuon does not read
+        [string '"a\u0001b"' "a\u{1}b"]
+        ["string?" "null" null]
+        [bool "false" false]
+        ["list<string>" "[a b]" [a b]]
+    ]
+
+    let exact = seeds option-value-parse $rows {|c|
+        let got = option-value-parse {type: $c.type} $c.text
+        [(law ($got == $c.want and ($got | describe) == ($c.want | describe)) $"($c.type) from ($c.text) gave ($got | to nuon)")]
+    }
+
+    let oversized = try { option-value-parse {type: int} "99999999999999999999"; "parsed" } catch {|e| $e.msg }
+    $exact ++ ([(law ($oversized | str contains "64-bit") $"an int past 64 bits: ($oversized)")] | compact)
+}
+
 def options-family []: nothing -> list<string> {
     [
         (prop options-nuon-set (cases 60) {|k| nuon-set-check $k })
         (nuon-set-seeds)
         (prop option-value-errors (cases 80) {|k| value-errors-check $k })
+        (prop option-value-parse (cases 40) {|k| value-parse-check $k })
+        (value-parse-seeds)
         (prop options-resolve (cases 40) {|k| resolve-check $k })
     ] | flatten
 }

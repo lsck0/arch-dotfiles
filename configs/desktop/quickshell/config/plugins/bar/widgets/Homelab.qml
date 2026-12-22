@@ -49,6 +49,8 @@ BarWidget {
   readonly property int rowsShownMax: 3
   property bool alertsShowAll: false
   property bool clientsShowAll: false
+  // the folded sections opened since the panel opened, by title; a section with a problem in it opens by itself
+  property var unfolded: []
   readonly property var alertsShown: alertsShowAll ? lab.alerts : lab.alerts.slice(0, rowsShownMax)
   readonly property int clientRowsMax: Math.max((lab.clients.countries || []).length, (lab.clients.agents || []).length,
     (lab.clients.hosts || []).length, (lab.clients.traffic || []).length)
@@ -129,6 +131,7 @@ BarWidget {
     function onVisibleChanged() {
       root.alertsShowAll = false
       root.clientsShowAll = false
+      root.unfolded = []
       if (root.absent) return
       root.restartStatus()
       if (!panel.visible) return
@@ -333,11 +336,39 @@ BarWidget {
     }
   }
 
+  // a section past the panel's attention block: one row with its summary, the body under it once opened
+  component Fold: Column {
+    id: fold
+    property string title: ""
+    property string summary: ""
+    property bool alert: false
+    default property alias body: foldBody.data
+    readonly property bool open: alert || root.unfolded.indexOf(title) >= 0
+    width: parent.width
+    spacing: Style.spacing.sm
+
+    PanelRow {
+      width: parent.width
+      glyph: fold.open ? "\u{f0140}" : "\u{f0142}"
+      label: fold.title
+      trailing: fold.summary
+      // held open by its problem until that clears
+      onActivated: if (!fold.alert) root.unfolded = fold.open ? root.unfolded.filter(t => t !== fold.title) : root.unfolded.concat([fold.title])
+    }
+
+    Column {
+      id: foldBody
+      visible: fold.open
+      width: parent.width
+      spacing: Style.spacing.sm
+    }
+  }
+
   component GaugeRow: MetricRow {
     property bool alert: false
     property string url: ""
     valueBeside: true
-    tint: alert ? Colors.urgent : Colors.accent
+    tint: alert ? Colors.urgent : Colors.menu.text
     clickable: url !== ""
     onActivated: root.open(url)
   }
@@ -351,16 +382,6 @@ BarWidget {
     Column {
       width: parent.width
       spacing: Style.spacing.sm
-
-      HomelabDevices {
-        id: devices
-        width: parent.width
-        shown: panel.shown
-        labDevices: root.lab.devices || []
-        onDone: root.closePanel()
-      }
-
-      PanelSeparator { visible: devices.visible }
 
       LinkStat {
         visible: !root.ok
@@ -393,6 +414,7 @@ BarWidget {
 
       PanelSeparator { visible: !root.ok && root.updatedMs > 0 }
 
+      // by default only what needs a look: alerts, down services, the backup's age and the NAS's free space
       Column {
         width: parent.width
         visible: root.updatedMs > 0
@@ -429,47 +451,16 @@ BarWidget {
         }
 
         PanelSectionHeader {
-          text: "Host"
+          text: "Lab"
           suffix: root.lab.host.uptimeH === null || root.lab.host.uptimeH === undefined ? "" : ":: up " + Util.span(root.lab.host.uptimeH * 60)
         }
 
-        GaugeRow {
-          label: "CPU"
-          value: root.num(root.lab.host.cpuPct, "%")
-          note: root.num(root.lab.host.tempC, "\u00b0C")
-          fraction: (Number(root.lab.host.cpuPct) || 0) / 100
-          tint: Util.level(Number(root.lab.host.cpuPct) || 0, Util.loadThresholds)
-          url: root.lab.links.proxmox
-        }
-
-        GaugeRow {
-          label: "Memory"
-          value: root.memKnown ? Math.round(root.memFraction * 100) + "%" : "--"
-          note: root.sizeOf(root.lab.host.memUsedGb, root.lab.host.memTotalGb)
-          fraction: root.memFraction
-          tint: Util.level(root.memFraction * 100, Util.loadThresholds)
-          url: root.lab.links.proxmox
-        }
-
-        PanelSeparator {}
-        PanelSectionHeader { text: "Storage" }
-
-        GaugeRow {
-          label: "NAS free"
-          value: root.sizeOf(root.lab.storage.nasFreeGb, root.lab.storage.nasTotalGb)
-          fraction: root.nasUsedFraction
-          alert: root.nasKnown && 1 - root.nasUsedFraction < root.nasFreeAlertBelow
-          url: root.lab.links.nas
-        }
-
-        GaugeRow {
-          label: "Disks OK"
-          value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
-          fraction: (Number(root.lab.storage.disksTotal) || 0) > 0 ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
-          note: root.lab.storage.nvmeWearPct === null || root.lab.storage.nvmeWearPct === undefined
-            ? "" : "NVMe wear " + root.lab.storage.nvmeWearPct + "%"
-          alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
-          url: root.lab.links.dashboard
+        LinkStat {
+          visible: root.downServices.length > 0
+          label: "Down"
+          value: root.downServices.map(function(s) { return s.name }).join(", ")
+          alert: true
+          url: root.lab.links.homepage
         }
 
         LinkStat {
@@ -480,57 +471,104 @@ BarWidget {
           url: root.lab.links.nas
         }
 
+        GaugeRow {
+          label: "NAS free"
+          value: root.sizeOf(root.lab.storage.nasFreeGb, root.lab.storage.nasTotalGb)
+          fraction: root.nasUsedFraction
+          alert: root.nasKnown && 1 - root.nasUsedFraction < root.nasFreeAlertBelow
+          url: root.lab.links.nas
+        }
+
         PanelSeparator {}
-        PanelSectionHeader { text: "Traffic" }
 
-        LinkStat {
-          label: "Internal / public"
-          value: root.num(root.lab.traffic.internalRps) + " / " + root.num(root.lab.traffic.externalRps, " req/s")
-          url: root.lab.links.dashboard
+        Fold {
+          title: "Host"
+          summary: "cpu " + root.num(root.lab.host.cpuPct, "%") + " / mem " + (root.memKnown ? Math.round(root.memFraction * 100) + "%" : "--")
+          // an unhealthy disk opens it
+          alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
+
+          GaugeRow {
+            label: "CPU"
+            value: root.num(root.lab.host.cpuPct, "%")
+            note: root.num(root.lab.host.tempC, "\u00b0C")
+            fraction: (Number(root.lab.host.cpuPct) || 0) / 100
+            tint: Util.level(Number(root.lab.host.cpuPct) || 0, Util.loadThresholds)
+            url: root.lab.links.proxmox
+          }
+
+          GaugeRow {
+            label: "Memory"
+            value: root.memKnown ? Math.round(root.memFraction * 100) + "%" : "--"
+            note: root.sizeOf(root.lab.host.memUsedGb, root.lab.host.memTotalGb)
+            fraction: root.memFraction
+            tint: Util.level(root.memFraction * 100, Util.loadThresholds)
+            url: root.lab.links.proxmox
+          }
+
+          GaugeRow {
+            label: "Disks OK"
+            value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
+            fraction: (Number(root.lab.storage.disksTotal) || 0) > 0 ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
+            note: root.lab.storage.nvmeWearPct === null || root.lab.storage.nvmeWearPct === undefined
+              ? "" : "NVMe wear " + root.lab.storage.nvmeWearPct + "%"
+            alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
+            url: root.lab.links.dashboard
+          }
         }
 
-        LinkStat {
-          label: "Server errors"
-          value: root.num(root.lab.traffic.errorRps, " req/s")
+        Fold {
+          title: "Traffic"
+          summary: root.num(root.lab.traffic.internalRps) + "/" + root.num(root.lab.traffic.externalRps, " req/s")
           alert: root.lab.traffic.errorRps > 0
-          url: root.lab.links.dashboard
-        }
 
-        Column {
-          width: parent.width
-          visible: (root.lab.clients.countries || []).length > 0
-          spacing: Style.spacing.sm
-
-          Grid {
-            id: clientGrid
-            width: parent.width
-            columns: 4
-            columnSpacing: Style.spacing.sm
-            readonly property real cellWidth:
-              (width - columnSpacing * (columns - 1)) / columns
-
-            ClientList { width: clientGrid.cellWidth; title: "From"; suffix: root.lab.clients.window ? ":: " + root.lab.clients.window : ""; rows: root.lab.clients.countries || [] }
-            ClientList { width: clientGrid.cellWidth; title: "Clients"; rows: root.lab.clients.agents || [] }
-            ClientList { width: clientGrid.cellWidth; title: "Asking for"; rows: root.lab.clients.hosts || [] }
-            ClientList { width: clientGrid.cellWidth; title: "How it went"; rows: root.lab.clients.traffic || [] }
+          LinkStat {
+            label: "Internal / public"
+            value: root.num(root.lab.traffic.internalRps) + " / " + root.num(root.lab.traffic.externalRps, " req/s")
+            url: root.lab.links.dashboard
           }
 
-          PanelRow {
-            visible: !root.clientsShowAll && root.clientRowsMax > root.rowsShownMax
+          LinkStat {
+            label: "Server errors"
+            value: root.num(root.lab.traffic.errorRps, " req/s")
+            alert: root.lab.traffic.errorRps > 0
+            url: root.lab.links.dashboard
+          }
+
+          Column {
             width: parent.width
-            label: "All clients"
-            trailing: "+" + (root.clientRowsMax - root.rowsShownMax)
-            onActivated: root.clientsShowAll = true
+            visible: (root.lab.clients.countries || []).length > 0
+            spacing: Style.spacing.sm
+
+            Grid {
+              id: clientGrid
+              width: parent.width
+              columns: 4
+              columnSpacing: Style.spacing.sm
+              readonly property real cellWidth:
+                (width - columnSpacing * (columns - 1)) / columns
+
+              ClientList { width: clientGrid.cellWidth; title: "From"; suffix: root.lab.clients.window ? ":: " + root.lab.clients.window : ""; rows: root.lab.clients.countries || [] }
+              ClientList { width: clientGrid.cellWidth; title: "Clients"; rows: root.lab.clients.agents || [] }
+              ClientList { width: clientGrid.cellWidth; title: "Asking for"; rows: root.lab.clients.hosts || [] }
+              ClientList { width: clientGrid.cellWidth; title: "How it went"; rows: root.lab.clients.traffic || [] }
+            }
+
+            PanelRow {
+              visible: !root.clientsShowAll && root.clientRowsMax > root.rowsShownMax
+              width: parent.width
+              label: "All clients"
+              trailing: "+" + (root.clientRowsMax - root.rowsShownMax)
+              onActivated: root.clientsShowAll = true
+            }
           }
         }
 
-        Column {
-          width: parent.width
+        Fold {
           visible: root.mcServers.length > 0
-          spacing: Style.spacing.sm
-
-          PanelSeparator {}
-          PanelSectionHeader { text: "Minecraft" }
+          title: "Minecraft"
+          summary: root.mcPlayers > 0 ? Util.count(root.mcPlayers, "player")
+            : root.mcAsleep === root.mcServers.length ? "sleeping" : root.mcAwake.length + " awake"
+          alert: root.mcFailingCount > 0
 
           Repeater {
             model: root.mcAwake
@@ -598,35 +636,36 @@ BarWidget {
           }
         }
 
-        PanelSeparator {}
+        Fold {
+          title: "Services"
+          summary: root.upCount + "/" + root.monitored.length + " up" + (root.asleepCount > 0 ? " :: " + root.asleepCount + " asleep" : "")
 
-        PanelSectionHeader {
-          text: "Services"
-          suffix: ":: " + root.upCount + "/" + root.monitored.length + " up"
-            + (root.asleepCount > 0 ? ", " + root.asleepCount + " asleep" : "")
+          ServiceGroup { title: "Infra"; group: "infra" }
+          ServiceGroup { title: "Internal"; group: "internal" }
+          ServiceGroup { title: "External"; group: "external" }
+          ServiceGroup { title: "Apps"; group: "apps" }
         }
-
-        LinkStat {
-          visible: root.downServices.length > 0
-          label: "Down"
-          value: root.downServices.map(function(s) { return s.name }).join(", ")
-          alert: true
-          url: root.lab.links.homepage
-        }
-
-        ServiceGroup { title: "Infra"; group: "infra" }
-        ServiceGroup { title: "Internal"; group: "internal" }
-        ServiceGroup { title: "External"; group: "external" }
-        ServiceGroup { title: "Apps"; group: "apps" }
       }
 
-      Column {
-        width: parent.width
-        visible: root.offloadTrusted.length > 0
-        spacing: Style.spacing.sm
+      Fold {
+        // HomelabDevices' own test: a folded body reads as hidden
+        visible: devices.kdeconnect.length > 0 || devices.shownCount > 0 || devices.statusError !== ""
+        title: "Devices"
+        summary: devices.shownCount > 0 ? devices.onlineCount + "/" + devices.shownCount + " online" : ""
 
-        PanelSeparator {}
-        PanelSectionHeader { text: "Offload"; suffix: ":: trusted" }
+        HomelabDevices {
+          id: devices
+          width: parent.width
+          shown: panel.shown
+          labDevices: root.lab.devices || []
+          onDone: root.closePanel()
+        }
+      }
+
+      Fold {
+        visible: root.offloadTrusted.length > 0
+        title: "Offload trusted"
+        summary: String(root.offloadTrusted.length)
 
         Repeater {
           id: trustedRows

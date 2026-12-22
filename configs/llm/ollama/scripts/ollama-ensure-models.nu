@@ -1,5 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # pulls the pinned models; llm/ollama's link runs it once per pin set where a gpu has vram
+
+const REPO = path self | path expand | path dirname --num-levels 5
+use ($REPO | path join scripts lib proc.nu) [wait-until]
+
 const REGISTRY = "https://registry.ollama.ai/v2"
 const MANIFEST_TYPE = "application/vnd.docker.distribution.manifest.v2+json"
 const MODEL_LAYER_TYPE = "application/vnd.ollama.image.model"
@@ -117,10 +121,8 @@ def main [
 ]: nothing -> nothing {
     if (which ollama | is-empty) { return }
 
-    let deadline = (date now) + $START_TIMEOUT
-    while (do { ^ollama list } | complete).exit_code != 0 {
-        if (date now) > $deadline { error make {msg: $"ollama: not answering at ($OLLAMA_URL) after ($START_TIMEOUT)"} }
-        sleep 1sec
+    if not (wait-until $START_TIMEOUT 1sec { (do { ^ollama list } | complete).exit_code == 0 }) {
+        error make {msg: $"ollama: not answering at ($OLLAMA_URL) after ($START_TIMEOUT)"}
     }
 
     for entry in [$LARGE $EMBEDDING $CODING] { model-pull-pinned $entry }

@@ -68,13 +68,36 @@ BarWidget {
 
   readonly property string gradingCli: Paths.dotfiles + "/configs/desktop/color-grading/scripts/color-grading.py"
   readonly property string shaderScript: Paths.toggle("toggle-shader.nu")
-  property var grading: ({ preset: "", nightlight: false, presets: [] })
+  readonly property string glassScript: Paths.toggle("toggle-glass.nu")
+  property var grading: ({ preset: "", default: "", nightlight: false, kelvin: 0, kelvinMin: 0, kelvinMax: 0, schedule: "off", presets: [] })
   property var shaders: ({ current: "off", shaders: [] })
-  readonly property int colorMinAgeMs: 60 * 1000
-  property real colorReadMs: 0
+  readonly property int kelvinStep: 100
+  // the warmth a drag shows before its release sets it, -1 between drags
+  property int kelvinDragged: -1
+  property bool toolsExpanded: false
+
+  readonly property var shaderActive: (root.shaders.shaders || []).find(s => s.name === root.shaderName(root.shaders.current)) || null
+  readonly property var shadersEveryday: (root.shaders.shaders || []).filter(s => !s.tool)
+  readonly property var shadersTools: (root.shaders.shaders || []).filter(s => s.tool)
+  // a running tool stays in sight with its row
+  readonly property bool toolsShown: root.toolsExpanded || (root.shaderActive !== null && root.shaderActive.tool)
+
+  function presetLabel(name) { const p = (root.grading.presets || []).find(p => p.name === name); return p ? String(p.label) : name }
+
+  // what the bar's glyph marks: night light, a preset other than off and the default, a shader
+  readonly property var lookEffects: {
+    const on = []
+    if (root.grading.nightlight === true) on.push("night light")
+    if (root.grading.preset && root.grading.preset !== "off" && root.grading.preset !== root.grading.default)
+      on.push(root.presetLabel(root.grading.preset).toLowerCase())
+    if (root.shaderActive !== null) {
+      const variant = root.shaderVariant(root.shaders.current)
+      on.push((root.shaderActive.label + (variant ? " " + variant : "")).toLowerCase())
+    }
+    return on
+  }
 
   function refreshColor() {
-    root.colorReadMs = Date.now()
     gradingProc.run()
     shaderProc.run()
   }
@@ -100,14 +123,12 @@ BarWidget {
     onParsed: function(data) { root.shaders = data }
   }
 
-  // focus mode, settings and the menu change them too: re-read now while shown, else on the next open
+  // focus mode, the schedule, settings and the menu change them too; the bar's glyph shows them, so every change reads
   Connections {
     target: ToggleEvents
 
     function onChanged(script) {
-      if (["toggle-nightlight.nu", "toggle-color-grading.nu", "toggle-shader.nu"].indexOf(script) < 0) return
-      if (panel.visible) root.refreshColor()
-      else root.colorReadMs = 0
+      if (["toggle-nightlight.nu", "toggle-color-grading.nu", "toggle-shader.nu"].indexOf(script) >= 0) root.refreshColor()
     }
   }
 
@@ -244,14 +265,19 @@ BarWidget {
     }
   }
 
-  Component.onCompleted: monitorsProc.run()
+  Component.onCompleted: {
+    monitorsProc.run()
+    root.refreshColor()
+  }
 
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: "\u{f0379}"
-    tooltipText: "Brightness " + (root.brightnessKnown ? Math.round(root.brightnessPct) + "%" : "--") + " :: scroll +-" + root.brightnessStepPct
+    active: root.lookEffects.length > 0
+    tooltipText: "Brightness " + (root.brightnessKnown ? Math.round(root.brightnessPct) + "%" : "--")
+      + (root.lookEffects.length > 0 ? " :: " + root.lookEffects.join(", ") : "") + " :: scroll +-" + root.brightnessStepPct
     onWheelMoved: function(delta) {
       if (root.brightnessKnown && delta !== 0) root.applyBrightnessAll(root.brightnessPct + (delta > 0 ? 1 : -1) * root.brightnessStepPct)
     }
@@ -264,7 +290,6 @@ BarWidget {
 
     onOpened: {
       monitorsProc.run()
-      if (Date.now() - root.colorReadMs >= root.colorMinAgeMs) root.refreshColor()
       root.refreshAllBrightness()
     }
 
@@ -403,78 +428,109 @@ BarWidget {
 
         onActivated: {
           root.closePanel()
-          Quickshell.execDetached(["sh", "-c", "sleep 1.5; exec \"$0\" off", Paths.home + "/.config/hypr/dpms.nu"])
+          Quickshell.execDetached(["sh", "-c", "sleep 1.5; exec \"$0\" off", Paths.config + "/hypr/dpms.nu"])
         }
       }
 
       PanelSeparator {}
-      PanelSectionHeader { text: "Color grading" }
+      PanelSectionHeader { text: "Look" }
 
-      Column {
+      // the everyday choices first: one preset at a time as a segmented row, night light, glass, the everyday shaders
+      ButtonGroup {
+        visible: options.length > 0
         width: parent.width
-        spacing: Style.spacing.xxs
+        fill: true
+        spacing: Style.spacing.xs
+        options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label) } })
+        value: root.grading.preset
+        onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
+      }
 
-        // one preset at a time, like the firewall and route modes: a segmented row instead of a row per preset
-        ButtonGroup {
-          visible: options.length > 0
-          width: parent.width
-          fill: true
-          spacing: Style.spacing.xs
-          options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label) } })
-          value: root.grading.preset
-          onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
-        }
+      PanelRow {
+        width: parent.width
+        stateMarker: true
+        on: root.grading.nightlight === true
+        label: "Night light"
+        trailing: root.grading.schedule && root.grading.schedule !== "off" ? root.grading.schedule : ""
+        onActivated: colorQueue.enqueue([Paths.toggle("toggle-nightlight.nu"), "toggle"])
+      }
 
-        PanelRow {
-          width: parent.width
-          stateMarker: true
-          on: root.grading.nightlight === true
-          label: "Night light"
-          onActivated: colorQueue.enqueue([Paths.toggle("toggle-nightlight.nu"), "toggle"])
+      // lower is warmer; set on release, the whitepoint is the warmer of this and the preset's
+      Fader {
+        visible: root.grading.nightlight === true && root.grading.kelvinMax > root.grading.kelvinMin
+        width: parent.width
+        muteable: false
+        glyph: "\u{f050f}"
+        minimum: root.grading.kelvinMin
+        maximum: root.grading.kelvinMax
+        integer: true
+        step: root.kelvinStep
+        value: root.kelvinDragged >= 0 ? root.kelvinDragged : root.grading.kelvin
+        readoutText: value + " K"
+        readoutWidest: root.grading.kelvinMax + " K"
+        onMoved: function(v) { root.kelvinDragged = Math.round(v / root.kelvinStep) * root.kelvinStep }
+        // the set value shows at once, the queue's re-read confirms it
+        onReleased: function(v) {
+          const kelvin = Math.round(v / root.kelvinStep) * root.kelvinStep
+          root.kelvinDragged = -1
+          root.grading = Object.assign({}, root.grading, { kelvin: kelvin })
+          colorQueue.enqueue([root.gradingCli, "set", "kelvin", String(kelvin)])
         }
       }
 
-      PanelSeparator { visible: shaderList.visible }
-      PanelSectionHeader { visible: shaderList.visible; text: "Shaders" }
-
-      Column {
-        id: shaderList
-        visible: (root.shaders.shaders || []).length > 0
-        width: parent.width
-        spacing: Style.spacing.xxs
-
-        // no "Off" row: the active shader's own row turns it off
-        Repeater {
-          model: root.shaders.shaders || []
-
-          Column {
-            id: shaderItem
-            required property var modelData
-            readonly property bool active: root.shaderName(root.shaders.current) === modelData.name
-            width: parent.width
-            spacing: Style.spacing.xxs
-
-            PanelRow {
-              width: parent.width
-              stateMarker: true
-              on: shaderItem.active
-              label: shaderItem.modelData.label
-              onActivated: colorQueue.enqueue(shaderItem.active ? [root.shaderScript, "off"] : [root.shaderScript, "set", shaderItem.modelData.name])
-            }
-
-            // the variants of the running shader only: activating its row starts the first one
-            ButtonGroup {
-              visible: shaderItem.active && shaderItem.modelData.variants.length > 0
-              width: parent.width
-              fill: true
-              spacing: Style.spacing.xs
-              options: shaderItem.modelData.variants
-              value: shaderItem.active ? root.shaderVariant(root.shaders.current) : ""
-              onChanged: function(v) { colorQueue.enqueue([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
-            }
-          }
-        }
+      ChoiceRow {
+        caption: "Surfaces"
+        options: [{ value: "glass", label: "Glass" }, { value: "solid", label: "Solid" }]
+        value: Style.translucency.solid ? "solid" : "glass"
+        onChanged: function(v) { if (v !== (Style.translucency.solid ? "solid" : "glass")) Quickshell.execDetached([root.glassScript, "set", v]) }
       }
+
+      Repeater {
+        model: root.shadersEveryday
+        ShaderItem {}
+      }
+
+      // false color, the grid, simulation, cyberpunk: tools, folded until asked for
+      PanelRow {
+        visible: root.shadersTools.length > 0 && !(root.shaderActive !== null && root.shaderActive.tool)
+        width: parent.width
+        label: "Tools"
+        trailing: root.toolsExpanded ? "^" : "+" + root.shadersTools.length
+        onActivated: root.toolsExpanded = !root.toolsExpanded
+      }
+
+      Repeater {
+        model: root.toolsShown ? root.shadersTools : []
+        ShaderItem {}
+      }
+    }
+  }
+
+  // a shader's row: its own row turns it off, its variants open under it while it runs; a full-redraw one says so
+  component ShaderItem: Column {
+    id: shaderItem
+    required property var modelData
+    readonly property bool active: root.shaderName(root.shaders.current) === modelData.name
+    width: parent ? parent.width : 0
+    spacing: Style.spacing.xxs
+
+    PanelRow {
+      width: parent.width
+      stateMarker: true
+      on: shaderItem.active
+      label: shaderItem.modelData.label
+      trailing: shaderItem.modelData.cost === "frame" ? "[every frame]" : ""
+      onActivated: colorQueue.enqueue(shaderItem.active ? [root.shaderScript, "off"] : [root.shaderScript, "set", shaderItem.modelData.name])
+    }
+
+    ButtonGroup {
+      visible: shaderItem.active && shaderItem.modelData.variants.length > 0
+      width: parent.width
+      fill: true
+      spacing: Style.spacing.xs
+      options: shaderItem.modelData.variants
+      value: shaderItem.active ? root.shaderVariant(root.shaders.current) : ""
+      onChanged: function(v) { colorQueue.enqueue([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
     }
   }
 

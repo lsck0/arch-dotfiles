@@ -1,5 +1,5 @@
 [Unit]
-Description=NAS homelab share (@SHARE@)
+Description=Mount @WHAT@ (@SHARE@)
 DefaultDependencies=no
 Conflicts=umount.target
 Before=umount.target
@@ -12,10 +12,9 @@ ConditionVirtualization=!wsl
 
 [Mount]
 What=@SHARE@
-Where=/mnt/homelab
+Where=/mnt/@NAME@
 Type=cifs
-# seal encrypts each write into one contiguous buffer: 4 MiB wsize needs order-9 pages that fail under memory pressure
-Options=credentials=@CRED@,seal,uid=0,gid=wheel,vers=3.1.1,_netdev,nofail,file_mode=0660,dir_mode=0770,soft,echo_interval=10,wsize=1048576,noserverino
+Options=credentials=@CRED@,seal,uid=0,gid=wheel,vers=3.1.1,_netdev,nofail,soft,echo_interval=10,noserverino,@OPTIONS@
 TimeoutSec=5s
 # a stop with the server unreachable (left home, wg down) aborts in-flight requests instead of waiting them out
 ForceUnmount=yes

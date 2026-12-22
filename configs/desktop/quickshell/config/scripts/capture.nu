@@ -4,6 +4,7 @@
 const HERE = path self | path expand | path dirname
 use ($HERE | path join lib shell.nu) [action-notify shell-call]
 
+# under home; Paths.inbox in QML, which the tasks panel and the launcher show
 const INBOX = "sync/notes/inbox.md"
 const TASK_GLYPH = "\u{f0ae}"
 const NOTE_GLYPH = "\u{f0f6}"

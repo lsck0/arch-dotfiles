@@ -30,6 +30,8 @@ BorderSurface {
   property double now: 0
 
   property var actions: []
+  // a long action label elides at this width, its whole text in the tooltip
+  readonly property real actionWidthMax: Style.space(180)
   property int groupCount: 1
   property int segmentsLeft: 0
   readonly property int gaugeSegments: 4
@@ -68,12 +70,19 @@ BorderSurface {
   readonly property string timeLabel: formatTime(timestamp, now)
 
   signal closeRequested()
+  // a history row's app: muted, its later toasts go straight to history; M or the bell mark switches it
+  property bool appMuted: false
+  signal muteRequested()
   signal cardClicked()
   signal actionInvoked(string identifier)
-  // a stored image swept from disk falls back to the app icon
+  // a stored image swept from disk, a missing image-path file or icon fall back to the app icon
   property bool imageFailed: false
   onImageChanged: imageFailed = false
-  readonly property string smallIconSource: image.length > 0 && !imageFailed ? image : Util.iconSource(appIcon)
+  readonly property string imageSource: {
+    var target = NotificationLogic.iconProviderTarget(image)
+    return target === "" ? image : Util.iconSource(target)
+  }
+  readonly property string smallIconSource: imageSource.length > 0 && !imageFailed ? imageSource : Util.iconSource(appIcon)
   readonly property bool hasGlyph: glyph.length > 0
   readonly property bool compactGlyph: hasGlyph && smallIconSource.length === 0 && singleLineToast
   readonly property bool hasSmallIcon: smallIconSource.length > 0
@@ -103,6 +112,11 @@ BorderSurface {
   Keys.onReturnPressed: if (root.isRow) root.cardClicked()
   Keys.onEnterPressed: if (root.isRow) root.cardClicked()
   Keys.onDeletePressed: if (root.isRow) root.closeRequested()
+  Keys.onPressed: function(event) {
+    if (!root.isRow || root.app === "" || event.text !== "m") return
+    root.muteRequested()
+    event.accepted = true
+  }
 
   GlassCard {
     visible: !root.isRow
@@ -265,6 +279,7 @@ BorderSurface {
         }
 
         Flow {
+          id: actionFlow
           Layout.fillWidth: true
           Layout.topMargin: Style.spacing.xs
           visible: !root.isRow && root.actions.length > 0
@@ -276,7 +291,10 @@ BorderSurface {
             Button {
               variant: "chip"
               required property var modelData
+              readonly property real widthMax: Math.min(root.actionWidthMax, actionFlow.width)
+              width: Math.min(implicitWidth, widthMax)
               text: modelData.text
+              tooltipText: implicitWidth > widthMax ? modelData.text : ""
               upper: false
               onClicked: root.actionInvoked(modelData.id)
             }
@@ -322,6 +340,23 @@ BorderSurface {
     visible: opacity > 0
     opacity: root.hovered || root.activeFocus || !root.isRow ? 1 : 0
     onClicked: root.closeRequested()
+
+    Behavior on opacity { NumberAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
+  }
+
+  // a history row's mute, beside its close mark and shown with it; a muted app's stays, so it reads at a glance
+  Button {
+    anchors.top: closeMark.top
+    anchors.right: closeMark.left
+    anchors.rightMargin: Style.spacing.xs
+    variant: "icon"
+    iconText: root.appMuted ? "\u{f009b}" : "\u{f009a}"
+    tooltipText: root.appMuted ? "Unmute app" : "Mute app"
+    foreground: root.appMuted ? Colors.textDim : Colors.notifications.text
+    fontSize: Style.font.caption
+    visible: root.isRow && root.app !== "" && opacity > 0
+    opacity: root.hovered || root.activeFocus || root.appMuted ? 1 : 0
+    onClicked: root.muteRequested()
 
     Behavior on opacity { NumberAnimation { duration: Style.motion.fast; easing.type: Style.motion.fastEasing } }
   }

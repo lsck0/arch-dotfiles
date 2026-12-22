@@ -106,15 +106,15 @@ QtObject {
 
   // percent stops of level() for a cpu, gpu or memory load, the same on every widget
   readonly property var loadThresholds: [60, 80, 92]
-  // percent at or below which a laptop's or phone's battery reads low
+  // percent at or below which a laptop's or phone's battery reads low, and the laptop's critical; base/tlp's
+  // UPOWER_LEVELS gives UPower the same two
   readonly property int batteryLowPercent: 15
+  readonly property int batteryCriticalPercent: 5
 
+  // a reading's tint on the semantic scale: plain text below thresholds[0], then warn, severe and urgent
   function level(value, thresholds) {
-    var stops = Colors.rampStops
-    if (value >= thresholds[2]) return Colors.ramp(stops[3])
-    if (value >= thresholds[1]) return Colors.ramp(stops[2])
-    if (value >= thresholds[0]) return Colors.ramp(stops[1])
-    return Colors.ramp(stops[0])
+    const passed = thresholds.filter(t => value >= t).length
+    return [Colors.foreground, Colors.warn, Colors.severe, Colors.urgent][passed]
   }
 
   function screenNamed(name) {

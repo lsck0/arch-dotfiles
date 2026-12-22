@@ -62,9 +62,9 @@ local packages = {
     "zls",
 }
 
--- the mason-registry release every version above resolves in, 2026-12-12; the update verb moves it to the newest a
+-- the mason-registry release every version above resolves in, 2026-12-14; the update verb moves it to the newest a
 -- week old (mod.nu UPDATE_COOLDOWN), so a hijacked tool release has that long to be caught before it installs
-packages.registry = "2026-12-12-superb-window"
+packages.registry = "2026-12-14-yearly-period"
 
 -- versions held back: omnisharp v2.0.0 dropped the -net6.0 assets mason's registry still names;
 -- jdtls v1.64.0's url keeps v1.62.0's snapshot stamp 202610191322, which eclipse serves only for 1.63.0

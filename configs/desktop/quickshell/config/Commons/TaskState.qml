@@ -286,16 +286,7 @@ Singleton {
     return out
   }
 
-  property bool exportAgain: false
-
   function refresh() {
-    if (exportProc.running) root.exportAgain = true
-    else exportProc.run()
-  }
-
-  function exportDone() {
-    if (!root.exportAgain) return
-    root.exportAgain = false
     exportProc.run()
   }
 
@@ -410,13 +401,11 @@ Singleton {
       root.loaded = true
       root.exportError = ""
       root.checkDue()
-      root.exportDone()
     }
     onFailed: function (error) {
       // keep the last-good list: a transient export failure (a db lock from an overlapping poll) must not blank it
       root.loaded = true
       root.exportError = "task export failed"
-      root.exportDone()
     }
   }
 

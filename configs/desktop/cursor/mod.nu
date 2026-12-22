@@ -6,7 +6,7 @@ use ../hyprland/mod.nu [hyprland-live reload]
 export use scripts/size.nu [CURSOR_SIZE_PX cursor-size]
 
 export const meta = {
-    packages: {pacman: [librsvg rose-pine-cursor rose-pine-hyprcursor xorg-xcursorgen]}
+    packages: {pacman: [hyprcursor librsvg rose-pine-cursor rose-pine-hyprcursor xorg-xcursorgen]}
 }
 
 export const options = {
@@ -87,12 +87,12 @@ def source-extract []: nothing -> path {
 
     for hlc in (glob ($SOURCE_DIR | path join "*.hlc")) {
         let shape = $next | path join ($hlc | path parse | get stem)
-        mkdir $shape
+        dir-create $shape
         ^bsdtar -xf $hlc -C $shape
     }
 
     rm --recursive --force $source
-    mkdir $source
+    dir-create $source
     mv $next $dir
 
     $dir
@@ -121,8 +121,8 @@ def stock-names [shapes: list<string>]: nothing -> table<name: string, shape: st
 def shapes-recolor [shapes: path, colors: record, src: path]: nothing -> nothing {
     for shape in (ls $shapes | get name) {
         let dest = $src | path join hyprcursors ($shape | path basename)
-        mkdir $dest
-        cp ($shape | path join meta.hl) $dest
+        dir-create $dest
+        ^cp ($shape | path join meta.hl) $dest
 
         for svg in (glob ($shape | path join "*.svg")) {
             open --raw $svg | svg-recolor $colors | save ($dest | path join ($svg | path basename))
@@ -138,16 +138,16 @@ def shapes-recolor [shapes: path, colors: record, src: path]: nothing -> nothing
 
 def hyprcursor-build [src: path, out: path]: nothing -> nothing {
     let built = cache-dir | path join stage-hyprcursor
-    mkdir $built
+    dir-create $built
     ^hyprcursor-util --create $src -o $built out> /dev/null
-    cp --recursive ($built | path join $"theme_($CURSOR_THEME)" "*" | into glob) $out
+    ^cp --recursive ...(glob ($built | path join $"theme_($CURSOR_THEME)" "*")) $out
 }
 
 # One xcursor per shape at XCURSOR_FACTORS of size with the hyprcursor hotspots, and a link for every stock name of it.
 def xcursor-build [shapes: path, out: path, size: int]: nothing -> nothing {
     let cursors = $out | path join cursors
     let pngs = cache-dir | path join stage-xcursor
-    mkdir $cursors $pngs
+    dir-create $cursors $pngs
     let names = ls $shapes | get name | path basename
 
     $names | par-each {|shape|
@@ -176,14 +176,14 @@ export def build [colors_json: string, size: string]: nothing -> nothing {
     let stages = [$src $next (cache-dir | path join stage-hyprcursor) (cache-dir | path join stage-xcursor)]
 
     rm --recursive --force ...$stages
-    mkdir $src $next
+    dir-create $src $next
 
     shapes-recolor $shapes ($colors_json | from json) $src
     hyprcursor-build $src $next
     xcursor-build ($src | path join hyprcursors) $next ($size | into int)
 
     let dest = theme-dir
-    mkdir ($dest | path dirname)
+    dir-create ($dest | path dirname)
     rm --recursive --force $dest
     mv $next $dest
     rm --recursive --force ...$stages

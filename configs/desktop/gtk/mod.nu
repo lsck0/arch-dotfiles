@@ -18,6 +18,7 @@ export const options = {
         doc: "Client-side title bar buttons, gnome's button-layout form (left:right, e.g. close,minimize:)"
         label: "Title bar buttons"
         scope: user
+        pattern: '^[a-z,]*:[a-z,]*$'
     }
 }
 

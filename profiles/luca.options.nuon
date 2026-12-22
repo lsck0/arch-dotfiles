@@ -1,0 +1,18 @@
+# luca's own option values on every machine (dot set), over the platform's; scope: user options only
+{
+    "desktop/hyprland": {
+        blur_menus: false
+        glass_opacity: 0.2
+        pointer_sensitivity: 0.1
+        natural_scroll: true
+    }
+    "desktop/pipewire": {
+        eq_target: alsa_output.usb-Logitech_PRO_X_2_LIGHTSPEED_0000000000000000-00.analog-stereo
+    }
+    "programming/task": {
+        sync_url: "https://tasks.lsck0.dev"
+    }
+    "desktop/quickshell": {
+        fx_glow: 0.22
+    }
+}

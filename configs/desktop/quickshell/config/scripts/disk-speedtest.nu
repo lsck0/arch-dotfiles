@@ -10,7 +10,7 @@ const BYTES_PER_MB = 1_000_000
 const STAT_FIELD = {read: 2, write: 6}
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join lib shell.nu) [jobs-stop json-emit json-fail]
+use ($HERE | path join lib shell.nu) [dir-create jobs-stop json-emit json-fail xdg-path]
 
 def disk-root [dev: string]: nothing -> string {
     let slave = glob $"/sys/class/block/($dev)/slaves/*" | sort | get --optional 0
@@ -95,8 +95,8 @@ def main [target_dir?: path] {
         exit 2
     }
 
-    let target = $target_dir | default ($env.XDG_CACHE_HOME? | default --empty ($nu.home-dir | path join .cache) | path join quickshell) | path expand
-    mkdir $target
+    let target = $target_dir | default (xdg-path cache quickshell) | path expand
+    dir-create $target
 
     let run_dir = mktemp --directory --tmpdir-path $target disk-speedtest-XXXXXX
     let chunk = mktemp --tmpdir-path /dev/shm --suffix .src quickshell-disk-speedtest-XXXXXX

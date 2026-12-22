@@ -1,5 +1,7 @@
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hooks-merge]
+use ../../core/wallust/scripts/editor.nu [editor-roles]
+use ../../core/wallust/scripts/palette.nu [palette-rgb]
 
 # after idle-guards: hooks go in once its agent-guard exists; as an input, the guard appearing re-plans them
 export const meta = {
@@ -8,6 +10,7 @@ export const meta = {
     inputs: [$AGENT_GUARD_INPUT]
 }
 
+const THEME = "wallust"
 # a tool approved at a prompt resumes the turn without BeforeAgent, so AfterTool re-arms (BeforeTool is rtk's)
 const GUARD_EVENTS = {BeforeAgent: turn-start, AfterTool: turn-start, AfterAgent: turn-end, Notification: turn-end, SessionEnd: turn-end}
 
@@ -34,4 +37,25 @@ export def link [cfg: record] {
         (json-set [privacy usageStatisticsEnabled] false)
         (json-set [telemetry enabled] false)
     ] ++ (guard-hooks $settings))
+}
+
+# A custom theme from the palette in gemini's own theme.json, kept out of settings.json; read when a session starts.
+export def theme [cfg: record, wallpaper: string] {
+    let p = palette-rgb gemini-cli
+    if $p == null { return [] }
+
+    let r = $p | editor-roles $p.bg
+    let theme = {
+        name: $THEME, type: custom
+        background: {primary: $r.bg, diff: {added: $r.diff_add, removed: $r.diff_delete}}
+        text: {primary: $r.fg, secondary: $r.comment, link: $r.info, accent: $r.keyword}
+        border: {default: $r.border}
+        status: {success: $r.ok, warning: $r.warn, error: $r.error}
+        ui: {comment: $r.comment, symbol: $r.builtin, active: $r.info, focus: $r.ok, gradient: [$r.function $r.keyword $r.string]}
+    }
+
+    [
+        (file-text (xdg config gemini theme.json) $"($theme | to json --indent 2)\n" --generated)
+        (json-merge ($nu.home-dir | path join .gemini settings.json) [(json-set [ui theme] $THEME)])
+    ]
 }

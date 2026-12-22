@@ -3,7 +3,7 @@ cursorSize=30
 cursorTheme=BreezeX-RosePine-Linux
 
 [Libinput][Defaults][Pointer]
-NaturalScroll=true
+NaturalScroll=false
 
 [Libinput][Defaults][Touchpad]
 NaturalScroll=true

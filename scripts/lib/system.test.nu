@@ -164,6 +164,7 @@ def acts-on-cases [repo: path]: nothing -> nothing {
         ["root's entry" [scripts/lib/system-apply.nu] [scripts/lib/system-apply.nu]]
         ["a migration" [migrations/0001-x.nu] [migrations/0001-x.nu]]
         ["a platform" [platforms/pc.nuon] [platforms/pc.nuon]]
+        ["a profile, its option values user-only" [profiles/x.nuon profiles/x.options.nuon] [profiles/x.nuon]]
         ["outside the copy" [FEATURES.md mirror/packages.txt] []]
         ["a user-only .nu a root-run module imports" [configs/desktop/shared/lib.nu configs/desktop/shared/mod.nu] [configs/desktop/shared/lib.nu]]
         ["a user-only .nu root's lib imports, transitively" [configs/desktop/shared/deep.nu] [configs/desktop/shared/deep.nu]]

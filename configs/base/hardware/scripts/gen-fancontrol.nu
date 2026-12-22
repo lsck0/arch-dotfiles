@@ -4,7 +4,7 @@
 const SYS = "/sys"
 const HWMON = $"($SYS)/class/hwmon"
 export const BOARD_NAME_FILE = $"($SYS)/class/dmi/id/board_name"
-const CONFIG = "/etc/fancontrol"
+export const CONFIG = "/etc/fancontrol"
 export const BOARD = "X870E AORUS ELITE WIFI7"
 const INTERVAL_S = 5
 # Tctl jumps 15C within seconds on any burst; averaging 4 readings (20 s) keeps the fans from chasing it
@@ -48,9 +48,6 @@ def main []: nothing -> nothing {
 
     let every = {|value| $pwms | each { $"($it87)/($in)=($value)" } | str join " " }
     let devpath = {|h| $"($HWMON)/($h)/device" | path expand | str replace $"($SYS)/" "" }
-
-    let original = $"($CONFIG).pre-dotfiles"
-    if ($CONFIG | path exists) and not ($original | path exists) { ^cp -a $CONFIG $original }
 
     [
         "# managed by arch-dotfiles/hardware; regenerated each boot by fancontrol-gen.service"

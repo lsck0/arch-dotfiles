@@ -1,5 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../../../scripts/lib/shell.nu) [dir-create xdg-path]
+
 const CONFIG_RELATIVE = "obs-studio/plugin_config/obs-websocket/config.json"
 const PORT_DEFAULT = 4455
 const SUBSCRIPTIONS = 0b1001101
@@ -43,7 +46,7 @@ const ERROR_CLOSED = "connection closed"
 const ERROR_EXITING = "obs exiting"
 
 export def config-read []: nothing -> any {
-    let path = $env.XDG_CONFIG_HOME? | default ($nu.home-dir | path join .config) | path join $CONFIG_RELATIVE
+    let path = xdg-path config $CONFIG_RELATIVE
     let config = try { open $path } catch { return null }
     if $config.server_enabled? != true { return null }
     {port: ($config.server_port? | default $PORT_DEFAULT), password: ($config.server_password? | default "")}
@@ -75,20 +78,33 @@ export def request [socket: int, type: string, data: record = {}]: nothing -> an
     }
 }
 
+# Binding 127.0.0.1:<port> fails while obs listens there: a probe that forks nothing and spawns no websocat.
+def port-listening [port: int]: nothing -> bool { try { port $port $port | ignore; false } catch { true } }
+
 export def socket-open [port: int]: nothing -> int {
     # a reply or close left over from the previous session would be read as this one's
     while (try { job recv --tag $TAG_SOCKET --timeout 0sec; true } catch { false }) { }
     job spawn {
         try {
-            generate {|_| {out: (job recv), next: 0}} 0 | to text
+            # null ends the stream: the thread feeding websocat's stdin outlives websocat, blocked in job recv
+            generate {|_| let message = job recv; if $message == null { {} } else { {out: $message, next: 0} } } 0
+            | to text
             | ^websocat --text --exit-on-eof $"ws://127.0.0.1:($port)" e> /dev/null
             | lines | each {|line|
                 let message = $line | from json
                 $message | job send --tag (if $message.op == $OP_EVENT { $TAG_EVENT } else { $TAG_SOCKET }) $MAIN_JOB
             } | ignore
         }
+        try { null | job send (job id) }
         {op: null} | job send --tag $TAG_SOCKET $MAIN_JOB
     }
+}
+
+# The feeder thread ends on the null; job kill alone leaves it blocked in job recv.
+export def socket-close [socket: any]: nothing -> nothing {
+    if $socket == null { return }
+    try { null | job send $socket }
+    try { job kill $socket }
 }
 
 export def socket-identify [socket: int, password: string]: nothing -> nothing {
@@ -113,9 +129,9 @@ export def socket-identify [socket: int, password: string]: nothing -> nothing {
 # An identified socket, null while obs-websocket is disabled, away or refuses it.
 export def obs-connect []: nothing -> any {
     let config = config-read
-    if $config == null { return null }
+    if $config == null or not (port-listening $config.port) { return null }
     let socket = socket-open $config.port
-    try { socket-identify $socket $config.password; $socket } catch { try { job kill $socket }; null }
+    try { socket-identify $socket $config.password; $socket } catch { socket-close $socket; null }
 }
 
 def round-to [digits: int]: any -> float { default 0 | into float | math round --precision $digits }
@@ -219,7 +235,7 @@ def command-apply [socket: int, line: string]: nothing -> bool {
 }
 
 def restore-path []: nothing -> path {
-    $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join $RESTORE_RELATIVE
+    xdg-path state $RESTORE_RELATIVE
 }
 
 # Moves a VirtualCam recording to Recording first; obs refuses while an output runs, the snapshot carries that error.
@@ -235,7 +251,7 @@ def recording-profile [socket: int]: nothing -> nothing {
     }
 
     let path = restore-path
-    mkdir ($path | path dirname)
+    dir-create ($path | path dirname)
 
     $PROFILE_VIRTUALCAM | save -f $path
 }
@@ -278,8 +294,9 @@ def main [] {
             continue
         }
 
-        let socket = socket-open $config.port
+        let socket = if (port-listening $config.port) { socket-open $config.port }
         let failure = try {
+            if $socket == null { error make {msg: $ERROR_CLOSED} }
             socket-identify $socket $config.password
             $backoff = $RECONNECT_MIN
             # a recording that stopped while no run was connected, obs closing included
@@ -313,7 +330,7 @@ def main [] {
                 }
             }
         } catch {|error| $error.msg }
-        try { job kill $socket }
+        socket-close $socket
         # obs closing or not listening yet is no fault
         let state = if $failure in [$ERROR_CLOSED $ERROR_EXITING] { {connected: false} } else {
             {connected: false, error: ($failure | str substring 0..<$ERROR_LENGTH_MAX)}

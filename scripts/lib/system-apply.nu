@@ -2,7 +2,7 @@
 # Root's one entry: re-execs under one flock and interruptible.sh, only from the root-owned copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run files-under group-exists save-atomic file-lines ADMIN_GROUP]
+use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EMPTY_SKEL EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run files-under group-exists save-atomic file-lines ADMIN_GROUP]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
 use options.nu [ROOT_OPTIONS_DIR option-target-parse option-store-check options-file-set]
 use platform.nu [platform-load platform-target platform-update]
@@ -13,7 +13,7 @@ use migrate.nu [migrations-run]
 use system.nu [system-unpack system-secrets secrets-digest bootstrap-const signature-signer ENTRY FINGERPRINT_VALUE SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
 use cli.nu [supervise self-argv crash-capture crash-retire]
 use cause.nu [cause-from-output cause-text failure-line argv-text]
-use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant]
+use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant profile-copy]
 use ../../platforms/homelab.nu [HOMELAB]
 use homelab.nu [LSCK0_SECTION LSCK0_DB_URL LSCK0_PROBE_TIMEOUT_S]
 
@@ -26,6 +26,7 @@ const DOWNLOAD_BACKOFF_STEP = 5sec
 const DOWNLOAD_BACKOFF_MAX = 1min
 const DOWNLOAD_ERRORS = '(?i)failed retrieving file|failed to retrieve some files|failed to synchronize|could not resolve|returned error: (403|429|5\d\d)|timed? ?out|too slow|connection (refused|reset)|could not connect|network is unreachable'
 const PACMAN_LOCK = "/var/lib/pacman/db.lck"
+const PACMAN_KEYRING = "/etc/pacman.d/gnupg/pubring.gpg"
 const PACMAN_CONF = "/etc/pacman.conf"
 const ADDUSER_BIN = "/usr/local/bin/adduser-dotfiles"
 # root's sudo re-exec, then `--profile p` or `--profile=p` as adduser's second positional; other argv passes as is
@@ -385,7 +386,9 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     failures-begin $FAILURES
     # the install stage runs base/pacman's verb, so root's state is migrated before it, as config does
     migrations-run $repo system | ignore
-    ^pacman-key --init
+    # --init only for a lost keyring; --populate always, as --init writes pubring.gpg first and an interrupted stage
+    # would otherwise leave a keyring that never gets archlinux's keys
+    if not ($PACMAN_KEYRING | path exists) { ^pacman-key --init }
     ^pacman-key --populate archlinux
     let offline = (which nm-online | is-not-empty) and not (try { ^nm-online $"--timeout=($OFFLINE_WAIT_S)"; true } catch { false })
     if $offline { log-warn $"still offline after ($OFFLINE_WAIT_S)s" }
@@ -593,7 +596,7 @@ def "main adduser" [name: string, profile?: string]: nothing -> nothing {
         error make {msg: $"($name) is a system account, not a login to add"}
     }
 
-    if $existing.exit_code != 0 { ^useradd -m -s /usr/bin/zsh $name }
+    if $existing.exit_code != 0 { ^useradd -m --skel $EMPTY_SKEL -s /usr/bin/zsh $name }
     if (^passwd -S $name | split row " " | get 1) != "P" { ^passwd $name }
     let home = ^getent passwd $name | split row ":" | get 5
     let checkout = $home | path join projects arch-dotfiles
@@ -615,8 +618,9 @@ def "main adduser" [name: string, profile?: string]: nothing -> nothing {
 
     let live = $home | path join .config dotfiles profile.nuon
 
+    # from root's copy, written as the login: its checkout and home are its own to swap a path in
     if $picked != $PROFILE_CUSTOM and not ($live | path exists) {
-        ^runuser -u $name -- install -Dm644 (profile-file $checkout $picked) $live
+        profile-copy $repo $picked | ^runuser -u $name -- install -Dm644 /dev/stdin $live
     }
 
     # root's copy: the login can write its own checkout

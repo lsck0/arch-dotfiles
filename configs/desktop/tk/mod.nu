@@ -47,7 +47,7 @@ export def theme [cfg: record, wallpaper: string] {
     let roles = $p | editor-roles $p.bg
     let tk = {bg: $roles.bg, fg: $roles.fg, selection: $roles.selection, dim: $roles.comment, accent: $roles.info}
     let file = xdg cache $RESOURCES
-    let then = if (process-running Xwayland) { [xrdb -nocpp -merge $file] } else { [] }
+    let then = xrdb-merge-then $file
     let idlerc = xdg config idlerc
 
     [

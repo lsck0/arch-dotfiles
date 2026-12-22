@@ -1,7 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # spotify's CEF ignores --ozone-platform-hint=auto and lands on XWayland at 1x, so the platform is named outright
 
-use spotify-reload.nu [DEVTOOLS_PORT]
 use ../../../../scripts/lib/state.nu [xdg file-trim process-running]
 
 const STOCK = "/usr/bin/spotify"
@@ -27,7 +26,7 @@ def loudness-merge []: nothing -> nothing {
 
 def --wrapped main [...args]: nothing -> nothing {
     loudness-merge
-    let flags = [$"--remote-debugging-port=($DEVTOOLS_PORT)"] ++ (if ($env.WAYLAND_DISPLAY? | is-not-empty) { $WAYLAND_FLAGS } else { [] })
+    let flags = if ($env.WAYLAND_DISPLAY? | is-not-empty) { $WAYLAND_FLAGS } else { [] }
     let copy = xdg data spotify-patched spotify
 
     if ($copy | path exists) {

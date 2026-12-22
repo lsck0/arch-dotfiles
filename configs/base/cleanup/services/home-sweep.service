@@ -1,5 +1,5 @@
 [Unit]
-Description=Sweep accumulated app logs and the uv cache in the home directory
+Description=Sweep accumulated app logs, stale fluxer bundles and the uv cache in the home directory
 
 [Service]
 Type=oneshot

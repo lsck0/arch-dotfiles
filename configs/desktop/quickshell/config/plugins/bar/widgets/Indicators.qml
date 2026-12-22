@@ -5,7 +5,7 @@ import qs.Ui
 BarWidget {
   id: root
   moduleName: "indicators"
-  barPriority: 60
+  barPriority: 92
 
   implicitWidth: row.implicitWidth
 
@@ -14,7 +14,7 @@ BarWidget {
     anchors.centerIn: parent
 
     Repeater {
-      model: ["Recording.qml", "Camera.qml", "StayAwake.qml"]
+      model: ["Recording.qml", "ScreenShare.qml", "Camera.qml", "Microphone.qml", "StayAwake.qml"]
 
       Loader {
         id: slot

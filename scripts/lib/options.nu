@@ -2,7 +2,9 @@
 
 use state.nu [save-atomic]
 
-const SPEC_KEYS = [type default doc label group choices choice_labels ordered pattern min max step apply scope toggle]
+const SPEC_KEYS = [type default doc label group choices choice_labels ordered pattern min max step apply scope toggle editor]
+# the settings window's editors an option asks for: monitors (a field row per connected output), outputs (a choice of them)
+const OPTION_EDITORS = [monitors outputs]
 const SPEC_REQUIRED = [type default doc]
 const OPTION_APPLY = [live relink relogin reboot]
 const OPTION_SCOPE = [machine user]
@@ -11,12 +13,73 @@ const OPTION_SCOPE_DEFAULT = "machine"
 export const OPTION_ENABLE = "enable"
 # a machine without a platform of its own keeps its platform and options files here, root's
 export const ROOT_OPTIONS_DIR = "/etc/dotfiles/"
+# a platform's or profile's option values sit beside its file: <name>.nuon has <name>.options.nuon
+const OPTIONS_SUFFIX = ".options.nuon"
+
+# The options file beside a platform or profile file.
+export def options-file-beside [file: path]: nothing -> path {
+    let p = $file | path parse
+    $p.parent | path join $"($p.stem)($OPTIONS_SUFFIX)"
+}
+
+# A dir's options files, sorted.
+export def options-files [dir: path]: nothing -> list<path> {
+    glob ($dir | path join $"*($OPTIONS_SUFFIX)") | sort
+}
+
+# The platform or profile file an options file sits beside.
+export def options-owner [file: path]: nothing -> path {
+    $"($file | str substring 0..<(($file | str length) - ($OPTIONS_SUFFIX | str length))).nuon"
+}
+
+# A dir's *.nuon files, their options files left out, sorted.
+export def nuon-files-without-options [dir: path]: nothing -> list<path> {
+    glob ($dir | path join *.nuon) | where not ($it | str ends-with $OPTIONS_SUFFIX) | sort
+}
 # what dot set names an option: its module, then the key after the last dot
 export const OPTION_TARGET = '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$'
 const NUON_INDENT = 4
 const NUON_QUOTES = ['"' "'"]
 const NUON_OPEN = ["{" "["]
 const NUON_CLOSE = ["}" "]"]
+# no string value holds one: a newline or other control character would start a line or section of its own in the
+# ini, conf or env file the value lands in
+const OPTION_TEXT_CONTROL = '[\x00-\x1f\x7f]'
+const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
+const OPTION_INT_BOUNDS = [-9223372036854775808 9223372036854775807]
+# nan and inf too, so the check names them as no finite number
+const OPTION_FLOAT_TEXT = '^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|^[-+]?inf$|^(?i:nan)$'
+
+# A dot set value as typed, read as spec's type before any other reading: a string takes the text itself (a quoted one
+# unquoted), int and float their digits (a negative too), a bool true or false; any other type nuon, then json. Text
+# that is no value of the type comes back unchanged, so the type check names it; an int past 64 bits is refused here.
+export def option-value-parse [spec: record, text: any]: nothing -> any {
+    let type = $spec.type | str trim --right --char "?"
+    if ($text | describe) != "string" { return (if $type == "float" and ($text | describe) == "int" { $text | into float } else { $text }) }
+    if ($spec.type | str ends-with "?") and $text == "null" { return null }
+
+    match $type {
+        "string" | "path" => {
+            let quoted = ($text | str substring 0..0) in $NUON_QUOTES
+            # json too: the settings window quotes by JSON.stringify, whose \u0001 nuon does not read
+            let unquoted = if $quoted { try { $text | from nuon } catch { try { $text | from json } catch { null } } }
+            if ($unquoted | describe) == "string" { $unquoted } else { $text }
+        }
+        "int" if $text =~ $OPTION_INT_TEXT => {
+            # into int saturates at the 64-bit bounds: one landing there from other digits did not fit
+            let value = $text | into int
+            let digits = $text | str replace --regex '^\+' '' | str replace --regex '^(-?)0+([0-9])' '$1$2'
+            if $value in $OPTION_INT_BOUNDS and ($value | into string) != $digits {
+                error make {msg: $"($text) does not fit a 64-bit int"}
+            }
+            $value
+        }
+        "float" if $text =~ $OPTION_FLOAT_TEXT => ($text | into float)
+        "bool" if $text in ["true" "false"] => ($text == "true")
+        "int" | "float" | "bool" => $text
+        _ => (try { $text | from nuon } catch { try { $text | from json } catch { $text } })
+    }
+}
 
 # Whether value fits a spec type; a trailing ? admits null, an int passes as float, a string as path.
 def option-type-ok [type: string, value: any]: nothing -> bool {
@@ -46,6 +109,7 @@ def spec-errors [module: record, name: string, spec: record]: nothing -> list<st
         (if $spec.scope not-in $OPTION_SCOPE { $"($where): scope ($spec.scope) is not one of ($OPTION_SCOPE | str join ', ')" })
         # dot set applies a live option through the apply verb or the toggle; with neither it changes nothing
         (if $spec.apply == "live" and "apply" not-in $module.native { $"($where): apply live needs an apply verb" })
+        (if ($spec.editor? | default "monitors") not-in $OPTION_EDITORS { $"($where): editor ($spec.editor) is not one of ($OPTION_EDITORS | str join ', ')" })
     ] | compact
 
     # a label names a choice the settings window shows by it, so one for no choice is a typo
@@ -63,6 +127,15 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
 
     if not (option-type-ok $spec.type $value) {
         return [$"($where): ($value | to nuon) is ($value | describe), wants ($spec.type)"]
+    }
+
+    # NaN and inf pass every range check, each comparison false; x - x is 0 only for a finite x
+    let scalars = if ($value | describe) =~ '^list<(string|int|float)>' { $value } else { [$value] }
+    if ($scalars | any {|v| ($v | describe) == "float" and ($v - $v) != 0.0 }) { return [$"($where): ($value | to nuon) is no finite number"] }
+
+    if ($scalars | any {|v| ($v | describe) == "string" and $v =~ $OPTION_TEXT_CONTROL }) {
+        # json escapes the character nuon would print as it is
+        return [$"($where): ($value | to json --raw) holds a newline or other control character"]
     }
 
     let choices = $spec.choices? | default []

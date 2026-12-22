@@ -20,6 +20,8 @@ const NETNS_IFACE = "wg-protonvpn"
 const PORTAL_FILE = "/etc/NetworkManager/portal-seconds"
 const PORTAL_S = 300
 const PORTAL_UNIT = "persona-portal"
+# portal-end's saved link domains, as json
+const PORTAL_DOMAINS_ENV = "PERSONA_PORTAL_DOMAINS"
 const IFNAME = '^[A-Za-z0-9_.-]{1,15}$'
 
 def policy []: nothing -> string {
@@ -167,9 +169,11 @@ def portal [iface: string]: nothing -> nothing {
     }
 
     let domains = link-domains $iface
-    let back = [--quiet --collect $"--unit=($PORTAL_UNIT)-($iface)" $"--on-active=($seconds)s" $SELF $iface portal-end]
+    # the domains are dhcp's words: an env var carries them, as nu would evaluate a "--flag=(expr)" one in argv
+    let saved = $"($PORTAL_DOMAINS_ENV)=($domains | to json --raw)"
+    let back = [--quiet --collect $"--unit=($PORTAL_UNIT)-($iface)" $"--on-active=($seconds)s" --setenv $saved $SELF $iface portal-end]
 
-    if not (ok systemd-run ...$back ...$domains) {
+    if not (ok systemd-run ...$back) {
         if $egress { ok nft delete element inet fw_egress portal $"{ ($iface) }" | ignore }
         print --stderr $"portal: could not schedule its end for ($iface)"
         exit 1
@@ -269,12 +273,15 @@ def tor-arrived [policy: string]: nothing -> nothing {
     portmaster-on $policy
 }
 
-def main [iface: string = "", action: string = "", ...domains: string]: nothing -> nothing {
+def main [iface: string = "", action: string = ""]: nothing -> nothing {
     let policy = policy
 
     if $iface == $VPN_IFACE or $env.VPN_IP_IFACE? == $VPN_IFACE { return (vpn-event $policy $action) }
     if $iface == $WG_IFACE { return (wg-event $policy $action) }
-    if $action == portal-end { return (portal-end $policy $iface $domains) }
+    if $action == portal-end {
+        let domains = $env | get --optional $PORTAL_DOMAINS_ENV | default "[]" | from json
+        return (portal-end $policy $iface $domains)
+    }
     if $action == tor-arrived { return (tor-arrived $policy) }
 
     # toggle-firewall's way back to portmaster, decided here like on every link event

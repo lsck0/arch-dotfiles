@@ -1,6 +1,9 @@
 #version 300 es
 // @label Colorblind simulation
+// @doc Shows the screen as a colour-blind eye sees it
+// @cost scanout
 // @variants deuteranopia protanopia tritanopia
+// @tool
 
 precision highp float;
 in vec2 v_texcoord;

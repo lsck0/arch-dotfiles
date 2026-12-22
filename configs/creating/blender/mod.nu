@@ -1,5 +1,7 @@
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
+use ../../core/wallust/scripts/editor.nu [editor-roles]
+use ../../core/wallust/scripts/palette.nu [palette-rgb]
 
 export const meta = {packages: {pacman: [blender uv]}}
 
@@ -18,6 +20,7 @@ const INSTALL_FLAGS = ["--compile-bytecode" "--managed-python" "--python" "3.13"
 const HERE = path self .
 const CONSTRAINTS = $HERE | path join config constraints.txt
 const PREFS_SCRIPT = $HERE | path join scripts mcp-prefs.py
+const THEME_SCRIPT = $HERE | path join scripts theme.py
 const OPENAL_NOISE = "[ALSOFT]"
 # the comfy_generate extension: the Generate sidebar over llm/comfyui's comfy-gen
 const GENERATE = "comfy_generate"
@@ -89,14 +92,12 @@ def extension-install [source: path, id: string]: nothing -> nothing {
     if $extensions == null { error make {msg: "blender: no user extensions dir"} }
     let installed = $extensions | path join user_default $id
     if (^diff -rq -x __pycache__ -x '.*' $source $installed | complete).exit_code == 0 { return }
-    let tmp = mktemp --directory
-    let zip = $tmp | path join $"($id).zip"
 
-    try {
+    tmp-dir-run {|tmp|
+        let zip = $tmp | path join $"($id).zip"
         blender-run [-c extension build --source-dir $source --output-filepath $zip]
         blender-run [-c extension install-file -r user_default $zip]
-        rm --recursive $tmp
-    } catch {|e| rm --recursive --force $tmp; error make $e }
+    }
 }
 
 export def addon-install []: nothing -> nothing {
@@ -117,4 +118,21 @@ export def generate-install []: nothing -> nothing {
     )
 
     blender-run [-b --python-exit-code 1 --python-expr $enable]
+}
+
+# The palette's theme, built from blender's stock one of its mode and saved into the preferences; read when blender
+# starts. A blender left open saves its preferences on quit only once they were changed in it.
+export def theme [cfg: record, wallpaper: string] {
+    let p = palette-rgb blender
+    if $p == null or not (command-exists blender) { return [] }
+
+    let roles = $p | editor-roles $p.bg
+    let palette = {light: $roles.light, bg: $roles.bg, fg: $roles.fg, accent: $roles.info, accent_text: $roles.accent_text}
+    | to json --raw
+
+    [(step theme-install $palette --key $"($palette) (open --raw $THEME_SCRIPT | hash sha256) (user-version)")]
+}
+
+export def theme-install [palette: string]: nothing -> nothing {
+    with-env {BLENDER_THEME_PALETTE: $palette} { blender-run [-b --python-exit-code 1 --python $THEME_SCRIPT] }
 }

@@ -104,10 +104,11 @@ export def link [cfg: record] {
 export def system [cfg: record] {
     [
         (devtools-guard ollama $OLLAMA_PORT --backend $BACKEND_PORT --backend-user $BACKEND_USER)
-        (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min})
+        (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min, BACKEND_PORT: $BACKEND_PORT})
         (unit-sandbox ollama-proxy.service)
-        (unit-file services/ollama.socket --enable --now)
-        ([services/listen.conf services/hardening.conf services/gpu.conf services/log-filter.conf]
+        (unit-file services/ollama.socket --values {PORT: $OLLAMA_PORT} --enable --now)
+        (dropin ollama.service services/listen.conf --values {BACKEND_PORT: $BACKEND_PORT} --then $RESTART)
+        ([services/hardening.conf services/gpu.conf services/log-filter.conf]
             | each { dropin ollama.service $in --then $RESTART })
         (dropin ollama.service services/perf.conf --values {GPU_OVERHEAD: (gpu-overhead $cfg), PARALLEL: $cfg.parallel}
             --then $RESTART)

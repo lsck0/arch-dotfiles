@@ -31,15 +31,11 @@ const HOOK = "/usr/share/doc/timew/ext/on-modify.timewarrior"
 const SYNC_RC = ".config/task/sync.taskrc"
 # CALENDAR_FEED (the homelab calendar feed dir), read by task-calendar.nu
 const CALENDAR_ENV = ".config/task/calendar.env"
-const UDA = ($nu.home-dir | path join .config bugwarrior uda.taskrc)
+# config/taskrc's include of programming/bugwarrior's UDAs
+export const UDA = ($nu.home-dir | path join .config bugwarrior uda.taskrc)
 
 def secret-read [file: path]: nothing -> string {
     open --raw $file | str trim --right
-}
-
-# The live file as it is, empty when there is none: what a config keeps while its secrets are locked.
-def file-kept [file: path]: nothing -> string {
-    if ($file | path exists) { open --raw $file } else { "" }
 }
 
 # Taskwarrior refuses a missing include, so the file always exists.
@@ -57,13 +53,13 @@ def sync-text [cfg: record]: nothing -> string {
         ] | to text
     } else {
         if (profile-has secrets) { log-warn $"task: no readable ($id | path relative-to $env.DOTFILES) or ($secret | path relative-to $env.DOTFILES), keeping the sync config as it is" }
-        file-kept ($nu.home-dir | path join $SYNC_RC)
+        file-raw ($nu.home-dir | path join $SYNC_RC)
     }
 }
 
 def calendar-text []: nothing -> string {
     let env_file = secret-path keys calendar desktop.env
-    if (secret-is-plaintext $env_file) { open --raw $env_file } else { file-kept ($nu.home-dir | path join $CALENDAR_ENV) }
+    if (secret-is-plaintext $env_file) { open --raw $env_file } else { file-raw ($nu.home-dir | path join $CALENDAR_ENV) }
 }
 
 export def link [cfg: record] {

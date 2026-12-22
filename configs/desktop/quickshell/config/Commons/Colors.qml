@@ -17,40 +17,32 @@ QtObject {
   property color textDim: "#858582"
   property color accent2: "#ffb454"
   property color urgent: "#f07178"
-  // urgent conditioned for text; strokes and fills keep plain urgent at its 3:1
-  readonly property color urgentText: textFor(urgent)
   property color muted: "#565b66"
   readonly property color surface: surfaceOf(background, surfaceLift)
   readonly property real surfaceLift: 0.04
-  readonly property real semanticTint: 0.15
-  readonly property color warn: readable(Qt.tint(warnBase, Util.alpha(accent, semanticTint)))
-  readonly property color ok: readable(Qt.tint(okBase, Util.alpha(accent, semanticTint)))
-  readonly property color severe: readable(Qt.tint(severeBase, Util.alpha(accent, semanticTint)))
-  // warn and ok conditioned for text; gauges and glyphs keep the 3:1 warn and ok
-  readonly property color warnText: textFor(warn)
-  readonly property color okText: textFor(ok)
+  // the one semantic scale, palette.nu's SEMANTIC_HUES through Palette.js: ok, warn, severe, urgent, plus live (on
+  // air) and capturing (a recording or capture running); strokes, dots and tints at Theme.values.semanticContrast
+  property color ok: "#3fb950"
+  property color warn: "#e6a23c"
+  property color severe: "#e8703a"
+  property color live: "#e5534b"
+  readonly property color capturing: severe
+  // the text forms at Theme.values.textContrast; warn and ok stay apart from urgent in lightness, not by hue alone
+  property color urgentText: "#f07178"
+  property color warnText: "#e6a23c"
+  property color okText: "#3fb950"
+  readonly property color capturingText: textFor(capturing)
   // accent2 is held at accent2Contrast for strokes and glows; this is its text form
   readonly property color accent2Text: textFor(accent2)
-  readonly property color warnBase: "#e8c317"
-  readonly property color okBase: "#23a55a"
-  readonly property color severeBase: "#e67e22"
   readonly property color liveBase: "#c0392b"
-  readonly property var rampStops: [0, 0.5, 0.75, 1]
   readonly property real urgentMinApart: Palette.URGENT_APART_MIN_DEG
   readonly property real urgentMaxTurn: 20
   readonly property real accent2Contrast: Palette.ACCENT2_RATIO
   property bool animatePalette: false
   // the roles colors.json sets, each fading on a change
-  readonly property var paletteRoles: ["background", "foreground", "accent", "accentText", "textDim", "accent2", "urgent", "muted"]
-  component SemanticTokens: QtObject {
-    id: semanticColors
-    // strokes, dots and tints at semanticContrast like warn and ok; a label takes textFor or textOnFill of them
-    property color live: root.readable(root.liveBase)
-    property color recording: root.readable(root.severeBase)
-    property color warn: root.warn
-    property color speaking: root.readable(root.okBase)
-  }
-  readonly property SemanticTokens semantic: SemanticTokens {}
+  readonly property var paletteRoles: ["background", "foreground", "accent", "accentText", "textDim", "accent2", "urgent",
+    "muted", "ok", "warn", "severe", "live", "urgentText", "warnText", "okText"]
+  readonly property var alertColors: [warn, warnText, severe, urgent, urgentText]
 
   readonly property color scrim: Util.alpha(root.background, Style.translucency.scrim)
   readonly property color edge: Util.alpha(root.foreground, Style.surface.edgeAlpha)
@@ -111,24 +103,9 @@ QtObject {
 
   signal paletteSynced(var p)
 
-  function ramp(t) {
-    var stops = [accent, warn, severe, urgent]
-    var x = Math.max(0, Math.min(1, Number(t) || 0))
-
-    for (let i = 1; i < rampStops.length; i++) {
-      if (x <= rampStops[i]) {
-        const f = (x - rampStops[i - 1]) / (rampStops[i] - rampStops[i - 1])
-        const a = stops[i - 1], b = stops[i]
-        return Qt.rgba(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1)
-      }
-    }
-
-    return urgent
-  }
-
-  function readable(c) {
-    var out = Palette.readableOn([background.r, background.g, background.b], [c.r, c.g, c.b], Theme.values.semanticContrast)
-    return Qt.rgba(out[0], out[1], out[2], 1)
+  // " !" after a value tinted warn, severe or urgent: the scale read without colour
+  function alertMark(c) {
+    return alertColors.some(a => Qt.colorEqual(a, c)) ? " !" : ""
   }
 
   // c conditioned for text like accentText: readable at Theme.values.textContrast on background and surface
@@ -165,7 +142,7 @@ QtObject {
   function conditionPalette(raw) {
     var parsed = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {})
     var hex = {}
-    for (const role of ["background", "foreground", "accent", "accent2", "urgent", "muted"]) hex[role] = Palette.rgbToHex([root[role].r, root[role].g, root[role].b], "#")
+    for (const role of ["background", "foreground", "accent", "urgent", "muted"]) hex[role] = Palette.rgbToHex([root[role].r, root[role].g, root[role].b], "#")
     var p = Palette.conditionPalette(parsed, hex, Object.assign({}, Theme.values, {
       "urgentRed": Palette.rgbToHex([root.liveBase.r, root.liveBase.g, root.liveBase.b], "#"),
       "accent2Contrast": root.accent2Contrast,
@@ -227,4 +204,11 @@ QtObject {
   Behavior on accent2 { enabled: root.paletteFades; PaletteFade {} }
   Behavior on urgent { enabled: root.paletteFades; PaletteFade {} }
   Behavior on muted { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on ok { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on warn { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on severe { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on live { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on urgentText { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on warnText { enabled: root.paletteFades; PaletteFade {} }
+  Behavior on okText { enabled: root.paletteFades; PaletteFade {} }
 }

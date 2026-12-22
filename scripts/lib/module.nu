@@ -7,10 +7,11 @@ export use json.nu [json-set json-delete]
 export use secrets.nu [secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
 use proc.nu [succeeds]
-use state.nu [nu-bin flag LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
+use state.nu [nu-bin flag layer-system LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
 # what a module may read of the engine's state, and the text and file primitives
-export use state.nu [xdg command-exists home python-minor open-or-empty tmp-dir-run cache-dir env-file-load file-trim file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE]
+export use state.nu [dir-create xdg command-exists home python-minor open-or-empty tmp-dir-run cache-dir env-file-load file-trim file-raw file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE save-atomic]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
+export use preserve.nu [preserve-once]
 
 export const DECL_KEYS = [kind target source content mode generated inplace edits state now argv creates key done undo requires then network timeout]
 export const DECL_KINDS = [file link json ini unit exec step unreadable]
@@ -50,6 +51,17 @@ def decl [kind: string, target: string, fields: record]: nothing -> record {
     } | merge $fields
 }
 
+# The --then merging an X resources file into the running Xwayland, none while no X display is reachable (a dot run
+# over ssh or from a unit without DISPLAY): hyprland_autostart.lua merges every wal/*.Xresources at the next login.
+export def xrdb-merge-then [file: path]: nothing -> list<string> {
+    if not (process-running Xwayland) { return [] }
+    if ($env.DISPLAY? | is-empty) {
+        log-debug $"($file | path basename): no X display here, merged into Xwayland at the next login"
+        return []
+    }
+    [xrdb -nocpp -merge $file]
+}
+
 # The X11 scale of the compositor this module reads (meta.reads): option, else its monitors', else form factor's.
 export def xwayland-scale-for [cfg: record]: nothing -> int {
     let form_factor = $env.FORM_FACTOR? | default ""
@@ -66,13 +78,9 @@ def module-path [file: path]: nothing -> path {
     $file | path expand --no-symlink
 }
 
-def layer-is-system []: nothing -> bool {
-    ($env.DOT_LAYER? | default user) == "system"
-}
-
 # systemctl's scope flag for the running layer.
 def layer-scope []: nothing -> string {
-    if (layer-is-system) { "--system" } else { "--user" }
+    if (layer-system) { "--system" } else { "--user" }
 }
 
 # key set to value, left out while value is empty.
@@ -82,7 +90,7 @@ def set-nonempty [key: string, value: any]: record -> record {
 
 # The systemd unit dir of the running layer: /etc/systemd/system for the system layer, else the user's.
 export def unit-dir []: nothing -> path {
-    if (layer-is-system) { "/etc/systemd/system" } else { xdg config systemd user }
+    if (layer-system) { "/etc/systemd/system" } else { xdg config systemd user }
 }
 
 # Copies src to dest as a managed file; --then runs once dest changed, or was removed once undeclared (a restart, a
@@ -187,7 +195,7 @@ export def sync-link [live: path, synced: path, who: string, --same]: nothing ->
     }
 
     rm --recursive --force $live   # absent, empty or identical to the synced copy, checked above
-    mkdir ($live | path dirname)
+    dir-create ($live | path dirname)
     ^ln -s $synced $live
 }
 
@@ -239,7 +247,8 @@ def mcp-gated [name: string]: any -> any {
     let headers = $spec.headers? | default {}
     let environment = $spec.env? | default {} | set-nonempty MCP_GATE_HEADERS (if ($headers | is-not-empty) { $headers | to json -r })
 
-    {type: stdio, command: python3, args: $args} | set-nonempty env $environment
+    # -I -S: no site-packages or user paths, the gate needs the standard library only and starts smaller
+    {type: stdio, command: python3, args: ([-I -S] ++ $args)} | set-nonempty env $environment
 }
 
 # A Claude Code server spec in another agent's form; null where that agent has no counterpart.
@@ -367,7 +376,7 @@ export def unit-file [src: path, --name: string, --values: record, --enable, --n
 
 # The udev rule stopping units on battery and starting them at the plug-in: <priority>-<name>-ac.rules, system only.
 export def ac-power-rules [name: string, ...units: string]: nothing -> record {
-    if not (layer-is-system) { error make {msg: $"ac-power-rules ($name): udev rules are system layer only"} }
+    if not (layer-system) { error make {msg: $"ac-power-rules ($name): udev rules are system layer only"} }
     let rule = {|online: int, verb: string| $"($AC_SUPPLY_MATCH), ATTR{online}==\"($online)\", RUN+=\"($AC_SYSTEMCTL) ($verb) ($units | str join ' ')\"" }
 
     let text = [
@@ -534,9 +543,12 @@ def fetch-key [pin: string, done: bool]: nothing -> string {
     $"($pin) (if $done { 'done' } else { 'due' })"
 }
 
+# group-system's sysusers.d file, for a step that must create the group before the module's then-hooks run.
+export def group-system-file [group: string]: nothing -> path { $"/etc/sysusers.d/dotfiles-($group).conf" }
+
 # A system group as a sysusers.d file, created by systemd-sysusers (native, idempotent); members: the logins put in it.
 export def group-system [group: string, ...members: string]: nothing -> record {
-    let file = $"/etc/sysusers.d/dotfiles-($group).conf"
+    let file = group-system-file $group
     # a package's own line (kismet's gid 315) stands: ours would sort first, win, and warn of the conflict each run
     let declare = if (group-packaged $group) { [] } else { [$"g ($group) -"] }
     let lines = $declare ++ ($members | each { $"m ($in) ($group)" })
@@ -568,7 +580,7 @@ export def group-admins [group: string]: nothing -> record {
 # Runs script as a user oneshot whenever a --watch path changes, braked against bursts unless --no-brake;
 # --permanent also runs it at every login.
 export def user-hook [name: string, script: path, --watch: list<string>, --permanent, --no-brake]: nothing -> list<record> {
-    if (layer-is-system) { error make {msg: $"user-hook ($name): a user-layer helper, its --then starts a user unit"} }
+    if (layer-system) { error make {msg: $"user-hook ($name): a user-layer helper, its --then starts a user unit"} }
     let dir = unit-dir
 
     let path_unit = [

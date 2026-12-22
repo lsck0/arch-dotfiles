@@ -35,8 +35,7 @@
   deny @{HOME}/.claude/{,**} w,
   # claude code starts the mcp servers and hooks these name, unconfined and unasked; a server's env holds its token
   deny @{HOME}/.claude.json{,.backup*} mrwkl,
-  # ~/.nix-profile/bin is on PATH ahead of /usr/bin; vscode-oss runs its extensions
-  deny @{HOME}/.nix-profile w,
+  # the nix profile's bin (~/.local/state/nix/profile) is on PATH ahead of /usr/bin; vscode-oss runs its extensions
   deny @{user_state_dirs}/nix/{,**} w,
   deny @{user_share_dirs}/vscode-oss/{,**} w,
   deny @{user_projects_dirs}/*/.identity/{,**} w,

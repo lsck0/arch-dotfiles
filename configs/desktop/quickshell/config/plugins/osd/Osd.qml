@@ -104,23 +104,22 @@ Item {
 
   BootIn { id: boot; active: root.opened; title: root.launching ? root.message : "" }
 
+  // "ok", or what is wrong with the payload
   function open(payloadJson) {
+    var p
     try {
-      const p = JSON.parse(payloadJson || "{}")
-      if (Array.isArray(p.lines)) {
-        root.log(p.lines, p.duration)
-        return true
-      }
-      if (p.message === undefined && p.value === undefined) {
-        console.warn("osd: payload has no lines, message or value")
-        return false
-      }
-      root.show(p)
-      return true
+      p = JSON.parse(payloadJson || "{}")
     } catch (e) {
-      console.warn("osd: bad payload:", e)
-      return false
+      return "bad payload: " + e.message
     }
+    if (!Util.isPlainObject(p)) return "payload is no json object"
+    if (Array.isArray(p.lines)) {
+      root.log(p.lines, p.duration)
+      return "ok"
+    }
+    if (p.message === undefined && p.value === undefined) return "payload has no lines, message or value"
+    root.show(p)
+    return "ok"
   }
 
   function close() { opened = false }
@@ -175,7 +174,9 @@ Item {
     target: "osd"
 
     function present(payloadJson: string): string {
-      return root.open(payloadJson) ? "ok" : "bad payload"
+      var answer = root.open(payloadJson)
+      if (answer !== "ok") console.warn("osd:", answer)
+      return answer
     }
 
     function close(): string { root.close(); return "ok" }

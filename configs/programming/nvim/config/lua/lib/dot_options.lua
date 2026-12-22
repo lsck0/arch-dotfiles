@@ -1,5 +1,6 @@
--- programming/nvim's options as its mod.nu renders them; the file exists only once one differs from its default
-local DEFAULTS = { spell_languages = { "en" }, dictation_language = "en" }
+-- programming/nvim's options as its mod.nu renders them, dictation_language desktop/applications'; the file exists only
+-- once one differs from its default
+local DEFAULTS = { spell_languages = { "en" }, dictation_language = "auto" }
 
 local options = vim.deepcopy(DEFAULTS)
 local read = require("lib.json_read")(vim.fn.stdpath("data") .. "/dot-options.json")

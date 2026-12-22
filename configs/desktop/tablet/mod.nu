@@ -1,6 +1,10 @@
 use module.nu *
 
-export const meta = {packages: {native: [python-evdev]}, native_only: [system]}
+export const meta = {
+    doc: "Userspace driver for the SZ PENG YI T1161 graphics tablet"
+    packages: {native: [python-evdev]}
+    native_only: [system]
+}
 
 const VENDOR_ID = "08f2"
 const PRODUCT_ID = "6811"

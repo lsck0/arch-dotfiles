@@ -14,6 +14,21 @@ export def dotfiles-repo []: nothing -> path {
     $env.DOTFILES? | default ($nu.home-dir | path join $DOTFILES_DEFAULT)
 }
 
+# A path under an XDG base dir (config, data, cache, state, runtime), as dot's `xdg` in scripts/lib/state.nu, which
+# the copied tree cannot import; an empty variable counts as unset, as in Paths.envDir.
+export def xdg-path [kind: string, ...parts: string]: nothing -> path {
+    let base = match $kind {
+        config => ($env.XDG_CONFIG_HOME? | default --empty ($nu.home-dir | path join .config))
+        data => ($env.XDG_DATA_HOME? | default --empty ($nu.home-dir | path join .local share))
+        cache => ($env.XDG_CACHE_HOME? | default --empty ($nu.home-dir | path join .cache))
+        state => ($env.XDG_STATE_HOME? | default --empty ($nu.home-dir | path join .local state))
+        runtime => ($env.XDG_RUNTIME_DIR? | default --empty $"/run/user/(^id -u | str trim)")
+        _ => (error make {msg: $"xdg-path: no base dir '($kind)'"})
+    }
+
+    $base | path join ...$parts
+}
+
 # The options link writes for the shell (prefs-config in mod.nu); {} when missing, so each key keeps its default.
 export def prefs-load []: nothing -> record {
     try { open ($SHELL_CONFIG | path join prefs.json) | into record } catch { {} }
@@ -36,6 +51,28 @@ export def action-notify [
     ^notify-send -a $app -u $urgency -h $"string:lsck0-glyph:($glyph)" -- $title $body
 }
 
+# action-notify with buttons (actions: key to label), waiting until the toast closes: the key pressed, "" for none.
+# on_shown gets the toast's id the moment it shows; image is the thumbnail file; open is the argv a click on the toast
+# runs, from history too (lsck0-exec-argv).
+export def action-ask [
+    glyph: string, title: string, body: string, actions: record
+    --image: string, --open: list<string>, --on-shown: closure, --app: string = "quickshell-action"
+]: nothing -> string {
+    let hints = [$"string:lsck0-glyph:($glyph)"]
+        | append (if $image != null { [$"string:image-path:($image)"] } else { [] })
+        | append (if $open != null { [$"string:lsck0-exec-argv:($open | to json --raw)"] } else { [] })
+        | each {|hint| [-h $hint] } | flatten
+    let buttons = $actions | items {|key, label| $"--action=($key)=($label)" }
+
+    # -p prints the id first and flushes it, the key pressed follows on its own line once the toast closes
+    try {
+        ^notify-send -a $app -u low -p ...$hints ...$buttons -- $title $body
+        | lines
+        | each {|line| if ($line =~ '^\d+$') { if $on_shown != null { do $on_shown $line | ignore } } else { $line } }
+        | get 0? | default ""
+    } catch {|error| print -e $"notify-send: ($error.msg)"; "" }
+}
+
 # Bounded, so a shell that is down or hung never blocks the caller; a caller with a tighter budget passes --timeout.
 export def shell-call [target: string, ...args: string, --timeout: string = $IPC_TIMEOUT] {
     ^timeout $timeout quickshell ipc -p $SHELL_CONFIG call $target ...$args
@@ -54,10 +91,17 @@ export def jobs-stop [workers: list<int>]: nothing -> int {
     $alive | length
 }
 
+# mkdir -p, never nu's builtin, as dir-create in scripts/lib/state.nu, which the copied tree cannot import: nu's mkdir
+# and cp set the umask to 0 and back, so a par-each or job thread beside them leaves files and children at umask 0.
+export def dir-create [...dirs: path]: nothing -> nothing {
+    let missing = $dirs | where { ($in | path type) != dir }
+    if ($missing | is-not-empty) { ^mkdir -p -- ...$missing }
+}
+
 # Through a temp per writer, so a watcher never reads half a file and two writers never share one temp.
 export def file-save-atomic [path: path]: any -> nothing {
     let body = $in
-    mkdir ($path | path dirname)
+    dir-create ($path | path dirname)
     let temp = $"($path).($nu.pid).tmp"
     $body | save -f $temp
     mv -f $temp $path

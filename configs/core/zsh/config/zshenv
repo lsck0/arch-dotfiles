@@ -1,3 +1,6 @@
+# the one zsh file in $HOME: .zshrc and the other startup files live in ZDOTDIR; unexported, so every zsh reads this
+# file first, a child's ZDOTDIR would skip it for a missing $ZDOTDIR/.zshenv
+ZDOTDIR=${XDG_CONFIG_HOME:-$HOME/.config}/zsh
 _envd=${XDG_CONFIG_HOME:-$HOME/.config}/environment.d
 if [[ -d $_envd ]]; then
   set -a

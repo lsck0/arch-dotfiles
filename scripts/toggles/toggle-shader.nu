@@ -1,11 +1,13 @@
 #!/usr/bin/env -S nu --no-config-file
-# Each .frag carries @label/@variants/@animated/@themed headers; any shader costs direct scanout.
+# Each .frag carries @label, @doc, @cost (scanout: no direct scanout, frame: also a redraw every frame), and optional
+# @variants, @tool (folded under the Display panel's tools) and @themed (the theme's colours replace its own).
 
-use lib.nu [status-record status-print notify notify-failed state-get state-set session-state-get session-state-set shell-call hyprland-instance]
+use lib.nu [status-record status-print notify notify-failed state-get state-set session-state-get session-state-set shell-call hyprland-instance latest-run latest-superseded latest-want]
 use ../lib/state.nu [xdg save-atomic]
 
 const DAMAGE_FULL = 2
 const DAMAGE_NONE = 0
+const COSTS = [scanout frame]
 # an accessibility aid, not an effect: power saver keeps it
 const SAVER_KEEPS = "colorblind-correction"
 
@@ -15,11 +17,17 @@ def render-dir []: nothing -> path { xdg runtime shaders }
 def shaders []: nothing -> table {
     glob (shader-dir | path join *.frag) | sort | each {|file|
         let meta = open --raw $file | lines | parse --regex '^// @(?<key>\w+) ?(?<value>.*)$'
+        let name = $file | path parse | get stem
+        let cost = $meta | where key == cost | get value.0? | default ""
+        if $cost not-in $COSTS { error make {msg: $"($name).frag: @cost is one of ($COSTS | str join ', '), not '($cost)'"} }
+
         {
-            name: ($file | path parse | get stem)
+            name: $name
             label: ($meta | where key == label | get value.0? | default "")
+            doc: ($meta | where key == doc | get value.0? | default "")
+            cost: $cost
             variants: ($meta | where key == variants | get value.0? | default "" | split row " " | compact --empty)
-            animated: ("animated" in $meta.key)
+            tool: ("tool" in $meta.key)
             themed: ("themed" in $meta.key)
         }
     }
@@ -63,9 +71,8 @@ def entry-label [entry: string, shaders: table]: nothing -> string {
 def theme-constants []: nothing -> record {
     try {
         let palette = shell-call shell palette | from json
-        let numbers = $palette.background ++ $palette.accent ++ [$palette.glowStrength $palette.scanlineOpacity $palette.scanlineSpacing]
 
-        if not ($numbers | all { ($in | describe) in [int float] }) { error make {msg: "palette is not numeric"} }
+        if not ($palette.background ++ $palette.accent | all { ($in | describe) in [int float] }) { error make {msg: "palette is not numeric"} }
 
         let float = {|x| $x | into string | if $in =~ '[.e]' { $in } else { $"($in).0" } }
         let vec3 = {|v| $"vec3\(($v | each {|c| do $float $c } | str join ', ')\)" }
@@ -73,9 +80,6 @@ def theme-constants []: nothing -> record {
         {
             "const vec3 BACKGROUND": (do $vec3 $palette.background)
             "const vec3 ACCENT": (do $vec3 $palette.accent)
-            "const float GLOW": (do $float $palette.glowStrength)
-            "const float SCANLINE_OPACITY": (do $float $palette.scanlineOpacity)
-            "const float SCANLINE_SPACING_PX": (do $float $palette.scanlineSpacing)
         } | items {|declaration, value| [$declaration $"($declaration) = ($value);"] } | into record
     } catch { {} }
 }
@@ -109,7 +113,7 @@ def load [damage: int, shader: string]: nothing -> nothing {
 
 def entry-load [entry: string, shaders: table]: nothing -> nothing {
     let shader = $shaders | where name == ($entry | split row ":" | first) | first
-    load (if $shader.animated { $DAMAGE_NONE } else { $DAMAGE_FULL }) (render $entry $shader)
+    load (if $shader.cost == frame { $DAMAGE_NONE } else { $DAMAGE_FULL }) (render $entry $shader)
 }
 
 # The shader desktop/hyprland's screen_shader starts each login with, null when unset.
@@ -146,9 +150,14 @@ def "main get" [--json] {
 }
 
 def "main list" [] { print (entries (shaders) | str join "\n") }
-def "main status" [] { {current: (current), shaders: (shaders | select name label variants)} | to json --raw }
+def "main status" [] { {current: (current), shaders: (shaders | select name label doc cost variants tool)} | to json --raw }
 
-def "main off" [] { apply off (shaders) }
+# Each press a latest-run: a burst ends on the entry its last press picked.
+def shader-set [entry: string]: nothing -> nothing { latest-run Shader $entry _apply $entry }
+
+def "main _apply" [entry: string] { if not (latest-superseded) { apply $entry (shaders) } }
+
+def "main off" [] { shader-set off }
 
 # This login's shader, else the login default; power saver drops all but colorblind correction.
 def "main reapply" [] {
@@ -160,23 +169,27 @@ def "main reapply" [] {
     let shaders = shaders
     let entry = try { entry-parse $picked $shaders }
 
-    if $entry != null and $entry != off { entry-load $entry $shaders }
+    if $entry != null and $entry != off {
+        entry-load $entry $shaders
+        # the bar's Display badge shows a running shader: no toast at login, only the ping
+        shell-call toggles changed toggle-shader.nu | complete | ignore
+    }
 }
 
 # on goes off, off brings back the last shader used
 def "main toggle" [] {
     let shaders = shaders
 
-    if (current) != off { return (apply off $shaders) }
+    if (latest-want | default (current)) != off { return (shader-set off) }
     if ($shaders | is-empty) {
         notify-failed Shader "no shader installed"
         exit 1
     }
 
-    apply (try { entry-parse (state-get shader-last) $shaders } catch { entries $shaders | first }) $shaders
+    shader-set (try { entry-parse (state-get shader-last) $shaders } catch { entries $shaders | first })
 }
 
-def "main set" [entry: string] { let shaders = shaders; apply (entry-parse $entry $shaders) $shaders }
+def "main set" [entry: string] { shader-set (entry-parse $entry (shaders)) }
 
 # Shader: get [--json], list, set <entry> or the entry alone (get round-trips), off, toggle (off/last; bare call).
 def main [entry?: string] { if $entry == null { main toggle } else { main set $entry } }

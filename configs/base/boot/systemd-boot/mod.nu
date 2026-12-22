@@ -1,5 +1,5 @@
 use module.nu *
-use ../scripts/boot.nu [ESP CMDLINE BOOT_WATCH PRESETS backup-once cmdline-words esp-supported hooks-sweep uki-path]
+use ../scripts/boot.nu [ESP CMDLINE BOOT_WATCH MKINITCPIO PRESETS cmdline-words esp-supported hooks-sweep uki-path]
 export use ../scripts/boot.nu [boot-commit]
 
 # its barrier rebuilds and signs the boot chain once after a system run that changed any of BOOT_WATCH
@@ -8,6 +8,8 @@ export const meta = {
     packages: {native: [amd-ucode intel-ucode kernel-modules-hook linux linux-lts mkinitcpio]}
     volatile: true
     barrier: {run: boot-commit, watch: $BOOT_WATCH}
+    # edited in place, line by line, by every module that calls boot.nu's cmdline-set or hooks-write
+    writes: [$CMDLINE $MKINITCPIO $PRESETS]
 }
 
 export const options = {
@@ -56,7 +58,7 @@ export def install [menu_timeout_s: string]: nothing -> nothing {
             | to text
 
         if $want == (open --raw $preset) { continue }
-        backup-once $preset
+        preserve-once $preset
         $want | save --force $preset
 
         # a kernel installed during the stage chain built a plain image with the stage keyfile in it

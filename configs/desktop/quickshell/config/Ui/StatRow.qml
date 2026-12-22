@@ -70,7 +70,7 @@ Item {
       id: valueText
       width: Math.min(implicitWidth, root.width * root.valueShare)
       elide: root.valueElide
-      text: root.value
+      text: root.value + Colors.alertMark(root.valueColor)
       color: root.dim && !root.highlighted ? Colors.textDim : root.valueColor
       caption: true
       font.features: { "tnum": 1 }

@@ -31,6 +31,18 @@ export def wait-until [timeout: duration, interval: duration, condition: closure
     do $condition
 }
 
+# Restarts a CEF app: TERMs its browser pids, waits up to exit_wait for every process named name to go, then runs
+# relaunch. Only the browser: a TERM to its zygote, gpu and renderer children trips a check that dumps core.
+export def cef-relaunch [name: string, browsers: list<string>, relaunch: list<string>, exit_wait: duration]: nothing -> nothing {
+    if ($browsers | is-not-empty) { ^kill -TERM ...$browsers | complete | ignore }
+
+    if not (wait-until $exit_wait 1sec { not (succeeds pgrep -x $name) }) {
+        error make {msg: $"($name) still running ($exit_wait) after TERM, not relaunched"}
+    }
+
+    run-external ...$relaunch
+}
+
 # Whether condition holds within tries attempts, backoff apart; no sleep after the last.
 export def retry [tries: int, backoff: duration, condition: closure]: nothing -> bool {
     for attempt in 1..$tries {

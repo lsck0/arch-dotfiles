@@ -11,7 +11,7 @@ import qs.Ui
 BarWidget {
   id: root
   moduleName: "tray"
-  barPriority: 85
+  barPriority: 68
 
   property bool managePopupOpen: false
   property bool trayMenuOpen: false
@@ -494,7 +494,6 @@ BarWidget {
               }
               width: trayMenuColumn.width
               implicitHeight: hiddenRow ? 0 : (modelData.isSeparator ? Style.space(9) : Style.space(26))
-              opacity: modelData.enabled ? 1 : Style.emphasis.faint
 
               MenuSeparator { visible: menuRow.modelData.isSeparator }
 
@@ -511,6 +510,7 @@ BarWidget {
                 width: Style.space(22)
                 horizontalAlignment: Text.AlignHCenter
                 text: menuRow.modelData.checkState === Qt.Checked ? "\uf00c" : ""
+                dim: !menuRow.modelData.enabled
               }
 
               MenuText {
@@ -534,6 +534,7 @@ BarWidget {
                 sourceSize.width: width * Screen.devicePixelRatio
                 sourceSize.height: height * Screen.devicePixelRatio
                 source: menuRow.modelData.icon
+                opacity: menuRow.modelData.enabled ? 1 : Style.emphasis.faint
               }
 
               MenuText {
@@ -545,6 +546,7 @@ BarWidget {
                 anchors.rightMargin: Style.spacing.sm
                 text: menuRow.rowText
                 elide: Text.ElideRight
+                dim: !menuRow.modelData.enabled
               }
 
               MenuText {
@@ -554,6 +556,7 @@ BarWidget {
                 anchors.right: parent.right
                 anchors.rightMargin: Style.spacing.md
                 text: ">"
+                dim: !menuRow.modelData.enabled
               }
 
               MouseArea {
@@ -572,7 +575,7 @@ BarWidget {
   }
 
   component MenuText: Label {
-    color: Colors.bar.text
+    color: dim ? Colors.textDim : Colors.bar.text
     font.pixelSize: Style.font.bodySmall
   }
 

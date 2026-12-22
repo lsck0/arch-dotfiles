@@ -27,6 +27,7 @@ Item {
   property bool pwExpectedStop: false
 
   readonly property bool showingQr: qrSize > 0 && !loading && error === ""
+  onQrRowsChanged: qrModules.requestPaint()
 
   component CenterNote: Label {
     caption: true
@@ -200,23 +201,26 @@ Item {
         color: "white"
         Layout.alignment: Qt.AlignHCenter
 
-        Grid {
+        // one painted matrix, not an item per module: a WPA payload is about 40 modules a side
+        Canvas {
+          id: qrModules
           anchors.fill: parent
-          columns: root.qrSize
+          antialiasing: false
 
-          Repeater {
-            model: root.qrSize * root.qrSize
-
-            Rectangle {
-              required property int index
-              readonly property int matrixRow: Math.floor(index / root.qrSize)
-              readonly property int matrixColumn: index % root.qrSize
-
-              width: qrCanvas.moduleSize
-              height: qrCanvas.moduleSize
-              color: root.qrRows[matrixRow].charAt(matrixColumn) === "1" ? "#111111" : "transparent"
+          onPaint: {
+            const context = getContext("2d")
+            const moduleSize = qrCanvas.moduleSize
+            context.reset()
+            context.fillStyle = "#111111"
+            for (let row = 0; row < root.qrRows.length; row++) {
+              for (let column = 0; column < root.qrRows[row].length; column++) {
+                if (root.qrRows[row].charAt(column) === "1") context.fillRect(column * moduleSize, row * moduleSize, moduleSize, moduleSize)
+              }
             }
           }
+
+          onWidthChanged: requestPaint()
+          onVisibleChanged: if (visible) requestPaint()
         }
       }
 

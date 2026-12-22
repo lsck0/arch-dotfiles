@@ -2,11 +2,12 @@ use module.nu *
 use ../spotify/mod.nu [spicetify-palette]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255]
 use ../../core/wallust/scripts/font.nu [font-load]
-use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-guard-file]
+use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-port-args]
 
-# its theme reads spotify's spicetify colours, so it runs after spotify's
+const DEVTOOLS_NAME = "discord"
+
 # the guard file appearing (the system layer, after this) re-plans the devtools port
-export const meta = {deps: [socials/spotify], packages: {pacman: [discord discordo-git]}, inputs: [$"($DEVTOOLS_DIR)/discord.nft"]}
+export const meta = {deps: [core/wallust], packages: {pacman: [discord discordo-git]}, inputs: [$"($DEVTOOLS_DIR)/($DEVTOOLS_NAME).nft"]}
 
 const BOOTSTRAP = "/usr/share/discord/updater_bootstrap"
 const BOOTSTRAP_TIMEOUT = "900"
@@ -101,14 +102,12 @@ export def link [cfg: record] {
     }
 
     let bootstrapping = process-running updater_bootstr
+    let port = devtools-port-args $DEVTOOLS_NAME $DEVTOOLS_PORT
 
     [
         # on to debug the self-authored plugin in plugins/; the self-XSS risk is accepted on this own machine
         (json-merge ($config | path join settings.json) ({} | insert $DEVTOOLS_KEY $cfg.devtools | merge $SETTINGS))
-        # the port only behind its guard: unguarded, every local uid could drive the client
-        (if $cfg.devtools and (devtools-guard-file discord | path exists) {
-            desktop-exec discord.desktop /usr/bin/discord --args [$"--remote-debugging-port=($DEVTOOLS_PORT)"]
-        })
+        (if $cfg.devtools and ($port | is-not-empty) { desktop-exec discord.desktop /usr/bin/discord --args $port })
         (file-copy config/discordo.toml (xdg config discordo config.toml))
         # never beside a running bootstrap: they share one download dir
         (if not $bootstrapping and ($BOOTSTRAP | path exists) {
@@ -144,7 +143,7 @@ export def link [cfg: record] {
 
 # CDP on DEVTOOLS_PORT has no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners' off it
 export def system [cfg: record] {
-    if $cfg.devtools { devtools-guard discord $DEVTOOLS_PORT }
+    if $cfg.devtools { devtools-guard $DEVTOOLS_NAME $DEVTOOLS_PORT }
 }
 
 export def theme [cfg: record, wallpaper: string] {

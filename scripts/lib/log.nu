@@ -1,10 +1,10 @@
 # Lines to stderr at DOT_LOG's level, every record as json in <runs>/<id>.jsonl.
 
-use state.nu [state-dir clock-now file-trim SYSTEM_STATE]
+use state.nu [dir-create state-dir clock-now file-trim SYSTEM_STATE]
 
 export const LOG_LEVELS = [TRACE DEBUG INFO WARN ERROR PANIC]
 const LEVEL_DEFAULT = "INFO"
-const RUNS_KEEP = 50
+export const RUNS_KEEP = 50
 const RUNS_READ_ONLY_KEEP = 20
 const RUN_READ_ONLY_MARK = '"read_only":true'
 const STREAM_TAIL_LINES = 5
@@ -166,7 +166,7 @@ export def --env run-begin [name: string, --read-only]: nothing -> nothing {
     $env.DOT_RUN_ID = $"(clock-now | format date '%Y%m%dT%H%M%S')-(random chars --length 4 | str lowercase)"
     $env.DOT_RUN_FILE = runs-dir | path join $"($env.DOT_RUN_ID).jsonl"
     $env.DOT_SPAN = ""
-    mkdir (runs-dir)
+    dir-create (runs-dir)
     let pointer = $env.DOT_RUN_POINTER? | default ""
     if $pointer != "" and ($pointer | path exists) and (open --raw $pointer | is-empty) { $env.DOT_RUN_FILE | save --force $pointer }
     let runs = runs-list

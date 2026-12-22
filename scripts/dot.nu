@@ -8,6 +8,10 @@ const PIPELINE_COMMANDS = [plan apply status set]
 const HELP_WORDS = [--help -h]
 # the pipeline command that writes the user layer, under run.lock
 const LOCKED_COMMAND = "apply"
+const SET_COMMAND = "set"
+# a flag's shape as words-misuse reads it: -inf or -1e3 is a value
+const FLAG_WORD = '^(--[a-z][a-z0-9-]*|-[a-zA-Z])(=.*)?$'
+const FLAGS_END = "--"
 
 use ($LIB | path join reexec.nu) [user-locked]
 
@@ -15,9 +19,23 @@ use ($LIB | path join reexec.nu) [user-locked]
 # untyped, every word comes through as the text it was typed as
 def --wrapped main [...args]: nothing -> nothing {
     let pipeline = ($args | get --optional 0) in $PIPELINE_COMMANDS and not ($args | any { $in in $HELP_WORDS })
-    let argv = [$nu.current-exe --no-config-file (if $pipeline { $PIPELINE_CLI } else { $CLI }) ...$args]
+    let words = if $pipeline and $args.0 == $SET_COMMAND { set-words $args } else { $args }
+    let argv = [$nu.current-exe --no-config-file (if $pipeline { $PIPELINE_CLI } else { $CLI }) ...$words]
 
     if $pipeline and $args.0 == $LOCKED_COMMAND { user-locked --argv $argv }
 
     exec ...$argv
+}
+
+# dot set's words with its value as one json string, the flags first: nushell's argv parse reads a bare -1 as a flag,
+# refuses an int past 64 bits and types the rest before main runs; words after a -- are never flags. A word with a glob
+# character (a url's ?) comes through --wrapped as a glob, so each is made text first.
+def set-words [typed: list]: nothing -> list<string> {
+    let args = $typed | each { into string }
+    let end = $args | enumerate | where item == $FLAGS_END | get --optional 0.index
+    let before = if $end == null { $args | skip 1 } else { $args | first $end | skip 1 }
+    let after = if $end == null { [] } else { $args | skip ($end + 1) }
+    let positional = ($before | where $it !~ $FLAG_WORD) ++ $after
+
+    [$SET_COMMAND] ++ ($before | where $it =~ $FLAG_WORD) ++ ($positional | first 1) ++ ($positional | skip 1 | each { to json --raw })
 }

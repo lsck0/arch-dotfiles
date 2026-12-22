@@ -43,7 +43,7 @@ polkit.addRule(function (action, subject) {
 // unprompted: what tightens or guards nothing. where that depends on state the rule cannot see, the helper refuses:
 // firewall raise-default from restrictive, anonsocks nft-off and a changed rate cap while the slice runs something
 var VERBS_UNPROMPTED = new RegExp("^(" + [
-    "tlp (balanced|performance|power-saver|start)",
+    "tlp (balanced|performance|power-saver|start|fullcharge|setcharge)",
     "wg (up|down)",
     "vllm (on|off)",
     "ollama (on|off)",

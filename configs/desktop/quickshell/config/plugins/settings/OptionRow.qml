@@ -20,6 +20,11 @@ Item {
   property string choiceFilter: ""
   property bool editing: false
   property string draft: ""
+  // the caption's doc instead of the option's: a folded module's enable names its module
+  property string doc: ""
+  // the layer a change goes to (platform, profile), "" for one with no choice; targetable: a click flips it
+  property string target: ""
+  property bool targetable: false
 
   signal selectRequested()
   signal changeRequested(var value)
@@ -31,6 +36,7 @@ Item {
   signal fieldLeft()
   signal expandRequested()
   signal browseRequested()
+  signal targetRequested()
 
   readonly property string type: String(option.type || "")
   readonly property bool numeric: type === "int" || type === "float"
@@ -46,18 +52,25 @@ Item {
   readonly property var page: listed.slice(pageStart, pageStart + Schema.choicePageSize)
     .map(function (c) { return { value: c, label: Schema.choiceLabel(row.option, c) } })
 
+  // the glass setting lifts a floor that follows the theme, Blur and the power saver: its tag shows what the shell runs with
+  readonly property string glassKey: "glass_opacity"
+
   readonly property var tags: {
     // pending in a word: accent2Text is near warnText in half the palettes, colour alone reads as the [relogin] warning
-    // a tag says only what is not the default: a set source, a pending value, a cost beyond the next apply
-    var source = option.source && option.source !== "default" ? option.source : ""
-    var out = pending ? [{ text: "pending", color: Colors.accent2Text }]
-      : source ? [{ text: source, color: Colors.menu.text, faint: true }] : []
-    if (option.apply && option.apply !== "live")
-      out.push(["relink", "apply", "packages"].indexOf(option.apply) >= 0
-        ? { text: option.apply, color: Colors.menu.text, faint: true }
-        : { text: option.apply, color: option.apply === "relogin" ? Colors.warnText : Colors.urgentText })
-    if (option.scope === "machine") out.push({ text: "machine", color: Colors.menu.text, faint: true })
-    if (Schema.resettable(option) && (hasCursor || rowMouse.containsMouse || pending))
+    // a tag says only what is not the default: a pending value, a layer holding it, a cost beyond the next apply
+    var source = String(option.source || "")
+    var out = pending ? [{ text: "pending", color: Colors.accent2Text }] : []
+    // the layer: where the value sits, or where a change goes while the row is lit or pending
+    var layer = row.target && (lit || pending || source in Schema.layerLabels) ? row.target : ""
+    if (layer) out.push({ text: Schema.layerLabels[layer], color: Colors.menu.text, faint: true, target: row.targetable })
+    else if (source === "detected") out.push({ text: source, color: Colors.menu.text, faint: true })
+    if (Schema.applyCosts.indexOf(option.apply) >= 0)
+      out.push(option.apply === "relogin" || option.apply === "reboot"
+        ? { text: option.apply, color: option.apply === "relogin" ? Colors.warnText : Colors.urgentText }
+        : { text: option.apply, color: Colors.menu.text, faint: true })
+    if (option.key === glassKey) out.push({ text: "applied " + Style.translucency.shell.toFixed(2) + (Style.translucency.solid ? " :: solid" : ""),
+      color: Colors.menu.text, faint: true })
+    if (Schema.resettable(option) && (lit || pending))
       out.push({ text: "reset", color: Colors.accentText, reset: true })
 
     return out
@@ -163,9 +176,9 @@ Item {
 
               MouseArea {
                 anchors.fill: parent
-                enabled: parent.modelData.reset === true
+                enabled: parent.modelData.reset === true || parent.modelData.target === true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: row.resetRequested()
+                onClicked: parent.modelData.reset ? row.resetRequested() : row.targetRequested()
               }
             }
           }
@@ -284,8 +297,9 @@ Item {
           }
         }
 
+        // a read-only value, or the monitors editor's saved outputs, its fields in the rows below
         Label {
-          visible: row.type === "fixed" && !row.fixedBool
+          visible: (row.type === "fixed" && !row.fixedBool) || row.type === "display"
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           width: parent.width
@@ -313,6 +327,20 @@ Item {
           }
         }
       }
+    }
+
+    // the cursor row's doc and default, lined up under its label
+    Label {
+      width: parent.width
+      visible: row.hasCursor && text !== ""
+      leftPadding: indent.advanceWidth
+      text: Schema.caption(row.option, row.doc)
+      dim: true
+      highlighted: row.lit
+      caption: true
+      wrapMode: Text.Wrap
+      maximumLineCount: 3
+      elide: Text.ElideRight
     }
 
     Column {

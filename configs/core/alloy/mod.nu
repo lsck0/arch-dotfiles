@@ -1,5 +1,6 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
+use ../../base/nftables/mod.nu [devtools-guard]
 
 # grafana-alloy-bin, Grafana's own build: Arch's grafana-alloy lacks journal support, which loki.source.journal needs.
 export const meta = {
@@ -16,6 +17,8 @@ const METRICS_BIN = "/usr/local/bin/desktop-metrics"
 const ARGS = "CUSTOM_ARGS=\"--disable-reporting\"\n"
 
 const UNIT = "alloy.service"
+# its UI and api, unauthenticated: the pipeline graph with every endpoint and argument
+const UI_PORT = 12345
 const UNIT_FILE = "/usr/lib/systemd/system/alloy.service"
 const ETC = "/etc/alloy"
 
@@ -51,12 +54,14 @@ export def system [cfg: record] {
         (ac-power-rules alloy $UNIT)
         (file-copy config/node-textfile.conf $TMPFILES --then [systemd-tmpfiles --create $TMPFILES])
         (file-copy scripts/desktop-metrics.nu $METRICS_BIN --mode 755)
+        # alloy, the textfile's only reader, is off on battery too
         (unit-timer desktop-metrics.timer "Desktop health metrics every 5 minutes (system half)" --service --boot 2min
-            --every 5min --enable --now)
+            --every 5min --ac-power --enable --now)
         (file-render config/config.alloy ($ETC | path join config.alloy)
             {HOST: $host, PROMETHEUS: $HOMELAB.push.prometheus, LOKI: $HOMELAB.push.loki, TEXTFILE: $TEXTFILE_DIR}
             --then (unit-restart $UNIT --reload))
         (unit-enable $UNIT --now)
+        (devtools-guard alloy $UI_PORT)
     ]
 }
 

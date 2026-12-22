@@ -31,7 +31,7 @@ Environment=TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL=1
 ExecStartPre=/usr/bin/mkdir -p @BASE@/custom_nodes
 ExecStart=@PYTHON@ @SRC@/main.py \
     --listen 127.0.0.1 \
-    --port 8189 \
+    --port @BACKEND_PORT@ \
     --base-directory @BASE@ \
     --output-directory @OUTPUT@ \
     --disable-auto-launch \

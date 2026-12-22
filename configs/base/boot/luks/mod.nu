@@ -1,8 +1,8 @@
 use module.nu *
-use ../scripts/boot.nu [backup-once cmdline-set hooks-read hooks-write hooks-insert MKINITCPIO]
+use ../scripts/boot.nu [cmdline-set hooks-read hooks-write hooks-insert MKINITCPIO]
 use scripts/luks-root.nu [luks-root-partition]
 
-export const meta = {packages: {native: [cryptsetup]}, volatile: true}
+export const meta = {packages: {native: [cryptsetup]}, volatile: true, writes: [/etc/crypttab]}
 
 const MARKER = "# MARKER:arch-dotfiles/boot/luks"
 const CRYPTTAB = "/etc/crypttab"
@@ -37,7 +37,7 @@ export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
 def crypttab-write [root: any]: nothing -> nothing {
     let current = try { open --raw $CRYPTTAB } catch { $MARKER }
 
-    if not ($current | str contains $MARKER) { backup-once $CRYPTTAB }
+    if not ($current | str contains $MARKER) { preserve-once $CRYPTTAB }
     let kept = $current | lines | take until {|l| $l == $MARKER }
 
     let entries = luks-unlisted $kept (luks-parts | where name != $root) | where {|p|

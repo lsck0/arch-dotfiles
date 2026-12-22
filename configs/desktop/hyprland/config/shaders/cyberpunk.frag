@@ -1,6 +1,8 @@
 #version 300 es
 // @label Cyberpunk
-// @animated
+// @doc Neon grade in the theme colours with bloom, scanlines, a rolling tracking band and tearing
+// @cost frame
+// @tool
 // @themed
 
 precision highp float;
@@ -12,7 +14,7 @@ out vec4 fragColor;
 const vec3 BACKGROUND = vec3(0.0431, 0.0549, 0.0784);
 const vec3 ACCENT = vec3(0.2235, 0.7294, 0.9020);
 const float GLOW = 0.55;
-const float SCANLINE_OPACITY = 0.06;
+const float SCANLINE_OPACITY = 0.15;
 const float SCANLINE_SPACING_PX = 3.0;
 
 const float SATURATION = 1.35;
@@ -50,7 +52,6 @@ const float JOLT_SLOT_S = 0.09;
 const float JOLT_CHANCE = 0.035;
 const float JOLT_SHIFT_UV = 0.035;
 
-const float SCANLINE_BOOST = 2.5;   // theme scanline opacity is tuned for the bar, the screen gets more
 const float SCANLINE_DRIFT_PX = 9.0;
 const float GRAIN = 0.035;
 const float VIGNETTE = 0.45;
@@ -113,7 +114,7 @@ void main() {
     col = mix(col, col + ACCENT * 0.35, (torn * 0.6 + blk * 0.8) * hash(band * 3.3 + tslot));
 
     float scan = sin((gl_FragCoord.y + time * SCANLINE_DRIFT_PX) * 3.14159265 * 2.0 / SCANLINE_SPACING_PX) * 0.5 + 0.5;
-    col *= 1.0 - SCANLINE_OPACITY * SCANLINE_BOOST * scan;
+    col *= 1.0 - SCANLINE_OPACITY * scan;
 
     col *= 1.0 + track * 0.22 + jolt * 0.15;
     col += (hash2(uv * vec2(640.0, 360.0) + time * 60.0) - 0.5) * GRAIN;

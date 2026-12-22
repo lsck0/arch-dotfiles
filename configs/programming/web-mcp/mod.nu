@@ -1,6 +1,8 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
+export const meta = {doc: "The agents' web search through the homelab's SearXNG"}
+
 # the lab's searxng limiter admits only luca-pc, luca-notebook and the wireguard subnet
 export def link [cfg: record] {
     let wanted = (platform-has homelab) and (command-exists npm)

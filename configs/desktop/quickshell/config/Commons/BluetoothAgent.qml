@@ -67,10 +67,11 @@ Singleton {
     }
   }
 
-  // bluetoothd restarting, or the adapter coming up after the agent tried: try again
+  // bluetoothd restarting, or the adapter coming up after the agent tried: try again. A plain `running = true` would
+  // drop the binding, and an agent gone with bluetoothd would then stay down when the adapter returns
   Timer {
     id: restart
     interval: 5000
-    onTriggered: if (root.wanted && !agentProc.running) agentProc.running = true
+    onTriggered: if (root.wanted && !agentProc.running) agentProc.running = Qt.binding(() => root.wanted)
   }
 }

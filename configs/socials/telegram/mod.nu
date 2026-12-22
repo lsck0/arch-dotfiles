@@ -1,6 +1,10 @@
 use module.nu *
 
-export const meta = {deps: [core/wallust], packages: {pacman: [imagemagick libarchive telegram-desktop]}}
+export const meta = {
+    doc: "Telegram Desktop, recolored live from the wal palette"
+    deps: [core/wallust]
+    packages: {pacman: [imagemagick libarchive telegram-desktop]}
+}
 
 const PALETTE_RENDERED = "colors-telegram.tdesktop-palette"
 # a stable path in Telegram's own data dir: applied once from there (README.md), Telegram watches it and reloads
@@ -15,20 +19,16 @@ export def theme-build [rendered: path, dest: path]: nothing -> nothing {
         | get --optional 0.c
 
     if $color == null { error make {msg: $"telegram: ($rendered) has no plain ($BACKGROUND_KEY) colour"} }
-    let stage = mktemp --directory
-    let part = $"($dest).part"
 
-    try {
+    tmp-dir-run {|stage|
         $text | save ($stage | path join colors.tdesktop-theme)
         ^magick -size 8x8 $"xc:($color)" ($stage | path join tiled.png)
+        do { cd $stage; ^bsdtar --format zip -cf theme.zip colors.tdesktop-theme tiled.png }
         # Telegram makes its data dir on first start: a fresh install themes it before then
         mkdir ($dest | path dirname)
-        do { cd $stage; ^bsdtar --format zip -cf $part colors.tdesktop-theme tiled.png }
         # in place, not renamed over: Telegram's watcher follows the file it applied
-        open --raw $part | save --force $dest
-    } catch {|e| rm --recursive --force $stage $part; error make $e }
-
-    rm --recursive --force $stage $part
+        open --raw ($stage | path join theme.zip) | save --force $dest
+    }
 }
 
 export def theme [cfg: record, wallpaper: string] {

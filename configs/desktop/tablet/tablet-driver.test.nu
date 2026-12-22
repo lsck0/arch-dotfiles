@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-# tablet-driver.py's offline decode test (scripts/test-driver.py): FIFOs stand in for the tablet's two HID nodes.
+# tablet-driver.py's offline decode test (test/test-driver.py): FIFOs stand in for the tablet's two HID nodes.
 
 const TEST = path self test/test-driver.py
 

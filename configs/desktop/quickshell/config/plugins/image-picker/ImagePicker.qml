@@ -440,7 +440,7 @@ Item {
       shown: root.opened || boot.progress > 0
       progress: boot.progress
       interactive: root.opened
-      onClicked: root.cancel()
+      onDismissed: root.cancel()
     }
 
     MouseArea {
@@ -863,8 +863,6 @@ Item {
       }
     }
 
-    Scanlines {
-      flicker: true
-    }
+    Scanlines {}
   }
 }

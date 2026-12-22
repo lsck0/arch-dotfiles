@@ -3,8 +3,6 @@ use ../../core/wallust/scripts/palette.nu [opacity-boost]
 
 export const meta = {
     deps: [desktop/hyprland]
-    # core/wallust: its opacity boost raises the shell's glass (theme.json fx.opacityBoost)
-    reads: [core/wallust]
     packages: {pacman: [cava imagemagick libqalculate pipewire-audio python-gobject qrencode qt6-shadertools quickshell udisks2 websocat wtype zenity]}
 }
 
@@ -40,17 +38,16 @@ export const options = {
     notification_normal_s: {type: int, default: 8, doc: "Seconds a normal popup stays at least; critical ones stay until dismissed", label: "Normal popup", group: notifications, min: 1, max: 120, apply: live, scope: user}
     notification_max_s: {type: int, default: 30, doc: "Seconds a popup stays at most, whatever its sender asks", label: "Popup at most", group: notifications, min: 1, max: 600, apply: live, scope: user}
     notification_history_max: {type: int, default: 30, doc: "Notifications kept in the history", label: "History", group: notifications, min: 1, max: 500, apply: live, scope: user}
-    fx_glow: {type: float, default: 0.12, doc: "Accent glow around text and edges", label: "Glow", group: effects, min: 0.0, max: 1.0, step: 0.01, apply: live, scope: user}
-    fx_scanlines: {type: float, default: 0.0, doc: "Opacity of the scanline overlay", label: "Scanlines", group: effects, min: 0.0, max: 0.3, step: 0.01, apply: live, scope: user}
-    fx_flicker: {type: float, default: 0.0, doc: "CRT brightness flicker", label: "Flicker", group: effects, min: 0.0, max: 0.1, step: 0.01, apply: live, scope: user}
-    fx_matrix_rain: {type: float, default: 0.5, doc: "Glyph rain on the lock screen", label: "Matrix rain", group: effects, min: 0.0, max: 1.0, step: 0.05, apply: live, scope: user}
-    fx_corner_brackets: {type: bool, default: true, doc: "Corner brackets on panels and cards", label: "Corner brackets", group: effects, apply: live, scope: user}
-    fx_motion: {type: bool, default: true, doc: "Shell animations: glitch, shake, reveals, typing; off as under the power saver", label: "Motion", group: effects, apply: live, scope: user}
-    fx_glitch: {type: bool, default: true, doc: "Glitch flash on lock, unlock and launch", label: "Glitch", group: effects, apply: live, scope: user}
+    fx_glow: {type: float, default: 0.12, doc: "Accent glow around text and edges", label: "Glow", group: appearance, min: 0.0, max: 1.0, step: 0.01, apply: live, scope: user}
+    fx_scanlines: {type: float, default: 0.0, doc: "Opacity of the scanline overlay", label: "Scanlines", group: appearance, min: 0.0, max: 0.3, step: 0.01, apply: live, scope: user}
+    fx_matrix_rain: {type: float, default: 0.5, doc: "Glyph rain on the lock screen", label: "Matrix rain", group: lock, min: 0.0, max: 1.0, step: 0.05, apply: live, scope: user}
+    fx_corner_brackets: {type: bool, default: true, doc: "Corner brackets on panels and cards", label: "Corner brackets", group: appearance, apply: live, scope: user}
+    fx_motion: {type: bool, default: true, doc: "Shell animations: glitch, shake, reveals, typing; off as under the power saver", label: "Motion", group: appearance, apply: live, scope: user}
+    fx_glitch: {type: bool, default: true, doc: "Glitch flash on lock, unlock and launch", label: "Glitch", group: lock, apply: live, scope: user}
     desktop_quote: {type: bool, default: true, doc: "Daily quote on the wallpaper", label: "Quote", group: desktop, apply: live, scope: user}
     desktop_quotes_file: {type: string?, default: null, doc: "JSON list of {text, author} to draw the daily quote from instead of the built-in one", label: "Quotes file", group: desktop, apply: live, scope: user}
     desktop_agenda: {type: bool, default: true, doc: "Tasks, reminders, events and the pomodoro on the wallpaper", label: "Agenda", group: desktop, apply: live, scope: user}
-    desktop_blur: {type: bool, default: false, doc: "Blur the agenda and notes on the wallpaper past reading, as while streaming or recording", label: "Blur agenda and notes", group: desktop, apply: live, scope: user}
+    desktop_privacy_blur: {type: bool, default: false, doc: "Blur the agenda and notes on the wallpaper past reading, as while streaming or recording", label: "Hide agenda and notes", group: desktop, apply: live, scope: user}
     lock_show_media: {type: bool, default: true, doc: "Playing track on the lock screen", label: "Media", group: lock, apply: live, scope: user}
     lock_show_notifications: {type: bool, default: true, doc: "Unread notifications on the lock screen", label: "Notifications", group: lock, apply: live, scope: user}
     sounds: {type: bool, default: true, doc: "Chimes for alerts, reminders and pomodoro phases", label: "Sounds", group: notifications, apply: live, scope: user}
@@ -86,13 +83,38 @@ export const options = {
         apply: live
         scope: user
     }
-    electricity_price_per_kwh: {type: float, default: 0.35, doc: "Euro per kWh, for the power and energy cost in the system panel", label: "Electricity price", group: bar, min: 0.0, max: 5.0, step: 0.01, apply: live, scope: user}
-    agent_usage_limits: {type: bool, default: true, doc: "Rate-limit bars in the agents widget; each refresh sends a one-token request on your Claude plan", label: "Agent limits", group: bar, apply: live, scope: user}
+    electricity_price_per_kwh: {type: float, default: 0.35, doc: "Euro per kWh, for the power and energy cost in the system panel", label: "Electricity price", group: system, min: 0.0, max: 5.0, step: 0.01, apply: live, scope: user}
+    agent_usage_limits: {type: bool, default: true, doc: "Rate-limit bars in the agents widget; each refresh sends a one-token request on your Claude plan", label: "Agent limits", group: system, apply: live, scope: user}
 }
 
 const CONFIG_NAME = "quickshell"
 # pomodoro.json's keys and the options behind them; pomodoro.json carries the map too, for pomodoro.nu's set
-const POMODORO_OPTIONS = {focus: pomodoro_focus_min, break: pomodoro_break_min, long: pomodoro_long_break_min, cycles: pomodoro_cycles}
+export const POMODORO_OPTIONS = {focus: pomodoro_focus_min, break: pomodoro_break_min, long: pomodoro_long_break_min, cycles: pomodoro_cycles}
+# prefs.json's keys and the options behind them; Prefs.qml keeps a fallback copy of their defaults (desktop.test.nu)
+export const PREFS_OPTIONS = {
+    motion: fx_motion
+    glitch: fx_glitch
+    desktopQuote: desktop_quote
+    desktopQuotesFile: desktop_quotes_file
+    desktopAgenda: desktop_agenda
+    desktopBlur: desktop_privacy_blur
+    lockMedia: lock_show_media
+    lockNotifications: lock_show_notifications
+    sounds: sounds
+    notificationPosition: notification_position
+    notificationLowSeconds: notification_low_s
+    notificationNormalSeconds: notification_normal_s
+    notificationMaxSeconds: notification_max_s
+    notificationHistoryMax: notification_history_max
+    clipboardMaxAgeHours: clipboard_history_max_age_h
+    weatherUnits: weather_units
+    weatherSources: weather_location_sources
+    clockZones: clock_zones
+    barSpectrum: bar_spectrum
+    trayDefault: tray_default
+    agentLimits: agent_usage_limits
+    electricityPricePerKwh: electricity_price_per_kwh
+}
 const SKIP = [.qmllint.ini .gitignore dotfiles-settings.desktop theme.json]
 const SKIP_PATTERN = '(__pycache__|\.log$|\.qsb$|\.test\.(nu|sh)$)'
 const UNIT = "quickshell.service"
@@ -127,30 +149,7 @@ def bar-config [cfg: record]: nothing -> record {
 
 # the shell's other options in one file: QML reads it through the Prefs singleton, the nu helpers open it
 def prefs-config [cfg: record]: nothing -> record {
-    json-generated prefs.json {
-        motion: $cfg.fx_motion
-        glitch: $cfg.fx_glitch
-        desktopQuote: $cfg.desktop_quote
-        desktopQuotesFile: $cfg.desktop_quotes_file
-        desktopAgenda: $cfg.desktop_agenda
-        desktopBlur: $cfg.desktop_blur
-        lockMedia: $cfg.lock_show_media
-        lockNotifications: $cfg.lock_show_notifications
-        sounds: $cfg.sounds
-        notificationPosition: $cfg.notification_position
-        notificationLowSeconds: $cfg.notification_low_s
-        notificationNormalSeconds: $cfg.notification_normal_s
-        notificationMaxSeconds: $cfg.notification_max_s
-        notificationHistoryMax: $cfg.notification_history_max
-        clipboardMaxAgeHours: $cfg.clipboard_history_max_age_h
-        weatherUnits: $cfg.weather_units
-        weatherSources: $cfg.weather_location_sources
-        clockZones: $cfg.clock_zones
-        barSpectrum: $cfg.bar_spectrum
-        trayDefault: $cfg.tray_default
-        agentLimits: $cfg.agent_usage_limits
-        electricityPricePerKwh: $cfg.electricity_price_per_kwh
-    }
+    json-generated prefs.json ($PREFS_OPTIONS | update cells {|option| $cfg | get $option })
 }
 
 # the fx section in theme.json's key order; the repo copy holds the knobs that are no option
@@ -162,9 +161,8 @@ def theme-config [cfg: record]: nothing -> record {
         scanlineOpacity: $cfg.fx_scanlines
         ...($theme.fx | select scanlineSpacing)
         cornerBrackets: $cfg.fx_corner_brackets
-        crtFlicker: $cfg.fx_flicker
         matrixRain: $cfg.fx_matrix_rain
-        opacityBoost: (opacity-boost $cfg)
+        opacityBoost: (opacity-boost $cfg --shell)
     }
 
     file-text (shell-path theme.json) $"($theme | update fx $fx | to json --indent 2)\n" --in-place
@@ -206,9 +204,7 @@ def reload-failed [started: int]: nothing -> bool {
 }
 
 # Written by restart-due, so the note repeats on every apply until the unit has started after it.
-def restart-mark []: nothing -> path {
-    $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join quickshell restart-due
-}
+def restart-mark []: nothing -> path { xdg state quickshell restart-due }
 
 # Whether a restart-due note written after the shell started at `started` still waits for a restart.
 def restart-pending [started: int]: nothing -> bool {
@@ -253,7 +249,7 @@ export def link [cfg: record] {
         (unit-file services/quickshell-reminders-rearm.service --enable)
         ...(generated $cfg)
         # the settings window outside hyprland (settings-only.qml), listed in Plasma's launcher only
-        (file-render config/dotfiles-settings.desktop (xdg data applications dotfiles-settings.desktop) {HOME: $nu.home-dir})
+        (file-render config/dotfiles-settings.desktop (xdg data applications dotfiles-settings.desktop) {SHELL_CONFIG: (shell-path)})
     ]
 }
 
@@ -268,7 +264,7 @@ export def restart-due [reason: string]: nothing -> nothing {
 
     mkdir ($mark | path dirname)
     $run | save --force $mark
-    log-note $"quickshell: ($reason), the running shell keeps its old code until it restarts: SUPER+SHIFT+r or ~/.config/quickshell/restart.nu"
+    log-note $"quickshell: ($reason), the running shell keeps its old code until it restarts: SUPER+SHIFT+r or (shell-path restart.nu)"
 }
 
 export def apply [cfg: record] {

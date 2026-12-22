@@ -43,6 +43,12 @@ PanelWindow {
   color: "transparent"
 
   ScreenMoveRemap { id: screenGuard; window: root }
+
+  // libobs asks the portal for an idle inhibit no backend here honours; the main bar is always mapped, so it holds it
+  IdleInhibitor {
+    enabled: root.isMainScreen && ObsProcess.outputActive
+    window: root
+  }
   visible: !screenGuard.remapping
 
   readonly property var hyprMonitor: modelData ? Hyprland.monitorFor(modelData) : null
@@ -208,7 +214,7 @@ PanelWindow {
     function open(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.panelShow(panel, true, true)
-      return ""
+      return "ok"
     }
 
     function close(): void { root.panelHide() }
@@ -216,7 +222,7 @@ PanelWindow {
     function toggle(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.togglePanel(panel)
-      return ""
+      return "ok"
     }
 
     function state(): string { return root.activePanel }

@@ -36,14 +36,17 @@ export def system [cfg: record] {
         })
         # the share, then the tokens the lab mints for this desktop once lab.json names their share
         ([
-            [name share what];
-            [homelab $cfg.share "NAS homelab share"]
-            [labtokens $HOMELAB.nas.tokens? "the homelab's token share"]
+            [name share what options];
+            # seal encrypts each write into one contiguous buffer: 4 MiB wsize needs order-9 pages that fail under
+            # memory pressure
+            [homelab $cfg.share "NAS homelab share" "file_mode=0660,dir_mode=0770,wsize=1048576"]
+            # the lab's minted tokens (grafana-claude.token): read-only, root's and wheel's only
+            [labtokens $HOMELAB.nas.tokens? "the homelab's token share" "ro,file_mode=0440,dir_mode=0550"]
         ] | where share != null | each {|m|
+            let values = {NAME: $m.name, SHARE: $m.share, CRED: $CRED, WHAT: $m.what, OPTIONS: $m.options}
             [
-                (unit-file $"services/mnt-($m.name).mount" --values {SHARE: $m.share, CRED: $CRED})
-                (unit-file services/mnt.automount --name $"mnt-($m.name).automount" --values {NAME: $m.name, WHAT: $m.what}
-                    --enable --now)
+                (unit-file services/mnt.mount --name $"mnt-($m.name).mount" --values $values)
+                (unit-file services/mnt.automount --name $"mnt-($m.name).automount" --values $values --enable --now)
             ]
         })
     ]

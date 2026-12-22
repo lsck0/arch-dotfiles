@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join lib shell.nu) [SHELL_CONFIG action-notify epoch-now epoch-to-calendar json-save-atomic shell-call]
+use ($HERE | path join lib shell.nu) [SHELL_CONFIG action-notify epoch-now epoch-to-calendar json-save-atomic shell-call xdg-path]
 
 const UNIT_PREFIX = "quickshell-reminder-"
 const BELL_GLYPH = "\u{f009e}"
@@ -20,9 +20,7 @@ const REMAINING_UNITS = [[seconds suffix]; [86400 d] [3600 h] [60 m] [1 s]]
 def index-path []: nothing -> path { $env.XDG_RUNTIME_DIR | path join quickshell-reminders.json }
 
 # one {unit, at, message, clock} per pending reminder, kept across a reboot so rearm can bring it back
-def record-dir []: nothing -> path {
-    $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join quickshell reminders
-}
+def record-dir []: nothing -> path { xdg-path state quickshell reminders }
 
 def record-path [unit: string]: nothing -> path { record-dir | path join $"($unit).json" }
 

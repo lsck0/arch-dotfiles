@@ -54,7 +54,7 @@ Item {
     : inputMode === "add" ? [["ENTER", "add"], ["TAB", "complete"], ["ESC", "back"]]
     : inputMode === "modify" ? [["ENTER", "modify"], ["TAB", "complete"], ["ESC", "back"]]
     : inputMode === "filter" ? [["ENTER", "keep"], ["TAB", "notes"], ["ESC", "clear"]]
-    : [["^/v", "select"], ["ENTER", "edit"], ["CTRL+D", "done"], ["CTRL+S", "start/stop"], ["DEL", "delete"]]
+    : (selectedTask ? [["^/v", "select"], ["ENTER", "edit"], ["CTRL+D", "done"], ["CTRL+S", "start/stop"], ["DEL", "delete"]] : [])
       .concat(TaskState.lastAction ? [["CTRL+Z", "undo"]] : [])
       .concat([["+", "add"], ["TYPE", "filter"], ["TAB", "notes"], ["ESC", filterText ? "clear" : "close"]])
 
@@ -244,7 +244,7 @@ Item {
   }
 
   readonly property string lastActionText: TaskState.lastAction
-    ? TaskState.lastAction.op + " :: " + TaskState.lastAction.desc + " :: CTRL+Z undo" : ""
+    ? TaskState.lastAction.op + " :: " + TaskState.lastAction.desc : ""
 
   function metaText(task) {
     var parts = []
@@ -329,6 +329,8 @@ Item {
           anchors.fill: parent
           visible: root.view === "tasks"
 
+          // PromptLine's look, drawn here: a task is edited in place with a visible cursor and selection, which
+          // PromptLine's hidden input cannot show
           Item {
             id: inputLine
             anchors.top: parent.top
@@ -457,7 +459,8 @@ Item {
               required property int index
               required property var modelData
 
-              readonly property bool hot: hasCursor || rowMouse.containsMouse
+              // a passive handler: the row's action buttons take rowMouse's hover, never this one's
+              readonly property bool hot: hasCursor || rowHover.hovered
               // the row carries a fill: dim text on it reads as normal text
               readonly property bool lit: hot || index === root.selectedIndex
 
@@ -465,7 +468,9 @@ Item {
               height: root.rowHeight
               opacity: panel.boot.rowOpacity(index)
               hasCursor: index === root.selectedIndex && root.inputMode === ""
-              hovered: index === root.selectedIndex || rowMouse.containsMouse
+              hovered: index === root.selectedIndex || rowHover.hovered
+
+              HoverHandler { id: rowHover }
 
               MouseArea {
                 id: rowMouse
@@ -537,26 +542,18 @@ Item {
                 // always laid out, only shown on the hot row, so hovering never re-elides the description
                 Repeater {
                   model: [
-                    { label: "done", act: function () { TaskState.markDone(row.modelData) } },
-                    { label: row.modelData.active ? "stop" : "start", act: function () { TaskState.toggleActive(row.modelData) } },
-                    { label: "del", act: function () { TaskState.remove(row.modelData) } }
+                    { label: "Done", act: function () { TaskState.markDone(row.modelData) } },
+                    { label: row.modelData.active ? "Stop" : "Start", act: function () { TaskState.toggleActive(row.modelData) } },
+                    { label: "Del", act: function () { TaskState.remove(row.modelData) } }
                   ]
 
-                  Label {
+                  Button {
                     required property var modelData
                     opacity: row.hot ? 1 : 0
                     enabled: row.hot
-                    text: "[" + modelData.label + "]"
-                    color: Colors.accentText
-                    caption: true
-                    font.bold: true
-
-                    MouseArea {
-                      anchors.fill: parent
-                      anchors.margins: -Style.spacing.xs
-                      cursorShape: Qt.PointingHandCursor
-                      onClicked: parent.modelData.act()
-                    }
+                    variant: "action"
+                    text: modelData.label
+                    onClicked: modelData.act()
                   }
                 }
 

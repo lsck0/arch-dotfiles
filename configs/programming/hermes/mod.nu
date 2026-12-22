@@ -12,8 +12,9 @@ export const meta = {
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
     # inputs re-plan the hooks when the guard appears after planning, pick up servers merged after this module ran, and
     # add the vllm provider once vllm's system part writes its socket (a user layer can run before it)
-    # and an ollama gpu backend arriving, which changes whether ollama serves the long-context model
-    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT ...$BACKEND_INPUTS]
+    # and an ollama gpu backend arriving, which changes whether ollama serves the long-context model; a profile's
+    # profile.yaml, so its files are declared once its clone went through
+    inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT ...$BACKEND_INPUTS ~/.hermes/profiles/*/profile.yaml]
 }
 
 export const options = {
@@ -43,6 +44,8 @@ const OLLAMA_BASE_URL = $"http://127.0.0.1:($OLLAMA_PORT)/v1"
 const OLLAMA_KEYS = [model_aliases.ollama providers.ollama]
 const ORCHESTRATOR_SETTINGS = {compression.threshold_tokens: 500000}
 const REQUIRED_EXTRAS = [anthropic audio-io stt-whisper piper]
+# CMake 4 raises every project's policy version to this; 3.15 is the first with CMP0090
+const CMAKE_POLICY_MINIMUM = "CMAKE_POLICY_VERSION_MINIMUM=3.15"
 
 const GUARD_EVENTS = {
     pre_llm_call: turn-start
@@ -88,16 +91,23 @@ def homes []: nothing -> record {
 }
 
 # A profile cloned from ~/.hermes; its own wrapper, since `profile alias` bakes in a venv path the next update removes.
+# Its files only once the clone wrote profile.yaml: written earlier, they make the dir hermes refuses to clone into, and
+# a failed create would never run again.
 def profile [
     name: string, description: string, settings: record, remove: list<string>, mcp: record, skills: list<path>
 ]: nothing -> list<record> {
     let home = homes | get $name
+    let cloned = $home | path join profile.yaml
     [
-        (exec $"($name)-create" [hermes profile create $name --clone --no-alias --description $description] --creates $home)
+        (exec $"($name)-create" [hermes profile create $name --clone --no-alias --description $description] --creates $cloned)
         (file-text ($nu.home-dir | path join .local bin $"hermes-($name)") $"#!/bin/sh\nexec hermes -p ($name) \"$@\"\n" --mode "755")
-        ($skills | each {|dir| file-link $dir ($home | path join skills ($dir | path basename)) })
-        (configure $home $settings $remove $mcp)
-        (anthropic-key $home)
+        (if ($cloned | path exists) {
+            [
+                ($skills | each {|dir| file-link $dir ($home | path join skills ($dir | path basename)) })
+                (configure $home $settings $remove $mcp)
+                (anthropic-key $home)
+            ]
+        })
     ]
 }
 
@@ -124,7 +134,8 @@ def anthropic-key [home: path]: nothing -> list<record> {
     let file = $home | path join .env
 
     if not (secret-is-plaintext $secret) {
-        return (if ($file | path exists) { [(file-text $file (open --raw $file) --mode 600)] } else { [] })
+        let live = file-raw $file null
+        return (if $live != null { [(file-text $file $live --mode 600)] } else { [] })
     }
 
     let merged = env-file-load $file | merge (env-file-load $secret) | items {|k, v| $"($k)=($v)" } | str join "\n"
@@ -195,7 +206,8 @@ export def link [cfg: record] {
 
     [
         # only when out of step: pm mistakes packaged tools for missing ones
-        (exec required-extras [hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)]
+        # python-olm's sdist builds libolm, whose export(PACKAGE) writes ~/.cmake/packages unless CMP0090 is NEW
+        (exec required-extras [env $CMAKE_POLICY_MINIMUM hermes pm install ...($REQUIRED_EXTRAS | each {|e| [--extra $e] } | flatten)]
             --done=(extras-current) --network)
         (profile orchestrator "Orchestrator. Not for interactive chat." ($settings | merge $ORCHESTRATOR_SETTINGS) $remove $mcp $skills)
         (configure $home $settings $remove $mcp)

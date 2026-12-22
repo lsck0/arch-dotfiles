@@ -2,8 +2,8 @@
 
 use module.nu *
 use ../../core/wallust/scripts/palette.nu [
-    RADIUS_PX BORDER_PX OPACITY_WINDOW SHADE_CHROME SHADE_CURRENT SHADE_HOVER is-light opacity-boost opacity-lift palette-rgb
-    readable-on shade rgb-to-hex
+    ACCENT_RATIO ACCENT_SATURATION_MIN ACCENT_VALUE_MIN RADIUS_PX BORDER_PX OPACITY_WINDOW SHADE_CHROME SHADE_CURRENT
+    SHADE_HOVER accent-app accent2-from is-light palette-rgb readable-on shade rgb-to-hex vivify
 ]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/plugins.nu [plugins-missing plugins-unloaded]
@@ -14,13 +14,12 @@ export const meta = {
     deps: [base/essentials]
     # base/xdg's default apps (SUPER+a, e, n), desktop/cursor's size and desktop/shimeji's enable reach platform.lua
     # core/locale: dot set's keyboard change re-links this module so platform.lua follows localectl's new X11 file
-    # core/wallust: its opacity boost raises the faded windows' opacity in style.lua
-    reads: [base/xdg core/locale core/wallust desktop/cursor desktop/shimeji]
+    reads: [base/xdg core/locale desktop/cursor desktop/shimeji]
     packages: {
         pacman: [
             app2unit bemenu-wayland brightnessctl ddcutil grim hyprcursor hypridle hyprland hyprlock hyprpicker
             libnotify mission-center omarchy-share-picker-git pavucontrol playerctl polkit
-            qt5-wayland qt6-wayland slurp wayland
+            qt5-wayland qt6-wayland satty slurp wayland
             wayland-boomer-git wl-clip-persist wl-clipboard xdg-desktop-portal-gtk xdg-desktop-portal-hyprland
             xdg-desktop-portal-kde xorg-xhost xorg-xrdb xorg-xwayland ydotool
             # uwsm runs the session; its env names ksshaskpass and the kde platform theme
@@ -42,14 +41,18 @@ export const options = {
     monitors: {
         type: list<record>?
         default: null
-        doc: "One hl.monitor per output: output, mode, position, scale; detected from the connected outputs, any other output gets its preferred mode and an auto scale"
+        doc: "One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale"
+        label: "Monitors"
         group: display
+        editor: monitors
     }
     main_monitor: {
         type: string?
         default: null
         doc: "The output holding workspace 1, the bar's notifications, steam's toasts and the tablet; detected: the internal panel, else the largest, leftmost on a tie"
+        label: "Main monitor"
         group: display
+        editor: outputs
     }
     bind_workspaces: {
         type: bool
@@ -152,12 +155,25 @@ export const options = {
     gaps_in_px: {type: int, default: 4, doc: "Gap between tiled windows", label: "Inner gaps", group: layout, min: 0, max: 64, scope: user}
     border_px: {type: int, default: $BORDER_PX, doc: "Window border width, the focused window's in the accent gradient", label: "Border width", group: layout, min: 0, max: 16, scope: user}
     gaps_out_px: {type: int, default: 8, doc: "Gap between tiled windows and the screen edge", label: "Outer gaps", group: layout, min: 0, max: 64, scope: user}
+    glass_opacity: {
+        type: float
+        default: 0.1
+        doc: ("Glass: raises every translucent surface (the shell, terminals, the browsers' chrome) above the lowest "
+            + "opacity that keeps its text's contrast, so it only ever takes transparency away; the Glass toggle makes "
+            + "them solid at once. With Blur off the floor is higher, the backdrop is sharp")
+        label: "Glass opacity"
+        group: appearance
+        min: 0.0
+        max: 0.4
+        step: 0.01
+        scope: user
+    }
     blur: {
         type: bool
         default: true
-        doc: "Blur behind translucent windows (terminals, editors); off with Blur menus on, only the shell and menus blur"
+        doc: "Blur behind the glass of windows (terminals, browsers); off with Blur menus on, only the shell and menus blur"
         label: "Blur"
-        group: layout
+        group: appearance
         scope: user
     }
     blur_menus: {
@@ -166,23 +182,11 @@ export const options = {
         doc: ("Blur the screen behind an open shell card (its dimmed backdrop), popups and untitled floating X11 windows "
             + "(menus, tooltips), apart from Blur; off, the shell's own surfaces keep their glass while Blur is on")
         label: "Blur menus"
-        group: layout
+        group: appearance
         scope: user
     }
-    window_opacity: {
-        type: float
-        default: $OPACITY_WINDOW
-        doc: ("Opacity of the apps faded whole, text included (Discord, Feishin, Fluxer, Spotify, Telegram, the file managers); "
-            + "below the default their dimmed text can drop under 3:1 over a bright wallpaper")
-        label: "Window opacity"
-        group: layout
-        min: 0.3
-        max: 1.0
-        step: 0.05
-        scope: user
-    }
-    shadows: {type: bool, default: true, doc: "Drop shadows under windows", label: "Shadows", group: layout, scope: user}
-    animations: {type: bool, default: true, doc: "Window, layer and workspace animations; power saver turns them off regardless", label: "Animations", group: layout, scope: user}
+    shadows: {type: bool, default: true, doc: "Drop shadows under windows", label: "Shadows", group: appearance, scope: user}
+    animations: {type: bool, default: true, doc: "Window, layer and workspace animations; power saver turns them off regardless", label: "Animations", group: appearance, scope: user}
     vrr: {
         type: string
         default: off
@@ -212,11 +216,9 @@ export const options = {
     }
 }
 
-# steam's library and store art turn to noise over the wallpaper at the shared window opacity
-const OPACITY_STEAM = 0.9
 const SHARE_PICKER_COLORS = ".local/state/omarchy/current/theme/colors.toml"
-# config/ files link leaves out: the API stub, and hypridle.conf, which it renders
-const CONFIG_SKIP = [hl.meta.lua hypridle.conf]
+# config/ files link leaves out: the API stub, hypridle.conf, which it renders, and hyprlock.conf, which theme renders
+const CONFIG_SKIP = [hl.meta.lua hypridle.conf hyprlock.conf]
 const COMMANDS = [dpms.nu lockscreen-stats.nu quickshell-lock-launch.nu screen-dim.nu]
 const KEYBOARD_CONF = "/etc/X11/xorg.conf.d/00-keyboard.conf"
 const WORKSPACE_COUNT = 10
@@ -232,6 +234,11 @@ const FOLLOW_MOUSE = {on: 1, off: 2}
 const VRR_MODES = {off: 0, on: 1, fullscreen: 2, fullscreen_games: 3}
 # the blurred backdrop is dimmed under a dark theme's light text and lifted under a light theme's dark text
 const BLUR_BRIGHTNESS = {dark: 0.75, light: 1.3}
+# hyprlock before the first theme: a black background and its own input field defaults
+const HYPRLOCK_FALLBACK = {
+    BACKGROUND: "rgb(000000)" SURFACE: "rgb(dddddd)" FOREGROUND: "rgb(000000)" ACCENT: "rgb(111111)"
+    CHECK: "rgb(22cc88)" URGENT: "rgb(cc2222)" ROUNDING: -1
+}
 # system and flatpak desktop entries, after the user's own
 const DESKTOP_DIRS = [/var/lib/flatpak/exports/share/applications /usr/local/share/applications /usr/share/applications]
 
@@ -390,21 +397,39 @@ def bar-colors []: nothing -> record {
 
     let active = $p.bg | shade $SHADE_HOVER
     let hex = {|c| $c | rgb-to-hex | $"rgb\(($in)\)" }
+    # the shell's focus colours (Commons/Palette.js conditionPalette): the focused window's border, a locked group's
+    let accent = $p.c4 | vivify $ACCENT_SATURATION_MIN $ACCENT_VALUE_MIN | readable-on $p.bg --ratio $ACCENT_RATIO
 
     {
+        accent: (do $hex $accent), accent2: (do $hex (accent2-from $p $accent $p.bg))
         bar_bg: (do $hex $p.bg), bar_text: (do $hex ($p.fg | readable-on $p.bg))
         tab_active_bg: (do $hex $active), tab_active_text: (do $hex ($p.fg | readable-on $active))
         blur_brightness: (if ($p.bg | is-light) { $BLUR_BRIGHTNESS.light } else { $BLUR_BRIGHTNESS.dark })
     }
 }
 
-def style-record [cfg: record]: nothing -> record {
-    let font = font-load
-    let boost = opacity-boost $cfg
+# hyprlock, the fallback locker, in the bar's colours: text raised on its field, the accent on the background
+def hyprlock-values []: nothing -> record {
+    let font = {FONT: (font-load).family}
+    let p = palette-rgb "hyprlock"
+    if $p == null { return ($HYPRLOCK_FALLBACK | merge $font) }
+
+    let surface = $p.bg | shade $SHADE_HOVER
+    let accent = $p.c4 | accent-app | readable-on $p.bg --ratio $ACCENT_RATIO
+    let hex = {|c| $c | rgb-to-hex | $"rgb\(($in)\)" }
 
     {
-        rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: (opacity-lift $cfg.window_opacity $boost)
-        opacity_steam: (opacity-lift $OPACITY_STEAM $boost)
+        BACKGROUND: (do $hex $p.bg), SURFACE: (do $hex $surface), FOREGROUND: (do $hex ($p.fg | readable-on $surface))
+        ACCENT: (do $hex $accent), CHECK: (do $hex $accent), URGENT: (do $hex ($p.c1 | readable-on $surface --ratio $ACCENT_RATIO))
+        ROUNDING: $RADIUS_PX
+    } | merge $font
+}
+
+def style-record [cfg: record]: nothing -> record {
+    let font = font-load
+
+    {
+        rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: $OPACITY_WINDOW
         font: $font.family, font_size: $font.ui_size
     } | merge (bar-colors)
 }
@@ -462,7 +487,19 @@ export def link [cfg: record] {
         # offline only the build waits: plugins built earlier still load
         (if $build { step plugins-build --network })
         (if $build or ($cfg.cursor_shake and $live and (plugins-unloaded | is-not-empty)) { step plugins-load })
+        (mission-center-first-run)
     ]
+}
+
+# mission center (SUPER+SHIFT+t) opens a first-run dialog over its window until that dialog's own Close button is
+# pressed; libadwaita hands the window's close request (SUPER+q) to the open dialog, so the window stays up
+const MISSION_CENTER_SCHEMA = "io.missioncenter.MissionCenter"
+
+def mission-center-first-run []: nothing -> oneof<record, nothing> {
+    let seen = ^gsettings get $MISSION_CENTER_SCHEMA first-time-running | complete
+    # no schema until the package is installed
+    if $seen.exit_code != 0 { return null }
+    exec mission-center-first-run [gsettings set $MISSION_CENTER_SCHEMA first-time-running "false"] --done=(($seen.stdout | str trim) == "false")
 }
 
 export def plugins-build []: nothing -> nothing { ^$PLUGINS build }
@@ -486,11 +523,13 @@ def share-picker-colors []: nothing -> any {
     } | to toml
 }
 
-# style.lua carries the font and the bar colours, both theme inputs
+# style.lua and hyprlock.conf carry the font and the bar colours, both theme inputs
 export def theme [cfg: record, wallpaper: string] {
     let picker = share-picker-colors
     [
         (file-text (xdg config hypr style.lua) $"return (lua-from (style-record $cfg))\n" --generated)
+        # hyprlock reads it at every start, no reload
+        (file-render config/hyprlock.conf (xdg config hypr hyprlock.conf) (hyprlock-values) --generated)
         # omarchy-share-picker reads ~/.local/state literally, whatever XDG_STATE_HOME says
         (if $picker != null { file-text ($nu.home-dir | path join $SHARE_PICKER_COLORS) $picker --generated })
         (step reload)

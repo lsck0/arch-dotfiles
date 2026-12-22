@@ -31,7 +31,11 @@ Item {
     }
   }
 
-  onOpenedChanged: if (opened) Qt.callLater(root.focusInput)
+  // a cancelled or finished prompt drops what was typed, so no secret outlives it in the field
+  onOpenedChanged: {
+    if (opened) Qt.callLater(root.focusInput)
+    else password.text = ""
+  }
 
   // the field while pam wants a response, else the key catcher, so Esc still cancels during a touch
   function focusInput() {
@@ -61,9 +65,13 @@ Item {
     suffix: root.flow ? root.flow.actionId : ""
     hints: (root.responseRequired ? [["ENTER", "submit"]] : []).concat([["ESC", "cancel"]])
     scanlines: false
+    // a password a panel's own run asks for (a dot set from settings) must not close that panel
+    stacked: true
     cardWidth: Style.space(480)
     cardHeight: authBody.implicitHeight + chromeHeight
     onDismissed: root.cancel()
+    // what was typed stays: only the focus moves back into the field
+    onRestacked: if (root.responseRequired) password.forceActiveFocus()
 
     onKeyPressed: function(event) {
       if (event.key !== Qt.Key_Escape) return

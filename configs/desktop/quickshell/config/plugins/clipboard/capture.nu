@@ -1,5 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../../scripts/lib/shell.nu) [xdg-path]
+
 const IMAGE_MIMES = [image/png image/jpeg image/webp image/gif image/bmp image/tiff]
 const TEXT_MIMES = [UTF8_STRING STRING]
 const PASSWORD_HINT = "x-kde-passwordManagerHint"
@@ -57,7 +60,7 @@ def main [mime?: string] {
     # only the watch modes get the offer on stdin; the bare call must not wait on it
     let input = if $mime != null { $in | into binary }
     # tmpfs: a copied secret never reaches the disk or a backup
-    let image_dir = [($env.XDG_RUNTIME_DIR? | default $"/run/user/(^id -u)") quickshell clipboard-images] | path join
+    let image_dir = xdg-path runtime quickshell clipboard-images
     mkdir $image_dir
 
     # a watch mode trusts only CLIPBOARD_STATE: wl-paste sets it from the offer on stdin (sensitive for the password

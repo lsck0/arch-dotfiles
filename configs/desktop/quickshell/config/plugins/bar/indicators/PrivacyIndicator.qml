@@ -27,8 +27,9 @@ BarIndicator {
 
     for (let i = 0; i < devices.length; i++) {
       let targets = Audio.targetsOf(devices[i])
+      // an app's stream, not a filter chain the device feeds or the shell's own mic meter
       for (let j = 0; j < targets.length; j++)
-        if (out.indexOf(targets[j]) < 0) out.push(targets[j])
+        if (targets[j].isStream && !Audio.isPeakMonitor(targets[j]) && out.indexOf(targets[j]) < 0) out.push(targets[j])
     }
 
     return out
@@ -46,7 +47,7 @@ BarIndicator {
   }
 
   active: readers.length > 0
-  foreground: Colors.semantic.recording
+  foreground: Colors.capturing
   tooltipText: readerNames.length > 0 ? label + " :: " + readerNames.join(", ") : label
 
   PwObjectTracker { objects: root.readers }

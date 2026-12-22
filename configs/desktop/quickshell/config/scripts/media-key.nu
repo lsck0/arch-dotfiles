@@ -12,15 +12,21 @@ const MONITOR_BRIGHTNESS = ($SHELL_CONFIG | path join scripts monitor-brightness
 
 def osd [shown: record]: nothing -> nothing { shell-call osd present ($shown | to json -r) | complete | ignore }
 
-def sink-volume []: nothing -> int {
-    pactl get-sink-volume @DEFAULT_SINK@ | parse -r '(?<percent>\d+)%' | get 0.percent | into int
+const SINK = "@DEFAULT_AUDIO_SINK@"
+const SOURCE = "@DEFAULT_AUDIO_SOURCE@"
+
+# wpctl's `Volume: 0.45 [MUTED]` as a percent and a mute flag.
+def node-volume [node: string]: nothing -> record<percent: int, muted: bool> {
+    let line = ^wpctl get-volume $node
+    let level = $line | parse -r 'Volume: (?<level>[\d.]+)' | get 0.level | into float
+    {percent: ($level * 100 | math round | into int), muted: ($line =~ '\[MUTED\]')}
 }
 
 # The level it reached, a muted sink's too: its bar moves under the muted icon.
 def volume-osd []: nothing -> nothing {
-    let percent = sink-volume
-    if (pactl get-sink-mute @DEFAULT_SINK@) !~ yes { osd {icon: volume, value: $percent}; return }
-    osd {icon: volume-muted, value: $percent, progressText: $"Muted ($percent)%"}
+    let sink = node-volume $SINK
+    if not $sink.muted { osd {icon: volume, value: $sink.percent}; return }
+    osd {icon: volume-muted, value: $sink.percent, progressText: $"Muted ($sink.percent)%"}
 }
 
 def brightness-step [delta: int]: nothing -> nothing {
@@ -92,12 +98,12 @@ def main []: nothing -> nothing {
 def volume-step [step: string]: nothing -> nothing {
     let lock = $env.XDG_RUNTIME_DIR | path join media-key-volume.lock
     let limit = $VOLUME_MAX_PERCENT / 100
-    ^flock $lock wpctl set-volume --limit $limit @DEFAULT_AUDIO_SINK@ $step
+    ^flock $lock wpctl set-volume --limit $limit $SINK $step
 }
 
 def "main volume-up" []: nothing -> nothing {
     volume-step $"($VOLUME_STEP_PERCENT)%+"
-    wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+    wpctl set-mute $SINK 0
     volume-osd
 }
 
@@ -107,13 +113,13 @@ def "main volume-down" []: nothing -> nothing {
 }
 
 def "main volume-mute" []: nothing -> nothing {
-    pactl set-sink-mute @DEFAULT_SINK@ toggle
+    wpctl set-mute $SINK toggle
     volume-osd
 }
 
 def "main mic-mute" []: nothing -> nothing {
-    pactl set-source-mute @DEFAULT_SOURCE@ toggle
-    if (pactl get-source-mute @DEFAULT_SOURCE@) =~ yes {
+    wpctl set-mute $SOURCE toggle
+    if (node-volume $SOURCE).muted {
         osd {icon: microphone-muted, message: "Mic muted"}
     } else {
         osd {icon: microphone, message: "Mic live"}

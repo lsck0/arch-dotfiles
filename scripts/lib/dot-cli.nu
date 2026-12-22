@@ -9,7 +9,7 @@ use ($LIB | path join usage.nu) [die command-table command-help words-misuse wor
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
 use ($LIB | path join state.nu) [state-dir module-records SYSTEM_STATE admin]
 use ($LIB | path join platform.nu) [platform-env]
-use ($LIB | path join modules.nu) [modules-packages modules-packages-each modules-eval modules-known VERB_WORK_TIMEOUT]
+use ($LIB | path join modules.nu) [modules-discover modules-packages modules-packages-each modules-eval modules-known VERB_WORK_TIMEOUT]
 use ($LIB | path join pipeline.nu) [pipeline-load pipeline-plan pipeline-apply module-get]
 use ($LIB | path join set.nu) [option-write]
 use ($LIB | path join preserve.nu) [tty-confirm]
@@ -197,8 +197,10 @@ def "main module remove" [
 
 # carry a live edit of a managed copy back into the module's source, so the next apply keeps it
 def "main module adopt" [file: path]: nothing -> nothing {
+    user-locked
+
     guarded adopt {
-        let target = $file | path expand
+        let target = $file | path expand --no-symlink
         let ctx = pipeline-load $REPO user
         let planned = pipeline-plan $ctx link [] true
         let matches = $planned | get actions | flatten | where target == $target and decl.kind == file
@@ -220,7 +222,7 @@ def "main module reset" [file: path]: nothing -> nothing {
     user-locked
 
     guarded reset {
-        let target = $file | path expand
+        let target = $file | path expand --no-symlink
         let ctx = pipeline-load $REPO user
         let planned = pipeline-plan $ctx link [] false
         let row = $planned | where {|m| $m.actions | any {|a| $a.target == $target and $a.decl.kind? == file } } | get --optional 0
@@ -269,7 +271,7 @@ def "main module restore" [mod: string@module-ids]: nothing -> nothing {
 # options: all, a module's, one; a value sets it, --default resets it; platform[.<key>] the machine's platform keys
 def "main set" [
     target?: string@option-keys
-    ...value: any@option-values  # nuon or json, validated, stored, applied as the option says
+    ...value: any@option-values  # read as the option's type (a string as typed, -1 a number), else nuon or json; validated, stored, applied
     --default    # reset it, the layer below applies
     --machine    # the platform's value, for a machine option
     --json       # with schema and live state, for the settings window
@@ -427,7 +429,18 @@ def "main explain" [thing: string]: nothing -> nothing {
             $mods ++ (if $thing in ($ctx.platform.extra_packages? | default []) { ["the platform's extra_packages"] } else { [] })
         }
 
-        if ($owners | is-empty) and ($declares | is-empty) { error make {msg: $"no module wrote or declares ($thing)"} }
+        # meta.writes: what a step or exec writes in place, so no record holds it (a file, or a dir and all under it);
+        # a ~ path is the login's
+        let writers = if not ($thing | str contains "/") { [] } else {
+            modules-discover $REPO [] | where {|m|
+                $m.meta.writes? | default [] | path expand --no-symlink
+                | any {|w| $target == $w or ($target | str starts-with $"($w)/") }
+            } | get id
+        }
+
+        if ($owners | is-empty) and ($declares | is-empty) and ($writers | is-empty) {
+            error make {msg: $"no module wrote or declares ($thing)"}
+        }
 
         $owners | each {|o|
             print $"($o.module) ($o.verb): ($o.output.kind) ($o.output.target)"
@@ -436,6 +449,7 @@ def "main explain" [thing: string]: nothing -> nothing {
         } | ignore
 
         $declares | each { print $"($in) declares the package ($thing)" } | ignore
+        $writers | each { print $"($in) writes ($thing) from a step \(meta.writes\), unrecorded: no drift check" } | ignore
     }
 }
 

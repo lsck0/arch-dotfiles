@@ -2,6 +2,7 @@
 # Re-pins s14-client.nuon after a PD2 patch: md5 from metadata.json checked, sha256 recorded.
 
 use ../../../../scripts/lib/log.nu [log-note log-warn]
+use ../../../../scripts/lib/state.nu [tmp-dir-run]
 
 export const S14_URL = "https://pd2-client-files.projectdiablo2.com"
 const OUT = path self ../config/s14-client.nuon
@@ -28,9 +29,7 @@ export def update [cfg: record]: nothing -> nothing {
 }
 
 def main []: nothing -> nothing {
-    let work = mktemp --directory
-
-    let rows = try {
+    let rows = tmp-dir-run {|work|
         let files = metadata-load | sort-by { $in.name | str lowercase }
         $files | each {|f|
             # names become paths here and in the apply's fetches: one leaving the client dir is refused
@@ -42,9 +41,8 @@ def main []: nothing -> nothing {
 
             {name: $f.name, sha256: (open --raw $dest | hash sha256), md5: $f.md5}
         }
-    } catch {|e| rm --recursive --force $work; error make $e }
+    }
 
-    rm --recursive --force $work
     let body = $rows | each { $"    [($in.name | to json) \"($in.sha256)\" \"($in.md5)\"]" } | str join "\n"
 
     [

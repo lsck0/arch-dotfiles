@@ -2,7 +2,7 @@
 # offload idle gate, login half: written on change only, since each write triggers offload-enforce.path in every manager
 
 const REPO = path self | path expand | path dirname --num-levels 5
-use ($REPO | path join configs desktop quickshell config plugins bar widgets obs-status.nu) [obs-connect request]
+use ($REPO | path join configs desktop quickshell config plugins bar widgets obs-status.nu) [obs-connect request socket-close]
 use ($REPO | path join configs programming offload scripts worker.nu) [GATE_DIR state-at save-atomic]
 
 const GAMEMODE = [com.feralinteractive.GameMode /com/feralinteractive/GameMode com.feralinteractive.GameMode]
@@ -49,7 +49,7 @@ def main []: nothing -> nothing {
         let active = if $socket != null { try { obs-active $socket } catch { null } }
 
         if $active == null and $socket != null {
-            try { job kill $socket }
+            socket-close $socket
             $socket = null
         }
 
@@ -72,7 +72,7 @@ def main []: nothing -> nothing {
         }
 
         if "op" in $fields and $message.op == null {
-            try { job kill $socket }
+            socket-close $socket
             $socket = null
         }
     }

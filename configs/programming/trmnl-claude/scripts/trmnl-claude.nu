@@ -4,7 +4,7 @@ use ../../../../scripts/lib/state.nu [env-file-load xdg]
 use ../../../../scripts/lib/usage.nu [die]
 
 const ENV_FILE = path self ../../../secrets/keys/trmnl-claude.env
-const PLUGIN_URL = "https://usetrmnl.com/api/custom_plugins"
+const PLUGIN_URL = "https://trmnl.com/api/custom_plugins"
 const MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 const HTTP_TIMEOUT = 15sec
 const PROBE_MODELS = [claude-haiku-4-5 claude-haiku-5-5 claude-sonnet-5-5]
@@ -12,6 +12,8 @@ const POST_TIMEOUT = 30sec
 # a sync or a link change can drop dns for a moment: a post that fails to connect or gets a server error tries again
 const POST_TRIES = 3
 const POST_RETRY_DELAY = 10sec
+# a TRMNL outage (5xx, or 404 "Private Plugin not found" for hours) fails the unit only once this many posts in a row failed
+const POST_FAILS_TOLERATED = 4
 const PUSH_STALE = 300min
 const DAYS_SCANNED = 7
 const SPARK_BLOCKS = [" " "\u{2581}" "\u{2582}" "\u{2583}" "\u{2584}" "\u{2585}" "\u{2586}" "\u{2587}" "\u{2588}"]
@@ -64,6 +66,8 @@ def claude-dir []: nothing -> path {
 
 # only its mtime is read, to tell whether usage changed since the last post
 def push-stamp []: nothing -> path { xdg state trmnl-claude last-push }
+
+def post-fails []: nothing -> path { xdg state trmnl-claude post-fails }
 
 def limits-cache []: nothing -> path { xdg state trmnl-claude limits.nuon }
 
@@ -387,16 +391,27 @@ def plugin-post [payload: record]: nothing -> nothing {
         if $reply != null and $reply.status < 500 { break }
     }
 
-    if $reply == null { exit 1 }
-    let answer = $reply.body | default "" | str trim
+    mkdir (push-stamp | path dirname)
+    # the server echoes the uuid in its errors ("PluginSetting ID: ..."), and stderr goes to the journal
+    let answer = $reply.body? | default "" | into string | str trim | str replace --all $uuid "<uuid>"
 
-    if $reply.status >= 200 and $reply.status < 300 { print $"OK \(($reply.status)\): ($answer)" } else {
-        print --stderr $"HTTP ($reply.status): ($answer)"
-        exit 1
+    if $reply != null and $reply.status >= 200 and $reply.status < 300 {
+        print $"OK \(($reply.status)\): ($answer)"
+        rm --force (post-fails)
+        touch (push-stamp)
+        return
     }
 
-    mkdir (push-stamp | path dirname)
-    touch (push-stamp)
+    if $reply != null {
+        print --stderr $"HTTP ($reply.status): ($answer)"
+        if $reply.status != 404 and $reply.status < 500 { exit 1 }
+    }
+
+    let fails_before = if (post-fails | path exists) { open --raw (post-fails) | str trim | into int } else { 0 }
+    let fails = $fails_before + 1
+    $fails | into string | save --force (post-fails)
+    if $fails >= $POST_FAILS_TOLERATED { exit 1 }
+    print --stderr $"TRMNL unreachable, failing after ($POST_FAILS_TOLERATED) posts in a row \(($fails) so far\)"
 }
 
 # Post this machine's Claude Code usage to the TRMNL plugin (--dry-run prints the payload instead).

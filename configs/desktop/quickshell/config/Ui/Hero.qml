@@ -35,7 +35,5 @@ Row {
     // the unit can carry the meaning (rx or tx, kbps or fps): dimmed with the readable textDim, not with opacity
     dim: true
     font.pixelSize: Style.font.title
-    font.capitalization: Font.AllUppercase
-    font.letterSpacing: Style.labelTracking
   }
 }

@@ -1,9 +1,15 @@
 [Unit]
 Description=Desktop health metrics for alloy's textfile collector (user half, rows into the runtime dir)
+# a user timer gets no udev rule, so it keeps firing on battery and each run is skipped, as alloy is off there
+ConditionACPower=true
 
 [Service]
 Type=oneshot
 # oneshot has no start timeout: a hung run would hold the unit activating and stop the timer
 TimeoutStartSec=1min
 Nice=10
+CPUWeight=idle
+IOSchedulingClass=idle
+# a dot status recount peaks above a gigabyte, mostly page cache: High reclaims it, a Max would kill the run and notify
+MemoryHigh=512M
 ExecStart=/usr/local/bin/desktop-metrics user

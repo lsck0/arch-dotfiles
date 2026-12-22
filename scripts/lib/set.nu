@@ -8,7 +8,7 @@ use cli.nu [root-runner]
 use options.nu [OPTION_ENABLE ROOT_OPTIONS_DIR options-schema option-target-parse option-store-check options-file-set]
 use platform.nu [PLATFORM_TARGET platform-load platform-spec platform-rows platform-target platform-update]
 use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply]
-use run.nu [link-run unlink-run system-part pending-exit pending-add]
+use run.nu [link-run unlink-run system-part pending-exit pending-add root-prompt-accepted entry-declined]
 use modules.nu [modules-discover]
 use usage.nu [die]
 
@@ -20,6 +20,9 @@ export def options-list [mod: any, json: bool]: nothing -> any {
     if $json {
         let writable = file-writable $ctx.platform.options_file
         let by_root = root-settable $ctx.platform.options_file
+        let layers = [{name: platform, values: $ctx.platform.options}] ++ (if $ctx.profile == null { [] } else {
+            [{name: profile, values: $ctx.profile.options}]
+        })
 
         let modules = $mods | each {|m|
             let raisable = enable-machine $ctx $m
@@ -32,41 +35,60 @@ export def options-list [mod: any, json: bool]: nothing -> any {
                     root: ($spec.scope == "machine" and not $writable and $by_root)
                     value: ($m.cfg | get $key)
                     source: ($m.sources | get $key)
+                    # every layer holding a value, the window's reset and its move between this machine and everywhere
+                    layers: ($layers | where {|l| $key in ($l.values | get --optional $m.id | default {} | columns) } | get name)
                 }
             }
 
-            {name: $m.id, label: $m.id, doc: ($m.meta.doc? | default ""), options: $options}
+            {name: $m.id, label: $m.id, doc: (module-doc $m), options: $options}
         }
 
         let platform = if $mod == null { {platform: (platform-list true)} } else { {} }
-        return ({modules: $modules} | merge $platform | to json --raw)
+        # where a user option set for this machine goes: the platform's options file, root's, or nowhere
+        let machine_store = if $writable { "file" } else if $by_root { "root" } else { "none" }
+        return ({modules: $modules, machine_store: $machine_store} | merge $platform | to json --raw)
     }
 
     $mods | each {|m| options-schema $m | items {|key, spec| {module: $m.id, option: $key, value: ($m.cfg | get $key), source: ($m.sources | get $key)} } }
     | flatten | where {|r| $mod != null or $r.option != $OPTION_ENABLE or not $r.value }
 }
 
-# Exits 2 on a target naming no module or option; called before a run opens, so a typo is never the last run.
-export def option-target-check [target: string]: nothing -> nothing {
-    if $target == $PLATFORM_TARGET { return }
+# A module's one line: meta.doc, else the first sentence of its README, links and code marks dropped.
+def module-doc [m: record]: nothing -> string {
+    let doc = $m.meta.doc? | default ""
+    let readme = $m.dir | path join README.md
+    if $doc != "" or not ($readme | path exists) { return $doc }
+
+    let paragraph = open --raw $readme | lines | skip until {|l| $l != "" and not ($l | str starts-with "#") }
+        | take until {|l| $l == "" } | str join " "
+
+    $paragraph | str replace --all --regex '\[([^\]]*)\]\([^)]*\)' '$1' | str replace --all '`' ''
+        | parse --regex '^(?<sentence>.*?\.)(\s|$)' | get --optional 0.sentence | default $paragraph
+}
+
+# The spec of the option or platform key target names, null for a whole module or the platform; exits 2 on a target
+# naming no module or option. Called before a run opens, so a typo is never the last run.
+export def option-target-check [target: string]: nothing -> any {
+    if $target == $PLATFORM_TARGET { return null }
     let cell = platform-target $target
 
     if $cell != null {
-        if (platform-spec $cell) == null { die --misuse $"the platform has no key ($cell | str join '.'); dot set ($PLATFORM_TARGET) lists them" }
-        return
+        let spec = platform-spec $cell
+        if $spec == null { die --misuse $"the platform has no key ($cell | str join '.'); dot set ($PLATFORM_TARGET) lists them" }
+        return $spec
     }
 
     let modules = modules-discover $REPO []
-    if $target in $modules.id { return }
+    if $target in $modules.id { return null }
     let parts = option-target-parse $target
     let id = $parts.mod? | default $target
     let m = $modules | where id == $id | get --optional 0
 
     if $m == null { die --misuse $"no module ($id); dot plan --modules lists them" }
 
-    if $parts.key not-in (options-schema $m | columns) {
-        die --misuse $"($id) has no option ($parts.key); dot set ($id) lists them"
-    }
+    let spec = options-schema $m | get --optional $parts.key
+    if $spec == null { die --misuse $"($id) has no option ($parts.key); dot set ($id) lists them" }
+    $spec
 }
 
 # Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
@@ -90,9 +112,10 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
 
     let after = pipeline-load $REPO user --only [$mod]
     let resolved = module-get $after $mod
-    # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it
+    # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it, a
+    # theme-only one too, since link-run themes the modules it is named
     let readers = $after.modules
-        | where {|r| $mod in ($r.meta.deps ++ ($r.meta.reads? | default [])) and "link" in $r.verbs and $r.cfg.enable }
+        | where {|r| $mod in ($r.meta.deps ++ ($r.meta.reads? | default [])) and ("link" in $r.verbs or "theme" in $r.verbs) and $r.cfg.enable }
         | get id
 
     {
@@ -118,7 +141,8 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
                 $results = unlink-run $set.module.id
                 print $"note: ($set.module.id) unlinked; dot module remove --machine ($set.module.id) also offers its packages for removal"
             } else {
-                let ids = (if "link" in $set.module.verbs { [$set.module.id] } else { [] }) ++ $set.readers
+                let relinked = "link" in $set.module.verbs or "theme" in $set.module.verbs
+                let ids = (if $relinked { [$set.module.id] } else { [] }) ++ $set.readers
                 if ($ids | is-not-empty) { $results = link-run $ids false }
             }
 
@@ -170,9 +194,12 @@ def root-unsettable [file: any]: nothing -> string {
 # Stores target through root's copy (system-apply.nu set), behind sudo or pkexec's prompt.
 def root-set [target: string, value: any, default: bool]: nothing -> nothing {
     let runner = root-runner
+    let declined = $"($target): not stored, the ($runner) prompt was dismissed or refused"
+    if not (root-prompt-accepted $runner) { error make {msg: $declined} }
     let argv = [($SYSTEM_REPO | path join $ENTRY) set $target] ++ (flag default $default)
     # the value goes on stdin: nu refuses a bare true, false, null or -5 in argv before root's main runs
     let ran = $value | to json --raw | ^$runner ...$argv | complete
+    if (entry-declined {code: $ran.exit_code, stages: []} $runner) { error make {msg: $declined} }
 
     if $ran.exit_code != 0 {
         let why = $ran.stderr | str trim | lines | where $it != "" | last 1 | str join ""

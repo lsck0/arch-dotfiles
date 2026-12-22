@@ -1,7 +1,7 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now]
+use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now xdg-path]
 
 const LAB_RELATIVE = "src/generated/lab.json"
 const LAB_SCHEMA = 1
@@ -56,7 +56,7 @@ export def auth-headers [login_file: path, base: string]: nothing -> record {
 
 def fetch [base: string, path: string, expr: string]: nothing -> record {
     # core/alloy's copy of this host's read login for the lab's prometheus and loki
-    let login = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state) | path join homelab read-login
+    let login = xdg-path state homelab read-login
     http get --max-time $FETCH_TIMEOUT --headers (auth-headers $login $base) $"($base)($path)?({query: $expr} | url build-query)"
 }
 

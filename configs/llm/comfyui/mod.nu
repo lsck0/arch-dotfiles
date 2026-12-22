@@ -1,6 +1,7 @@
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
 use ../vllm/mod.nu [WAIT_READY_SCRIPT]
+use scripts/comfy-gen.nu [COMFYUI_PORT]
 
 export const meta = {deps: [base/essentials], packages: {pacman: [uv]}, native_only: [link]}
 
@@ -22,7 +23,6 @@ const MODELS = [
 const MODELS_TIMEOUT = 3hr
 # the editor and api have no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners off both ports;
 # the proxy between them is the owner's own user service
-const PORT = 8188
 const BACKEND_PORT = 8189
 # how long the proxy stays up when comfyui did not start, refusing clients until the next request retries
 const PROXY_IDLE_DOWN = "10s"
@@ -50,7 +50,7 @@ export def link [cfg: record] {
     let values = {
         PYTHON: ($root | path join venv bin python), SRC: $src, BASE: $root
         OUTPUT: ($nu.home-dir | path join pictures comfyui), WAIT_READY: ($root | path join unit-wait-ready.nu)
-        IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN
+        IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN, PORT: $COMFYUI_PORT, BACKEND_PORT: $BACKEND_PORT
     }
 
     [
@@ -66,14 +66,14 @@ export def link [cfg: record] {
             systemctl --user try-restart comfyui.service
         ])
         (unit-file services/comfyui-proxy.service --values $values)
-        (unit-file services/comfyui.socket --enable --now)
+        (unit-file services/comfyui.socket --values $values --enable --now)
         (link-commands scripts/comfy-gen.nu)
     ]
 }
 
 export def system [cfg: record] {
     if not (gpu-fits) { return [] }
-    devtools-guard comfyui $PORT --backend $BACKEND_PORT
+    devtools-guard comfyui $COMFYUI_PORT --backend $BACKEND_PORT
 }
 
 # Everything the venv is built from.

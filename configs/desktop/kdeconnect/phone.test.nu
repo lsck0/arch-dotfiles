@@ -96,6 +96,11 @@ const RUN_CASES = [
     ["clipboard image" [share] "image/png\n" {} "D Phone\n" [] 1]
     ["phone away" [share "hi"] "" {} "" [] 1]
     ["clipboard send" [clipboard] "" {} "D Phone\n" ["--device D --send-clipboard"] 0]
+    # --device picks one of several reachable by id; an id prefix names none
+    ["device picked of two" [share --device T "hi"] "" {} "D Phone\nT Tablet\n" ["--device T --share-text hi"] 0]
+    ["device clipboard of two" [clipboard --device D] "" {} "D Phone\nT Tablet\n" ["--device D --send-clipboard"] 0]
+    ["device id prefix" [clipboard --device D] "" {} "DX Phone\n" [] 1]
+    ["device not reachable" [clipboard --device X] "" {} "D Phone\nT Tablet\n" [] 1]
 ]
 
 let work = mktemp --directory

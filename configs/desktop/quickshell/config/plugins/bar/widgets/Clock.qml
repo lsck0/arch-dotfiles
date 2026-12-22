@@ -14,6 +14,9 @@ BarWidget {
   property date nowPrecise: new Date()
   property var zoneOffsets: []
   property real travelHours: 0
+  // the calendar's month, in months from the travelled one, and a clicked day (CalendarState.dateKey) whose events list
+  property int monthOffset: 0
+  property string pickedDay: ""
 
   // the next three days' calendar events, as the desktop agenda lists them; a later day's row names its weekday
   readonly property int upcomingMax: 8
@@ -33,7 +36,24 @@ BarWidget {
   readonly property var pomo: TimerState.pomo
   readonly property var reminders: TimerState.reminders
 
-  implicitWidth: label.implicitWidth + Style.bar.itemPaddingX * 2
+  implicitWidth: barLabel.implicitWidth + Style.bar.itemPaddingX * 2
+
+  // a running pomodoro, else a reminder due within the hour, as a short suffix on the bar's clock: its glyph and 12m
+  readonly property var countdown: {
+    if (TimerState.pomoRunning) {
+      return { glyph: pomo.paused ? "\u{f03e4}" : pomo.phase === "work" ? "\u{f051f}" : "\u{f0176}",
+               seconds: TimerState.pomoRemainingSeconds, paused: pomo.paused }
+    }
+    if (TimerState.soonestReminderS < TimerState.secondsShownBelowS)
+      return { glyph: "\u{f009c}", seconds: TimerState.soonestReminderS, paused: false }
+    return null
+  }
+
+  // one unit, rounded up so a timer never reads 0m before it fires: 45s 12m 1h
+  function shortLeft(seconds) {
+    var s = Math.max(0, Math.ceil(seconds))
+    return s < 60 ? s + "s" : s < 3600 ? Math.ceil(s / 60) + "m" : Math.floor(s / 3600) + "h"
+  }
 
   readonly property int msPerMinute: 60 * 1000
   readonly property real travelMs: travelHours * 60 * msPerMinute
@@ -44,7 +64,44 @@ BarWidget {
   readonly property var weekdayLetters: [0, 1, 2, 3, 4, 5, 6].map(i => Qt.formatDate(new Date(2000, 0, 2 + (firstWeekday + i) % 7), "ddd").charAt(0))
   readonly property string preciseFormat: Qt.locale().timeFormat(Locale.LongFormat).replace("ss", "ss.zzz").replace(/t+/, "t")
 
+  readonly property date shownMonth: new Date(travelledNow.getFullYear(), travelledNow.getMonth() + monthOffset, 1)
+  readonly property bool atToday: monthOffset === 0 && pickedDay === "" && travelHours === 0
+
+  // the fetched events by local day, all-day ones on each day they span, in the agenda's row shape; the fetch covers
+  // the agenda's three days, so only those can carry a dot
+  readonly property int spanDaysMax: 62
+  readonly property var dayEvents: {
+    var out = ({})
+
+    for (const e of CalendarState.all) {
+      const keys = []
+
+      if (e.all_day) {
+        const start = String(e.start || "").slice(0, 10)
+        const end = String(e.end || "").slice(0, 10)
+        let day = new Date(start + "T00:00")
+        for (let i = 0; i < spanDaysMax && !isNaN(day) && (i === 0 || CalendarState.dateKey(day) < end); i++) {
+          keys.push(CalendarState.dateKey(day))
+          day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+        }
+      } else {
+        const at = new Date(Date.parse(e.start || ""))
+        if (!isNaN(at)) keys.push(CalendarState.dateKey(at))
+      }
+
+      const row = { summary: String(e.summary || ""), when: CalendarState.whenText(e, true), allDay: !!e.all_day,
+                    marker: CalendarState.sourceMarker(e), markerColor: CalendarState.sourceColors[e.source] || Colors.textDim }
+      for (const key of keys) out[key] = (out[key] || []).concat([row])
+    }
+
+    return out
+  }
+
+  readonly property var listedEvents: pickedDay !== "" ? (dayEvents[pickedDay] || []) : upcomingEvents
+  readonly property string pickedTitle: pickedDay !== "" ? Qt.formatDate(new Date(pickedDay + "T00:00"), "ddd d MMM") : ""
+
   readonly property string calendarKey: Qt.formatDate(travelledNow, "yyyy-MM-dd") + Qt.formatDate(now, "yyyy-MM-dd")
+    + "/" + monthOffset + "/" + Object.keys(dayEvents).join(",")
   property var calendarModel: []
   onCalendarKeyChanged: calendarModel = calendarWeeks()
 
@@ -55,8 +112,8 @@ BarWidget {
 
   function calendarWeeks() {
     var travelled = root.travelledNow
-    var year = travelled.getFullYear()
-    var month = travelled.getMonth()
+    var year = root.shownMonth.getFullYear()
+    var month = root.shownMonth.getMonth()
     var firstOfMonth = new Date(year, month, 1)
     var daysInMonth = new Date(year, month + 1, 0).getDate()
     var leading = (firstOfMonth.getDay() - root.firstWeekday + 7) % 7
@@ -66,10 +123,13 @@ BarWidget {
     for (let i = 0; i < leading; i++) cells.push(null)
 
     for (let day = 1; day <= daysInMonth; day++) {
+      let key = CalendarState.dateKey(new Date(year, month, day))
       cells.push({
         day: day,
-        isTravelled: travelled.getDate() === day,
+        key: key,
+        isTravelled: root.monthOffset === 0 && travelled.getDate() === day,
         isToday: today.getFullYear() === year && today.getMonth() === month && today.getDate() === day,
+        hasEvents: (root.dayEvents[key] || []).length > 0,
       })
     }
 
@@ -120,10 +180,9 @@ BarWidget {
     onTriggered: root.minuteTick()
   }
 
-  // logind's PrepareForSleep, among its few other signals
-  EventWatcher {
-    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
-    onFired: root.minuteTick()
+  Connections {
+    target: Power
+    function onLogindSignaled() { root.minuteTick() }
   }
 
   Connections {
@@ -131,27 +190,55 @@ BarWidget {
     function onTimezoneChanged() { root.minuteTick() }
   }
 
-  Timer {
-    interval: 30
-    running: root.bar !== null && root.bar.activePanel === root.moduleName
-    repeat: true
-    onTriggered: root.nowPrecise = new Date()
+  function monthStep(delta) {
+    root.monthOffset += delta
+    root.pickedDay = ""
   }
 
-  Label {
-    id: label
+  function backToToday() {
+    root.monthOffset = 0
+    root.pickedDay = ""
+    root.travelHours = 0
+  }
+
+  Row {
+    id: barLabel
     anchors.centerIn: parent
-    text: Qt.formatDateTime(root.now, "ddd " + Util.dayFormat + " " + Util.timeFormat)
-    color: Colors.bar.text
-    font.letterSpacing: Style.displayTracking
+    spacing: Style.spacing.xs
+
+    Label {
+      anchors.verticalCenter: parent.verticalCenter
+      text: Qt.formatDateTime(root.now, "ddd " + Util.dayFormat + " " + Util.timeFormat)
+      color: Colors.bar.text
+      font.letterSpacing: Style.displayTracking
+    }
+
+    Label {
+      anchors.verticalCenter: parent.verticalCenter
+      visible: root.countdown !== null
+      text: root.countdown ? root.countdown.glyph : ""
+      color: Colors.textDim
+      icon: true
+      font.pixelSize: Style.font.icon
+    }
+
+    Label {
+      anchors.verticalCenter: parent.verticalCenter
+      visible: root.countdown !== null
+      text: root.countdown ? root.shortLeft(root.countdown.seconds) : ""
+      color: root.countdown && root.countdown.paused ? Colors.textDim : Colors.bar.text
+      font.letterSpacing: Style.displayTracking
+      font.features: { "tnum": 1 }
+    }
   }
 
   HoverPanel {
+    id: panel
     anchorWidget: root
     title: "Clock"
     onOpened: { offsetsProc.run(); TimerState.reload() }
-    // a travel lasts while the panel shows: reopened, it shows the real time again
-    onShownChanged: if (!shown) root.travelHours = 0
+    // a travel, a paged month and a picked day last while the panel shows: reopened, it shows today again
+    onShownChanged: if (!shown) root.backToToday()
 
     onVisibleChanged: {
       root.calendarHold(visible)
@@ -165,7 +252,17 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.sm
 
+      // the millisecond clock ticks only while it is on screen: its panel shown and the label not scrolled away
+      Timer {
+        interval: 30
+        running: panel.shown && precise.y + precise.height > panel.viewTop && precise.y < panel.viewBottom
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.nowPrecise = new Date()
+      }
+
       Label {
+        id: precise
         anchors.horizontalCenter: parent.horizontalCenter
         text: Qt.formatDateTime(root.travelledPrecise, root.preciseFormat)
         color: Colors.accentText
@@ -182,12 +279,71 @@ BarWidget {
         font.letterSpacing: Style.labelTracking
       }
 
-      PanelSectionHeader { text: "Calendar" }
-
       Item {
+        width: parent.width
+        implicitHeight: Math.max(calendarHeader.implicitHeight, monthNext.implicitHeight)
+
+        PanelSectionHeader {
+          id: calendarHeader
+          anchors.left: parent.left
+          anchors.right: monthPrev.left
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Calendar"
+          suffix: ":: " + Qt.formatDate(root.shownMonth, "MMMM yyyy")
+        }
+
+        Button {
+          id: monthPrev
+          anchors.right: todayChip.visible ? todayChip.left : monthNext.left
+          anchors.rightMargin: Style.spacing.xs
+          anchors.verticalCenter: parent.verticalCenter
+          variant: "icon"
+          focusable: true
+          text: "\u{f0141}"
+          tooltipText: "Previous month"
+          onClicked: root.monthStep(-1)
+        }
+
+        Button {
+          id: todayChip
+          anchors.right: monthNext.left
+          anchors.rightMargin: Style.spacing.xs
+          anchors.verticalCenter: parent.verticalCenter
+          visible: !root.atToday
+          variant: "chip"
+          focusable: true
+          text: "Today"
+          onClicked: root.backToToday()
+        }
+
+        Button {
+          id: monthNext
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          variant: "icon"
+          focusable: true
+          text: "\u{f0142}"
+          tooltipText: "Next month"
+          onClicked: root.monthStep(1)
+        }
+      }
+
+      // the wheel pages months, a notch at a time; the cells take the clicks
+      MouseArea {
         width: parent.width
         implicitHeight: calGrid.implicitHeight + Style.spacing.xs * 2
         height: implicitHeight
+        acceptedButtons: Qt.NoButton
+        readonly property int wheelNotchDelta: 120
+        property int wheelAccumDelta: 0
+
+        onWheel: function(event) {
+          wheelAccumDelta += event.angleDelta.y
+          while (Math.abs(wheelAccumDelta) >= wheelNotchDelta) {
+            root.monthStep(wheelAccumDelta > 0 ? -1 : 1)
+            wheelAccumDelta -= wheelAccumDelta > 0 ? wheelNotchDelta : -wheelNotchDelta
+          }
+        }
 
         Column {
           id: calGrid
@@ -229,20 +385,53 @@ BarWidget {
                 Rectangle {
                   id: dayCell
                   required property var modelData
+                  // the picked day takes the travelled day's fill; picking rebinds this, not the model, so focus stays
+                  readonly property bool selected: !!modelData
+                    && (root.pickedDay !== "" ? modelData.key === root.pickedDay : modelData.isTravelled)
+                  // a day with events lists them on a click, ENTER or SPACE; the others take no focus
+                  readonly property bool pickable: !!modelData && modelData.hasEvents
+                  readonly property color selectedFill: Style.selectedFillFor(Colors.menu.text, Colors.accent)
+                  readonly property color textColor: !modelData ? Colors.menu.text
+                    : selected ? Colors.textOnFill(Colors.accent, selectedFill)
+                    : modelData.isToday ? Colors.accentText : Colors.menu.text
+
+                  function pick() { root.pickedDay = root.pickedDay === modelData.key ? "" : modelData.key }
+
                   width: calGrid.width / 7
                   height: Style.space(24)
-                  color: modelData && modelData.isTravelled ? Style.selectedFillFor(Colors.menu.text, Colors.accent) : "transparent"
-                  border.width: modelData && modelData.isToday && !modelData.isTravelled ? Style.normalBorderWidth : 0
+                  color: selected ? selectedFill : activeFocus || dayMouse.containsMouse ? Style.hoverFill : "transparent"
+                  border.width: modelData && modelData.isToday && !selected ? Style.normalBorderWidth : 0
                   border.color: Util.alpha(Colors.accent, Style.hoverBorderAlpha)
+                  activeFocusOnTab: pickable
+                  Keys.onReturnPressed: pick()
+                  Keys.onEnterPressed: pick()
+                  Keys.onSpacePressed: pick()
 
                   Label {
                     anchors.centerIn: parent
                     text: dayCell.modelData ? dayCell.modelData.day : ""
-                    color: !dayCell.modelData ? Colors.menu.text
-                      : dayCell.modelData.isTravelled ? Colors.textOnFill(Colors.accent, Style.selectedFillFor(Colors.menu.text, Colors.accent))
-                      : dayCell.modelData.isToday ? Colors.accentText : Colors.menu.text
-                    font.bold: dayCell.modelData && dayCell.modelData.isTravelled
+                    color: dayCell.textColor
+                    font.bold: dayCell.selected
                     caption: true
+                  }
+
+                  Rectangle {
+                    visible: dayCell.pickable
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: Style.spacing.hair
+                    width: Style.space(3)
+                    height: width
+                    color: dayCell.textColor
+                  }
+
+                  MouseArea {
+                    id: dayMouse
+                    anchors.fill: parent
+                    enabled: dayCell.pickable
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: dayCell.pick()
                   }
                 }
               }
@@ -251,16 +440,16 @@ BarWidget {
         }
       }
 
-      PanelSeparator { visible: root.upcomingEvents.length > 0 }
+      PanelSeparator { visible: root.listedEvents.length > 0 }
 
       PanelSectionHeader {
-        text: "Next 3 days"
-        suffix: CalendarState.stale ? ":: offline" : ""
-        visible: root.upcomingEvents.length > 0
+        text: root.pickedDay !== "" ? "Events" : "Next 3 days"
+        suffix: [root.pickedTitle, CalendarState.stale ? "offline" : ""].filter(t => t !== "").map(t => ":: " + t).join(" ")
+        visible: root.listedEvents.length > 0
       }
 
       Repeater {
-        model: root.upcomingAll ? root.upcomingEvents : root.upcomingEvents.slice(0, root.upcomingMax)
+        model: root.upcomingAll ? root.listedEvents : root.listedEvents.slice(0, root.upcomingMax)
 
         Item {
           id: eventRow
@@ -299,10 +488,10 @@ BarWidget {
       }
 
       PanelRow {
-        visible: !root.upcomingAll && root.upcomingEvents.length > root.upcomingMax
+        visible: !root.upcomingAll && root.listedEvents.length > root.upcomingMax
         width: parent.width
         label: "All events"
-        trailing: "+" + (root.upcomingEvents.length - root.upcomingMax)
+        trailing: "+" + (root.listedEvents.length - root.upcomingMax)
         onActivated: root.upcomingAll = true
       }
 

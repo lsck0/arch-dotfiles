@@ -226,12 +226,15 @@ module.exports = class QuickshellVoiceStatus {
     }
   }
 
+  // the pid tells quickshell a client is there to take its commands; stop() writes none
   _publish() {
+    let snapshot;
     try {
-      this._write(this._snapshot());
+      snapshot = this._snapshot();
     } catch (e) {
-      this._write({ inVoice: false });
+      snapshot = { inVoice: false };
     }
+    this._write({ ...snapshot, pid: process.pid });
   }
 
   _schedulePublish() {

@@ -3,8 +3,7 @@
 
 use lib.nu [switch-run state-get state-set state-clear failure-raise toggle-log-err]
 use ../lib/proc.nu [succeeds]
-use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu [request]
-use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu
+use ../../configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu [request obs-connect]
 
 const STATE = "obs-listen"
 const LISTEN_KEY = "dot.obs-listen"
@@ -14,8 +13,8 @@ const MONITOR_AND_OUTPUT = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
 # a "<name> For Me" alert copy plays only here: shown while listen is off, hidden while on, so it is heard once
 const FOR_ME_SUFFIX = " For Me"
 
-def obs-connect []: nothing -> int {
-    let socket = obs-status obs-connect
+def obs-socket []: nothing -> int {
+    let socket = obs-connect
     if $socket == null { error make {msg: "obs-websocket disabled or refused the connection"} }
     $socket
 }
@@ -73,7 +72,7 @@ def listen-set [on: bool]: nothing -> nothing {
 
     # OBS closed: its monitors catch up through reconcile once the bar sees it connect
     if not (succeeds pgrep -x obs) { return }
-    let socket = try { obs-connect } catch {|e| toggle-log-err $"monitors left as they were: ($e.msg)"; return }
+    let socket = try { obs-socket } catch {|e| toggle-log-err $"monitors left as they were: ($e.msg)"; return }
     monitor-sync $socket $on
     job kill $socket
 }
@@ -81,7 +80,7 @@ def listen-set [on: bool]: nothing -> nothing {
 # A collection can carry monitor-and-output the toggle never set, which plays audio twice.
 def reconcile []: nothing -> nothing {
     let on = (state-get $STATE) == on
-    let socket = obs-connect
+    let socket = obs-socket
 
     monitor-sync $socket $on
     if $on { ^pw-metadata 0 $LISTEN_KEY 1 | complete | failure-raise pw-metadata }

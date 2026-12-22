@@ -155,12 +155,9 @@ return {
                         return pin and { name, version = pin } or name
                     end)
                     :totable(),
-                run_on_start = true,
+                -- dot's link and update install through the headless Sync commands, never an open session
+                run_on_start = false,
             })
-            -- lazy-loaded on a later buffer, VimEnter has already fired then
-            if vim.v.vim_did_enter == 1 then
-                require("mason-tool-installer").run_on_start()
-            end
             -- one position encoding for every server: rust-analyzer, ocamllsp and ruff pick utf-8 from the offered
             -- list while clangd, pyright and ts_ls speak utf-16, and mixed clients on one buffer guess positions
             vim.lsp.config("*", { capabilities = { general = { positionEncodings = { "utf-16" } } } })

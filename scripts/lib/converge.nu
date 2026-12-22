@@ -1,7 +1,7 @@
 # Plan and apply for native modules; the per-verb records are the one record of what a module wrote.
 
 use log.nu *
-use state.nu [state-dir state-locked path-kind nu-bin save-atomic clock-now bound-env recorded-hashes flag LIB_DIR SYSTEM_STATE EXIT_PENDING]
+use state.nu [dir-create state-dir state-locked path-kind file-replace-in-place nu-bin save-atomic clock-now bound-env recorded-hashes flag LIB_DIR SYSTEM_STATE EXIT_PENDING]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
 use json.nu [json-edits-apply json-keys-restore]
 use module.nu [DECL_KEYS DECL_KINDS unit-dir]
@@ -261,7 +261,9 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 # known: the keys dot set with what they held before
                 let last = prev-of $prev json $d.target
                 let known = $last.keys? | default []
-                let drop = $known | where path not-in $d.edits.path
+                # a key dropped here that another module sets now is its: restoring it would undo that module's merge
+                let held = $claimed_keys | where id != $id and target == $d.target | get path
+                let drop = $known | where path not-in $d.edits.path and path not-in $held
                 let d = $d | insert known $known | insert drop $drop
                 let raw = merge-read $obs $d.target
                 let current = if ($raw | str trim | is-empty) { {} } else { try { $raw | from json } catch { null } }
@@ -300,15 +302,23 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
 
         if $claimed and $o.kind in [file link unit] { return (action $id forget $o.target "now declared by another module" $o null null) }
         if $obs.hash? == $UNREADABLE { return (action $id unreadable $o.target $UNREADABLE_REASON $o null null) }
+        # a removal whose --then failed or never ran is removed again, a no-op that reruns it
+        let then_failed = ($o.then? | default [] | is-not-empty) and ($o.then_failed? | default false)
+        # the original that removal put back holds the target now: the removal is done, only its --then is owed
+        let restored = ($o.aside? | default null) != null and not ($o.aside | path exists)
+        let then_owed = $then_failed and ($obs.type == "" or $restored)
 
         match $o.kind {
             "file" => {
-                if $obs.type == "" { action $id forget $o.target "already gone" $o null null
+                if $then_owed { action $id remove $o.target "its --then failed last time" $o $o.hash null
+                } else if $obs.type == "" { action $id forget $o.target "already gone" $o null null
                 } else if $obs.hash == $o.hash { action $id remove $o.target "no longer declared" $o $o.hash null
                 } else { action $id drift $o.target "no longer declared, changed since: left in place" $o $obs.hash null }
             }
             "link" => {
-                if $obs.type == symlink and $obs.link == $o.source { action $id remove $o.target "no longer declared" $o $o.source null } else { action $id forget $o.target "not the link it was" $o null null }
+                if $obs.type == symlink and $obs.link == $o.source { action $id remove $o.target "no longer declared" $o $o.source null
+                } else if $then_owed { action $id remove $o.target "its --then failed last time" $o $o.source null
+                } else { action $id forget $o.target "not the link it was" $o null null }
             }
             "unit" => {
                 # systemctl disable and unmask fail on a unit gone with its package: nothing is left to undo
@@ -356,7 +366,7 @@ def prune-parents [start: path]: nothing -> nothing {
 
 def write-file [a: record]: nothing -> nothing {
     let d = $a.decl
-    mkdir ($d.target | path dirname)
+    dir-create ($d.target | path dirname)
     # the pid in the name: a second run writing the same target must not take over a half-written temp
     let tmp = $"($d.target).dot-new.($nu.pid)"
     if (path-kind $tmp) != "" { rm $tmp }
@@ -366,11 +376,7 @@ def write-file [a: record]: nothing -> nothing {
     ^chmod $d.mode $tmp
 
     if ($d.inplace? | default false) and (path-kind $d.target) == "file" {
-        # owner-writable and private before the content, the declared mode after: a read-only mode would refuse the cp
-        ^chmod u+w,go-rwx $d.target
-        ^cp $tmp $d.target
-        ^chmod $d.mode $d.target
-        rm $tmp
+        file-replace-in-place $tmp $d.target $d.mode
     } else {
         ^mv -fT $tmp $d.target
     }
@@ -412,10 +418,17 @@ def systemctl-retry [scope: string, ...args: string]: nothing -> nothing {
 # Each distinct --then once per module run, after every action, a removal's too unless its argv names the removed
 # file; a failed one fails its actions so the next apply reruns.
 def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
-    let hooked = $outcomes | where {|o| $o.ok and $o.pending? == null and ($o.decl.then? | default [] | is-not-empty) and $o.kind in [create update record merge exec remove] and not ($o.kind == "remove" and $o.target in $o.decl.then) }
+    let candidates = $outcomes | where {|o| $o.ok and $o.pending? == null and ($o.decl.then? | default [] | is-not-empty) and $o.kind in [create update record merge exec remove] and not ($o.kind == "remove" and $o.target in $o.decl.then) }
+    # a removed module's own dir is gone, and its removals' --then runs from the state dir like an undo; one that loads
+    # that dir (then-step) can never run again, so it is dropped with a note instead of failing every apply
+    let gone = not ($dir | path exists)
+    let loads_gone = {|then| $gone and ($then | any {|arg| $arg | str contains ($dir | to nuon) }) }
+    for then in ($candidates | get decl.then | uniq | where {|then| do $loads_gone $then }) {
+        log-note $"then (argv-text $then) skipped: it loads the removed module's dir" {module: ($candidates | first | get module), target: (argv-text $then)}
+    }
+    let hooked = $candidates | where {|o| not (do $loads_gone $o.decl.then) }
     let thens = $hooked | get decl.then | uniq
-    # a removed module's own dir is gone, and its removals' --then runs from the state dir like an undo
-    let dir = if ($dir | path exists) { $dir } else { state-dir }
+    let dir = if $gone { state-dir } else { $dir }
 
     $thens | reduce --fold $outcomes {|then, acc|
         let a = $hooked | where decl.then == $then | last
@@ -425,7 +438,7 @@ def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
 
         $acc | each {|o|
             if $o not-in $hooked or $o.decl.then != $then { $o } else if $result.error != null {
-                $o | merge {ok: false, error: $"its --then failed: ($result.error)"}
+                $o | merge {ok: false, error: $"its --then failed: ($result.error)", then_failed: true}
             } else if $o.target == $a.target and $o.kind == $a.kind { $o | update output {|x| [$x.output $result.output] | where { is-not-empty } | str join "\n" } } else { $o }
         }
     }
@@ -473,14 +486,18 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     let unit_root = unit-dir
     # record too: a unit whose earlier reload failed is on disk already, so it comes back as record and still needs one
     let unit_write = {|a| $a.kind in [create update record] and ($a.target | str starts-with $unit_root) }
+    # a removed drop-in's --then (a restart) must see the unit without it; a removed unit file reloads after its --then,
+    # which may still stop the unit while systemd knows it
+    let dropin_gone = {|a| $a.kind == "remove" and ($a.target | str starts-with $unit_root) and ($a.target | path dirname | str ends-with ".d") }
+    let unit_change = {|a| (do $unit_write $a) or (do $dropin_gone $a) }
     # one daemon-reload for a row of unit files and drop-ins, before the next other action or the --then hooks see them;
-    # a failed one fails the writes it covered, so the next apply reloads before their --then hooks
+    # a failed one fails the changes it covered, so the next apply reloads before their --then hooks
     let reload_pending = {|acc|
         if ($acc.unreloaded | is-empty) { $acc } else {
             let error = try { systemctl-retry $scope daemon-reload; null } catch {|e| cause-text (cause-from-error $e) }
             let outcomes = if $error == null { $acc.outcomes } else {
                 $acc.outcomes | each {|o|
-                    if $o.ok and (do $unit_write $o) and $o.target in $acc.unreloaded { $o | merge {ok: false, error: $"daemon-reload failed: ($error)"} } else { $o }
+                    if $o.ok and (do $unit_change $o) and $o.target in $acc.unreloaded { $o | merge {ok: false, error: $"daemon-reload failed: ($error)", then_failed: true} } else { $o }
                 }
             }
             $acc | merge {outcomes: $outcomes, unreloaded: []}
@@ -488,7 +505,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     }
 
     let run = $ordered | reduce --fold {written: $recorded, outcomes: [], unreloaded: []} {|a, acc|
-        let acc = if (do $unit_write $a) { $acc } else { do $reload_pending $acc }
+        let acc = if (do $unit_change $a) { $acc } else { do $reload_pending $acc }
         let start = date now
 
         let result = if $cancel != "" and ($cancel | path exists) {
@@ -505,7 +522,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                     let aside = if ($a.decl.preserve? | default false) { preserve-aside $a.target --copy=$inplace } else { null }
 
                     if $a.decl.kind == "link" {
-                        mkdir ($a.target | path dirname)
+                        dir-create ($a.target | path dirname)
                         if (path-kind $a.target) == file { rm --force $a.target }
                         ^ln -sfnT $a.decl.source $a.target
                     } else {
@@ -518,7 +535,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "record" => { {hash: $a.after, at: (now-ns)} }
                 "merge" => {
                     sync-guard $a.target
-                    mkdir ($a.target | path dirname)
+                    dir-create ($a.target | path dirname)
                     let last = $acc.written | get --optional $a.target
 
                     let args = if $a.decl.kind == "ini" { {file: $a.target, edits: $a.decl.edits} } else {
@@ -552,9 +569,11 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "unmask" => { systemctl-retry $scope unmask $a.target; {} }
                 "step" => (run-step $a $dir)
                 "remove" => {
-                    let current = if (path-kind $a.target) == file { open --raw $a.target | hash sha256 } else { null }
+                    let kind = path-kind $a.target
+                    let current = if $kind == file { open --raw $a.target | hash sha256 } else if $kind == symlink { ^readlink $a.target | str trim --right --char "\n" } else { null }
 
-                    if $a.decl.kind == "file" and $current != $a.before {
+                    # a target that is no longer what dot wrote (the original put back before a failed --then) stays
+                    if ($a.decl.kind == "file" or $kind != "") and $current != $a.before {
                         {}
                     } else {
                         rm --force $a.target
@@ -596,15 +615,20 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
         {
             written: (if $result.hash != null { $acc.written | upsert $a.target $result.hash } else { $acc.written })
             outcomes: ($acc.outcomes | append ($a | merge $result | insert ms $ms))
-            unreloaded: (if $result.ok and (do $unit_write $a) { $acc.unreloaded | append $a.target } else { $acc.unreloaded })
+            unreloaded: (if $result.ok and (do $unit_change $a) { $acc.unreloaded | append $a.target } else { $acc.unreloaded })
         }
     }
 
     let outcomes = then-run (do $reload_pending $run).outcomes $dir
 
-    # a create, update or record under unit_root was reloaded before anything after it ran
-    if ($outcomes | any {|o| $o.ok and $o.kind not-in [create update record] and ($o.target | str starts-with $unit_root) }) {
-        ^systemctl $"--($scope)" daemon-reload
+    # a create, update, record or drop-in removal under unit_root was reloaded before anything after it ran
+    let unit_gone = {|o| $o.ok and $o.kind not-in [create update record] and ($o.target | str starts-with $unit_root) and not (do $dropin_gone $o) }
+    let error = if ($outcomes | any $unit_gone) {
+        try { systemctl-retry $scope daemon-reload; null } catch {|e| cause-text (cause-from-error $e) }
+    }
+    # a failed one fails the removals it covered, so their records stay and the next apply reloads again
+    let outcomes = if $error == null { $outcomes } else {
+        $outcomes | each {|o| if (do $unit_gone $o) { $o | merge {ok: false, error: $"daemon-reload failed: ($error)"} } else { $o } }
     }
 
     $outcomes ++ $unreadable
@@ -614,6 +638,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
 export def state-write [id: string, verb: string, input: string, actions: list<record>, outcomes: list<record>, prev: list<record>]: nothing -> nothing {
     let done = $outcomes | where {|o| $o.ok and $o.pending? == null } | each {|o| [(out-key $o.decl.kind $o.target) $o] } | into record
     let failed = $outcomes | where not ok | get target
+    let removals_unhooked = $outcomes | where {|o| $o.kind == "remove" and ($o.then_failed? | default false) } | get target
     let kept = {|a| ($a.decl.kind in [exec step] and (action-recorded $a.decl) and $a.kind in [skip exec step]) or ($a.decl.kind in [file link unit] and $a.kind not-in [remove forget unmask] and not ($a.kind == "disable" and $a.decl.state? != "disabled")) or ($a.decl.kind in [json ini] and $a.kind in [merge skip]) }
 
     let owned = $actions | where {|a| do $kept $a } | each {|a|
@@ -621,6 +646,8 @@ export def state-write [id: string, verb: string, input: string, actions: list<r
         let o = $done | get --optional (out-key $a.decl.kind $a.target)
 
         if $a.decl.kind in [json ini] {
+            # a merge that landed before its --then failed still carries its keys and hash: their before-values are kept
+            let o = $o | default ($outcomes | where kind == merge and target == $a.target | get --optional 0)
             let output = if $o.hash? != null { {kind: $a.decl.kind, target: $a.target, hash: $o.hash, at: $o.at} } else { $before }
                 | if $o.keys? != null { default {kind: $a.decl.kind, target: $a.target, hash: null, at: null} | upsert keys $o.keys } else { $in }
 
@@ -653,12 +680,30 @@ export def state-write [id: string, verb: string, input: string, actions: list<r
     } | compact
 
     let file = state-path $id $verb
-    mkdir ($file | path dirname)
+    let input = if ($failed | is-empty) { $input } else { "" }
+    let outputs = $owned ++ ($prev | where target in $failed and target not-in $owned.target | each {|r|
+        # a failed removal's --then failed or never ran: plan-module removes it again, which reruns it
+        if $r.target in $removals_unhooked { $r | upsert then_failed true } else { $r }
+    })
 
-    {
-        input: (if ($failed | is-empty) { $input } else { "" })
-        run: ($env.DOT_RUN_ID? | default "")
-        time: (clock-now | format date "%+")
-        outputs: ($owned ++ ($prev | where target in $failed and target not-in $owned.target))
-    } | to nuon | save-atomic $file
+    # nothing owned and nothing converged reads as no record at all: a gone or unlinked module leaves none behind
+    if $input == "" and ($outputs | is-empty) {
+        rm --force $file
+        record-dirs-prune ($file | path dirname)
+        return
+    }
+
+    dir-create ($file | path dirname)
+    {input: $input, run: ($env.DOT_RUN_ID? | default ""), time: (clock-now | format date "%+"), outputs: $outputs}
+    | to nuon | save-atomic $file
+}
+
+# Removes dir and its parents up to the records root while they are empty.
+def record-dirs-prune [dir: path]: nothing -> nothing {
+    let root = state-dir | path join modules
+    mut dir = $dir
+    while ($dir | str starts-with $"($root)/") and ($dir | path exists) and (ls --all $dir | is-empty) {
+        rm $dir
+        $dir = $dir | path dirname
+    }
 }

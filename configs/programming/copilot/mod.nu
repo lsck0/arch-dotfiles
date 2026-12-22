@@ -25,6 +25,8 @@ export def link [cfg: record] {
 
     [
         (json-merge ($home | path join settings.json) [(json-set [model] $cfg.model) (json-set [theme] "default")])
+        # pacman updates copilot: its own updater would keep every version it fetched under ~/.cache/copilot/pkg
+        (file-text (xdg config environment.d copilot.conf) "COPILOT_AUTO_UPDATE=false\n")
         # its own file in copilot's hook dir, next to rtk's
         (if ($guard | path exists) {
             file-text ($home | path join hooks agent-guard.json) ({version: 1, hooks: ($hooks | into record)} | to json --indent 2)

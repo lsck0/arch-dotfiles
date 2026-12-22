@@ -2,13 +2,12 @@
 # "<image>\t<thumb>\t<theme>\t<artist>\t<title>" per eligible wallpaper; <theme> is empty unless `themes` lists them
 
 const SELF = path self
+use ($SELF | path expand | path dirname | path join ../../scripts/lib/shell.nu) [xdg-path]
 
 const THUMB_SIZE = "800x800"
 const THUMB_QUALITY = 88
 
-def cache-dir []: nothing -> string {
-    [($env.XDG_CACHE_HOME? | default ($env.HOME | path join .cache)) quickshell image-picker] | path join
-}
+def cache-dir []: nothing -> path { xdg-path cache quickshell image-picker }
 
 def thumb-hash [image: string]: nothing -> string {
     let stat = ls ($image | path expand) | first

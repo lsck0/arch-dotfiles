@@ -55,6 +55,13 @@ Item {
   // ESC rearms it: the hints name the key, the status only the state
   readonly property bool fprintPaused: root.fprintAvailable && !pamFprint.active && root.fprintRounds < root.fprintRoundsMax
   property string statsText: ""
+  // a battery machine leads with its charge and, unplugged, the time it has left: 64% :: 3h 20m left
+  readonly property string batteryText: !Battery.present ? ""
+    : "battery " + Battery.percent + "%" + Colors.alertMark(batteryTint)
+      + (Battery.onBattery && Battery.timeText ? " :: " + Battery.timeText + " left" : Battery.onBattery ? "" : " :: " + Battery.note)
+  readonly property color batteryTint: Battery.level === "critical" ? Colors.urgentText
+    : Battery.level === "low" ? Colors.warnText : Colors.textDim
+  readonly property string statsLineText: [batteryText, statsText].filter(t => t !== "").join(" / ")
   readonly property int ambientMs: 30000
   readonly property string notesDir: Paths.state + "/notifications"
   readonly property int notesShown: 3
@@ -185,6 +192,10 @@ Item {
   }
 
   readonly property string lockMarker: Paths.runtime + "/locked"
+  // logind consumers see the lock only through LockedHint; quickshell.service is in no session, and logind's auto is
+  // then the user's display session. Its Unlock signal stays unheard: only authentication dismisses the lock
+  readonly property var lockedHintCall: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+    "org.freedesktop.login1.Session", "SetLockedHint", "b"]
 
   onLockedChanged: {
     root.keyMode = false
@@ -201,6 +212,7 @@ Item {
     }
 
     Quickshell.execDetached(root.locked ? ["install", "-D", "-m", "600", "/dev/null", root.lockMarker] : ["rm", "-f", root.lockMarker])
+    Quickshell.execDetached(root.lockedHintCall.concat([String(root.locked)]))
   }
 
   Component.onCompleted: markerProbe.running = true
@@ -227,7 +239,8 @@ Item {
     function isLocked() : string { return sessionLock.secure && !unlockDelay.running ? "true" : "false" }
 
     function screens(state: string) : string {
-      root.screensOn = state !== "off"
+      if (state !== "on" && state !== "off") return "bad state " + JSON.stringify(state) + ", want on or off"
+      root.screensOn = state === "on"
       if (root.screensOn) root.fprintArm()
       else root.fprintDisarm()
       return "ok"
@@ -362,7 +375,7 @@ Item {
 
   Process {
     id: statsProc
-    command: ["timeout", "4s", Paths.home + "/.config/hypr/lockscreen-stats.nu"]
+    command: ["timeout", "4s", Paths.config + "/hypr/lockscreen-stats.nu"]
 
     stdout: StdioCollector {
       onStreamFinished: root.statsText = String(text).trim()
@@ -600,7 +613,7 @@ Item {
           anchors.left: parent.left
           anchors.bottom: parent.bottom
           anchors.margins: Style.spacing.lg
-          visible: surface.isPrimary && root.statsText !== ""
+          visible: surface.isPrimary && root.statsLineText !== ""
           width: statsLine.implicitWidth
           height: statsLine.implicitHeight
 
@@ -615,8 +628,8 @@ Item {
           Label {
             id: statsLine
             anchors.centerIn: parent
-            text: root.statsText
-            color: Colors.textOnOverlay(Colors.textDim)
+            text: root.statsLineText
+            color: Colors.textOnOverlay(root.batteryTint)
             caption: true
           }
         }

@@ -31,6 +31,7 @@ export def link [cfg: record] {
             YTDL_MAX_HEIGHT: $cfg.ytdl_max_height, SCREENSHOTS: $screenshots, HWDEC: $cfg.hwdec
             YTDL: (if (vpn-routed $cfg.deps."core/yt-dlp") { "no" } else { "yes" })
         })
+        (file-copy config/scripts/load-error.lua (xdg config mpv scripts load-error.lua))
         (exec mpv-screenshots [mkdir -p $screenshots] --creates $screenshots)
     ]
 }

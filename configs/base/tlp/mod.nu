@@ -60,6 +60,20 @@ export const options = {
 # read before /etc/tlp.conf, which wins: the keys set here stay out of the two tlp confs
 const DROPINS = "/etc/tlp.d"
 
+# UPower's battery levels, the shell's Util.batteryLowPercent and batteryCriticalPercent (desktop.test.nu holds them
+# equal), and the level it acts at; with zram and no swap a laptop cannot hibernate, so the action powers off
+export const UPOWER_LEVELS = {low: 15, critical: 5, action: 3}
+const UPOWER_DROPIN = "/etc/UPower/UPower.conf.d/50-dotfiles.conf"
+const UPOWER_ACTION = "PowerOff"
+
+def upower-conf []: nothing -> string {
+    [
+        "[UPower]" "UsePercentageForPolicy=true" $"PercentageLow=($UPOWER_LEVELS.low)"
+        $"PercentageCritical=($UPOWER_LEVELS.critical)" $"PercentageAction=($UPOWER_LEVELS.action)"
+        $"CriticalPowerAction=($UPOWER_ACTION)" ""
+    ] | str join "\n"
+}
+
 export def system [cfg: record] {
     if $cfg.charge_start >= $cfg.charge_stop { error make {msg: "tlp: charge_start must be below charge_stop"} }
 
@@ -89,5 +103,6 @@ export def system [cfg: record] {
         $conf
         (if not $cfg.usb_autosuspend { file-text $"($DROPINS)/10-usb.conf" "USB_AUTOSUSPEND=0\n" --then $restart })
         (if ($thresholds | is-not-empty) { file-text $"($DROPINS)/20-batteries.conf" ($thresholds | str join) --then $restart })
+        (if $env.FORM_FACTOR? == "laptop" { file-text $UPOWER_DROPIN (upower-conf) --then (unit-restart upower.service --if-running) })
     ]
 }

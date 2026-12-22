@@ -14,5 +14,6 @@ ExecCondition=/usr/bin/sh -c 'test "$$(systemctl --user is-system-running)" != s
 ExecCondition=/usr/bin/sh -c 'case "$$(systemctl --user is-active graphical-session.target)" in active|activating) exit 0;; esac; exit 1'
 ExecStartPre=/usr/bin/gdbus wait --session org.freedesktop.Notifications
 # normal: the card times out and the history keeps it; the unit restarts on its own or waits for the journal anyway
-ExecStart=/usr/bin/notify-send -u normal -a systemd "%i failed" "journalctl --user -xeu %i"
+# a unit failing again replaces its own card (the id kept per unit in the runtime dir), so a timer's outage is one card
+ExecStart=/usr/bin/sh -c 'id="$$XDG_RUNTIME_DIR/failure-notify-%i.id"; replace=$$(cat "$$id" 2>/dev/null || echo 0); notify-send -p -r "$$replace" -u normal -a systemd "%i failed" "journalctl --user -xeu %i" > "$$id.new" && mv "$$id.new" "$$id"'
 TimeoutStartSec=1min

@@ -2,7 +2,7 @@
 # Every apply branch's exit code, FAILURES after each kind of run, when to enter root, and old root copies' argv.
 use state.nu [EXIT_PENDING EXIT_ABORTED]
 use system.nu [ENTRY]
-use run.nu [theme-ids failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined]
+use run.nu [theme-ids failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined root-prompt-accepted pending-add]
 use std/assert
 
 const REPO = path self ../..
@@ -323,6 +323,7 @@ def declined-cases []: nothing -> nothing {
         ["a dismissed pkexec prompt" (do $silent $PKEXEC_DISMISSED) pkexec true]
         ["pkexec not authorized" (do $silent 127) pkexec true]
         ["the same code from sudo" (do $silent $PKEXEC_DISMISSED) sudo false]
+        ["a refused or cancelled sudo --validate" ((do $silent 1) | insert declined true) sudo true]
         ["an entry that failed without a report" (do $silent 1) pkexec false]
         ["a step root reported with that code" {code: 1, run: $RUN, stages: [{stage: config, code: $PKEXEC_DISMISSED, failures: []}]} pkexec false]
     ]
@@ -330,6 +331,23 @@ def declined-cases []: nothing -> nothing {
     for c in $cases {
         assert equal (entry-declined $c.ran $c.runner) $c.wants $"declined ($c.name)"
     }
+
+    # sudo's prompt asked alone: a refused one is told apart before root runs, pkexec's only after
+    let dir = mktemp --directory --tmpdir dot-run-sudo-XXXXXX
+    let sudo = $dir | path join sudo
+
+    for c in [[name code wants]; ["accepted" 0 true] ["refused or cancelled" 1 false]] {
+        $"#!/bin/sh
+[ "$1" = --validate ] && exit ($c.code)
+exit 99
+" | save --force $sudo
+        chmod +x $sudo
+        let got = with-env {PATH: ($env.PATH | prepend $dir)} { root-prompt-accepted sudo }
+        assert equal $got $c.wants $"sudo prompt ($c.name)"
+    }
+
+    assert (root-prompt-accepted pkexec) "pkexec: its prompt comes inside the entry"
+    rm --recursive --force $dir
 }
 
 def stage-cases []: nothing -> nothing {
@@ -367,7 +385,21 @@ def due-line-cases []: nothing -> nothing {
     }
 }
 
+# a run skipped or declined again names the same pending part once, however often it is left
+def pending-cases []: nothing -> nothing {
+    let state = mktemp --directory --tmpdir dot-run-pending-XXXXXX
+    mkdir ($state | path join dotfiles)
+    let pending = with-env {XDG_STATE_HOME: $state, DOT_LAYER: user} {
+        pending-add "system layer"
+        pending-add "system layer"
+        open --raw ($state | path join dotfiles system-pending) | lines
+    }
+    rm --recursive --force $state
+    assert equal $pending ["system layer"] $"pending-add twice wrote ($pending | to nuon), wants one line"
+}
+
 def main [] {
+    pending-cases
     due-line-cases
     publish-cases
     tee-cases

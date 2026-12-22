@@ -63,10 +63,7 @@ export def homelab-lab-path []: nothing -> any {
 export def homelab-lab-read []: nothing -> record {
     let file = homelab-lab-path
     if $file == null { return {lab: null, reason: "absent: no homelab checkout with src/generated/lab.json"} }
-    # the catch is a closure: a return there would only end it
-    let opened = try { {lab: (open $file), error: null} } catch {|e| {lab: null, error: $e.msg} }
-    if $opened.error != null { return {lab: null, reason: $"unreadable: ($file): ($opened.error)"} }
-    let lab = $opened.lab
+    let lab = try { open $file } catch {|e| return {lab: null, reason: $"unreadable: ($file): ($e.msg)"} }
     if ($lab | describe) !~ '^record' { return {lab: null, reason: $"unreadable: ($file) is no json object"} }
     if $lab.schema? != $LAB_SCHEMA { return {lab: null, reason: $"schema ($lab.schema? | to nuon), wants ($LAB_SCHEMA): ($file)"} }
     {lab: $lab, reason: null}

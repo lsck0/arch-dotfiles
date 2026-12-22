@@ -1,12 +1,9 @@
 use module.nu *
-use ../firefox/mod.nu [SEARCH_URL_OPTION search-engine]
+use ../../base/xdg/mod.nu [search-engine]
+use ../firefox/mod.nu [SEARCH_TERMS]
 
-export const meta = {packages: {pacman: [chromium browserpass browserpass-chromium]}}
-
-export const options = {
-    # machine: the policy is /etc's, one for every login
-    search_url: $SEARCH_URL_OPTION
-}
+# base/xdg: its search_url is the policy's default engine
+export const meta = {reads: [base/xdg], packages: {pacman: [chromium browserpass browserpass-chromium]}}
 
 const POLICY = "/etc/chromium/policies/managed/policy.json"
 # Streaming keeps stream logins and history off Private; the owner's work profile has a data dir of its own
@@ -31,7 +28,7 @@ export def link [cfg: record] {
 }
 
 export def system [cfg: record] {
-    let search = search-engine $cfg.search_url
+    let search = search-engine $cfg.deps."base/xdg".search_url $SEARCH_TERMS
 
     let text = open config/policy.json
         | upsert DefaultSearchProviderName $search.name | upsert DefaultSearchProviderSearchURL $search.url

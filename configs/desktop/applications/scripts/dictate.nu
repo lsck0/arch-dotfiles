@@ -7,6 +7,8 @@ use ($REPO | path join scripts lib state.nu) [unit-active xdg]
 const UNIT = "dictation-record"
 # programming/nvim's model pin; its mod.nu fetches the file it names into the XDG data dir
 const MODEL_PIN = $REPO | path join configs programming nvim config whisper-model.json
+# desktop/applications' dictation_language, written by its mod.nu; auto before the first apply
+const LANGUAGE_DEFAULT = "auto"
 const TAG = "string:x-canonical-private-synchronous:dictation"
 const GLYPH = "\u{f036c}"
 # whisper takes 16 kHz mono
@@ -17,6 +19,11 @@ const WAV_HEADER = 44b
 
 def notify [title: string, body: string = ""]: nothing -> nothing {
     ^notify-send -a dictation -u low -h $TAG -h $"string:lsck0-glyph:($GLYPH)" -- $title $body | complete | ignore
+}
+
+def language []: nothing -> string {
+    let file = xdg config dotfiles dictation-language
+    if ($file | path exists) { open --raw $file | str trim } else { $LANGUAGE_DEFAULT }
 }
 
 def wav []: nothing -> path { $env.XDG_RUNTIME_DIR | path join dictation.wav }
@@ -44,7 +51,7 @@ def finish []: nothing -> nothing {
     mv --force (wav) $take
     notify "Dictation" "transcribing"
 
-    let run = ^whisper-cli -m $model -f $take -l auto -nt -np | complete
+    let run = ^whisper-cli -m $model -f $take -l (language) -nt -np | complete
     rm --force $take
 
     if $run.exit_code != 0 {

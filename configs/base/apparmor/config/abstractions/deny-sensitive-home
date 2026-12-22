@@ -27,7 +27,8 @@
   # base/xdg links gemini, copilot and hermes into the share dir; the HOME rule is for a machine where they are real
   deny @{user_share_dirs}/{gemini,copilot,hermes}/{,**} mrwkl,
   deny @{HOME}/.{gemini,copilot,codex,hermes}/{,**} mrwkl,
-  deny @{HOME}/.{docker,kube}/{,**}       mrwkl,
+  deny @{HOME}/.kube/{,**}                mrwkl,
+  deny @{user_config_dirs}/docker/{,**}   mrwkl,
   deny @{HOME}/.netrc                     mrwkl,
   deny @{user_config_dirs}/rclone/{,**}   mrwkl,
   deny @{user_config_dirs}/containers/auth.json mrwkl,

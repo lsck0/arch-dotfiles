@@ -65,11 +65,8 @@ setopt hist_ignore_space
 setopt hist_save_no_dups
 setopt sharehistory
 
-path+=("$HOME/.cargo/bin")
-path+=("$HOME/.ghcup/bin")
-path+=("$HOME/.local/share/coursier/bin")
-path+=("${GOPATH:-$HOME/.local/share/go}/bin")
-path+=("$HOME/.jai/bin")
+# core/zsh's scripts/shell-path.nu, which env.nu's PATH reads too
+@SHELL_PATH@
 # again after /etc/profile.d (nix) prepended its own dirs past zshenv
 path=("$HOME/.local/bin" $path)
 [[ -r ~/.opam/opam-init/variables.sh ]] && source ~/.opam/opam-init/variables.sh

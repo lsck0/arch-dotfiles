@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Saves font.json and reruns the current theme; nothing in the repo is rewritten.
-use lib.nu [status-record status-print notify notify-failed cycle-next]
+use lib.nu [status-record status-print notify notify-failed cycle-next latest-run latest-superseded latest-want]
 use ../../configs/core/wallust/scripts/font.nu [font-load font-save]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get wallpaper-set]
 
@@ -18,9 +18,21 @@ def families-installed []: nothing -> list<string> {
 
 def shortlist []: nothing -> list<string> { let installed = families-installed; $SHORTLIST | where $it in $installed }
 
-# Saves the change and reruns the current theme; quickshell follows font.json live, nvim and firefox on their start.
+# The font a burst in flight aims at, else the saved one: each press changes it, so none is lost to the next.
+def font-pending []: nothing -> record {
+    latest-want | if $in == null { font-load } else { $in | from json } | select family size ui_size
+}
+
+# Each press a latest-run of the whole font: a burst saves and themes once more, with its last press's font.
 def font-set [changes: record, title: string, value: string]: nothing -> nothing {
-    font-save $changes
+    let font = font-pending | merge $changes | to json --raw
+    latest-run $title $font _apply $title $value $font
+}
+
+# Saves the font and reruns the current theme; quickshell follows font.json live, nvim and firefox on their start.
+def "main _apply" [title: string, value: string, font: string] {
+    if (latest-superseded) { return }
+    font-save ($font | from json)
     let wallpaper = wallpaper-get
 
     if ($wallpaper | path exists) { wallpaper-set $wallpaper } else {
@@ -95,7 +107,7 @@ def "main toggle" [] {
         exit 1
     }
 
-    let next = $available | cycle-next (font-load).family
+    let next = $available | cycle-next (font-pending).family
     font-set {family: $next} Font $next
 }
 

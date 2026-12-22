@@ -1,5 +1,6 @@
 module qs.Commons
 singleton Audio 1.0 Audio.qml
+singleton Battery 1.0 Battery.qml
 singleton Border 1.0 Border.qml
 singleton Cava 1.0 Cava.qml
 CavaRef 1.0 CavaRef.qml
@@ -25,3 +26,4 @@ singleton CalendarState 1.0 CalendarState.qml
 singleton NotesState 1.0 NotesState.qml
 singleton MediaState 1.0 MediaState.qml
 singleton BluetoothAgent 1.0 BluetoothAgent.qml
+singleton Overlays 1.0 Overlays.qml

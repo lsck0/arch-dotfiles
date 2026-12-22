@@ -13,16 +13,13 @@ with no tools and an instruction to start the app, so an agent session shows no 
 server (/mcp) after starting the app picks the bridge up.
 """
 
-import argparse
-import http.client
+# the down path, one per app-gated server and agent session, idles for the whole session: it imports only these, the
+# relay's http and thread modules load in relay(); _thread is built in, threading and argparse cost megabytes
+import _thread
 import json
 import os
 import socket
 import sys
-import threading
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 PROBE_TIMEOUT_S = 0.5
 HTTP_TIMEOUT_S = 600
@@ -32,8 +29,9 @@ RELAY_FAILED = -32000
 # streamable http: 404 is a session the server no longer knows, 400 one it does not accept
 SESSION_GONE = (400, 404)
 HANDSHAKE = ("initialize", "notifications/initialized")
+FLAGS = ("--probe", "--app", "--name", "--url")
 
-stdout_lock = threading.Lock()
+stdout_lock = _thread.allocate_lock()
 
 
 def running(name: str) -> bool:
@@ -112,6 +110,12 @@ def offline(app: str, name: str) -> None:
 
 
 def relay(url: str, headers: dict[str, str]) -> None:
+    import http.client
+    import threading
+    import urllib.error
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+
     base = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"} | headers
     state = {"session": None}
     handshake = []
@@ -187,21 +191,25 @@ def relay(url: str, headers: dict[str, str]) -> None:
                 pool.submit(forward, line).add_done_callback(logged)
 
 
+# FLAGS each with a value, then an optional `--` and the command
+def arguments(argv: list[str]) -> tuple[dict[str, str], list[str]]:
+    flags = {"--name": "gated"}
+    rest = argv
+    while len(rest) >= 2 and rest[0] in FLAGS:
+        flag, value, *rest = rest
+        flags[flag] = value
+    if "--probe" not in flags or "--app" not in flags:
+        sys.exit(__doc__)
+    return flags, rest[1:] if rest[:1] == ["--"] else rest
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe", required=True)
-    parser.add_argument("--app", required=True)
-    parser.add_argument("--name", default="gated")
-    parser.add_argument("--url")
-    parser.add_argument("command", nargs=argparse.REMAINDER)
+    flags, command = arguments(sys.argv[1:])
 
-    args = parser.parse_args()
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-
-    if not up(args.probe):
-        offline(args.app, args.name)
-    elif args.url:
-        relay(args.url, json.loads(os.environ.pop("MCP_GATE_HEADERS", "{}")))
+    if not up(flags["--probe"]):
+        offline(flags["--app"], flags["--name"])
+    elif "--url" in flags:
+        relay(flags["--url"], json.loads(os.environ.pop("MCP_GATE_HEADERS", "{}")))
     elif command:
         os.execvp(command[0], command)
     else:

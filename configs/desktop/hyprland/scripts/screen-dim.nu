@@ -7,6 +7,8 @@ const VCP_BRIGHTNESS = "10"
 const BACKLIGHT_LINE = "backlight"
 const KBD_LINE = "kbd"
 const DDC_LINE = "ddc"
+# internal panels speak no ddc/ci (the backlight dims them): quickshell's monitor-brightness.nu skips the same ones
+const INTERNAL_PANEL = '^(eDP|LVDS|DSI)-'
 const SELF = path self
 
 def runtime-dir []: nothing -> path { $env.XDG_RUNTIME_DIR? | default /tmp }
@@ -30,7 +32,7 @@ def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bu
 
     ^ddcutil detect --terse | complete | get stdout
     | parse --regex 'I2C bus:\s+\S*i2c-(?<bus>\d+)\s+DRM connector:\s+card\d+-(?<connector>\S+)'
-    | select connector bus
+    | select connector bus | where connector !~ $INTERNAL_PANEL
 }
 
 def kbd-lights []: nothing -> list<string> { glob /sys/class/leds/*kbd_backlight* | path basename }

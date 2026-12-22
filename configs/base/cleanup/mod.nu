@@ -30,6 +30,9 @@ const FETCH_CACHE_AGE = "60d"
 # cache with no index, so an aged file only costs its re-download
 const POETRY_CACHE_AGE = "30d"
 
+# perf's build-id cache (PERF_BUILDID_DIR, base/xdg) copies every binary perf record saw, /tmp builds included
+const PERF_CACHE_AGE = "30d"
+
 def fetch-cache-rule [dir: string]: nothing -> string { $"e ($dir) - - - ($FETCH_CACHE_AGE)\n" }
 
 export def system [cfg: record] {
@@ -49,6 +52,7 @@ export def link [cfg: record] {
         (link-commands scripts/home-sweep.nu)
         (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule (cache-dir fetch)))
         (file-text (xdg config user-tmpfiles.d poetry-cache.conf) $"e (xdg cache pypoetry) - - - ($POETRY_CACHE_AGE)\n")
+        (file-text (xdg config user-tmpfiles.d perf-cache.conf) $"e (xdg cache debug) - - - ($PERF_CACHE_AGE)\n")
         (unit-timer home-sweep.timer "Weekly home directory log sweep" --service
             --calendar weekly --delay 1h --enable --now)
         (if (command-exists nix-collect-garbage) {

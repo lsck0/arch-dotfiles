@@ -5,9 +5,14 @@ Type = Package
 Target = btop
 Target = cdrtools
 Target = diskwatch
+Target = ecryptfs-utils
+Target = krb5
+Target = lxc
 
 [Action]
-# btop loses its caps; diskwatch and cdrtools become root:wheel 0750 with their caps re-applied
-Description = Limiting capability binaries to wheel
+# btop loses its caps; diskwatch and cdrtools become root:wheel 0750 with their caps re-applied; the setuid helpers
+# nothing here uses lose setuid: krb5's ksu, ecryptfs-utils' private mount (clonezilla runs as root) and lxc's
+# unprivileged nic helper (waydroid runs lxc as root)
+Description = Limiting capability and setuid binaries
 When = PostTransaction
-Exec = /usr/bin/sh -c 'if getcap /usr/bin/btop 2>/dev/null | grep -q .; then setcap -r /usr/bin/btop; fi; for f in /usr/bin/diskwatch /usr/bin/cdrecord /usr/bin/readcd /usr/bin/cdda2wav /usr/bin/rscsi; do [ -f "$f" ] || continue; caps=$(getcap "$f" | cut -d" " -f2); chgrp wheel "$f" && chmod 750 "$f" && { [ -z "$caps" ] || setcap "$caps" "$f"; }; done'
+Exec = /usr/bin/sh -c 'if getcap /usr/bin/btop 2>/dev/null | grep -q .; then setcap -r /usr/bin/btop; fi; for f in /usr/bin/diskwatch /usr/bin/cdrecord /usr/bin/readcd /usr/bin/cdda2wav /usr/bin/rscsi; do [ -f "$f" ] || continue; caps=$(getcap "$f" | cut -d" " -f2); chgrp wheel "$f" && chmod 750 "$f" && { [ -z "$caps" ] || setcap "$caps" "$f"; }; done; for f in /usr/bin/ksu /usr/bin/mount.ecryptfs_private /usr/lib/lxc/lxc-user-nic; do [ -f "$f" ] || continue; chmod u-s,g-s "$f"; done'

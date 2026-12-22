@@ -18,7 +18,12 @@ var RADIUS_PX = 2;
 var BORDER_PX = 1;
 var OPACITY_SHELL = 0.6;
 var OPACITY_SHELL_LIGHT = 0.74;
+var OPACITY_SAVER_LIFT = 0.1;
 var EDGE_ALPHA = 0.22;
+var SEMANTIC_HUES = {"error":0.0,"severe":0.06,"warn":0.11,"ok":0.33};
+var ACCENT2_APART_DEG = 30.0;
+var ACCENT2_FALLBACK_STEP_DEG = 5.0;
+var SEMANTIC_APART_RATIO = 1.5;
 // END generated
 
 // a color1 hue outside this band is no red, so urgent starts from the semantic red instead
@@ -218,6 +223,61 @@ function pickAccent2(candidates, accent, bg, ratio) {
     return readableOn(bg, best || withHue(accent, hueDeg(accent) + 180), ratio);
 }
 
+// palette.nu semantic: the role's hue at rgb's saturation and value, walked in value until readable at ratio on bg
+function semantic(role, rgb, bg, ratio) {
+    var hsv = rgbToHsv(rgb), h = SEMANTIC_HUES[role], light = isLight(bg);
+    var out = hsvToRgb(h, Math.max(0.45, Math.min(0.85, hsv[1])), Math.max(0.55, hsv[2]));
+    for (var i = 0; i < WALK_COUNT_MAX; i++) {
+        if (passes(out, bg, ratio))
+            return out;
+        var o = rgbToHsv(out);
+        out = hsvToRgb(h, Math.max(0.35, o[1] * 0.96), light ? o[2] / 1.07 : Math.min(1, o[2] * 1.07));
+    }
+    return out;
+}
+
+// palette.nu lightness-apart: rgb walked away from bg in lightness until it keeps ratio to every one of others
+function lightnessApart(rgb, others, bg, ratio) {
+    var want = ratio === undefined ? SEMANTIC_APART_RATIO : ratio;
+    var target = luminance(bg) < WHITE_TEXT_LUMINANCE_MAX ? [1, 1, 1] : [0, 0, 0];
+    var out = rgb;
+    for (var i = 0; i < WALK_COUNT_MAX; i++) {
+        if (others.every(function(o) {
+            return passes(out, o, want);
+        }))
+            return out;
+        out = mix(out, target, WALK_STEP);
+    }
+    return out;
+}
+
+// palette.nu complement: rgb at the opposite hue
+function complement(rgb) {
+    var hsv = rgbToHsv(rgb);
+    return hsvToRgb(pyMod(hsv[0] * 360 + 180, 360) / 360, hsv[1], hsv[2]);
+}
+
+// palette.nu semantic-clear: rgb's hue keeps ACCENT2_APART_DEG from the warn and ok hues
+function semanticClear(rgb) {
+    return [SEMANTIC_HUES.warn, SEMANTIC_HUES.ok].every(function(h) {
+        return Math.abs(turn(h * 360, hueDeg(rgb))) >= ACCENT2_APART_DEG;
+    });
+}
+
+// palette.nu accent2-fallback: accent's complement, else the hue nearest it, either way, that keeps apartDeg from
+// urgent and clear of the warn and ok hues; the complement when none does, as for a grey accent
+function accent2Fallback(accent, urgent, apartDeg) {
+    var from = hueDeg(accent) + 180;
+    for (var i = 0; i <= 180 / ACCENT2_FALLBACK_STEP_DEG; i++) {
+        for (var sign = -1; sign <= 1; sign += 2) {
+            var c = withHue(accent, from + sign * i * ACCENT2_FALLBACK_STEP_DEG);
+            if (Math.abs(turn(hueDeg(urgent), hueDeg(c))) >= apartDeg && semanticClear(c))
+                return c;
+        }
+    }
+    return complement(accent);
+}
+
 function conditionPalette(parsed, fallback, knobs) {
     var special = parsed.special || {};
     var colors = parsed.colors || {};
@@ -241,12 +301,33 @@ function conditionPalette(parsed, fallback, knobs) {
         if (i === 4 || !colors["color" + i])
             continue;
         var c = vivify(hexToRgb(colors["color" + i]), k.accentMinSaturation, k.accentMinValue);
-        if (Math.abs(turn(hueDeg(urgent), hueDeg(c))) >= k.urgentMinApart)
+        if (Math.abs(turn(hueDeg(urgent), hueDeg(c))) >= k.urgentMinApart && semanticClear(c))
             pool.push(c);
     }
-    var accent2 = pool.length > 0 ? pickAccent2(pool, accent, bg, k.accent2Contrast) : hexToRgb(fallback.accent2);
+    var accent2 = pool.length > 0 ? pickAccent2(pool, accent, bg, k.accent2Contrast)
+        : readableOn(bg, accent2Fallback(accent, urgent, k.urgentMinApart), k.accent2Contrast);
     var accentText = readableOnAll([bg, surface], accent, k.textContrast);
     var textDim = dimOnAll([bg, surface], fg, bg, k.textContrast);
+    // the scale ok, warn, severe, urgent plus live, at semanticContrast for strokes and fills, their text forms at
+    // textContrast; warn and ok keep SEMANTIC_APART_RATIO to urgent in lightness, the side nearer bg walking away from
+    // it: warn and ok on a dark background, urgent on a light one
+    var role = function(name, from) {
+        return semantic(name, from, bg, k.semanticContrast);
+    };
+    var text = function(c) {
+        return readableOnAll([bg, surface], c, k.textContrast);
+    };
+    var warn = role("warn", accent), good = role("ok", accent);
+    var urgentText = text(urgent), warnText = text(warn), okText = text(good);
+    if (luminance(bg) < WHITE_TEXT_LUMINANCE_MAX) {
+        warn = lightnessApart(warn, [urgent], bg);
+        good = lightnessApart(good, [urgent], bg);
+        warnText = lightnessApart(warnText, [urgentText], bg);
+        okText = lightnessApart(okText, [urgentText], bg);
+    } else {
+        urgent = lightnessApart(urgent, [warn, good], bg);
+        urgentText = lightnessApart(urgentText, [warnText, okText], bg);
+    }
     var ok = passes(fg, bg, k.foregroundContrast) && passes(accent, bg, k.accentContrast);
     return {
         background: rgbToHex(bg, "#"),
@@ -256,6 +337,13 @@ function conditionPalette(parsed, fallback, knobs) {
         textDim: rgbToHex(textDim, "#"),
         accent2: rgbToHex(accent2, "#"),
         urgent: rgbToHex(urgent, "#"),
+        urgentText: rgbToHex(urgentText, "#"),
+        warn: rgbToHex(warn, "#"),
+        warnText: rgbToHex(warnText, "#"),
+        ok: rgbToHex(good, "#"),
+        okText: rgbToHex(okText, "#"),
+        severe: rgbToHex(role("severe", accent), "#"),
+        live: rgbToHex(role("error", hexToRgb(k.urgentRed)), "#"),
         muted: rgbToHex(muted, "#"),
         surface: rgbToHex(surface, "#"),
         verdict: ok ? "OK" : "LOW"

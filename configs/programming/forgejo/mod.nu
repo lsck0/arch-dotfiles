@@ -2,17 +2,14 @@ use module.nu *
 
 export const meta = {packages: {pacman: [tea]}}
 
-# locked secrets keep the live file instead of dropping it
-def kept [target: path]: nothing -> any {
-    if ($target | path exists) { open --raw $target } else { null }
-}
-
 export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
     let secret = secret-path keys forgejo.env
     let inc = xdg config git forgejo.inc
     let ssh = $nu.home-dir | path join .ssh config.d forgejo
     let helper = $nu.home-dir | path join .local bin forgejo-credential
+    # the forge's address for the tea wrappers in config/aliases.*
+    let instance = xdg config forgejo tea.env
     # the token comes from the lab's share, so https git and tea work only where the lab is
     let lab = platform-has homelab
     let unlocked = secret-is-plaintext $secret
@@ -29,15 +26,19 @@ export def link [cfg: record] {
             } else { "" })
             ssh: ([$"Host ($host)" $"    HostName ($ssh_url.host)" $"    Port ($ssh_url.port)" "    User git"
                 "    UserKnownHostsFile ~/.ssh/known_hosts.forgejo" "    StrictHostKeyChecking yes"] | to text)
+            instance: ([$"GITEA_INSTANCE_URL=($f.FORGEJO_URL)" $"GITEA_INSTANCE_SSH_HOST=($host)"] | to text)
         }
     } else {
-        {inc: (kept $inc), ssh: (kept $ssh)}
+        # locked secrets keep the live files instead of dropping them
+        {inc: (file-raw $inc null), ssh: (file-raw $ssh null), instance: (file-raw $instance null)}
     }
 
     if $texts.inc == null { return [] }
 
     [
-        (if $lab { [(link-commands scripts/forgejo-credential.sh) (shell-aliases tea)] })
+        (if $lab { link-commands scripts/forgejo-credential.sh })
+        # the tea wrappers read tea.env, so they go in only with it; until then tea is the plain binary
+        (if $lab and $texts.instance != null { [(shell-aliases tea) (file-text $instance $texts.instance)] })
         (file-text $inc $texts.inc)
         (if $texts.ssh != null { file-text $ssh $texts.ssh --mode 600 })
         (file-copy config/known_hosts ($nu.home-dir | path join .ssh known_hosts.forgejo) --mode 600)

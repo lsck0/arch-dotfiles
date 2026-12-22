@@ -69,8 +69,9 @@ export def error-from [stderr: string]: nothing -> string {
     $text
 }
 
-def udisks-run [verb: string, device: string] {
-    let run = ^udisksctl $verb -b $device | complete
+# input: udisksctl's stdin, unlock's passphrase as its key file
+def udisks-run [verb: string, device: string, args: list<string> = []]: any -> nothing {
+    let run = $in | ^udisksctl $verb -b $device ...$args | complete
     if $run.exit_code != 0 {
         print -e (error-from $run.stderr)
         exit 1
@@ -86,6 +87,13 @@ def "main list" [] {
 def "main mount" [device: string] { udisks-run mount $device }
 
 def "main unmount" [device: string] { udisks-run unmount $device }
+
+# the passphrase is stdin's first line, never an argument other processes could read; udisks asks polkit
+def "main unlock" [device: string] {
+    # read by an external: a script's main gets no $in without nu's --stdin
+    let passphrase = ^head -n 1 | lines | get 0? | default ""
+    $passphrase | udisks-run unlock $device [--key-file /dev/stdin]
+}
 
 # unmounts every mounted volume of the drive, innermost first, locks the open LUKS containers, then powers it off
 def "main eject" [drive: string] {

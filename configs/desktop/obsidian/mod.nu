@@ -1,5 +1,6 @@
 use module.nu *
 use ../../core/wallust/scripts/font.nu [PX_PER_PT font-load]
+use ../../core/wallust/scripts/palette.nu [ACCENT_RATIO accent-app hex-to-rgb readable-on rgb-to-hex]
 
 export const meta = {packages: {pacman: [obsidian]}}
 
@@ -19,6 +20,8 @@ const NOTES = "sync/notes"
 const NOTES_LINK = "sync"
 const VAULT_ID_LENGTH = 16
 const API_KEY_BYTES = 32
+# Obsidian's own base themes, its colours then taking the palette's accent
+const BASE_THEMES = {light: moonstone, dark: obsidian}
 
 def json-read [file: path]: nothing -> any {
     try { open $file } catch { null }
@@ -75,10 +78,22 @@ export def link [cfg: record] {
     ]
 }
 
+# The palette's dark or light base theme and its accent, raised to ACCENT_RATIO on the palette's background.
+def palette-appearance []: nothing -> list<record> {
+    let p = palette-load
+    if $p == null { return [] }
+    let accent = $p.c4 | hex-to-rgb | accent-app | readable-on ($p.bg | hex-to-rgb) --ratio $ACCENT_RATIO
+
+    [
+        (json-set [theme] (if $p.light == "1" { $BASE_THEMES.light } else { $BASE_THEMES.dark }))
+        (json-set [accentColor] ($accent | rgb-to-hex --prefix "#"))
+    ]
+}
+
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
-    json-merge ($nu.home-dir | path join $VAULT .obsidian appearance.json) [
+    json-merge ($nu.home-dir | path join $VAULT .obsidian appearance.json) ([
         (json-set [interfaceFontFamily] $font.family) (json-set [textFontFamily] $font.family)
         (json-set [monospaceFontFamily] $font.mono) (json-set [baseFontSize] ($font.size * $PX_PER_PT | math round))
-    ]
+    ] ++ (palette-appearance))
 }

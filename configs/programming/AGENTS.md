@@ -3,7 +3,7 @@
 - Toolchains install eagerly in `link` (`exec ... --creates` or a plan-time check), so the first build or LSP start
   works offline; never lazily on first launch.
 - A package goes into the module that uses it, else the closest catch-all: the package-only `toolchains`, `python`,
-  `security`, `http` and `infra`, or `vcs` and `devtools`, which also carry config.
+  `security` and `infra`, or `vcs`, `devtools` and `http`, which also carry config.
 - Formatter configs live in `programming/formatting` and are passed by nvim's conform (from the repo) and Doom's
   apheleia (from copies in `~/.config/doom/formatting`) as the fallback when a project has none, never linked. The
   exception is latexindent and chktex: they and texlab find their configs by path, so those are copied into `~/.config`.

@@ -26,6 +26,8 @@ export const HOOK_RUN_PREFIX = "run the"
 const LOCKED_SCRIPT = path self locked.nu
 # membership in it makes a login an admin: sudo, pkexec and the system layer are its
 export const ADMIN_GROUP = "wheel"
+# useradd's skeleton for a new login: none of /etc/skel's bash files, core/zsh owns the shell setup
+export const EMPTY_SKEL = "/var/empty"
 
 # A path under an XDG base dir (config, data, cache, state, runtime), honoring XDG_*_HOME and XDG_RUNTIME_DIR.
 export def xdg [kind: string, ...parts: string]: nothing -> path {
@@ -65,6 +67,11 @@ export def file-trim [file: path, fallback: any = ""]: nothing -> any {
     try { open --raw $file | str trim } catch { $fallback }
 }
 
+# A file's text as it is; fallback when it is missing or unreadable. What a config keeps while its secret is locked.
+export def file-raw [file: path, fallback: any = ""]: nothing -> any {
+    try { open --raw $file } catch { $fallback }
+}
+
 # A file's lines that are not blank, none when it is missing or unreadable.
 export def file-lines [file: path]: nothing -> list<string> {
     try { open --raw $file | lines | where ($it | str trim) != "" } catch { [] }
@@ -80,7 +87,7 @@ export def text-render [values: record]: string -> string {
 # A consistent copy of a live SQLite db; .backup into a fresh file, as into an old copy it bumps a counter every run.
 export def sqlite-snapshot [db: path, copy: path]: nothing -> nothing {
     let next = $"($copy).new"
-    mkdir ($copy | path dirname)
+    dir-create ($copy | path dirname)
     rm --force $next
     ^sqlite3 $db $".backup '($next)'"
     mv --force $next $copy
@@ -130,7 +137,7 @@ export def nu-bin []: nothing -> string {
 
 # Runs op of locked.nu under flock on lock: nu holds no fd lock, so the critical section is a process of its own.
 export def state-locked [lock: path, op: string, args: record]: nothing -> any {
-    mkdir ($lock | path dirname)
+    dir-create ($lock | path dirname)
     $args | to json --raw | ^flock $lock (nu-bin) --no-config-file --stdin -I $LIB_DIR $LOCKED_SCRIPT $op
 }
 
@@ -165,11 +172,27 @@ export def files-under [dir: path, --every-kind]: nothing -> list<path> {
     ^find $dir -mindepth 1 ...$kind -print0 | split row (char nul) | where $it != ""
 }
 
+# mkdir -p for the engine, never nu's builtin: nu 0.117's mkdir and cp read the umask by setting it to 0 and back
+# (uucore before 0.13), so two job threads racing there leave the process and every child it starts at umask 0.
+export def dir-create [...dirs: path]: nothing -> nothing {
+    let missing = $dirs | where { (path-kind $in) != dir }
+    if ($missing | is-not-empty) { ^mkdir -p -- ...$missing }
+}
+
 # Puts next in dest's place by one renameat2 RENAME_EXCHANGE, never neither; both sit on one filesystem.
 export def path-swap [next: path, dest: path]: nothing -> nothing {
     if (path-kind $dest) == "" { mv $next $dest; return }
     ^mv --exchange --no-target-directory $next $dest
     rm --recursive --force $next
+}
+
+# Copies next over the file dest and removes next, keeping dest's inode for watchers; dest ends in mode.
+export def file-replace-in-place [next: path, dest: path, mode: string]: nothing -> nothing {
+    # owner-writable and private before the content, the declared mode after: a read-only mode would refuse the cp
+    ^chmod u+w,go-rwx $dest
+    ^cp $next $dest
+    ^chmod $mode $dest
+    rm $next
 }
 
 # The path type, "" for a missing path or one under a dir this process cannot read (path type fails there).

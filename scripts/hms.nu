@@ -3,12 +3,13 @@
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib usage.nu) [die]
 use ($SCRIPTS | path join lib state.nu) [xdg]
+use ($SCRIPTS | path join lib proc.nu) [wait-until]
 use ($SCRIPTS | path join lib repository.nu) [repository-find-under]
 
 const TMS_CONFIG = [tms config.toml]
 const SEARCH_DIR_DEFAULT = "projects"
 const SEARCH_DEPTH_DEFAULT = 10
-const SERVER_POLLS = 100
+const SERVER_START_TIMEOUT = 10sec
 const SERVER_POLL_INTERVAL = 100ms
 const FZF_ARGS = [
     --prompt "> " --delimiter "\t" --with-nth 1 --border none --no-scrollbar --pointer " " --marker " " --gutter " "
@@ -53,8 +54,8 @@ def main []: nothing -> nothing {
 
     if not (server-running) {
         ^setsid -f herdr server out+err> /dev/null
-        if not (seq 1 $SERVER_POLLS | any {|_| sleep $SERVER_POLL_INTERVAL; server-running }) {
-            die $"herdr server failed to start within ($SERVER_POLLS * $SERVER_POLL_INTERVAL)"
+        if not (wait-until $SERVER_START_TIMEOUT $SERVER_POLL_INTERVAL { server-running }) {
+            die $"herdr server failed to start within ($SERVER_START_TIMEOUT)"
         }
     }
 

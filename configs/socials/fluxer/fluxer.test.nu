@@ -1,10 +1,12 @@
 #!/usr/bin/env -S nu --no-config-file
-# Every autostart opens the DevTools port fluxer-voice.nu reads, which it takes only from a listener of its own uid.
+# fluxer-voice.nu takes the DevTools port only from a listener of its own uid, and an autostart opens that port only
+# through the desktop entry, which adds it once its guard is loaded.
 
 use std/assert
 use scripts/fluxer-voice.nu [DEVTOOLS_PORT listener-owner]
 
 const PLATFORMS = path self ../../../platforms
+const DESKTOP_ID = "app.fluxer.FluxerDesktop"
 
 # a listener of this uid on a port the kernel picked, which it writes with its pid to argv[1]
 const LISTENER = "import os, socket, sys, time
@@ -41,10 +43,8 @@ def main [] {
     listener-owners
     for file in (glob ($PLATFORMS | path join *.options.nuon)) {
         let entries = open $file | get --optional desktop/hyprland.autostart | default []
-        for entry in ($entries | where {|e| $e.cmd | str starts-with fluxer }) {
-            if not ($entry.cmd | str contains $"--remote-debugging-port=($DEVTOOLS_PORT)") {
-                error make {msg: $"($file | path basename) autostart `($entry.cmd)` lacks --remote-debugging-port=($DEVTOOLS_PORT)"}
-            }
+        for entry in ($entries | where {|e| ($e.cmd | str starts-with fluxer) or ($e.cmd | str contains $"--remote-debugging-port=($DEVTOOLS_PORT)") }) {
+            error make {msg: $"($file | path basename) autostart `($entry.cmd)` bypasses the devtools guard: use `gtk-launch ($DESKTOP_ID)`"}
         }
     }
 }

@@ -4,12 +4,12 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
-use state.nu [SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes]
+use state.nu [dir-create SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes]
 use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
+use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply claims-others pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
 use converge.nu [state-read observe-outputs plan-module apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
 use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence mirror-awaits]
 use migrate.nu [migrations-run migrations-pending]
@@ -95,7 +95,7 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
         } else if $m.error != null {
             print $"($m.id): error: ($m.error)"
         } else {
-            print $m.id
+            print ($m.label? | default $m.id)
             $m.actions | where kind != skip | each {|a| print $"  ($a.kind | fill --width 8) ($a.target)(if ($a.reason | is-empty) { '' } else { $'  (($a.reason))' })" } | ignore
         }
     }
@@ -122,23 +122,21 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     let results = pipeline-apply $ctx $planned link (jobs)
     pending-save $planned.id $results --full=$full
     if ($results | any { $in.pending? != null }) { $env.DOT_SYSTEM_PENDING = true }
-    let wallpaper = xdg cache wal wallpaper
-    let waiting = $results | where pending? != null | get id
-    let ids = theme-ids $ctx.modules $planned $mods $waiting
-
-    # an empty id list means every module to pipeline-plan: a run that planned no link rows themes none
-    let themed = if ($wallpaper | path exists) and ($ids | is-not-empty) {
-        let real_wallpaper = ^readlink -f $wallpaper | str trim
-        pipeline-plan $ctx theme $ids false [$real_wallpaper] --revert-all=$full | where native
-        | pipeline-apply $ctx $in theme (jobs) [$real_wallpaper] --timeout $THEME_VERB_TIMEOUT
-    } else { [] }
+    let theme = theme-plan $ctx $planned $mods ($results | where pending? != null | get id)
+    let themed = if ($theme.planned | is-empty) { [] } else {
+        pipeline-apply $ctx $theme.planned theme (jobs) [$theme.wallpaper] --timeout $THEME_VERB_TIMEOUT
+    }
 
     if $full {
         for dir in [$nu.home-dir ($nu.home-dir | path join .local bin)] {
             ls -a $dir | where type == symlink | where {|l| not ($l.name | path exists) and ((^readlink $l.name) | str starts-with $"($REPO)/") } | each { rm $in.name } | ignore
         }
 
-        let units = ledger-units $REPO ($ctx.modules | where cfg.enable) user
+        # a failure here is one more line of this run's failures, never a throw past the summary that publishes them
+        let units = try { ledger-units $REPO ($ctx.modules | where cfg.enable) user } catch {|e|
+            fail $"ledger: disabling dropped units: (cause-text (cause-from-error $e))"
+            {by_hand: []}
+        }
         $units.by_hand | each { log-info $"enabled by hand, not managed: ($in)" } | ignore
         # the theme is wallust's: a machine without it (a base install) has no palette and no ~/.cache/wal to theme
         if ($ctx.modules | any {|m| $m.id == "core/wallust" and $m.cfg.enable and not $m.broken }) { theme-init }
@@ -170,6 +168,17 @@ export def theme-ids [modules: table, planned: table, mods: list<string>, waitin
     $linked ++ $theme_only.id | uniq
 }
 
+# The theme pass beside a link pass's plan: {wallpaper, planned}, no rows before wallust rendered a wallpaper.
+export def theme-plan [ctx: record, planned: table, mods: list<string>, waiting: list<string>]: nothing -> record {
+    let link = xdg cache wal wallpaper
+    let ids = theme-ids $ctx.modules $planned $mods $waiting
+    # an empty id list means every module to pipeline-plan: a run that planned no link rows themes none
+    if not ($link | path exists) or ($ids | is-empty) { return {wallpaper: null, planned: []} }
+    let wallpaper = ^readlink -f $link | str trim
+
+    {wallpaper: $wallpaper, planned: (pipeline-plan $ctx theme $ids false [$wallpaper] --revert-all=($mods | is-empty) | where native)}
+}
+
 def theme-init []: nothing -> nothing {
     let files = ^git -C $REPO ls-files --cached --others --exclude-standard ...$THEME_STAMP_PATHS | lines | where $it != ""
         | each {|f| $REPO | path join $f } | where ($it | path exists) | uniq
@@ -180,8 +189,11 @@ def theme-init []: nothing -> nothing {
 
     if ($link | path exists) and (file-trim ($cache | path join .theme-stamp)) == $stamp { return }
     let wallpaper = if ($link | path exists) { ^readlink -f $link | str trim } else { open $THEME_DEFAULT | get wallpaper }
-    wallpaper-set $wallpaper --sync
-    $"($stamp)\n" | save --force ($cache | path join .theme-stamp)
+    # no stamp on a failed render: the next apply renders again
+    try {
+        wallpaper-set $wallpaper --sync
+        $"($stamp)\n" | save --force ($cache | path join .theme-stamp)
+    } catch {|e| fail (failure-line core/wallust theme/init $"rendering ($wallpaper): (cause-text (cause-from-error $e))") }
 }
 
 def --env failures-open []: nothing -> nothing {
@@ -310,6 +322,7 @@ export def entry-enter [runner: string, copy: path, head: string, stage: string,
 # One root entry for a stage of system-apply.nu's `apply`: {code, stages: [{stage, code, failures}], run: root's id}.
 def system-run [stage: string, --force, --yes]: nothing -> record {
     let runner = system-runner
+    if not (root-prompt-accepted $runner) { return {code: 1, stages: [], run: null, declined: true} }
     let head = ^git -C $REPO rev-parse HEAD | str trim
     let entry = $SYSTEM_REPO | path join $ENTRY
 
@@ -353,18 +366,24 @@ export def --env system-skipped [what: string, pending: bool, --why: string = "D
 
 # Leaves what to the next dot apply: dot status lists it, a sync enters root for it, this run ends pending (exit 3).
 export def --env pending-add [what: string]: nothing -> nothing {
-    $"($what)\n" | save --append (pending-file)
+    if $what not-in (pending-read) { $"($what)\n" | save --append (pending-file) }
     $env.DOT_SYSTEM_PENDING = true
 }
 
-# Whether a root entry never started: pkexec's prompt was dismissed or refused, so root reported nothing.
+# Whether root's prompt went through before an entry: sudo --validate asks it alone, so a refused or cancelled one is
+# told from a root step that failed; pkexec asks inside the entry, its exit code tells (entry-declined).
+export def root-prompt-accepted [runner: string]: nothing -> bool {
+    $runner != "sudo" or (try { ^sudo --validate; true } catch { false })
+}
+
+# Whether a root entry never started: its sudo prompt or pkexec's was dismissed or refused, so root reported nothing.
 export def entry-declined [ran: record, runner: string]: nothing -> bool {
-    $runner == "pkexec" and ($ran.stages | is-empty) and $ran.code in $PKEXEC_DECLINED
+    ($ran.declined? | default false) or ($runner == "pkexec" and ($ran.stages | is-empty) and $ran.code in $PKEXEC_DECLINED)
 }
 
 # A declined entry left the system layer as it was: pending, not failed, and this run cannot vouch for it.
 def --env system-declined [what: string, pending: bool]: nothing -> nothing {
-    system-skipped $what $pending --why "the pkexec prompt was dismissed or refused, root was not entered"
+    system-skipped $what $pending --why "the root prompt was dismissed or refused, root was not entered"
     $env.DOT_SYSTEM_RAN = false
 }
 
@@ -465,7 +484,9 @@ export def --env unlink-run [mod: string]: nothing -> table {
     let rows = [link theme] | each {|verb|
         let prev = (state-read $mod $verb).outputs
         let seen = observe-outputs $prev user
-        let actions = plan-module $mod [] $prev $seen (recorded-hashes) $REPO false
+        # targets or json keys another module's record holds are forgotten, not removed
+        let others = claims-others $verb [] [$mod]
+        let actions = plan-module $mod [] $prev $seen (recorded-hashes) $REPO false $others.targets $others.keys
         {verb: $verb, prev: $prev, actions: $actions}
     }
 
@@ -642,9 +663,15 @@ export def pending-read []: nothing -> list<string> {
 
 export def --env system-part [target: string]: nothing -> nothing {
     let runner = if $env.DOT_SYSTEM? == "skip" { null } else { root-runner }
-    let ok = $runner != null and (with-env {DOTFILES_ROOT_RUNNER: $runner} { system-run config }).code in [0 $EXIT_PENDING]
+    let ran = if $runner == null { null } else { with-env {DOTFILES_ROOT_RUNNER: $runner} { system-run config } }
 
-    if $ok { return }
+    # only a missing runner or a declined prompt leaves it pending: a root step that ran and failed is a failure
+    if $ran != null and not (entry-declined $ran $runner) {
+        # root's config converges the whole system layer, so a clean one clears the pending list, as config-report does
+        if (stage-report $ran config) in [0 $EXIT_PENDING] { rm --force (pending-file); return }
+        error make {msg: $"($target): stored, its system part failed as root; dot log says why"}
+    }
+
     pending-add $target
     log-note $"($target): system part pending, runs on the next dot apply"
 }
@@ -748,7 +775,7 @@ def system-inputs-save [inputs: any]: nothing -> nothing {
     } | each {|r| [$r.id {input: $r.input, root: $r.root}] } | into record
 
     let file = system-inputs-file
-    mkdir ($file | path dirname)
+    dir-create ($file | path dirname)
     $kept | to nuon | save-atomic $file
 }
 

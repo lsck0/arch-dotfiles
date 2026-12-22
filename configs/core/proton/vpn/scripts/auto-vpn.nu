@@ -21,10 +21,10 @@ const DISPATCHER_TOR = "/run/persona-tor"
 
 def route []: nothing -> string { do { ^$TOGGLE get } | complete | get stdout | str trim }
 
-def vpn-on []: nothing -> bool { (route) == "proton" }
+def vpn-on [route: string]: nothing -> bool { $route == "proton" }
 
 # a tor route the user picked stays: auto-vpn neither adds proton beside it nor ends it on a trusted network
-def user-tor []: nothing -> bool { (route) == "tor" and not ($DISPATCHER_TOR | path exists) }
+def user-tor [route: string]: nothing -> bool { $route == "tor" and not ($DISPATCHER_TOR | path exists) }
 
 def decide [state: record]: nothing -> record {
     # DEVICE last: a bluetooth one is an address, its escaped colons stay in the remainder
@@ -32,11 +32,13 @@ def decide [state: record]: nothing -> record {
         | parse --regex '^(?<type>[^:]*):(?<state>[^:]*):(?<path>[^:]*):(?<dev>.*)$'
         | where type in $LINK_TYPES and state == connected
 
-    if ($links | is-empty) or (user-tor) { return ($state | update retry_at null) }
+    if ($links | is-empty) { return ($state | update retry_at null) }
+    let route = route
+    if (user-tor $route) { return ($state | update retry_at null) }
     let trusted_links = trusted-links
 
     if ($links | all { $in.type not-in $MOBILE_TYPES and $in.dev in $trusted_links }) {
-        if $state.last != $LAST_TRUSTED and (vpn-on) and not (try { ^$TOGGLE direct; true } catch { false }) {
+        if $state.last != $LAST_TRUSTED and (vpn-on $route) and not (try { ^$TOGGLE direct; true } catch { false }) {
             print --stderr "auto-vpn: switching to direct on a trusted network failed, retrying"
             return ($state | merge {retry_at: ((date now) + $RETRY_FIRST)})
         }
@@ -49,7 +51,7 @@ def decide [state: record]: nothing -> record {
 
     if $state.attempts >= $RETRY_ATTEMPTS or not $due { return $state }
 
-    if (vpn-on) or (try { ^$TOGGLE proton --keep-tor; true } catch { false }) {
+    if (vpn-on $route) or (try { ^$TOGGLE proton --keep-tor; true } catch { false }) {
         return ($state | merge {attempts: $RETRY_ATTEMPTS, retry_at: null})
     }
 

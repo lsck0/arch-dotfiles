@@ -1,5 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-# a running spotify takes a new theme or patch over its devtools socket, which spotify-launch.nu opens on loopback
+# a running spotify takes a new theme or patch over its devtools socket, which its desktop entry opens on loopback once
+# the port's guard is loaded
+
+use hook/spicetify-apply.nu [applied]
 
 export const DEVTOOLS_PORT = 9233
 const PAGE = '^https://xpui\.app\.spotify\.com/'
@@ -24,10 +27,13 @@ def main [--page]: nothing -> nothing {
         return
     }
 
-    if (which spicetify | is-empty) { return }
-    let refreshed = do { ^spicetify -n -q refresh } | complete
+    # a copy spicetify never patched (spotify not logged in yet) has nothing to refresh
+    if (which spicetify | is-empty) or not (applied) { return }
+    # no -q: spicetify prints its errors to stdout, which quiet drops
+    let refreshed = do { ^spicetify -n refresh } | complete
     if $refreshed.exit_code != 0 {
-        print --stderr $"spotify-reload: spicetify refresh failed: ($refreshed.stderr | default --empty $refreshed.stdout | str trim)"
+        let output = $"($refreshed.stdout)($refreshed.stderr)" | ansi strip | str trim
+        print --stderr $"spotify-reload: spicetify refresh failed: ($output)"
         return
     }
     devtools-eval $CSS_RELOAD

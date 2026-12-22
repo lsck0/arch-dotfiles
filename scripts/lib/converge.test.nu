@@ -1,8 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, actions and state records out; a restored original and a truncated record are in sim.test.nu.
-use converge.nu [plan-module json-claims state-write state-read ask-batch apply-module observe]
+use converge.nu [plan-module json-claims state-write state-read state-path ask-batch apply-module observe]
 use module.nu [file-text json-merge json-set exec step unit-enable root-decides]
 use ledger.nu [ledger-diff ledger-remove ledger-get ledger-set]
+use state.nu [nu-bin]
 use std/assert
 
 const ID = "test/converge"
@@ -67,6 +68,12 @@ def orphan-cases []: nothing -> nothing {
     assert equal $kept.kind "drift" $"orphan changed: planned ($kept.kind), wants drift"
     let claimed = plan-module $ID [] $prev (seen-file $want) {} $REPO false [$TARGET] | first
     assert equal $claimed.kind "forget" $"orphan claimed: planned ($claimed.kind), wants forget"
+    # its removal put the original back from the aside, then the --then failed: only the --then is owed
+    let restored = {target: $TARGET, then: [true], then_failed: true, aside: $"($TARGET).aside"}
+    for o in [($restored | merge {kind: file, hash: $want, source: null}) ($restored | merge {kind: link, hash: null, source: $REPO})] {
+        let owed = plan-module $ID [] [$o] (seen-file (sha $CONTENT_OTHER)) {} $REPO false | first
+        assert equal $owed.kind "remove" $"orphan ($o.kind) restored, --then failed: planned ($owed.kind), wants remove"
+    }
     let merged = [{kind: json, target: $TARGET, hash: null, keys: [{path: [a], set: 1, before: {absent: true}}]}]
     let unmerged = plan-module $ID [] $merged (seen-file $want) {} $REPO false | first
 
@@ -129,12 +136,14 @@ def state-write-cases [work: path]: nothing -> nothing {
     let file = $work | path join state.json
     let merge = json-merge $file [(json-set [a] 1)] --then ["false"]
     let action = {module: $ID, kind: merge, target: $file, reason: "keys differ", decl: $merge, before: null, after: null}
-    let failed = $action | merge {ok: false, error: "exited 1", aside: null, output: "", hash: null, at: null, ms: 0}
+    let keys = [{path: [a], before: {absent: true}, set: {value: 1}}]
+    let failed = $action | merge {ok: false, error: "exited 1", aside: null, output: "", hash: null, at: null, keys: $keys, ms: 0}
 
     state-write $ID link "input" [$action] [$failed] []
     let after_fail = state-read $ID link
     assert equal $after_fail.input "" "a failed merge kept the input hash"
     assert ($after_fail.outputs | get --optional 0.then_failed | default false) "a merge whose --then failed is not marked then_failed"
+    assert equal ($after_fail.outputs | get --optional 0.keys) $keys "a merge whose --then failed lost the keys it set"
     let ok = $failed | merge {ok: true, error: null}
     state-write $ID link "input" [$action] [$ok] $after_fail.outputs
     let after_ok = state-read $ID link
@@ -158,6 +167,13 @@ def state-write-cases [work: path]: nothing -> nothing {
     state-write $ID login "input" [$locked_action] [($locked_action | merge {ok: true, error: null, aside: null, output: "", hash: null, at: null, ms: 0})] $prev
     let kept = state-read $ID login | get outputs | where target == login | first
     assert equal [$kept.key $kept.undo] [k1 [logout]] $"a --done skip recorded key and undo ([$kept.key $kept.undo] | to nuon), wants [k1 [logout]]"
+
+    # a gone module's last run owns nothing: its record and the dirs it alone used go
+    let gone = $"($ID)-gone/nested"
+    state-write $gone link "input" [$write] [$done] []
+    state-write $gone link "" [] [] []
+    let gone_dir = state-path $gone link | path dirname | path dirname
+    assert not ($gone_dir | path exists) $"a record owning nothing left ($gone_dir) behind"
 }
 
 # Recorded execs and steps: skipped once their evidence holds, recorded, undone when no longer declared.
@@ -274,6 +290,21 @@ def then-on-remove-cases [work: path]: nothing -> nothing {
     let read_prev = state-read $ID remove-reader | get outputs
     let read_removed = apply-module (plan-module $ID [] $read_prev (observe [$reader.target] [] user) {} $REPO false) $work user
     assert ($read_removed | all { $in.ok }) $"a --then naming its removed file ran: ($read_removed | where not ok | get error | to nuon)"
+
+    # a then-step loads its module's dir: once the module is deleted from the repo it can never run again
+    let gone_dir = $work | path join deleted-module
+    let own = file-text ($work | path join gone-conf) "x" --then [(nu-bin) --no-config-file -c $"use ($gone_dir | to nuon) [reload]; reload"]
+    mkdir $gone_dir
+    "export def reload [] {}\n" | save --force ($gone_dir | path join mod.nu)
+    let own_written = plan-module $ID [$own] [] (observe [$own.target] [] user) {} $REPO false
+    state-write $ID remove-gone "input" $own_written (apply-module $own_written $gone_dir user) []
+    rm --recursive $gone_dir
+    let own_prev = state-read $ID remove-gone | get outputs
+    let own_removal = plan-module $ID [] $own_prev (observe [$own.target] [] user) {} $REPO false
+    let own_removed = apply-module $own_removal $gone_dir user
+    assert ($own_removed | all { $in.ok }) $"a deleted module's then-step failed its removal: ($own_removed | where not ok | get error | to nuon)"
+    state-write $ID remove-gone "input" $own_removal $own_removed $own_prev
+    assert ((state-read $ID remove-gone).outputs | is-empty) "a deleted module's removal kept its record, so every apply would retry it"
 }
 
 # A retired key goes back to what it held before dot set it, but a hand edit stays and a pre-tracking record is kept.
@@ -296,6 +327,9 @@ def merge-keys-cases [work: path]: nothing -> nothing {
     assert equal ($keys | where path == [c] | first | get before) {value: 5} $"c's before is ($keys | to nuon), wants 5"
     let second = do $run [(json-merge $file [(json-set [b] 2)])] $first
     assert equal (open $file) {a: 1, c: 5, b: 2} $"a key no longer declared did not go back: (open $file | to nuon)"
+    # a key moved to another module that merged it first stays: its record holds it, so it would not merge again
+    let moved = plan-module $ID [(json-merge $file [(json-set [d] 3)])] $second (observe [$file] [] user) {} $REPO false [] [{id: other/module, target: $file, path: [b]}] | first
+    assert equal $moved.decl.drop [] $"a key another module sets now is dropped: ($moved.decl.drop | to nuon)"
     {a: 1, c: 5, b: 7} | to json | save --force $file
     let third = do $run [] $second
     assert equal (open $file) {a: 1, c: 5, b: 7} $"a hand edit was undone: (open $file | to nuon)"
@@ -461,6 +495,24 @@ def reload-batch-cases [work: path]: nothing -> nothing {
         let failed = do $apply | where not ok | get target
         let want = [a.service b.service.d/x.conf c.service] | each {|name| $units | path join $name }
         assert equal $failed $want $"failed reload fails its writes: ($failed | to nuon)"
+
+        # a removed drop-in reloads before its --then restarts the unit, a removed unit file only after its own
+        rm --force $calls $reload_exit
+        let hooked = [
+            (file-text ($units | path join d.service.d y.conf) $CONTENT --then [sh -c $"echo dropin >> ($calls)"])
+            (file-text ($units | path join d.service) $CONTENT --then [sh -c $"echo unit >> ($calls)"])
+        ]
+        let written = plan-module $ID $hooked [] (observe $hooked.target [] user) {} $REPO false
+        state-write $ID reload-remove "input" $written (apply-module $written $dir user) []
+        rm --force $calls
+        let removal = plan-module $ID [] (state-read $ID reload-remove | get outputs) (observe $hooked.target [] user) {} $REPO false
+        let removed = apply-module $removal $dir user
+        assert ($removed | all { $in.ok }) $"removing unit files failed: ($removed | where not ok | select target error | to nuon)"
+        let got = open --raw $calls | lines
+        let reload = "--user daemon-reload"
+        assert equal ($got | first) $reload $"a removed drop-in's --then ran before its reload: ($got | to nuon)"
+        assert equal ($got | last) $reload $"a removed unit file was not reloaded after its --then: ($got | to nuon)"
+        assert equal ($got | skip 1 | drop 1 | sort) [dropin unit] $"removing a drop-in and a unit file ran ($got | to nuon)"
     }
 }
 

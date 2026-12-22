@@ -33,7 +33,7 @@ export def theme [cfg: record, wallpaper: string] {
     # plain Xft at Xwayland's 96 dpi with no Xft.dpi: the point size carries the scale GDK_SCALE gives gtk apps
     let size = $font.ui_size * (xwayland-scale-for $cfg)
     let text = $resources | append $"Nsxiv.bar.font: ($font.mono)-($size)" | str join "\n"
-    let then = if (process-running Xwayland) { [xrdb -nocpp -merge $file] } else { [] }
+    let then = xrdb-merge-then $file
 
     file-text $file $"($text)\n" --generated --then $then
 }

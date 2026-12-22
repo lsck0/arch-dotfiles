@@ -8,6 +8,8 @@ export const meta = {
     native_only: [system]
     # wake-pc renders the initramfs unlock port from there
     inputs: [configs/base/boot/remote-unlock/services/tinysshd.conf]
+    # sshd -t checks it before the rename; authorize keeps the lines outside its managed block
+    writes: [/etc/ssh/sshd_config.d/10-hardening.conf ~/.ssh/authorized_keys]
 }
 
 const SSH_HOST_KEYS = $meta.secrets | path basename

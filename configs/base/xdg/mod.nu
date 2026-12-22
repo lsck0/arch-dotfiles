@@ -1,5 +1,12 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
+use scripts/reclaim.nu [RECLAIM reclaim-target reclaim-wanted]
+
+# what search_url names the query by; each browser writes its own placeholder for it
+const SEARCH_QUERY = "{query}"
+# the default engines: the homelab's searxng on a homelab machine, else duckduckgo
+const SEARCH_ENGINE_HOMELAB = {name: SearXNG, url: $"https://search.($HOMELAB.domain)/search?q=($SEARCH_QUERY)", alias: sx}
+const SEARCH_ENGINE_OFF_HOMELAB = {name: DuckDuckGo, url: $"https://duckduckgo.com/?q=($SEARCH_QUERY)", alias: ddg}
 
 export const options = {
     browser: {
@@ -9,6 +16,16 @@ export const options = {
         label: "Browser"
         group: apps
         scope: user
+    }
+    # machine: firefox's and chromium's policies are /etc's, one for every login
+    search_url: {
+        type: string?
+        default: null
+        doc: $"Every browser's default search engine, ($SEARCH_QUERY) is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo"
+        label: "Search engine URL"
+        group: apps
+        # an http(s) url with a host and the query; a browser names the engine after the host
+        pattern: '^https?://[^/?#\s]+\S*\{query\}\S*$'
     }
     editor: {
         type: list<string>
@@ -59,6 +76,16 @@ export const options = {
     }
 }
 
+# The default engine of search_url ({name, url, alias?}), the url with placeholder for the query: firefox's and
+# chromium's {searchTerms}, qutebrowser's {}.
+export def search-engine [search_url: any, placeholder: string]: nothing -> record {
+    let engine = if $search_url != null {
+        {name: ($search_url | url parse | get host | str replace --regex '^www\.' ''), url: $search_url}
+    } else if (platform-has homelab) { $SEARCH_ENGINE_HOMELAB } else { $SEARCH_ENGINE_OFF_HOMELAB }
+
+    $engine | update url { str replace $SEARCH_QUERY $placeholder }
+}
+
 const PAM_ENV = "/etc/security/pam_env.conf"
 # app-dirs.conf's environment.d reaches only the graphical session; ssh and tty logins get these, or go creates ~/go
 const PAM_LINES = [
@@ -94,61 +121,6 @@ export def user-dir [name: string]: nothing -> path {
     if $dir == null { error make {msg: $"xdg: user-dirs.dirs names no XDG_($name)_DIR under $HOME"} }
     $nu.home-dir | path join $dir
 }
-
-# program: the file that shows the tool is installed; its link waits for it, and meta.inputs re-plans on an install
-const RECLAIM = [
-    [name target mode program];
-    # the install stage runs npm (obs, mason) before the session's environment.d exists; app-dirs.conf covers it after
-    [.npm .cache/npm move /usr/bin/npm]
-    # DOTNET_CLI_HOME moves the sdk's dir, but the runtime's X509 store hardcodes ~/.dotnet/corefx
-    [.dotnet .local/share/dotnet link /usr/bin/dotnet]
-    # these honour their *_HOME vars, but the install stage runs them before environment.d exists, so a link instead
-    [.cargo .local/share/cargo link /usr/bin/cargo] [.rustup .local/share/rustup link /usr/bin/rustup]
-    [.elan .local/share/elan link /usr/bin/elan] [.ghcup .local/share/ghcup link /usr/bin/ghcup]
-    [.opam .local/share/opam link /usr/bin/opam]
-    [.jai .local/share/jai link ~/.local/share/jai/bin/jai] [.kani .local/share/kani link /usr/bin/kani]
-    [.nuget .local/share/nuget link /usr/bin/dotnet]
-    [.subversion .config/subversion link /usr/bin/svn] [.cgdb .config/cgdb link /usr/bin/cgdb]
-    [.android .local/share/android link ~/.local/share/android-sdk]
-    [.mitmproxy .config/mitmproxy link /usr/bin/mitmproxy] [.proxychains .config/proxychains link /usr/bin/proxychains]
-    [.msf4 .local/share/msf4 link /usr/bin/msfconsole] [.sliver .local/share/sliver link /usr/bin/sliver-server]
-    [.sliver-client .local/share/sliver-client link /usr/bin/sliver-client] [.john .local/state/john link /usr/bin/john]
-    [.tlaplus .local/share/tlaplus link /usr/bin/tla-toolbox]
-    [.Macaulay2 .local/share/Macaulay2 link ~/.nix-profile/bin/M2] [.logseq .config/logseq link /usr/bin/logseq]
-    [.zotero .local/share/zotero link /usr/bin/zotero]
-    # Proton Pass writes its native messaging host into every browser's dir, librewolf's without librewolf
-    [.librewolf .local/share/librewolf link /usr/bin/proton-pass] [.mozilla .local/share/mozilla link /usr/bin/firefox]
-    [.minecraft .local/share/minecraft link /usr/bin/minecraft-launcher]
-    # the launcher script hardcodes its SCRIPT_HOME_DIR
-    [.d2launcher .config/d2launcher link ~/.local/share/d2launcher/d2launcher]
-    [.xlcore .local/share/xlcore link /usr/bin/xivlauncher-core] [.wine .local/share/wine link /usr/bin/wine]
-    [.ZAP .local/share/ZAP link /usr/bin/zaproxy]
-    # gtk reads ~/.themes and nss writes ~/.pki for whichever app links them
-    [.themes .local/share/themes link /usr/lib/libgtk-3.so.0] [.pki .local/state/pki link /usr/lib/libnss3.so]
-    [.task .local/state/task link /usr/bin/task] [.timewarrior .local/share/timewarrior link /usr/bin/timew]
-    [.vscode-oss .local/share/vscode-oss link /usr/bin/codium]
-    [.vscode-oss-shared .local/share/vscode-oss-shared link /usr/bin/codium]
-    [.jd .local/share/jd link /usr/bin/jdownloader] [.nxc .local/share/nxc link /usr/bin/nxc]
-    [.phoronix-test-suite .local/share/phoronix-test-suite link /usr/bin/phoronix-test-suite]
-    [.renderdoc .local/state/renderdoc link /usr/bin/qrenderdoc] [.debug .local/state/debug link /usr/bin/perf]
-    [.designer .local/state/designer link /usr/lib/qt6/bin/designer]
-    [.epic .local/state/epic link ~/.local/share/unreal-engine] [.genius .config/genius link /usr/bin/genius]
-    [.idlerc .config/idlerc link /usr/bin/idle3] [.kismet .local/state/kismet link /usr/bin/kismet]
-    [.mcp-inspector .local/state/mcp-inspector link /usr/bin/npm]
-    [.netscanner .local/state/netscanner link /usr/bin/netscanner] [.nnd .local/state/nnd link /usr/bin/nnd]
-    [.superseedr .local/state/superseedr link /usr/bin/superseedr] [.usdview .local/state/usdview link /usr/bin/usdview]
-    [.lyx .config/lyx link /usr/bin/lyx] [.java .config/java link /usr/bin/java]
-    [.gemini .local/share/gemini link /usr/bin/gemini] [.copilot .local/share/copilot link /usr/bin/copilot]
-    # copilot's skills dir, which the skills cli fills (programming/caveman)
-    [.agents .local/share/agents link /usr/bin/copilot]
-    # honours HERMES_HOME, but programming/hermes runs it in the install stage before environment.d exists, so a link
-    [.hermes .local/share/hermes link /usr/bin/hermes]
-    [.caido-mcp .local/share/caido-mcp link /usr/bin/caido-mcp-server]
-    [.lmmsrc.xml .config/lmms/lmmsrc.xml link-file /usr/bin/lmms]
-    [.viminfo .local/state/vim/viminfo link-file /usr/bin/vim]
-    [.wget-hsts .local/state/wget-hsts link-file /usr/bin/wget]
-    [.indentconfig.yaml .config/latexindent/indentconfig.yaml link-file /usr/bin/latexindent]
-]
 
 # the applications dir's mtime: an entry added or removed there re-evaluates the desktop database's staleness
 export const meta = {inputs: ([~/.local/share/applications] ++ $RECLAIM.program)}
@@ -280,11 +252,6 @@ export def link [cfg: record] {
     let links = $RECLAIM | where mode != move
         | where {|r| (reclaim-wanted $r) and (home $r.name | path type) not-in [dir file] }
 
-    # home-dirs counts these done, so the conflict would otherwise sit in $HOME unseen
-    for r in ($RECLAIM | where {|r| (home $r.name | path type) in [dir file] and (reclaim-target $r | path exists) }) {
-        log-note $"xdg: ($r.name): both (home $r.name) and (reclaim-target $r) exist, merge them by hand"
-    }
-
     [
         (if not (home-dirs-done) { step home-dirs })
         (file-render config/mimeapps.list ($config | path join mimeapps.list) (mimeapps-values $cfg))
@@ -330,19 +297,6 @@ def desktop-database-stale []: nothing -> bool {
     let entries = glob ($dir | path join "**" "*") | where $it != $dir and ($it | path parse | get extension) != "cache"
 
     ($entries | is-not-empty) and ((ls --directory ...$entries | get modified | math max) > $built)
-}
-
-def reclaim-target [r: record]: nothing -> path {
-    # a cache target follows XDG_CACHE_HOME, as app-dirs.conf's npm_config_cache does
-    if ($r.target | str starts-with .cache/) {
-        xdg cache ($r.target | str replace --regex '^\.cache/' '')
-    } else {
-        home $r.target
-    }
-}
-
-def reclaim-wanted [r: record]: nothing -> bool {
-    $r.program | path expand | path exists
 }
 
 # The dir a link reclaim needs in place: a link to nothing fails every mkdir through it.

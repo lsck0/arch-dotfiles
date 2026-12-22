@@ -14,11 +14,11 @@ BarWidget {
     stateMarker: glyph === ""
   }
 
-  // one network toggle as a row, its state the marker
+  // one network toggle as a row, its state the marker; a trailing "..." while it runs, as in the Settings rows
   component SwitchRow: ToggleRow {
     property string toggle: ""
     on: root.toggleOn(toggle)
-    opacity: root.busyOpacity(toggle)
+    trailing: root.busyLabel(toggle, "")
     onActivated: root.runToggle(toggle)
   }
 
@@ -31,22 +31,30 @@ BarWidget {
     foreground: failed ? Colors.urgentText : Colors.accentText
   }
 
-  // a toggle's modes as one group of chips, the active one lit
+  // a toggle's modes as one group of chips, the active one lit, the one being set marked "..." while it runs
   component ModeGroup: ButtonGroup {
     property string toggle: ""
+    property var modes: []
+    property string pending: ""
     fill: true
     spacing: Style.spacing.xs
     value: root.toggleState(toggle)
-    opacity: root.busyOpacity(toggle)
-    onChanged: function(state) { if (state !== value) root.runToggle(toggle, "set", state) }
+    options: modes.map(mode => mode.value !== pending ? mode
+      : Object.assign({}, mode, { label: root.busyLabel(toggle, mode.label) }))
+    onChanged: function(state) {
+      if (state === value || root.toggleBusy(toggle)) return
+      pending = state
+      root.runToggle(toggle, "set", state)
+    }
   }
 
   component RadioChip: Button {
     property string toggle: ""
+    property string label: ""
     variant: "chip"
     focusable: true
+    text: root.busyLabel(toggle, label)
     selected: root.toggleOn(toggle)
-    opacity: root.busyOpacity(toggle)
     onClicked: root.runToggle(toggle)
   }
 
@@ -80,6 +88,8 @@ BarWidget {
   property bool detailsConnected: false
   property string connectivity: "unknown"
   readonly property bool reallyOnline: connectivity === "full" || (detailsConnected && connectivity === "unknown")
+  // limited, behind a portal or offline without the offline route chosen: warn in the bar and the panel
+  readonly property bool trouble: !offlineModeOn && ["limited", "portal", "none"].includes(connectivity)
   property string detailsDevice: ""
   property string detailsConnection: ""
   property string detailsIp4: ""
@@ -188,7 +198,7 @@ BarWidget {
     return "\u{f00af}"
   }
 
-  // network-details.nu counts KiB a second
+  // rateSample counts KiB a second
   function speedText(kibPerSecond) { return Util.bytes(kibPerSecond * 1024) + "/s" }
 
   function ratesPush(rxKbps, txKbps) {
@@ -243,11 +253,13 @@ BarWidget {
     connectProc.stdinEnabled = false
   }
 
-  // started here, not reported back yet: dimmed, presses ignored so it never flips twice; freed after busyMaxMs
+  // started here, not reported back yet: marked "...", presses ignored so it never flips twice; freed after busyMaxMs
   property var busyToggles: ({})
   readonly property int busyMaxMs: 5 * 60 * 1000
   function toggleBusy(name) { return busyToggles[name] === true }
-  function busyOpacity(name) { return toggleBusy(name) ? Style.emphasis.dim : 1 }
+  // Settings' toggle rows show the same while their toggle runs
+  readonly property string busyMark: "..."
+  function busyLabel(name, label) { return label + (toggleBusy(name) ? busyMark : "") }
 
   // scripts/toggles/toggle-<name>.nu, "toggle" unless a verb and value are given
   function runToggle(name, ...args) {
@@ -308,7 +320,6 @@ BarWidget {
       root.detailsConnection = d.connection || ""
       root.detailsIp4 = d.ip4 || ""
       root.detailsMac = d.mac || ""
-      root.ratesPush(d.rxKbps || 0, d.txKbps || 0)
     }
   }
 
@@ -386,8 +397,10 @@ BarWidget {
     }
   }
 
-  // throughput from the kernel's counters while the panel shows; network-details.nu runs on nmcli events and opens
+  // throughput from the kernel's counters while the panel shows; the first delta comes soon after an opening, so the
+  // rows never wait a whole sample for a reading
   readonly property int rateSampleMs: 2000
+  readonly property int rateFirstSampleMs: 300
   property var rateLast: null
   readonly property int netDevTxField: 8
 
@@ -414,7 +427,7 @@ BarWidget {
   }
 
   Timer {
-    interval: root.rateSampleMs
+    interval: root.rxHist.length > 0 ? root.rateSampleMs : root.rateFirstSampleMs
     running: panel.visible && root.detailsDevice !== ""
     repeat: true
     triggeredOnStart: true
@@ -447,8 +460,8 @@ BarWidget {
   BarTrigger {
     id: trigger
     glyph: root.statusIcon
-    glyphColor: root.tunnelled ? Colors.accentText : Colors.bar.text
-    glyphGlow: root.tunnelled
+    glyphColor: root.trouble ? Colors.warnText : root.tunnelled ? Colors.accentText : Colors.bar.text
+    glyphGlow: root.tunnelled && !root.trouble
 
     DataState {
       anchors.verticalCenter: parent.verticalCenter
@@ -481,7 +494,7 @@ BarWidget {
         StatRow {
           label: "Status"
           value: root.connectivityLabel + (root.onEthernet ? " :: LAN" : " :: Wi-Fi")
-          valueColor: root.reallyOnline ? Colors.menu.text : Colors.accentText
+          valueColor: root.trouble ? Colors.warnText : Colors.menu.text
         }
 
         StatRow {
@@ -526,13 +539,14 @@ BarWidget {
             required property var modelData
             width: content.width
 
-            ListRow {
+            PanelRow {
               id: netRow
               property bool pendingConnect: false
               readonly property bool connecting: root.connectingSsid === wifiNet.modelData.ssid
               readonly property bool connectFailed: root.connectError !== "" && root.connectSsid === wifiNet.modelData.ssid
               width: parent.width
-              selected: wifiNet.modelData.active
+              on: wifiNet.modelData.active
+              upper: false
               glyph: wifiNet.modelData.active ? "*" : (wifiNet.modelData.secure ? "\u{f023}" : "\u{f1eb}")
               label: wifiNet.modelData.ssid
               trailing: connecting ? "connecting"
@@ -692,15 +706,15 @@ BarWidget {
         Repeater {
           // diffed by device: a re-sort keeps rows, their focus and hover
           model: ScriptModel { values: root.btShown }
-          delegate: ListRow {
+          delegate: PanelRow {
             id: btRow
             required property BluetoothDevice modelData
             readonly property int deviceState: modelData.state // qmllint disable unresolved-type
             readonly property bool busy: modelData.pairing || deviceState === BluetoothDeviceState.Connecting
               || deviceState === BluetoothDeviceState.Disconnecting
             width: content.width
-            opacity: busy ? Style.emphasis.dim : 1
-            selected: modelData.connected
+            on: modelData.connected
+            upper: false
             failed: root.btFailed[modelData.address] === true
             controlHovered: btForget.hot
             glyph: root.btIcon(modelData.icon)
@@ -766,7 +780,7 @@ BarWidget {
 
       PanelSeparator {}
       ToggleSectionHeader { title: "Firewall"; toggles: ["firewall", "trust-network", "portal"] }
-      ModeGroup { width: content.width; options: root.firewallModes; toggle: "firewall" }
+      ModeGroup { width: content.width; modes: root.firewallModes; toggle: "firewall" }
 
       // trusting lifts the lockdown on this link: the gateway joins networkmanager's trusted_gateways (home stays home)
       SwitchRow {
@@ -792,14 +806,14 @@ BarWidget {
 
         ModeGroup {
           width: parent.width - (homelabChip.visible ? homelabChip.width + parent.spacing : 0)
-          options: root.routeModes
+          modes: root.routeModes
           toggle: "route"
         }
 
         RadioChip {
           id: homelabChip
           visible: root.toggleAvailable("vpn")
-          text: "+ Homelab"
+          label: "+ Homelab"
           toggle: "vpn"
         }
       }
@@ -821,10 +835,10 @@ BarWidget {
         width: content.width
         spacing: Style.spacing.xs
 
-        RadioChip { visible: root.toggleAvailable("wifi"); text: "Wi-Fi"; upper: false; toggle: "wifi" }
-        RadioChip { visible: root.toggleAvailable("ethernet"); text: "Ethernet"; upper: false; toggle: "ethernet" }
-        RadioChip { visible: root.toggleAvailable("mobile"); text: "Mobile"; upper: false; toggle: "mobile" }
-        RadioChip { visible: root.toggleAvailable("bluetooth"); text: "Bluetooth"; upper: false; toggle: "bluetooth" }
+        RadioChip { visible: root.toggleAvailable("wifi"); label: "Wi-Fi"; upper: false; toggle: "wifi" }
+        RadioChip { visible: root.toggleAvailable("ethernet"); label: "Ethernet"; upper: false; toggle: "ethernet" }
+        RadioChip { visible: root.toggleAvailable("mobile"); label: "Mobile"; upper: false; toggle: "mobile" }
+        RadioChip { visible: root.toggleAvailable("bluetooth"); label: "Bluetooth"; upper: false; toggle: "bluetooth" }
       }
 
       PanelSeparator {}

@@ -1,6 +1,8 @@
 use module.nu *
 use ../../base/xdg/mod.nu [user-dir]
 use preserve.nu [preserve-aside]
+use ../../core/wallust/scripts/editor.nu [editor-roles]
+use ../../core/wallust/scripts/palette.nu [hex-to-rgb is-light palette-rgb rgb-to-hex shade]
 
 export const meta = {
     packages: {
@@ -23,15 +25,25 @@ const PHOTOGIMP_GIMP = "3.0"
 # gimp 3.2 renamed vectors to paths and rejects a whole toolrc over one unknown tool name
 const GIMP_RENAMES = {gimp-vector-tool: gimp-path-tool, tools-vector: tools-path, gimp-vectors-list: gimp-path-list}
 const GIMP_RENAMED_FILES = [toolrc shortcutsrc sessionrc]
-const GIMP_WELCOME_OFF = "(show-welcome-dialog no)"
+const GIMP_THEME = "wallust"
+const GIMP_DEFAULT_THEME = "/usr/share/gimp/3.0/themes/Default"
+const GIMP_SCHEMES = [dark light gray]
+# the Default theme's surfaces, each stepped off the palette's background; its widgets sit a step below its windows
+const GIMP_SURFACE_SHADES = {
+    extreme-bg-color: 0.0, selected-color: 0.0, border-color: 0.0, edge-border-color: 0.0, widget-bg-color: 0.03
+    extreme-selected-color: 0.05, strong-border-color: 0.05, bg-color: 0.08, scrollbar-trough-color: 0.08
+    hover-color: 0.16, disabled-button-color: 0.16
+}
+# its text and line colours, as editor-roles names them
+const GIMP_TEXT_ROLES = {
+    fg-color: fg, dimmed-fg-color: comment, disabled-fg-color: line_number, stronger-border-color: border
+    scrollbar-slider-color: line_number
+}
+const KRITA_SCHEMES = {light: "Krita bright", dark: "Krita dark"}
 
 export def link [cfg: record] {
     let config = xdg config
     [
-        # aseprite's own skin, not a toolkit's: its built-in dark one sits with the desktop
-        (if (command-exists aseprite) {
-            ini-merge ($config | path join aseprite aseprite.ini) {theme: {selected: "default-dark"}}
-        })
         # 0 is the system style, which the kde platform theme paints in the palette; tiled's own style ignores it
         (if (command-exists tiled) {
             ini-merge ($config | path join mapeditor.org tiled.conf) {Interface: {ApplicationStyle: "0"}}
@@ -96,14 +108,31 @@ export def lmms-paths [workdir: string]: nothing -> nothing {
     $"<?xml version=\"1.0\"?>\n<!DOCTYPE lmms-config-file>\n($doc | update content $content | to xml)\n" | save --force $rc
 }
 
+# the palette's mode, dark without one
+def scheme-of [p: any]: nothing -> string { if $p != null and ($p.bg | is-light) { "light" } else { "dark" } }
+
+# The apps painting their own interface, in the palette's mode, gimp in its colours too; each reads it when it starts.
+export def theme [cfg: record, wallpaper: string] {
+    let p = palette-rgb apps
+    let scheme = scheme-of $p
+
+    [
+        # aseprite's own skin, not a toolkit's
+        (if (command-exists aseprite) {
+            ini-merge (xdg config aseprite aseprite.ini) {theme: {selected: (if $scheme == "light" { "default" } else { "default-dark" })}}
+        })
+        (if (command-exists krita) { ini-merge (xdg config kritarc) {theme: {Theme: ($KRITA_SCHEMES | get $scheme)}} })
+        (if (command-exists gimp) { gimp-theme $p $scheme })
+    ]
+}
+
 def krita-data-dir []: nothing -> path { xdg data krita }
 
 # Prebuilds the resource db krita's first start builds for minutes under its splash; built aside, then moved in.
 export def krita-resource-db []: nothing -> nothing {
-    let tmp = mktemp --directory
-    let scratch = {XDG_DATA_HOME: ($tmp | path join data), XDG_CONFIG_HOME: ($tmp | path join config)}
+    tmp-dir-run {|tmp|
+        let scratch = {XDG_DATA_HOME: ($tmp | path join data), XDG_CONFIG_HOME: ($tmp | path join config)}
 
-    try {
         with-env ($scratch | merge {QT_QPA_PLATFORM: offscreen, PYTHONPATH: ($HERE | path join scripts)}) {
             ^timeout $KRITA_BUILD_TIMEOUT_S kritarunner -s warm | ignore
         }
@@ -116,48 +145,87 @@ export def krita-resource-db []: nothing -> nothing {
 
         mkdir (krita-data-dir)
         ^cp -an $"($built)/." (krita-data-dir)
-        rm --recursive $tmp
-    } catch {|e| rm --recursive --force $tmp; error make $e }
+    }
 }
 
 def photogimp-dir []: nothing -> path { xdg cache photogimp $PHOTOGIMP_VERSION }
 
-def gimp-decls []: nothing -> list {
+# gimp keeps its config per major.minor
+def gimp-config []: nothing -> record {
     let release = ^gimp --version | parse --regex '(?<v>\d+\.\d+\.\d+)' | get 0.v
     let version = $release | split row "." | first 2 | str join "."
-    let config = xdg config GIMP $version
+    {release: $release, version: $version, dir: (xdg config GIMP $version)}
+}
+
+def gimp-decls []: nothing -> list {
+    let gimp = gimp-config
+    let gimprc = $gimp.dir | path join gimprc
 
     [
         (fetch-file $PHOTOGIMP_URL $PHOTOGIMP_SHA256 (photogimp-dir) --extract .)
         # once per PhotoGIMP release and gimp config dir; run before the download landed, it would copy nothing
-        (step photogimp-seed $config $version $release --requires (photogimp-dir | path join PhotoGIMP-linux)
-            --key $"($PHOTOGIMP_VERSION) ($version)")
-        (step gimp-welcome-seen $config $release --done=(gimp-welcome-seen-done $config $release))
+        (step photogimp-seed $gimp.dir $gimp.version $gimp.release --requires (photogimp-dir | path join PhotoGIMP-linux)
+            --key $"($PHOTOGIMP_VERSION) ($gimp.version)")
+        (step gimp-welcome-seen $gimprc $gimp.release --done=(gimprc-has $gimprc (gimprc-welcome $gimp.release)))
     ]
 }
 
-def gimp-welcome-seen-done [config: path, release: string]: nothing -> bool {
-    let gimprc = $config | path join gimprc
+# gimprc's settings are s-expressions, the top-level ones `(key value)` on a line of their own
+def gimprc-line [key: string, value: string]: nothing -> string { $"\(($key) ($value)\)" }
+
+def gimprc-has [gimprc: path, settings: record]: nothing -> bool {
     if not ($gimprc | path exists) { return false }
-    let text = open --raw $gimprc
-    ($text | str contains $GIMP_WELCOME_OFF) and ($text | str contains $"\(config-version \"($release)\"\)")
+    let lines = open --raw $gimprc | lines
+    $settings | items {|key, value| gimprc-line $key $value } | all {|line| $line in $lines }
 }
 
-export def gimp-welcome-seen [config: path, release: string]: nothing -> nothing {
-    let gimprc = $config | path join gimprc
+# Sets each top-level setting where gimprc has it, appending the ones it lacks.
+def gimprc-merge [gimprc: path, settings: record]: nothing -> nothing {
     let raw = if ($gimprc | path exists) { open --raw $gimprc } else { "" }
-
-    let versioned = if ($raw | str contains "(config-version ") {
-        $raw | str replace --regex '\(config-version "[^"]*"\)' $"\(config-version \"($release)\"\)"
-    } else {
-        $"($raw)\(config-version \"($release)\"\)\n"
-    }
-
-    let text = if ($versioned | str contains $GIMP_WELCOME_OFF) { $versioned } else {
-        $versioned | str replace --regex '\(show-welcome-dialog [a-z]+\)\n?' "" | $"($in)($GIMP_WELCOME_OFF)\n"
-    }
-
+    let text = $settings | items {|key, value| {pattern: ('(?m)^\(' + $key + ' [^\n]*\)$'), line: (gimprc-line $key $value)} }
+        | reduce --fold $raw {|setting, text|
+            if $text =~ $setting.pattern { $text | str replace --regex $setting.pattern $setting.line } else { $"($text)($setting.line)\n" }
+        }
+    mkdir ($gimprc | path dirname)
     $text | save --force $gimprc
+}
+
+# the release's config-version, else gimp takes the config for an older one's and shows the welcome dialog again
+def gimprc-welcome [release: string]: nothing -> record { {config-version: $'"($release)"', show-welcome-dialog: no} }
+
+export def gimp-welcome-seen [gimprc: path, release: string]: nothing -> nothing { gimprc-merge $gimprc (gimprc-welcome $release) }
+
+# symbolic icons take the theme's text colour, so they follow the scheme
+def gimprc-theme [scheme: string]: nothing -> record {
+    {theme: $'"($GIMP_THEME)"', theme-color-scheme: $scheme, icon-theme: '"Default"', prefer-symbolic-icons: yes}
+}
+
+export def gimp-theme-set [gimprc: path, scheme: string]: nothing -> nothing { gimprc-merge $gimprc (gimprc-theme $scheme) }
+
+# The Default theme's colours in the palette, as editor-roles reads it on the palette's background.
+def gimp-colors [p: record]: nothing -> record {
+    let roles = $p | editor-roles $p.bg
+    let bg = $roles.bg | hex-to-rgb
+    $GIMP_SURFACE_SHADES | update cells {|amount| $bg | shade $amount | rgb-to-hex --prefix "#" }
+    | merge ($GIMP_TEXT_ROLES | update cells {|role| $roles | get $role })
+}
+
+# One scheme of the theme: the Default theme's, its colours redefined.
+def gimp-css [scheme: string, colors: record]: nothing -> string {
+    $colors | items {|name, color| $"@define-color ($name) ($color);" }
+    | prepend $"@import url\(\"file://($GIMP_DEFAULT_THEME)/gimp-($scheme).css\"\);" | str join "\n" | $"($in)\n"
+}
+
+# The palette's scheme in its colours, the others as Default has them; read when gimp starts.
+def gimp-theme [p: any, scheme: string]: nothing -> list<record> {
+    let gimp = gimp-config
+    let gimprc = $gimp.dir | path join gimprc
+    let colors = if $p == null { {} } else { gimp-colors $p }
+
+    $GIMP_SCHEMES | each {|variant|
+        let css = gimp-css $variant (if $variant == $scheme { $colors } else { {} })
+        file-text ($gimp.dir | path join themes $GIMP_THEME $"gimp-($variant).css") $css --generated
+    } | append (step gimp-theme-set $gimprc $scheme --done=(gimprc-has $gimprc (gimprc-theme $scheme)))
 }
 
 def gimp-config-migrate [dir: path]: nothing -> nothing {
@@ -183,5 +251,6 @@ export def photogimp-seed [config: path, version: string, release: string]: noth
         cp --force $file $dest
     }
 
-    gimp-welcome-seen $config $release
+    # its gimprc replaced the one dot keeps
+    gimprc-merge ($config | path join gimprc) (gimprc-welcome $release | merge (gimprc-theme (scheme-of (palette-rgb apps))))
 }

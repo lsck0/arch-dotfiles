@@ -1,9 +1,12 @@
 import QtQuick
 import qs.Commons
 
+// a panel's row: an action, a toggle, or an entry of a live list with its own controls at the end
 Rectangle {
   id: root
 
+  // over the row's mouse area at its end, so a control's click is its own
+  default property alias controls: controlRow.data
   property string label: ""
   property string glyph: ""
   property string trailing: ""
@@ -13,6 +16,11 @@ Rectangle {
   property bool upper: true
 
   property bool on: false
+  // the trailing text names a failure
+  property bool failed: false
+  // a control over the row is under the pointer: the row stays lit beneath it
+  property bool controlHovered: false
+  readonly property bool hovered: (mouse.containsMouse && enabled) || controlHovered
 
   property bool filled: false
   property bool centered: false
@@ -22,6 +30,7 @@ Rectangle {
   readonly property bool armed: arm.armed
 
   signal activated()
+  signal secondaryActivated()
 
   function press(event) {
     if (!root.confirm) root.activated()
@@ -42,12 +51,12 @@ Rectangle {
   opacity: enabled ? 1 : Style.emphasis.disabled
 
   readonly property color _text: on ? Colors.menu.selectedText : Colors.menu.text
-  readonly property bool highlighted: on || activeFocus || (mouse.containsMouse && enabled)
+  readonly property bool highlighted: on || activeFocus || hovered
 
   color: mouse.pressed && enabled ? Style.pressedFill
     : on ? Colors.menu.selectedBackground
     : activeFocus ? Style.focusFill
-    : mouse.containsMouse && enabled ? Style.hoverFill
+    : hovered ? Style.hoverFill
     : filled ? Style.normalFill
     : "transparent"
 
@@ -92,7 +101,8 @@ Rectangle {
       width: Math.max(0, Math.min(implicitWidth, root.width - Style.spacing.sm * 2
         - (glyphText.visible ? glyphText.implicitWidth + content.spacing : 0)
         - (markerText.visible ? markerText.implicitWidth + content.spacing : 0)
-        - (trailingText.visible ? trailingText.implicitWidth + Style.spacing.xs : 0)))
+        - (trailingText.visible ? trailingText.implicitWidth + Style.spacing.xs : 0)
+        - (controlRow.width > 0 ? controlRow.width + Style.spacing.xs : 0)))
       text: root.label
       color: root._text
       font.capitalization: root.upper ? Font.AllUppercase : Font.MixedCase
@@ -104,11 +114,11 @@ Rectangle {
   Label {
     id: trailingText
     visible: root.trailing !== ""
-    anchors.right: parent.right
+    anchors.right: controlRow.left
     anchors.rightMargin: Style.spacing.sm
     anchors.verticalCenter: parent.verticalCenter
     text: root.armed ? "> " + root.trailing.toUpperCase() + "?" : root.trailing
-    color: root.armed ? Colors.warnText : root.highlighted ? Colors.foreground : Colors.textDim
+    color: root.armed ? Colors.warnText : root.failed ? Colors.urgentText : root.highlighted ? Colors.foreground : Colors.textDim
     caption: true
   }
 
@@ -117,20 +127,31 @@ Rectangle {
     anchors.fill: parent
     enabled: root.enabled
     hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
     cursorShape: Qt.PointingHandCursor
-    onClicked: {
+    onClicked: function(click) {
+      if (click.button === Qt.RightButton) {
+        root.secondaryActivated()
+        return
+      }
       if (root.confirm) root.forceActiveFocus()
       root.press(null)
     }
   }
 
+  Row {
+    id: controlRow
+    anchors.right: parent.right
+    anchors.rightMargin: width > 0 ? Style.spacing.xs : 0
+    anchors.verticalCenter: parent.verticalCenter
+  }
+
   Label {
-    visible: root.activeFocus || (mouse.containsMouse && root.enabled)
-    opacity: root.activeFocus ? 1 : Style.emphasis.faint
+    visible: root.activeFocus || root.hovered
     anchors.right: parent.left
     anchors.verticalCenter: parent.verticalCenter
     text: ">"
-    color: Colors.accentText
+    color: root.activeFocus ? Colors.accentText : Util.alpha(Colors.accentText, Style.emphasis.faint)
     caption: true
   }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # installed as dalamud's installer would: dalamud never installs a collection's plugins by itself
 
-use ../../../../scripts/lib/state.nu [EXIT_PENDING xdg]
+use ../../../../scripts/lib/state.nu [EXIT_PENDING xdg tmp-dir-run]
 
 const MAIN_REPO_URL = "https://kamori.goats.dev/Plugin/PluginMaster"
 const KEPT = [
@@ -59,9 +59,7 @@ def main [manifest: path, plugins: path]: nothing -> nothing {
         error make {msg: $"dalamud: refusing plugin '($name)' version '($version)' from ($url)"}
     }
 
-    let work = mktemp --directory
-
-    try {
+    tmp-dir-run {|work|
         let dir = $work | path join $name $version
         mkdir $dir
         http get --raw --max-time 300sec $link | save ($work | path join plugin.zip)
@@ -75,10 +73,5 @@ def main [manifest: path, plugins: path]: nothing -> nothing {
 
         mkdir $plugins
         mv ($work | path join $name) ($plugins | path join $name)
-    } catch {|e|
-        rm --recursive --force $work
-        error make $e
     }
-
-    rm --recursive $work
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each pattern flags its cases and leaves the lines it must leave alone; simulation knobs stay out of the engine.
-use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs wrapped-typed-find]
+use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs wrapped-typed-find umask-racers-find]
 use std/assert
 
 const REPO = path self ../..
@@ -193,7 +193,22 @@ print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
     cases-check interpolation $cases {|c| interpolation-words-find $c.text [names-shown] }
 }
 
+# nu's own mkdir and cp are flagged wherever they run; the external, a string and a word in prose are not.
+def umask-racers-check [] {
+    let cases = [
+        [name text wants];
+        ["builtin mkdir" "mkdir ($file | path dirname)" [1]]
+        ["builtin cp in a closure" "let a = 1\n[1] | each { cp a b }" [2]]
+        ["external" "^mkdir -p a\n^cp a b" []]
+        ["in a string" "const SEED = 'set -e; mkdir -p x'" []]
+        ["helper" "dir-create $dir" []]
+    ]
+
+    cases-check "umask race" $cases {|c| umask-racers-find $c.text }
+}
+
 def main [] {
+    umask-racers-check
     interpolation-check
     sim-knobs-check
     wrapped-typed-check

@@ -1,5 +1,8 @@
 #version 300 es
 // @label False color
+// @doc Exposure map: luma in false colour, crushed blacks and clipped whites striped
+// @cost scanout
+// @tool
 
 precision highp float;
 in vec2 v_texcoord;

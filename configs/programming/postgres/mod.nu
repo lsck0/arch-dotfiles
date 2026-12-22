@@ -2,8 +2,8 @@ use module.nu *
 
 export const meta = {packages: {pacman: [lazysql libpqxx postgresql postgresql-libs sqlite sqlitebrowser]}}
 
-const VERSION = "1.1.0"
-const SHA256 = "ca79e3054455b5505d3ac4ed4bc5d4cd074a57f108b8fe9ddcd3e24d16c5452a" # released 2026-09-04
+const VERSION = "1.2.0"
+const SHA256 = "19c2c66f9dcd77510ab36c203ea8c0f5d19eb0c99a65e07e9a80a335be76409a" # released 2026-12-04
 const URL = $"https://github.com/pgEdge/pgedge-postgres-mcp/releases/download/v($VERSION)/pgedge-postgres-mcp-server_($VERSION)_linux_x86_64.tar.gz"
 const BINARY = "pgedge-postgres-mcp"
 const DATA = "/var/lib/postgres/data"
@@ -43,7 +43,8 @@ export def link [cfg: record] {
 
     [
         (fetch-file $URL $SHA256 ($root | path join $VERSION $BINARY) --mode 755 --extract $BINARY)
-        ($old | each {|dir| exec $"drop ($dir)" [rm -rf $dir] })
+        # only once the pinned binary landed: an offline or failed fetch keeps the old server
+        ($old | each {|dir| exec $"drop ($dir)" [rm -rf $dir] --requires ($root | path join $VERSION $BINARY) })
         (mcp-command postgres-mcp scripts/postgres-mcp.nu)
         (shell-aliases postgres)
     ]

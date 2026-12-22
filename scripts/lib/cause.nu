@@ -1,6 +1,6 @@
 # Why something failed, as data and as one line; HINTS names each known failure class's fix for FAILURES lines.
 
-use state.nu [cache-dir]
+use state.nu [dir-create cache-dir]
 use online.nu [PORTMASTER_STOP]
 
 const REPO = path self ../..
@@ -130,7 +130,7 @@ def owners-cache [sync_dir: path]: nothing -> path {
     let refreshed = ls ...(glob ($sync_dir | path join $FILES_DB_GLOB)) | get modified | math max
 
     if not ($cache | path exists) or (ls $cache | get 0.modified) < $refreshed {
-        mkdir ($cache | path dirname)
+        dir-create ($cache | path dirname)
         "" | save --force $cache
     }
 

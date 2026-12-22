@@ -5,7 +5,7 @@ use platform.nu [PLATFORM_TARGET platform-load platform-cells platform-spec plat
 use modules.nu [modules-discover]
 use options.nu [options-schema option-target-parse]
 use usage.nu [flag-find]
-export use usage.nu [command-table words-misuse]
+export use usage.nu [command-table]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-list]
 
 const REPO = path self ../..

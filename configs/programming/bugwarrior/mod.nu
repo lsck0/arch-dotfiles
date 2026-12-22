@@ -1,4 +1,5 @@
 use module.nu *
+use ../task/mod.nu [UDA]
 
 export const meta = {
     deps: [programming/task]
@@ -10,7 +11,6 @@ export const meta = {
 const CONFIG_DIR = ".config/bugwarrior"
 const LOG_DIR = ".local/state/bugwarrior"
 const TASKRC = ($nu.home-dir | path join .config task taskrc)
-const UDA = ($nu.home-dir | path join $CONFIG_DIR uda.taskrc)
 const UDA_CACHE = "bugwarrior-uda"
 
 # `bugwarrior uda` starts python on every evaluation: its output kept by the config's hash and the installed version.
@@ -29,10 +29,11 @@ def uda-render [config: path]: nothing -> string {
 }
 
 export def link [cfg: record] {
-    # taskrc includes uda.taskrc and refuses a missing include: an empty one until the UDAs can be generated
+    # taskrc includes uda.taskrc and refuses a missing include: an empty one until the UDAs can be generated, the live
+    # one kept while locked, so the tasks bugwarrior pulled keep their fields
     if not (owner-unlocked) {
         if (profile-has secrets) { log-warn "bugwarrior: secrets locked, owner config not rolled out" }
-        return [(file-text $UDA "")]
+        return [(file-text $UDA (if ($UDA | path exists) { open --raw $UDA } else { "" }))]
     }
 
     let dir = $nu.home-dir | path join $CONFIG_DIR

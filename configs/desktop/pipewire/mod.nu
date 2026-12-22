@@ -1,6 +1,8 @@
 use module.nu *
 
 export const meta = {
+    # pipewire also arrives under wsl, as a dependency of the portals, where wslg owns the audio
+    native_only: [link]
     packages: {pacman: [headsetcontrol pipewire pipewire-alsa pipewire-pulse qpwgraph rtkit wiremix wireplumber]}
 }
 
@@ -112,8 +114,7 @@ def cards-render [cards: list<string>]: nothing -> string {
 }
 
 export def link [cfg: record] {
-    # pipewire also arrives under wsl, as a dependency of the portals, where wslg owns the audio
-    if (which pipewire | is-empty) or $env.FORM_FACTOR? == "wsl" { return [] }
+    if (which pipewire | is-empty) { return [] }
 
     [
         (unit-enable wireplumber.service)

@@ -2,11 +2,12 @@ use module.nu *
 use secrets.nu [owner-system-unlocked]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light passes quantize readable-on wal-colors-file]
 use ../../core/wallust/scripts/font.nu [font-load]
-use ../../../platforms/homelab.nu [HOMELAB]
+use ../../base/xdg/mod.nu [search-engine]
 
 export const meta = {
     deps: [desktop/qutebrowser]
-    reads: [core/wallust]
+    # base/xdg: its search_url is the policy's default engine
+    reads: [desktop/hyprland base/xdg]
     packages: {pacman: [espeak-ng firefox plasma-browser-integration python-pywalfox speech-dispatcher]}
     inputs: [
         "~/.config/mozilla/firefox/profiles.ini"
@@ -48,19 +49,7 @@ const EXTENSION_NAMES = {
     "{88ebde3a-4581-4c6b-8019-2a05a9e3e938}": "Hide YouTube Shorts"
 }
 
-# an http(s) url with a host and the query placeholder; system names the engine after the host, as chromium's does
-const SEARCH_URL_PATTERN = '^https?://[^/?#\s]+\S*\{searchTerms\}'
-export const SEARCH_URL_OPTION = {
-    type: string?
-    default: null
-    doc: "Default search engine, {searchTerms} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo"
-    label: "Search engine URL"
-    pattern: $SEARCH_URL_PATTERN
-}
-
 export const options = {
-    # machine: the policies are /etc's, one set for every login
-    search_url: $SEARCH_URL_OPTION
     extensions_off: {
         type: list<string>
         default: []
@@ -85,11 +74,10 @@ const POLICIES = "/etc/firefox/policies/policies.json"
 const SECRETS_DIR = path self ../../secrets
 const NATIVE_HOSTS = ".mozilla/native-messaging-hosts"
 const PLASMA_HOST_BIN = "/usr/bin/plasma-browser-integration-host"
-# the headless run is ended on purpose; profiles.ini is its result
+# thunderbird's headless run is ended on purpose, firefox's only when it hangs; profiles.ini is their result
 const HEADLESS_TIMEOUT = "20"
-# the default engines, chromium's too: the homelab's searxng on a homelab machine, else duckduckgo
-const SEARCH_ENGINE_HOMELAB = {name: SearXNG, url: $"https://search.($HOMELAB.domain)/search?q={searchTerms}", alias: sx}
-const SEARCH_ENGINE_OFF_HOMELAB = {name: DuckDuckGo, url: "https://duckduckgo.com/?q={searchTerms}", alias: ddg}
+# the policy's query placeholder, chromium's too
+export const SEARCH_TERMS = "{searchTerms}"
 const SAFE_BROWSING_PREFS = [
     browser.safebrowsing.malware.enabled browser.safebrowsing.phishing.enabled browser.safebrowsing.downloads.remote.enabled
 ]
@@ -160,7 +148,6 @@ export def link [cfg: record] {
         (mozilla-profiles $ini | each {|dir|
             [
                 (file-copy config/userChrome.css ($dir | path join chrome userChrome.css))
-                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style (opacity-boost $cfg)) --generated)
                 (file-render config/user.js ($dir | path join user.js) {HOME: $nu.home-dir})
             ]
         })
@@ -169,7 +156,6 @@ export def link [cfg: record] {
             let chrome = "@import url('dotfiles-colors.css');\n" + (open --raw config/userChrome.css)
             [
                 (file-text ($dir | path join chrome userChrome.css) $chrome)
-                (file-text ($dir | path join chrome dotfiles-style.css) (chrome-style (opacity-boost $cfg)) --generated)
                 (file-copy config/user-tor.js ($dir | path join user.js))
             ]
         })
@@ -198,7 +184,9 @@ export def mozilla-profile-create [app: string, ini: path, ...args: string] {
 }
 
 export def profile-create [] {
-    mozilla-profile-create firefox ($nu.home-dir | path join $HOME_DIR profiles.ini) about:blank
+    # a screenshot run quits by itself: ended by the timeout's TERM, firefox records a crash and opens its first real
+    # start on about:sessionrestore
+    mozilla-profile-create firefox ($nu.home-dir | path join $HOME_DIR profiles.ini) "--screenshot" /dev/null about:blank
 }
 
 # The chrome's font, imported by userChrome.css; firefox and thunderbird read it at their next start.
@@ -327,17 +315,21 @@ export def theme [cfg: record, wallpaper: string] {
     let palette = palette-load
     let colors = chrome-colors $palette
     let content = content-colors $palette
+    # in the theme verb, so toggle-glass.nu's rerun makes it solid; firefox reads it at its next start
+    let style = chrome-style (opacity-boost $cfg --toggled)
 
     let files = [
         (mozilla-profiles ($nu.home-dir | path join $HOME_DIR profiles.ini)
             | each {|dir|
                 [
+                    (file-text ($dir | path join chrome dotfiles-style.css) $style --generated)
                     (file-text ($dir | path join chrome dotfiles-font.css) $font --generated)
                     (if $content != "" { file-text ($dir | path join chrome userContent.css) $content })
                 ]
             })
         (tor-profiles | each {|dir|
             [
+                (file-text ($dir | path join chrome dotfiles-style.css) $style --generated)
                 (file-text ($dir | path join chrome dotfiles-font.css) $font --generated)
                 (file-text ($dir | path join chrome dotfiles-colors.css) $colors --generated)
             ]
@@ -354,16 +346,6 @@ export def theme [cfg: record, wallpaper: string] {
     $files | append (exec pywalfox-update [sh -c 'pywalfox "$0" && pywalfox update' $mode])
 }
 
-# A search engine's name in the browser's settings: its url's host.
-def search-name [url: string]: nothing -> string { $url | url parse | get host | str replace --regex '^www\.' '' }
-
-# The default engine of a search_url option: its own url, else the homelab's searxng on a homelab machine, else duckduckgo.
-export def search-engine [search_url: any]: nothing -> record {
-    if $search_url != null {
-        {name: (search-name $search_url), url: $search_url}
-    } else if (platform-has homelab) { $SEARCH_ENGINE_HOMELAB } else { $SEARCH_ENGINE_OFF_HOMELAB }
-}
-
 # An engine as the one the policy adds and makes the default.
 def search-engines [engine: record]: nothing -> record {
     let added = {Name: $engine.name, URLTemplate: $engine.url, Method: GET}
@@ -373,14 +355,11 @@ def search-engines [engine: record]: nothing -> record {
 export def system [cfg: record] {
     let extra = if (owner-system-unlocked) { glob ($SECRETS_DIR | path join * config firefox-policies.json) | sort | each { open $in } } else { [] }
 
-    # the homelab engine goes in before the fold, so engines a secrets policy appends stay
-    let base = open config/policies.json
-    let base = if (platform-has homelab) { $base | upsert policies.SearchEngines (search-engines $SEARCH_ENGINE_HOMELAB) } else { $base }
+    # the engine goes in before the fold, so engines a secrets policy appends stay; its Default after, so search_url wins
+    let engine = search-engine $cfg.deps."base/xdg".search_url $SEARCH_TERMS
+    let base = open config/policies.json | upsert policies.SearchEngines (search-engines $engine)
     let doc = $extra | reduce --fold $base {|it, acc| $acc | merge deep --strategy append $it }
-
-    let doc = if $cfg.search_url == null and (platform-has homelab) { $doc } else {
-        $doc | upsert policies.SearchEngines (search-engines (search-engine $cfg.search_url))
-    }
+        | upsert policies.SearchEngines.Default $engine.name
 
     # dropping an id from the policy only unlocks it, firefox keeps the installed copy; blocked removes it
     let extensions = $cfg.extensions_off | reduce --fold $doc.policies.ExtensionSettings {|id, acc|

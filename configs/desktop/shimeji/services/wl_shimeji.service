@@ -1,0 +1,8 @@
+# the package's unit with its Restart=never dropped: systemd has no such value and logs a parse error at every load,
+# which a drop-in cannot silence; Restart's default, no, is what it meant
+[Unit]
+Description=wl_shimeji's overlay daemon
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/shimeji-overlayd

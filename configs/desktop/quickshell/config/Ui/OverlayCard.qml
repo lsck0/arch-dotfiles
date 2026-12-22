@@ -19,10 +19,15 @@ PanelWindow {
   property real cardHeight: Style.space(480)
   property bool scanlines: true
   property bool keyboard: true
+  // never dismissed by another overlay and kept above one that opens after it (the polkit prompt)
+  property bool stacked: false
+  property bool remapping: false
 
   signal dismissed()
   // every key while the key catcher has the focus, before any item under it: set event.accepted on the ones acted on
   signal keyPressed(var event)
+  // shown again above a newer overlay with the key catcher focused: a card with a field takes the focus back from there
+  signal restacked()
 
   function focusKeys() { keyCatcher.forceActiveFocus() }
 
@@ -39,13 +44,24 @@ PanelWindow {
     + (root.prompt ? root.promptHeight + chrome.spacing : 0)
     + (root.hints.length > 0 ? footer.implicitHeight + chrome.spacing : 0)
 
-  visible: open || bootIn.progress > 0
+  visible: (open || bootIn.progress > 0) && !remapping
   anchors { top: true; bottom: true; left: true; right: true }
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.namespace: "quickshell-" + root.name
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: root.open && root.keyboard ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+  // a layer surface stacks by creation: shown again, the card is created above the overlay that just claimed
+  Connections {
+    target: Overlays
+    enabled: root.stacked && root.open
+    function onScrimChanged() {
+      if (!Overlays.scrim) return
+      root.remapping = true
+      Qt.callLater(() => { root.remapping = false; root.focusKeys(); root.restacked() })
+    }
+  }
 
   Item {
     id: keyCatcher
@@ -66,7 +82,8 @@ PanelWindow {
     shown: root.visible
     progress: bootIn.progress
     interactive: root.open
-    onClicked: root.dismissed()
+    stacked: root.stacked
+    onDismissed: root.dismissed()
   }
 
   MouseArea {
@@ -83,7 +100,6 @@ PanelWindow {
     opacity: bootIn.progress
     bracketInset: bootIn.bracketInset
     scanlines: root.scanlines
-    flicker: true
 
     MouseArea { anchors.fill: parent }
 

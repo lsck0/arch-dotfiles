@@ -34,10 +34,12 @@ owner's machine); a new one appears after `dot apply secrets/skills programming/
 - `dot test lint` (about a minute, no root): repo rules plus every `*.test.nu`/`*.test.sh`. `dot test check`: formatters
   and linters; `dot test fmt` formats. `dot test run`: the VM test.
 - `dot test bench [--only <prefix>] [--runs <n>] [--slow]` (`scripts/lib/bench.nu`, a few minutes, no root): plan,
-  apply, status, set, toggles, the settings search, desktop-metrics, each over warm runs against a stated budget; best,
-  median, p95 and spread, the delta to each bench's last run, results in `$XDG_STATE_HOME/dotfiles/bench`; exit 1 when a
-  p95 misses its budget. Run it before and after a change that claims speed; `--slow` times `dot test lint`. Its applies
-  are real, into this home: it refuses any checkout but the one `~/.local/bin/dot` links, so never from a worktree.
+  apply, status, set, toggles and their set path (in toggles-world), the settings search, desktop-metrics, the shell's
+  offscreen start, the launcher's qalc, a theme's render into scratch XDG dirs, each over warm runs against a stated
+  budget; best, median, p95 and spread, the delta to each bench's last run, results in `$XDG_STATE_HOME/dotfiles/bench`;
+  exit 1 when a p95 misses its budget. Run it before and after a change that claims speed; `--slow` times
+  `dot test lint`. Its applies are real, into this home: it refuses any checkout but the one `~/.local/bin/dot` links,
+  so never from a worktree.
 - `dot apply [mod...] [--user|--system] [--packages [--yes]] [--force] [--no-system]`,
   `dot plan [mod...] [--system] [--force] [--order|--modules [--json]]`, `dot status [--brief|--json]`,
   `dot set [mod[.key] [value]] [--default] [--machine] [--json] [--no-system]`,
@@ -66,14 +68,15 @@ owner's machine); a new one appears after `dot apply secrets/skills programming/
   for every agent harness). `dependencies.txt` names the groups a group reaches into and waits on; one marked
   `unordered` is reached only, its modules ordered by the reaching modules' `meta.deps`.
 - A module dir's top holds only `mod.nu`, `AGENTS.md`, `README.md`, `dependencies.txt`, `.gitignore`, `*.test.nu` (and a
-  `.herdr-create`/`.tms-create` those tools read in place), plus `config/` (what dot installs), `services/` (every
-  systemd unit and drop-in, user or system), `scripts/` (what runs: linked commands, helpers, shared code) and `test/`
-  (fixtures); a dir of sibling modules (`base/boot`) the same. `lint-layout` in `scripts/lib/gate.nu` enforces it and
-  flags a unit under `config/`.
+  `.herdr-create`/`.tms-create` those tools read in place), plus `config/` (what dot installs, or what the README says
+  to paste by hand), `services/` (every systemd unit and drop-in, user or system), `scripts/` (what runs: linked
+  commands, helpers, shared code) and `test/` (fixtures); a dir of sibling modules (`base/boot`) the same. `lint-layout`
+  in `scripts/lib/gate.nu` enforces it and flags a unit under `config/`.
 - `platforms/<name>.nuon` (facts, groups) and an optional `<name>.options.nuon` (`vm` has none): `luca-pc`,
   `luca-notebook`, `server`, `vm`, `wsl`; `dot set` and the settings window edit both, keeping each file's comments; the
   machine's choice is `/etc/dotfiles/platform`, server or custom answers `/etc/dotfiles/platform{,.options}.nuon`.
-  `profiles/<name>.nuon`: user identity and capabilities (`luca`; `custom` has no file and none).
+  `profiles/<name>.nuon`: user identity and capabilities (`luca`; `custom` has no file and none), its `scope: user`
+  values in `<name>.options.nuon`, which `dot set` edits (custom's: `~/.config/dotfiles/options.nuon`).
 - `platforms/homelab.nu`: the lab's values (`HOMELAB`), rendered from the homelab's `src/generated/lab.json` by
   `dot internal gen` and committed, so root and a fresh install read them without a checkout; never edited by hand.
 - Install: `bootstrap.sh`, `dot internal bootstrap`, then `dot internal stage` runs `dot apply --packages` and
@@ -106,8 +109,8 @@ owner's machine); a new one appears after `dot apply secrets/skills programming/
   `~/sync/.stignore`, where `core/syncthing` keeps its `**/.identity` and `/vendor` lines (the capture and notes tools
   write their notes there at runtime).
 - Keep `$HOME` clean: env var to `configs/base/xdg/config/app-dirs.conf`, hardcoded dirs to `RECLAIM` in
-  `configs/base/xdg/mod.nu` (a row names its tool's file in `program`, and its link waits for that file), forced non-dot
-  dirs to `home.hidden`.
+  `configs/base/xdg/scripts/reclaim.nu` (a row names its tool's file in `program`, and its link waits for that file),
+  forced non-dot dirs to `home.hidden`.
 - A module's sources are module-relative (`unit-file services/foo.service`, `dropin x.service services/foo.conf`,
   `link-commands scripts/foo.nu`); a new file goes under `config/`, `services/` (every systemd unit and drop-in),
   `scripts/` or `test/`, never loose at the module's top.
@@ -142,4 +145,7 @@ One home per kind of data, no catch-all: config in git; app state in `configs/se
   `file-text --generated` outputs are overwritten without a drift check whenever their module runs; `dot explain <path>`
   names the writer.
 - GUI testing stays on the agent's own headless output (`l-dotfiles-gui-testing`).
+- nu 0.117's `mkdir` and `cp` read the umask by setting it to 0 and back, so two job threads racing there leave the
+  process and all it starts at umask 0. The engine (`scripts/lib`) uses `dir-create` and `^cp`; `lint-umask-race`
+  enforces it, `dot status` notes world-writable files where code runs (`writable`).
 - A module runs only when its group is in the platform's `groups` and its `enable` option is true.

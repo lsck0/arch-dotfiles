@@ -1,9 +1,12 @@
 use module.nu *
+use ../../base/nftables/mod.nu [devtools-guard]
 
 export const meta = {packages: {native: [portmaster-bin]}, volatile: true}
 
 # vm-net's group: its sockets pass portmaster only for DoT to quad9, and it has no members
 const VMNET = "vmnet"
+# its api, which any local process reads without a credential; the ui that drives it runs as the owner
+const API_PORT = 817
 
 export def system [cfg: record] {
     if not ("/var/lib/portmaster" | path exists) { return [] }
@@ -18,6 +21,7 @@ export def system [cfg: record] {
         (unit-file services/portmaster-bypass.service --enable --then $reload)
         (file-copy scripts/vm-net.nu /usr/local/bin/vm-net --mode 755)
         (polkit-rules config/49-vm-net.rules)
+        (devtools-guard portmaster $API_PORT)
     ]
 }
 

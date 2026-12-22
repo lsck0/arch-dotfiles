@@ -6,14 +6,12 @@ import qs.Commons
 Item {
   id: root
   anchors.fill: parent
-  visible: shown && (Style.fx.scanlineOpacity > 0 || Style.fx.flicker > 0)
+  visible: shown && Style.fx.scanlineOpacity > 0
   z: 10
 
   property bool shown: true
   property int spacing: Style.fx.scanlineSpacing
   property real strength: Style.fx.scanlineOpacity
-  property bool flicker: false
-  readonly property int flickerCycles: 2
 
   readonly property bool onScreen: visible && (QsWindow?.window ? !!QsWindow.window.visible : true) // qmllint disable missing-property
 
@@ -33,18 +31,5 @@ Item {
     horizontalAlignment: Image.AlignLeft
     verticalAlignment: Image.AlignTop
     smooth: false
-  }
-
-  Rectangle {
-    anchors.fill: parent
-    color: Colors.accent
-    opacity: 0
-    visible: root.flicker && Style.fx.flicker > 0
-    SequentialAnimation on opacity {
-      running: root.flicker && Style.fx.flicker > 0 && root.onScreen && Style.motion.enabled
-      loops: root.flickerCycles
-      NumberAnimation { to: Style.fx.flicker; duration: Style.motion.fast }
-      NumberAnimation { to: 0; duration: Style.motion.base }
-    }
   }
 }

@@ -104,33 +104,18 @@ ShellRoot {
 
     LazyLoader {
       required property string modelData
-      // the summon that built the panel, opened once it is there
-      property var pendingPayload: null
       active: !shell.onDemandPlugins.includes(modelData)
       source: Qt.resolvedUrl("plugins/" + Plugins.shell[modelData])
-      onItemChanged: {
-        if (!item) return
-        if ("shell" in item) item.shell = shell // qmllint disable missing-property
-        if (pendingPayload === null) return
-        var payload = pendingPayload
-        pendingPayload = null
-        open(item, payload)
-      }
+      onItemChanged: if (item && "shell" in item) item.shell = shell // qmllint disable missing-property
 
-      function open(panel, payload) {
-        if (typeof panel.open !== "function") {
-          console.warn("summon: no plugin", modelData)
-          return false
-        }
-        panel.open(payload)
-        return true
-      }
-
+      // "ok", or why the panel is not open: a panel's open() refuses a payload by returning the reason
       function summon(payload) {
-        if (item) return open(item, payload)
-        pendingPayload = payload
-        active = true
-        return true
+        // activating loads synchronously: no item after it is a failed load
+        if (!item) active = true
+        if (!item) return "plugin " + modelData + " failed to load"
+        if (typeof item.open !== "function") return "plugin " + modelData + " takes no summon" // qmllint disable missing-property
+        var refused = item.open(payload) // qmllint disable missing-property
+        return typeof refused === "string" && refused !== "" ? refused : "ok"
       }
     }
   }
@@ -142,27 +127,20 @@ ShellRoot {
     return loader ? loader.item : null
   }
 
+  // "ok", or what was wrong with the summon; wallpaper-picker.nu and alert.nu fall back on anything else
   function summon(id, payloadJson) {
     var loader = Array.from(plugins.instances).find(l => l.modelData === id)
-
-    if (!loader) {
-      console.warn("summon: no plugin", id)
-      return false
-    }
+    if (!loader) return "unknown plugin " + id + ", plugins: " + Object.keys(Plugins.shell).join(" ")
 
     var payload
     try {
       payload = JSON.parse(payloadJson || "{}")
     } catch (e) {
-      console.warn("summon: bad payload for", id, e)
-      return false
+      return "bad payload for " + id + ": " + e.message
     }
 
     // the panels read fields off the payload: null, numbers and lists would throw there
-    if (!Util.isPlainObject(payload)) {
-      console.warn("summon: payload for", id, "is no object")
-      return false
-    }
+    if (!Util.isPlainObject(payload)) return "payload for " + id + " is no json object"
 
     return loader.summon(payload)
   }
@@ -170,7 +148,7 @@ ShellRoot {
   IpcHandler {
     target: "discord"
 
-    function toggleMute(): bool { return DiscordControl.send("toggleSelfMute") }
+    function toggleMute(): string { return DiscordControl.send("toggleSelfMute") }
   }
 
   IpcHandler {
@@ -180,9 +158,7 @@ ShellRoot {
       var out = {}
       for (const name of ["background", "surface", "foreground", "muted", "accent", "accent2", "urgent", "warn", "ok"])
         out[name] = [Colors[name].r, Colors[name].g, Colors[name].b]
-      return JSON.stringify(Object.assign(out, {
-        glowStrength: Style.fx.glow, scanlineOpacity: Style.fx.scanlineOpacity, scanlineSpacing: Style.fx.scanlineSpacing
-      }))
+      return JSON.stringify(out)
     }
 
     function reloadPowerMode(): void {
@@ -194,7 +170,9 @@ ShellRoot {
     }
 
     function summon(id: string, payloadJson: string): string {
-      return shell.summon(id, payloadJson) ? "ok" : "unknown"
+      var answer = shell.summon(id, payloadJson)
+      if (answer !== "ok") console.warn("summon:", answer)
+      return answer
     }
   }
 

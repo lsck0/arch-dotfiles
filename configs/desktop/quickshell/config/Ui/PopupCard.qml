@@ -122,7 +122,6 @@ PopupWindow {
       opacity: boot.progress
       transform: Translate { y: -(1 - boot.progress) * Style.motion.travel }
 
-      // no flicker: like the other small transient cards, only the big panels flicker
       GlassCard {
         id: card
         width: root.width

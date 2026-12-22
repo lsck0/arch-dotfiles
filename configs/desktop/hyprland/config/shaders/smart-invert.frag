@@ -1,5 +1,7 @@
 #version 300 es
 // @label Smart invert
+// @doc Inverts lightness and keeps every hue: a dark mode for any app
+// @cost scanout
 
 precision highp float;
 in vec2 v_texcoord;

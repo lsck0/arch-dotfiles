@@ -3,11 +3,14 @@
 
 use std/assert
 use module.nu [decls-flatten text-render]
-use mod.nu [system devtools-guard]
+use mod.nu [system devtools-guard devtools-port-args]
 use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 const HERE = path self .
 const UNIT = $HERE | path join services fw-egress.service
+const INBOUND_UNIT = $HERE | path join services fw-inbound.service
+const LOAD = $HERE | path join scripts fw-load.sh
+const LOAD_TARGET = "/usr/local/bin/fw-load"
 const RULESET = $HERE | path join config fw-egress.nft
 const ESCAPES = {fetch_uid: alpm, resolver_uid: systemd-resolve}
 const INBOUND = $HERE | path join config fw-inbound.nft
@@ -42,18 +45,22 @@ const INBOUND_TARGET = "/etc/nftables.d/fw-inbound.nft"
 # fw-inbound's trusted-link accept, ssh_flood drop, ssh_allowed accept and three knock rules
 const SSH_RULES = 6
 
-# ExecStart with systemd's escapes undone and paths pointed at the repo; ExecReload must be the same load.
-def load-command [trusted_network: path, ruleset: path]: nothing -> string {
-    let lines = open --raw $UNIT | lines
-    let start = $lines | where ($it | str starts-with "ExecStart=") | get 0 | str replace "ExecStart=" ""
-    let reload = $lines | where ($it | str starts-with "ExecReload=") | get 0 | str replace "ExecReload=" ""
+# fw-load's run for table (egress or inbound), its paths pointed at rules (the rulesets' dir) and trusted_network;
+# the unit's ExecStart and ExecReload must both be that load.
+def load-command [unit: path, table: string, rules: path, trusted_network: path]: nothing -> string {
+    let lines = open --raw $unit | lines
 
-    assert equal $reload $start "ExecReload is not ExecStart's load"
+    for key in [ExecStart ExecReload] {
+        assert equal ($lines | where ($it | str starts-with $"($key)=")) [$"($key)=($LOAD_TARGET) ($table)"] (
+            $"($unit | path basename): ($key) is not fw-load ($table)"
+        )
+    }
 
-    $start | str replace "/bin/sh -c '" "" | str substring 0..-2
-    | str replace --all '$$' '$' | str replace --all '%%' '%'
-    | str replace --all /etc/nftables.d/fw-egress.nft $ruleset | str replace --all /usr/sbin/nft nft
-    | str replace --all /run/trusted-network $trusted_network
+    let script = open --raw $LOAD
+        | str replace --all "rules=/etc/nftables.d" $"rules=($rules)" | str replace --all /usr/sbin/nft nft
+        | str replace --all /run/trusted-network $trusted_network
+    # a subshell, as fw-load ends in exec and the caller lists the table after it
+    $"\(set -- ($table)\n($script)\n\)"
 }
 
 def set-elements [ruleset: list, name: string]: nothing -> list {
@@ -67,16 +74,23 @@ def load [command: string, path_dirs: list<path>]: nothing -> list {
     $r.stdout | from json | get nftables
 }
 
-# fw-inbound.nft as the module renders it, loaded: tun0 is in its set only with pentest_listeners.
+# fw-inbound.nft as the module renders it, loaded by fw-load with eth9 trusted: tun0 is in its set only with
+# pentest_listeners.
 def inbound-rules [pentest_links: string]: nothing -> string {
-    let file = mktemp --tmpdir dot-nftables-test-XXXXXX.nft
-    open --raw $INBOUND | text-render ($INBOUND_VALUES | merge {PENTEST_LINKS: $pentest_links}) | save --force $file
+    let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
+    open --raw $INBOUND | text-render ($INBOUND_VALUES | merge {PENTEST_LINKS: $pentest_links})
+    | save ($dir | path join fw-inbound.nft)
+    let trusted_network = $dir | path join trusted-network
+    "eth9\n" | save $trusted_network
 
-    let r = ^unshare -rn sh -c $"nft -f ($file) && nft list table inet fw" | complete
-    rm --force $file
+    let command = load-command $INBOUND_UNIT inbound $dir $trusted_network
+    let r = ^unshare -rn sh -c $"($command)\nnft -j list table inet fw" | complete
+    rm --recursive --force $dir
 
     assert ($r.exit_code == 0) $"fw-inbound does not load \(pentest '($pentest_links)'\): ($r.stderr)"
-    $r.stdout
+    let ruleset = $r.stdout | from json | get nftables
+    assert equal (set-elements $ruleset trusted_links) [eth9] "fw-inbound's trusted_links did not take /run/trusted-network"
+    $ruleset | to json --raw
 }
 
 # Per attempt from a peer namespace: through (refused at once) or dropped (timed out), then the ruleset's sets.
@@ -261,6 +275,12 @@ def devtools []: nothing -> nothing {
     assert ($first =~ $'"right":($BACKEND_PORT)\b' and $first =~ '"right":0\b' and $first =~ '"accept"') $"backend accept: ($first)"
     rm ($ports | path join proxied.nft)
 
+    # a module listening on a run of ports, like godot's visualizer, guards each of them
+    let run = [($DEVTOOLS_PORT + 1) ($DEVTOOLS_PORT + 2)]
+    (with-env {FORM_FACTOR: desktop} { devtools-guard run $run } | decls-flatten | get 0).content | save ($ports | path join run.nft)
+    assert equal (set-elements (devtools-load $dir $owners) ports | sort) ([$DEVTOOLS_PORT ...$run] | sort) "a port list"
+    rm ($ports | path join run.nft)
+
     "" | save --force $owners
     let fallback = set-elements (devtools-load $dir $owners) owner_uid
     assert ($me in $fallback and ($fallback | all { $in >= $LOGIN_UID_MIN })) $"fw-devtools without an owner: ($fallback | to nuon)"
@@ -286,9 +306,8 @@ def main [] {
     let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
     let trusted_network = $dir | path join trusted-network
     "eth9\n" | save $trusted_network
-    let ruleset = $dir | path join fw-egress.nft
-    open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE} | save $ruleset
-    let command = load-command $trusted_network $ruleset
+    open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE} | save ($dir | path join fw-egress.nft)
+    let command = load-command $UNIT egress $dir $trusted_network
     let rules = load $command []
 
     for e in ($ESCAPES | transpose set user) {
@@ -314,4 +333,5 @@ def main [] {
     lockdown-default
     inbound-knock
     devtools
+    assert equal (devtools-port-args dotfiles-test-unguarded $DEVTOOLS_PORT) [] "a port without its guard file"
 }

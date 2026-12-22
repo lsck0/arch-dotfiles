@@ -1,0 +1,33 @@
+# managed by arch-dotfiles/apparmor
+# apparmor's own tar profile with attach_disconnected: tar in a unit's mount namespace looks its owners up over
+# @{run}/systemd/userdb, a disconnected path the stock profile denies as "Failed name lookup"
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile tar /usr/bin/tar flags=(attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/nss-systemd>
+
+  # used to extract user files as root
+  capability chown,
+  capability fowner,
+
+  # used to compress user files as root
+  capability dac_override,
+  capability dac_read_search,
+
+  file rwl /**,
+
+  # tar can be made to filter archives through an arbitrary program
+  @{exec_path} mr,
+  /{usr{/local,},}/{bin,sbin}/* ix,
+  /opt/** ix,
+
+  # tar can compress/extract files over rsh/ssh
+  network stream ip=127.0.0.1,
+  network stream ip=::1,
+
+  include if exists <local/tar>
+}

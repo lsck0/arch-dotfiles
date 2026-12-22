@@ -2,7 +2,7 @@
 # location privacy: replies pass LEAK_KEYS before caching; a geocode keeps only country_code and ADDRESS_KEYS
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [dotfiles-repo epoch-now file-save-atomic prefs-load]
+use ($HERE | path join ../../../scripts/lib/shell.nu) [dir-create dotfiles-repo epoch-now file-save-atomic prefs-load xdg-path]
 
 const LOCATION_TOGGLE = "scripts/toggles/toggle-weather-location.nu"
 const LEAK_KEYS = [
@@ -138,7 +138,7 @@ const REASON_LENGTH_MAX = 120
 def failure [error: string]: nothing -> record { {ok: false, error: $error} }
 
 def cache-path [name: string]: nothing -> path {
-    $env.XDG_CACHE_HOME? | default ($nu.home-dir | path join .cache) | path join quickshell $name
+    xdg-path cache quickshell $name
 }
 
 def http-fetch [url: string, timeout: duration, headers: list = []]: nothing -> any {
@@ -354,7 +354,7 @@ def radar-get [lat: float, lon: float]: nothing -> record {
     let radar_dir = cache-path radar
     let stage = $radar_dir | path join $"f-($now_s)"
     rm -rf $stage
-    try { mkdir $stage } catch { return (failure "cache unavailable") }
+    try { dir-create $stage } catch { return (failure "cache unavailable") }
     let frames = $plan | enumerate | par-each --keep-order --threads $RADAR_DOWNLOADS_PARALLEL {|it|
         let file = $stage | path join $"frame-($it.index | fill -a r -c '0' -w 2).png"
         if (png-fetch $it.item.url $file $RADAR_FRAME_TIMEOUT) and (radar-mask $file $scale) {
@@ -427,7 +427,7 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     let radar_dir = cache-path radar
     let stage = $radar_dir | path join $"base-stage-(epoch-now)"
     rm -rf $stage
-    try { mkdir $stage } catch { return (failure "cache unavailable") }
+    try { dir-create $stage } catch { return (failure "cache unavailable") }
     let relief = $stage | path join relief.png
     let lines = $stage | path join lines.png
     let file = $radar_dir | path join $"base-($plan.extent | str substring 0..<16)-($plan.recipe | str substring 0..<8).png"

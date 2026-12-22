@@ -1,7 +1,7 @@
 # The health checks of `dot status`.
 
 use proc.nu [succeeds]
-use state.nu [SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim save-atomic unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
+use state.nu [dir-create SYSTEM_REPO SYSTEM_STATE state-dir xdg file-trim save-atomic unit-active HOOK_WATCH_PREFIX HOOK_RUN_PREFIX]
 use ledger.nu [ledger-get mirror-awaits]
 use platform.nu [platform-load]
 use profile.nu [profile-has]
@@ -16,6 +16,7 @@ use invariants.nu [invariants-load]
 use cli.nu [crash-file crash-list crash-read]
 use usage.nu [counted]
 use ../../configs/base/yubikey/scripts/audit.nu [audit-findings]
+use ../../configs/base/xdg/scripts/reclaim.nu [reclaim-conflicts reclaim-target]
 
 # the boot chain barrier's record (base/boot/systemd-boot's meta.barrier): when it last went through
 const BOOT_BARRIER = "modules/base/boot/systemd-boot/barrier.nuon"
@@ -25,6 +26,8 @@ const LUKS_TOKENS = [TPM2 FIDO2]
 # core/veracrypt's container (veracrypt-vault.nu), and that module's user record: it is applied here
 const VAULT_CONTAINER = [sync vault.hc]
 const VAULT_MODULE_RECORD = [modules core veracrypt link.nuon]
+# base/xdg's user record: its reclaims are moved only where it is applied
+const XDG_MODULE_RECORD = [modules base xdg link.nuon]
 # a sha256sum line: 64 hex digits, two separator chars, the path
 const SHA256SUM_PATH_AT = 66
 const LUKS_ROOT = 'rd\.luks\.(?:name|uuid)=(?<uuid>[0-9a-fA-F-]+)'
@@ -252,7 +255,7 @@ def stuck []: nothing -> list<record> {
     let rows = $newer | where name in $names | uniq-by name
 
     # an unwritable cache costs the next status only its speed
-    try { mkdir ($cache | path dirname); {key: $key, rows: $rows} | to msgpackz | save-atomic $cache }
+    try { dir-create ($cache | path dirname); {key: $key, rows: $rows} | to msgpackz | save-atomic $cache }
     stuck-reports $rows
 }
 
@@ -299,6 +302,14 @@ def packages [ctx: any]: nothing -> list<record> {
     # one query for every unmet name that may be a group: -Qg lists "<group> <member>" for those installed
     let groups = if ($unmet | is-empty) { [] } else { ^pacman -Qg ...$unmet | complete | get stdout | lines | each { split row " " | first } | uniq }
     packages-reports ($unmet | where $it not-in $groups) (mirror-awaits)
+}
+
+# An upgrade's new default beside a config file it found changed: pacman never merges one, and .pacsave outlives removal.
+def pacnew []: nothing -> list<record> {
+    if (which pacman | is-empty) { return [] }
+    let found = ^find /etc "(" -name "*.pacnew" -o -name "*.pacsave" ")" -print | complete | get stdout | lines
+    if ($found | is-empty) { return [(report ok pacnew "no .pacnew or .pacsave left in /etc")] }
+    [(report note pacnew $"merge into the live file, then delete: (names-shown $found $SHOWN_MAX)")]
 }
 
 def firewall []: nothing -> list<record> {
@@ -402,6 +413,29 @@ def vault []: nothing -> list<record> {
     [(report note vault "no veracrypt container yet; create one in a terminal with: veracrypt-vault create [size]")]
 }
 
+# A reclaim home-dirs left alone stays until merged, so it is a standing state here, not an apply note.
+def reclaim []: nothing -> list<record> {
+    if not (with-env {DOT_LAYER: user} { state-dir } | path join ...$XDG_MODULE_RECORD | path exists) { return [] }
+    let found = reclaim-conflicts | each {|r|
+        report note reclaim $"base/xdg left ~/($r.name) in place, (reclaim-target $r) exists too: merge them by hand"
+    }
+    if ($found | is-empty) { [(report ok reclaim "every reclaimed dir is out of $HOME")] } else { $found }
+}
+
+# Where a file runs as this user's code: anyone able to write one there acts as the user.
+const CODE_DIRS = [".config/systemd/user" ".config/environment.d" ".config/zsh" ".config/nushell" ".local/bin" ".local/share/nushell"]
+const WRITABLE_SHOWN = 3
+
+# World-writable entries in the dirs the user's shells and units run code from (umask 0 once left 300k of them).
+def writable []: nothing -> list<record> {
+    let dirs = $CODE_DIRS | each {|dir| $nu.home-dir | path join $dir } | where {|dir| $dir | path exists }
+    if ($dirs | is-empty) { return [] }
+    let found = ^find ...$dirs -xdev -perm -o+w ! -type l ! -type s | complete | get stdout | lines
+    if ($found | is-empty) { return [(report ok writable "no world-writable file where the shells and units run code from")] }
+    let shown = $found | first $WRITABLE_SHOWN | str join " "
+    [(report FAIL writable $"($found | length) world-writable, like ($shown): chmod go-w them")]
+}
+
 def secrets []: nothing -> list<record> {
     if not (profile-has secrets) { return [] }
 
@@ -426,7 +460,7 @@ def preserved []: nothing -> list<record> {
 def checks-run [system: any = null]: nothing -> list<record> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}
-        {|| packages $system} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| vault} {|| secrets} {|| preserved}
+        {|| packages $system} {|| pacnew} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| vault} {|| reclaim} {|| writable} {|| secrets} {|| preserved}
     ] | par-each --keep-order {|c| do $c } | flatten
 }
 

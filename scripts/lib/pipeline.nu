@@ -1,7 +1,7 @@
 # One layer's run: load, plan (unchanged modules skipped), apply in dependency order as parallel jobs.
 
 use log.nu *
-use state.nu [LIB_DIR SYSTEM_STATE state-dir module-records save-atomic file-lines recorded-hashes]
+use state.nu [dir-create LIB_DIR SYSTEM_STATE state-dir module-records save-atomic file-lines recorded-hashes]
 use platform.nu [platform-load platform-env]
 use profile.nu [profile-load]
 use options.nu [options-resolve]
@@ -20,8 +20,6 @@ const HASH_STAMP = '%H\t%P %s %T@\n'
 const LINK_PROBE = 'for f; do if test -e "$f"; then echo y; else echo n; fi; done'
 const EXEC_PASSES_MAX = 3
 const NOTE_PREFIX = "note:"
-# the children detect probes in: 3 to 5 halve the 14 probes' 220 ms, from 7 on the spawns eat the gain
-const DETECT_CHILDREN = 4
 const REVERT_VERBS = [link system theme]
 # the verbs that run only once the module's packages are installed
 const GATED_VERBS = [link system]
@@ -68,7 +66,7 @@ def eval-env [ctx: record]: nothing -> record {
     platform-env $ctx.platform | merge {DOT_LAYER: $ctx.layer, DOTFILES: $ctx.repo}
 }
 
-# Each selected module's detected option values, in DETECT_CHILDREN parallel children; only: these and their deps.
+# Each selected module's detected option values; only: these and their deps.
 def detect [ctx: record, modules: table, only: any]: nothing -> record {
     let root = if $ctx.layer == "system" { modules-root-run $modules } else { null }
 
@@ -82,10 +80,7 @@ def detect [ctx: record, modules: table, only: any]: nothing -> record {
 
     if ($probing | is-empty) { return {} }
     let cfgs = $probing | each {|m| [$m.id ($m.options | items {|k, s| [$k $s.default] } | into record)] } | into record
-    # round robin, so the heavy parses (obs, plasma, hyprland) land in different children
-    let shares = $probing | enumerate | group-by --to-table {|e| $e.index mod $DETECT_CHILDREN } | each { $in.items.item }
-
-    with-env (eval-env $ctx) { $shares | par-each {|share| modules-eval $share detect $cfgs [] } | flatten } | each {|r|
+    with-env (eval-env $ctx) { modules-eval $probing detect $cfgs [] } | each {|r|
         if not $r.ok { log-warn $"($r.id): detect failed, its options stay unset: ($r.error)" }
         [$r.id ($r.decls | get --optional 0 | default {})]
     } | into record
@@ -410,9 +405,21 @@ def outputs-clean [outputs: list<record>, seen: record]: nothing -> bool {
     }
 }
 
+# What modules other than except hold, {targets keys}: a planned one's declarations (eval-plan's claims of this run, as
+# {id targets keys}), any other's record (fresh, failed, outside this run).
+export def claims-others [verb: string, planned: list<record>, except: list<string>]: nothing -> record {
+    let alongside = $planned | where id not-in $except
+    let records = module-records --verb $verb --except ($except ++ $alongside.id) | each {|r| {id: $r.id, outputs: ($r.record.outputs? | default [])} }
+
+    {
+        targets: ($alongside | get --optional targets | default [] | append ($records | each { $in.outputs | get --optional target | default [] }) | flatten | uniq)
+        keys: ($alongside | get --optional keys | default [] | append ($records | each {|r| json-claims $r.id $r.outputs }) | flatten)
+    }
+}
+
 # Evaluates verb for mods and plans each against recorded (recorded-hashes); known: what pipeline-plan already observed
-# of the previous outputs.
-def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, recorded: record, known: record = {paths: {}, units: {}}]: nothing -> table {
+# of the previous outputs; --claims: the claims of modules planned before, so a replan forgets what they now declare.
+export def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, recorded: record, known: record = {paths: {}, units: {}}, --claims: list<record> = []]: nothing -> table {
     let on = $mods | where cfg.enable
     let off = $mods | where not $it.cfg.enable | each {|m| {id: $m.id, ok: true, decls: [], error: null} }
 
@@ -421,18 +428,28 @@ def eval-plan [ctx: record, mods: table, verb: string, args: list, prev: record,
         | each {|e| if not $e.ok { $e } else { try { decls-check $e.id $e.decls; $e } catch {|err| $e | merge {ok: false, decls: [], error: $err.msg} } } }
 
     let decls = $evaluated | get decls | flatten
-    let all_targets = $decls | get --optional target | default [] | uniq
-    # json keys per module: an evaluated one's from its decls, a fresh or failed one's from its record
     let declared = $evaluated | where ok
-    let claimed_keys = ($declared | each {|r| json-claims $r.id $r.decls } | flatten) ++ ($prev | items {|mid, outs| if $mid in $declared.id { [] } else { json-claims $mid $outs } } | flatten)
+    let own = $declared | each {|r| {id: $r.id, targets: ($r.decls | get --optional target | default [] | uniq), keys: (json-claims $r.id $r.decls)} }
+    # an orphan that another module declares or records is that module's now
+    let orphaned = $declared | each {|r| $prev | get $r.id | get --optional target | default [] | where $it not-in ($r.decls | get --optional target | default []) } | flatten | uniq
+    # a json key a module stops setting on a file it still declares may be another's now, as an orphan may
+    let dropping = $own | any {|c|
+        $prev | get $c.id | where kind? == json and target in ($c.keys | get --optional target | default []) | any {|o|
+            $o.keys? | default [] | any {|k| $k.path not-in ($c.keys | where target == $o.target | get path) }
+        }
+    }
+    let others = if ($orphaned | is-empty) and not $dropping { {targets: [], keys: []} } else { claims-others $verb $claims $declared.id }
+    let all_targets = ($own | get --optional targets | default [] | flatten) ++ ($others.targets | where $it in $orphaned) | uniq
+    let claimed_keys = ($own | get --optional keys | default [] | flatten) ++ $others.keys
+    let own_by = $own | each {|c| [$c.id $c] } | into record
     let olds = $prev | values | flatten
     let seen = span observe {} { observe-outputs ($decls ++ $olds) $ctx.layer $known }
 
     $evaluated | each {|r|
-        if not $r.ok { return {id: $r.id, actions: [], error: $r.error} }
+        if not $r.ok { return {id: $r.id, actions: [], error: $r.error, claims: null} }
         try {
-            {id: $r.id, actions: (plan-module $r.id $r.decls ($prev | get $r.id) $seen $recorded $ctx.repo $force $all_targets $claimed_keys), error: null}
-        } catch {|err| {id: $r.id, actions: [], error: $"plan: ($err.msg)"} }
+            {id: $r.id, actions: (plan-module $r.id $r.decls ($prev | get $r.id) $seen $recorded $ctx.repo $force $all_targets $claimed_keys), error: null, claims: ($own_by | get $r.id)}
+        } catch {|err| {id: $r.id, actions: [], error: $"plan: ($err.msg)", claims: null} }
     }
 }
 
@@ -477,11 +494,12 @@ export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
     | get id
 }
 
-# A gone module's row as unlink plans it; targets or json keys another module holds are forgotten, not removed.
-def module-gone-row [ctx: record, id: string, verb: string, force: bool, recorded: record, claimed: list<string>, claimed_keys: list<record>]: nothing -> record {
+# A gone module's row as unlink plans it; targets or json keys another module holds (claims-others) are forgotten, not
+# removed.
+def module-gone-row [ctx: record, id: string, verb: string, force: bool, recorded: record, others: record]: nothing -> record {
     let prev = (state-read $id $verb).outputs
     let seen = observe-outputs $prev $ctx.layer
-    let planned = try { {actions: (plan-module $id [] $prev $seen $recorded $ctx.repo $force $claimed $claimed_keys), error: null} } catch {|e| {actions: [], error: $"plan: ($e.msg)"} }
+    let planned = try { {actions: (plan-module $id [] $prev $seen $recorded $ctx.repo $force $others.targets $others.keys), error: null} } catch {|e| {actions: [], error: $"plan: ($e.msg)"} }
     $ROW_OUTSIDE | merge {id: $id, dir: ($ctx.repo | path join configs $id), force: $force, prev: $prev, actions: $planned.actions, error: $planned.error}
 }
 
@@ -589,7 +607,7 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
             $row | merge {native: true, skipped: true, input: $native.input, prev: $native.prev.outputs, actions: [], error: null}
         } else {
             let p = $planned_by | get $m.id
-            $row | merge {native: true, skipped: false, input: $native.input, prev: $native.prev.outputs, actions: $p.actions, error: $p.error, pending: ($waiting | get --optional $m.id)}
+            $row | merge {native: true, skipped: false, input: $native.input, prev: $native.prev.outputs, actions: $p.actions, error: $p.error, pending: ($waiting | get --optional $m.id), claims: $p.claims}
         }
     }
 
@@ -600,34 +618,26 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
 
     let gone = (if $reverts and $reverting { modules-gone $ctx $verb } else { [] }) ++ $dropped
 
-    let claimed = if ($gone | is-empty) { [] } else {
-        $prev_targets | get --optional target | default [] | append ($planned | get actions | flatten | get --optional target | default []) | uniq
-    }
+    let claims = $planned | each { $in.claims } | compact
+    # every gone id excepted: one gone module's record never holds a target for another
+    let others = if ($gone | is-empty) { {targets: [], keys: []} } else { claims-others $verb $claims $gone }
 
-    # a planned module's json keys from the decls its merges carry, a fresh or failed one's from its record
-    let claimed_keys = if ($gone | is-empty) { [] } else {
-        let ran = $planned | where error == null
-
-        (
-            ($ran | each {|p| json-claims $p.id ($p.actions | where kind in [merge skip] | get decl) } | flatten)
-            ++ ($natives | where id not-in $ran.id | each {|n| json-claims $n.id $n.prev.outputs } | flatten)
-        )
-    }
-
-    $rows ++ ($gone | each {|id| module-gone-row $ctx $id $verb $force $recorded $claimed $claimed_keys }) ++ ($broken | where selected | each {|m|
+    $rows ++ ($gone | each {|id| module-gone-row $ctx $id $verb $force $recorded $others }) ++ ($broken | where selected | each {|m|
         $ROW_OUTSIDE | merge {id: $m.id, dir: $m.dir, error: "mod.nu does not parse"}
     })
 }
 
 # Applies a module's actions, evaluating it again after an exec created something, up to EXEC_PASSES_MAX passes.
-def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> record {
+# claims: every planned module's (eval-plan), so planning it again forgets what another one declares.
+def native-run [ctx: record, m: record, verb: string, args: list, claims: list<record>]: nothing -> record {
     # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
     mut actions = if not ($m.replan? | default false) { $m.actions } else {
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) (recorded-hashes) | first
+        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first
 
         if $again.error != null {
             # its record may still say converged, and next run nothing replans it: cleared, so that run evaluates it
-            state-read $m.id $verb | update input "" | to nuon | save-atomic (state-path $m.id $verb)
+            let file = state-path $m.id $verb
+            if ($file | path exists) { state-read $m.id $verb | update input "" | to nuon | save-atomic $file }
             error make {msg: $again.error}
         }
 
@@ -659,7 +669,7 @@ def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
         $prev = (state-read $m.id $verb).outputs
         $pass += 1
         log-info $"($m.id): pass ($pass) after ($ran.target | str join ', ')" {kind: pass}
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) | first
+        let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first
         if $again.error != null { error make {msg: $again.error} }
         # steps and plain execs plan on every pass; one that already went through this run does not run again, but
         # stays as a skip so state-write keeps its record (key, undo, creates) instead of dropping it
@@ -682,7 +692,7 @@ def native-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
     }
 }
 
-def module-run [ctx: record, m: record, verb: string, args: list]: nothing -> record {
+def module-run [ctx: record, m: record, verb: string, args: list, claims: list<record>]: nothing -> record {
     let start = date now
 
     let result = with-env {DOTFILES_MODULE: $m.id, DOT_VERB: $verb} {
@@ -693,7 +703,7 @@ def module-run [ctx: record, m: record, verb: string, args: list]: nothing -> re
                 # a replan evaluates it again: its error may have been the missing thing the dependency just made
                 $RESULT_NONE | merge {ok: false, error: $m.error}
             } else {
-                try { native-run $ctx $m $verb $args } catch {|e| $RESULT_NONE | merge {ok: false, error: (cause-text (cause-from-error $e))} }
+                try { native-run $ctx $m $verb $args $claims } catch {|e| $RESULT_NONE | merge {ok: false, error: (cause-text (cause-from-error $e))} }
             }
         }
     }
@@ -738,6 +748,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
     # the modules that changed something this run: their dependents' plans predate it
     mut changed = []
     let planned_ids = $planned | each {|m| [$m.id true] } | into record
+    let claims = $planned | each { $in.claims? } | compact
     mut pending = $planned | update after {|m| $m.after | where {|a| $planned_ids | get --optional $a | default false } | uniq }
     let dependents = $pending | each {|m| $m.after | each {|a| {after: $a, id: $m.id} } } | flatten | group-by after
     mut waiting = $pending | each {|m| [$m.id ($m.after | length)] } | into record
@@ -802,7 +813,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
 
             let id = job spawn {
                 # a job that dies without sending would leave job recv waiting forever
-                let result = try { with-env {DOT_CANCEL_FILE: $cancel} { module-run $ctx $m $verb $args } } catch {|e|
+                let result = try { with-env {DOT_CANCEL_FILE: $cancel} { module-run $ctx $m $verb $args $claims } } catch {|e|
                     result-bare $m.id {ok: false, error: (cause-text (cause-from-error $e))}
                 }
 
@@ -885,7 +896,7 @@ export def barriers-run [ctx: record, force: bool]: nothing -> list<record> {
         let outcome = with-env (platform-env $ctx.platform) { apply-module [$action] $m.dir $ctx.layer } | first
         let ok = $outcome.ok and $outcome.pending == null
 
-        mkdir ($file | path dirname)
+        dir-create ($file | path dirname)
 
         {
             hash: (watch-hash $watch), ok: $ok, run: ($env.DOT_RUN_ID? | default "")

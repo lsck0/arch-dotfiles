@@ -26,26 +26,27 @@ Item {
   // icon files that failed to load once (an Icon= path the package does not ship): their rows keep the glyph
   property var brokenIcons: ({})
 
-  readonly property var prefixes: ({ "=": "calc", ">": "run", "@": "windows", "?": "keys", "+": "task", "!": "remind", "#": "note" })
+  readonly property var prefixes: ({ "=": "calc", ">": "run", "@": "windows", "?": "keys", "+": "task", "!": "remind", "#": "note", "*": "screen" })
   readonly property string mode: prefixes[filterText.charAt(0)] || "apps"
   readonly property string modeQuery: mode === "apps" ? filterText : filterText.substring(1).trim()
 
-  readonly property var modeTitles: ({ apps: "applications", calc: "calculator", run: "run", windows: "windows", keys: "keybinds", task: "new task", remind: "reminder", note: "note" })
-  readonly property var modePlaceholders: ({ apps: "search applications", calc: "enter an expression", run: "command to run", windows: "search windows", keys: "search keybinds", task: "Dino letter project:dino due:fri +uni", remind: "10m tea, 15:00 dentist", note: "a thought for ~/sync/notes/inbox.md" })
+  readonly property var modeTitles: ({ apps: "applications", calc: "calculator", run: "run", windows: "windows", keys: "keybinds", task: "new task", remind: "reminder", note: "note", screen: "screen capture" })
+  readonly property var modePlaceholders: ({ apps: "search applications", calc: "enter an expression", run: "command to run", windows: "search windows", keys: "search keybinds", task: "Dino letter project:dino due:fri +uni", remind: "10m tea, 15:00 dentist", note: "a thought for " + Paths.tilde(Paths.inbox), screen: "region, window, output, record" })
   readonly property var modeHints: ({
-    apps: [["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"], [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"]],
+    apps: [["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"], [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"], ["*", "screen"]],
     task: [["ENTER", "add"]],
     remind: [["ENTER", "set"]],
     note: [["ENTER", "save"]],
     calc: [["ENTER", "copy"]],
     run: [["ENTER", "run"], ["SHIFT+ENTER", "in terminal"]],
     windows: [["^/v", "select"], ["ENTER", "focus"]],
-    keys: [["^/v", "select"]]
+    keys: [["^/v", "select"]],
+    screen: [["^/v", "select"], ["ENTER", "capture"]]
   })
   // ESC clears back to the home prefix, then closes
   readonly property bool escClears: filterText !== "" && filterText.trim() !== homeText.trim()
   // what an empty list says while nothing is typed
-  readonly property var modeEmpty: ({ apps: "> NO APPS", calc: "> TYPE AN EXPRESSION", run: "> TYPE A COMMAND", windows: "> NO WINDOWS", keys: "> NO KEYBINDS", task: "> TYPE A TASK", remind: "> TYPE A REMINDER", note: "> TYPE A NOTE" })
+  readonly property var modeEmpty: ({ apps: "> NO APPS", calc: "> TYPE AN EXPRESSION", run: "> TYPE A COMMAND", windows: "> NO WINDOWS", keys: "> NO KEYBINDS", task: "> TYPE A TASK", remind: "> TYPE A REMINDER", note: "> TYPE A NOTE", screen: "> NO MATCH" })
 
   readonly property var modifierBits: [[64, "SUPER"], [4, "CTRL"], [8, "ALT"], [1, "SHIFT"]]
   // hyprctl names that the hint grammar spells differently; every other key name is shown upper case
@@ -56,9 +57,23 @@ Item {
   readonly property string keysSeparator: " / "
   property var binds: []
   property string bindsState: ""
+  // the modes that read hyprctl binds: keys lists them, screen shows each capture's keys
+  readonly property var bindModes: ["keys", "screen"]
+
+  // the capture keybinds' scripts in configs/desktop/hyprland/scripts; a row's line and keys are those of the binds
+  // whose description starts with bind (hyprland_keybindings.lua), so the launcher and the keys say the same
+  readonly property var screenCaptures: [
+    { name: "Region", glyph: "\u{f0100}", command: ["screenshot.nu", "region"], bind: "screenshot a region" },
+    { name: "Window", glyph: "\u{f0100}", command: ["screenshot.nu", "window"], bind: "screenshot the active window" },
+    { name: "Output", glyph: "\u{f0100}", command: ["screenshot.nu", "output"], bind: "screenshot the focused monitor" },
+    { name: "Record", glyph: "\u{f044a}", command: ["record.nu"], bind: "start or stop a screen recording" }
+  ]
+  // a capture picked here, run once the card has faded out: launched sooner, the freeze and grim would catch it
+  property var afterClose: null
 
   readonly property int calcDebounceMs: 150
   property string calcResult: ""
+  property string calcMessage: ""
   property string calcState: ""
   // ENTER while qalc still runs: copy the result once it lands
   property bool copyWhenReady: false
@@ -77,6 +92,7 @@ Item {
     root.filterText = ""
     root.homeText = ""
     root.selectedIndex = 0
+    root.afterClose = null
     // focusHistoryID for the @ order; lands before a typed @ is read
     Hyprland.refreshToplevels()
     root.rebuild()
@@ -150,8 +166,9 @@ Item {
   function calcRows() {
     if (!root.modeQuery) return []
     var text = root.calcState === "missing" ? "x ERR qalc is not installed"
-      : root.calcState === "error" ? "x ERR"
+      : root.calcState === "error" ? "x ERR " + root.calcMessage
       : root.calcState === "loading" && !root.calcResult ? "--"
+      : root.calcMessage ? root.calcResult + "  ! " + root.calcMessage
       : root.calcResult
     return [root.row("calc", "\u{f00ec}", "= " + text, root.modeQuery, root.calcResult)]
   }
@@ -227,7 +244,7 @@ Item {
     if (root.mode === "task")
       return [root.row("capture", "\u{f0ae}", root.modeQuery, root.taskPreview(words), [script, "task"].concat(words))]
 
-    return [root.row("capture", "\u{f0f6}", root.modeQuery, "~/sync/notes/inbox.md", [script, "note"].concat(words))]
+    return [root.row("capture", "\u{f0f6}", root.modeQuery, Paths.tilde(Paths.inbox), [script, "note"].concat(words))]
   }
 
   function bindKeys(bind) {
@@ -265,11 +282,24 @@ Item {
     })
   }
 
+  function screenRows() {
+    var words = root.queryWords()
+    var scripts = Paths.dotfiles + "/configs/desktop/hyprland/scripts/"
+
+    return root.screenCaptures.map(function(capture) {
+      const binds = root.binds.filter(function(b) { return String(b.description || "").indexOf(capture.bind) === 0 })
+      const sub = binds.length > 0 ? String(binds[0].description) : ""
+      const keys = binds.map(function(b) { return root.bindKeys(b) }).join(root.keysSeparator)
+      return root.row("screen", capture.glyph, capture.name, sub, [scripts + capture.command[0]].concat(capture.command.slice(1)), "", keys)
+    }).filter(function(row) { return root.matchesAll(words, (row.name + " " + row.sub).toLowerCase()) })
+  }
+
   function rebuild() {
     root.rows = root.mode === "calc" ? calcRows()
       : root.mode === "run" ? runRows()
       : root.mode === "windows" ? windowRows()
       : root.mode === "keys" ? bindRows()
+      : root.mode === "screen" ? screenRows()
       : (root.mode === "task" || root.mode === "remind" || root.mode === "note") ? captureRows()
       : appRows()
     root.selectedIndex = Math.max(0, Math.min(root.selectedIndex, root.rows.length - 1))
@@ -282,12 +312,12 @@ Item {
       return
     }
 
-    const wasKeys = root.mode === "keys"
+    const hadBinds = root.bindModes.indexOf(root.mode) >= 0
     root.copyWhenReady = false
     root.filterText = text
     root.selectedIndex = 0
 
-    if (root.mode === "keys" && !wasKeys) {
+    if (root.bindModes.indexOf(root.mode) >= 0 && !hadBinds) {
       root.binds = []
       root.bindsState = "loading"
       bindsProc.running = true
@@ -344,6 +374,8 @@ Item {
       if (!row.payload) return
       // capture.nu reopens the launcher on the typed line when taskwarrior rejects it
       Quickshell.execDetached({ command: row.payload, environment: { CAPTURE_FROM_LAUNCHER: "1" } })
+    } else if (row.kind === "screen") {
+      root.afterClose = row.payload
     }
 
     root.close()
@@ -355,21 +387,34 @@ Item {
 
     onTriggered: {
       calcProc.running = false
-      // unicode off: a copied minus or exponent pastes as ASCII; command[4] stays the query calcProc checks against
-      calcProc.command = ["sh", "-c", "command -v qalc >/dev/null 2>&1 || exit " + root.exitNotFound + "; exec timeout " + root.calcTimeoutS
-                          + " qalc -t -s 'unicode off' \" $1\"", "qalc", root.modeQuery]
+      // terse mode drops qalc's warnings, and a mangled input ("1+", "1/0") still exits 0 with a partial result: a verbose
+      // run reports them on stderr. It never asks to update exchange rates, and the notices that leave the result whole
+      // (stale rates, the assumption for an unknown) stay out. unicode off: a copied minus or exponent pastes as ASCII.
+      // command[4] stays the query onExited checks
+      calcProc.command = ["sh", "-c", "command -v qalc >/dev/null 2>&1 || exit " + root.exitNotFound
+                          + "; timeout " + root.calcTimeoutS + " qalc -s 'upxrates 0' -s 'assumptions real' \" $1\" </dev/null"
+                          + " | grep -E '^(warning|error): ' | grep -v 'exchange rates' >&2"
+                          + "; exec timeout " + root.calcTimeoutS + " qalc -t -s 'unicode off' \" $1\" </dev/null", "qalc", root.modeQuery]
       calcProc.running = true
     }
   }
 
   Process {
     id: calcProc
+    // a German LC_NUMERIC reads "1.5" as 15 and prints a decimal comma
+    environment: ({ LC_ALL: "C.UTF-8" })
     stdout: StdioCollector { id: calcOut; waitForEnd: true }
+    stderr: StdioCollector { id: calcMessages; waitForEnd: true }
     onExited: function(code) {
       if (root.mode !== "calc" || calcProc.command[4] !== root.modeQuery) return
       var text = String(calcOut.text || "").trim().split("\n").pop()
-      root.calcState = code === root.exitNotFound ? "missing" : code !== 0 || !text ? "error" : ""
+      var message = String(calcMessages.text || "").trim().split("\n")[0]
+      // qalc says "warning" even for input it had to mangle; those results are wrong, a note on how it read the input
+      // (log() as ln) leaves the result right and shows beside it
+      var broken = /^error: |misplaced|division by zero|empty expression|did you mean|not a valid/i.test(message)
+      root.calcState = code === root.exitNotFound ? "missing" : code !== 0 || broken || !text ? "error" : ""
       root.calcResult = root.calcState === "" ? text : ""
+      root.calcMessage = message.replace(/^(warning|error): /, "").replace(/\.$/, "")
       root.rebuild()
       if (root.copyWhenReady) {
         root.copyWhenReady = false
@@ -390,7 +435,7 @@ Item {
       if (code !== 0) console.warn("AppSearch: hyprctl binds exited", code)
       root.binds = Array.isArray(binds) ? binds : []
       root.bindsState = Array.isArray(binds) ? "" : "error"
-      if (root.mode === "keys") root.rebuild()
+      if (root.bindModes.indexOf(root.mode) >= 0) root.rebuild()
     }
   }
 
@@ -411,6 +456,15 @@ Item {
     }
 
     onLoadFailed: root.runHistory = []
+  }
+
+  Connections {
+    target: panel
+    function onVisibleChanged() {
+      if (panel.visible || !root.afterClose) return
+      Quickshell.execDetached(["uwsm-app", "-s", "b", "--"].concat(root.afterClose))
+      root.afterClose = null
+    }
   }
 
   Connections {

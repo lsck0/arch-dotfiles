@@ -14,6 +14,8 @@ const VCP_BRIGHTNESS = "10"
 const PERCENT_MAX = 100
 # VCP 0x10 maximum when ddcutil cannot report one: most monitors use 100, so percent maps straight to raw
 const VCP_MAX_DEFAULT = 100
+# internal panels speak no ddc/ci: their brightness is the backlight's, and a ddcutil probe there only errors
+const INTERNAL_PANEL = '^(eDP|LVDS|DSI)-'
 
 # read once per bus map; bus-map-refresh drops them all, so a monitor swapped onto the same port reads its own maximum
 def vcp-max-file [connector: string, bus: string]: nothing -> path {
@@ -53,7 +55,7 @@ def vcp-max [connector: string, bus: string]: nothing -> int {
 def bus-map-refresh []: nothing -> table {
     let map = ^flock (ddc-lock) ddcutil detect --brief e> /dev/null | complete | get stdout
         | parse -r 'I2C bus:\s+\S*i2c-(?<bus>\d+)\s+DRM connector:\s+card\d+-(?<connector>\S+)'
-        | select connector bus
+        | select connector bus | where connector !~ $INTERNAL_PANEL
 
     let file = bus-map-file
     $map | to tsv --noheaders | file-save-atomic $file
@@ -72,9 +74,7 @@ def bus-find [connector: string]: nothing -> any {
         | default { bus-map-refresh | where connector == $connector | get 0?.bus }
 }
 
-def backlight [connector: string]: nothing -> bool {
-    ($connector | str starts-with eDP) and (glob /sys/class/backlight/* | is-not-empty)
-}
+def internal [connector: string]: nothing -> bool { $connector =~ $INTERNAL_PANEL }
 
 def main [] {
     print -e (help main)
@@ -82,7 +82,8 @@ def main [] {
 }
 
 def "main get" [connector: string] {
-    if (backlight $connector) {
+    if (internal $connector) {
+        if (glob /sys/class/backlight/* | is-empty) { exit 1 }
         print (backlight-percent)
         return
     }
@@ -106,7 +107,8 @@ def "main get" [connector: string] {
 def "main set" [connector: string, percent: int] {
     let percent = [0 ([$percent $PERCENT_MAX] | math min)] | math max
 
-    if (backlight $connector) {
+    if (internal $connector) {
+        if (glob /sys/class/backlight/* | is-empty) { exit 1 }
         ^brightnessctl -q -c backlight set $"($percent)%" o+e> /dev/null
         return
     }

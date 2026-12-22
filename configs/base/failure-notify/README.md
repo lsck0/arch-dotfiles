@@ -6,7 +6,8 @@ It sends desktop notifications for things that would otherwise sit in the journa
   by design, and KWallet is disabled here anyway. An unnamed `systemd-run` job, `run-u*` or `run-p*`, an offload job,
   `offload-*`, and a sandbox build job, `sandbox-build-*`, are left out because their caller has the exit status. So is
   a failure while the graphical session or the user manager stops, like a logout or a switch from Plasma to Hyprland,
-  since the apps die with their compositor.
+  since the apps die with their compositor. A unit that fails again replaces its own card, so one outage of a timer is
+  one card.
 - `FAILURES.*` from the last dot run, at login through `failures-login.service`.
 - The install chain's `/etc/issue.d/dotfiles-*.issue` banners, at login through `banners-login.service`. They cover
   modules waiting on the network, a failed config stage and locked secrets. A display manager holds tty1, where agetty

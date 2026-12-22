@@ -46,8 +46,9 @@ var ACTION_APP = "quickshell-action"
 var ALERT_APP = "alert"
 // toggles/lib.nu's toasts: a failure passes dnd into history; a success is dropped under dnd, unlogged once shown
 var TOGGLES_APP = "toggles"
-// whose critical toasts pass dnd: bare notify-send, the two above, the machine's failure alarms (units, dot runs)
-var DND_CRITICAL_APPS = ["notify-send", ALERT_APP, TOGGLES_APP, "oomd", "systemd", "dotfiles"]
+// whose critical toasts pass dnd: bare notify-send, the two above, the machine's failure alarms (units, dot runs), the
+// laptop battery (Commons/Battery.qml)
+var DND_CRITICAL_APPS = ["notify-send", ALERT_APP, TOGGLES_APP, "oomd", "systemd", "dotfiles", "Battery"]
 
 function shouldBypassDnd(notification) {
   var appName = String((notification && notification.appName) || "")
@@ -131,6 +132,47 @@ var POPUP_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "execA
 
 function popupRowChanged(row, updated) {
   return POPUP_ROLES.some(function(role) { return row[role] !== updated[role] })
+}
+
+// toasts at once: the older groups fold into the column's "+N" row, which opens the history panel
+var TOAST_COUNT_MAX = 5
+
+// Per popup row, newest first, the size of the toast it draws: its group's count on the group's first row, 0 on a row
+// folded under it or past the cap. A row folds under the shown one above of its app; a critical one is a toast of its
+// own and stays past the cap. hidden counts the rows past the cap.
+function toastLayout(rows, countMax) {
+  var sizes = []
+  var hidden = 0
+  var shown = 0
+  var leader = -1
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i] || {}
+    var app = String(row.app || "")
+    var critical = row.urgency === URGENCY_CRITICAL
+    var above = i > 0 ? rows[i - 1] || {} : {}
+    if (!critical && app !== "" && leader >= 0 && above.urgency !== URGENCY_CRITICAL && String(above.app || "") === app) {
+      sizes.push(0)
+      sizes[leader]++
+    } else if (critical || shown < countMax) {
+      if (!critical) shown++
+      sizes.push(1)
+      leader = i
+    } else {
+      sizes.push(0)
+      hidden++
+      leader = -1
+    }
+  }
+  return { sizes: sizes, hidden: hidden }
+}
+
+// image-path reaches Notification.image through the icon provider, which draws a missing file or icon as a
+// checkerboard: the path or icon name behind such a url, else ""
+var ICON_PROVIDER_URL = "image://icon/"
+
+function iconProviderTarget(image) {
+  var s = String(image || "")
+  return s.indexOf(ICON_PROVIDER_URL) === 0 ? s.slice(ICON_PROVIDER_URL.length) : ""
 }
 
 function replacementSnapshot(notification, originalId, timestamp, entryName, entryIcon) {

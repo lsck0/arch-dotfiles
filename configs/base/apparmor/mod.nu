@@ -2,9 +2,15 @@ use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set]
 use scripts/profile-flags.nu [BASELINE_FLAGS ETC MANUAL_FLAGS MARKER OWN_SUFFIX SOURCE text-mode upstream-files]
 
-export const meta = {packages: {native: [apparmor apparmor.d]}, volatile: true, native_only: [system]}
+export const meta = {
+    packages: {native: [apparmor apparmor.d]}, volatile: true, native_only: [system]
+    # build's links disabling the stock stub an own profile replaces
+    writes: [/etc/apparmor.d/disable]
+}
 
 const PARSER_CONF = "/etc/apparmor/parser.conf"
+# pacman leaves a new default here since parser.conf is changed: the next run takes it as the base and drops it
+const PARSER_PACNEW = $"($PARSER_CONF).pacnew"
 const SYSCTL = "/etc/sysctl.d/99-apparmor.conf"
 const EARLY_POLICY = "/etc/apparmor/earlypolicy"
 const APPARMOR_ENABLED = "/sys/module/apparmor/parameters/enabled"
@@ -68,6 +74,14 @@ export def override-text [name: string, files: list<path>]: nothing -> string {
     $"($MARKER)\n($text | str replace --regex $line $'profile ($name) ($OVERRIDES | get $name)')"
 }
 
+# The package's parser.conf (its .pacnew when an upgrade left one) with PARSER_LINES at the end; null without either.
+def parser-text []: nothing -> any {
+    let base = [$PARSER_PACNEW $PARSER_CONF] | where ($it | path exists) | get --optional 0
+    if $base == null { return null }
+    let stock = open --raw $base | lines | where $it not-in $PARSER_LINES | str join "\n" | str trim --right
+    $"($stock)\n($PARSER_LINES | to text)"
+}
+
 # --generated: aa rewrites the mode in place, so a drift check would keep a stale body after the source changes.
 def own-profile [name: string, text: string, mode: any]: nothing -> record {
     file-text ($ETC | path join $"($name)($OWN_SUFFIX)") ($text | text-mode ($mode | default enforce)) --generated
@@ -75,6 +89,7 @@ def own-profile [name: string, text: string, mode: any]: nothing -> record {
 
 export def system [cfg: record] {
     let upstream = rows config/profiles.conf | where name not-in (own)
+    let parser = parser-text
 
     [
         (step cmdline-set $LSM)
@@ -86,6 +101,7 @@ export def system [cfg: record] {
         # an own profile replaces apparmor.d's of the same name: aa-install must not build its own
         (file-text /etc/apparmor/ignore.d/dotfiles.conf (own | to text))
         (file-text ($ETC | path join $TUNABLES) (tunables))
+        (if $parser != null { file-text $PARSER_CONF $parser })
         (step build)
     # base-strict is aa-install's output: gating on it alone would leave a fresh machine's first run without ours
     ] ++ (if not ($"($ETC)/abstractions/base-strict" | path exists) and not (command-exists aa-install) {
@@ -110,20 +126,19 @@ export def system [cfg: record] {
 # Runs aa-install before the own profiles are written, since it removes what it built earlier.
 export def build []: nothing -> nothing {
     mkdir $EARLY_POLICY
-
-    let have = open --raw $PARSER_CONF | lines
-    let missing = $PARSER_LINES | where $it not-in $have
-    $missing | to text | save --append $PARSER_CONF
+    # merged once the declared parser.conf is what the pacnew gives
+    if ($PARSER_PACNEW | path exists) and (open --raw $PARSER_CONF) == (parser-text) { rm $PARSER_PACNEW }
 
     let built = if not (command-exists aa-install) { null } else { ^aa-install --install --no-reload | complete }
 
-    # Own profile is the only source: drop apparmor.d's build, keep the stock unconfined stub disabled.
+    # Own profile is the only source: drop apparmor.d's build, keep the stock unconfined stub disabled where one ships.
     let own = own
     mkdir ($ETC | path join disable)
 
     for name in $own {
         rm --force ($ETC | path join $"($name).apparmor.d")
-        ^ln -sfn $"../($name)" ($ETC | path join disable $name)
+        let link = $ETC | path join disable $name
+        if ($ETC | path join $name | path exists) { ^ln -sfn $"../($name)" $link } else { rm --force $link }
     }
 
     # A disable/ link stays when <name>.apparmor.d replaces the stock stub (aa-install overwrite.d).

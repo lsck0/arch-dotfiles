@@ -41,6 +41,8 @@ deny @{bin}/xdg-icon-resource rx,
 deny @{bin}/xdg-desktop-menu rx,
 # its process metrics read every peer's /proc entry; thousands a boot overflowed the audit backlog
 deny ptrace read peer={unconfined,dbus-accessibility,dbus-session,curl,chromium//**},
-deny ptrace read peer=chromium//&chromium//crashpad_handler,
+# its own crashpad child, a stacked label: a deny there loses its quiet bit against the chromium part's allow and is
+# audited every time, so it is allowed, harmless for a child of its own
+ptrace read peer=chromium//&chromium//crashpad_handler,
 deny ptrace read peer={firefox,thunderbird,qutebrowser,discord,signal-desktop,element-desktop,telegram-desktop}{,//**},
 deny ptrace read peer={zapzap,hexchat,protonmail,claude-desktop,spotify,mpv,obsidian,zotero,qbittorrent}{,//**},

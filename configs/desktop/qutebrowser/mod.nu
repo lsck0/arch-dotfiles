@@ -1,23 +1,20 @@
 use module.nu *
 use ../../core/wallust/scripts/palette.nu *
 use ../../core/wallust/scripts/font.nu [font-load]
-use ../../../platforms/homelab.nu [HOMELAB]
+use ../../base/xdg/mod.nu [search-engine]
+use homelab.nu [homelab-lab-read]
 
-export const meta = {deps: [core/wallust], packages: {pacman: [qutebrowser python-adblock]}}
+# the homelab's interface for desktop clients; its start route says whether the lab serves the page's status and icons.
+# meta.inputs needs a const: homelab-lab-path's default, as configs/secrets/weblinks has it
+const LAB_JSON = "~/projects/homelab/src/generated/lab.json"
 
-const SEARCH_DEFAULT = "https://duckduckgo.com/?q={}"
-const SEARCH_HOMELAB = $"https://search.($HOMELAB.domain)/search?q={}"
+# volatile: the block lists age out between applies, which no input of the module records
+export const meta = {
+    # base/xdg: its search_url is the default engine
+    deps: [core/wallust], reads: [desktop/hyprland base/xdg], volatile: true, inputs: [$LAB_JSON], packages: {pacman: [qutebrowser python-adblock]}
+}
 
 export const options = {
-    # null so detect fills it: a detected value only lands on an option without a default
-    search_url: {
-        type: string?
-        default: null
-        doc: ("The default search engine, {} is the query; unset, the homelab's searxng on a homelab machine, else "
-            + "duckduckgo")
-        label: "Search engine URL"
-        scope: user
-    }
     search_method: {
         type: string
         default: "GET"
@@ -81,15 +78,14 @@ const FETCH_NOISE = 'QRhi|RHI|Vulkan|GBM|GPUInfo|createPlatformVulkanInstance'
 const BAR_THEME = path self ../quickshell/config/theme.json
 # the startpage before the first theme; accent2 also when every pool colour sits on the urgent hue
 const FALLBACK = {
-    bg: "#0d1117" surface: "#161b22" fg: "#c9d1d9" muted: "#8b949e" accent: "#58a6ff" accent2: "#d2a8ff"
+    bg: "#0d1117" surface: "#161b22" fg: "#c9d1d9" muted: "#8b949e" accent: "#58a6ff" accent2: "#d2a8ff" urgent: "#f85149"
 }
 const CHROME_COLORS = "wal/qutebrowser-colors.json"
 const CHROME_ALT_SHADE = 0.03
 const STARTPAGE_SURFACE_SHADE = 0.06
 
-export def detect [cfg: record]: nothing -> record {
-    {search_url: (if (platform-has homelab) { $SEARCH_HOMELAB } else { $SEARCH_DEFAULT })}
-}
+# base/xdg's search engine with qutebrowser's {} for the query
+def search-url [cfg: record]: nothing -> string { search-engine $cfg.deps."base/xdg".search_url "{}" | get url }
 
 def lists-paths []: nothing -> list<path> { $LISTS | each {|f| xdg data qutebrowser $f } }
 
@@ -115,7 +111,7 @@ export def link [cfg: record] {
         (file-render config/config.py ($dir | path join config.py) {
             TABS_POSITION: $cfg.tabs_position, TABS_SHOW: $cfg.tabs_show, STATUSBAR_SHOW: $cfg.statusbar_show
             # a JSON string's body is a valid Python string body: a quote or backslash in the url stays escaped
-            SEARCH: ($cfg.search_url | default $SEARCH_DEFAULT | to json | str substring 1..-2)
+            SEARCH: (search-url $cfg | to json | str substring 1..-2)
         })
         # startpage.html loads weblinks/links.js, the owner's secrets module's otherwise
         (if ($cfg.startpage_links | is-not-empty) and not (profile-has secrets) {
@@ -166,6 +162,15 @@ def lists-fetch-once []: nothing -> string {
     $"($said)"
 }
 
+# The lab's start origin once its start route sets startpage (status.json and icons served), else null: before, the
+# page would poll a 404 every minute.
+def lab-origin []: nothing -> any {
+    if not (platform-has homelab) { return null }
+    let start = homelab-lab-read | get lab | get --optional routes.start
+    if ($start.startpage? | default false) != true { return null }
+    $"https://($start.host)"
+}
+
 def bar-knobs []: nothing -> record {
     let defaults = {
         foregroundContrast: $FOREGROUND_RATIO accentMinSaturation: $ACCENT_SATURATION_MIN accentMinValue: $ACCENT_VALUE_MIN
@@ -177,15 +182,6 @@ def bar-knobs []: nothing -> record {
 
 def accent-from [p: record, knobs: record]: nothing -> list<float> {
     $p.c4 | vivify $knobs.accentMinSaturation $knobs.accentMinValue
-}
-
-# the bar's accent2 pool (Commons/Palette.js conditionPalette): colors 2, 3, 5, 6 away from the urgent hue
-def accent2-from [p: record, knobs: record, accent: list<float>, bg: list<float>]: nothing -> list<float> {
-    let pool = [$p.c2 $p.c3 $p.c5 $p.c6]
-        | each { vivify $knobs.accentMinSaturation $knobs.accentMinValue }
-        | where {|c| (hue-apart $p.c1 $c) >= $URGENT_APART_MIN_DEG }
-
-    if ($pool | is-empty) { $FALLBACK.accent2 | hex-to-rgb } else { accent2-pick $pool $accent $bg $ACCENT2_RATIO }
 }
 
 # the bar's roles from the wal palette (Commons/Palette.js conditionPalette), each raised to its textContrast
@@ -207,16 +203,10 @@ def startpage-colors []: nothing -> record {
         FG: (do $hex ($p.fg | readable-on $surface --ratio $knobs.foregroundContrast))
         MUTED: (do $hex ($p.c8 | readable-on $surface --ratio $knobs.textContrast))
         ACCENT: (do $hex ($accent | readable-on $surface --ratio $knobs.textContrast))
-        ACCENT2: (do $hex (accent2-from $p $knobs $accent $bg | readable-on $surface --ratio $knobs.textContrast))
+        ACCENT2: (do $hex (accent2-from $p $accent $bg --saturation $knobs.accentMinSaturation --value $knobs.accentMinValue | readable-on $surface --ratio $knobs.textContrast))
+        # the urgent slot, a lab service's down dot
+        URGENT: (do $hex ($p.c1 | readable-on $surface --ratio $knobs.textContrast))
     }
-}
-
-# the shell's glass on the palette's background: dark and light themes take different fills
-def glass-percent [boost: float]: nothing -> int {
-    let p = palette-rgb "qutebrowser startpage"
-    let light = $p != null and ($p.bg | condition-bg | is-light)
-
-    opacity-lift (if $light { $OPACITY_SHELL_LIGHT } else { $OPACITY_SHELL }) $boost | $in * 100 | math round
 }
 
 # config.py's chrome roles, conditioned like the startpage; config.py falls back to the raw slots without it.
@@ -261,14 +251,15 @@ export def theme [cfg: record, wallpaper: string] {
     let font = font-load
 
     let startpage = file-render config/startpage.html $dest ({
-        CACHE: (xdg cache)
-        DATA: (xdg data)
+        WALLPAPER: $"file://(xdg cache wal wallpaper)"
+        LINKS: $"file://(xdg data weblinks links.js)"
+        LAB: (lab-origin | to json)
         RADIUS: $RADIUS_PX
         EDGE: ($EDGE_ALPHA * 100 | math round)
-        GLASS: (glass-percent (opacity-boost $cfg))
+        GLASS: (opacity-shell (opacity-boost $cfg --toggled) | $in * 100 | math round)
         FONT: $font.family
         FONT_SIZE: $font.ui_size
-        SEARCH: ($cfg.search_url | default $SEARCH_DEFAULT | to json)
+        SEARCH: (search-url $cfg | to json)
         METHOD: $cfg.search_method
     } | merge (startpage-colors)) --generated --then $reload
 

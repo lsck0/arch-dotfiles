@@ -94,7 +94,7 @@ Item {
 
   function iconIndexScanCommand() {
     return [
-      'dirs="$HOME/.icons $HOME/.local/share/icons";',
+      'dirs="$HOME/.icons ${XDG_DATA_HOME:-$HOME/.local/share}/icons";',
       'IFS=":"; for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share}; do dirs="$dirs ${d%/}/icons"; done; unset IFS;',
       'for ext in svg png; do',
       '  for base in $dirs; do',
@@ -168,15 +168,17 @@ Item {
     if (root.launchSettled()) root.closeLaunchFeedback(root.launchSerial)
   }
 
-  Process {
+  // a failed scan keeps the last hidden set and says why in the journal
+  CollectedProcess {
     id: hiddenEntryScan
     command: [Paths.shellDir + "/services/hidden-entries.nu", root.sessionDesktops]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        root.desktopHiddenEntryIds = root.parseIdSet(text)
-        root.appsChanged()
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        console.warn("hidden-entries.nu failed (exit " + exitCode + "):", hiddenEntryScan.errText.trim())
+        return
       }
+      root.desktopHiddenEntryIds = root.parseIdSet(hiddenEntryScan.outText)
+      root.appsChanged()
     }
   }
 

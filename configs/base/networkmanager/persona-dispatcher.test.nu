@@ -14,13 +14,18 @@ const MOVED = [
     /etc/systemd/system/dotfiles-stage.service /etc/NetworkManager/portal-seconds /etc/NetworkManager/homelab.env
 ]
 const LOCKDOWN = [fw-egress.service fw-lockdown.service tor-router.service]
+# the link's dhcp search domains as resolvectl prints them, which a portal window saves for its end
+const DOMAINS = [lab.example "~."]
+const PORTAL_DOMAINS_ENV = "PERSONA_PORTAL_DOMAINS"
 
 # systemctl is-active and ip link show find nothing up; nmcli has the one link connected
 def stage [dir: path]: nothing -> path {
+    let domains = $"Link 2 \(($IFACE)\): ($DOMAINS | str join ' ')"
     let bodies = {
         systemctl: 'case "$1" in is-active|list-units) exit 3;; esac'
         ip: 'exit 1'
         nmcli: $'[ "$1" = -t ] && echo "ethernet:connected:($IFACE)"; exit 0'
+        resolvectl: $'[ "$1" = domain ] && [ $# = 2 ] && echo "($domains)"; exit 0'
     }
 
     let stubs = $STUBS | each {|s| {$s: ($bodies | get --optional $s | default 'exit 0')} } | into record
@@ -34,7 +39,7 @@ def stage [dir: path]: nothing -> path {
 }
 
 # The calls one event made (an `up` of IFACE unless args say otherwise), from a lockdown marker as at boot.
-def event [dir: path, script: path, policy: any, trusted: bool, args: list<string> = []]: nothing -> list<string> {
+def event [dir: path, script: path, policy: any, trusted: bool, args: list<string> = [], extra_env: record = {}]: nothing -> list<string> {
     let root = $dir | path join root
 
     rm --force ($dir | path join calls) ($root | path join run persona-tor) ($root | path join etc NetworkManager untrusted-policy)
@@ -42,7 +47,7 @@ def event [dir: path, script: path, policy: any, trusted: bool, args: list<strin
     if $policy != null { $"($policy)\n" | save --force ($root | path join etc NetworkManager untrusted-policy) }
     (if $trusted { $"($IFACE)\n" } else { "" }) | save --force ($root | path join run trusted-network)
 
-    let r = with-env {PATH: ([($dir | path join bin)] ++ $env.PATH), CONNECTION_UUID: "test-uuid"} {
+    let r = with-env ({PATH: ([($dir | path join bin)] ++ $env.PATH), CONNECTION_UUID: "test-uuid"} | merge $extra_env) {
         ^nu --no-config-file -I $LIB $script ...(if ($args | is-empty) { [$IFACE up] } else { $args }) | complete
     }
 
@@ -108,6 +113,17 @@ def main [] {
     assert (not $foreign and $"resolvectl dnsovertls ($IFACE) opportunistic" in $calls) (
         $"off, portal end: foreign dns on ($IFACE): ($calls | to nuon)"
     )
+
+    # a portal window hands its end the link's domains through the environment, never argv
+    let calls = event $dir $script lockdown-tor false [$IFACE portal]
+    let scheduled = $calls | where ($it | str starts-with "systemd-run ") | get --optional 0 | default ""
+    let saved = $scheduled | parse --regex ('--setenv ' + $PORTAL_DOMAINS_ENV + '=(?<json>\S+) ') | get --optional 0.json
+    assert equal ($saved | default "null" | from json) $DOMAINS $"portal: saved domains in ($scheduled)"
+    assert ($scheduled | str ends-with $" ($IFACE) portal-end") $"portal: domain words after portal-end: ($scheduled)"
+
+    # the network became trusted during the window: its end gives the link its saved domains back
+    let calls = event $dir $script lockdown-tor true [$IFACE portal-end] {$PORTAL_DOMAINS_ENV: $saved}
+    assert ($"resolvectl domain ($IFACE) ($DOMAINS | str join ' ')" in $calls) $"trusted portal end: ($calls | to nuon)"
 
     # dot on every trusted network but the home link, whose only resolver is the lab's, which serves none
     let root = $dir | path join root

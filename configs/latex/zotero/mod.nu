@@ -52,7 +52,8 @@ export def link [cfg: record] {
 
     let bib = xdg data zotero library.bib
     let xpi = $"extensions/($BBT_ID).xpi"
-    let prefs = {EXPORT_KEY: (autoexport-key $bib), EXPORT_JOB: (autoexport-job $bib)}
+    # base/xdg moves an old ~/Zotero there
+    let prefs = {DATA_DIR: (xdg data zotero data), EXPORT_KEY: (autoexport-key $bib), EXPORT_JOB: (autoexport-job $bib)}
 
     [
         # the timeout ends the headless first run on purpose: the profile it creates is the result
@@ -95,7 +96,7 @@ export def library-export [bib: path]: nothing -> nothing {
 
     let export = if $ready {
         mkdir ($bib | path dirname)
-        try { http get --raw $BBT_EXPORT | save --force $bib; null } catch {|e| $e.msg }
+        try { http get --raw $BBT_EXPORT | save-atomic $bib; null } catch {|e| $e.msg }
     } else { "zotero's better bibtex did not answer; dot apply latex/zotero again once zotero starts" }
 
     # timeout already ended zotero when the export ran past EXPORT_TIMEOUT

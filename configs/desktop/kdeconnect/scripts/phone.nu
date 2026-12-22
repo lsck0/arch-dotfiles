@@ -41,8 +41,11 @@ export def device-pick [listing: string]: nothing -> record<id: string, name: st
     }
 }
 
-def device-reachable []: nothing -> record<id: string, name: string> {
-    device-pick (^kdeconnect-cli --list-available --id-name-only | complete | get stdout)
+# device: one id out of several reachable, as the bar's per-device buttons name it
+def device-reachable [device?: string]: nothing -> record<id: string, name: string> {
+    let listing = ^kdeconnect-cli --list-available --id-name-only | complete | get stdout
+    let listing = if $device == null { $listing } else { $listing | lines | where ($it | str starts-with $"($device) ") | str join "\n" }
+    device-pick $listing
 }
 
 def clipboard-targets []: nothing -> list<string> {
@@ -73,9 +76,9 @@ def attempt [notify: bool, action: closure] {
 def main [] { help main }
 
 # Shares files, links and text with the phone; without a target, what the clipboard holds.
-def "main share" [...targets: string, --notify]: nothing -> nothing {
+def "main share" [...targets: string, --notify, --device: string]: nothing -> nothing {
     attempt $notify {
-        let device = device-reachable
+        let device = device-reachable $device
         let clipboard = $targets | is-empty
         let raw = if $clipboard { clipboard-targets } else { $targets }
         # copied text is a file only as an absolute path: a copied word would resolve against wherever phone runs
@@ -90,9 +93,9 @@ def "main share" [...targets: string, --notify]: nothing -> nothing {
 }
 
 # The desktop clipboard onto the phone's clipboard.
-def "main clipboard" [--notify]: nothing -> nothing {
+def "main clipboard" [--notify, --device: string]: nothing -> nothing {
     attempt $notify {
-        let device = device-reachable
+        let device = device-reachable $device
         kdeconnect $device --send-clipboard
         report $notify $"Clipboard sent to ($device.name)"
     }

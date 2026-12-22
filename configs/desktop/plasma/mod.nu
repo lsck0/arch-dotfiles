@@ -4,8 +4,10 @@ use ../../core/wallust/scripts/palette.nu [ICON_THEMES hex-rgb255 hex-to-rgb rea
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../cursor/mod.nu [CURSOR_SIZE_PX STOCK cursor-name cursor-size]
 
+# oomox: kde's portal answers org.freedesktop.appearance color-scheme on every notifyChange, and a running gtk4 app
+# rereads its gtk.css import of oomox's export only when that scheme flips, so the export must land first
 export const meta = {
-    deps: [core/locale]
+    deps: [core/locale desktop/oomox]
     reads: [desktop/cursor desktop/hyprland]
     packages: {
         pacman: [
@@ -41,10 +43,14 @@ const WAL_WALLPAPER = "wal/wallpaper"
 const SHELLRC = "plasmashellrc"
 # the repo holds the stock cursor; the live copy names the one desktop/cursor puts in effect
 const KCMINPUTRC = "kcminputrc"
+# backup pins the touchpad's NaturalScroll to this: link renders desktop/hyprland's natural_scroll in, so machines do not flip the repo copy
+const NATURAL_SCROLL_STOCK = true
 const SHELL_UPDATES = "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates"
 const KCONF_UPDATERC = "kconf_updaterc"
 # not *rc: rc-files would copy it whole
 const KCONF_SEED = "kconf_update.seed"
+# backup pins every Image= to this stock one: link renders the live wallpaper in, so the repo does not churn on theme switches
+const WALLPAPER_STOCK = "alena-aenami-avalanches.jpg"
 const WALLPAPER_SECTION = '^\[(?<s>Containments\]\[\d+\]\[Wallpaper\]\[org\.kde\.image\]\[General)\]$'
 const DRM = "/sys/class/drm"
 const MODERNCLOCK = {id: com.github.prayag2.modernclock, url: "https://github.com/prayag2/kde_modernclock", commit: 5c86f0f23d2646be7e9872fc5e769bdce259af92} # committed 2024-03-07
@@ -68,9 +74,9 @@ def kcminput-cursor [name: string, size: int]: string -> string {
     str replace --regex '(?m)^cursorTheme=.*$' $"cursorTheme=($name)" | str replace --regex '(?m)^cursorSize=.*$' $"cursorSize=($size)"
 }
 
-# KWin's per-type libinput defaults, so every mouse and touchpad scrolls the way Hyprland's natural_scroll says.
+# KWin's per-type libinput defaults, so mice and touchpads scroll as under Hyprland: its natural_scroll is touchpad-only.
 def kcminput-scroll [natural: bool]: nothing -> record {
-    {"Libinput][Defaults][Pointer": {NaturalScroll: $natural}, "Libinput][Defaults][Touchpad": {NaturalScroll: $natural}}
+    {"Libinput][Defaults][Pointer": {NaturalScroll: false}, "Libinput][Defaults][Touchpad": {NaturalScroll: $natural}}
 }
 
 def rc-files []: nothing -> list<string> {
@@ -354,7 +360,7 @@ export def backup [cfg: record]: nothing -> nothing {
     }
 
     let kcminput = $DIR | path join $KCMINPUTRC
-    open --raw $kcminput | kcminput-cursor $STOCK $CURSOR_SIZE_PX | save --force $kcminput
+    open --raw $kcminput | kcminput-cursor $STOCK $CURSOR_SIZE_PX | ini-apply (kcminput-scroll $NATURAL_SCROLL_STOCK) false | save --force $kcminput
 
     if (xdg config $KCONF_UPDATERC | path exists) { kconf-back (xdg config $KCONF_UPDATERC) ($DIR | path join $KCONF_SEED) }
 
@@ -372,6 +378,7 @@ export def backup [cfg: record]: nothing -> nothing {
         open --raw (xdg config $f) | str replace --all $env.DOTFILES "@DOTFILES@" | str replace --all $nu.home-dir "@HOME@"
         | str replace --all --regex '(?m)^placeDisplayName=.*$' "placeDisplayName=@WEATHER_PLACE@"
         | str replace --all --regex '(?m)^placeInfo=.*$' "placeInfo=@WEATHER_INFO@"
+        | str replace --all --regex '(?m)^Image=file://.*$' $"Image=file://@DOTFILES@/wallpapers/($WALLPAPER_STOCK)"
         | str replace $KICKOFF_FAVORITES_UNPORTED $KICKOFF_FAVORITES | save --force $dest
     }
 

@@ -1,4 +1,5 @@
 use module.nu *
+use scripts/shell-path.nu [shell-path-lines]
 
 export const meta = {
     packages: {pacman: [fzf-tab-git oh-my-zsh-git zsh zsh-autosuggestions zsh-completions zsh-syntax-highlighting]}
@@ -18,8 +19,9 @@ export const options = {
 
 export def link [cfg: record] {
     [
-        (file-render config/zshrc ($nu.home-dir | path join .zshrc) {
+        (file-render config/zshrc (xdg config zsh .zshrc) {
             HISTORY_SIZE: $cfg.history_size
+            SHELL_PATH: (shell-path-lines zsh)
             # core/fastfetch's on_shell_start: off, the fetch line is a comment
             FASTFETCH_OFF: (if $cfg.deps."core/fastfetch".on_shell_start { "" } else { "# " })
         })

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value]
+use lib.nu [DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value latest-run latest-superseded latest-want]
 use ../lib/platform.nu [monitors-live]
 
 const HYPRLAND = "desktop/hyprland"
@@ -7,6 +7,8 @@ const HYPRLAND = "desktop/hyprland"
 const SCALES = ["1" "1.25" "1.5" "1.67" "2"]
 const SCALE_TOLERANCE = 0.01
 const SCALE_SETTLE = 400ms
+# a press within this of the one before joins its burst: one save, a dot set of seconds, for all of them
+const BURST_SETTLE = 800ms
 const REFRESH_DECIMALS = 5
 const RELATIONS = [left-of right-of above below]
 
@@ -149,6 +151,16 @@ def scale-set [name: string, scale: string]: nothing -> nothing {
     notify "Monitor scale" $"($name) at ($scale)x"
 }
 
+# Each press scales live at once and saves through latest-run: a burst saves its last scale once.
+def scale-press [name: string, scale: string]: nothing -> nothing {
+    scale-apply $name $scale
+    latest-run "Monitor scale" $"($name) ($scale)" _set $name $scale
+}
+
+def "main _set" [name: string, scale: string] {
+    if not (latest-superseded --settle $BURST_SETTLE) { scale-set $name $scale }
+}
+
 def "main layout" [name: string, action: string, source: string = ""] {
     let monitor = monitor-get $name
     let scale = if $monitor.scale > 0 { $monitor.scale | into string } else { "auto" }
@@ -232,13 +244,15 @@ def "main list" [] {
     print ($rows | str join "\n")
 }
 
-def "main set" [scale: string, monitor?: string] { scale-check $scale; scale-set ($monitor | default (monitor-default)) $scale }
+def "main set" [scale: string, monitor?: string] { scale-check $scale; scale-press ($monitor | default (monitor-default)) $scale }
 def "main live" [scale: string, monitor?: string] { scale-check $scale; scale-apply ($monitor | default (monitor-default)) $scale }
 
+# the next scale after the one a burst in flight aims at, else after the monitor's own
 def "main toggle" [] {
     let monitor = monitor-default
-    let current = scale-get $monitor | into float
-    scale-set $monitor ($SCALES | where ($it | into float) > $current + $SCALE_TOLERANCE | get 0? | default $SCALES.0)
+    let pending = latest-want | default "" | parse "{name} {scale}" | where name == $monitor | get scale.0?
+    let current = $pending | default (scale-get $monitor) | into float
+    scale-press $monitor ($SCALES | where ($it | into float) > $current + $SCALE_TOLERANCE | get 0? | default $SCALES.0)
 }
 
 # Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout (this session); bare: get

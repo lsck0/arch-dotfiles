@@ -7,22 +7,24 @@ gamma LUT to every scanned-out pixel for free, so the daemon uploads both once p
 sleeps in select until an output, or a setting, changes.
 
 Presets (PRESETS below, the single list; toggles and the bar read it through `list` / `status`):
-    off        identity everywhere
-    default    contrast 1.10 around mid grey, black point 0.010, gamma 1.07, 6000K
-    reading    4500K, contrast 0.92, blacks lifted to 4%: paper-like, low strain
-    grayscale  every channel gets Rec.709 luma, then the default curve
-Night light (4000K) and brightness compose with any preset: CTM = brightness * whitepoint * preset.
-The whitepoint is the warmer of the preset's and the night light's, never both multiplied.
+    off            identity everywhere
+    warm-contrast  contrast 1.10 around mid grey, black point 0.010, gamma 1.07, 6000K (the default)
+    reading        4500K, contrast 0.92, blacks lifted to 4%: paper-like, low strain
+    grayscale      every channel gets Rec.709 luma, then the warm-contrast curve
+Night light (its warmth, 4000K unless set) and brightness compose with any preset:
+CTM = brightness * whitepoint * preset. The whitepoint is the warmer of the preset's and the night
+light's, never both multiplied.
 
-State: the preset persists ($XDG_STATE_HOME/color-grading/preset). Night light and brightness are
-volatile ($XDG_RUNTIME_DIR/color-grading/) so a reboot starts in daylight at full brightness.
-The files are the source of truth; `set` writes them and reloads the service, the daemon rereads
-them on SIGHUP (systemd ExecReload), so nothing polls and a stopped daemon loses nothing.
+State: the preset, night light and its warmth persist ($XDG_STATE_HOME/color-grading/), so a login
+keeps them; toggle-nightlight.nu's schedule switches night light at its times. Brightness is volatile
+($XDG_RUNTIME_DIR/color-grading/) so a reboot starts at full brightness. The files are the source of
+truth; `set` writes them and reloads the service, the daemon rereads them on SIGHUP (systemd
+ExecReload), so nothing polls and a stopped daemon loses nothing.
 
 Example:
     color-grading.py run                     # the daemon, what color-grading.service runs
     color-grading.py list                    # preset names in cycle order
-    color-grading.py set preset reading      # also: set nightlight on, set brightness -5
+    color-grading.py set preset reading      # also: set nightlight on, set kelvin 3500, set brightness -5
     color-grading.py status                  # json for the bar: settings plus the preset table
 
 Hyprland resets CTM and LUT when the client disconnects, so stopping or crashing the daemon is a
@@ -86,6 +88,7 @@ class Preset:
 class Settings:
     preset: Preset
     nightlight: bool
+    night_kelvin: int
     brightness_percent: int
 
 
@@ -124,13 +127,13 @@ MID_GREY = 0.5
 IDENTITY: Matrix = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
 LUMA = (0.2126, 0.7152, 0.0722)
 CURVE_IDENTITY = Curve(contrast=1.0, blackpoint=0.0, gamma=1.0, floor=0.0, ceiling=1.0)
-CURVE_DEFAULT = Curve(contrast=1.10, blackpoint=0.010, gamma=1.07, floor=0.0, ceiling=1.0)
+CURVE_CONTRAST = Curve(contrast=1.10, blackpoint=0.010, gamma=1.07, floor=0.0, ceiling=1.0)
 
 PRESETS: dict[str, Preset] = {
     p.name: p
     for p in (
         Preset("off", "Off", CURVE_IDENTITY, IDENTITY, None),
-        Preset("default", "Default", CURVE_DEFAULT, IDENTITY, 6000),
+        Preset("warm-contrast", "Warm contrast", CURVE_CONTRAST, IDENTITY, 6000),
         Preset(
             "reading",
             "Reading",
@@ -138,15 +141,18 @@ PRESETS: dict[str, Preset] = {
             IDENTITY,
             4500,
         ),
-        Preset("grayscale", "Grayscale", CURVE_DEFAULT, LUMA * 3, None),
+        Preset("grayscale", "Grayscale", CURVE_CONTRAST, LUMA * 3, None),
     )
 }
-PRESET_DEFAULT = PRESETS["default"]
+PRESET_DEFAULT = PRESETS["warm-contrast"]
 assert all(v >= 0 and math.isfinite(v) for p in PRESETS.values() for v in p.matrix)
 assert all(0 <= p.curve.floor < p.curve.ceiling <= 1 and p.curve.contrast > 0 for p in PRESETS.values())
 
-NIGHT_KELVIN = 4000
 KELVIN_MIN, KELVIN_MAX = 1000, 20000
+# night light's warmth: the slider's range, warm enough to matter and never below the blackbody fit's red-only end
+NIGHT_KELVIN_DEFAULT = 4000
+NIGHT_KELVIN_MIN, NIGHT_KELVIN_MAX = 2500, 5500
+assert KELVIN_MIN <= NIGHT_KELVIN_MIN <= NIGHT_KELVIN_DEFAULT <= NIGHT_KELVIN_MAX <= KELVIN_MAX
 BRIGHTNESS_PERCENT_MIN = 10
 BRIGHTNESS_PERCENT_DEFAULT = 100
 BRIGHTNESS_PERCENT_MAX = 150
@@ -154,10 +160,18 @@ BRIGHTNESS_PERCENT_MAX = 150
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "color-grading")
 RUNTIME_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "color-grading")
 PRESET_PATH = os.path.join(STATE_DIR, "preset")
-NIGHTLIGHT_PATH = os.path.join(RUNTIME_DIR, "nightlight")
+NIGHTLIGHT_PATH = os.path.join(STATE_DIR, "nightlight")
+KELVIN_PATH = os.path.join(STATE_DIR, "kelvin")
 BRIGHTNESS_PATH = os.path.join(RUNTIME_DIR, "brightness")
+# the night light schedule desktop/color-grading's link writes, shown by status: off, sun or HH:MM-HH:MM
+SCHEDULE_PATH = os.path.join(STATE_DIR, "schedule")
 # each setting's state file, keyed by the command line's name
-SETTING_PATHS = {"preset": PRESET_PATH, "nightlight": NIGHTLIGHT_PATH, "brightness": BRIGHTNESS_PATH}
+SETTING_PATHS = {
+    "preset": PRESET_PATH,
+    "nightlight": NIGHTLIGHT_PATH,
+    "kelvin": KELVIN_PATH,
+    "brightness": BRIGHTNESS_PATH,
+}
 # held across a set's read and write: a held key runs several at once, and one that read an older level lost the others
 SET_LOCK_PATH = os.path.join(RUNTIME_DIR, "set.lock")
 UNIT = "color-grading.service"
@@ -328,7 +342,8 @@ def matrix_for_kelvin(kelvin: int) -> Matrix:
 
 
 def ctm_compose(settings: Settings) -> Matrix:
-    kelvins = [k for k in (settings.preset.kelvin, NIGHT_KELVIN if settings.nightlight else None) if k is not None]
+    night_kelvin = settings.night_kelvin if settings.nightlight else None
+    kelvins = [k for k in (settings.preset.kelvin, night_kelvin) if k is not None]
     whitepoint = matrix_for_kelvin(min(kelvins)) if kelvins else IDENTITY
 
     ctm = matrix_multiply(
@@ -351,6 +366,12 @@ def nightlight_parse(text: str) -> bool:
     return text == "on"
 
 
+def kelvin_parse(text: str) -> int:
+    if not text.isdigit() or not NIGHT_KELVIN_MIN <= int(text) <= NIGHT_KELVIN_MAX:
+        raise ValueError(f"kelvin must be {NIGHT_KELVIN_MIN} to {NIGHT_KELVIN_MAX}, got {text!r}")
+    return int(text)
+
+
 def brightness_parse(text: str, current_percent: int) -> int:
     """Absolute percent, or a +N / -N step from the current value, clamped to a visible range."""
     if not text.lstrip("+-").isdigit():
@@ -366,6 +387,7 @@ def settings_load() -> Settings:
     for key, path, parse, default in (
         ("preset", PRESET_PATH, preset_parse, PRESET_DEFAULT),
         ("nightlight", NIGHTLIGHT_PATH, nightlight_parse, False),
+        ("night_kelvin", KELVIN_PATH, kelvin_parse, NIGHT_KELVIN_DEFAULT),
         ("brightness_percent", BRIGHTNESS_PATH, lambda t: brightness_parse(t, 0), BRIGHTNESS_PERCENT_DEFAULT),
     ):
         text = file_read(path)
@@ -384,6 +406,7 @@ def settings_texts(settings: Settings) -> dict[str, str]:
     return {
         "preset": settings.preset.name,
         "nightlight": "on" if settings.nightlight else "off",
+        "kelvin": str(settings.night_kelvin),
         "brightness": str(settings.brightness_percent),
     }
 
@@ -466,7 +489,8 @@ def client_apply(client: Client) -> None:
 
     ctm_commit(client)
     texts = settings_texts(client.settings)
-    log(f"preset {texts['preset']}, nightlight {texts['nightlight']}, brightness {texts['brightness']}%")
+    nightlight = f"nightlight {texts['nightlight']} at {texts['kelvin']}K"
+    log(f"preset {texts['preset']}, {nightlight}, brightness {texts['brightness']}%")
 
 
 def client_synced(client: Client) -> None:
@@ -642,6 +666,8 @@ def command_set(key: str, value: str) -> int:
                 settings = dataclasses.replace(settings, preset=preset_parse(value))
             elif key == "nightlight":
                 settings = dataclasses.replace(settings, nightlight=nightlight_parse(value))
+            elif key == "kelvin":
+                settings = dataclasses.replace(settings, night_kelvin=kelvin_parse(value))
             else:
                 assert key == "brightness"
                 settings = dataclasses.replace(
@@ -664,7 +690,12 @@ def command_status() -> int:
         json.dumps(
             {
                 "preset": settings.preset.name,
+                "default": PRESET_DEFAULT.name,
                 "nightlight": settings.nightlight,
+                "kelvin": settings.night_kelvin,
+                "kelvinMin": NIGHT_KELVIN_MIN,
+                "kelvinMax": NIGHT_KELVIN_MAX,
+                "schedule": file_read(SCHEDULE_PATH) or "off",
                 "brightness": settings.brightness_percent,
                 "presets": [{"name": p.name, "label": p.label} for p in PRESETS.values()],
             }
@@ -683,7 +714,7 @@ def main() -> int:
     get.add_argument("key", choices=tuple(SETTING_PATHS))
     set_ = commands.add_parser("set", help="change one setting and reload the daemon")
     set_.add_argument("key", choices=tuple(SETTING_PATHS))
-    set_.add_argument("value", help="preset name, on|off, or brightness N|+N|-N percent")
+    set_.add_argument("value", help="preset name, on|off, kelvin K, or brightness N|+N|-N percent")
     args = parser.parse_args()
 
     if args.command == "run":

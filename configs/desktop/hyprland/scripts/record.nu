@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # The recorder runs as a transient user unit, stopped with SIGINT so it finalizes the file.
 
-use ../../quickshell/config/scripts/lib/shell.nu [SHELL_CONFIG action-notify shell-call]
+use ../../quickshell/config/scripts/lib/shell.nu [SHELL_CONFIG action-ask action-notify shell-call]
 
 const RECORDER = "gpu-screen-recorder"
 const UNIT = "screen-record.service"
@@ -22,7 +22,9 @@ def recording-stop []: nothing -> nothing {
     # the unit's description is the file it writes
     let file = ^systemctl --user show -P Description $UNIT | str trim
     ^systemctl --user stop $UNIT
-    notify $"Saved ($file)"
+    let open = [xdg-open $file]
+    let body = $"Saved ($file | str replace $nu.home-dir '~')"
+    if (action-ask $GLYPH $TITLE $body {open: "Open"} --open $open) == "open" { ^uwsm-app -- ...$open }
 }
 
 def bar-ping []: nothing -> list<string> {

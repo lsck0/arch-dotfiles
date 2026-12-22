@@ -26,6 +26,8 @@ BorderSurface {
   // destructive: clicked fires only once a press armed it and Y/ENTER or a second click confirmed (ConfirmArm)
   property bool confirm: false
   readonly property bool armed: arm.armed
+  // a confirm waiting for its answer, its own (armed) or a caller's: a chip takes the warn tint, danger the urgent one
+  property bool confirming: armed
 
   property color foreground: variant === "action" || variant === "chip" ? Colors.menu.text : Colors.foreground
   property color background: "transparent"
@@ -53,8 +55,10 @@ BorderSurface {
   readonly property bool hot: (mouseArea.containsMouse || hasCursor) && enabled
   readonly property real _dangerFillAlpha: 0.28
   readonly property real _dangerHotFillAlpha: 0.40
-  // the danger label stays readable on its own urgent fill, the hot one included; only danger chips pay for the walk
-  readonly property color _dangerText: isChip && danger ? Colors.textOnFill(Colors.urgent, Util.alpha(Colors.urgent, _dangerHotFillAlpha)) : foreground
+  readonly property bool _tinted: isChip && (danger || confirming)
+  readonly property color _tint: confirming ? Colors.warn : Colors.urgent
+  // the tinted label stays readable on its own fill, the hot one included; only tinted chips pay for the walk
+  readonly property color _dangerText: _tinted ? Colors.textOnFill(_tint, Util.alpha(_tint, _dangerHotFillAlpha)) : foreground
   readonly property bool _showFocusRing: (focusable || isAction) && activeFocus
 
   function press(event) {
@@ -108,7 +112,7 @@ BorderSurface {
 
   color: isAction ? Util.alpha(foreground, (hot || activeFocus ? Style.actionHotFillAlpha : Style.actionFillAlpha)
     + (danger ? Style.actionDangerFillAlpha : 0))
-    : isChip ? (danger ? Util.alpha(Colors.urgent, hot ? _dangerHotFillAlpha : _dangerFillAlpha)
+    : isChip ? (_tinted ? Util.alpha(_tint, hot ? _dangerHotFillAlpha : _dangerFillAlpha)
       : selected ? Colors.menu.selectedBackground
       : mouseArea.pressed ? Style.pressedFill
       : hot ? Style.hoverFill
@@ -129,7 +133,7 @@ BorderSurface {
   layer.effect: Glow {}
 
   readonly property color _textColor: !enabled && isIcon ? Util.alpha(foreground, Style.emphasis.faint)
-    : isChip ? (danger ? _dangerText : selected ? Colors.menu.selectedText : foreground)
+    : isChip ? (_tinted ? _dangerText : selected ? Colors.menu.selectedText : foreground)
     : foreground
   readonly property bool _textGlow: Style.fx.glow > 0 && enabled
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)

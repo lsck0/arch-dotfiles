@@ -236,6 +236,7 @@ unset.
 | `base/tlp.energy_perf_policy` | `string` | `"performance"` | CPU energy/performance policy of a machine without a battery |
 | `base/tlp.usb_autosuspend` | `bool` | `true` | Let TLP suspend idle USB devices; off for NICs, DACs, hubs or dongles that drop out and do not resume |
 | `base/xdg.browser` | `list<string>` | `["firefox.desktop"]` | Desktop entries for web pages and links, first wins |
+| `base/xdg.search_url` | `string?` | unset | Every browser's default search engine, {query} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo |
 | `base/xdg.editor` | `list<string>` | `["neovide.desktop", "nvim.desktop", "org.gnome.TextEditor.desktop"]` | Desktop entries for text, source and config files, first wins |
 | `base/xdg.file_manager` | `list<string>` | `["org.kde.dolphin.desktop", "nemo.desktop"]` | Desktop entries for folders, first wins |
 | `base/xdg.pdf_viewer` | `list<string>` | `["org.kde.okular.desktop", "org.pwmt.zathura.desktop"]` | Desktop entries for PDFs, first wins |
@@ -275,7 +276,6 @@ unset.
 | `core/tmux.mouse` | `bool` | `true` | Mouse selects panes and windows, resizes and scrolls |
 | `core/trash.retention_days` | `int` | `1` | Days trash-empty.timer keeps a deleted file before purging it, trash-empty(1)'s days argument |
 | `core/wallust.palette` | `string` | `"salience"` | wallust palette that picks the colours from a wallpaper |
-| `core/wallust.opacity_boost` | `float` | `0.1` | Raises every translucent surface's opacity by this much: the shell, terminals, the browsers' chrome and the apps Hyprland fades whole; 0 is the lowest opacity that keeps each surface's contrast |
 | `core/yazi.show_hidden` | `bool` | `false` | Show dotfiles |
 | `core/yazi.sort_by` | `string` | `"alphabetical"` | File order in a directory |
 | `core/yt-dlp.download_dir` | `string` | `"~/downloads/yt-dlp"` | Directory downloads and the download archive go to |
@@ -298,21 +298,21 @@ unset.
 | `creating/obs.mcp` | `bool` | `true` | Register its MCP server with the coding agents; off, no agent session starts it |
 | `creating/openscad.mcp` | `bool` | `true` | Register its MCP server with the coding agents; off, no agent session starts it |
 | `creating/v4l2loopback.video_nr` | `int?` | detected | /dev/video<n> of the OBS virtual camera; null: a loaded one's, else the first free from 10, past webcams |
-| `desktop/chromium.search_url` | `string?` | unset | Default search engine, {searchTerms} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo |
-| `desktop/color-grading.preset` | `string` | `"default"` | Preset before the toggle first picks one (default: warmer, more contrast; off: the output untouched) |
+| `desktop/applications.dictation_language` | `string` | `"auto"` | Language of SUPER+ALT+v and nvim's <M-v> dictation, a whisper code such as en or de, or auto to detect it |
+| `desktop/color-grading.preset` | `string` | `"warm-contrast"` | Preset before the toggle first picks one (warm-contrast: 6000 K, more contrast; off: the output untouched) |
+| `desktop/color-grading.nightlight_schedule` | `string` | `"off"` | When night light turns itself on and off: off (only by hand), sun (sunset to sunrise at the weather location), or HH:MM-HH:MM; a switch by hand holds until the next change |
 | `desktop/cursor.active` | `bool` | `true` | Hyprland, X11, gtk and KDE apps take the palette's cursor; off, they keep the stock rose-pine one |
 | `desktop/cursor.size_px` | `int` | `30` | Pointer size in Hyprland, X11, gtk and KDE apps; scaled outputs ask for up to twice it |
-| `desktop/firefox.search_url` | `string?` | unset | Default search engine, {searchTerms} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo |
 | `desktop/firefox.extensions_off` | `list<string>` | `[]` | Force-installed extensions to leave out by id: blocked, so firefox removes one already installed; the rest stay installed and unremovable, one deleted from the profile comes back on the next start |
 | `desktop/firefox.save_logins` | `bool` | `false` | Firefox offers to save passwords; off for a separate password manager |
 | `desktop/firefox.safe_browsing` | `bool` | `false` | Google Safe Browsing warnings for phishing, malware and downloads |
 | `desktop/ghostty.cursor_style` | `string` | `"block"` | Text cursor shape |
 | `desktop/ghostty.cursor_blink` | `bool` | `true` | Text cursor blinks |
-| `desktop/ghostty.window_columns` | `int` | `115` | A new window's width in cells |
-| `desktop/ghostty.window_rows` | `int` | `35` | A new window's height in cells |
+| `desktop/ghostty.window_columns` | `int` | `115` | A new window's width in cells, kitty's too |
+| `desktop/ghostty.window_rows` | `int` | `35` | A new window's height in cells, kitty's too |
 | `desktop/ghostty.scroll_multiplier` | `float` | `1.5` | Mouse and touchpad scroll distance multiplier |
 | `desktop/gtk.button_layout` | `string` | `":"` | Client-side title bar buttons, gnome's button-layout form (left:right, e.g. close,minimize:) |
-| `desktop/hyprland.monitors` | `list<record>?` | detected | One hl.monitor per output: output, mode, position, scale; detected from the connected outputs, any other output gets its preferred mode and an auto scale |
+| `desktop/hyprland.monitors` | `list<record>?` | detected | One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale |
 | `desktop/hyprland.main_monitor` | `string?` | detected | The output holding workspace 1, the bar's notifications, steam's toasts and the tablet; detected: the internal panel, else the largest, leftmost on a tie |
 | `desktop/hyprland.bind_workspaces` | `bool` | `true` | Each workspace lives on its own monitor (the layout below); off, a workspace opens on the focused monitor |
 | `desktop/hyprland.workspaces` | `record?` | unset | Workspace to output; unset: the first ceil(10 / outputs) on the main monitor, the rest split over the others left to right |
@@ -336,9 +336,9 @@ unset.
 | `desktop/hyprland.gaps_in_px` | `int` | `4` | Gap between tiled windows |
 | `desktop/hyprland.border_px` | `int` | `1` | Window border width, the focused window's in the accent gradient |
 | `desktop/hyprland.gaps_out_px` | `int` | `8` | Gap between tiled windows and the screen edge |
-| `desktop/hyprland.blur` | `bool` | `true` | Blur behind translucent windows (terminals, editors); off with Blur menus on, only the shell and menus blur |
+| `desktop/hyprland.glass_opacity` | `float` | `0.1` | Glass: raises every translucent surface (the shell, terminals, the browsers' chrome) above the lowest opacity that keeps its text's contrast, so it only ever takes transparency away; the Glass toggle makes them solid at once. With Blur off the floor is higher, the backdrop is sharp |
+| `desktop/hyprland.blur` | `bool` | `true` | Blur behind the glass of windows (terminals, browsers); off with Blur menus on, only the shell and menus blur |
 | `desktop/hyprland.blur_menus` | `bool` | `true` | Blur the screen behind an open shell card (its dimmed backdrop), popups and untitled floating X11 windows (menus, tooltips), apart from Blur; off, the shell's own surfaces keep their glass while Blur is on |
-| `desktop/hyprland.window_opacity` | `float` | `0.65` | Opacity of the apps faded whole, text included (Discord, Feishin, Fluxer, Spotify, Telegram, the file managers); below the default their dimmed text can drop under 3:1 over a bright wallpaper |
 | `desktop/hyprland.shadows` | `bool` | `true` | Drop shadows under windows |
 | `desktop/hyprland.animations` | `bool` | `true` | Window, layer and workspace animations; power saver turns them off regardless |
 | `desktop/hyprland.vrr` | `string` | `"off"` | Adaptive sync; fullscreen_games: fullscreen video and game windows only |
@@ -385,7 +385,6 @@ unset.
 | `desktop/quickshell.notification_history_max` | `int` | `30` | Notifications kept in the history |
 | `desktop/quickshell.fx_glow` | `float` | `0.12` | Accent glow around text and edges |
 | `desktop/quickshell.fx_scanlines` | `float` | `0.0` | Opacity of the scanline overlay |
-| `desktop/quickshell.fx_flicker` | `float` | `0.0` | CRT brightness flicker |
 | `desktop/quickshell.fx_matrix_rain` | `float` | `0.5` | Glyph rain on the lock screen |
 | `desktop/quickshell.fx_corner_brackets` | `bool` | `true` | Corner brackets on panels and cards |
 | `desktop/quickshell.fx_motion` | `bool` | `true` | Shell animations: glitch, shake, reveals, typing; off as under the power saver |
@@ -393,7 +392,7 @@ unset.
 | `desktop/quickshell.desktop_quote` | `bool` | `true` | Daily quote on the wallpaper |
 | `desktop/quickshell.desktop_quotes_file` | `string?` | unset | JSON list of {text, author} to draw the daily quote from instead of the built-in one |
 | `desktop/quickshell.desktop_agenda` | `bool` | `true` | Tasks, reminders, events and the pomodoro on the wallpaper |
-| `desktop/quickshell.desktop_blur` | `bool` | `false` | Blur the agenda and notes on the wallpaper past reading, as while streaming or recording |
+| `desktop/quickshell.desktop_privacy_blur` | `bool` | `false` | Blur the agenda and notes on the wallpaper past reading, as while streaming or recording |
 | `desktop/quickshell.lock_show_media` | `bool` | `true` | Playing track on the lock screen |
 | `desktop/quickshell.lock_show_notifications` | `bool` | `true` | Unread notifications on the lock screen |
 | `desktop/quickshell.sounds` | `bool` | `true` | Chimes for alerts, reminders and pomodoro phases |
@@ -405,7 +404,6 @@ unset.
 | `desktop/quickshell.tray_default` | `string` | `"drawer"` | Where a tray icon sits until it is pinned, hidden or put back by hand: the drawer, pinned, or hidden |
 | `desktop/quickshell.electricity_price_per_kwh` | `float` | `0.35` | Euro per kWh, for the power and energy cost in the system panel |
 | `desktop/quickshell.agent_usage_limits` | `bool` | `true` | Rate-limit bars in the agents widget; each refresh sends a one-token request on your Claude plan |
-| `desktop/qutebrowser.search_url` | `string?` | detected | The default search engine, {} is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo |
 | `desktop/qutebrowser.search_method` | `string` | `"GET"` | The startpage's search form method; most engines, the homelab's searxng too, take GET; POST works only in qutebrowser |
 | `desktop/qutebrowser.tabs_position` | `string` | `"top"` | Where the tab bar sits |
 | `desktop/qutebrowser.tabs_show` | `string` | `"multiple"` | When the tab bar shows: always, never, with more than one tab, or while switching |
@@ -472,7 +470,6 @@ unset.
 | `programming/hermes.system_stt_model` | `string` | `"small"` | Local whisper model the system agent hears with |
 | `programming/jetbrains.autostart` | `bool` | `false` | Toolbox starts with the session |
 | `programming/nvim.spell_languages` | `list<string>` | `[en]` | Spell-check languages of prose buffers (markdown, tex, commits), e.g. en, de; nvim offers to download a missing one |
-| `programming/nvim.dictation_language` | `string` | `"en"` | Language <M-v> dictation transcribes, a whisper code such as en or de, or auto to detect it |
 | `programming/offload.memory_cap_mib` | `int?` | unset | MiB the offload jobs of one user may use together (offload.slice), a job's memoryMiB at most this; none: half the RAM |
 | `programming/offload.cpus_cap` | `int?` | unset | CPUs the offload jobs of one user may use together, a job's cpus at most this; none: half the cores |
 | `programming/playwright.headless` | `bool` | `true` | The agents' browsers run without a window |
@@ -492,5 +489,6 @@ unset.
 | `socials/discord.devtools` | `bool` | `true` | Discord's devtools (ctrl+shift+i), to debug a plugin; the console is where self-XSS scams ask to paste code |
 | `socials/spotify.adblock` | `bool` | `true` | Inject spicetify's adblock extension |
 | `socials/spotify.music_videos_hidden` | `bool` | `true` | Inject the extension that hides music videos |
+| `socials/spotify.cache_mb` | `int` | `2048` | Megabytes of streamed audio spotify keeps in ~/.cache/spotify (storage.size); unset it grows with the disk |
 <!-- options end -->
 <!-- prettier-ignore-end -->

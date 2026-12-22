@@ -2,10 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.UPower
 import qs.Commons
 import qs.Ui
-import "BatteryModel.js" as BatteryModel
 
 BarWidget {
   id: root
@@ -38,25 +36,12 @@ BarWidget {
   // the bar sparkline's floor: an idle desktop's few percent stay flat instead of filling the range
   readonly property real cpuSparkFloor: 25
   readonly property var tempThresholds: [60, 75, 85]
-  readonly property var batteryDevice: UPower.displayDevice
-  readonly property bool batteryPresent: batteryDevice && batteryDevice.isPresent === true
-  readonly property bool onBattery: UPower.onBattery === true
-  readonly property var upowerStates: ({
-    "Charging": UPowerDeviceState.Charging,
-    "Discharging": UPowerDeviceState.Discharging,
-    "FullyCharged": UPowerDeviceState.FullyCharged,
-    "PendingCharge": UPowerDeviceState.PendingCharge
-  })
-  readonly property real batteryFraction: BatteryModel.batteryFraction(batteryDevice)
-  readonly property bool batteryLow: batteryPresent && onBattery && batteryFraction * 100 <= Util.batteryLowPercent
-  readonly property string batteryIcon: BatteryModel.batteryIcon(batteryDevice, onBattery, upowerStates)
+  // a low battery reads warn, a critical one urgent, in the bar and the panel alike; the tint brings its " !"
+  readonly property color batteryTint: Battery.level === "critical" ? Colors.urgentText
+    : Battery.level === "low" ? Colors.warnText : Colors.menu.text
+  readonly property string batteryValue: Battery.percent + "%"
 
-  readonly property string batteryTime: {
-    if (!batteryPresent) return ""
-    return BatteryModel.formatDuration(onBattery ? batteryDevice.timeToEmpty : batteryDevice.timeToFull)
-  }
-
-  readonly property int statsIntervalS: onBattery ? 15 : 5
+  readonly property int statsIntervalS: Battery.onBattery ? 15 : 5
   // top lists only while the panel shows and topLingerMs after, so hovering in and out does not respawn system-stats.nu
   readonly property int topLingerMs: 30000
   property bool topWanted: false
@@ -82,15 +67,6 @@ BarWidget {
   }
 
   function ghz(mhz) { return (mhz / 1000).toFixed(1) + " GHz" }
-
-  // what the battery is doing, not which way the cable points: full or held at a charge threshold is "on AC"
-  readonly property string batteryNote: {
-    if (!batteryPresent) return ""
-    if (onBattery) return "discharging"
-    if (BatteryModel.chargeThresholdActive(batteryDevice, onBattery, upowerStates)) return "on AC"
-    if (batteryDevice.state === UPowerDeviceState.FullyCharged) return "full"
-    return batteryDevice.state === UPowerDeviceState.Charging ? "charging" : "on AC"
-  }
 
   function critLoad(pct) {
     return Util.level(pct, Util.loadThresholds)
@@ -222,11 +198,11 @@ BarWidget {
     }
 
     Stat {
-      visible: root.batteryPresent
-      glyph: root.batteryIcon
+      visible: Battery.present
+      glyph: Battery.icon
       widest: "99%"
-      value: Math.round(root.batteryFraction * 100) + "%"
-      tint: root.batteryLow ? Colors.warnText : Colors.bar.text
+      value: root.batteryValue
+      tint: Battery.level !== "" ? root.batteryTint : Colors.bar.text
     }
   }
 
@@ -361,13 +337,57 @@ BarWidget {
           value: root.stats.energyKwh.toFixed(3) + " kWh"
           note: (root.stats.energyKwh * root.pricePerKwh).toFixed(2) + " \u20ac"
         }
+      }
 
-        HudStat {
-          visible: root.batteryPresent
-          label: "Battery"
-          value: Math.round(root.batteryFraction * 100) + "%" + (root.batteryTime ? " :: " + root.batteryTime : "")
-          note: root.batteryNote
-          tint: root.batteryLow ? Colors.warnText : Colors.menu.text
+      Column {
+        visible: Battery.present
+        width: parent.width
+        spacing: Style.spacing.sm
+
+        PanelSeparator {}
+        PanelSectionHeader { text: "Battery" }
+
+        Grid {
+          width: parent.width
+          columns: 2
+          spacing: Style.spacing.sm
+
+          HudStat {
+            label: "Charge"
+            value: root.batteryValue
+            note: Battery.timeText ? Battery.timeText + (Battery.onBattery ? " left" : " to full") : Battery.note
+            tint: root.batteryTint
+          }
+
+          HudStat {
+            visible: Battery.rateW > 0
+            label: "Rate"
+            value: Battery.rateW.toFixed(1) + " W"
+            // the charge's note holds the state when it has no time to show
+            note: Battery.timeText ? Battery.note : ""
+          }
+
+          HudStat {
+            visible: Battery.healthPercent >= 0
+            label: "Health"
+            value: Battery.healthPercent + "%"
+          }
+        }
+
+        ToggleState {
+          id: fullCharge
+          script: "toggle-charge.nu"
+          active: panel.visible
+        }
+
+        // offered while a charge threshold holds the battery below full, and while a full charge runs
+        PanelRow {
+          visible: fullCharge.state === "on" || Battery.held
+          width: parent.width
+          label: "Full charge once"
+          stateMarker: true
+          on: fullCharge.state === "on"
+          onActivated: Quickshell.execDetached([fullCharge.path, "toggle"])
         }
       }
 
@@ -500,7 +520,7 @@ BarWidget {
       anchors.verticalCenter: parent.verticalCenter
       width: Math.max(Math.ceil(sizer.implicitWidth), implicitWidth)
       horizontalAlignment: Text.AlignRight
-      text: parent.value
+      text: parent.value + Colors.alertMark(parent.tint)
       color: Colors.textFor(parent.tint)
       font.letterSpacing: Style.displayTracking
       font.features: { "tnum": 1 }

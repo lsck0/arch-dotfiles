@@ -37,7 +37,7 @@ def hex-alpha [percent: int]: string -> string {
     $"rgb\(($channels) / ($percent)%\)"
 }
 
-# Spotify's palette, as Discord and Fluxer take it, so the media clients look alike; warn and ok it has not.
+# Feishin's theme from spotify's palette, as Discord and Fluxer take it, so the media clients look alike; null without a palette.
 def feishin-theme [stylesheet: string]: nothing -> any {
     let c = spicetify-palette
     if $c == null { return null }

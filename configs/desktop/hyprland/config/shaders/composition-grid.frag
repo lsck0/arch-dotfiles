@@ -1,5 +1,8 @@
 #version 300 es
 // @label Composition grid
+// @doc Thirds and centre lines over the screen
+// @cost scanout
+// @tool
 
 precision highp float;
 in vec2 v_texcoord;

@@ -37,6 +37,11 @@ const USER_LABELS = [verb check manager]
 const USER_FILE_MAX = 1_000_000
 # a run log per dot command; the newest are enough for each verb's last outcome
 const RUNS_READ = 60
+# dot status's checks take a second and up to a gigabyte: their rows are kept in the runtime dir and recounted once
+# this old or once a dot run ended since, the 5-minute rest is a few milliseconds
+const CHECKS_FILE = "desktop-metrics-checks.json"
+const CHECKS_REFRESH = 30min
+const VERBS_CHANGING = [apply sync set]
 const CRASH_WINDOW = "-30d"
 # programming/offload's worker: its entry, and each worker user's state file, named by its uid
 const OFFLOAD_RUN = "/run/offload"
@@ -263,13 +268,13 @@ def "main system" []: nothing -> nothing {
     | save-atomic ($DIR | path join desktop.prom) "644"
 }
 
-def "main user" []: nothing -> nothing {
+def check-rows []: nothing -> list<record> {
     # by path: graphviz's dot is on every PATH, and a user unit's may lack ~/.local/bin, where this dot is linked
     let dot = $nu.home-dir | path join .local bin dot
     # exits 1 on a failed check, so only output that is no status fails the run, and with it this unit
     let status = ^$dot status --json | complete
 
-    let checks = try { $status.stdout | from json | get checks } catch {
+    try { $status.stdout | from json | get checks } catch {
         error make {msg: $"dot status --json gave no status \(exit ($status.exit_code)\): ($status.stderr | str trim)"}
     } | group-by check | items {|check, rows|
         [
@@ -277,14 +282,32 @@ def "main user" []: nothing -> nothing {
             (metric dot_check_pending gauge {check: $check} ($rows | where pending | length))
         ]
     } | flatten
+}
 
+# changed: the newest end of a run that can change what the checks see, null before any
+def check-rows-cached [cache: path, changed: any]: nothing -> list<record> {
+    let counted = try { ls $cache | get 0.modified | into int | $in // 1_000_000_000 } catch { null }
+    let age_max = $CHECKS_REFRESH | into int | $in // 1_000_000_000
+    let now = date now | into int | $in // 1_000_000_000
+    let fresh = $counted != null and $now - $counted < $age_max and ($changed == null or $changed < $counted)
+    if $fresh { return (open $cache) }
+
+    let rows = check-rows
+    $rows | to json --raw | save-atomic $cache "600"
+    $rows
+}
+
+def "main user" []: nothing -> nothing {
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
     let failed = ^systemctl --user --failed --plain --no-legend | complete | get stdout | lines | where $it != "" | length
     let runtime = $env.XDG_RUNTIME_DIR? | default ($RUNTIME_ROOT | path join (^id -u | str trim))
+    let runs = run-metrics ($state | path join dotfiles runs) user
+    let ends = $runs | where name == dot_run_last_timestamp_seconds and labels.verb in $VERBS_CHANGING | get value
+    let changed = if ($ends | is-empty) { null } else { $ends | math max }
 
     (
-        (run-metrics ($state | path join dotfiles runs) user)
-        ++ $checks
+        $runs
+        ++ (check-rows-cached ($runtime | path join $CHECKS_FILE) $changed)
         ++ [(metric desktop_failed_units gauge {manager: user} $failed)]
         | to json --raw
         | save-atomic ($runtime | path join $USER_FILE) "600"

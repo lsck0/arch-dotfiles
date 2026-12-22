@@ -7,7 +7,9 @@ const QUIET_GIT = [GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=advice.detachedHead GIT_C
 # a cond that reads the terminal (image.nvim) holds in these runs, so their plugins are cloned and built here
 const PREFETCH = [--cmd "lua vim.g.dot_prefetch = true"]
 
+# desktop/applications: <M-v> dictation transcribes the language its SUPER+ALT+v does
 export const meta = {
+    reads: [desktop/applications]
     packages: {
         pacman: [
             ggml-vulkan inotify-tools lua54 luarocks namcap neovide neovim python-pynvim tree-sitter-cli whisper-cpp
@@ -23,17 +25,12 @@ export const options = {
         label: "Spell languages"
         scope: user
     }
-    dictation_language: {
-        type: string
-        default: en
-        doc: "Language <M-v> dictation transcribes, a whisper code such as en or de, or auto to detect it"
-        label: "Dictation language"
-        scope: user
-    }
 }
 
 # lib/dot_options.lua reads it, its defaults when the file is absent
 const OPTIONS_FILE = "dot-options.json"
+# desktop/applications.dictation_language's default, and lib/dot_options.lua's
+const DICTATION_DEFAULT = "auto"
 
 const TREESITTER_TIMEOUT_MS = 600000
 # every plugin clone, then the mason tools and the parsers compiled one by one
@@ -109,6 +106,15 @@ local function report(kind, names, path)
     end
 end
 report("mason", require("lib.mason_packages"), "/mason/packages/%s/mason-receipt.json")
+-- a pin moved since the install: the receipt stays, so only its version tells
+for name, pin in pairs(require("lib.mason_packages").pins) do
+    local receipt = io.open(data .. "/mason/packages/" .. name .. "/mason-receipt.json")
+    if receipt then
+        local installed = vim.json.decode(receipt:read("*a")).source.id:match("@([^@]+)$")
+        receipt:close()
+        if installed ~= pin then io.write("mason ", name, "\n") end
+    end
+end
 report("parser", require("lib.treesitter_parsers"), "/site/parser/%s.so")
 -- installed but no longer listed: a package dropped from lib.mason_packages stays until removed
 local listed = {}
@@ -152,15 +158,17 @@ export def link [cfg: record] {
     let config = xdg config nvim
     # before the first link the probes read no config, so only the step itself can tell what is missing
     let linked = config-linked
-    let picked = $cfg | select spell_languages dictation_language
-    let defaults = {spell_languages: $options.spell_languages.default, dictation_language: $options.dictation_language.default}
+    # desktop/applications' default when its group is off on this platform
+    let dictation = $cfg.deps."desktop/applications"?.dictation_language? | default $DICTATION_DEFAULT
+    let picked = {spell_languages: $cfg.spell_languages, dictation_language: $dictation}
+    let defaults = {spell_languages: $options.spell_languages.default, dictation_language: $DICTATION_DEFAULT}
     let model = open $WHISPER_MODEL_PIN
     # molten writes a kernel's connection file there and never creates it; only a jupyter server run does
     let jupyter_runtime = xdg data jupyter runtime
 
     [
         (file-link config $config)
-        (exec jupyter-runtime [mkdir -p -m 700 $jupyter_runtime] --creates $jupyter_runtime)
+        (dir-private $jupyter_runtime)
         (if $picked != $defaults {
             file-text (xdg data nvim $OPTIONS_FILE) $"($picked | to json --indent 2)\n"
         })

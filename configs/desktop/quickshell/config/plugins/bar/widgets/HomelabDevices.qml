@@ -60,8 +60,9 @@ Column {
   }
 
   // phone.nu (desktop/kdeconnect), linked into ~/.local/bin as `phone`, reports its own result
-  function phoneSend(verb, targets) {
-    Quickshell.execDetached([Paths.bin("phone"), verb, "--notify"].concat(targets || []))
+  // the row's own device: phone alone refuses to pick one when several are reachable
+  function phoneSend(verb, device, targets) {
+    Quickshell.execDetached([Paths.bin("phone"), verb, "--notify", "--device", device.id].concat(targets || []))
   }
 
   // the daemon mounts the device over sftp and opens the mount in the file manager
@@ -74,6 +75,7 @@ Column {
   function filePick(device) {
     if (pickProc.running) return
     root.done()
+    pickProc.device = device
     pickProc.command = ["zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Send to " + device.name,
       "--filename=" + Paths.home + "/"]
     pickProc.running = true
@@ -102,6 +104,7 @@ Column {
 
   Process {
     id: pickProc
+    property var device: null
     stdout: StdioCollector {
       id: picked
       waitForEnd: true
@@ -109,14 +112,8 @@ Column {
     onExited: function (exitCode) {
       if (exitCode !== 0) return
       var files = picked.text.split("\n").filter(function (f) { return f !== "" })
-      if (files.length > 0) root.phoneSend("share", files)
+      if (files.length > 0) root.phoneSend("share", pickProc.device, files)
     }
-  }
-
-  PanelSectionHeader {
-    width: parent.width
-    text: "Devices"
-    suffix: root.shownCount > 0 ? "[" + root.onlineCount + "/" + root.shownCount + "]" : ""
   }
 
   Repeater {
@@ -180,7 +177,7 @@ Column {
         ActionButton { visible: device.modelData.actions.ring; text: "Ring"; onClicked: root.cli(device.modelData, "--ring") }
         ActionButton { visible: device.modelData.actions.ping; text: "Ping"; onClicked: root.cli(device.modelData, "--ping") }
         ActionButton { visible: device.modelData.actions.browse; text: "Browse"; onClicked: root.browse(device.modelData) }
-        ActionButton { visible: device.modelData.actions.clipboard; text: "Clipboard"; onClicked: root.phoneSend("clipboard") }
+        ActionButton { visible: device.modelData.actions.clipboard; text: "Clipboard"; onClicked: root.phoneSend("clipboard", device.modelData) }
         ActionButton { visible: device.modelData.actions.share; text: "Send file"; onClicked: root.filePick(device.modelData) }
       }
     }

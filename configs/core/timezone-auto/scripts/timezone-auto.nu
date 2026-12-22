@@ -5,7 +5,7 @@ const TOGGLES = $REPO | path join scripts toggles
 use ($REPO | path join scripts lib proc.nu) [notify]
 use ($REPO | path join scripts lib state.nu) [ADMIN_GROUP admin file-lines xdg]
 use ($REPO | path join scripts lib network.nu) [TRUSTED_NETWORK]
-use ($REPO | path join configs desktop quickshell config scripts lib shell.nu) [shell-call]
+use ($REPO | path join scripts toggles lib.nu) [shell-call]
 # not ipapi.co: it 429ed about every second keyless request
 const LOOKUP_URL = "https://ipinfo.io/json"
 const LOOKUP_TIMEOUT = 8sec

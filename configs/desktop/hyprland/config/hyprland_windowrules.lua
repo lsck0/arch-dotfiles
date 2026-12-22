@@ -4,46 +4,46 @@ local style = require("style")
 -- steam drops its toasts on whatever monitor it thinks is primary
 hl.window_rule({ match = { title = "^notificationtoasts" }, float = true, monitor = platform.main_monitor })
 
--- the glass the terminals and the shell have, for windows that are chrome and text only; whatever shows documents,
--- images, video or a canvas (okular, krita, inkscape, mpv, browsers) stays opaque, since opacity takes its content too
-for _, class in ipairs({
-    "^[Ss]potify$",
-    "^feishin$",
-    "^discord$",
-    "^app.fluxer.FluxerDesktop$",
-    "^org.telegram.desktop$",
-    "^nemo$",
-    "^(org.kde.)?dolphin$",
-    -- text editors, as neovide and the terminal editors
-    "^Emacs$",
-    "^org.gnome.TextEditor$",
-    -- kde utilities
-    "^org.kde.(ark|bluedevilwizard|bluedevilsendfile|kleopatra|kdeconnect.app|kdeconnect.sms|knetattach)$",
-    "^org.kde.(kwatchgnupg|plasma.printqueue|plasma.emojier)$",
-    "^kdesystemsettings$",
-    -- gnome and gtk utilities
-    "^org.gnome.(Calculator|Calendar)$",
-    "^org.gnome.design.Contrast$",
-    "^io.missioncenter.MissionCenter$",
-    "^it.mijorus.gearlever$",
-    "^io.gitlab.metadatacleaner.metadatacleaner$",
-    "^org.bleachbit.BleachBit$",
-    "^(nwg-look|system-config-printer|filezilla|font-manager)$",
-    -- audio and system tools
-    "^org.pulseaudio.pavucontrol$",
-    "^org.rncbc.qpwgraph$",
-    "^(qdbusviewer|alsoft-config)$",
-}) do
-    hl.window_rule({ match = { class = class }, opacity = style.opacity_window })
+-- window_opacity, opaque by default, for windows that are chrome and text only: their toolkits declare them opaque, so
+-- Hyprland blurs nothing behind them and a fade shows the wallpaper and windows behind sharp through their text; the
+-- glass stays with what draws its own translucent background (terminals, the shell); whatever shows documents, images,
+-- video or a canvas (okular, krita, inkscape, mpv, browsers) is never listed, since opacity takes its content too
+if style.opacity_window < 1 then
+    for _, class in ipairs({
+        "^[Ss]potify$",
+        "^feishin$",
+        "^discord$",
+        "^app.fluxer.FluxerDesktop$",
+        "^org.telegram.desktop$",
+        "^nemo$",
+        "^(org.kde.)?dolphin$",
+        -- text editors, as neovide and the terminal editors
+        "^Emacs$",
+        "^org.gnome.TextEditor$",
+        -- kde utilities
+        "^org.kde.(ark|bluedevilwizard|bluedevilsendfile|kleopatra|kdeconnect.app|kdeconnect.sms|knetattach)$",
+        "^org.kde.(kwatchgnupg|plasma.printqueue|plasma.emojier)$",
+        "^kdesystemsettings$",
+        -- gnome and gtk utilities
+        "^org.gnome.(Calculator|Calendar)$",
+        "^org.gnome.design.Contrast$",
+        "^io.missioncenter.MissionCenter$",
+        "^it.mijorus.gearlever$",
+        "^io.gitlab.metadatacleaner.metadatacleaner$",
+        "^org.bleachbit.BleachBit$",
+        "^(nwg-look|system-config-printer|filezilla|font-manager)$",
+        -- audio and system tools
+        "^org.pulseaudio.pavucontrol$",
+        "^org.rncbc.qpwgraph$",
+        "^(qdbusviewer|alsoft-config)$",
+    }) do
+        hl.window_rule({ match = { class = class }, opacity = style.opacity_window })
+    end
+    hl.window_rule({ match = { initial_title = "^Discord Popout$" }, opacity = 1 })
 end
-
--- steam's library and store art turn to noise over the wallpaper at the shared opacity (OPACITY_STEAM in mod.nu)
-hl.window_rule({ match = { class = "^steam$" }, opacity = style.opacity_steam })
 
 -- a link opened from another app follows to the browser; misc.focus_on_activate stays off so no other window asks
 hl.window_rule({ match = { class = "^(firefox|chromium)$" }, focus_on_activate = true })
-
-hl.window_rule({ match = { initial_title = "^Discord Popout$" }, opacity = 1 })
 
 -- awakened poe trade: a pinned overlay above the game
 hl.window_rule({
@@ -117,13 +117,12 @@ end
 
 -- steam's main window tiles, its dialogs float
 hl.window_rule({ match = { title = "^Steam$" }, float = false })
--- steam menus are untitled windows far larger than the menu: border, shadow, blur and opacity make a dark slab
+-- steam menus are untitled windows far larger than the menu: border, shadow and blur make a dark slab
 hl.window_rule({
     match = { class = "^steam$", title = "^$" },
     no_blur = true,
     no_shadow = true,
     border_size = 0,
-    opacity = 1,
     no_anim = true,
 })
 

@@ -4,7 +4,6 @@ export const meta = {inputs: [~/sync/password-store/.gpg-id], owner_packages: {p
 
 export def link [cfg: record] {
     if not (owner-unlocked) { return [] }
-    let store = $nu.home-dir | path join .password-store
     let synced = $nu.home-dir | path join sync password-store
     let fpr = (profile-load).gpg_fingerprint
 
@@ -13,5 +12,6 @@ export def link [cfg: record] {
         log-info $"pass: ($synced) has no .gpg-id yet; it arrives with syncthing, or start a store with: pass init ($fpr)"
     }
 
-    file-link $synced $store
+    # pass, browserpass and passff read the store from PASSWORD_STORE_DIR, so ~/.password-store needs no link
+    file-text (xdg config environment.d pass.conf) $"PASSWORD_STORE_DIR=($synced)\n"
 }

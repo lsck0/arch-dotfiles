@@ -10,7 +10,8 @@ const OWNER_DIR = path self ../../../secrets/yubikey/config
 const SECRETS = path self ../../../secrets
 const SEALED_KEY = path self ../config/secrets.key.age
 const WITNESS = path self ../../../secrets/keys/pgp/private.asc
-const PAM_ORIGIN = "pam://lsck0"
+const DOT = path self ../../../../scripts/dot.nu
+const PAM_ORIGIN_OPTION = "base/pam.fido_origin"
 const SSH_APPLICATION = "ssh:lsck0"
 const AGE_SLOT = "1"
 const TOUCH_WAIT = 30min
@@ -36,6 +37,16 @@ def unwanted []: nothing -> bool {
 }
 
 def heading [text: string]: nothing -> nothing { print $"\n== ($text)" }
+
+# The origin base/pam writes into every pam_u2f line, so a key enrolled here matches whatever this machine sets.
+def pam-origin []: nothing -> string {
+    ^nu --no-config-file $DOT set $PAM_ORIGIN_OPTION --json --no-system
+    | from json
+    | get modules.0.options
+    | where key == ($PAM_ORIGIN_OPTION | split row "." | last)
+    | first
+    | get value
+}
 
 # ykman reads the serial over FIDO HID; pcscd refuses a seatless session (ssh, install chain), so ccid can be false.
 def card []: nothing -> record<present: bool, serial: string, ccid: bool> {
@@ -202,7 +213,8 @@ def init-step [step: string, sn: string]: nothing -> nothing {
             heading "pam_u2f for sudo (a touch), reaches /etc/u2f_mappings on the next dot apply"
 
             let user = $env.USER
-            let line = ^pamu2fcfg -o $PAM_ORIGIN -i $PAM_ORIGIN -u $user | str trim
+            let origin = pam-origin
+            let line = ^pamu2fcfg -o $origin -i $origin -u $user | str trim
             let file = $OWNER_DIR | path join u2f_keys
 
             if ($file | path exists) {

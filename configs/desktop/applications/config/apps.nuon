@@ -169,7 +169,7 @@
     {id: serpl, comment: "Search and replace across a folder", icon: edit-find-replace,
         categories: [Development ConsoleOnly], exec: "@BIN@/desktop-run --in-dir -- serpl"}
     {id: shimeji, name: Shimeji, comment: "Summon a desktop mascot", icon: face-smile-big, categories: [Game Amusement],
-        exec: "@BIN@/spawn-shimeji", tryexec: shimejictl}
+        exec: "@BIN@/spawn-shimeji", tryexec: "@BIN@/spawn-shimeji"}
     {id: sliver-client, name: Sliver, comment: "Sliver C2 client", icon: security-medium,
         categories: [Network Security ConsoleOnly], exec: "@BIN@/desktop-run --hold -- sliver-client console"}
     {id: sowon, comment: "Starting soon countdown and clock", icon: kronometer, categories: [Utility Clock]}

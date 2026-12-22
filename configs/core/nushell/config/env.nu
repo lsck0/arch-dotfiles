@@ -9,12 +9,9 @@ $env.PATH = (
     $env.PATH
     | split row (char esep)
     | prepend ($nu.home-dir | path join .local bin)
+    # core/zsh's scripts/shell-path.nu, which .zshrc's path reads too
     | append [
-        ($nu.home-dir | path join .cargo bin)
-        ($nu.home-dir | path join .ghcup bin)
-        ($nu.home-dir | path join .local share coursier bin)
-        ($env.GOPATH? | default ($nu.home-dir | path join .local share go) | path join bin)
-        ($nu.home-dir | path join .jai bin)
+        @SHELL_PATH@
     ]
     | uniq
     | where { |p| $p != "" }

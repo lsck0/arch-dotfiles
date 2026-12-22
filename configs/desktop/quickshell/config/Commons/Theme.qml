@@ -13,7 +13,8 @@ QtObject {
   // no text in the shell is set smaller: below it the glyphs lose their counters on a 1.0 scale panel
   readonly property int fontSizeMin: 11
   readonly property int fontSizeMax: 32
-  // every theme.json knob: [section, default, min, max, integer]; a missing or invalid key takes the default
+  // every theme.json knob: [section, default, min, max, integer]; a missing or invalid key takes the default, which for
+  // an fx knob is its option's default in mod.nu
   readonly property var knobs: ({
     "backgroundValueMin": ["palette", Palette.BG_VALUE_MIN, 0, 1],
     "backgroundValueMax": ["palette", Palette.BG_VALUE_MAX, 0, 1],
@@ -29,12 +30,11 @@ QtObject {
     "semanticContrast": ["palette", 3, 1, 21],
     "mutedContrast": ["palette", 1.9, 1, 21],
     "transitionMs": ["palette", 600, 0, 5000, true],
-    "glowStrength": ["fx", 0.55, 0, 1],
-    "scanlineOpacity": ["fx", 0.06, 0, 0.3],
+    "glowStrength": ["fx", 0.12, 0, 1],
+    "scanlineOpacity": ["fx", 0, 0, 0.3],
     "scanlineSpacing": ["fx", 3, 2, 8, true],
-    "crtFlicker": ["fx", 0.02, 0, 0.1],
     "matrixRain": ["fx", 0.5, 0, 1],
-    // core/wallust's opacity_boost, added to the shell's glass
+    // desktop/hyprland's glass_opacity (with the lift for an unblurred shell), added to the shell's glass
     "opacityBoost": ["fx", 0, 0, 0.4]
   })
   // the knobs as theme.json sets them, plus fx.cornerBrackets
@@ -83,9 +83,13 @@ QtObject {
     try {
       font = JSON.parse(raw || "{}")
     } catch (e) {
+      console.warn("font.json parse failed, keeping previous font:", e)
       return
     }
-    if (!Util.isPlainObject(font)) return
+    if (!Util.isPlainObject(font)) {
+      console.warn("font.json is not an object, keeping previous font")
+      return
+    }
     fontFamily = (typeof font.family === "string" && font.family.trim().length > 0) ? font.family.trim() : fontFamilyDefault
     fontSize = Math.round(clampNumber(font.size, fontSizeDefault, fontSizeMin, fontSizeMax))
     revision++

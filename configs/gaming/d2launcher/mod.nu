@@ -457,9 +457,7 @@ export def mxl-install []: nothing -> nothing {
     let zip = home-dir | path join patches $"($name).zip"
 
     if not ($zip | path exists) {
-        let tmp = mktemp --directory --tmpdir d2launcher-mxl.XXXXXX
-
-        try {
+        tmp-dir-run {|tmp|
             for file in $manifest.files {
                 let out = $tmp | path join $file.name
                 (^curl -fsSL --get $manifest.location --data-urlencode $"type=($manifest.channel)"
@@ -472,11 +470,11 @@ export def mxl-install []: nothing -> nothing {
                 }
             }
 
+            # zip adds to an archive that exists: a part an interrupted run left behind is cleared first
+            rm --force $"($zip).part"
             do { cd $tmp; ^zip -q -r -0 $"($zip).part" . }
             mv $"($zip).part" $zip
-        } catch {|e| rm --recursive --force $tmp; error make $e }
-
-        rm --recursive --force $tmp
+        }
     }
 
     ^unzip -q -o (install-dir | path join res d2-patch.zip) -d $game

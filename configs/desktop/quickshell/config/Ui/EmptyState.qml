@@ -19,8 +19,7 @@ Column {
 
   Label {
     text: root.glyph
-    color: Colors.accentText
-    opacity: Style.emphasis.dim
+    color: Util.alpha(Colors.accentText, Style.emphasis.dim)
     icon: true
     font.pixelSize: root.glyphSize
     horizontalAlignment: Text.AlignHCenter

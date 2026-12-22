@@ -1,6 +1,6 @@
 # Pinned downloads: files by sha256, git trees by commit.
 
-use state.nu [state-dir cache-dir path-kind file-trim path-swap]
+use state.nu [dir-create state-dir cache-dir path-kind file-trim path-swap file-replace-in-place]
 use online.nu [remote-pending]
 
 # git has no retry of its own: a remote's 5xx or 429 gets these waits before the fetch fails (curl retries files itself)
@@ -40,7 +40,7 @@ export def fetch-git-done [commit: string, dir: path]: nothing -> bool {
 }
 
 def extract [archive: path, into: path]: nothing -> nothing {
-    mkdir $into
+    dir-create $into
     # bsdtar reads zip and every tar; unzip is confined to the file-tool profile, which refuses root's writes outside /tmp
     ^bsdtar -xof $archive -C $into
 }
@@ -76,7 +76,7 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
     let cached = fetch-cache | path join $sha256
 
     if not ($cached | path exists) {
-        mkdir ($cached | path dirname)
+        dir-create ($cached | path dirname)
 
         # mirrors drop mid-transfer outside curl's default retry set
         let got = curl-progress $url $"($cached).part" ($dest | path basename)
@@ -94,7 +94,7 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
         ^touch --no-create $cached
     }
 
-    mkdir ($dest | path dirname)
+    dir-create ($dest | path dirname)
     let next = $"($dest).dot-new"
     # beside dest, so the member moves into place by a rename; a fixed name, so a run killed mid-extract leaves no
     # archive's worth of orphan behind once this dest is fetched again
@@ -117,15 +117,12 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
     }
 
     if $in_place and (path-kind $dest) == "file" and (path-kind $next) == "file" {
-        ^chmod u+w,go-rwx $dest
-        ^cp $next $dest
-        ^chmod $mode $dest
-        rm $next
+        file-replace-in-place $next $dest $mode
     } else {
         path-swap $next $dest
     }
 
-    mkdir (stamp $dest | path dirname)
+    dir-create (stamp $dest | path dirname)
     $sha256 | save --force (stamp $dest)
 }
 

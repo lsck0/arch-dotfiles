@@ -26,7 +26,6 @@ QtObject {
     readonly property bool brackets: Theme.values.cornerBrackets
     readonly property int bracketLen: root.space(7)
     readonly property int bracketWidth: Math.max(1, Math.round(1.5 * root.scale))
-    readonly property real flicker: Power.saver ? 0 : Theme.values.crtFlicker
     readonly property real matrixRain: Power.saver ? 0 : Theme.values.matrixRain
   }
   readonly property FxTokens fx: FxTokens {}
@@ -144,8 +143,11 @@ QtObject {
   component TranslucencyTokens: QtObject {
     readonly property bool light: Palette.isLight([Colors.background.r, Colors.background.g, Colors.background.b],
       Theme.values.lightLuminance)
-    readonly property real shell: Math.min(1, (light ? Palette.OPACITY_SHELL_LIGHT : Palette.OPACITY_SHELL)
-      + Theme.values.opacityBoost)
+    // toggle-glass.nu: solid makes the glass opaque; power saver's one blur pass lifts it
+    readonly property ToggleState glass: ToggleState { script: "toggle-glass.nu" }
+    readonly property bool solid: glass.state === "solid"
+    readonly property real shell: solid ? 1 : Math.min(1, (light ? Palette.OPACITY_SHELL_LIGHT : Palette.OPACITY_SHELL)
+      + Theme.values.opacityBoost + (Power.saver ? Palette.OPACITY_SAVER_LIFT : 0))
     readonly property real scrim: 0.55
   }
   readonly property TranslucencyTokens translucency: TranslucencyTokens {}

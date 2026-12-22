@@ -4,12 +4,14 @@
 const REPO = "@DOTFILES@"
 use secrets.nu [secret-is-plaintext]
 # resolved against -I, the checkout's scripts/lib
-use ../../configs/base/ssh/scripts/wake.nu [knock-open]
+use ../../configs/base/ssh/scripts/wake.nu [knock]
 
 const KNOCK = [@KNOCK@]
 const PORT = "@PORT@"
 const SSH_DEFAULT_PORT = "22"
-const KNOCK_TRIES = 5
+# ssh is the probe: a bare connect first would be one more preauth close in sshd's log per login
+const CONNECT_TIMEOUT_S = 2
+const CONNECT_TRIES = 5
 
 # Knock, then ssh to [user@]<host> on the hidden port; the remaining arguments go to ssh.
 def --wrapped main [target, ...args]: nothing -> nothing {
@@ -24,12 +26,13 @@ def --wrapped main [target, ...args]: nothing -> nothing {
     let own_port = $config | where key == port | get 0.value
     let port = if $own_port == $SSH_DEFAULT_PORT { $PORT } else { $own_port }
 
-    knock-open {host: $host, knock: $KNOCK, port: ($port | into int)} $KNOCK_TRIES | ignore
+    knock {host: $host, knock: $KNOCK}
 
     let keys = [($REPO | path join configs secrets keys ssh/private.asc) ($nu.home-dir | path join .ssh id_ed25519_sk)]
         | where { secret-is-plaintext $in }
     let ids = $keys | each { [-i $in] } | flatten
     let only = if ($keys | is-empty) { [] } else { [-o IdentitiesOnly=yes] }
 
-    exec ssh -4 -p $port ...$ids ...$only $target ...$args
+    let connect = [-o $"ConnectTimeout=($CONNECT_TIMEOUT_S)" -o $"ConnectionAttempts=($CONNECT_TRIES)"]
+    exec ssh -4 -p $port ...$connect ...$ids ...$only $target ...$args
 }

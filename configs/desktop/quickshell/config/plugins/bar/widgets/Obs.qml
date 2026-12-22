@@ -1,15 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
-import Quickshell.Io
-import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
 
 BarWidget {
   id: root
-  property bool connected: false
-  property string errorText: ""
+  readonly property bool connected: ObsProcess.connected
+  readonly property string errorText: ObsProcess.errorText
   property bool streaming: false
   property bool streamReconnecting: false
   property bool recording: false
@@ -32,7 +29,6 @@ BarWidget {
   property int encoderTotal: 0
   property string scene: ""
   property var scenes: []
-  property var mutes: ({})
   property real prevStreamBytes: -1
   property real prevRecordBytes: -1
   property real prevSampleMs: 0
@@ -42,17 +38,15 @@ BarWidget {
   readonly property bool active: streaming || recording
   property bool virtualcam: false
   property bool replayBuffer: false
-  // any output that shows or keeps the screen: the censor and the idle inhibit follow it, not only live and rec
-  readonly property bool capturing: active || virtualcam || replayBuffer
   property var bitrateHist: []
   property var dropHist: []
-  readonly property color stateColor: (degraded || faulted) ? Colors.semantic.warn : (streaming ? Colors.semantic.live : (recording ? Colors.semantic.recording : Colors.muted))
+  readonly property color stateColor: (degraded || faulted) ? Colors.warn : (streaming ? Colors.live : (recording ? Colors.capturing : Colors.muted))
   // stateColor is a stroke colour at 3:1; labels take its text form
   readonly property color stateText: Colors.textFor(stateColor)
   readonly property real actionFillAlphaMax: Style.actionHotFillAlpha + Style.actionDangerFillAlpha
   // the state tokens conditioned for text: action labels on their own tint
-  readonly property color liveActionText: Colors.textOnFill(Colors.semantic.live, Util.alpha(Colors.semantic.live, actionFillAlphaMax))
-  readonly property color recordingActionText: Colors.textOnFill(Colors.semantic.recording, Util.alpha(Colors.semantic.recording, actionFillAlphaMax))
+  readonly property color liveActionText: Colors.textOnFill(Colors.live, Util.alpha(Colors.live, actionFillAlphaMax))
+  readonly property color recordingActionText: Colors.textOnFill(Colors.capturing, Util.alpha(Colors.capturing, actionFillAlphaMax))
   readonly property bool degraded: streamReconnecting || dropPct >= 1 || congestion >= 0.3
   readonly property bool faulted: obsSeen && !connected && errorText !== ""
   readonly property bool obsSeen: ObsProcess.running
@@ -92,33 +86,19 @@ BarWidget {
     prevSampleMs = 0
     scene = ""
     scenes = []
-    mutes = ({})
-    ObsProcess.connected = false
-    ObsProcess.outputActive = false
-    ObsProcess.inputVolumes = ({})
-    ObsProcess.inputMutes = ({})
   }
 
+  // the session as ObsProcess read it; the rates and histories are this widget's own
   function apply(payload) {
-    connected = payload.connected === true
-    errorText = String(payload.error || "")
-
-    if (!connected) {
+    if (payload.connected !== true) {
       clearSession()
       return
     }
 
-    if (!ObsProcess.connected) Quickshell.execDetached([ObsProcess.listenScript, "reconcile"])
     for (const key of flagKeys) root[key] = payload[key] === true
-    // outputActive before connected: the other order lifts the censor for a moment on every reconnect mid-stream
-    ObsProcess.outputActive = capturing
-    ObsProcess.connected = true
     for (const key of numberKeys) root[key] = Number(payload[key]) || 0
     scene = String(payload.scene || "")
     if (Util.isList(payload.scenes)) scenes = Array.from(payload.scenes)
-    if (payload.mutes && typeof payload.mutes === "object") mutes = payload.mutes
-    ObsProcess.inputMutes = mutes
-    ObsProcess.inputVolumes = (payload.volumes && typeof payload.volumes === "object") ? payload.volumes : ({})
     var sBytes = Number(payload.streamBytes) || 0
     var rBytes = recordBytes
     var nowMs = Date.now()
@@ -154,71 +134,20 @@ BarWidget {
     return Math.round(mul * 100) + "% " + (mul > 0 ? (20 * Math.log(mul) / Math.LN10).toFixed(1) : "-inf") + " dB"
   }
 
-  function setInputVolume(source, value) {
-    ObsProcess.inputVolumes = Util.mapSet(ObsProcess.inputVolumes, source, value)
-    send({ "cmd": "setInputVolume", "source": source, "volume": value })
-  }
-
-  function send(command) {
-    if (!statusProc.running) return
-    statusProc.write(JSON.stringify(command) + "\n")
-  }
-
   moduleName: "obs"
   barPriority: 35
 
   hoverPanel: true
 
-  // libobs asks the portal for an idle inhibit no backend here honours; the bar is always mapped, so it holds it
-  IdleInhibitor {
-    enabled: root.capturing
-    window: root.QsWindow.window
-  }
-
   hoverFill: true
   visible: connected || faulted
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
-  onObsSeenChanged: {
-    if (!obsSeen) {
-      connected = false
-      errorText = ""
-      clearSession()
-    }
-  }
+  Component.onCompleted: apply(ObsProcess.status)
 
-  Timer {
-    id: statusRestart
-    interval: 2000
-    onTriggered: statusProc.running = Qt.binding(() => root.obsSeen)
-  }
-
-  Process {
-    id: statusProc
-    running: root.obsSeen
-    onRunningChanged: if (!running && root.obsSeen) statusRestart.restart()
-    stdinEnabled: true
-    command: [Paths.barWidget("obs-status.nu")]
-
-    stdout: SplitParser {
-      onRead: function(line) {
-        if (!line) return
-        let payload
-        try {
-          payload = JSON.parse(line)
-        } catch (e) {
-          console.warn("obs-status: unparsable line:", line, e)
-          return
-        }
-        root.apply(payload)
-      }
-    }
-
-    stderr: SplitParser {
-      onRead: function(line) {
-        if (line) console.warn(line)
-      }
-    }
+  Connections {
+    target: ObsProcess
+    function onStatusRead(payload) { root.apply(payload) }
   }
 
   Row {
@@ -331,7 +260,7 @@ BarWidget {
         width: parent.width
         height: faultText.implicitHeight + Style.spacing.xs * 2
         visible: root.errorText !== ""
-        color: Util.alpha(Colors.semantic.warn, Style.tintFillAlpha)
+        color: Util.alpha(Colors.warn, Style.tintFillAlpha)
 
         Label {
           id: faultText
@@ -342,7 +271,7 @@ BarWidget {
           anchors.verticalCenter: parent.verticalCenter
           wrapMode: Text.Wrap
           text: root.errorText
-          color: Colors.textOnFill(Colors.warn, Util.alpha(Colors.semantic.warn, Style.tintFillAlpha))
+          color: Colors.textOnFill(Colors.warn, Util.alpha(Colors.warn, Style.tintFillAlpha))
           caption: true
         }
       }
@@ -364,7 +293,7 @@ BarWidget {
             foreground: root.streaming ? root.liveActionText : Colors.menu.text
             danger: root.streaming
             confirm: root.streaming
-            onClicked: root.send({ "cmd": "toggleStream" })
+            onClicked: ObsProcess.send({ "cmd": "toggleStream" })
           }
 
           ActionButton {
@@ -374,7 +303,7 @@ BarWidget {
             foreground: root.recording ? root.recordingActionText : Colors.menu.text
             danger: root.recording
             confirm: root.recording
-            onClicked: root.send({ "cmd": "toggleRecord" })
+            onClicked: ObsProcess.send({ "cmd": "toggleRecord" })
           }
 
           ActionButton {
@@ -382,7 +311,7 @@ BarWidget {
             iconText: root.recordPaused ? "\u{f040a}" : "\u{f03e4}" // md-play / md-pause
             text: root.recordPaused ? "Resume" : "Pause"
             foreground: root.recordPaused ? root.recordingActionText : Colors.menu.text
-            onClicked: if (root.recording) root.send({ "cmd": "toggleRecordPause" })
+            onClicked: if (root.recording) ObsProcess.send({ "cmd": "toggleRecordPause" })
           }
         }
 
@@ -410,7 +339,7 @@ BarWidget {
               text: modelData
               upper: false
               selected: modelData === root.scene
-              onClicked: if (!selected) root.send({ "cmd": "setScene", "scene": modelData })
+              onClicked: if (!selected) ObsProcess.send({ "cmd": "setScene", "scene": modelData })
             }
           }
         }
@@ -444,8 +373,8 @@ BarWidget {
             mutedGlyph: mic ? "\u{f036d}" : "\u{f075f}"
             readoutText: mul === undefined ? "--" : root.mulText(Number(mul) || 0)
             readoutWidest: "100% +00.0 dB"
-            onMoved: function(v) { root.setInputVolume(input.modelData, v) }
-            onMuteToggled: root.send({ "cmd": "toggleMute", "source": input.modelData })
+            onMoved: function(v) { ObsProcess.setInputVolume(input.modelData, v) }
+            onMuteToggled: ObsProcess.send({ "cmd": "toggleMute", "source": input.modelData })
           }
         }
 
@@ -489,7 +418,7 @@ BarWidget {
           values: root.dropHist
           minValue: 0
           maxValue: 0
-          color: Colors.semantic.warn
+          color: Colors.warn
         }
 
         PanelSeparator {}

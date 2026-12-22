@@ -1,12 +1,14 @@
 #!/usr/bin/env -S nu --no-config-file
 # Headless tiers side by side on scratch dirs, never the live session; a tier without its tools skips with a note.
 
-use mod.nu [BAR_WIDGETS]
-use test/qml-test.nu [qml-test-run]
+use mod.nu [BAR_WIDGETS POMODORO_OPTIONS PREFS_OPTIONS options]
+use test/qml-test.nu [qml-test-available qml-test-run session-run]
 use test/qml-cases.nu *
 use test/toggles-world.nu [toggles-run]
-use checks.nu [check checks-exit sandbox-dirs env-args stubs-save]
+use checks.nu [check checks-exit stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
+use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
+use ../../base/tlp/mod.nu [UPOWER_LEVELS]
 use config/plugins/bar/widgets/homelab-status.nu [auth-headers devices-from minecraft-from source-load]
 use config/plugins/bar/widgets/devices-status.nu [devices-order status-from syncthing-from]
 use config/plugins/bar/widgets/weather.nu [
@@ -27,6 +29,7 @@ const WEATHER = path self config/plugins/bar/widgets/weather.nu
 const ART_ACCENT = path self config/scripts/art-accent.nu
 const CAPTURE = path self config/scripts/capture.nu
 const REMINDER = path self config/scripts/reminder.nu
+const SCREENSHOT = path self ../hyprland/scripts/screenshot.nu
 const TEST_TIME_MAX = 25sec
 const MEDIA_WAIT_MAX = 60sec
 # test/media-driver.py's scenario groups, run side by side
@@ -145,13 +148,62 @@ def quote-problems [file: string, quote: record]: nothing -> list<string> {
     ] | compact | each { $"($file): ($in)" }
 }
 
+# A flat `name: ({ key: value, ... })` object literal in a QML file, each value one JSON scalar.
+def qml-object-read [file: path, name: string]: nothing -> record {
+    open $file | parse --regex ('(?s)\b' + $name + ': \(\{(?<body>.*?)\}\)') | first | get body
+        | lines | where not ($it | str trim | str starts-with "//") | str join " " | split row ","
+        | where ($it | str trim | is-not-empty) | parse --regex '^\s*(?<key>\w+):\s*(?<value>.+?)\s*$'
+        | reduce --fold {} {|row, out| $out | insert $row.key ($row.value | from json) }
+}
+
+# The defaults of the options behind `keys`, keyed like `keys`.
+def option-defaults [keys: record]: nothing -> record { $keys | update cells {|option| $options | get $option | get default } }
+
+# The fallbacks a missing generated json leaves are hand copies of the option defaults in mod.nu.
+# Util.qml's battery low and critical percents
+def battery-levels []: nothing -> record {
+    let util = open --raw ($TREE | path join Commons/Util.qml)
+    let level = {|name| $util | parse --regex ('property int battery' + $name + 'Percent: (?<value>\d+)') | get 0.value | into int }
+    {low: (do $level Low), critical: (do $level Critical)}
+}
+
+# Theme.qml's fx knobs that are options (quickshell's theme-config), keyed by the knob, their fallback each
+const THEME_FX_OPTIONS = {glowStrength: fx_glow, scanlineOpacity: fx_scanlines, matrixRain: fx_matrix_rain}
+
+def theme-fx-fallbacks []: nothing -> record {
+    open --raw ($TREE | path join Commons/Theme.qml) | parse --regex '"(?<key>\w+)": \["fx", (?<value>[-0-9.]+)'
+        | where key in $THEME_FX_OPTIONS | reduce --fold {} {|row, out| $out | insert $row.key ($row.value | into float) }
+}
+
+def fallback-default-checks []: nothing -> list<record> {
+    let prefs = qml-object-read ($TREE | path join Commons/Prefs.qml) defaults
+    let pomodoro = qml-object-read ($TREE | path join Commons/TimerState.qml) pomoConfigDefault
+    [
+        # a string property holds no null: an unset path is "" there
+        (check "Prefs.qml's defaults are the options' defaults" (option-defaults ($PREFS_OPTIONS | select ...($prefs | columns)) | update cells { default "" }) $prefs)
+        (check "TimerState.qml's pomoConfigDefault is the pomodoro defaults" (option-defaults $POMODORO_OPTIONS) $pomodoro)
+        (check "timezone-offsets.nu's ZONES_DEFAULT is clock_zones' default" $options.clock_zones.default $ZONES_DEFAULT)
+        (check "Util.qml's battery levels are base/tlp's UPOWER_LEVELS" ($UPOWER_LEVELS | select low critical) (battery-levels))
+        (check "Theme.qml's fx fallbacks are the fx options' defaults" (option-defaults $THEME_FX_OPTIONS | update cells { into float }) (theme-fx-fallbacks))
+    ]
+}
+
+# A toggle of more states than off and on is a choice in the settings window, which runs its `set <state>`.
+def toggle-set-missing []: nothing -> list<string> {
+    glob ($REPO | path join scripts toggles toggle-*.nu) | where {|f|
+        let text = open --raw $f
+        ($text | str contains "--states") and not ($text =~ 'def (--wrapped )?"main set"')
+    } | each { path basename } | sort
+}
+
 def static-checks []: nothing -> list<record> {
     let quotes = open ($WALLPAPERS | path join quotes.json) | items {|file, quote| quote-problems $file $quote } | flatten
     [
         (check "BAR_WIDGETS names exactly the bar widgets" (widget-names) ($BAR_WIDGETS | sort))
         (check "every translucent surface is in the quickshell-blur rule" [] (blur-missing))
         (check "every wallpaper quote is whole" [] $quotes)
-    ] ++ (keybinding-checks)
+        (check "every multi-state toggle takes set <state>" [] (toggle-set-missing))
+    ] ++ (keybinding-checks) ++ (fallback-default-checks)
 }
 
 const QML_SOURCES = [
@@ -205,6 +257,8 @@ def qml-units [root: path]: nothing -> list<record> {
         open --raw ($TREE | path join Commons Util.qml) | str replace --all --regex '(?m)^import Quickshell.*\n' '' | save ($module | path join Util.qml)
         "module utiltest\nsingleton Util 1.0 Util.qml\n" | save ($module | path join qmldir)
         cp ($TREE | path join Commons Palette.js) $module
+        let themes = glob ($THEMES | path join "*.json") | sort | each {|f| {name: ($f | path parse | get stem), spec: (open $f)} }
+        $".pragma library\nvar THEMES = ($themes | to json --raw);\n" | save ($module | path join Themes.js)
     }
 
     let failed = $run.output | lines | where $it =~ '^(FAIL!|\s+(Actual|Expected|Loc)\b)' | str trim
@@ -658,6 +712,68 @@ def capture-checks [root: path]: nothing -> list<record> {
     }
 }
 
+const SCREENSHOT_LOGGERS = [busctl uwsm-app satty]
+# hyprctl answers for one focused output, grim writes a one-byte image to its last argument, the toast prints its id
+# and then the button $TOAST_ANSWER names
+# its freeze, a hyprpicker that runs until killed; grim notes whether that freeze still held when it read the screen
+const SCREENSHOT_FREEZE = "sleep 31.7"
+const SCREENSHOT_STUBS = {
+    hyprctl: r#'case "$*" in
+  *layers*) echo '{"DP-1": {"levels": {"3": [{"namespace": "hyprpicker"}]}}}' ;;
+  *) echo '[{"name": "DP-1", "focused": true}]' ;;
+esac'#
+    hyprpicker: $"touch \"$XDG_RUNTIME_DIR/.hyprpicker_test\"; exec ($SCREENSHOT_FREEZE)"
+    slurp: 'echo "0,0 10x10"'
+    grim: 'pgrep -f "$FREEZE" > /dev/null && echo "grim frozen $*" >> "$LOG"; for last; do :; done; printf x > "$last"'
+    wl-copy: 'cat > /dev/null; echo "wl-copy $*" >> "$LOG"'
+    notify-send: 'echo "notify-send $*" >> "$LOG"; printf "42\n%s\n" "$TOAST_ANSWER"'
+}
+
+# screenshot.nu closes the toast before it before capturing, shows its own with the thumbnail and buttons, and runs the
+# button pressed; its toast file goes with its toast
+def screenshot-checks [root: path]: nothing -> list<record> {
+    let bin = $root | path join bin
+    let log = $root | path join calls.log
+    let run = $root | path join run
+    let home = $root | path join home
+    mkdir $run $home
+    stubs-logging $bin $SCREENSHOT_LOGGERS $log
+    stubs-save $bin $SCREENSHOT_STUBS --shebang "#!/bin/sh"
+    "7 1" | save ($run | path join screenshot-toast)
+
+    let env_test = {
+        PATH: ([$bin] ++ $env.PATH), HOME: $home, XDG_RUNTIME_DIR: $run, LOG: $log, FREEZE: $SCREENSHOT_FREEZE
+        XDG_CACHE_HOME: ($home | path join .cache)
+    }
+
+    with-env ($env_test | insert TOAST_ANSWER edit) {
+        let r = ^nu --no-config-file $SCREENSHOT output | complete
+        let calls = open --raw $log | lines
+        let shot = ls ($home | path join pictures screenshots) | get 0?.name | default ""
+        let toast = $calls | where $it starts-with "notify-send" | get 0? | default ""
+
+        [
+            (check "screenshot: saved and copied" [0 true true] [$r.exit_code ($shot != "") ("wl-copy --type image/png" in $calls)])
+            (check "screenshot: the toast before closed" true ($calls | any { $in ends-with "CloseNotification u 7" }))
+            (check "screenshot: toast with thumbnail, buttons and a click that opens" [true true true true] [
+                ($toast | str contains $"string:image-path:($shot)") ($toast | str contains "--action=edit=Edit")
+                ($toast | str contains "--action=open=Open") ($toast | str contains "lsck0-exec-argv:[\"xdg-open\"")
+            ])
+            (check "screenshot: Edit opens the editor on the file" true
+                ($"uwsm-app -- satty --filename ($shot) --output-filename ($shot)" in $calls))
+            (check "screenshot: toast file gone with its toast" false ($run | path join screenshot-toast | path exists))
+        ]
+    } | append (with-env ($env_test | insert TOAST_ANSWER "") {
+        let r = ^nu --no-config-file $SCREENSHOT region | complete
+        let frozen = open --raw $log | lines | where $it starts-with "grim frozen -g 0,0 10x10"
+        let left = ^pgrep -f $SCREENSHOT_FREEZE | complete
+        let buffers = glob ($run | path join ".hyprpicker_*") | length
+
+        [(check "screenshot: region read from the frozen frame, freeze ended, its buffers gone" [0 1 1 0]
+            [$r.exit_code ($frozen | length) $left.exit_code $buffers])]
+    })
+}
+
 const REMINDER_LOGGERS = [notify-send quickshell pw-play]
 
 const REMINDER_SYSTEMD_RUN = '#!/usr/bin/env -S nu --no-config-file
@@ -793,48 +909,40 @@ def reminder-scenario [root: path]: nothing -> nothing {
     }
 }
 
+const OBS_CONNECTS = 20
+
+# obs-websocket away: obs-connect spawns nothing, and a socket whose websocat failed leaves no stdin thread behind.
+def obs-checks [root: path]: nothing -> list<record> {
+    if (missing [websocat] | is-not-empty) { return (tier-skip obs "needs websocat") }
+    let port = port
+    let config = $root | path join obs-studio/plugin_config/obs-websocket/config.json
+    mkdir ($config | path dirname)
+    {server_enabled: true, server_port: $port} | save $config
+    let probe = $"use ($TREE | path join plugins/bar/widgets/obs-status.nu) [obs-connect socket-open]\n" + r#'
+        let before = ls /proc/self/task | length
+        let count = $env.OBS_CONNECTS | into int
+        let sockets = 1..$count | each { obs-connect } | compact
+        1..$count | each { socket-open ($env.OBS_PORT | into int); job recv --timeout 5sec } | ignore
+        sleep 200ms
+        {sockets: ($sockets | length), threads: ((ls /proc/self/task | length) - $before)} | to json -r'#
+    let got = with-env {XDG_CONFIG_HOME: $root, OBS_PORT: $port, OBS_CONNECTS: $OBS_CONNECTS} { ^nu --no-config-file -c $probe | complete }
+    let counts = try { $got.stdout | from json } catch { $got.stderr | str trim }
+    [(check $"obs: ($OBS_CONNECTS) connects to a closed port spawn nothing and leak no thread" {sockets: 0, threads: 0} $counts)]
+}
+
 def scripts-run [root: path]: nothing -> list<record> {
     let art = if (missing [magick] | is-empty) { art-accent-checks ($root | path join art) } else { tier-skip "art accent" "needs magick" }
     let capture = if (missing [task] | is-empty) { capture-checks ($root | path join capture) } else { tier-skip "capture" "needs task" }
-    $art ++ $capture ++ [(attempt "reminder: set, rename, cancel, fire, rearm" {|| reminder-scenario ($root | path join reminder) })]
+    $art ++ $capture ++ (screenshot-checks ($root | path join screenshot)) ++ (obs-checks ($root | path join obs)) ++ [(attempt "reminder: set, rename, cancel, fire, rearm" {|| reminder-scenario ($root | path join reminder) })]
 }
 
-# @RUN@: the session's runtime dir, gone with the test root; a killed bus never unlinks its socket file
-const DBUS_SESSION_CONF = '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
- "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig>
-  <type>session</type>
-  <listen>unix:dir=@RUN@</listen>
-  <auth>EXTERNAL</auth>
-  <policy context="default">
-    <allow send_destination="*"/>
-    <allow receive_sender="*"/>
-    <allow own="*"/>
-  </policy>
-</busconfig>
-'
 # QML trouble in a quickshell log: a type that failed, a binding that threw or could not land
 const QML_ERROR = '\bERROR\b|TypeError|ReferenceError|is not a type|Unable to assign|non-existent property|unavailable'
 # environment, not the shell: no pipewire offline
 const QML_ERROR_EXPECTED = 'pipewire context'
 # PrivacyIndicator binds Pipewire's nodes: without a pipewire context its subtypes fail to build (the live bar has one)
-const QML_ERROR_NO_PIPEWIRE = 'indicators/Camera\.qml\[\d+:\d+\]: PrivacyIndicator is not a type'
+const QML_ERROR_NO_PIPEWIRE = 'indicators/(Camera|Microphone|ScreenShare)\.qml\[\d+:\d+\]: PrivacyIndicator is not a type'
 const SESSION_TOOLS = [quickshell dbus-run-session unshare]
-
-def session-env [root: path]: nothing -> list<string> {
-    let paths = sandbox-dirs $root
-    $DBUS_SESSION_CONF | str replace "@RUN@" $paths.XDG_RUNTIME_DIR | save --force ($root | path join dbus.conf)
-
-    $paths | insert PATH ($env.PATH | str join ":") | insert LANG C.UTF-8 | insert QT_QPA_PLATFORM offscreen
-    | insert GIO_USE_VFS local | insert GVFS_DISABLE_FUSE 1 | env-args
-}
-
-# offscreen, offline, on a bus with no activatable services, every process gone with the first one's pid namespace
-def session-run [root: path, wait: duration, command: list<string>]: nothing -> record {
-    (^env -i ...(session-env $root) timeout ($wait / 1sec | into string)
-        unshare --user --map-current-user --net --pid --fork --kill-child
-        dbus-run-session $"--config-file=($root | path join dbus.conf)" -- ...$command) | complete
-}
 
 # QML errors in a log; PrivacyIndicator's only count while pipewire was there to bind
 def qml-errors [log: string]: nothing -> list<string> {
@@ -963,7 +1071,7 @@ def main [] {
     let tiers = [
         [name run];
         [static {|dir| static-checks }]
-        [qml {|dir| if (missing [qmltestrunner bash] | is-empty) { qml-units $dir } else { tier-skip qml "needs qmltestrunner and bash" } }]
+        [qml {|dir| if (qml-test-available) and (missing [bash] | is-empty) { qml-units $dir } else { tier-skip qml "needs Qt 6's qmltestrunner and bash" } }]
         [units {|dir| units $dir }]
         [scripts {|dir| scripts-run $dir }]
         [widgets {|dir| widgets-load $dir }]

@@ -3,7 +3,7 @@
 # loads system.nu from the user's checkout (-I <checkout>/scripts/lib) to unpack the first copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE nu-bin tmp-dir-run xdg path-swap files-under]
+use state.nu [dir-create SYSTEM_REPO SYSTEM_STATE nu-bin tmp-dir-run xdg path-swap files-under]
 use secrets.nu [secret-is-plaintext]
 use platform.nu [PLATFORM_REPO_LOCAL]
 use modules.nu [modules-discover modules-root-run imports-map]
@@ -11,6 +11,8 @@ use proc.nu [succeeds]
 
 const BOOTSTRAP = "bootstrap.sh"
 const SYSTEM_PATHS = [$BOOTSTRAP configs migrations platforms profiles scripts]
+# profiles/<name>.options.nuon: profile-load reads it, root never does
+const PROFILE_OPTIONS_PATH = '^profiles/[^/]+\.options\.nuon$'
 export const FINGERPRINT_VALUE = '[0-9A-F]{40}'
 export const ENTRY = "scripts/lib/system-apply.nu"
 export const SECRETS_PREFIX = "configs/secrets/"
@@ -95,8 +97,10 @@ def module-dir [f: string, modules: record]: nothing -> any {
     null
 }
 
-# Whether root runs f: anything outside a module under configs/ (scripts/ whole), and every file of a root-run module.
+# Whether root runs f: anything outside a module under configs/ (scripts/ whole) but a profile's option values, which
+# only the user layer reads, and every file of a root-run module.
 def root-runs [f: string, modules: record]: nothing -> bool {
+    if $f =~ $PROFILE_OPTIONS_PATH { return false }
     let dir = module-dir $f $modules
     $dir == null or ($modules | get $dir)
 }
@@ -219,7 +223,7 @@ export def system-unpack [copy: path, sha: string]: binary -> nothing {
     if not ($sha =~ '^[0-9a-f]{40}$') { error make {msg: $"($sha) is not a commit sha"} }
     let next = $"($copy).new"
     rm --recursive --force $next
-    mkdir $next
+    dir-create $next
     ^chmod 700 $next
     $in | ^tar -x --no-same-owner --no-same-permissions -C $next -f -
     if not ($next | path join $ENTRY | path exists) { error make {msg: $"the archive holds no ($ENTRY)"} }

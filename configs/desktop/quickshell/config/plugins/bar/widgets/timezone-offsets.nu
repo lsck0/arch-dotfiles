@@ -3,8 +3,8 @@
 const HERE = path self | path expand | path dirname
 use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now prefs-load]
 
-# clock_zones in mod.nu, through prefs.json; a missing file keeps these
-const ZONES_DEFAULT = [
+# clock_zones in mod.nu, through prefs.json; a missing file keeps these (desktop.test.nu holds them to the default)
+export const ZONES_DEFAULT = [
     "NA West=America/Los_Angeles" "NA Central=America/Chicago" "NA East=America/New_York" "UK=Europe/London"
     "Central EU=Europe/Berlin" "NZ=Pacific/Auckland" "JP=Asia/Tokyo"
 ]

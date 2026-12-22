@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = bruno-bin
+
+[Action]
+Description = Dropping group and world write from /opt/Bruno, its binary is root's 0777 as unpacked
+When = PostTransaction
+Exec = /usr/bin/chmod -R go-w /opt/Bruno

@@ -4,19 +4,24 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 
 - `config/shell.qml`: one `Bar` per screen, loads `plugins/Plugins.js` (summon ids), owns the `shell` and `discord` IPC
   targets; every other target lives in the plugin or `Commons/` singleton it drives.
-- `plugins/<feature>/`, `Commons/` (singletons: palette, style, audio, tasks, timers, calendar, notes), `Ui/` (shared
-  widgets), `scripts/`, `services/` (`AppLibrary`, `AppSearch`), `shaders/` (baked by `restart.nu prepare`), `sounds/`.
-  The QML test harness is `../test/qml-test.nu`, outside the installed tree.
+- `plugins/<feature>/`, `Commons/` (singletons: palette, style, audio, battery, tasks, timers, calendar, notes), `Ui/`
+  (shared widgets), `scripts/`, `services/` (`AppLibrary`, `AppSearch`), `shaders/` (baked by `restart.nu prepare`),
+  `sounds/`. The QML test harness is `../test/qml-test.nu`, outside the installed tree.
 - `scripts/` holds helpers the plugins call by path. Only those a keybind, skill or terminal runs are on PATH, as
   `qs-<name>` (`link-commands --prefix` in `mod.nu`). `scripts/lib/shell.nu` holds their action notification, bounded
   IPC call, atomic state write, JSON progress lines, timer epochs and the checkout (`dotfiles-repo`);
   `Util.actionNotify` is the QML side of the notification.
 - IPC: `quickshell ipc -p ~/.config/quickshell show` lists every target; panels open with
   `quickshell ipc call shell summon <id> <json>` (`{}` without a payload; the argument is required) or
-  `quickshell ipc call bar open <panel>`.
+  `quickshell ipc call bar open <panel>`. A function that acts answers `ok` or why it did not (unknown id, bad payload,
+  bad value, client not running); callers match `ok` alone.
 - Settings window (`plugins/settings/`): a UI over `dot set --json` and `dot status --json`; MACHINE (the platform
   file's keys, `fixed` ones read only), quick toggles (led by an open block: the keybind list, wallpaper and theme
-  pickers, found by search too), system, then every module's options. `desktop.test.nu` covers `Schema.js`.
+  pickers, found by search too), appearance (every module's `group: appearance` options, kept out of their own
+  sections), system, then every module's options, desktop's group first, a group's enable-only modules folded into one
+  `modules` section. A user option's tag names its layer (this machine, everywhere; CTRL+T flips it), a multi-state
+  toggle is a choice run through its `set <state>`, `editor: monitors` gives the monitors option a field row per hyprctl
+  output. `desktop.test.nu` covers `Schema.js`.
 - Bar tray: pinned icons, then the drawer; unpinned icons past its cap and hidden ones fold into one `+N` slot that
   opens the manage popup, so a hidden icon can always come back.
 - Options in `mod.nu` reach the shell as generated json beside the tree (`bar.json` the bar layout, `pomodoro.json`, and
@@ -28,13 +33,18 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 One look for every surface; the shared component owns it, a caller never restyles one.
 
 - Material: colors from `Colors.qml`/`Theme.qml` tokens only; `Ui/GlassCard.qml` the one card, `Ui/Scrim.qml` the dim
-  behind every overlay; `HudFrame` corners mark only a card's outline or the cursor row, never static content. Text is
-  never faded with `opacity`: dim is `Colors.textDim`.
+  behind every overlay, one at a time: an overlay opening dismisses the open one (`Overlays`), a `stacked` one (the
+  polkit prompt) rises above it; `HudFrame` corners mark only a card's outline or the cursor row, never static content.
+  Text is never faded with `opacity`: dim is `Colors.textDim`.
+- State colours are one scale from palette.nu's `SEMANTIC_HUES`: `Colors.ok`, `warn`, `severe`, `urgent`, plus `live`
+  (on air) and `capturing` (a recording), each with a `*Text` form. An armed confirm is `warn`, mute is `textDim` with
+  the slashed glyph, accent marks only focus and selection, a normal reading is plain text. A value tinted warn or worse
+  also carries `Colors.alertMark` (` !`); `StatRow`, `MetricRow` and the bar's stats add it from their tint.
 - Casing belongs to the component, sources are written in sentence case: titles, section headers, field labels and
   actions (buttons, chips, menu rows) render UPPERCASE; values and states stay lowercase (`sleeping`, `online`, `[on]`),
   acronyms and names keep theirs (Wi-Fi, NVMe), so a chip holding a name (a player, scene, device, app action) does too.
   A unit never sits inside uppercased text: it goes in the mixed-case `suffix` of `HudTitle` or `PanelSectionHeader`.
-- Brackets: accent bold `[KEY]` means a key, only in `KeyHints`; tags (`[default]`, `[relink]`) are plain
+- Brackets: accent bold `[KEY]` means a key, only in `KeyHints`; tags (`[detected]`, `[everywhere]`) are plain
   `Colors.textDim`; `[on]`/`[off]` are a toggle's value; a title's count is `[n]` or `[i/n]`.
 - Separators: `::` adds a qualifier, never "or"; `/` joins alternatives and parts of one total unspaced (`3/3`,
   `15.4/31G`), `/` two separate readings; `--` unknown.
@@ -49,8 +59,9 @@ One look for every surface; the shared component owns it, a caller never restyle
   sections, zero readings and one-point sparklines hide, a long list caps with a `PanelRow` expand row
   (`trailing: "+N"`), about 1000 logical px a panel.
 - Launcher prefixes: `=` calc, `>` run, `@` windows, `?` keys, `:` clipboard, and the capture modes `+` task, `!`
-  reminder, `#` note (through `scripts/capture.nu`); `appsearch openWith '<text>'` opens it on a mode (SUPER+i,
-  SUPER+SHIFT+i for `!`).
+  reminder, `#` note (through `scripts/capture.nu`), `*` screen (hyprland's `screenshot.nu` and `record.nu`, each row's
+  line and keys read from its binds, run once the card has faded out); `appsearch openWith '<text>'` opens it on a mode
+  (SUPER+i, SUPER+SHIFT+i for `!`).
 - Reminders (`scripts/reminder.nu`): transient wall-clock timers plus one record each in
   `$XDG_STATE_HOME/quickshell/reminders`, which `quickshell-reminders-rearm.service` re-arms after a reboot or logout.
 - The tree (`config/`, paths above relative to it) is a managed copy: edit the repo, `dot apply desktop/quickshell`;

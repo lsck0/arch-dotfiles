@@ -37,6 +37,7 @@ export def system [cfg: record] {
     [
         (dropin python3-validity.service services/override.conf --then (unit-restart python3-validity.service --if-running))
         (dropin open-fprintd-resume.service services/open-fprintd-resume.conf)
+        (dropin open-fprintd.service services/open-fprintd.conf --then (unit-restart open-fprintd.service --if-running))
         (file-render config/60-python-validity.rules $"($UDEV_RULES_DIR)/60-python-validity.rules"
             {MATCHES: (validity-udev-matches)} --then (udev-reload))
         ($VALIDITY_UNITS | each { unit-enable $in })

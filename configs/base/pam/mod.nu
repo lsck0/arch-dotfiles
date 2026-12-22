@@ -7,7 +7,7 @@ export const meta = {packages: {pacman: [pam-u2f pamtester sudo]}, volatile: tru
 export const options = {
     fido_origin: {
         type: string
-        # base/yubikey enrolls every key for this origin (its PAM_ORIGIN), so one mapping works on every machine
+        # base/yubikey enrolls every key for this origin (it reads this option), so one mapping works on every machine
         default: "pam://lsck0"
         doc: "FIDO2 origin and appid every enrolled key's mapping was made for (pamu2fcfg -o)"
         label: "U2F origin"
@@ -146,7 +146,7 @@ export def sudo-stack [u2f: string, line: string, fprint: string]: nothing -> no
     let after = sudo-lines $before ($u2f == "true") $line ($fprint == "true")
     if $after == $before or not ($after | any { $in =~ system-auth }) { return }
 
-    if not ($"($SUDO).pre-auth.bak" | path exists) { ^cp -a $SUDO $"($SUDO).pre-auth.bak" }
+    preserve-once $SUDO
     $after | to text | save --force $SUDO
 }
 

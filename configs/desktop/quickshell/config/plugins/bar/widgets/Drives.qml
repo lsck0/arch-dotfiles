@@ -30,13 +30,26 @@ BarWidget {
 
   function refresh() { listProc.run() }
 
-  // drives.nu mount|unmount <volume>, eject <drive>
-  function act(verb, device) {
+  // the locked volume whose passphrase line is open, one at a time
+  property string unlockDevice: ""
+
+  // drives.nu mount|unmount|unlock <volume>, eject <drive>; input goes to its stdin, unlock's passphrase
+  function act(verb, device, input) {
     if (actionProc.running) return
     actionDevice = device
     actionErrors = Util.mapWithout(actionErrors, device)
     actionProc.command = [Paths.barWidget("drives.nu"), verb, device]
+    actionProc.stdinEnabled = input !== undefined
     actionProc.running = true
+    if (input === undefined) return
+    actionProc.write(input + "\n")
+    actionProc.stdinEnabled = false
+  }
+
+  function unlock(device, passphrase) {
+    if (passphrase === "") return
+    unlockDevice = ""
+    act("unlock", device, passphrase)
   }
 
   function openInFileManager(mountpoint) {
@@ -149,7 +162,6 @@ BarWidget {
               readonly property bool busy: root.busyDevice === modelData.path
               width: drive.width
               spacing: Style.spacing.xxs
-              opacity: busy ? Style.emphasis.dim : 1
 
               StatRow {
                 label: root.volumeTitle(volume.modelData)
@@ -168,6 +180,38 @@ BarWidget {
                 visible: !volume.modelData.locked
                 text: volume.busy ? (volume.mounted ? "Unmounting" : "Mounting") : (volume.mounted ? "Unmount" : "Mount")
                 onClicked: root.act(volume.mounted ? "unmount" : "mount", volume.modelData.path)
+              }
+              DriveButton {
+                visible: volume.modelData.locked && root.unlockDevice !== volume.modelData.path
+                text: volume.busy ? "Unlocking" : "Unlock"
+                onClicked: {
+                  root.unlockDevice = volume.modelData.path
+                  Qt.callLater(passphraseInput.forceActiveFocus)
+                }
+              }
+              Row {
+                visible: volume.modelData.locked && root.unlockDevice === volume.modelData.path
+                width: parent.width
+                spacing: Style.spacing.xs
+
+                TextField {
+                  id: passphraseInput
+                  width: parent.width - unlockButton.width - parent.spacing
+                  password: true
+                  placeholderText: "passphrase"
+                  onAccepted: submit()
+                  Keys.onEscapePressed: { text = ""; root.unlockDevice = "" }
+                  function submit() {
+                    root.unlock(volume.modelData.path, text)
+                    text = ""
+                  }
+                }
+                DriveButton {
+                  id: unlockButton
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "Unlock"
+                  onClicked: passphraseInput.submit()
+                }
               }
               ActionError { device: volume.modelData.path }
             }

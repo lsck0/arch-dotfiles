@@ -1,4 +1,5 @@
 use module.nu *
+use ../../core/wallust/scripts/palette.nu [condition-bg palette-rgb readable-on rgb-to-hex wal-colors-file]
 
 export const meta = {packages: {pacman: [lib32-mangohud mangohud socat]}}
 
@@ -22,9 +23,36 @@ export const options = {
     }
 }
 
+# the overlay's colour keys and the palette slot each takes, as MangoHud's stock colours pick them
+const COLOR_SLOTS = {
+    gpu_color: c2, cpu_color: c4, vram_color: c5, ram_color: c5, engine_color: c1, io_color: c6, frametime_color: c2
+    wine_color: c1
+}
+
+# The colour lines, readable on the palette's background; none without a palette, so MangoHud keeps its own.
+def colors-text []: nothing -> string {
+    # link runs before a fresh install's first theme: no colors.json yet is that quiet state, not a read error
+    if not (wal-colors-file | path exists) { return "" }
+    let p = palette-rgb mangohud
+    if $p == null { return "" }
+    let bg = $p.bg | condition-bg
+    let accents = $COLOR_SLOTS | items {|key, slot| $"($key)=($p | get $slot | readable-on $bg | rgb-to-hex)" }
+    [$"background_color=($bg | rgb-to-hex)" $"text_color=($p.fg | readable-on $bg | rgb-to-hex)" ...$accents] | str join "\n"
+}
+
+# Read at each game start, so a theme switch reaches the next one.
+def config [cfg: record]: nothing -> record {
+    let values = {FONT_SIZE: $cfg.font_size, POSITION: $cfg.position, COLORS: (colors-text)}
+    file-render config/MangoHud.conf (xdg config MangoHud MangoHud.conf) $values --generated
+}
+
 export def link [cfg: record] {
     [
-        (file-render config/MangoHud.conf (xdg config MangoHud MangoHud.conf) {FONT_SIZE: $cfg.font_size, POSITION: $cfg.position})
+        (config $cfg)
         (link-commands scripts/mangohud-toggle.nu)
     ]
+}
+
+export def theme [cfg: record, wallpaper: string] {
+    [(config $cfg)]
 }

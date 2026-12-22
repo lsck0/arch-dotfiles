@@ -13,7 +13,6 @@ Item {
   property real bracketInset: 0
   property color bracketColor: Colors.accent
   property bool scanlines: true
-  property bool flicker: false
 
   DockShape {
     id: shape
@@ -25,7 +24,7 @@ Item {
     x: shape.sideInset
     width: parent.width - shape.sideInset * 2
     height: parent.height
-    Scanlines { shown: root.scanlines; flicker: root.flicker }
+    Scanlines { shown: root.scanlines }
   }
 
   Item {

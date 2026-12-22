@@ -41,6 +41,10 @@ Item {
       property bool dndByShare: false
       // the bell's news are entries newer than this: the history panel was last closed then
       property double historySeenMs: 0
+      // a dnd the user set for a while ends then (epoch ms); 0 holds until switched off
+      property double dndUntilMs: 0
+      // apps whose toasts go straight to history, as under dnd, by the name the card shows
+      property var mutedApps: []
     }
   }
 
@@ -55,6 +59,8 @@ Item {
 
   readonly property alias doNotDisturb: settings.dnd
   readonly property alias historySeenMs: settings.historySeenMs
+  readonly property alias dndUntilMs: settings.dndUntilMs
+  readonly property alias mutedApps: settings.mutedApps
   // what holds it on when it was not the user
   readonly property string dndSource: settings.dndByObs ? "OBS" : settings.dndByShare ? "screen share" : "" // qmllint disable unqualified
   // the bar, OBS and a share change it here, not through toggle-dnd.nu: its readers (settings) still hear of it
@@ -67,7 +73,38 @@ Item {
   function setDoNotDisturb(value) {
     settings.dndByObs = false // qmllint disable unqualified
     settings.dndByShare = false // qmllint disable unqualified
+    settings.dndUntilMs = 0 // qmllint disable unqualified
     settings.dnd = !!value // qmllint disable unqualified
+  }
+
+  // dnd on until untilMs, as the panel's duration chips set it
+  function setDoNotDisturbUntil(untilMs) {
+    setDoNotDisturb(true)
+    settings.dndUntilMs = untilMs // qmllint disable unqualified
+  }
+
+  // a timer's clock stops in suspend: checked each minute against the wall clock, a wake ends an overdue dnd
+  readonly property int dndCheckMs: 60000
+
+  function dndCheckIn() { return Math.max(1000, Math.min(dndCheckMs, dndUntilMs - Date.now())) }
+
+  Timer {
+    running: service.doNotDisturb && service.dndUntilMs > 0
+    repeat: true
+    onRunningChanged: if (running) interval = service.dndCheckIn()
+
+    onTriggered: {
+      if (Date.now() >= service.dndUntilMs) service.setDoNotDisturb(false)
+      else interval = service.dndCheckIn()
+    }
+  }
+
+  function appMuted(app) { return settings.mutedApps.indexOf(app) >= 0 } // qmllint disable unqualified
+
+  function setAppMuted(app, muted) {
+    if (!app || appMuted(app) === muted) return
+    var apps = settings.mutedApps.filter(a => a !== app) // qmllint disable unqualified
+    settings.mutedApps = muted ? apps.concat([app]) : apps // qmllint disable unqualified
   }
 
   // OBS and a share hold dnd together: held by one already, the other joins the hold, so the first to end leaves it on;
@@ -264,7 +301,7 @@ Item {
       Qt.callLater(function() { service.closePopupsByOriginalId(originalId) })
     })
 
-    if (service.doNotDisturb && !NotificationLogic.shouldBypassDnd(notification)) {
+    if ((service.doNotDisturb || appMuted(snapshot.app)) && !NotificationLogic.shouldBypassDnd(notification)) {
       if (isEphemeral(notification)) releaseSilenced(notification, originalId)
       else writeSilenced(notification, snapshot)
       return
@@ -737,8 +774,12 @@ Item {
   IpcHandler {
     target: "notifications"
 
+    // the new state, on or off, as isDnd answers it
     function setDnd(value: string): string {
-      service.setDoNotDisturb(["true", "1", "on", "yes"].indexOf(String(value || "").toLowerCase()) >= 0)
+      var word = String(value).toLowerCase()
+      var on = ["true", "1", "on", "yes"].indexOf(word) >= 0
+      if (!on && ["false", "0", "off", "no"].indexOf(word) < 0) return "bad value " + JSON.stringify(value) + ", want on or off"
+      service.setDoNotDisturb(on)
       return isDnd()
     }
 
@@ -811,20 +852,25 @@ Item {
     onTriggered: if (popupModel.count === 0) service.popupScreen = null
   }
 
-  // what a toast folds under: its app, except a critical one, which is a group of its own and so always shows
-  function rowGroup(i) {
-    var row = i >= 0 && i < popupModel.count ? popupModel.get(i) : null
-    if (!row) return ""
-    return row.urgency === NotificationLogic.URGENCY_CRITICAL ? "\n" + i : String(row.app || "")
+  // every row's toast size and the count past the cap (NotificationLogic.toastLayout)
+  readonly property var toastLayout: {
+    void service.popupRevision
+    var rows = []
+    for (let i = 0; i < popupModel.count; i++) {
+      let row = popupModel.get(i)
+      rows.push({ app: row.app, urgency: row.urgency })
+    }
+    return NotificationLogic.toastLayout(rows, NotificationLogic.TOAST_COUNT_MAX)
   }
 
   function groupSizeAt(i) {
-    var group = rowGroup(i)
-    if (!group) return 1
-    if (i > 0 && rowGroup(i - 1) === group) return 0
-    var n = 1
-    while (rowGroup(i + n) === group) n++
-    return n
+    var size = service.toastLayout.sizes[i]
+    return size === undefined ? 1 : size
+  }
+
+  // the rows past the cap wait in the history panel
+  function openHistory() {
+    if (service.popupBar) service.popupBar.panelClick("notifications")
   }
 
   function actionsFor(originalId, timestamp) {
@@ -892,6 +938,25 @@ Item {
         // the whole column holds while the pointer is on it, so no toast expires and shifts another under a click
         HoverHandler { id: stackHover }
 
+        footer: Item {
+          width: popupList.width
+          height: visible ? moreRow.height : 0
+          visible: popupWindow.active && service.toastLayout.hidden > 0
+
+          GlassCard {
+            anchors.fill: parent
+            scanlines: false
+          }
+
+          PanelRow {
+            id: moreRow
+            width: parent.width
+            label: "More"
+            trailing: "+" + service.toastLayout.hidden
+            onActivated: service.openHistory()
+          }
+        }
+
         delegate: Item {
           id: cardSlot
           required property int index
@@ -906,7 +971,7 @@ Item {
           required property double expireTimeout
           required property double timestamp
 
-          readonly property int groupSize: { void service.popupRevision; return index >= 0 ? service.groupSizeAt(index) : 1 }
+          readonly property int groupSize: index >= 0 ? service.groupSizeAt(index) : 1
           readonly property bool folded: groupSize === 0
 
           width: popupList.width

@@ -90,8 +90,10 @@ def "main scan" [--rescan] {
         | print
 }
 
-def "main connect" [ssid: string] {
+# --wrapped: a typed main evals an ssid like `--x=(cmd)` after `--` as nu code; the caller ends the flags with `--`
+def --wrapped "main connect" [...words] {
     let input = $in | default "" | lines
+    let ssid = $words | skip (if ($words | get --optional 0) == "--" { 1 } else { 0 }) | get 0 | into string
     let typed = $input | get 0? | default ""
     let identity = $input | get 1? | default "" | str trim
     if $identity != "" { return (connect-enterprise $ssid $identity $typed) }

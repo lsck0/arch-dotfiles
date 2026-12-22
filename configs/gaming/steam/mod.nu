@@ -1,7 +1,7 @@
 use module.nu *
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/steam-launch-options.nu [LAUNCH_OPTIONS_DEFAULT launch-options-fingerprint steam-open steam-root wanted-file]
-use scripts/steam-bootstrap.nu [MILLENNIUM_LIB bootstrap-pending]
+use scripts/steam-bootstrap.nu [bootstrap-pending]
 
 # lib32-vulkan-radeon: vulkan for steam's and proton's 32-bit games on amd
 export const meta = {
@@ -38,17 +38,12 @@ export def launch-options []: nothing -> nothing {
 def theme-dir []: nothing -> path { steam-root | path join millennium themes cyberpunk }
 
 export def link [cfg: record] {
-    let steam = steam-root
     let theme = theme-dir
-    let xtst = try { ^readlink ($steam | path join steamrt64 libXtst.so.6) | str trim } catch { "" }
-    let linked = $xtst | str starts-with $"/run/host($MILLENNIUM_LIB)/"
     # off: the links into millennium go, so this login's steam starts the stock client
     let bootstrap = [nu --no-config-file scripts/steam-bootstrap.nu] ++ (if $cfg.millennium { [] } else { [--no-millennium] })
 
     [
-        (desktop-override steam.desktop {
-            $in | str replace --all "/usr/bin/steam" ($env.PWD | path join scripts steam-launch.nu)
-        })
+        (desktop-exec steam.desktop /usr/bin/steam --command ($env.PWD | path join scripts steam-launch.nu))
         (if $cfg.millennium {
             [
                 (files-into $theme ...(glob config/themes/cyberpunk/*))
@@ -58,7 +53,8 @@ export def link [cfg: record] {
         (if $cfg.launch_options != $LAUNCH_OPTIONS_DEFAULT { file-text (wanted-file) $cfg.launch_options })
         (link-commands scripts/steam-launch-options.nu)
         (step launch-options --key (launch-options-fingerprint $cfg.launch_options))
-        (if $cfg.millennium and not $linked {
+        # a client update can reset the links at any time, so the hook stays while millennium is on
+        (if $cfg.millennium {
             let installed = "%h/.local/share/Steam/package/steam_client_ubuntu12.installed"
             user-hook steam-bootstrap scripts/steam-bootstrap.nu --no-brake --watch [$installed]
         })

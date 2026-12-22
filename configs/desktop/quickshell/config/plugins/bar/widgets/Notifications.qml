@@ -18,6 +18,10 @@ BarWidget {
   // what switched it on when it was not the user: "OBS", "screen share", else ""
   readonly property string dndSource: service && service.dndSource ? service.dndSource : ""
   readonly property var history: service ? service.history : []
+  readonly property double dndUntilMs: service ? service.dndUntilMs : 0
+  readonly property var mutedApps: service ? service.mutedApps : []
+  // the second duration chip: dnd until this hour, today while it is still ahead, else tomorrow
+  readonly property int dndMorningHour: 8
   readonly property double seenMs: service ? service.historySeenMs : 0
   readonly property int unseenCount: history.filter(function(e) { return (e.timestamp || 0) > root.seenMs }).length
 
@@ -67,6 +71,17 @@ BarWidget {
     if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
+  function nextMorning() {
+    var now = new Date()
+    var at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), root.dndMorningHour)
+    if (at <= now) at.setDate(at.getDate() + 1)
+    return at
+  }
+
+  function dndUntil(at) { if (root.service) root.service.setDoNotDisturbUntil(at.getTime()) }
+
+  function timeText(ms) { return Qt.formatTime(new Date(ms), Util.timeFormat) }
+
   BarIconButton {
     id: button
     anchors.fill: parent
@@ -109,10 +124,52 @@ BarWidget {
       PanelRow {
         width: parent.width
         label: "Do not disturb"
-        trailing: root.dndOn && root.dndSource !== "" ? "on :: " + root.dndSource : ""
+        trailing: !root.dndOn ? "" : root.dndSource !== "" ? "on :: " + root.dndSource
+          : root.dndUntilMs > 0 ? "on :: until " + root.timeText(root.dndUntilMs) : ""
         stateMarker: true
         on: root.dndOn
         onActivated: root.toggleDnd()
+      }
+
+      Row {
+        spacing: Style.spacing.xs
+
+        Button {
+          variant: "chip"
+          focusable: true
+          text: "For"
+          suffix: " 1h"
+          onClicked: root.dndUntil(new Date(Date.now() + 60 * 60 * 1000))
+        }
+
+        Button {
+          variant: "chip"
+          focusable: true
+          text: "Until"
+          suffix: " " + root.timeText(root.nextMorning().getTime())
+          onClicked: root.dndUntil(root.nextMorning())
+        }
+      }
+
+      Column {
+        width: parent.width
+        visible: root.mutedApps.length > 0
+        spacing: Style.spacing.xs
+
+        PanelSubHeader { text: "Muted"; suffix: "[" + root.mutedApps.length + "]" }
+
+        Repeater {
+          model: root.mutedApps
+
+          PanelRow {
+            required property string modelData
+            width: parent.width
+            upper: false
+            label: modelData
+            trailing: "unmute"
+            onActivated: if (root.service) root.service.setAppMuted(modelData, false)
+          }
+        }
       }
 
       PanelSeparator {}
@@ -138,7 +195,6 @@ BarWidget {
           variant: "chip"
           focusable: true
           confirm: panel.shown
-          danger: armed
           text: "Clear"
           onArmedChanged: if (armed) forceActiveFocus()
 
@@ -190,10 +246,12 @@ BarWidget {
             glyph: entry.modelData.glyph || ""
             urgency: entry.modelData.urgency !== undefined ? entry.modelData.urgency : 1
             timestamp: entry.modelData.timestamp || 0
+            appMuted: root.mutedApps.indexOf(app) >= 0
 
             Keys.onSpacePressed: if (entry.bodyLong) entry.toggleExpanded()
             onCardClicked: root.openEntry(entry.modelData)
             onCloseRequested: if (root.service) root.service.removeEntry(entry.modelData.originalId || 0, entry.modelData.timestamp || 0)
+            onMuteRequested: if (root.service) root.service.setAppMuted(app, !appMuted)
           }
 
           Button {

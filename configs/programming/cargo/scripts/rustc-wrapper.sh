@@ -15,5 +15,8 @@ if [ -z "$up" ]; then
     printf '%s' "$up" > "$cache"
 fi
 
+# the server on a socket only this login reaches, never its default 127.0.0.1 port; base/xdg's app-dirs.conf, same path
+SCCACHE_SERVER_UDS="${SCCACHE_SERVER_UDS:-${XDG_RUNTIME_DIR:-$HOME/.cache}/sccache.sock}"
+export SCCACHE_SERVER_UDS
 if [ "$up" = yes ]; then exec sccache "$@"; fi
 exec "$@"

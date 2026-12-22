@@ -1,7 +1,7 @@
 # preserved/, the ~/sync write guard and the one tty question.
 
 use log.nu *
-use state.nu [state-dir path-kind clock-now]
+use state.nu [dir-create state-dir path-kind clock-now]
 
 const STAMP = '\.(\d{14})(\.\d+)?$'
 const STAMP_FORMAT = "%Y%m%d%H%M%S"
@@ -33,7 +33,7 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
         $dest = $"($base).($n)"
     }
 
-    mkdir ($dest | path dirname)
+    dir-create ($dest | path dirname)
 
     if $copy {
         let tmp = $"($dest).dot-new.($nu.pid)"
@@ -68,6 +68,11 @@ export def preserve-copies [path: path]: nothing -> list<string> {
     # listed, never globbed: a path with [ ] * ? { would match nothing
     ls --all --full-paths $dir | where type != dir | get name
     | where ($it | str starts-with $"($base).") and ($it | str substring ($base | str length).. | $in =~ $"^($STAMP)") | sort
+}
+
+# The original of a file dot edits in place, copied under preserved/ the first time only.
+export def preserve-once [path: path]: nothing -> nothing {
+    if (path-kind $path) != "" and (preserve-copies $path | is-empty) { preserve-aside --copy $path | ignore }
 }
 
 # Every preserved copy with its stamp, read from the name since mv keeps the original mtime.

@@ -1,6 +1,8 @@
 config-file=?@CACHE@/wal/ghostty.conf
 config-file=?@CONFIG@/dotfiles/ghostty-style.conf
 config-file=?@CACHE@/ghostty-powersave.conf
+# toggle-glass.nu: solid, or the glass lifted in power saver
+config-file=?@STATE@/toggles/ghostty-glass.conf
 config-file=?@CONFIG@/dotfiles/ghostty-env.conf
 config-file=?@CONFIG@/dotfiles/ghostty-font.conf
 

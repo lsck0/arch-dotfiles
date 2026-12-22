@@ -1,5 +1,7 @@
 #version 300 es
 // @label Vivid
+// @doc More saturation and vibrance than the display matrix can give
+// @cost scanout
 
 precision highp float;
 in vec2 v_texcoord;

@@ -4,6 +4,7 @@
 use std/assert
 use mod.nu [passwd-human-logins sudo-lines system-auth-lines u2f-line]
 
+const FPRINT_SERVICE = path self config/quickshell-lock-fprint
 const STOCK = ["#%PAM-1.0" "" "auth\t\tinclude\t\tsystem-auth" "account\t\tinclude\t\tsystem-auth" "session\t\tinclude\t\tsystem-auth"]
 
 # The module each auth line loads (an include as include:<target>), in stack order.
@@ -56,9 +57,22 @@ def logins-cases [] {
     assert equal (passwd-human-logins "") [] "an empty passwd has logins"
 }
 
+# The lock's finger service: a timed-out round is a plain failure, not an error, and only pam_fprintd's success passes.
+def fprint-service-cases [] {
+    let auth = open --raw $FPRINT_SERVICE | lines | where $it =~ '^auth\s'
+    let finger = $auth | first
+
+    assert ($finger =~ 'pam_fprintd[.]so') $"the finger line is ($finger)"
+    for control in [success=done authinfo_unavail=ignore default=die] {
+        assert ($finger | str contains $control) $"the finger line lacks ($control)"
+    }
+    assert (($auth | last) =~ '^auth\s+requisite\s+pam_deny[.]so$') "the finger service does not end on pam_deny"
+}
+
 def main [] {
     homed-cases
     logins-cases
+    fprint-service-cases
 
     let line = u2f-line "pam://lsck0"
     let older = $STOCK | insert 2 "auth       sufficient pam_u2f.so cue origin=pam://old appid=pam://old"

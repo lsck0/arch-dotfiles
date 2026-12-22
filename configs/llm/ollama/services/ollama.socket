@@ -5,7 +5,7 @@ Description=On-demand listening socket for ollama
 StartLimitIntervalSec=0
 
 [Socket]
-ListenStream=127.0.0.1:11434
+ListenStream=127.0.0.1:@PORT@
 Accept=no
 Service=ollama-proxy.service
 

@@ -119,11 +119,25 @@ export def system [cfg: record] {
     ]
 }
 
+# the bus names gnome-keyring's dbus activation files claim, each starting a second, foreground daemon beside pam's
+const KEYRING_NAMES = [org.freedesktop.secrets org.gnome.keyring org.freedesktop.impl.portal.Secret]
+
+# A secret asked for before the session's keyring is up activates keyring-secrets.service instead, which hands it to
+# pam's daemon and fails before the login: one daemon, the one pam unlocks.
+def keyring-activation []: nothing -> list<record> {
+    $KEYRING_NAMES | each {|name|
+        let text = $"[D-BUS Service]\nName=($name)\nExec=/usr/bin/false\nSystemdService=keyring-secrets.service\n"
+        file-text (xdg data dbus-1 services $"($name).service") $text
+    }
+}
+
 export def link [cfg: record] {
     [
         (installed [gnome-keyring-daemon.service gnome-keyring-daemon.socket] | each {|u| unit-mask $u --now })
         # its secrets component waits for --start, which gnome's OnlyShowIn=GNOME autostart entry would send
-        (if (command-exists gnome-keyring-daemon) { unit-file services/keyring-secrets.service --enable })
+        (if (command-exists gnome-keyring-daemon) {
+            [(unit-file services/keyring-secrets.service --enable)] ++ (keyring-activation)
+        })
         (installed [pipewire-pulse.service pipewire-pulse.socket] | each {|u| unit-enable $u })
     ]
 }

@@ -23,6 +23,7 @@ Item {
   signal activated()
 
   readonly property color textColor: Colors.textFor(tint)
+  readonly property string shownValue: value + Colors.alertMark(tint)
   readonly property bool highlighted: clickable && (activeFocus || highlight.hovered)
 
   width: parent ? parent.width : 0
@@ -86,7 +87,7 @@ Item {
         spacing: Style.spacing.sm
 
         Label {
-          text: root.value
+          text: root.shownValue
           color: root.textColor
           caption: true
           font.letterSpacing: Style.displayTracking
@@ -107,7 +108,7 @@ Item {
     Label {
       visible: !root.valueBeside
       width: root.width
-      text: root.value
+      text: root.shownValue
       elide: Text.ElideRight
       color: root.textColor
       font.pixelSize: root.valueSize

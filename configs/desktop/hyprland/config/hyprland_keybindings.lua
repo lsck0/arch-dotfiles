@@ -74,7 +74,8 @@ local BINDS = {
         hl.dsp.exec_cmd(hypr_script("record.nu")),
         "start or stop a screen recording into ~/videos/recordings",
     },
-    { mod .. " + SHIFT + y", hl.dsp.exec_cmd("shimejictl stop"), "stop the desktop mascots" },
+    platform.mascots and { mod .. " + SHIFT + y", hl.dsp.exec_cmd("shimejictl stop"), "stop the desktop mascots" }
+        or false,
     { mod .. " + F9", obs_command("saveReplay"), "obs: save the replay buffer" },
     { mod .. " + SHIFT + F9", obs_command("toggleReplay"), "obs: start or stop the replay buffer" },
     -- mangohud's own toggle_hud never sees a key on wayland (gaming/mangohud); non-consuming so editors keep shift+f12
@@ -142,7 +143,7 @@ local BINDS = {
     { mod .. " + SHIFT + t", app("missioncenter"), "system monitor (mission center)" },
     { mod .. " + CTRL + w", helper(shell_bin("qs-wallpaper-picker")), "wallpaper picker" },
     { mod .. " + SHIFT + w", helper(shell_bin("qs-wallpaper-picker") .. " --themes"), "theme picker" },
-    { mod .. " + y", helper(shell_bin("spawn-shimeji")), "spawn a desktop mascot" },
+    platform.mascots and { mod .. " + y", helper(shell_bin("spawn-shimeji")), "spawn a desktop mascot" } or false,
     { mod .. " + x", app(hypr_script("boomer.nu")), "magnifier (boomer)" },
     { mod .. " + q", hl.dsp.exec_cmd(hypr_script("window-close.nu")), "close the window (a gamescope game is killed)" },
     { mod .. " + space", hl.dsp.window.float({ action = "toggle" }), "float or tile the window" },
@@ -202,7 +203,7 @@ local BINDS = {
     },
 }
 
--- false entries, a default app that is not installed, bind nothing
+-- false entries, a default app that is not installed or mascots while desktop/shimeji is off, bind nothing
 local function bind_all(binds)
     for _, bind in ipairs(binds) do
         if bind then

@@ -3,6 +3,10 @@ include <abstractions/dotfiles/viewer-read>
 owner @{run}/user/@{uid}/*mpv*.sock rw,
 owner @{run}/user/@{uid}/mpv/{,**} rw,
 owner /tmp/*mpv* rw,
+# downloads players are fed from the cache (yt-dlp's, a browser's open-with copy)
+owner @{user_cache_dirs}/**.{@{video_ext},@{audio_ext},@{subtitles_ext}} r,
+# load-error.lua reports a file mpv could not open
+@{bin}/notify-send pix,
 
 priority=1 @{bin}/yt-dlp rCx -> yt-dlp,
 signal (send) set=(term, kill) peer=mpv//yt-dlp,

@@ -1,5 +1,8 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join ../../../scripts/lib/shell.nu) [xdg-path]
+
 # a desktop's draw at the wall: cpu and gpu plus the rest of the board, through the psu
 const OVERHEAD_W = 40
 const PSU_EFFICIENCY = 0.9
@@ -155,7 +158,7 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
     let device = $"($hw.gpu_card)/device"
     let rc6_path = $"($hw.gpu_card)/gt/gt0/rc6_residency_ms"
     let has_rc6 = (line-read $rc6_path) != ""
-    let energy_file = [($env.XDG_RUNTIME_DIR? | default /tmp) $"quickshell-energy-wh(if $screen == '' { '' } else { $'-($screen)' })"] | path join
+    let energy_file = xdg-path runtime $"quickshell-energy-wh(if $screen == '' { '' } else { $'-($screen)' })"
 
     let tck = ^getconf CLK_TCK | into int
     let batteries = glob /sys/class/power_supply/BAT*

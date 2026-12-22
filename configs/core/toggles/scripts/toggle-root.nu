@@ -12,6 +12,8 @@ const NFT_TABLE = "anonymous_socks"
 # the caller's uid follows: with ten digits, iptables' longest chain name (28)
 const PERSONA_CHAIN = "ANONSOCKS_PERSONA_"
 const TLP_MODES = [balanced performance power-saver]
+# toggle-charge.nu, until the next boot: fullcharge lifts the charge stop, setcharge restores the configured one
+const TLP_CHARGE = [fullcharge setcharge]
 const FIREWALL_STATES = [permissive default restrictive]
 const PERSONA_TTLS = ["64" "128"]
 const PORT_MAX = 65535
@@ -36,7 +38,7 @@ const MODEL_SERVERS = {
 
 def usage []: nothing -> nothing {
     print -e ([
-        $"usage: toggle-root tlp ($TLP_MODES | append start | str join '|')"
+        $"usage: toggle-root tlp ($TLP_MODES | append start | append $TLP_CHARGE | str join '|')"
         "       toggle-root wg up|down"
         "       toggle-root vllm|ollama|portal on|off"
         $"       toggle-root firewall ($FIREWALL_STATES | append raise-default | str join '|')"
@@ -249,6 +251,9 @@ def main [...args: string] {
                 ^tlp $mode
             } else if $mode == start {
                 ^tlp start o> /dev/null
+            } else if $mode in $TLP_CHARGE {
+                # every battery: fullcharge lifts the stop to the vendor's full, setcharge puts tlp.conf's back
+                ^tlp $mode
             } else {
                 usage
             }

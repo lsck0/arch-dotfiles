@@ -2,13 +2,13 @@
 use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET OFFLOAD_WORKER]
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
+use ../../llm/ollama/scripts/ollama-ensure-models.nu [OLLAMA_PORT]
+use ../../llm/vllm/mod.nu [VLLM_PORT]
+use ../../llm/comfyui/scripts/comfy-gen.nu [COMFYUI_PORT]
 
 export const meta = {
     deps: [base/ssh]
-    inputs: [
-        configs/llm/ollama/services/ollama.socket configs/llm/vllm/services/vllm.socket configs/llm/comfyui/services/comfyui.socket
-        configs/base/boot/remote-unlock/services/tinysshd.conf
-    ]
+    inputs: [configs/base/boot/remote-unlock/services/tinysshd.conf]
 }
 
 export const options = {
@@ -28,9 +28,6 @@ export const options = {
     }
 }
 
-const LLM = path self ../../llm
-const FORWARD_SERVICES = [ollama vllm comfyui]
-const LISTEN_LOOPBACK = '(?m)^ListenStream=127\.0\.0\.1:(?<port>\d+)\s*$'
 const UNLOCK_CONF = path self ../../base/boot/remote-unlock/services/tinysshd.conf
 const UNLOCK_PORT = '(?m)^Environment=SSHD_PORT=(?<port>\d+)\s*$'
 const TMPFILES = "/etc/tmpfiles.d/offload.conf"
@@ -49,13 +46,9 @@ const LAB_MANAGER_DROPIN = "50-offload-lab.conf"
 # above SUB_UID_MAX, so useradd never hands this range to a login
 const LAB_SUBIDS = "600200000-600265535"
 
+# the loopback ports the llm sockets listen on, from the constants their units render with
 def forwards-read []: nothing -> record {
-    $FORWARD_SERVICES | each {|service|
-        let socket = $LLM | path join $service services $"($service).socket"
-        let port = open --raw $socket | parse --regex $LISTEN_LOOPBACK | get --optional 0.port
-        if $port == null { error make {msg: $"offload: ($socket) listens on no loopback port"} }
-        [$service ($port | into int)]
-    } | into record
+    {ollama: $OLLAMA_PORT, vllm: $VLLM_PORT, comfyui: $COMFYUI_PORT}
 }
 
 export def packages [cfg: record]: nothing -> record {
@@ -186,13 +179,13 @@ export def system [cfg: record] {
     ]
 }
 
-# Installs labworker's manager drop-in under its uid's user@ unit.
 # labworker's manager drop-in under its current uid; before the user exists a path that never does, so the step waits
 def labworker-dropin-path []: nothing -> path {
     let uid = try { ^id -u $LABWORKER | str trim } catch { "unknown" }
     $"/etc/systemd/system/user@($uid).service.d/($LAB_MANAGER_DROPIN)"
 }
 
+# Installs labworker's manager drop-in under its uid's user@ unit.
 export def labworker-manager-dropin []: nothing -> nothing {
     open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin (labworker-dropin-path)
     ^systemctl daemon-reload

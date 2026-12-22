@@ -129,7 +129,7 @@ Item {
           opacity: panel.boot.rowOpacity(index)
           readonly property bool selected: index === root.selectedIndex
           readonly property bool pending: index === root.pendingIndex
-          readonly property color tint: pending ? Colors.urgent : Colors.accent
+          readonly property color tint: pending ? Colors.warn : Colors.accent
 
           width: Style.space(132)
           height: Style.space(132)
@@ -155,7 +155,7 @@ Item {
             Label {
               anchors.horizontalCenter: parent.horizontalCenter
               text: tile.modelData.label + (tile.pending ? " ?" : "")
-              color: tile.pending ? Colors.urgentText : Colors.menu.text
+              color: tile.pending ? Colors.warnText : Colors.menu.text
               font.capitalization: Font.AllUppercase
               font.letterSpacing: Style.headerTracking
             }

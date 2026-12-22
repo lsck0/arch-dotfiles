@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # A cover's most colourful dominant colour as #RRGGBB, skipping near-black and grey; MediaState adjusts its contrast.
 
+const HERE = path self | path expand | path dirname
+use ($HERE | path join lib shell.nu) [xdg-path]
+
 const SAMPLE_PX = 64
 const COLOR_COUNT = 8
 const SHARE_MIN = 0.03
@@ -52,9 +55,7 @@ export def art-accent-pick [file: path]: nothing -> string {
     "#" + ($best.rgb | each {|c| channel-to-hex $c } | str join | str uppercase)
 }
 
-def cache-dir-default []: nothing -> path {
-    ($env.XDG_RUNTIME_DIR? | default "/tmp") | path join quickshell art-accent
-}
+def cache-dir-default []: nothing -> path { xdg-path runtime quickshell art-accent }
 
 def main [file: path, --cache-dir: path]: nothing -> nothing {
     if not ($file | path exists) { return }

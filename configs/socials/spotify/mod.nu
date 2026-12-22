@@ -4,13 +4,26 @@ use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME SHADE_CURRENT 
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/hook/spicetify-apply.nu [apply-pending]
 use scripts/spotify-reload.nu [DEVTOOLS_PORT]
-use ../../base/nftables/mod.nu [devtools-guard]
+use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-port-args]
 
-export const meta = {packages: {pacman: [spicetify-cli spotify spotify-player unzip websocat]}}
+const DEVTOOLS_NAME = "spotify"
+
+# the guard file appearing (the system layer, after this) re-plans the devtools port
+export const meta = {
+    packages: {pacman: [spicetify-cli spotify spotify-player unzip websocat]}, inputs: [$"($DEVTOOLS_DIR)/($DEVTOOLS_NAME).nft"]
+}
 
 export const options = {
     adblock: {type: bool, default: true, doc: "Inject spicetify's adblock extension", label: "Adblock", scope: user}
     music_videos_hidden: {type: bool, default: true, doc: "Inject the extension that hides music videos", label: "Hide music videos", scope: user}
+    cache_mb: {
+        type: int
+        default: 2048
+        doc: "Megabytes of streamed audio spotify keeps in ~/.cache/spotify (storage.size); unset it grows with the disk"
+        label: "Cache size (MB)"
+        min: 512
+        scope: user
+    }
 }
 
 const THEMES_URL = "https://github.com/spicetify/spicetify-themes.git"
@@ -40,14 +53,18 @@ export def link [cfg: record] {
     let prefs = xdg config spotify prefs
     let extensions = extensions-wanted $cfg
     let configured = configure-done $extensions
+    # without the port spotify-reload skips
+    let port = devtools-port-args $DEVTOOLS_NAME $DEVTOOLS_PORT
 
     [
         $base
         # spicetify's first run reads spotify's prefs; an empty one stands in before spotify's first start
         (exec spotify-prefs [install -D --mode 644 /dev/null $prefs] --creates $prefs)
+        # spotify writes its prefs back on exit, so a change lands once it is closed when this runs
+        (ini-merge $prefs {"": {storage.size: $cfg.cache_mb}})
         (files-into (spicetify-dir | path join Extensions) ...($extensions | each { $"config/($in)" }))
         (step configure ...$extensions --done=$configured)
-        (desktop-exec spotify.desktop spotify --command $"($env.PWD)/scripts/spotify-launch.nu")
+        (desktop-exec spotify.desktop spotify --command $"($env.PWD)/scripts/spotify-launch.nu" --args $port)
         # the uwsm service the entry launches as; the template's drop-in reaches every instance
         (dropin app-Hyprland-spotify@.service services/kill-mixed.conf)
         (exec spicetify-apply [./scripts/hook/spicetify-apply.nu] --done=($configured and not (apply-pending)))
@@ -60,7 +77,7 @@ export def link [cfg: record] {
 
 # CDP on DEVTOOLS_PORT has no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners' off it
 export def system [cfg: record] {
-    devtools-guard spotify $DEVTOOLS_PORT
+    devtools-guard $DEVTOOLS_NAME $DEVTOOLS_PORT
 }
 
 def extensions-wanted [cfg: record]: nothing -> list<string> {

@@ -6,7 +6,7 @@ import Quickshell
 QtObject {
   id: root
 
-  // the options' defaults in mod.nu
+  // the options' defaults in mod.nu, held to them by desktop.test.nu
   readonly property var defaults: ({
     motion: true,
     glitch: true,

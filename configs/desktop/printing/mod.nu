@@ -68,7 +68,7 @@ def queues-page-size [page_size: string]: nothing -> nothing {
 
 # Adds the PDF queue and a queue per driverless printer found now, and sets every queue's default paper.
 export def queues [page_size: string]: nothing -> nothing {
-    # cups.socket is enabled in base/systemd, but nothing starts it at boot
+    # the system verb enables cups.socket, but nothing starts it before the next boot
     ^systemctl start cups.socket
 
     # the PDF queue marks first install: after it, mdns discovery is the NM dispatcher's, on home connect

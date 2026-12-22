@@ -125,10 +125,10 @@ BarWidget {
           width: parent.width + root.ringWidth * 2
           border.width: root.ringWidth
           border.color: chip.person.speaking && !chip.silenced
-            ? Colors.semantic.speaking
+            ? Colors.ok
             : Util.alpha(Colors.menu.text, chip.silenced ? 0.12 : 0.22)
           layer.enabled: Style.fx.glow > 0 && chip.person.speaking && !chip.silenced
-          layer.effect: Glow { shadowColor: Colors.semantic.speaking }
+          layer.effect: Glow { shadowColor: Colors.ok }
         }
 
         Avatar {
@@ -267,7 +267,7 @@ BarWidget {
             horizontalAlignment: Text.AlignRight
             visible: root.speakingCount > 0
             text: root.speakingCount + " speaking"
-            color: Colors.textFor(Colors.semantic.speaking)
+            color: Colors.textFor(Colors.ok)
             caption: true
             font.capitalization: Font.AllUppercase
             font.letterSpacing: Style.labelTracking
@@ -334,7 +334,7 @@ BarWidget {
               anchors.fill: parent
               border.width: root.ringWidth
               border.color: participant.person.speaking
-                ? Colors.semantic.speaking : Util.alpha(Colors.menu.text, 0.18)
+                ? Colors.ok : Util.alpha(Colors.menu.text, 0.18)
             }
           }
 

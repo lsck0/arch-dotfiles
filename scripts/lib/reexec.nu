@@ -1,6 +1,6 @@
 # The re-exec under interruptible.sh and its state locks; apart since module.nu's `exec` shadows the builtin.
 
-use state.nu [state-dir]
+use state.nu [dir-create state-dir]
 use proc.nu [succeeds]
 
 const SUPERVISOR = path self interruptible.sh
@@ -22,7 +22,7 @@ export def supervise [--lock: path, --argv: list<string>]: nothing -> nothing {
 
     let held = locks-held
     if $lock in $held { return }
-    mkdir ($lock | path dirname)
+    dir-create ($lock | path dirname)
     exec $SUPERVISOR --lock $lock env $"DOT_LOCK=($held | append $lock | str join (char esep))" ...$argv
 }
 

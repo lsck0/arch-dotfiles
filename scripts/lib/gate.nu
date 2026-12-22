@@ -3,10 +3,10 @@
 use ../../configs/core/wallust/scripts/palette.nu
 use platform.nu [platform-errors platform-files]
 use modules.nu [VERBS HOOKS DEPENDENCY_UNORDERED dependency-lines names-read modules-graph modules-discover ROOT_MODULES SECRETS_DATA SECRETS_GROUP]
-use options.nu [options-resolve]
+use options.nu [options-resolve options-files options-owner]
 use pipeline.nu [pipeline-load]
 use cli.nu [jobs]
-use state.nu [tmp-dir-run]
+use state.nu [dir-create tmp-dir-run]
 use proc.nu [succeeds]
 
 const REPO = path self ../..
@@ -33,10 +33,11 @@ const FAIL_CLOSED_CONST = '(?m)^\s*(?:export )?const (?<name>[A-Z][A-Z0-9_]*) = 
 export const FAIL_CLOSED = [
     [unit gate file escape];
     [fw-egress.service tor configs/base/pacman/config/pacman.conf '(?m)^DownloadUser\s*=\s*alpm\s*$']
-    [fw-egress.service tor configs/base/nftables/services/fw-egress.service 'u=\$\$\(id -u alpm\) && echo "add element inet fw_egress fetch_uid ']
+    [fw-egress.service tor configs/base/nftables/services/fw-egress.service '(?m)^ExecStart=/usr/local/bin/fw-load egress\s*$']
+    [fw-egress.service tor configs/base/nftables/scripts/fw-load.sh '(?m)^\s*escape_uid fetch_uid alpm\s*$']
     [fw-egress.service tor configs/base/nftables/config/fw-egress.nft '(?m)^\s*meta skuid @fetch_uid tcp dport \{ 80, 443 \} accept\s*$']
     [fw-egress.service tor configs/base/resolved/config/resolved.conf '(?m)^DNSOverTLS=yes\s*$']
-    [fw-egress.service tor configs/base/nftables/services/fw-egress.service 'u=\$\$\(id -u systemd-resolve\) && echo "add element inet fw_egress resolver_uid ']
+    [fw-egress.service tor configs/base/nftables/scripts/fw-load.sh '(?m)^\s*escape_uid resolver_uid systemd-resolve\s*$']
     [fw-egress.service tor configs/base/nftables/config/fw-egress.nft '(?m)^\s*meta skuid @resolver_uid tcp dport 853 accept\s*$']
 ]
 const FAIL_CLOSED_OFF = '\bunit-(disable|mask)\b|\bsystemctl\b.*\b(stop|disable|mask|kill)\b'
@@ -336,6 +337,31 @@ export def interpolation-words-find [text: string, known: list<string>]: nothing
     $words | each {|w| {n: ($bytes | first $w.start | decode utf-8 | split row "\n" | length), name: $w.name} }
 }
 
+# Engine files whose process starts no job threads, where nu's mkdir and cp stay.
+const UMASK_RACE_EXEMPT = [bench.nu bootstrap.nu checks.nu iso.nu iso-install.nu stage-report.nu vm.nu]
+# Scripts outside it whose mkdir and cp can run beside a par-each or job thread of their own process.
+const UMASK_RACE_THREADED = [
+    configs/desktop/cursor/mod.nu configs/desktop/quickshell/test/toggles-world.nu
+    configs/desktop/quickshell/config/scripts/lib/shell.nu configs/desktop/quickshell/config/scripts/disk-speedtest.nu
+    configs/desktop/quickshell/config/plugins/bar/widgets/weather.nu
+    configs/desktop/quickshell/config/plugins/bar/widgets/obs-status.nu
+]
+
+# The lines of nu's own mkdir and cp calls, which set the umask to 0 and back (see dir-create in state.nu).
+export def umask-racers-find [text: string]: nothing -> list<int> {
+    let bytes = $text | into binary
+    ast --flatten $text | where shape == shape_internalcall and content in [mkdir cp]
+    | each {|token| $bytes | first $token.span.start | decode utf-8 | split row "\n" | length }
+}
+
+def lint-umask-race []: nothing -> list<string> {
+    glob $"($REPO)/scripts/lib/*.nu" | where {|f| not ($f | str ends-with ".test.nu") and ($f | path basename) not-in $UMASK_RACE_EXEMPT }
+    | append ($UMASK_RACE_THREADED | each {|f| $REPO | path join $f })
+    | par-each {|f|
+        umask-racers-find (open --raw $f) | each {|n| $"(rel $f):($n): nu's mkdir and cp race the umask to 0 under job threads; use dir-create or ^cp" }
+    } | flatten
+}
+
 def lint-interpolation [scripts: list<path>]: nothing -> list<string> {
     let files = $scripts | each {|f| {file: $f, text: (open --raw $f)} }
     let defined = $files | each { $in.text | parse --regex $NU_DEFINED | get name } | flatten | uniq
@@ -487,13 +513,22 @@ export def platform-options-errors [modules: table, file: string, options: recor
     options-resolve $modules {options_file: $file, options: $options} null | get errors | where ($it | str starts-with $"($file): ")
 }
 
-# A changed or dropped option breaks only the machines whose options file still sets it, at their next run.
+# A changed or dropped option breaks only the machines and logins whose options file still sets it, at their next run.
 def platform-options-check [repo: path]: nothing -> list<string> {
-    glob ($repo | path join platforms '*.options.nuon') | sort | each {|f|
-        let platform = $f | str replace --regex '\.options\.nuon$' ".nuon"
+    let platforms = options-files ($repo | path join platforms) | each {|f|
+        let platform = options-owner $f
         let groups = if ($platform | path exists) { open $platform | get --optional groups | default [] } else { [] }
         platform-options-errors (modules-discover $repo $groups) (rel $f) (open $f)
     } | flatten
+
+    # a profile's login may sit on any machine: its options resolve over every module, as the profile layer
+    let profiles = options-files ($repo | path join profiles) | each {|f|
+        let file = rel $f
+        options-resolve (modules-discover $repo []) {options_file: null, options: {}} {options_file: $file, options: (open $f)}
+        | get errors | where ($it | str starts-with $"($file): ")
+    } | flatten
+
+    $platforms ++ $profiles
 }
 
 # A nushell line without its comment: a whole-line one leaves nothing, a trailing one is cut outside quotes.
@@ -626,7 +661,7 @@ export def gate-lint []: nothing -> record<findings: list<string>, notes: list<s
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
         {|| lint-patterns $scripts $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth $scripts } {|| lint-ascii } {|| lint-loaded }
-        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest $scripts } {|| lint-interpolation $scripts }
+        {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs } {|| lint-wrapped-rest $scripts } {|| lint-interpolation $scripts } {|| lint-umask-race }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
 
@@ -679,7 +714,7 @@ def qml-reexport-overlay [root: path]: nothing -> nothing {
 
         if $types == null { return }
         let into = $root | path join ($dir | path relative-to $QML_DIR)
-        mkdir $into
+        dir-create $into
         ls $dir | where type == dir | each {|d| ^ln -s $d.name ($into | path join ($d.name | path basename)) }
         ($lines | where not ($it starts-with "typeinfo ")) ++ ["typeinfo reexport.qmltypes"] | str join "\n" | save ($into | path join qmldir)
         ^cp $types ($into | path join reexport.qmltypes)
@@ -780,7 +815,17 @@ def palette-expect [theme: path]: nothing -> list {
     let fg = $c.special.foreground | palette hex-to-rgb
     let slots = [$c.special.foreground] ++ (0..15 | each {|i| $c.colors | get $"color($i)" })
 
-    [($bg | palette rgb-to-hex) ($raw | palette is-light) ($bg | palette shade 0.045 | palette rgb-to-hex) (palette mix $bg $fg 0.12 | palette rgb-to-hex)] ++ ($slots | each {|s|
+    let accent = $c.colors.color4 | palette hex-to-rgb
+    let warn = $accent | palette semantic warn $bg --ratio 3.0
+    let semantic = [
+        ...([error severe warn ok] | each {|role| $accent | palette semantic $role $bg --ratio 3.0 | palette rgb-to-hex })
+        ($warn | palette lightness-apart [($c.colors.color1 | palette hex-to-rgb)] $bg | palette rgb-to-hex)
+        ($accent | palette complement | palette rgb-to-hex)
+        ($accent | palette accent2-fallback ($c.colors.color1 | palette hex-to-rgb) | palette rgb-to-hex)
+        ...([2 3 5 6] | each {|i| $c.colors | get $"color($i)" | palette hex-to-rgb | palette semantic-clear })
+    ]
+
+    [($bg | palette rgb-to-hex) ($raw | palette is-light) ($bg | palette shade 0.045 | palette rgb-to-hex) (palette mix $bg $fg 0.12 | palette rgb-to-hex)] ++ $semantic ++ ($slots | each {|s|
         let rgb = $s | palette hex-to-rgb
         let hsv = $rgb | palette rgb-to-hsv
 
@@ -801,8 +846,13 @@ QtObject {
                 var raw = P.hexToRgb(c.special.background), bg = P.conditionBg(raw), fg = P.hexToRgb(c.special.foreground);
                 var slots = [c.special.foreground];
                 for (var i = 0; i < 16; i++) slots.push(c.colors["color" + i]);
+                var accent = P.hexToRgb(c.colors.color4), warn = P.semantic("warn", accent, bg, 3);
+                var semantic = ["error", "severe", "warn", "ok"].map(function(role) { return P.rgbToHex(P.semantic(role, accent, bg, 3)); })
+                    .concat([P.rgbToHex(P.lightnessApart(warn, [P.hexToRgb(c.colors.color1)], bg)), P.rgbToHex(P.complement(accent)),
+                        P.rgbToHex(P.accent2Fallback(accent, P.hexToRgb(c.colors.color1), P.URGENT_APART_MIN_DEG))])
+                    .concat([2, 3, 5, 6].map(function(i) { return P.semanticClear(P.hexToRgb(c.colors["color" + i])); }));
                 return [P.rgbToHex(bg), P.isLight(raw), P.rgbToHex(P.shade(bg, 0.045)), P.rgbToHex(P.mix(bg, fg, 0.12))]
-                    .concat(slots.map(function(s) {
+                    .concat(semantic).concat(slots.map(function(s) {
                         var rgb = P.hexToRgb(s), hsv = P.rgbToHsv(rgb);
                         return [P.rgbToHex(P.readableOn(bg, rgb)), P.rgbToHex(P.readableOn(bg, rgb, 7)),
                             P.rgbToHex(P.toneMap(rgb)), P.rgbToHex(P.vivify(rgb, 0.45, 0.55)),

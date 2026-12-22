@@ -178,4 +178,6 @@ emit({"type": "ready"})
 stdin = Gio.DataInputStream.new(UnixInputStream.new(sys.stdin.fileno(), False))
 stdin.read_line_async(GLib.PRIORITY_DEFAULT, None, on_stdin)
 loop = GLib.MainLoop()
+# bluetoothd gone (restart, crash): its agent registration went with it, so quit and let the shell's retry register anew
+Gio.bus_watch_name_on_connection(bus, BLUEZ, Gio.BusNameWatcherFlags.NONE, None, lambda *_: loop.quit())
 loop.run()

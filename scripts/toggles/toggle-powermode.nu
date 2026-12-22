@@ -6,6 +6,7 @@ use ../../configs/desktop/hyprland/scripts/reload.nu [hyprland-reload]
 # auto is no forced mode: tlp picks by the power source
 const MODES = {auto: Auto, balanced: Balanced, performance: Performance, power-saver: "Power saver"}
 const REPO = path self ../..
+const GLASS = path self toggle-glass.nu
 # tlp's own record of a forced profile (tlp-func-base's MANUALMODEFILE): gone after any tlp start, a restart included
 const TLP_MANUAL = "/run/tlp/manual_mode"
 const TLP_PROFILES = {"0": performance, "1": balanced, "2": power-saver}
@@ -34,8 +35,15 @@ def saver []: nothing -> bool {
 def saver-sync []: nothing -> nothing {
     let saver = if (saver) { "on" } else { "off" }
 
-    if (state-get powersaver --volatile) == $saver { return }
-    state-set powersaver $saver --volatile
+    let flipped = (state-get powersaver --volatile) != $saver
+    if $flipped { state-set powersaver $saver --volatile }
+
+    # one blur pass in power saver: the terminals' glass lifts with it (the shell's follows Power.saver). Run on every
+    # sync, flip or not: the lifted overlay persists, the saver flag does not, so the shell's start after a reboot
+    # drops a lift the last session left; it rewrites and reloads only on a change
+    let glass = ^$GLASS sync | complete
+    if $glass.exit_code != 0 { toggle-log-err $"power saver ($saver): glass sync failed: ($glass.stderr | str trim)" }
+    if not $flipped { return }
 
     let ghostty_conf = state-file ghostty-powersave.conf --volatile
     if $saver == on { "cursor-style-blink = false\n" | save --force $ghostty_conf } else { rm --force $ghostty_conf }

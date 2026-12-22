@@ -79,6 +79,8 @@ const MAX_POSITIONS = 40960
 const SHARE_STEP = 0.05
 # the proxy socket's port (services/vllm.socket), the one every client uses
 export const VLLM_PORT = 8000
+# vllm serve's own port behind the proxy
+const BACKEND_PORT = 8001
 # also copied for llm/comfyui's unit, which waits on its backend the same way
 export const WAIT_READY_SCRIPT = path self scripts/unit-wait-ready.nu
 # written only by system, so a user-layer reader sees whether vllm serves
@@ -147,7 +149,7 @@ export def system [cfg: record] {
         TOOL_CALL_PARSER: $cfg.tool_call_parser, REASONING_PARSER: $cfg.reasoning_parser, DEVICE_PATH: $device
         PERF_LEVEL_PATH: ($device | path join power_dpm_force_performance_level)
         KV_CACHE_DTYPE: $cfg.kv_cache_dtype, MAX_MODEL_LEN: $cfg.context, ROPE_ARGS: (rope-args $cfg)
-        ROCM_LIBS: (rocm-libs)
+        ROCM_LIBS: (rocm-libs), BACKEND_PORT: $BACKEND_PORT
     }
 
     let stamp = venv-stamp
@@ -162,12 +164,14 @@ export def system [cfg: record] {
             --timeout 90min --requires ($PREFIX | path join venv bin hf))
         (file-copy $WAIT_READY_SCRIPT /usr/local/bin/vllm-wait-ready --mode 755)
         (file-copy scripts/vram-check.nu /usr/local/bin/vllm-vram-check --mode 755)
-        (unit-file services/vllm-proxy.service --values {IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN})
+        (unit-file services/vllm-proxy.service --values {
+            IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN, PORT: $VLLM_PORT, BACKEND_PORT: $BACKEND_PORT
+        })
         (unit-file services/vllm.service --values $values --then [systemctl try-restart vllm.service])
         (unit-sandbox vllm-proxy.service)
         (unit-sandbox vllm.service --then [systemctl try-restart vllm.service])
-        (unit-file services/vllm.socket --enable --now)
-        # the proxy's port only: it is a DynamicUser, so the backend's 8001 cannot name it as --backend-user
+        (unit-file services/vllm.socket --values {PORT: $VLLM_PORT} --enable --now)
+        # the proxy's port only: it is a DynamicUser, so BACKEND_PORT cannot name it as --backend-user
         (devtools-guard vllm $VLLM_PORT)
     ]
 }
@@ -239,15 +243,14 @@ def build-run [input: path, command: list<string>]: nothing -> nothing {
 export def venv []: nothing -> nothing {
     let venv = $PREFIX | path join venv
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
-    # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
-    let input = mktemp --directory --tmpdir-path /run vllm-build-XXXXXX
     # the step runs before the module's then-hooks, so it makes its user itself
     $BUILD_SYSUSERS_LINE | ^systemd-sysusers $"--replace=($BUILD_SYSUSERS)" -
     mkdir $STAGE
     ^chown $"($BUILD_USER):($BUILD_USER)" $STAGE
     ^chmod 700 $STAGE
 
-    try {
+    # under /run: the build's private /tmp hides the host's, and root's mktemp dir there is 0700
+    tmp-dir-run --parent /run {|input|
         venv-project | save ($input | path join pyproject.toml)
         cp $UV_EXCLUDES ($input | path join uv-excludes.txt)
         cp $STUB_SOURCE ($input | path join mpi-cxx-stub.c)
@@ -265,8 +268,7 @@ export def venv []: nothing -> nothing {
             cc -shared -fPIC -O2 -Wall -Werror "-Wl,-soname,libmpi_cxx.so.40"
             -o ($platlib | path join torch lib libmpi_cxx.so.40) mpi-cxx-stub.c
         ]
-        rm --recursive $input
-    } catch {|e| rm --recursive --force $input; error make $e }
+    }
 
     # a failed build keeps STAGE, its download cache included, for the retry
     for dir in [venv python] {

@@ -136,6 +136,12 @@ Item {
       root.dragging = false
       root.released(root.liveValue)
     }
+    // a parent Flickable took a vertical drag: end the drag at the value it reached, as a release would
+    onCanceled: {
+      if (!root.dragging) return
+      root.dragging = false
+      root.released(root.liveValue)
+    }
     onWheel: function(wheel) {
       if (wheel.angleDelta.y === 0) return
       root.nudge(wheel.angleDelta.y > 0 ? 1 : -1)

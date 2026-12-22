@@ -1,2 +1,5 @@
-auth       required   pam_fprintd.so max-tries=3 timeout=10
+# pam_fprintd answers a round that timed out, or a login without prints, with authinfo_unavail, which the lock
+# logs as an error on every round; turned into a plain failure here, still only a matched finger unlocks
+auth       [success=done authinfo_unavail=ignore default=die] pam_fprintd.so max-tries=3 timeout=10
+auth       requisite  pam_deny.so
 account    include    system-auth

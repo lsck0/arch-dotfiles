@@ -8,6 +8,7 @@ QtObject {
   readonly property string shellDir: Quickshell.shellDir
 
   readonly property string dotfiles: envDir("DOTFILES", home + "/projects/arch-dotfiles")
+  readonly property string config: envDir("XDG_CONFIG_HOME", home + "/.config")
   readonly property string state: envDir("XDG_STATE_HOME", home + "/.local/state") + "/quickshell"
   readonly property string cache: envDir("XDG_CACHE_HOME", home + "/.cache") + "/quickshell"
   readonly property string wal: envDir("XDG_CACHE_HOME", home + "/.cache") + "/wal"
@@ -24,6 +25,11 @@ QtObject {
 
   function envDir(name, fallback) {
     return (String(Quickshell.env(name) || "").trim() || fallback).replace(/\/+$/, "")
+  }
+
+  // a path under home as ~/..., the way a label shows it
+  function tilde(path) {
+    return path === home || path.indexOf(home + "/") === 0 ? "~" + path.slice(home.length) : path
   }
 
   function toggle(name) { return dotfiles + "/scripts/toggles/" + name }

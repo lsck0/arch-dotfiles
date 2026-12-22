@@ -11,11 +11,12 @@ export def packages [cfg: record]: nothing -> record {
 }
 "
 
-# The packages every profile and option can want, the same whichever profile the caller runs under.
+# The packages every profile and option can want, profile options files included, the same under every caller's profile.
 def packages-every-check [] {
     let repo = mktemp --directory --tmpdir dot-modules-test-XXXXXX
     mkdir ($repo | path join profiles) ($repo | path join platforms) ($repo | path join mod)
     {capabilities: [secrets]} | save ($repo | path join profiles owner.nuon)
+    {"x/mod": {port: 3}} | save ($repo | path join profiles owner.options.nuon)
     {"x/mod": {port: 2}} | save ($repo | path join platforms box.options.nuon)
     $HOOK_MODULE | save ($repo | path join mod mod.nu)
 
@@ -31,7 +32,7 @@ def packages-every-check [] {
     let as_nobody = with-env {PROFILE_FILE: "", XDG_CONFIG_HOME: ($repo | path join none)} { module-packages-every $m $every }
 
     rm --recursive --force $repo
-    let wants = [audio-tool base-tool driver- driver-legacy driver-open owner-tool plain-tool port-1 port-2]
+    let wants = [audio-tool base-tool driver- driver-legacy driver-open owner-tool plain-tool port-1 port-2 port-3]
     assert equal ($as_owner | sort) $wants $"packages every: got ($as_owner | sort | to nuon), wants ($wants | to nuon)"
     assert equal $as_owner $as_nobody $"packages every: ($as_owner | to nuon) as the owner, ($as_nobody | to nuon) as nobody"
 }

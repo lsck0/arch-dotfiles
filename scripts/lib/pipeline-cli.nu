@@ -13,9 +13,9 @@ use preserve.nu [preserve-report]
 use doctor.nu [doctor-run doctor-checks]
 use state.nu [admin ADMIN_GROUP]
 use platform.nu [PLATFORM_TARGET platform-target]
-use options.nu [option-target-parse]
+use options.nu [option-target-parse option-value-parse]
 use set.nu [options-list option-target-check option-write option-apply platform-list platform-write platform-apply]
-use run.nu [plan-print log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
+use run.nu [plan-print theme-plan log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
 
 # the job message tags of dot plan's package reports: the other layer's and the planned layer's
 const PLAN_OTHER_TAG = 1
@@ -84,7 +84,10 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
             try { {report: (packages-report $planned_ctx)} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OWN_TAG
         } | ignore
 
-        let planned = pipeline-plan $planned_ctx $verb $mods $force
+        let linked = pipeline-plan $planned_ctx $verb $mods $force
+        # the theme pass an apply runs after the link pass: a theme verb's missing or changed outputs show too
+        let themed = if $system { [] } else { (theme-plan $planned_ctx $linked $mods []).planned | insert label {|m| $"($m.id) theme" } }
+        let planned = $linked ++ $themed
         plan-print $planned $verb $planned_ctx.modules $mods
         let failed = $planned | any { $in.error != null }
 
@@ -217,13 +220,13 @@ def "main status" [--brief, --json]: nothing -> nothing {
 # options: all, a module's, one; a value sets it, --default resets it; platform[.<key>] the machine's platform keys
 def "main set" [
     target?: string
-    ...value: any  # nuon or json, validated, stored, applied as the option says
+    ...value: any  # read as the option's type (a string as typed, -1 a number), else nuon or json; validated, stored, applied
     --default    # reset it, the layer below applies
     --machine    # the platform's value, for a machine option
     --json       # with schema and live state, for the settings window
     --no-system  # only the user part, same as DOT_SYSTEM=skip; a root-owned file is still stored through root
 ]: nothing -> any {
-    if $target != null { option-target-check $target }
+    let spec = if $target != null { option-target-check $target }
     let given = $value | is-not-empty
     # argument shapes are misuse, checked before a run opens, so a typo is never the last run
     if ($value | length) > 1 { die --misuse "dot set <module>.<option> <value>: one value, quote a list" }
@@ -246,7 +249,7 @@ def "main set" [
             if $json { return (platform-list true | to json --raw) }
             if $target == $PLATFORM_TARGET { return (platform-list false | rows-out) }
             if not ($default or $given) { return (platform-list false | where key == ($cell | str join ".") | first) }
-            let parsed = if $default { null } else { value-parse $value }
+            let parsed = if $default { null } else { option-value-parse $spec (value-text $value) }
             platform-apply $target (platform-write $cell $parsed)
             return
         }
@@ -263,14 +266,16 @@ def "main set" [
             return (options-list $t.mod false | where option == $t.key | first)
         }
 
-        let parsed = if $default { null } else { value-parse $value }
+        let parsed = if $default { null } else { option-value-parse $spec (value-text $value) }
         option-apply $target (option-write $t.mod $t.key $parsed $machine --default=$default)
     }
 }
 
-# A dot set value as typed: nuon, else json, else the text itself.
-def value-parse [value: any]: nothing -> any {
-    if ($value | describe) != "string" { $value } else { try { $value | from nuon } catch { try { $value | from json } catch { $value } } }
+# A dot set value's text: dot.nu hands it on as one json string, which nushell's own argv parse leaves alone; a value
+# from a caller of this file directly comes as nushell typed it.
+def value-text [value: any]: nothing -> any {
+    let decoded = if ($value | describe) == "string" and ($value | str starts-with '"') { try { $value | from json } catch { null } }
+    if ($decoded | describe) == "string" { $decoded } else { $value }
 }
 
 # runs before nushell's signature parse, so a mistyped flag gets dot's own message, not the parser's frame

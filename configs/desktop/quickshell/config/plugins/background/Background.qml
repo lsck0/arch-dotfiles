@@ -78,25 +78,26 @@ Item {
     Colors.syncHold = Style.motion.enabled
   }
 
-  // an undecodable wallpaper keeps the displayed one and lets the same path be set again
-  function abortReveal(path) {
-    if (!path || path !== incomingBackground) return
-    console.warn("Background: cannot decode", path)
+  function endTransition() {
     revealAnimation.stop()
     finishingTransition = false
     incomingBackground = ""
     oldBackground = ""
-    currentBackground = displayedBackground
     revealProgress = 1
     Colors.syncHold = false
   }
 
+  // an undecodable wallpaper keeps the displayed one and lets the same path be set again
+  function abortReveal(path) {
+    if (!path || path !== incomingBackground) return
+    console.warn("Background: cannot decode", path)
+    currentBackground = displayedBackground
+    endTransition()
+  }
+
   // only once every screen holds the new image in its base frame; one screen first would blank the slower ones
   function finishTransition() {
-    if (!finishingTransition || !screenPanels.instances.every(p => p.displayedReady)) return
-    incomingBackground = ""
-    oldBackground = ""
-    finishingTransition = false
+    if (finishingTransition && screenPanels.instances.every(p => p.displayedReady)) endTransition()
   }
 
   function startReveal(panel) {
@@ -144,6 +145,19 @@ Item {
     }
   }
 
+  // a transition that never completes would keep the old image and the hidden desktop quote until a restart
+  Timer {
+    id: transitionWatchdog
+    interval: root.duration + 10000
+    onTriggered: {
+      console.warn("Background: transition to", root.currentBackground, "stuck, swapping without the reveal")
+      root.displayedBackground = root.currentBackground
+      root.endTransition()
+    }
+  }
+
+  onIncomingBackgroundChanged: incomingBackground ? transitionWatchdog.restart() : transitionWatchdog.stop()
+
   Component.onCompleted: refreshBackground()
 
   Variants {
@@ -169,10 +183,13 @@ Item {
       readonly property size decodeSize: Qt.size(
         Math.ceil(width * outputScale), Math.ceil(height * outputScale))
 
+      // a status handler still sees this binding's previous value, so the reveal follows the binding itself;
+      // deferred, since startReveal flips maskReady, which this binding reads
       readonly property bool revealReady: root.incomingBackground !== "" && !maskReady && incomingFrame.status === Image.Ready
+      onRevealReadyChanged: if (revealReady) Qt.callLater(tryReveal)
 
-      function maybeStartReveal() {
-        if (revealReady) Qt.callLater(function() { if (panel.revealReady) root.startReveal(panel) })
+      function tryReveal() {
+        if (revealReady) root.startReveal(panel)
       }
 
       WlrLayershell.namespace: "quickshell-background"
@@ -195,7 +212,6 @@ Item {
           source: Util.fileUrl(root.oldBackground)
           sourceSize: panel.decodeSize
           visible: root.oldBackground !== "" && root.revealProgress < 1
-          onStatusChanged: panel.maybeStartReveal()
         }
 
         Rectangle {
@@ -223,10 +239,7 @@ Item {
             sourceSize: panel.decodeSize
             scale: 1 + root.zoom * (1 - root.revealProgress)
 
-            onStatusChanged: {
-              if (status === Image.Error) root.abortReveal(root.incomingBackground)
-              else panel.maybeStartReveal()
-            }
+            onStatusChanged: if (status === Image.Error) root.abortReveal(root.incomingBackground)
           }
         }
       }
@@ -333,7 +346,6 @@ Item {
 
         function onIncomingBackgroundChanged() {
           panel.maskReady = false
-          panel.maybeStartReveal()
         }
       }
     }

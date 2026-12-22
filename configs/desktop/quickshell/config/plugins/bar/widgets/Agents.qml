@@ -164,7 +164,7 @@ BarWidget {
           value: root.sessionPct + "%"
           note: root.sessionResetText ? "resets " + root.sessionResetText : ""
           fraction: Math.min(1, root.sessionPct / 100)
-          tint: root.sessionPct >= root.tightPct ? Colors.urgent : Colors.accent
+          tint: root.sessionPct >= root.tightPct ? Colors.urgent : Colors.menu.text
         }
 
         MetricRow {
@@ -172,7 +172,7 @@ BarWidget {
           label: "7D"
           value: root.weekPct + "%"
           fraction: Math.min(1, root.weekPct / 100)
-          tint: root.weekPct >= root.tightPct ? Colors.urgent : Colors.accent
+          tint: root.weekPct >= root.tightPct ? Colors.urgent : Colors.menu.text
         }
 
         PanelSeparator {}

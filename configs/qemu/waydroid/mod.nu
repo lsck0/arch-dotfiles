@@ -1,6 +1,7 @@
 use module.nu *
 
-export const meta = {packages: {pacman: [waydroid]}, volatile: true}
+# waydroid-container is never enabled: a session start activates it over D-Bus (id.waydro.Container)
+export const meta = {packages: {pacman: [waydroid]}, volatile: true, writes: [/etc/waydroid-extra/images]}
 
 export const options = {
     multi_windows: {type: bool, default: true, doc: "Each Android app in its own resizable window", label: "Multi-window"}
@@ -60,7 +61,6 @@ export def system [cfg: record] {
         })
         (udev-rules config/70-waydroid-devperm.rules --subsystem-match=drm --subsystem-match=video4linux)
         (if not $up { step devperm-tighten })
-        (unit-enable waydroid-container.service --now)
         (if $up and $cfg.multi_windows { step freeform --done=$freeform_set })
     ]
 }

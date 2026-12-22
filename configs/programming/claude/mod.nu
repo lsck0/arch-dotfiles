@@ -38,7 +38,7 @@ const SECRET_READS_ABSOLUTE = ["/mnt/labtokens/**"]
 
 const SECRET_READS_HOME = [
     ".ssh/id_*" ".gnupg/**" ".config/sops/age/**" ".config/gh/**" ".config/rclone/**" ".config/containers/auth.json"
-    ".docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
+    ".config/docker/config.json" ".config/git/forgejo-credentials" ".config/tea/config.yml" ".config/sccache/config"
     ".config/task/sync.taskrc" ".config/task/calendar.env" ".config/obs-studio/basic/profiles/*/service.json"
     ".netrc" ".pgpass" ".local/share/pgpass" ".kube/config" ".local/state/homelab/read-login" ".claude/.credentials.json"
     ".local/state/syncthing/key.pem" ".local/state/syncthing/https-key.pem" ".local/state/syncthing/config.xml"
@@ -63,9 +63,13 @@ const SECRET_READS_IDENTITY = [
 const ACCOUNT_KEYS = [oauthAccount userID hasCompletedOnboarding lastOnboardingVersion]
 # Claude Desktop's look from the wallust palette, loaded by every session through CLAUDE_CODE_PLUGIN_DIRS
 const LOOK_MOD = "config/mods/wallust-look"
-const LOOK_FILES = [.claude-plugin/plugin.json hooks/hooks.json hooks/register.ts hooks/make-colors.js hooks/make-colors.d.ts]
 
 def look-dir []: nothing -> path { xdg data claude mods wallust-look }
+
+# every file of the mod, relative to it, so a new hook or asset is copied without a list to keep
+def look-files []: nothing -> list<path> {
+    glob ($LOOK_MOD | path join "**" "*") --no-dir | path relative-to ($env.PWD | path join $LOOK_MOD) | sort
+}
 
 # Per machine: it holds credentials, so a new machine logs in itself instead of being seeded.
 def backup-dir []: nothing -> path { host-file (secret-path keys claude) }
@@ -110,7 +114,7 @@ export def link [cfg: record] {
         # without the secrets capability leaves no dangling import
         (file-text (home .claude CLAUDE.md) ([(if (home .claude MACHINE.md | path exists) { "@MACHINE.md\n\n" }) (open --raw config/CLAUDE.md)] | str join))
         (files-into (home .claude) config/RTK.md config/keybindings.json)
-        ($LOOK_FILES | each {|f| file-copy ($LOOK_MOD | path join $f) (look-dir | path join $f) })
+        (look-files | each {|f| file-copy ($LOOK_MOD | path join $f) (look-dir | path join $f) })
         (json-merge $settings [
             (json-set [env CLAUDE_CODE_PLUGIN_DIRS] (look-dir))
             (json-set [remoteControlAtStartup] $cfg.remote_control)
@@ -135,6 +139,9 @@ export def link [cfg: record] {
         ])
         (if $restore { exec claude-login [install -Dm600 ($backup | path join credentials.json) $creds] --creates $creds })
         (account-merge $restore $backup)
+        # an interrupted atomic write of ~/.claude.json leaves its temp copy, account config included, in $HOME; the
+        # user manager's start removes them, before any session writes one
+        (file-text (xdg config user-tmpfiles.d claude-json-tmp.conf) $"r (home .claude.json.tmp.*)\n")
     ]
 }
 

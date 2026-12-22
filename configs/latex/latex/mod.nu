@@ -10,13 +10,22 @@ export const meta = {
     }
 }
 
+# lualatex margin ornaments, header.sty's florilegium option; in no package repo, so its own files link into TEXMFHOME
+const FLORILEGIUM = {url: "https://github.com/kevinraymond/florilegium", commit: "a50b0a27d50b6aa385594d00b94b0682c5aa1084"} # v2.2.0, 2026-12-09
 const NAMES_DB = "luatex-cache/generic/names/luaotfload-names.lua.gz"
 # the first scan reads every installed font: 10 min idle, past converge's 20min beside the install stage's builds
 const NAMES_TIMEOUT = 60min
 
 export def link [cfg: record] {
     let names = $env.TEXMFVAR | path join $NAMES_DB
+    let florilegium = xdg data florilegium
+    # only the package's own files: its tree also holds demo .tex files that would shadow others on the TeX path
+    let sources = glob ($florilegium | path join "{florilegium.sty,florilegium*.lua,tikzlibraryflorilegium*.code.tex}")
+    # tex/latex, not tex/lualatex: pdflatex reads the pure-TikZ library (\usetikzlibrary{florilegium}) too
+    let target = xdg data texmf tex latex florilegium
     [
+        (fetch-git $FLORILEGIUM.url $FLORILEGIUM.commit $florilegium)
+        ...($sources | each {|f| file-link $f ($target | path join ($f | path basename)) })
         (file-copy config/latexmkrc (xdg config latexmk latexmkrc))
         (if (command-exists luaotfload-tool) {
             exec luaotfload-names [luaotfload-tool --update] --creates $names --timeout $NAMES_TIMEOUT

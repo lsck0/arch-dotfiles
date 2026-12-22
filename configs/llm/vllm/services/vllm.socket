@@ -5,7 +5,7 @@ Description=On-demand listening socket for vllm
 StartLimitIntervalSec=0
 
 [Socket]
-ListenStream=127.0.0.1:8000
+ListenStream=127.0.0.1:@PORT@
 Accept=no
 Service=vllm-proxy.service
 

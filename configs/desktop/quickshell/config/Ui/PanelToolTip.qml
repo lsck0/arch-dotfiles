@@ -64,8 +64,7 @@ ToolTip {
         anchors.baseline: tipText.baseline
         textFormat: Text.PlainText
         text: ">"
-        color: Colors.accentText
-        opacity: Style.emphasis.faint
+        color: Util.alpha(Colors.accentText, Style.emphasis.faint)
         font.family: root.fontFamily
         font.pixelSize: root.fontSize
       }

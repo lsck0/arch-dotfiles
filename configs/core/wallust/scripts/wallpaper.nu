@@ -97,11 +97,11 @@ def picture-colors [file: path]: nothing -> table<rgb: list<float>, count: int> 
 }
 
 # The wallpaper's derived palette, conditioned, applied the way a theme is.
-def derived-apply [file: path]: nothing -> nothing {
+export def derived-apply [file: path]: nothing -> nothing {
     tmp-dir-run {|dir|
         let scheme = $dir | path join derived.json
         derive $file $dir | condition-derived (picture-colors $file) | to json | save $scheme
-        ^wallust cs -s --wallpaper $file $scheme
+        ^wallust cs -s -q --wallpaper $file $scheme
     }
 }
 
@@ -124,7 +124,7 @@ def recolor [file: path, palette: string]: nothing -> bool {
     if $palette == $DERIVED { derived-apply $file } else {
         # by path: wallust matches a name as a prefix, gruvbox-dark would also match gruvbox-dark-soft
         let theme = $THEMES | path join $"($palette).json"
-        ^wallust cs -s --wallpaper $file $theme
+        ^wallust cs -s -q --wallpaper $file $theme
         let font = open $theme | get font? | default ""
         if $switched and $font != "" { font-save {family: $font} }
     }

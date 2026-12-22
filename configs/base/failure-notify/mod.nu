@@ -1,6 +1,9 @@
 use module.nu *
 
-export const meta = {packages: {pacman: [arch-audit lynis]}}
+export const meta = {
+    doc: "Desktop notifications for failed units, dot runs, install banners, updates and audits"
+    packages: {pacman: [arch-audit lynis]}
+}
 
 export def system [cfg: record] {
     if not (command-exists lynis) { return [] }

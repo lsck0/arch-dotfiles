@@ -8,6 +8,11 @@ export const meta = {
     volatile: true
     secrets: [home-gateways trusted-gateways wifi]
     native_only: [system]
+    # the home step merges them from the secrets, .local and options
+    writes: [
+        /etc/NetworkManager/home-gateways /etc/NetworkManager/trusted-gateways /etc/NetworkManager/home-gateways.secret
+        /etc/NetworkManager/trusted-gateways.secret /etc/NetworkManager/home-ssids.secret
+    ]
 }
 
 export const options = {
@@ -193,6 +198,9 @@ export def system [cfg: record] {
     ]
 }
 
+# the gateway macs and home ssids: only the root dispatcher reads them, and they name the home to any local account
+const PRIVATE_MODE = "600"
+
 # One home-gateways line as the dispatcher reads it: lower case, single spaces.
 def gateway-line []: string -> string { str trim | str lowercase | split row --regex '\s+' | str join " " }
 
@@ -212,7 +220,7 @@ def secret-import [name: string, shape: string, dest: path, what: string, --none
         error make {msg: $"networkmanager: ($name) is not ($what) per line, keeping ($dest)"}
     }
 
-    links-save $dest ($good | each { gateway-line })
+    links-save $dest ($good | each { gateway-line }) --mode $PRIVATE_MODE
 }
 
 # Merges secrets (kept while locked), .local and options into home- and trusted-gateways; macs stay out of the repo.
@@ -228,14 +236,14 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
 
     let wifi = system-secret wifi
     if ($wifi | path exists) {
-        links-save $secret_ssids (open --raw $wifi | lines | each { split row "\t" | first } | where $it != "")
+        links-save $secret_ssids (open --raw $wifi | lines | each { split row "\t" | first } | where $it != "") --mode $PRIVATE_MODE
     }
 
     let local = lines-of $"($NM)/home-gateways.local" $HOME_LINE
     let want = (lines-of $secret_gateways $HOME_LINE) ++ $local ++ ($gateways | each { gateway-line }) | uniq
-    links-save $"($NM)/home-gateways" $want
+    links-save $"($NM)/home-gateways" $want --mode $PRIVATE_MODE
     let trusted_want = (lines-of $secret_trusted $MAC) ++ ($trusted | split row "," | where $it != "" | str lowercase) | uniq
-    links-save $"($NM)/trusted-gateways" $trusted_want
+    links-save $"($NM)/trusted-gateways" $trusted_want --mode $PRIVATE_MODE
 
     let ssids = file-lines $secret_ssids
     let profiles = ^nmcli -g UUID,TYPE connection show | lines | parse "{uuid}:{type}"

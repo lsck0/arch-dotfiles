@@ -55,6 +55,8 @@ const FIRMWARE_VARS = "OVMF_VARS.4m.fd"
 const ISO_CMDLINE_EXTRA = "-smbios type=11,value=io.systemd.boot.kernel-cmdline-extra=lsck0.insecure=1"
 const POLL = 15sec
 const DISK_GIB = 200
+const MEMORY_MIB = 12288
+const VCPUS = 8
 const BOOTSTRAP_TIMEOUT = 1hr
 const CHAIN_TIMEOUT = 12hr
 const SNAPSHOT_REF = "refs/vm-test/snapshot"
@@ -606,7 +608,7 @@ def virt-install-args [name: string, run: record, net: record]: nothing -> list<
     let netdev = $"-netdev stream,id=($NETDEV),server=off,addr.type=unix,addr.path=($net.socket)"
 
     [
-        --connect $CONNECT --name $name --memory 12288 --vcpus 8 --cpu host-passthrough
+        --connect $CONNECT --name $name --memory $MEMORY_MIB --vcpus $VCPUS --cpu host-passthrough
         --serial $"file,path=($dir | path join serial.log)"
         --channel $"file,path=(channel-file $name),target.type=virtio,target.name=($CHANNEL_NAME)"
         --osinfo archlinux --network none $"--qemu-commandline=($netdev) -device virtio-net-pci,netdev=($NETDEV),mac=($GUEST_MAC),bus=pcie.0,addr=($NETDEV_SLOT) ($ISO_CMDLINE_EXTRA)"

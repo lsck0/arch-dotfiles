@@ -51,7 +51,7 @@ def offline [sandbox: record, command: list<string>]: nothing -> record {
 # a1, a2, a3: the link eval, the plan-time probe and a plain start, on a fresh install off the network
 def fresh-install [root: path]: nothing -> list<record> {
     let sandbox = sandbox-create $root
-    let call = $"cd ($HERE | to nuon); use ($HERE | to nuon); nvim link {spell_languages: [en], dictation_language: en} | compact | where kind == step | to nuon"
+    let call = $"cd ($HERE | to nuon); use ($HERE | to nuon); nvim link {spell_languages: [en], deps: {}} | compact | where kind == step | to nuon"
     let start = date now
     let link = offline $sandbox [timeout $"($EVAL_WAIT_MAX / 1sec)" nu --no-config-file -I $LIB -c $call]
     let link_took = (date now) - $start

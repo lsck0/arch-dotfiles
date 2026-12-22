@@ -61,6 +61,7 @@ export def system [cfg: record] {
         (file-copy config/initrd-network.network $"($TOOL_DIR)/network/initrd-network.network")
         (dropin initrd-tinysshd.service services/tinysshd.conf)
         (dropin initrd-network.service services/initrd-network.conf)
+        (dropin systemd-networkd.service services/networkd-initrd-only.conf --name 10-initrd-only.conf)
         # the systemd-tool hook puts enabled units in the image, ConditionPathExists keeps them off the real system
         ($UNITS | each { unit-enable $in })
         (wifi $cfg.wifi)

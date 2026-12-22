@@ -15,7 +15,7 @@ Item {
   // false: the glyph only names the level, it is no mute button
   property bool muteable: true
   property string readoutText: ""
-  property string readoutWidest: muteable ? "MUTED" : "100%"
+  property string readoutWidest: muteable ? "muted" : "100%"
   property string glyph: "\u{f057e}"
   property string mutedGlyph: "\u{f075f}"
   // an app's own icon in place of the glyph
@@ -39,7 +39,7 @@ Item {
     anchors.left: parent.left
     anchors.verticalCenter: parent.verticalCenter
     text: root.caption
-    color: root.muted ? Colors.urgentText : Colors.textDim
+    color: Colors.textDim
     elide: Text.ElideRight
     caption: true
   }
@@ -54,7 +54,7 @@ Item {
     focusable: true
     size: root.glyphSize
     iconText: root.iconSource.toString() !== "" ? "" : root.muted ? root.mutedGlyph : root.glyph
-    foreground: root.muted ? Colors.urgent : Colors.menu.text
+    foreground: root.muted ? Colors.textDim : Colors.menu.text
     tooltipText: root.muted ? "Unmute" : "Mute"
     onClicked: root.muteToggled()
 
@@ -89,7 +89,7 @@ Item {
     step: root.step
     integer: root.integer
     value: root.value
-    fillColor: root.muted ? Colors.urgent : Colors.bar.text
+    fillColor: root.muted ? Colors.textDim : Colors.bar.text
     onMoved: function(v) { root.moved(v) }
     onReleased: function(v) { root.released(v) }
     onRightClicked: if (root.muteable) root.muteToggled()
@@ -101,8 +101,8 @@ Item {
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
     horizontalAlignment: Text.AlignRight
-    text: root.muted ? "MUTED" : root.readoutText
-    color: root.muted ? Colors.urgentText : Colors.menu.text
+    text: root.muted ? "muted" : root.readoutText
+    color: root.muted ? Colors.textDim : Colors.menu.text
     caption: true
     font.features: { "tnum": 1 }
 

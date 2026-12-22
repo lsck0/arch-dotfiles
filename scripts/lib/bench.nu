@@ -1,8 +1,10 @@
 # dot test bench: warm runs against felt budgets; each dot it starts skips the system and leaves no run log behind.
 
 use state.nu [xdg tmp-dir-run]
-use log.nu [runs-dir]
+use log.nu [runs-dir RUNS_KEEP]
 use cli.nu [build]
+use ../../configs/desktop/quickshell/test/qml-test.nu [session-run]
+use ../../configs/desktop/quickshell/test/toggles-world.nu
 
 const DOT = path self ../dot.nu
 const TOGGLES_DIR = path self ../toggles
@@ -10,6 +12,20 @@ const TOGGLE_STATUS = path self ../toggles/status.nu
 const SCHEMA = path self ../../configs/desktop/quickshell/config/plugins/settings/Schema.js
 const METRICS = path self ../../configs/core/alloy/scripts/desktop-metrics.nu
 const QML_RUNNER = "/usr/lib/qt6/bin/qmltestrunner"
+const SHELL_TREE = path self ../../configs/desktop/quickshell/config
+const SHELL_OFFSCREEN = path self ../../configs/desktop/quickshell/test/offscreen
+# what quickshell logs once the whole config is made; a test shell that has not got there by the wait is stuck
+const SHELL_LOADED = "Configuration Loaded"
+const SHELL_WAIT_MAX = 30sec
+const WALLPAPER_SCRIPT = path self ../../configs/core/wallust/scripts/wallpaper.nu
+const THEMES_DIR = path self ../../themes
+const WALLPAPERS_DIR = path self ../../wallpapers
+# a theme with its wallpaper in the repo, so the render reads the same files on every machine
+const THEME_BENCH = "kanagawa"
+# the calculator as AppSearch.qml's calcDebounce runs it per query: a verbose run for warnings, then the terse answer
+const QALC_SCRIPT = "command -v qalc >/dev/null 2>&1 || exit 127; timeout 5 qalc -s 'upxrates 0' -s 'assumptions real' \" $1\" </dev/null | grep -E '^(warning|error): ' | grep -v 'exchange rates' >&2; exec timeout 5 qalc -t -s 'unicode off' \" $1\" </dev/null"
+# a unit conversion, so qalc loads its unit definitions as a typical query does
+const QALC_QUERY = "5 km/h to m/s"
 const RESULTS_PARTS = [dotfiles bench]
 const RUNS_DEFAULT = 20
 # commands of a second and more: fewer runs keep the suite to a few minutes
@@ -91,7 +107,8 @@ def settings-data-js [scratch: path]: nothing -> string {
     ] | str join "\n"
 }
 
-# Schema.js sections() and rows() per keystroke as Settings.qml runs them; QML's Date.now() has whole milliseconds only.
+# Schema.js search(), sections() and rows() per keystroke as Settings.qml runs them, no outputs connected and not the
+# standalone window; QML's Date.now() has whole milliseconds only.
 def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<float> {
     settings-data-js $scratch | save --force ($scratch | path join data.js)
 
@@ -105,14 +122,14 @@ TestCase {
   readonly property var queries: ($SEARCH_QUERIES | to json --raw)
 
   function keystroke\(modules, machine, query\) {
-    var found = Schema.search\(modules, Data.toggles, query, Data.status, machine\)
+    var found = Schema.search\(modules, Data.toggles, query, Data.status, machine, false\)
     var sections = Schema.sections\(modules, Data.toggles, query, Data.status, machine, found\)
     var section = sections[0] || null
     return Schema.rows\(modules, Data.toggles, section ? section.id : \"\", query, Data.status, machine, found\).length
   }
 
   function test_search\() {
-    var modules = Data.options.modules.map\(Schema.moduleNormalize\)
+    var modules = Data.options.modules.map\(function \(m\) { return Schema.moduleNormalize\(m, []\) }\)
     var machine = Data.options.platform ? Schema.moduleNormalize\(Data.options.platform\) : null
     for \(var w = 0; w < ($warmup); w++\) for \(var q = 0; q < queries.length; q++\) keystroke\(modules, machine, queries[q]\)
     for \(var r = 0; r < ($runs); r++\) {
@@ -127,17 +144,107 @@ TestCase {
 " | save --force ($scratch | path join tst_bench.qml)
 
     let run = with-env {QT_QPA_PLATFORM: offscreen} { ^$QML_RUNNER -input ($scratch | path join tst_bench.qml) | complete }
-    if $run.exit_code != 0 { error make {msg: $"qmltestrunner failed\n($run.stdout)($run.stderr)"} }
+    if $run.exit_code != 0 {
+        error make {msg: $"qmltestrunner failed; a changed Schema.js call is mirrored from Settings.qml's found, sections and rows\n($run.stdout)($run.stderr)"}
+    }
 
     $run.stdout + $run.stderr | lines | parse --regex 'qml: SAMPLE (?<ms>\d+) ' | get ms | into float
 }
 
-def process-bench [name: string, budget_ms: int, argv: list<string>, ok: list<int>, runs: int, group: string = $GROUP_DEFAULT]: nothing -> record {
+# Warmup runs, then the timed ones: step takes the run's index, so a bench can take states in turn, and returns its ms.
+def samples-take [runs: int, warmup: int, step: closure]: nothing -> list<float> {
+    0..<($warmup + $runs) | each {|index| do $step $index } | skip $warmup
+}
+
+# A bench timing argv; prepare, when given, builds argv once in the bench's scratch dir (a scratch config, a world).
+def process-bench [
+    name: string
+    budget_ms: int
+    argv: list<string>
+    ok: list<int>
+    runs: int
+    group: string = $GROUP_DEFAULT
+    --prepare: closure
+]: nothing -> record {
     {
         name: $name, group: $group, budget_ms: $budget_ms, runs: $runs
         measure: {|runs, warmup, scratch|
-            for _ in 0..<$warmup { process-time-ms $argv $ok $scratch | ignore }
-            0..<$runs | each { process-time-ms $argv $ok $scratch }
+            let argv = if $prepare == null { $argv } else { do $prepare $scratch }
+            samples-take $runs $warmup {|_| process-time-ms $argv $ok $scratch }
+        }
+    }
+}
+
+# The live tree as a test shell offscreen Qt can load: PanelWindow shadowed by test/offscreen's, whose import follows
+# the file's last, the layer-shell attachments a FloatingWindow cannot take dropped, a quit on the first event loop pass.
+def shell-offscreen-build [shell: path]: nothing -> nothing {
+    ^cp --recursive $SHELL_TREE $shell
+    ^cp --recursive $SHELL_OFFSCREEN ($shell | path join offscreen)
+
+    glob ($shell | path join **/*.qml) | where {|file| (open --raw $file) =~ 'PanelWindow \{|WlrLayershell\.' } | each {|file|
+        let source = open --raw $file | lines | where $it !~ '^\s*WlrLayershell\.\w+:'
+        let up = $file | path dirname | path relative-to $shell | path split | each { ".." } | append offscreen | path join
+        let last = $source | enumerate | where item =~ '^import ' | last | get index
+        $source | insert ($last + 1) $'import "($up)"' | str join "\n" | save --force $file
+    } | ignore
+
+    let root = $shell | path join shell.qml
+    let source = open --raw $root
+    if not ($source | str contains "ShellRoot {\n") { error make {msg: $"($root): no `ShellRoot {` line to add the quit to"} }
+    $source | str replace "ShellRoot {\n" "ShellRoot {\n  Timer { running: true; interval: 0; onTriggered: Qt.quit() }\n" | save --force $root
+}
+
+# One test shell from its start to the loaded line, in desktop.test.nu's sandbox: offscreen, offline, a private bus and
+# home, so neither Luca's session nor his bar sees it.
+def shell-start-ms [root: path, shell: path]: nothing -> float {
+    let start = date now
+    let run = session-run $root $SHELL_WAIT_MAX [quickshell --no-color --log-times -p $shell]
+    let log = $run.stdout + $run.stderr
+    let loaded = $log | lines | parse --regex $"^\(?<time>\\S+ \\S+\)\\s+INFO: ($SHELL_LOADED)" | get --optional 0.time
+
+    if $loaded == null {
+        error make {msg: $"test shell never logged ($SHELL_LOADED), exit ($run.exit_code)\n($log | lines | last 15 | str join "\n")"}
+    }
+
+    ms-from (($loaded | into datetime --format "%Y-%m-%d %H:%M:%S%.3f" --timezone local) - $start)
+}
+
+# wallust's live config with every template target moved into scratch, as the XDG dirs a theme render runs under, so
+# it writes nothing a live program reads.
+def theme-scratch-env [scratch: path]: nothing -> list<string> {
+    let config = $scratch | path join theme config
+    let cache = $scratch | path join theme cache
+    mkdir $config $cache
+    ^cp --recursive (xdg config wallust) $config
+
+    let toml = $config | path join wallust wallust.toml
+    open --raw $toml | str replace --all (xdg cache) $cache | save --force $toml
+    let live = open $toml | get templates | values | get target | where not ($it starts-with $cache)
+    if ($live | is-not-empty) { error make {msg: $"($toml): targets outside the scratch cache: ($live | str join ' ')"} }
+
+    [$"XDG_CONFIG_HOME=($config)" $"XDG_CACHE_HOME=($cache)"]
+}
+
+def theme-wallpaper []: nothing -> path { $WALLPAPERS_DIR | path join (open ($THEMES_DIR | path join $"($THEME_BENCH).json")).wallpaper }
+
+# A toggle's set path in toggles-world's sandbox, its states taken in turn: every system command there is a stub over
+# a fake world, so nothing on the machine flips. The bwrap start is in each sample, the live click has none.
+def toggle-set-bench [name: string, budget_ms: int, toggle: string, states: list<string>]: nothing -> record {
+    {
+        name: $name, group: $GROUP_DEFAULT, budget_ms: $budget_ms, runs: $RUNS_DEFAULT
+        measure: {|runs, warmup, scratch|
+            let world = $scratch | path join $name
+            mkdir $world
+            toggles-world world-init $world
+
+            samples-take $runs $warmup {|index|
+                let state = $states | get ($index mod ($states | length))
+                let start = date now
+                let reply = toggles-world toggle $world $toggle $state
+                let ms = ms-from ((date now) - $start)
+                if $reply.exit_code != 0 { error make {msg: $"toggle-($toggle) ($state) exited ($reply.exit_code)\n($reply.stderr)"} }
+                $ms
+            }
         }
     }
 }
@@ -169,12 +276,39 @@ def benches []: nothing -> list<record> {
         # every toggle at once, as the menu opens: 300 ms, a toggle's 200 plus room for the fan-out
         (process-bench toggles-status 300 [$TOGGLE_STATUS] $EXITS_OK $RUNS_DEFAULT)
         # the timer's user half every 5 minutes at Nice=10: three seconds keeps it a blip, its dot status --json included
+        # when its cached checks are stale (desktop-metrics.nu CHECKS_REFRESH); warm runs time the cached path
         (process-bench desktop-metrics-user 3000 [$METRICS user] $EXITS_OK $RUNS_SLOW)
         # one keystroke in the settings search: past 100 ms typing lags behind the list
         {
             name: settings-search, group: $GROUP_DEFAULT, budget_ms: 100, runs: $RUNS_DEFAULT
             measure: {|runs, warmup, scratch| search-samples $runs $warmup $scratch }
         }
+        # the shell after a login or SUPER+SHIFT+r, offscreen with stub panels: past a second without a bar it reads as broken
+        {
+            name: shell-start, group: $GROUP_DEFAULT, budget_ms: 1000, runs: $RUNS_SLOW
+            measure: {|runs, warmup, scratch|
+                let root = $scratch | path join shell-start
+                let shell = $root | path join shell
+                mkdir $root
+                shell-offscreen-build $shell
+                samples-take $runs $warmup {|_| shell-start-ms $root $shell }
+            }
+        }
+        # the launcher's = answer lands 150 ms of debounce after the last key plus this: past 250 ms it trails the typing
+        (process-bench qalc 250 [sh -c $QALC_SCRIPT qalc $QALC_QUERY] $EXITS_OK $RUNS_DEFAULT)
+        # a theme picked: wallust renders every template before the desktop recolors; past 500 ms the pick feels ignored
+        (process-bench theme-render 500 [] $EXITS_OK $RUNS_SLOW --prepare {|scratch|
+            [env ...(theme-scratch-env $scratch) wallust cs -s -q --wallpaper (theme-wallpaper) ($THEMES_DIR | path join $"($THEME_BENCH).json")]
+        })
+        # a wallpaper picked: its palette derived, conditioned by palette.nu and rendered; 1.5 s, the recolor still follows
+        (process-bench theme-render-derived 1500 [] $EXITS_OK $RUNS_SLOW --prepare {|scratch|
+            let apply = $"use '($WALLPAPER_SCRIPT)' [derived-apply]; derived-apply '(theme-wallpaper)'"
+            [env ...(theme-scratch-env $scratch) nu --no-config-file -c $apply]
+        })
+        # a click on a radio switch: past 500 ms it reads as missed and gets clicked again
+        (toggle-set-bench toggle-set-wifi 500 wifi [off on])
+        # focus mode flips dnd, keep-awake, night light and grading at once: a second before the click feels stuck
+        (toggle-set-bench toggle-set-focus 1000 focus [on off])
         # the gate before every report (AGENTS.md: about a minute); 90 s before an agent's loop stalls
         (process-bench lint 90000 [$DOT test lint] $EXITS_OK $RUNS_LINT $GROUP_SLOW)
     ] ++ $toggles
@@ -318,6 +452,8 @@ export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
     } | to json | save --force $file
 
     print $"dot bench: saved ($file)"
+    # as many as the run logs keep; the deltas read only each bench's newest earlier result
+    glob (results-dir | path join "*.json") | sort | drop $RUNS_KEEP | each { rm $in } | ignore
     let missed = $outcome.results | where not within
     $missed | each { print $"dot bench: ($in.name) p95 (ms-text $in.p95_ms) ms over its ($in.budget_ms) ms budget" } | ignore
 

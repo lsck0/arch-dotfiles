@@ -1,6 +1,7 @@
 # git-crypt plaintext checks and the owner gate.
 
 use profile.nu [profile-has profile-owner]
+use state.nu [dir-create]
 
 const GITCRYPT_MAGIC = 0x[00 47 49 54 43 52 59 50 54]
 export const OWNER_WITNESS = "configs/secrets/keys/pgp/private.asc"
@@ -64,14 +65,14 @@ export def secret-file-generate [file: path, render: closure]: nothing -> nothin
     if ($file | path exists) { return }
     # rendered before the file exists: a failed openssl or render leaves no empty file that later runs keep
     let text = do $render (^openssl rand -hex $SECRET_GENERATE_BYTES | str trim)
-    mkdir ($file | path dirname)
+    dir-create ($file | path dirname)
     ^install -m 600 /dev/null $file
     $text | save --force $file
 }
 
 # Marks dir as seeded from secrets, which lets secret-seed-guard pass its backups.
 export def secret-seed-mark [dir: path]: nothing -> nothing {
-    mkdir $dir
+    dir-create $dir
     touch ($dir | path join $SECRET_SEED_MARKER)
 }
 

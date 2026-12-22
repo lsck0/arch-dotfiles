@@ -5,7 +5,9 @@ const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [xdg]
 
 const HERE = path self | path expand | path dirname
-const URL = "http://127.0.0.1:8188"
+# the socket the editor and api listen on (services/comfyui.socket)
+export const COMFYUI_PORT = 8188
+const URL = $"http://127.0.0.1:($COMFYUI_PORT)"
 const POLL = 1sec
 const SIZE_DEFAULT_PX = 1024
 const SEED_MAX = 2147483647

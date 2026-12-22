@@ -52,10 +52,14 @@ def port-open [host: string, port: int]: nothing -> bool {
     (do { ^nc -4 -z -w $PROBE_TIMEOUT_S $host ($port | into string) } | complete).exit_code == 0
 }
 
-# Knocks (base/nftables), then probes the hidden sshd port; the knock only opens it once the host's firewall is up.
+# The knock sequence (base/nftables) that lets this address through to the hidden sshd port.
+export def knock [config: record]: nothing -> nothing { ^knock -4 $config.host ...($config.knock | each { into string }) }
+
+# Knocks, then probes the hidden sshd port; the knock only opens it once the host's firewall is up. sshd logs each
+# probe as a preauth close, so a caller that connects anyway knocks and lets ssh retry instead.
 export def knock-open [config: record, tries: int]: nothing -> bool {
     for _ in 1..$tries {
-        ^knock -4 $config.host ...($config.knock | each { into string })
+        knock $config
         if (port-open $config.host $config.port) { return true }
     }
 

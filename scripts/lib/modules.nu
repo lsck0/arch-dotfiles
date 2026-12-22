@@ -1,10 +1,11 @@
-# Module discovery, ordering and evaluation, each batch in one child nu.
+# Module discovery, ordering and evaluation, each batch in parallel child nus.
+use options.nu [options-files]
 
 use log.nu *
-use state.nu [LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic bound-env]
+use state.nu [dir-create LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic bound-env]
 use usage.nu [die]
 use platform.nu [platform-env]
-use profile.nu [profile-owner]
+use profile.nu [profile-owner profile-names profile-file]
 
 const SELF = path self
 const REPO = path self ../..
@@ -33,9 +34,13 @@ export const EVAL_LIB = [module.nu cause.nu]
 # a verb or hook evaluated in a child nu is killed past this; a whole layer's batch takes seconds
 const EVAL_TIMEOUT = 2min
 const EVAL_TIMEOUT_ENV = "DOT_EVAL_TIMEOUT"
+# a child nu's parse grows faster than its module count (151 link modules: 7 s in one, 0.5 s in 16), its spawn costs
+# 40 ms: at least EVAL_CHILD_MODULES_MIN modules a child (detect's 13 probes in 4), at most EVAL_CHILDREN_MAX children
+const EVAL_CHILD_MODULES_MIN = 3
+const EVAL_CHILDREN_MAX = 16
 # the verbs that do their work while evaluated (update, backup, restore) instead of declaring it
 export const VERB_WORK_TIMEOUT = 30min
-# a config home no login has: profile-load under it reads no profile and no options but PROFILE_FILE
+# a config home no login has: profile-load under it reads no profile and no options but PROFILE_FILE's
 const PROFILE_HOME_NONE = "/nonexistent"
 
 # The second word of a dependencies.txt line whose group is reached but not waited on; modules use meta.deps.
@@ -92,9 +97,20 @@ def child-warnings [stderr: string]: nothing -> nothing {
     if ($other | is-not-empty) { log-warn ($other | str join "\n") }
 }
 
+# The shares of rows the parallel children parse, round robin so the heavy parses (obs, plasma, hyprland) spread.
+def child-shares [rows: list]: nothing -> list<list> {
+    let wanted = ($rows | length) // $EVAL_CHILD_MODULES_MIN
+    let children = [([$wanted $EVAL_CHILDREN_MAX] | math min) 1] | math max
+    $rows | enumerate | group-by --to-table {|e| $e.index mod $children } | each { $in.items.item }
+}
+
 # Each module dir's consts and exported commands; a mod.nu that does not parse is logged and marked broken.
 def native-read [dirs: list<path>]: nothing -> list<record> {
-    if ($dirs | is-empty) { return [] }
+    child-shares $dirs | par-each {|share| native-read-child $share } | flatten
+}
+
+# native-read's one child nu for dirs.
+def native-read-child [dirs: list<path>]: nothing -> list<record> {
     let mods = $dirs | each {|dir| {dir: $dir} }
 
     let reads = $mods | enumerate | each {|m|
@@ -121,7 +137,7 @@ def native-read [dirs: list<path>]: nothing -> list<record> {
     } | ignore
 
     let rest = $dirs | where $it not-in $broken.dir
-    (if ($rest | is-empty) { [] } else { native-read $rest }) ++ ($broken | each {|b| {dir: $b.dir, consts: {}, commands: [], broken: true} })
+    (if ($rest | is-empty) { [] } else { native-read-child $rest }) ++ ($broken | each {|b| {dir: $b.dir, consts: {}, commands: [], broken: true} })
 }
 
 def modules-scan [repo: path, markers: list<path>]: nothing -> table {
@@ -226,7 +242,7 @@ export def modules-discover [repo: path, groups: list<string>]: nothing -> table
         let scanned = modules-scan $repo $markers
 
         if not ($scanned | any { $in.broken }) {
-            mkdir ($cache | path dirname)
+            dir-create ($cache | path dirname)
             discover-caches-prune ($cache | path dirname)
             {key: $key, imports: $imports, repo: ($repo | path expand), modules: $scanned} | to msgpackz
             | save-atomic $cache --mode $DISCOVER_MODE
@@ -363,7 +379,8 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
     $order
 }
 
-# Evaluates verb per module in parallel; a batch past --timeout reruns one by one; --private: umask 077 for secrets.
+# Evaluates verb per module in parallel children, in the modules' order; a child past --timeout reruns its modules one
+# by one; --private: umask 077 for secrets.
 export def modules-eval [modules: table, verb: string, cfgs: record, args: list, --private, --timeout: duration]: nothing -> table {
     if ($modules | is-empty) { return [] }
 
@@ -375,7 +392,14 @@ export def modules-eval [modules: table, verb: string, cfgs: record, args: list,
     }
 
     let timeout = $timeout | default (bound-env $EVAL_TIMEOUT_ENV $EVAL_TIMEOUT)
+    let by_id = child-shares $modules | par-each {|share| modules-eval-child $share $verb $cfgs $args $timeout --private=$private } | flatten
+        | each {|r| [$r.id $r] } | into record
 
+    $modules | each {|m| $by_id | get $m.id }
+}
+
+# modules-eval's one child nu for modules.
+def modules-eval-child [modules: table, verb: string, cfgs: record, args: list, timeout: duration, --private]: nothing -> table {
     let calls = $modules | enumerate | each {|m|
         let cfg = $cfgs | get $m.item.id | to nuon
         $"{id: ($m.item.id | to nuon), run: {|| cd ($m.item.dir | to nuon); with-env {DOTFILES_MODULE: ($m.item.id | to nuon)} { m($m.index) ($verb) ($cfg) ($args | each { to nuon } | str join ' ') } }}"
@@ -400,7 +424,7 @@ export def modules-eval [modules: table, verb: string, cfgs: record, args: list,
         }
 
         log-warn $"evaluating ($verb) of ($modules | length) modules still running after ($timeout), killed: evaluating each alone"
-        return ($modules | each {|m| modules-eval [$m] $verb $cfgs $args --private=$private --timeout $timeout } | flatten)
+        return ($modules | each {|m| modules-eval-child [$m] $verb $cfgs $args $timeout --private=$private } | flatten)
     }
 
     let out = $bounded_run.value
@@ -460,9 +484,10 @@ export def modules-packages [modules: table, platform: record]: nothing -> recor
 
 # The envs a packages hook is evaluated under to learn every package: each profile and none, each option value.
 export def packages-every-context [repo: path]: nothing -> record {
-    let profiles = glob ($repo | path join profiles *.nuon) | sort | append "" | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
+    let profiles = profile-names $repo | each { profile-file $repo $in } | append "" | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
+    let options_files = options-files ($repo | path join platforms) | append (options-files ($repo | path join profiles))
 
-    let values = glob ($repo | path join platforms *.options.nuon) | sort | each {|f|
+    let values = $options_files | sort | each {|f|
         open $f | items {|id, opts| $opts | items {|name, value| {id: $id, name: $name, value: $value} } } | flatten
     } | flatten
 

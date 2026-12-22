@@ -1,6 +1,10 @@
 use module.nu *
+use ../zsh/scripts/shell-path.nu [shell-path-lines]
 
 export const meta = {packages: {pacman: [nushell]}, inputs: [/usr/bin/starship /usr/bin/zoxide], reads: [core/fastfetch]}
+
+# the indent of env.nu's PATH append list, where @SHELL_PATH@ sits
+const ENV_PATH_INDENT = "        "
 
 export const options = {
     edit_mode: {
@@ -31,7 +35,9 @@ def int-grouped [n: int]: nothing -> string {
 export def link [cfg: record] {
     let vendor = xdg cache nushell
     [
-        (files-into (xdg config nushell) config/env.nu)
+        (file-render config/env.nu (xdg config nushell env.nu) {
+            SHELL_PATH: (shell-path-lines nu | str replace --all "\n" $"\n($ENV_PATH_INDENT)")
+        })
         (file-render config/config.nu (xdg config nushell config.nu) {
             EDIT_MODE: $cfg.edit_mode, HISTORY_SIZE: (int-grouped $cfg.history_size)
             # core/fastfetch's on_shell_start: off, the fetch looks for a command named "", which never exists

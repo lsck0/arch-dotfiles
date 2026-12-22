@@ -2,7 +2,7 @@
 # without quickshell a bemenu picker: the keybind runs this without a terminal, where dot's fzf picker cannot draw
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join lib shell.nu) [shell-call]
+use ($HERE | path join lib shell.nu) [shell-call xdg-path]
 
 const MENU = ($HERE | path join .. .. .. hyprland scripts picker.nu | path expand)
 const THEME_LIST = ($HERE | path join .. plugins image-picker list.nu | path expand)
@@ -33,7 +33,7 @@ def fallback-pick [themes: bool]: nothing -> nothing {
 }
 
 def main [--themes] {
-    let wal = $env.XDG_CACHE_HOME? | default ($nu.home-dir | path join .cache) | path join wal
+    let wal = xdg-path cache wal
 
     # what dot theme recorded as in effect: a theme's name, or DERIVED, under which the Themes tab preselects none
     let recorded = try { open --raw ($wal | path join nvim_theme) | str trim } catch { "" }
@@ -44,7 +44,7 @@ def main [--themes] {
         theme: (if $recorded == $DERIVED { "" } else { $recorded })
     }
 
-    # summon exits 0 with "unknown" when the plugin failed to load, so only "ok" means a picker is open
+    # summon exits 0 with the reason when no picker opened, so only "ok" means one is open
     let summoned = shell-call shell summon panel.image-picker ($payload | to json -r) | complete
 
     if ($summoned.stdout | str trim) != "ok" {

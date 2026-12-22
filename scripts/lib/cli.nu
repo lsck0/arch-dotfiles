@@ -2,9 +2,9 @@
 
 use log.nu *
 use cause.nu [cause-from-error cause-text]
-use state.nu [state-dir save-atomic]
+use state.nu [save-atomic]
 export use state.nu [flag]
-export use reexec.nu [self-argv supervise locks-held state-lock-hold]
+export use reexec.nu [self-argv supervise state-lock-hold]
 
 const REPO = path self ../..
 const CRASH_LOG_LINES = 20

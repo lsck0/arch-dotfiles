@@ -5,6 +5,7 @@ import QtQuick
 import QtTest
 import utiltest
 import "utiltest/Palette.js" as Palette
+import "utiltest/Themes.js" as Themes
 
 TestCase {
   name: "util"
@@ -75,7 +76,7 @@ TestCase {
     lightLuminance: Palette.LIGHT_LUMINANCE, foregroundContrast: 7, accentMinSaturation: 0.7, accentMinValue: 0.62,
     accentContrast: 3, urgentMinSaturation: 0.55, urgentMinValue: 0.55, urgentContrast: 3, mutedContrast: 1.9,
     accent2Contrast: 3, urgentMinApart: 40, urgentMaxTurn: 20, surfaceLift: 0.04,
-    textContrast: Palette.TEXT_RATIO, urgentRed: "#c0392b"
+    textContrast: Palette.TEXT_RATIO, urgentRed: "#c0392b", semanticContrast: 3
   })
   readonly property var fallback: ({
     background: "#0b0e14", foreground: "#bfbdb6", accent: "#39bae6", accent2: "#ffb454", urgent: "#f07178",
@@ -110,6 +111,30 @@ TestCase {
     readable(p, "textDim")
     verify(Palette.contrast(Palette.hexToRgb(p.textDim), Palette.hexToRgb(p.background))
       < Palette.contrast(Palette.hexToRgb(p.foreground), Palette.hexToRgb(p.background)), "textDim below foreground")
+  }
+
+  // every theme's semantic scale: strokes at 3:1, text forms at TEXT_RATIO on background and surface, warn and ok
+  // apart from urgent in lightness (colour-blind safety), accent2 clear of the urgent, warn and ok hues
+  function test_theme_scale() {
+    const ratio = (a, b) => Palette.contrast(Palette.hexToRgb(a), Palette.hexToRgb(b))
+    verify(Themes.THEMES.length > 0, "themes/*.json read")
+    const problems = []
+    for (const t of Themes.THEMES) {
+      const p = Palette.conditionPalette(t.spec, fallback, knobs)
+      for (const role of ["ok", "warn", "severe", "urgent", "live", "accent2"])
+        if (ratio(p[role], p.background) < 3) problems.push(t.name + ": " + role + " " + p[role] + " below 3:1")
+      for (const role of ["okText", "warnText", "urgentText"])
+        for (const bg of [p.background, p.surface])
+          if (ratio(p[role], bg) < Palette.TEXT_RATIO) problems.push(t.name + ": " + role + " " + p[role] + " on " + bg)
+      for (const pair of [["warn", "urgent"], ["ok", "urgent"], ["warnText", "urgentText"], ["okText", "urgentText"]])
+        if (!Palette.passes(Palette.hexToRgb(p[pair[0]]), Palette.hexToRgb(p[pair[1]]), Palette.SEMANTIC_APART_RATIO))
+          problems.push(t.name + ": " + pair.join(" and ") + " alike in lightness")
+      if (!Palette.semanticClear(Palette.hexToRgb(p.accent2))) problems.push(t.name + ": accent2 " + p.accent2 + " near warn or ok")
+      // a degree for the hex rounding of both
+      if (Math.abs(Palette.turn(Palette.hueDeg(Palette.hexToRgb(p.urgent)), Palette.hueDeg(Palette.hexToRgb(p.accent2))))
+        < knobs.urgentMinApart - 1) problems.push(t.name + ": accent2 " + p.accent2 + " near urgent " + p.urgent)
+    }
+    compare(problems, [])
   }
 
   function test_vivify_keeps_text_contrast() {
@@ -290,6 +315,24 @@ TestCase {
     compare(grabbed.entry.image, "file:///s/images/5-7-materialized.png")
     compare(NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-8-image" }, "/s/images/", dirs).entry.image, "")
     compare(NotificationLogic.persistablePopup({ appIcon: "dialog-info" }, "/s/images/", dirs).entry.appIcon, "dialog-info")
+  }
+
+  // five toasts at most; a group folds under its first row, a critical one stays past the cap, the rest count as hidden
+  function test_toast_layout() {
+    var row = function (app, urgency) { return { app: app, urgency: urgency === undefined ? 1 : urgency } }
+    var rows = [row("a"), row("a"), row("b"), row("c"), row(""), row(""), row("d"), row("e"), row("e"), row("f", 2), row("a")]
+    var layout = NotificationLogic.toastLayout(rows, 5)
+    compare(layout.sizes.join(","), "2,0,1,1,1,1,0,0,0,1,0")
+    compare(layout.hidden, 4)
+    compare(NotificationLogic.toastLayout([row("a", 2), row("a", 2), row("a")], 5).sizes.join(","), "1,1,1")
+    compare(NotificationLogic.toastLayout([], 5).hidden, 0)
+  }
+
+  function test_icon_provider_target() {
+    compare(NotificationLogic.iconProviderTarget("image://icon//tmp/gone.png"), "/tmp/gone.png")
+    compare(NotificationLogic.iconProviderTarget("image://icon/dialog-information"), "dialog-information")
+    compare(NotificationLogic.iconProviderTarget("image://qsimage/3"), "")
+    compare(NotificationLogic.iconProviderTarget("file:///tmp/a.png"), "")
   }
 
   function test_parse_exec_argv() {
@@ -474,7 +517,8 @@ TestCase {
     var modules = [{ name: "base/a", options: [{ key: "x" }] }, { name: "core/b", options: [] }]
     var ids = function (list) { return list.map(function (s) { return s.id }).join(",") }
     compare(ids(Schema.sections(modules, [], "", null)), ":toggles,#base,base/a")
-    compare(ids(Schema.sections(modules, [], "zzz", { checks: [] })), ":toggles,:system,#base,base/a")
+    compare(ids(Schema.sections(modules, [], "zzz", { checks: [] })), "")
+    compare(ids(Schema.sections(modules.concat([{ name: "core/c", options: [{ key: "zzz" }] }]), [], "zzz", null)), "#core,core/c")
     compare(ids(Schema.sections(modules, [], "", null, machine())), "platform,:toggles,#base,base/a")
     compare(Schema.sections(modules, [], "homelab", null, machine())[0].count, 1)
     var loose = modules.concat([{ name: "scripts", options: [{ key: "y" }] }])
@@ -508,7 +552,8 @@ TestCase {
     compare(Schema.choicePicked({ type: "enum" }, "a", "b"), "b")
     compare(Schema.adjusted(rows[1].option, ["core"], 1), undefined)
     var hits = Schema.rows([], [], "", "homelab", null, m)
-    compare(hits[0].text, "MACHINE")
+    compare(hits[0].text, "MACHINE :: pc")
+    compare(Schema.sections([], [], "", null, m)[0].label, "MACHINE :: pc")
     compare(hits[1].id, "platform.facts.homelab")
     compare(Schema.strongestApply([{ apply: "packages" }, { apply: "apply" }]), "apply")
   }
@@ -596,9 +641,7 @@ TestCase {
       mod("b/w", [{ key: "dpi", label: "Wine dpi" }])]
     compare(ids(Schema.rows(modules, [], "", "dpi", null)), "#b/w,b/w.dpi")
     compare(ids(Schema.rows(modules, [], "", "brrgt", null)), "#a/q,a/q.bar_right")
-    var counts = Schema.sections(modules.concat([mod("c/d", [{ key: "dp_ix" }])]), [], "dpi", null)
-      .filter(function (s) { return s.kind === "section" && s.count > 0 })
-    compare(ids(counts), "b/w")
+    compare(ids(Schema.sections(modules.concat([mod("c/d", [{ key: "dp_ix" }])]), [], "dpi", null)), "#b,b/w")
   }
 
   // labels lead docs and module names; enum values and a multi-state toggle's states match, a switch's off/on do not
@@ -627,6 +670,157 @@ TestCase {
     compare(ids(Schema.rows(modules, [], "", "startup", null)), "#desktop/hyprland,desktop/hyprland.autostart")
     compare(ids(Schema.rows(modules, [], "", "caps lock", null)), "#core/locale,core/locale.keyboard_options")
     compare(ids(Schema.rows(modules, [], "", "printer", null)), "#desktop/printing,desktop/printing.page_size")
+    var display = [mod("desktop/hyprland", [{ key: "glass_opacity", label: "Glass opacity", type: "float" },
+      { key: "monitors", label: "Monitors", type: "list<record>?" }, { key: "idle_lock_s", label: "Lock after", group: "idle", type: "int" }]),
+      mod("desktop/input", [{ key: "touchpad_tap", label: "Touchpad tap" }])]
+    var first = function (q) { return Schema.rows(display, [], "", q, null).filter(function (r) { return r.kind === "option" })[0].id }
+    compare(first("glass"), "desktop/hyprland.glass_opacity")
+    compare(first("transparency"), "desktop/hyprland.glass_opacity")
+    compare(first("trackpad"), "desktop/input.touchpad_tap")
+    compare(first("screensaver"), "desktop/hyprland.idle_lock_s")
+    compare(first("resolution"), "desktop/hyprland.monitors")
+  }
+
+  // every module's appearance options in one section, a header per module, out of their modules' own sections
+  function test_appearance() {
+    var modules = [mod("desktop/quickshell", [{ key: "fx_glow", label: "Glow", group: "appearance", type: "float" },
+      { key: "sounds", label: "Sounds" }]),
+      mod("desktop/hyprland", [{ key: "glass_opacity", label: "Glass opacity", group: "appearance", type: "float" },
+      { key: "blur", label: "Blur", group: "appearance" }])]
+    var sections = Schema.sections(modules, [], "", null, null)
+    var appearance = sections.find(function (s) { return s.id === ":appearance" })
+    compare(appearance.count, 3)
+    compare(appearance.members.join(","), "desktop/hyprland.glass_opacity,desktop/hyprland.blur,desktop/quickshell.fx_glow")
+    verify(!sections.some(function (s) { return s.id === "desktop/hyprland" }))
+    compare(ids(Schema.rows(modules, [], ":appearance", "", null)),
+      "#:appearance/desktop/hyprland,desktop/hyprland.glass_opacity,desktop/hyprland.blur,#:appearance/desktop/quickshell,desktop/quickshell.fx_glow")
+    compare(ids(Schema.rows(modules, [], "desktop/quickshell", "", null)), "desktop/quickshell.sounds")
+  }
+
+  // a hit at a word's start drops every hit inside a word: "lock" lists lock_screen, not clock_zones or "blocks"
+  function test_word_start() {
+    var modules = [mod("desktop/quickshell", [{ key: "clock_zones", label: "World clocks", type: "list<string>" },
+      { key: "pomodoro_cycles", label: "Cycles", doc: "Focus blocks before a long break", type: "int" }]),
+      mod("desktop/hyprland", [{ key: "lock_screen", label: "Lock screen" }])]
+    compare(ids(Schema.rows(modules, [], "", "lock", null)), "#desktop/hyprland,desktop/hyprland.lock_screen")
+    compare(ids(Schema.rows(modules.slice(0, 1), [], "", "lock", null)),
+      "#desktop/quickshell,desktop/quickshell.clock_zones,desktop/quickshell.pomodoro_cycles")
+  }
+
+  // toggles, options and the system rows share one score: the best block leads, toggles first only on a tie
+  function test_one_score() {
+    var modules = [mod("desktop/hyprland", [{ key: "vpn", label: "VPN" }])]
+    var toggles = [{ name: "vpn-route", label: "Route via VPN gateway", state: "off", states: ["off", "on"], available: true }]
+    compare(ids(Schema.rows(modules, toggles, "", "vpn", null)), "#desktop/hyprland,desktop/hyprland.vpn,#:toggles,:toggles.vpn-route")
+    var same = [{ name: "vpn", label: "VPN", state: "off", states: ["off", "on"], available: true }]
+    compare(ids(Schema.rows(modules, same, "", "vpn", null)), "#:toggles,:toggles.vpn,#desktop/hyprland,desktop/hyprland.vpn")
+  }
+
+  // a toggle of more states than off and on: a choice set through `set <state>`, stepping both ways, keeping its id
+  function test_toggle_states() {
+    var shader = { name: "shader", label: "Shader", state: "off", text: "off", states: ["off", "crt", "grid"], available: true }
+    var many = { name: "grading", label: "Grading", state: "a", text: "a", states: ["a", "b", "c", "d", "e"], available: true }
+    var rows = Schema.toggleEntries([shader, many], "")
+    compare(ids(rows), ":toggles.grading,:toggles.shader")
+    var row = rows[1]
+    compare(row.kind, "option")
+    compare(row.option.type, "enum")
+    compare(row.option.toggle + " " + row.option.set, "shader set")
+    verify(Schema.segmented(row.option))
+    verify(!Schema.segmented(rows[0].option) && rows[0].option.stepped)
+    compare(Schema.adjusted(row.option, "off", -1), "grid")
+    compare(Schema.adjusted(row.option, "off", 1), "crt")
+    compare(Schema.toggleArgument(row.option, "crt"), "crt")
+    verify(!Schema.resettable(row.option))
+  }
+
+  // enable-only modules fold into one section per group, desktop's groups after the ungrouped and before the rest
+  function test_fold() {
+    var modules = [mod("base/a", [{ key: "enable" }]), mod("base/b", [{ key: "x" }]), mod("desktop/c", [{ key: "enable" }]),
+      mod("desktop/d", [{ key: "y", group: "desktop/d" }, { key: "z", group: "look" }]), mod("desktop/e", [{ key: "enable" }])]
+    modules[2].doc = "C does a thing."
+    var list = Schema.sections(modules, [], "", null)
+    compare(ids(list), ":toggles,#desktop,:modules/desktop,desktop/d,#base,:modules/base,base/b")
+    compare(list[2].count, 2)
+    compare(list[2].members.join(","), "desktop/c,desktop/e")
+    var folded = Schema.rows(modules, [], ":modules/desktop", "", null)
+    compare(ids(folded), "desktop/c.enable,desktop/e.enable")
+    compare(folded[0].title + "|" + folded[0].doc, "c|C does a thing.")
+    // a group that only repeats the module's id is no header
+    compare(ids(Schema.rows(modules, [], "desktop/d", "", null)), "desktop/d.y,#desktop/d/look,desktop/d.z")
+    var hits = Schema.rows(modules, [], "", "desktop", null)
+    compare(hits.filter(function (r) { return r.kind === "header" }).map(function (r) { return r.text }).join(","), "desktop/d,desktop :: modules")
+    compare(Schema.sectionDoc(modules, "desktop/c"), "C does a thing.")
+  }
+
+  // the doc and default of the cursor row in one caption
+  function test_caption() {
+    compare(Schema.caption({ type: "bool", default: true, doc: "Glyph rain" }), "Glyph rain :: default on")
+    compare(Schema.caption({ type: "string", nuType: "string?", default: null, doc: "Url" }, "Module doc"), "Module doc :: default unset")
+    compare(Schema.caption({ type: "enum", default: "a", choices: ["a"], choice_labels: { a: "Alpha" }, doc: "" }), "default Alpha")
+    compare(Schema.caption({ type: "list", default: [], doc: "x" }), "x :: default none")
+    compare(Schema.caption({ type: "float", default: 0.5, step: 0.05, doc: "x" }), "x :: default 0.50")
+    compare(Schema.caption({ type: "fixed", default: "pc", doc: "Hostname" }), "Hostname")
+  }
+
+  // a user option lands on its layer and leaves the other; reset drops the layer that holds it
+  function test_layers() {
+    var held = { scope: "user", type: "int", layers: ["platform"], source: "platform" }
+    verify(Schema.resettable(held))
+    verify(!Schema.resettable({ scope: "user", type: "int", layers: [], source: "default" }))
+    compare(Schema.targetDefault(held), "platform")
+    compare(Schema.targetDefault({ scope: "user", layers: ["platform", "profile"] }), "profile")
+    compare(Schema.targetDefault({ scope: "machine", layers: [] }), "platform")
+    verify(Schema.targetable(held, "file") && !Schema.targetable(held, "none"))
+    verify(!Schema.targetable({ scope: "machine", type: "int" }, "file"))
+    verify(Schema.moves(held, "profile") && !Schema.moves(held, "platform"))
+    compare(Schema.setCommand("dot", "m.k", { option: held, reset: true }).join(" "), "dot set --default --machine --no-system -- m.k")
+    compare(Schema.setCommand("dot", "m.k", { option: held, value: 3, target: "platform" }).join(" "), "dot set --machine --no-system -- m.k 3")
+    var moved = Schema.setCommand("dot", "m.k", { option: held, value: 3, target: "profile" })
+    compare(moved.slice(0, 2).join(" "), "sh -c")
+    verify(moved[2].indexOf("'dot' 'set' '--' 'm.k' '3'") >= 0 && moved[2].indexOf("'dot' 'set' '--default' '--machine' '--no-system' '--' 'm.k'") >= 0)
+    verify(Schema.setTouchesMachine("dot", "m.k", { option: held, value: 3, target: "profile" }))
+    var fresh = { scope: "user", type: "int", layers: [], source: "default" }
+    compare(Schema.setCommand("dot", "m.k", { option: fresh, value: 3 }).join(" "), "dot set -- m.k 3")
+    verify(!Schema.setTouchesMachine("dot", "m.k", { option: fresh, value: 3 }))
+    compare(Schema.setCommand("dot", "m.k", { option: { scope: "machine", type: "int" }, value: 3 }).join(" "), "dot set --machine --no-system -- m.k 3")
+  }
+
+  // hyprctl's outputs turn the monitors option into a field row each for mode, scale, position and vrr per output
+  function test_monitors() {
+    var outputs = [{ name: "DP-2", description: "Dell", width: 3840, height: 2160, refreshRate: 144.0, scale: 1.666667, x: 2304, y: 0,
+      availableModes: ["3840x2160@144.00Hz", "1920x1080@60.00Hz"] },
+      { name: "DP-1", description: "Dell", width: 3840, height: 2160, refreshRate: 59.997, scale: 2, x: 0, y: 0, availableModes: [] }]
+    var saved = [{ output: "DP-2", mode: "3840x2160@144", position: "2304x0", scale: 1.666667 }]
+    var module = Schema.moduleNormalize({ name: "desktop/hyprland", options: [
+      { key: "monitors", type: "list<record>?", editor: "monitors", value: saved, default: null, source: "platform", scope: "machine" },
+      { key: "main_monitor", type: "string?", editor: "outputs", value: "DP-2", default: null, scope: "machine" },
+      { key: "vrr", type: "string", choices: ["off", "on"], value: "on", scope: "machine" }] }, outputs)
+    var monitors = module.options[0]
+    compare(monitors.type, "display")
+    compare(module.options[1].type, "enum")
+    compare(module.options[1].choices.join(","), "DP-2,DP-1")
+    var rows = Schema.rows([module], [], "desktop/hyprland", "", null)
+    compare(ids(rows).split(",").slice(0, 7).join(","), "desktop/hyprland.monitors,#desktop/hyprland.monitors/DP-2,"
+      + "desktop/hyprland.monitors/DP-2.mode,desktop/hyprland.monitors/DP-2.scale,desktop/hyprland.monitors/DP-2.position,"
+      + "desktop/hyprland.monitors/DP-2.vrr,#desktop/hyprland.monitors/DP-1")
+    var field = function (output, key) { return rows.find(function (r) { return r.id === "desktop/hyprland.monitors/" + output + "." + key }).option }
+    compare(field("DP-2", "mode").choices.slice(0, 5).join(","), "preferred,highrr,highres,3840x2160@144,1920x1080@60")
+    compare(Schema.monitorField(saved, field("DP-2", "scale")), 1.666667)
+    compare(Schema.choiceLabel(field("DP-2", "scale"), 1.666667), "1.67")
+    compare(Schema.monitorField(saved, field("DP-2", "vrr")), 1)
+    compare(Schema.monitorField(saved, field("DP-1", "mode")), "3840x2160@59.997")
+    compare(Schema.monitorField(saved, field("DP-1", "position")), "0x0")
+    verify(!Schema.resettable(field("DP-1", "mode")))
+    verify(Schema.resettable(monitors))
+    var placed = Schema.monitorsWith(saved, field("DP-1", "vrr"), 2)
+    compare(JSON.stringify(placed), JSON.stringify([{ output: "DP-1", mode: "3840x2160@59.997", position: "0x0", scale: 2, vrr: 2 }].concat(saved)))
+    compare(JSON.stringify(Schema.monitorsWith(saved, field("DP-2", "scale"), 2)[0]), JSON.stringify({ output: "DP-2", mode: "3840x2160@144", position: "2304x0", scale: 2 }))
+    compare(Schema.fromText(field("DP-1", "position"), "1920x-1080"), "1920x-1080")
+    compare(Schema.fromText(field("DP-1", "position"), "left"), undefined)
+    compare(Schema.toText(monitors, saved), "DP-2")
+    // no hyprctl outputs: the monitors stay their json
+    compare(Schema.moduleNormalize({ name: "m", options: [{ key: "monitors", type: "list<record>?", editor: "monitors" }] }).options[0].type, "json")
   }
 
   // the keybind list, wallpaper and theme pickers sit under quick toggles, found by the words a newcomer tries
@@ -654,8 +848,10 @@ TestCase {
     var modules = [mod("pentesting/proxychains", [{ key: "enable", label: "Enabled" }]),
       mod("pentesting/zaproxy", [{ key: "enable", label: "Enabled" }, { key: "port", label: "Proxy port", type: "int" }])]
     var hits = Schema.rows(modules, [], "", "proxy", null).filter(function (r) { return r.kind === "option" })
-    // each hit sits under its module's header: a label two modules share keeps its own text
-    compare(hits.map(function (r) { return r.title || "-" }).join(","), "-,-,-")
+    // each hit sits under its module's header, which names it: a shared label ("Enabled") needs no prefix; a folded
+    // enable-only module's row is titled by its module, and zaproxy's enable has "proxy" only inside a word
+    compare(hits.map(function (r) { return r.id + ":" + (r.title || "-") }).join(","),
+      "pentesting/zaproxy.port:-,pentesting/proxychains.enable:proxychains")
     compare(Schema.rows(modules, [], "pentesting/zaproxy", "", null)[0].title, undefined)
   }
 }

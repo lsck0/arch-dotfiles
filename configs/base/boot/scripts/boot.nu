@@ -1,5 +1,7 @@
 # only archinstall's layout: uefi, the fat esp at /boot (fmask/dmask 0077, root reads it)
 
+use ../../../../scripts/lib/preserve.nu [preserve-once]
+
 export const ESP = "/boot"
 export const EFI_SYSFS = "/sys/firmware/efi"
 export const CMDLINE = "/etc/kernel/cmdline"
@@ -9,7 +11,6 @@ export const MKINITCPIO = "/etc/mkinitcpio.conf"
 export const PRESETS = "/etc/mkinitcpio.d"
 # the headers of both kernels base/boot/systemd-boot installs: a module with a dkms package declares them beside it
 export const KERNEL_HEADERS = [linux-headers linux-lts-headers]
-const BACKUP = ".arch-dotfiles-backup"
 export const UKI_DIR = $"($ESP)/EFI/Linux"
 const HOOK_DIRS = [/etc/initcpio/install /usr/lib/initcpio/install]
 const SDBOOT_EFI = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
@@ -20,16 +21,13 @@ export const BOOT_WATCH = [
     /etc/modprobe.d /etc/vconsole.conf /etc/hostname
     /etc/bootvine.toml /etc/mkinitcpio-systemd-tool /etc/tinyssh
     /etc/systemd/system/initrd-tinysshd.service.d /etc/systemd/system/initrd-network.service.d
+    /etc/systemd/system/systemd-networkd.service.d
     /etc/systemd/system/initrd-wifi@.service
     /var/lib/sbctl
 ]
 
 export def esp-supported []: nothing -> bool {
     ($EFI_SYSFS | path exists) and (^stat -f -c %T $ESP | str trim) == "msdos"
-}
-
-export def backup-once [file: path]: nothing -> nothing {
-    if not ($"($file)($BACKUP)" | path exists) { ^install -m644 $file $"($file)($BACKUP)" }
 }
 
 export def cmdline-words []: nothing -> list<string> {
@@ -39,7 +37,7 @@ export def cmdline-words []: nothing -> list<string> {
         | str join " " | $"($in)\n" | save $CMDLINE
     }
 
-    backup-once $CMDLINE
+    preserve-once $CMDLINE
     open --raw $CMDLINE | str trim | split row " " | where $it != ""
 }
 
@@ -84,7 +82,7 @@ export def hooks-read []: nothing -> list<string> {
 # Rewrites only the live HOOKS= line; the stock file's commented examples stay.
 export def hooks-write [hooks: list<string>]: nothing -> nothing {
     if $hooks == (hooks-read) { return }
-    backup-once $MKINITCPIO
+    preserve-once $MKINITCPIO
 
     open --raw $MKINITCPIO | lines
     | each {|l| if ($l =~ '^HOOKS=\(') { $"HOOKS=\(($hooks | str join ' ')\)" } else { $l } }

@@ -1,5 +1,7 @@
 #version 300 es
 // @label Colorblind correction
+// @doc Shifts the colours a colour-blind eye confuses into ones it tells apart
+// @cost scanout
 // @variants deuteranopia protanopia tritanopia
 
 precision highp float;

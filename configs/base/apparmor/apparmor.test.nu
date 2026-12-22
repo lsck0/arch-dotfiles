@@ -10,13 +10,14 @@ const PARSE_THREADS = 8
 const ENFORCED = [
     firefox chromium qutebrowser lynx cha thunderbird discord signal-desktop telegram-desktop element-desktop hexchat
     zapzap protonmail wireshark spotify mpv zathura sioyek okular bookokrat libreoffice onlyoffice feh nsxiv obsidian
-    zotero localsend-app qbittorrent ouch 7z unrar unzip magick pdftoppm ffmpeg ffprobe handbrake
+    zotero localsend-app qbittorrent ouch 7z unrar unzip tar magick pdftoppm ffmpeg ffprobe handbrake
     blender-mcp obs-mcp child-open child-open-any child-open-browsers child-open-strict
 ]
 # profiles their own package ships and loads (curl and gs are apparmor's own), not apparmor.d: a local/ drop-in extends them, their mode stays the package's
 const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor curl gs]
 # rules others rely on: discord's voice plugin renames its command file to .reading, herdr-open and tms run a project's
-# create script, the lab tokens mount; firefox and chromium open through child-open-strict, never child-open-any
+# create script, the lab tokens mount; firefox and chromium open through child-open-strict, never child-open-any;
+# chromium reads its stacked crashpad child, as a deny of it is audited anyway
 const REQUIRED_RULES = {
     local/discord: ["owner @{run}/user/@{uid}/quickshell-discord-cmd{,.reading} rw,"]
     abstractions/deny-exec-later: [
@@ -24,7 +25,7 @@ const REQUIRED_RULES = {
     ]
     abstractions/deny-sensitive-home: ["deny /mnt/labtokens/{,**} mrwkl,"]
     local/firefox: ["priority=1 @{open_path} rpx -> child-open-strict,"]
-    local/chromium: ["priority=1 @{bin}/xdg-open px -> child-open-strict,"]
+    local/chromium: ["priority=1 @{bin}/xdg-open px -> child-open-strict," "ptrace read peer=chromium//&chromium//crashpad_handler,"]
 }
 # the opener firefox and chromium use, and the xdg options whose first handler it must reach
 const STRICT_OPENER = "child-open-strict"

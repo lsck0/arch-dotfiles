@@ -14,9 +14,10 @@ Item {
   // a model, not an array: an added or dismissed card animates alone, the others shift
   ListModel { id: alerts }
 
+  // a refused payload returns why, for the summon's answer
   function open(payload) {
     payload = payload || {}
-    if (!payload.title && !payload.body) return
+    if (!payload.title && !payload.body) return "alert needs a title or body"
     // an alert during the close replaces the closing card: the model never empties, so the window stays mapped
     var stale = root.closing ? alerts.count : 0
     closeTimer.stop()

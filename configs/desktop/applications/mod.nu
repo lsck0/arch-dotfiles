@@ -19,6 +19,18 @@ export const meta = {
     }
 }
 
+export const options = {
+    dictation_language: {
+        type: string
+        default: auto
+        doc: "Language of SUPER+ALT+v and nvim's <M-v> dictation, a whisper code such as en or de, or auto to detect it"
+        label: "Dictation language"
+        scope: user
+        # whisper's codes are two letters, a few three (haw, yue)
+        pattern: '^(auto|[a-z]{2,3})$'
+    }
+}
+
 const SHOWN = [org.kde.knetattach org.kde.bluedevilwizard org.kde.plasma.printqueue]
 const KDE_ONLY = [systemsettings org.kde.plasma.emojier]
 # uuctl wants a dmenu-like menu tool, and quickshell is the launcher; kdesystemsettings repeats systemsettings
@@ -166,6 +178,16 @@ def app-entry [app: record, values: record]: nothing -> string {
     $text | text-render $values
 }
 
+# feather's wallet dir is only pointed at, never created: a dir made before syncthing delivers it would collide
+def feather-settings []: nothing -> record {
+    let p = palette-load
+    json-merge (xdg config feather settings.json) [
+        (json-set [walletDirectory] ($nu.home-dir | path join sync monero))
+        # its bundled qt loads no platform theme, so native is fusion light; its own skins follow the palette's dark or light
+        (json-set [skin] (if $p != null and $p.light == "1" { "Breeze/Light" } else { "Breeze/Dark" }))
+    ]
+}
+
 export def link [cfg: record] {
     let apps = xdg data applications
     # Exec needs the absolute path, ~/.local/bin is not on every session's PATH
@@ -175,6 +197,8 @@ export def link [cfg: record] {
 
     [
         (link-commands scripts/desktop-run.nu scripts/hollywood-run.nu scripts/dictate.nu)
+        # read by dictate.nu on every transcription
+        (file-text (xdg config dotfiles dictation-language) $"($cfg.dictation_language)\n" --generated)
         (file-text (xdg config environment.d newt.conf) $"NEWT_COLORS=($NEWT_COLORS | str join ':')\n")
         # tk takes its scale from the x screen's 96 dpi and ignores GDK_SCALE: these wrappers scale it at start
         (if ("/usr/bin/idle" | path exists) { link-commands scripts/idle.py })
@@ -207,17 +231,18 @@ export def link [cfg: record] {
                 str replace --regex '(?m)^(Exec=\S*/jconsole)$' $"${1} -J-Dswing.defaultlaf=($SWING_GTK_LAF)"
             }
         })
-        # singular's entries point at an icon under its docs, which it installs to /usr/share/icons instead
-        (glob "/usr/share/applications/Singular*.desktop" | each {|entry|
-            desktop-override ($entry | path basename) { desktop-set {Icon: /usr/share/icons/Singular.png} }
-        })
+        # singular's entry points at an icon under its docs, which it installs to /usr/share/icons instead. Its manual
+        # is a Type=Link to an unsubstituted @DOC_DIR@, which KService warns about unless it is Hidden; base/pacman's
+        # NoExtract keeps it off a fresh install, where this override declares nothing. An upgrade leaves an existing
+        # copy in place
+        (desktop-override Singular.desktop { desktop-set {Icon: /usr/share/icons/Singular.png} })
+        (desktop-override Singular-manual.desktop { desktop-set {Hidden: true} })
         # wine's menu builder makes every prefix's file handlers this user's defaults; prefixes here are throwaway
         (file-text (xdg config environment.d wine.conf) "WINEDLLOVERRIDES=winemenubuilder.exe=d\n")
-        # feather's wallet dir is only pointed at, never created: a dir made before syncthing delivers it would collide
-        (json-merge (xdg config feather settings.json) [
-            (json-set [walletDirectory] ($nu.home-dir | path join sync monero))
-            # its bundled qt loads no platform theme, so native is fusion light; its own dark skin sits with the desktop
-            (json-set [skin] "Breeze/Dark")
-        ])
+        (feather-settings)
     ]
+}
+
+export def theme [cfg: record, wallpaper: string] {
+    [(feather-settings)]
 }

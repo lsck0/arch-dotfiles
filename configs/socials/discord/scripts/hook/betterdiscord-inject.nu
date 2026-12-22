@@ -1,8 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # no betterdiscordctl: it assumes one discord_desktop_core suffix, which differs between hosts
 
-use ../../../../../scripts/lib/state.nu [xdg process-running]
-use ../../../../../scripts/lib/proc.nu [wait-until]
+use ../../../../../scripts/lib/state.nu [xdg]
+use ../../../../../scripts/lib/proc.nu [cef-relaunch]
 use core.nu [desktop-core]
 
 const REPO = path self ../../../../..
@@ -42,14 +42,6 @@ def relaunch-fresh []: nothing -> nothing {
     if $etime.exit_code != 0 or (($etime.stdout | str trim | into int) >= $FRESH_SECONDS) { return }
     # without uwsm nothing could start it again
     if (which uwsm-app | is-empty) { return }
-    # a TERM to the GPU, zygote and renderer children trips a Chromium check that dumps core: only the browser gets it
-    ^kill -TERM $main | complete | ignore
-
-    if not (wait-until $EXIT_WAIT 1sec { not (process-running Discord) }) {
-        print --stderr $"betterdiscord-inject: Discord still running ($EXIT_WAIT) after TERM, not relaunched"
-        exit 1
-    }
-
     # a transient service: uwsm-app returns at once, so this oneshot does not hold discord as its child
-    ^uwsm-app -t service -- discord.desktop
+    cef-relaunch Discord [$main] [uwsm-app -t service -- discord.desktop] $EXIT_WAIT
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
-use ../../../../../scripts/lib/state.nu [xdg process-running]
-use ../../../../../scripts/lib/proc.nu [wait-until]
+use ../../../../../scripts/lib/state.nu [xdg]
+use ../../../../../scripts/lib/proc.nu [wait-until cef-relaunch]
 
 const UNMAP = path self ../spicetify-unmap-classes.nu
 const RELOAD = path self ../spotify-reload.nu
@@ -31,7 +31,8 @@ def stamp-stale [source: string]: nothing -> bool {
     not ($stamp | path exists) or (open --raw $stamp | str trim) != $source
 }
 
-def applied []: nothing -> bool {
+# Whether spicetify patched the copy: its xpui unpacked in place of the stock xpui.spa.
+export def applied []: nothing -> bool {
     let apps = patched-dir | path join Apps
     not ($apps | path join xpui.spa | path exists) and ($apps | path join xpui | path exists)
 }
@@ -91,14 +92,6 @@ def stock-running []: nothing -> bool {
 
 # Restarts it via its desktop entry as a uwsm service, not a scope, so spotify outlives this hook's unit.
 def restart []: nothing -> nothing {
-    # only the browser: a TERM to its zygote, gpu and renderer children too trips a CEF check that dumps core
     let browsers = ^ps -C spotify -o pid=,args= | lines | where $it !~ ' --type=' | each { str trim | split row ' ' | first }
-    if ($browsers | is-not-empty) { ^kill -TERM ...$browsers }
-
-    if not (wait-until $EXIT_WAIT 1sec { not (process-running spotify) }) {
-        print --stderr $"spicetify-apply: spotify still running ($EXIT_WAIT) after TERM, not restarted"
-        exit 1
-    }
-
-    ^uwsm app -t service -S both -- spotify.desktop
+    cef-relaunch spotify $browsers [uwsm app -t service -S both -- spotify.desktop] $EXIT_WAIT
 }

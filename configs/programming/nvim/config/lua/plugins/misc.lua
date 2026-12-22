@@ -50,7 +50,8 @@ return {
             "RemoteSSHFSLiveGrep",
         },
         dependencies = { "nvim-telescope/telescope.nvim", "nvim-lua/plenary.nvim" },
-        opts = {},
+        -- the mount base defaults to ~/.sshfs
+        opts = { mounts = { base_dir = vim.fn.stdpath("state") .. "/sshfs/" } },
     },
     { "sindrets/winshift.nvim", cmd = "WinShift" },
     { "tpope/vim-repeat" },

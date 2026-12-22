@@ -13,6 +13,8 @@ export const DOT = path self ../dot.nu
 const ROOT_HELPER = "/usr/local/bin/toggle-root"
 const IPC_TIMEOUT_S = 3
 const LOCK_BUSY_EXIT = 75
+# a latest-run press waits this long for the flip before it, a stuck one included, then says it is still switching
+const LOCK_WAIT_S = 120
 const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
@@ -91,6 +93,44 @@ def locked-rerun [label: string, ...args: string]: nothing -> int {
 export def exclusive-run [label: string, ...args: string]: nothing -> nothing {
     let code = locked-rerun $label ...$args
     if $code != 0 { exit $code }
+}
+
+# The latest press of a latest-run toggle, "<press id>\t<state>", beside its flock.
+def want-file []: nothing -> path { state-file $"($env.CURRENT_FILE | path basename).want" --volatile }
+
+# For an n-state toggle whose presses come faster than its apply: the press stores the state it wants, waits for the
+# flock and reruns the calling script with `args`, whose apply verb starts with `latest-superseded`. A press a later one
+# replaced while it waited applies nothing, so a burst ends where its last press aimed and applies at most twice.
+export def latest-run [label: string, want: string, ...args: string]: nothing -> nothing {
+    let token = $"(random uuid)\t($want)"
+    $token | save-atomic (want-file)
+
+    let code = try {
+        with-env {TOGGLE_LATEST: $token} {
+            (^flock --wait $LOCK_WAIT_S --close --conflict-exit-code $LOCK_BUSY_EXIT (lock-file)
+                nu --no-config-file $env.CURRENT_FILE ...$args)
+        }
+        0
+    } catch {|err| $err.exit_code? | default 1 }
+
+    if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
+    if $code != 0 { exit $code }
+}
+
+# Whether a later press replaced this latest-run apply, which then returns unapplied; --settle waits for more presses
+# first, so a burst of them costs one apply. False when the verb was called directly.
+export def latest-superseded [--settle: duration = 0sec]: nothing -> bool {
+    let token = $env.TOGGLE_LATEST?
+    if $token == null { return false }
+    sleep $settle
+    (file-trim (want-file)) != $token
+}
+
+# The state the latest press aims at while one applies or waits, else null: a relative press (toggle, the next scale)
+# steps from it, not from the state still showing.
+export def latest-want []: nothing -> any {
+    if (^flock --nonblock (lock-file) true | complete).exit_code == 0 { return null }
+    file-trim (want-file) | split row "\t" | get 1?
 }
 
 # Whether configs/secrets is unlocked here, by its witness alone (no profile read).

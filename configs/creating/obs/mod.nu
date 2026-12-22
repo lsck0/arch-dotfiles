@@ -320,7 +320,8 @@ export def link [cfg: record] {
     let state = $scenes ++ $profiles | decls-flatten
 
     # obs saves its loaded collection and profile on exit, over anything written under it
-    if (process-running obs) and ($state | any {|d| not ($d.target | path exists) or (open --raw $d.target) != $d.content }) {
+    let obs_files = $state | where {|d| $d.target | str starts-with $obs }
+    if (process-running obs) and ($obs_files | any {|d| not ($d.target | path exists) or (open --raw $d.target) != $d.content }) {
         error make {msg: "obs runs, close it so its collections and profiles can be updated"}
     }
 
@@ -345,9 +346,7 @@ export def link [cfg: record] {
         # obs saves its files 0644 over the 600 dot gives the Streaming collection
         (dir-private $obs)
         $mcp
-        (desktop-override com.obsproject.Studio.desktop {
-            $in | str replace --all --regex '(?m)^Exec=obs.*' $"Exec=obs ($LAUNCH_FLAGS)"
-        })
+        (desktop-exec com.obsproject.Studio.desktop obs --args [$LAUNCH_FLAGS])
     ]
 }
 

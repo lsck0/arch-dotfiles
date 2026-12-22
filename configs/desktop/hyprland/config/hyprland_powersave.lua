@@ -9,11 +9,13 @@ if state ~= "on" then
     return
 end
 
+-- one blur pass instead of three: the glass over it is lifted to match (palette.nu OPACITY_SAVER_LIFT)
 hl.config({
     animations = { enabled = false },
     decoration = {
         screen_shader = "",
         shadow = { enabled = false },
+        blur = { passes = 1 },
     },
 })
 

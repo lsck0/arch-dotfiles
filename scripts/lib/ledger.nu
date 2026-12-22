@@ -1,7 +1,7 @@
 # dot's ledger: one '<kind> <name>' line per unit, package, migration or marker it recorded.
 
 use log.nu *
-use state.nu [state-dir save-atomic recorded-outputs]
+use state.nu [dir-create state-dir save-atomic recorded-outputs]
 use preserve.nu [tty-confirm]
 use converge.nu [unit-states]
 
@@ -37,7 +37,7 @@ export def ledger-get [kind: string]: nothing -> list<string> {
 
 export def ledger-set [kind: string, names: list<string>]: nothing -> nothing {
     let file = ledger-file
-    mkdir ($file | path dirname)
+    dir-create ($file | path dirname)
     let kept = ledger-lines | where not ($it | str starts-with $"($kind) ")
     $kept | append ($names | where $it != "" | each { $"($kind) ($in)" }) | uniq | sort | to text | save-atomic $file
 }
@@ -111,14 +111,16 @@ export def packages-resolve [declared: list<string>]: nothing -> list<string> {
         | uniq
 }
 
-# Explicitly installed packages that no module declares, keep lists or PACKAGES_DENY spares.
+# Explicitly installed packages and orphaned dependencies that no module declares, keep lists or PACKAGES_DENY spares.
 export def packages-convergence [declared: list<string>, keep: list<string>]: nothing -> record {
     let resolved = packages-resolve $declared
     let explicit = ^pacman -Qqe | lines
 
     # nothing resolved is no evidence: every explicit package would read as removable (ledger-packages refuses too)
     if ($resolved | is-empty) { return {declared: 0, explicit: ($explicit | length), remove: [], resolved: []} }
-    let extra = $explicit | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
+    # a dependency an upgrade stopped requiring (-tt: not even optionally) is nobody's, and no removal would reach it
+    let orphans = ^pacman -Qdttq | complete | get stdout | lines
+    let extra = $explicit ++ $orphans | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
     {declared: ($resolved | length), explicit: ($explicit | length), remove: $extra, resolved: $resolved}
 }
 

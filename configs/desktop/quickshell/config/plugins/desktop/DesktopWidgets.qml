@@ -94,8 +94,12 @@ Item {
         return rect.x < item.x + item.width && rect.x + rect.width > item.x && rect.y + rect.height > item.y
       }
 
+      // under the xray blur, a layer with nothing drawn shows a shifted crop of the cached wallpaper blur; it unmaps.
+      // Only fades count: sizes read before the first map are placeholders, so a size test could keep it unmapped
+      readonly property bool contentShown: widgetColumn.opacity > 0 || quoteCard.visible && quoteCard.opacity > 0
+
       screen: modelData
-      visible: String(modelData.name) === root.mainScreenName
+      visible: String(modelData.name) === root.mainScreenName && contentShown
       color: "transparent"
       WlrLayershell.namespace: "quickshell-desktop-widgets"
       WlrLayershell.layer: WlrLayer.Bottom
@@ -408,7 +412,7 @@ Item {
   component Card: GlassCard {
     id: card
     property string heading: ""
-    // streaming, recording or desktop_blur: the body blurs past reading, the heading stays so the card still shows
+    // streaming, recording or desktop_privacy_blur: the body blurs past reading, the heading stays so the card still shows
     property bool censored: false
     default property alias body: bodyCol.data
     readonly property alias headingItem: headingText

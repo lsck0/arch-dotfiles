@@ -40,6 +40,8 @@ table inet fw {
         @SSH_RULE_PREFIX@tcp dport @KNOCK_2@ ip saddr @knock1 update @knock2 { ip saddr }
         @SSH_RULE_PREFIX@tcp dport @KNOCK_1@ update @knock1 { ip saddr }
 
+        # other modules' peers on a trusted link: desktop/kdeconnect 1714-1764, gaming/games' wivrn 9757 (the quest),
+        # core/syncthing 22000, desktop/applications' localsend 53317, mdns 5353
         iifname @trusted_links tcp dport { 1714-1764, 9757, 22000, 53317 } accept
         iifname @trusted_links udp dport { 1714-1764, 5353, 9757, 22000, 53317 } accept
     }

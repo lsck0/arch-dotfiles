@@ -1,7 +1,7 @@
 # Machine facts, exported to modules as uppercase env vars (platform-has).
 
 use state.nu [file-trim]
-use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR]
+use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR options-file-beside nuon-files-without-options]
 
 export const PLATFORM_NAME_FILE = $"($ROOT_OPTIONS_DIR)platform"
 # a machine without a platform of its own (server, custom answers): its platform file and options, root's
@@ -44,12 +44,12 @@ export def platform-groups-all [repo: path]: nothing -> list<string> {
 
 # Every named platform's file, the options files left out.
 export def platform-files [repo: path]: nothing -> list<path> {
-    glob ($repo | path join platforms *.nuon) | where not ($it | str ends-with ".options.nuon") | sort
+    nuon-files-without-options ($repo | path join platforms)
 }
 
 # A named platform's options file, {} for one without (vm).
 export def platform-options-read [repo: path, name: string]: nothing -> record {
-    let file = $repo | path join platforms $"($name).options.nuon"
+    let file = options-file-beside ($repo | path join platforms $"($name).nuon")
     if ($file | path exists) { open $file } else { {} }
 }
 
@@ -178,7 +178,7 @@ export def platform-load [repo: path]: nothing -> record {
     let source = if ($env.FORM_FACTOR? | is-not-empty) { "FORM_FACTOR" } else { $file | default "platform" }
     if $form_factor not-in $FORM_FACTORS { error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
-    let options_file = if $file != null { let p = $file | path parse; $p.parent | path join $"($p.stem).options.nuon" }
+    let options_file = if $file != null { options-file-beside $file }
 
     {
         file: $file

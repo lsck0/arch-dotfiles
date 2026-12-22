@@ -6,10 +6,8 @@ Wants=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/nftables.d/fw-inbound.nft
-ExecStartPost=/bin/sh -c '[ -s /run/trusted-network ] || exit 0; exec /usr/sbin/nft add element inet fw trusted_links "{ $$(paste -sd, /run/trusted-network) }"'
-ExecReload=/usr/sbin/nft -f /etc/nftables.d/fw-inbound.nft
-ExecReload=/bin/sh -c '[ -s /run/trusted-network ] || exit 0; exec /usr/sbin/nft add element inet fw trusted_links "{ $$(paste -sd, /run/trusted-network) }"'
+ExecStart=/usr/local/bin/fw-load inbound
+ExecReload=/usr/local/bin/fw-load inbound
 ExecStop=/usr/sbin/nft destroy table inet fw
 
 [Install]

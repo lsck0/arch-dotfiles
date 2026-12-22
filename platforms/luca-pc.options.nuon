@@ -8,12 +8,8 @@
         wifi_country: DE
     }
     "desktop/pipewire": {
-        eq_target: alsa_output.usb-Logitech_PRO_X_2_LIGHTSPEED_0000000000000000-00.analog-stereo
         # the board's realtek: nothing in its jacks, its S/PDIF (no jack sense) caught the fallback as "a52 2"
         disabled_cards: [alsa_card.pci-0000_7b_00.6]
-    }
-    "programming/task": {
-        sync_url: "https://tasks.lsck0.dev"
     }
     "base/boot/remote-unlock": {
         ssh_unlock: true
@@ -110,8 +106,6 @@
             }
         ]
         monitor_speaker_volume: 0
-        pointer_sensitivity: 0.1
-        natural_scroll: true
     }
     "base/networkmanager": {
         wake_on_lan: true

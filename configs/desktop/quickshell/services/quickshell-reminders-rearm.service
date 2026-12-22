@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=oneshot
-ExecStart=%h/.config/quickshell/scripts/reminder.nu rearm
+ExecStart=%E/quickshell/scripts/reminder.nu rearm
 
 [Install]
 WantedBy=graphical-session.target

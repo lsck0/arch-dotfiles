@@ -1,7 +1,7 @@
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set cmdline-unset]
 use ../boot/scripts/boot.nu [KERNEL_HEADERS hooks-read hooks-write hooks-insert]
-use scripts/gen-fancontrol.nu [BOARD BOARD_NAME_FILE]
+use scripts/gen-fancontrol.nu [BOARD BOARD_NAME_FILE CONFIG]
 
 export const meta = {
     packages: {
@@ -102,6 +102,7 @@ export def system [cfg: record] {
             (file-copy config/it87-modprobe.conf /etc/modprobe.d/it87.conf)
             # it only loads what sensors-detect wrote, which never runs here; modules-load has it87
             (unit-disable lm_sensors.service)
+            (step fancontrol-preserve)
             (file-copy scripts/gen-fancontrol.nu /usr/local/bin/gen-fancontrol --mode 755)
             (dropin fancontrol.service services/fancontrol-regen.conf --name regen.conf)
             (unit-file services/fancontrol-gen.service --enable)
@@ -109,6 +110,9 @@ export def system [cfg: record] {
         ]})
     ]
 }
+
+# The /etc/fancontrol from before gen-fancontrol took it over, kept under preserved/.
+export def fancontrol-preserve []: nothing -> nothing { preserve-once $CONFIG }
 
 # Drops kms from the hooks: it would put nouveau in the initramfs, claiming the gpu before nvidia loads.
 export def kms-drop []: nothing -> nothing {

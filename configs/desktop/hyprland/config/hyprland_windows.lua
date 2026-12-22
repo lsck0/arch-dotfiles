@@ -2,8 +2,16 @@ local platform = require("platform")
 local wal = require("wal_colors")
 local style = require("style")
 
-local wal_gradient = { colors = { wal.color1, wal.color2, wal.color3 }, angle = 45 }
-local wal_inactive = (wal.color8:gsub("rgb%((%x+)%)", "rgba(%1aa)"))
+local function faded(color)
+    return (color:gsub("rgb%((%x+)%)", "rgba(%1aa)"))
+end
+
+-- the shell's focus colours from style.lua, wal's slots before the first theme writes it: the focused window in accent
+-- to accent2, a locked group in accent2 alone, so a locked group reads apart from an open one
+local accent = style.accent or wal.color4
+local accent2 = style.accent2 or wal.color5
+local active_border = { colors = { accent, accent2 }, angle = 45 }
+local inactive_border = faded(wal.color8)
 
 -- the shell's motion (quickshell Commons/Style.qml) in deciseconds; windows travel farther than a panel and take slow
 hl.curve("enter", { type = "bezier", points = { { 0.05, 0.7 }, { 0.1, 1 } } })
@@ -39,8 +47,8 @@ hl.config({
         gaps_out = platform.look.gaps_out,
         border_size = style.border,
         col = {
-            active_border = wal_gradient,
-            inactive_border = wal_inactive,
+            active_border = active_border,
+            inactive_border = inactive_border,
         },
         layout = "dwindle",
     },
@@ -68,10 +76,10 @@ hl.config({
     },
     group = {
         col = {
-            border_active = wal_gradient,
-            border_inactive = wal_inactive,
-            border_locked_active = wal_gradient,
-            border_locked_inactive = wal_inactive,
+            border_active = active_border,
+            border_inactive = inactive_border,
+            border_locked_active = accent2,
+            border_locked_inactive = faded(accent2),
         },
         groupbar = {
             font_family = style.font,

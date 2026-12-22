@@ -1,10 +1,10 @@
 # Install from the Arch ISO or set up WSL from bootstrap/questions.nuon; unattended from BOOTSTRAP_*.
 
 use log.nu *
-use state.nu [SYSTEM_REPO LIB_DIR path-kind file-trim nu-bin text-render flag]
+use state.nu [SYSTEM_REPO LIB_DIR EMPTY_SKEL path-kind file-trim nu-bin text-render flag save-atomic]
 use system.nu [system-pack system-unpack]
 use platform.nu [platform-groups-all platform-files platform-options-read PLATFORM_NAME_FILE PLATFORM_LOCAL_FILES]
-use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant]
+use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant profile-copy]
 use stage.nu [
     STAGE_KEY_FILE STAGE_ESP_MARKER STAGE_ESP_RUNNING STAGE_ESP_STOPPED STAGE_RESUME STAGE_SUDOERS_DROPIN STAGE_NEXT STAGE_REPORT
     STAGE_LUKS_DEVICE STAGE_UNIT STAGE_MKINITCPIO_DROPIN report-beacon-send stage-sudoers
@@ -330,7 +330,7 @@ def user-setup [c: record]: nothing -> nothing {
     let repo_copy = $home | path join projects arch-dotfiles
 
     if not (in-target-ok $root id -u $c.username) {
-        in-target $root useradd -m -G wheel -s $LOGIN_SHELL $c.username
+        in-target $root useradd -m --skel $EMPTY_SKEL -G wheel -s $LOGIN_SHELL $c.username
     } else {
         # a login the system already had (a WSL distro's) joins wheel too, or the sudoers drop-in grants it nothing
         in-target $root usermod -aG wheel $c.username
@@ -374,7 +374,7 @@ def user-setup [c: record]: nothing -> nothing {
     }
 
     let profile = $home | path join .config dotfiles profile.nuon
-    if ($c.profile_file | is-not-empty) and not ($profile | path exists) { ^install -Dm644 $c.profile_file $profile }
+    if ($c.profile_file | is-not-empty) and not ($profile | path exists) { profile-copy $c.repo $c.profile | ^install -Dm644 /dev/stdin $profile }
     profile-owner-grant $c.username (profile-file-capabilities $c.profile_file) $root
 
     if ($c.ssh_key | is-not-empty) {
@@ -397,8 +397,10 @@ def login-seed [home: path, user: string]: nothing -> nothing {
     let dot = $bin | path join dot
     if not ($dot | path exists --no-symlink) { ^ln -s $"/home/($user)/projects/arch-dotfiles/scripts/dot.nu" $dot }
     let zshenv = $home | path join .zshenv
-    if not ($zshenv | path exists) { "typeset -U path\npath=(\"$HOME/.local/bin\" $path)\n" | save $zshenv }
-    let zshrc = $home | path join .zshrc
+    let zshenv_seed = "ZDOTDIR=$HOME/.config/zsh\ntypeset -U path\npath=(\"$HOME/.local/bin\" $path)\n"
+    if not ($zshenv | path exists) { $zshenv_seed | save $zshenv }
+    let zshrc = $home | path join .config zsh .zshrc
+    mkdir ($zshrc | path dirname)
     if not ($zshrc | path exists) { "" | save $zshrc }
 }
 
@@ -1231,7 +1233,8 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
     }
 
     wifi-carry $c
-    if $c.home_gateway != null { for f in $HOME_GATEWAYS { $"($c.home_gateway)\n" | save --force $"($MOUNT)($f)" } }
+    # 600 as base/networkmanager writes them: the home gateway's mac is no other account's
+    if $c.home_gateway != null { for f in $HOME_GATEWAYS { $"($c.home_gateway)\n" | save-atomic $"($MOUNT)($f)" --mode 600 } }
 
     if "secrets" in $c.capabilities {
         if not (try { ^pacman -Sy --noconfirm --needed ...$SECRETS_TOOLS; true } catch { false }) { log-warn "secrets tools did not install, the config stage unlocks instead" }

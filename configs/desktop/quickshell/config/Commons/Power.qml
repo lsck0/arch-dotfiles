@@ -11,6 +11,9 @@ Singleton {
 
   property bool saver: false
 
+  // one logind watcher for every bar: PrepareForSleep, among the manager's few other signals
+  signal logindSignaled()
+
   readonly property bool onBattery: UPower.onBattery === true
   onOnBatteryChanged: sync()
   Component.onCompleted: sync()
@@ -18,6 +21,11 @@ Singleton {
   function sync() { Quickshell.execDetached([Paths.toggle("toggle-powermode.nu"), "sync"]) }
 
   function reload() { file.reload() }
+
+  EventWatcher {
+    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
+    onFired: root.logindSignaled()
+  }
 
   FileView {
     id: file
