@@ -1,0 +1,5 @@
+# managed by arch-dotfiles/apparmor
+# the unit's mount namespace (PrivateDevices, ProtectSystem) leaves the userdb sockets disconnected: with the stock
+# attach_disconnected they show up at /, and nss-systemd's @{run} rules miss them
+/systemd/userdb/ r,
+/systemd/userdb/io.systemd.{Multiplexer,DynamicUser,NameServiceSwitch} rw,

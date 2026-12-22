@@ -13,8 +13,9 @@ const ENFORCED = [
     zotero localsend-app qbittorrent ouch 7z unrar unzip tar magick pdftoppm ffmpeg ffprobe handbrake
     blender-mcp obs-mcp child-open child-open-any child-open-browsers child-open-strict
 ]
-# profiles their own package ships and loads (curl and gs are apparmor's own), not apparmor.d: a local/ drop-in extends them, their mode stays the package's
-const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor curl gs]
+# profiles their own package ships and loads (curl, gs, avahi-daemon and dnsmasq are apparmor's own, the last two
+# included as their usr.sbin.* file name), not apparmor.d: a local/ drop-in extends them, their mode stays the package's
+const PACKAGE_PROFILES = [torbrowser.Browser.firefox torbrowser.Tor.tor curl gs usr.sbin.avahi-daemon usr.sbin.dnsmasq]
 # rules others rely on: discord's voice plugin renames its command file to .reading, herdr-open and tms run a project's
 # create script, the lab tokens mount; firefox and chromium open through child-open-strict, never child-open-any;
 # chromium reads its stacked crashpad child, as a deny of it is audited anyway

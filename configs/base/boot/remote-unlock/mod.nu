@@ -32,6 +32,12 @@ const TOOL_DIR = "/etc/mkinitcpio-systemd-tool"
 const AUTHORIZED_KEYS = $"($TOOL_DIR)/config/authorized_keys"
 const KEYDIR = "/etc/tinyssh/sshkeydir"
 const UNITS = [initrd-network.service initrd-tinysshd.service]
+# networkd and the sockets it brings up (its Sockets=): a socket left listening on the real system is hit by link
+# events and resolved lookups, starts networkd, whose condition fails, and dies of its trigger limit
+const NETWORKD_UNITS = [
+    systemd-networkd.service systemd-networkd.socket systemd-networkd-varlink.socket
+    systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket
+]
 const HOOK_INSTALL = $"/usr/lib/initcpio/install/($HOOK)"
 # tinyssh's secret key is the 32-byte seed, then the public key
 const ED25519_SEED_BYTES = 32
@@ -61,7 +67,7 @@ export def system [cfg: record] {
         (file-copy config/initrd-network.network $"($TOOL_DIR)/network/initrd-network.network")
         (dropin initrd-tinysshd.service services/tinysshd.conf)
         (dropin initrd-network.service services/initrd-network.conf)
-        (dropin systemd-networkd.service services/networkd-initrd-only.conf --name 10-initrd-only.conf)
+        ($NETWORKD_UNITS | each { dropin $in services/networkd-initrd-only.conf --name 10-initrd-only.conf })
         # the systemd-tool hook puts enabled units in the image, ConditionPathExists keeps them off the real system
         ($UNITS | each { unit-enable $in })
         (wifi $cfg.wifi)
