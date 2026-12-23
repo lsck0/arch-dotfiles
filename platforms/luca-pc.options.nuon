@@ -130,7 +130,7 @@
         system_agent: true
     }
     "programming/cargo": {
-        sccache_redis: true
+        sccache_redis: false
     }
     "programming/claude": {
         remote_control: true
