@@ -31,7 +31,7 @@ export def profile-load []: nothing -> record {
     let bad = $caps | where $it not-in $PROFILE_CAPABILITIES
 
     if ($bad | is-not-empty) { error make {msg: $"($file): unknown capabilities ($bad | str join ', ')"} }
-    let name = if $PROFILE_NAME_KEY in ($raw | columns) { $raw | get $PROFILE_NAME_KEY } else { profile-match $raw }
+    let name = $raw | get --optional $PROFILE_NAME_KEY | default $PROFILE_CUSTOM
     let source = profile-source $file $name
     let options_file = if $source == null { $dir | path join options.nuon } else { options-file-beside $source }
 
@@ -66,12 +66,6 @@ def profile-source [file: any, name: string]: nothing -> any {
 
     if not ($source | path exists) { error make {msg: $"($file): profile ($name) has no ($source)"} }
     $source
-}
-
-# The repo profile a copy without a name key equals, else custom: a copy written before the key existed is read the
-# same before and after migration 0023 names it, so an apply ahead of the migration keeps the profile's options.
-export def profile-match [raw: record]: nothing -> string {
-    profile-names $REPO | where {|n| (open (profile-file $REPO $n)) == $raw } | get --optional 0 | default $PROFILE_CUSTOM
 }
 
 # The names of the repo's profiles (profiles/*.nuon, the options files left out), sorted; custom is none of them.

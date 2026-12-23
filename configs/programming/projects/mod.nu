@@ -14,6 +14,8 @@ export const meta = {
 }
 
 const BARE = [probe]
+# commands run from their checkout's own build, which nothing here builds: the link dangles until it is
+const BUILT = {nya: project-nya/target/release/nya}
 const ICON = "folder-development"
 const GVFS_METADATA = "/usr/lib/gvfsd-metadata"
 # a first clone fetches every submodule's history and the lfs objects (hundreds of MB), past converge's 20min
@@ -116,6 +118,11 @@ export def link [cfg: record] {
         ($lines | each {|l| clone $root $l })
         (if ($root | path exists) {
             collections $root | each {|d| exec $"bookmark ($d | path basename)" [tms bookmark $d] --done=($d in $marked) }
+        })
+        ($BUILT | items {|name, file|
+            if ($root | path join ($file | path split | first) | path exists) {
+                file-link ($root | path join $file) ($nu.home-dir | path join .local/bin $name)
+            }
         })
         (if ($dotfiles | path join .git | path exists) {
             $DOTFILES_GIT | items {|key, value|

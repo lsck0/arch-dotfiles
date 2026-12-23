@@ -5,8 +5,6 @@ use profile.nu [PROFILE_NAME_KEY profile-load profile-names profile-file profile
 use std/assert
 
 const REPO = path self ../..
-const MIGRATION = path self ../../migrations/0023-profile-options-repo.nu
-const LIB_DIR = path self .
 
 def load-under [config: path, file: string = ""]: nothing -> record {
     with-env {XDG_CONFIG_HOME: $config, PROFILE_FILE: $file} { profile-load }
@@ -61,40 +59,6 @@ def copy-cases [work: path] {
     assert $failed "a copy naming no repo profile fell back"
 }
 
-# The migration's stderr; a failed run fails the test.
-def migration-run [config: path]: nothing -> string {
-    let ran = with-env {XDG_CONFIG_HOME: $config} { ^$nu.current-exe --no-config-file -I $LIB_DIR -c $"use ($MIGRATION | to nuon) [up]; up" | complete }
-    assert equal $ran.exit_code 0 $"migration failed: ($ran.stderr)"
-    $ran.stderr
-}
-
-def migration-cases [work: path] {
-    let config = $work | path join migrate
-    let dir = $config | path join dotfiles
-    mkdir $dir
-    let copy = $dir | path join profile.nuon
-    let old = $dir | path join options.nuon
-    let name = profile-names $REPO | first
-    let options_file = options-file-beside (profile-file $REPO $name)
-    let kept = if ($options_file | path exists) { open $options_file } else { {} }
-
-    open (profile-file $REPO $name) | save $copy
-    $kept | save $old
-    assert equal (migration-run $config) "" "migration: a moved options file warned"
-    assert equal (open $copy | get --optional $PROFILE_NAME_KEY) $name "migration: an old copy is not named"
-    assert not ($old | path exists) "migration: an options file the repo holds stays"
-
-    open (profile-file $REPO $name) | save --force $copy
-    {"x/mod": {port: 5}} | save $old
-    let warned = migration-run $config
-    assert ($old | path exists) "migration: an options file with values the repo lacks went"
-    assert ($warned | str contains $old) "migration: an unread options file was kept without a warning"
-
-    {capabilities: [], name: Someone} | save --force $copy
-    migration-run $config | ignore
-    assert equal (open $copy | get --optional $PROFILE_NAME_KEY) null "migration: a copy of no repo profile got a name"
-}
-
 def main []: nothing -> nothing {
     let work = mktemp --directory --tmpdir dot-profile-test-XXXXXX
 
@@ -102,7 +66,6 @@ def main []: nothing -> nothing {
         with-env {DOT_LAYER: user, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: "", XDG_STATE_HOME: ($work | path join state)} {
             repo-cases $work
             copy-cases $work
-            migration-cases $work
         }
         null
     } catch {|e| $e }

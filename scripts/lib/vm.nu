@@ -513,11 +513,6 @@ export def vm-pools-stale [pools: table<name: string, path: string>]: nothing ->
     $pools | where {|p| $p.name =~ $POOL_STALE_NAME and $p.path != "" and not ($p.path | path exists) } | get name
 }
 
-# Undefines every stale vm-test pool; the migration that cleans machines from before teardown did it calls this.
-export def vm-pools-prune []: nothing -> nothing {
-    pools-remove (vm-pools-stale (pools))
-}
-
 # virt-install makes every dir a disk sits in that no pool covers a pool of its own, persistent and autostarted, with
 # no flag against it; a transient pool per such dir, made first, keeps it from that. Returns the pools made.
 def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {

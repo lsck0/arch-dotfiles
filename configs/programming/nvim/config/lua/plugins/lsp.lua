@@ -382,7 +382,7 @@ return {
             local pull = vim.lsp.handlers["textDocument/diagnostic"]
             vim.lsp.config("pyright", {
                 before_init = function(params, config)
-                    local root = params.rootPath or (params.rootUri and vim.uri_to_fname(params.rootUri))
+                    local root = params.rootPath or (params.rootUri and vim.uri.to_fname(params.rootUri))
                     local py = require("lib.python").find(root)
                     if py then
                         config.settings = config.settings or {}
@@ -392,7 +392,7 @@ return {
                 end,
                 handlers = {
                     ["textDocument/publishDiagnostics"] = function(err, result, ctx)
-                        result.diagnostics = drop_ipython_noise(vim.uri_to_bufnr(result.uri), result.diagnostics)
+                        result.diagnostics = drop_ipython_noise(vim.uri.to_buf(result.uri), result.diagnostics)
                         return publish(err, result, ctx)
                     end,
                     ["textDocument/diagnostic"] = function(err, result, ctx)
@@ -424,7 +424,7 @@ return {
                         vim.schedule(function()
                             local client = vim.lsp.get_client_by_id(ctx.client_id)
                             for bufnr in pairs(client and client.attached_buffers or {}) do
-                                local document = { uri = vim.uri_from_bufnr(bufnr) }
+                                local document = { uri = vim.uri.from_buf(bufnr) }
                                 client:notify("textDocument/didSave", { textDocument = document })
                             end
                         end)

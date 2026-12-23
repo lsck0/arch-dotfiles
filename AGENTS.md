@@ -81,7 +81,8 @@ owner's machine); a new one appears after `dot apply secrets/skills programming/
   `dot internal gen` and committed, so root and a fresh install read them without a checkout; never edited by hand.
 - Install: `bootstrap.sh`, `dot internal bootstrap`, then `dot internal stage` runs `dot apply --packages` and
   `dot apply` across boots (`l-dotfiles-install`).
-- `migrations/<NNNN>-<slug>.nu`: one-time `up` changes; fresh installs mark existing ones as run.
+- `migrations/<NNNN>-<slug>.nu`: one-time `up` changes; fresh installs mark existing ones as run. One every machine ran
+  is deleted, `0000-sample.nu` stays, and the next number goes on from 0031.
 - `scripts/` (commands in `~/.local/bin`), `scripts/lib/` (the engine: `module.nu` API, `pipeline-cli.nu` the process
   `dot plan|apply|status|set` run in, `pipeline.nu` one layer's run, `converge.nu` plan/apply, `system-apply.nu` root
   entry), `scripts/toggles/`. `scripts/identity/envrc`: per-repo credential isolation, installed into a repo's
