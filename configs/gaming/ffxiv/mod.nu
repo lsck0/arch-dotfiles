@@ -3,6 +3,9 @@ use module.nu *
 # XIVLauncher with its game config and the Dalamud plugins of the owner's collection
 export const meta = {packages: {pacman: [rsync xivlauncher-bin]}, backup: {secrets: true}}
 
+# the manifest keys chosen here rather than published with a version
+const MANIFEST_CHOICES = [Disabled Testing InstalledFromUrl]
+
 const XLCORE = ".xlcore"
 const DALAMUD_BACKUP_EXCLUDES = [vnavmesh/meshcache/ BossMod/replays/ Questionable/PathData/ '*.bak']
 
@@ -109,6 +112,13 @@ def game-backup [p: record]: nothing -> nothing {
     | save --force ($p.saved | path join launcher.ini)
 }
 
+# Whether a plugin's choices differ from the saved ones. plugin-restore.nu installs the current version whatever the
+# manifest says, and saving each machine's own version would have two machines overwrite each other at every sync.
+def manifest-changed [manifest: path, saved: path]: nothing -> bool {
+    if not ($saved | path exists) { return true }
+    (open $manifest | select --optional ...$MANIFEST_CHOICES) != (open $saved | select --optional ...$MANIFEST_CHOICES)
+}
+
 def dalamud-backup [p: record]: nothing -> nothing {
     let dalamud = $p.dalamud
     secret-seed-guard $p.xl $dalamud.seed.config
@@ -123,6 +133,6 @@ def dalamud-backup [p: record]: nothing -> nothing {
 
         if $newest == null { continue }
         let manifest = $newest | path join $"($name).json"
-        if ($manifest | path exists) { cp --force $manifest $dalamud.manifests }
+        if ($manifest | path exists) and (manifest-changed $manifest ($dalamud.manifests | path join $"($name).json")) { cp --force $manifest $dalamud.manifests }
     }
 }
