@@ -3,7 +3,7 @@
 import json
 import sys
 
-from agent.shell_hooks import _record_approval
+from agent.shell_hooks import record_approval
 from hermes_cli.config import load_config, save_config, set_config_value
 from hermes_cli.skin_cmd import _use
 
@@ -29,7 +29,7 @@ for event in list(hooks):
 
 for event, command in want["hooks"].items():
     hooks[event] = hooks.get(event, []) + [{"command": command}]
-    _record_approval(event, command)
+    record_approval(event, command)
 
 if not hooks:
     config.pop("hooks")

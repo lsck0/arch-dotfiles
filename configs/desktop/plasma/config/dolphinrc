@@ -24,7 +24,7 @@ Version=202
 
 [IconsMode]
 IconSize=48
-PreviewSize=112
+PreviewSize=240
 UseSystemFont=true
 
 [KDE Action Restrictions]

@@ -33,10 +33,13 @@ const AUTHORIZED_KEYS = $"($TOOL_DIR)/config/authorized_keys"
 const KEYDIR = "/etc/tinyssh/sshkeydir"
 const UNITS = [initrd-network.service initrd-tinysshd.service]
 # networkd and the sockets it brings up (its Sockets=): a socket left listening on the real system is hit by link
-# events and resolved lookups, starts networkd, whose condition fails, and dies of its trigger limit
+# events and resolved lookups, starts networkd, whose condition fails, and dies of its trigger limit. networkd's
+# Wants= also pulls persistent-storage, BindsTo it, which fails as a dependency of the skipped networkd unless it
+# skips on the same condition (its own !/etc/initrd-release then keeps it off everywhere)
 const NETWORKD_UNITS = [
     systemd-networkd.service systemd-networkd.socket systemd-networkd-varlink.socket
     systemd-networkd-varlink-metrics.socket systemd-networkd-resolve-hook.socket
+    systemd-networkd-persistent-storage.service
 ]
 const HOOK_INSTALL = $"/usr/lib/initcpio/install/($HOOK)"
 # tinyssh's secret key is the 32-byte seed, then the public key
