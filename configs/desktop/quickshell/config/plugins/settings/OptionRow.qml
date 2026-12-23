@@ -140,7 +140,7 @@ Item {
           // the cursor's "> " as an indent, so a second line lines up under the first
           leftPadding: indent.advanceWidth
           text: (row.title || row.option.label || row.option.key) + (row.pending ? " *" : "")
-          color: row.pending ? Colors.accent2Text : row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+          color: row.pending ? Colors.textOnRow(Colors.accent2Text, row.lit) : row.hasCursor ? Colors.menu.selectedText : Colors.menu.text
           font.bold: row.pending
           font.capitalization: Font.AllUppercase
           font.letterSpacing: Style.labelTracking
@@ -171,7 +171,7 @@ Item {
             Label {
               required property var modelData
               text: "[" + modelData.text + "]"
-              color: modelData.faint && !row.lit ? Colors.textDim : modelData.color
+              color: modelData.faint ? (row.lit ? modelData.color : Colors.textDim) : Colors.textOnRow(modelData.color, row.lit)
               caption: true
 
               MouseArea {
@@ -234,7 +234,7 @@ Item {
           text: "[" + (row.multi ? (row.value || []).length + "/" + (row.option.choices || []).length
             : row.sequence ? "add" : Schema.choiceLabel(row.option, row.value))
             + (row.expanded ? " ^]" : " v]")
-          color: row.expanded ? Colors.accentText : Colors.menu.text
+          color: row.expanded ? Colors.textOnRow(Colors.accentText, row.lit) : Colors.menu.text
 
           MouseArea {
             anchors.fill: parent
@@ -316,7 +316,7 @@ Item {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           text: "[browse]"
-          color: Colors.accentText
+          color: Colors.textOnRow(Colors.accentText, row.lit)
           caption: true
           font.bold: true
 
@@ -414,7 +414,7 @@ Item {
         width: parent.width
         visible: row.error !== ""
         text: "x " + row.error
-        color: Colors.urgentText
+        color: Colors.textOnRow(Colors.urgentText, row.lit)
         caption: true
         wrapMode: Text.Wrap
       }

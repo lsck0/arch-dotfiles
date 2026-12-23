@@ -24,5 +24,6 @@ color15='{color15}'
 # guarded so a nested shell does not append the same entries again
 if [ -z "$WAL_SHELL_COLORS" ]; then
     export WAL_SHELL_COLORS=1
-    export LS_COLORS="${{LS_COLORS}}:su=30;41:ow=30;42:st=30;44:"
+    # 7 is reverse video: the text is the background, which the slots are readable on, as color0 is not
+    export LS_COLORS="${{LS_COLORS}}:su=7;31:ow=7;32:st=7;34:"
 fi

@@ -113,11 +113,16 @@ Item {
       event.accepted = true
     }
 
-    Row {
+    Grid {
       id: actionRow
+      readonly property int tileSize: Style.space(132)
+      readonly property real room: (panel.screen ? panel.screen.width : 0) - Style.gapsOut * 2 - panel.chromeWidth // qmllint disable missing-property
+
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.top: parent.top
       spacing: Style.spacing.md
+      // a vertical screen takes the tiles in rows
+      columns: Math.max(1, Math.min(root.actions.length, Math.floor((room + spacing) / (tileSize + spacing))))
 
       Repeater {
         model: root.actions
@@ -130,9 +135,10 @@ Item {
           readonly property bool selected: index === root.selectedIndex
           readonly property bool pending: index === root.pendingIndex
           readonly property color tint: pending ? Colors.warn : Colors.accent
+          readonly property color tintText: Colors.textOnFill(tint, Style.selectedFillFor(Colors.menu.text, tint))
 
-          width: Style.space(132)
-          height: Style.space(132)
+          width: actionRow.tileSize
+          height: actionRow.tileSize
           color: selected ? Style.selectedFillFor(Colors.menu.text, tint) : Style.normalFillFor(Colors.menu.text, tint)
           // a resting tile is its fill alone; the border marks the selection
           borderSpec: selected ? Border.controlSpec("selected", Colors.menu.text, tint) : Border.none()
@@ -145,7 +151,7 @@ Item {
             Label {
               anchors.horizontalCenter: parent.horizontalCenter
               text: tile.modelData.icon
-              color: tile.selected ? tile.tint : Colors.menu.text
+              color: tile.selected ? tile.tintText : Colors.menu.text
               icon: true
               font.pixelSize: Style.font.displayLarge
               layer.enabled: tile.selected && Style.fx.glow > 0
@@ -155,7 +161,7 @@ Item {
             Label {
               anchors.horizontalCenter: parent.horizontalCenter
               text: tile.modelData.label + (tile.pending ? " ?" : "")
-              color: tile.pending ? Colors.warnText : Colors.menu.text
+              color: tile.pending ? tile.tintText : Colors.menu.text
               font.capitalization: Font.AllUppercase
               font.letterSpacing: Style.headerTracking
             }

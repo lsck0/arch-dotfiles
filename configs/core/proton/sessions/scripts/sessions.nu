@@ -99,7 +99,7 @@ def session-live [app: record]: nothing -> bool {
 export def session-backup [app: record, archive: path]: nothing -> bool {
     let dir = app-dir $app
     let files = if $dir == null { [] } else { $app.files | where {|f| $dir | path join $f | path exists } }
-    let items = if $app.items == null { [] } else { ^python3 -I $ITEMS_HELPER load ($app.items | to json --raw) | from json }
+    let items = if $app.items == null { [] } else { ^/usr/bin/python3 -I $ITEMS_HELPER load ($app.items | to json --raw) | from json }
 
     if ($files | is-empty) and ($items | is-empty) { return false }
     let built = $"($archive).new"
@@ -127,7 +127,7 @@ export def session-restore [app: record, archive: path]: nothing -> string {
     stage-with {|stage|
         ^tar --extract --file $archive --directory $stage --no-same-owner
         let items = $stage | path join $ITEMS_FILE
-        if ($items | path exists) { open --raw $items | ^python3 -I $ITEMS_HELPER save }
+        if ($items | path exists) { open --raw $items | ^/usr/bin/python3 -I $ITEMS_HELPER save }
         let files = $stage | path join $FILES_DIR
         let dir = app-dir $app
 

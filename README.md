@@ -34,6 +34,6 @@ These are the first keys you need after login.
 | `SUPER+Escape`  | lock                      |
 | `SUPER+SHIFT+E` | power menu                |
 
-![bar with weather and network panels and a fastfetch terminal](showcase/showcase1.png)
-![wallpaper picker](showcase/showcase2.png) ![app launcher](showcase/showcase3.png)
-![clock and system panels](showcase/showcase4.png)
+![open desktop with a fastfetch terminal and the system panel](showcase/showcase1.png)
+![neovim beside a terminal](showcase/showcase2.png) ![theme picker](showcase/showcase3.png)
+![app launcher](showcase/showcase4.png) ![clock panel and notes on a light theme](showcase/showcase5.png)

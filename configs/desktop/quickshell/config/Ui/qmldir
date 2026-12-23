@@ -44,6 +44,7 @@ PromptLine 1.0 PromptLine.qml
 RowHighlight 1.0 RowHighlight.qml
 Scanlines 1.0 Scanlines.qml
 Scrim 1.0 Scrim.qml
+ScrimLayer 1.0 ScrimLayer.qml
 ScreenMoveRemap 1.0 ScreenMoveRemap.qml
 Slider 1.0 Slider.qml
 Sparkline 1.0 Sparkline.qml
@@ -58,6 +59,7 @@ ListFade 1.0 ListFade.qml
 FadedList 1.0 FadedList.qml
 ListScrollBar 1.0 ListScrollBar.qml
 CursorFill 1.0 CursorFill.qml
+CursorMark 1.0 CursorMark.qml
 FilterListKeys 1.0 FilterListKeys.qml
 ToastList 1.0 ToastList.qml
 SelectedMark 1.0 SelectedMark.qml

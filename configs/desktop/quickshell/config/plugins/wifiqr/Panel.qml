@@ -168,7 +168,8 @@ Item {
     id: panel
     open: root.opened
     name: "wifiqr"
-    title: root.ssid || "wi-fi"
+    title: "wi-fi"
+    suffix: root.ssid
     hints: (root.showingQr && root.secured ? [["ENTER", root.passwordVisible ? "hide password" : "show password"]] : [])
       .concat([["ESC", "close"]])
     scanlines: false

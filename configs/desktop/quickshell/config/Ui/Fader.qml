@@ -90,6 +90,8 @@ Item {
     integer: root.integer
     value: root.value
     fillColor: root.muted ? Colors.textDim : Colors.bar.text
+    // the dim fill of a muted level is no brighter than the resting track
+    trackColor: root.muted ? Util.alpha(Colors.foreground, Style.pressedFillAlpha) : Style.normalBorderColor
     onMoved: function(v) { root.moved(v) }
     onReleased: function(v) { root.released(v) }
     onRightClicked: if (root.muteable) root.muteToggled()

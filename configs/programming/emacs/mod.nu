@@ -14,6 +14,8 @@ const THEME = "wal/doom-pywal-theme.el"
 const FONT = "wal/emacs-font.el"
 const LEXICAL = ";;; -*- lexical-binding: t; -*-"
 const RELOAD_TIMEOUT_S = "5"
+# timeout(1)'s own exit code
+const TIMEOUT_EXIT = 124
 # a fresh sync clones and native-compiles every package: past converge's 20min
 const SYNC_TIMEOUT = 60min
 # a failed sync's error ends in elisp; straight's own log in doom's run log names the remote that broke it
@@ -68,7 +70,10 @@ export def theme [cfg: record, wallpaper: string] {
 
 # Recolours a running emacs; -a false keeps emacsclient from starting a daemon, and one without a server is skipped.
 export def theme-reload []: nothing -> nothing {
-    try { ^timeout $RELOAD_TIMEOUT_S emacsclient -a false --eval "(my/theme-reload)" o+e>| ignore }
+    let reload = ^timeout $RELOAD_TIMEOUT_S emacsclient -a false --eval "(my/theme-reload)" o+e>| complete
+    if $reload.exit_code == $TIMEOUT_EXIT or $reload.stdout =~ '\*ERROR\*' {
+        log-warn $"emacs: kept its colours, exit ($reload.exit_code): ($reload.stdout | str trim)"
+    }
 }
 
 # Installs the packages doom pins for this commit and the enabled modules; --force answers its prompts.

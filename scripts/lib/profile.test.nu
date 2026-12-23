@@ -26,6 +26,12 @@ def repo-cases [work: path] {
     let guest = load-under ($work | path join none) (profile-file $repo guest)
     assert equal $guest.options {} "a repo profile without an options file has options"
 
+    for text in ["" "\n" "# set nothing yet\n"] {
+        $text | save --force ($repo | path join profiles guest.options.nuon)
+        let empty = load-under ($work | path join none) (profile-file $repo guest)
+        assert equal $empty.options {} $"an options file holding ($text | to nuon) has options"
+    }
+
     let copy = profile-copy $repo owner | from nuon
     assert equal ($copy | get $PROFILE_NAME_KEY) owner "the copy does not name its profile"
     assert equal ($copy | reject $PROFILE_NAME_KEY) (open (profile-file $repo owner)) "the copy changed the profile"

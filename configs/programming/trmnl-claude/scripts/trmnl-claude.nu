@@ -22,14 +22,17 @@ const NONE = "\u{2014}"
 const PROJECT_MARKERS = [github gitlab bitbucket repos projects]
 
 const PRICING = {
+    claude-fable-5-2: {input: 8.0, output: 40.0, cache_read: 0.20}
     claude-fable-5-1: {input: 10.0, output: 50.0, cache_read: 0.25}
     claude-fable-5: {input: 10.0, output: 50.0, cache_read: 1.00}
+    claude-opus-5-6: {input: 4.0, output: 20.0, cache_read: 0.20}
     claude-opus-5-5: {input: 4.0, output: 20.0, cache_read: 0.20}
     claude-opus-5: {input: 5.0, output: 25.0, cache_read: 0.50}
     claude-opus-4-8: {input: 5.0, output: 25.0, cache_read: 0.50}
     claude-opus-4-7: {input: 5.0, output: 25.0, cache_read: 0.50}
     claude-opus-4-6: {input: 5.0, output: 25.0, cache_read: 0.50}
-    claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.20}
+    claude-sonnet-5-6: {input: 2.0, output: 10.0, cache_read: 0.10}
+    claude-sonnet-5-5: {input: 2.0, output: 10.0, cache_read: 0.10}
     claude-sonnet-5: {input: 2.0, output: 10.0, cache_read: 0.20}
     claude-sonnet-4-6: {input: 3.0, output: 15.0, cache_read: 0.30}
     # a prompt over 100K tokens (input plus cache reads and writes) bills the whole message at the long rate

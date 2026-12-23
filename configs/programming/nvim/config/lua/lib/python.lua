@@ -4,10 +4,10 @@ local M = {}
 
 local POETRY_TIMEOUT_S = "2"
 
----@param root any the project root; a json-null rootPath is vim.NIL, which is truthy
 -- creating/manim's venv: the system's site-packages plus manim, so a scene file outside any venv resolves its imports
 local MANIM_PYTHON = (vim.env.XDG_DATA_HOME or (vim.env.HOME .. "/.local/share")) .. "/manim/bin/python"
 
+---@param root any the project root; a json-null rootPath is vim.NIL, which is truthy
 ---@return string? python $VIRTUAL_ENV's, else root/.venv's, else the poetry env's, else manim's; nil when none resolves
 function M.find(root)
     if type(root) ~= "string" or root == "" then

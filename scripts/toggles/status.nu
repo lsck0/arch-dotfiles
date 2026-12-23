@@ -1,8 +1,30 @@
 #!/usr/bin/env -S nu --no-config-file
 # Every toggle's status record (`get --json`, lib.nu's status-record) as one JSON list, sorted by name.
-use lib.nu [TOGGLES_DIR]
 
+# not from lib.nu: this one constant would cost its whole parse at every refresh
+const TOGGLES_DIR = path self .
 const OPTIONS_VERB = 'def "main options"'
+# nu parses a module once per process, and lib.nu costs a toggle more than its probe: a few children share it
+const CHILDREN = 4
+
+# {script, toggle} for each script from one nu that sources each in a scope of its own, toggle null where one raised. A
+# script that does not parse, exits or prints would take the others along: then each runs alone.
+def toggles-get [scripts: list<path>]: nothing -> list<record> {
+    let calls = $scripts | each {|script|
+        let file = $script | to nuon
+        $"\(try { with-env {PROCESS_PATH: ($file)} { do { source ($file); main get --json } } | from json } catch { null }\)"
+    }
+
+    let records = try { ^nu --no-config-file -c $"[($calls | str join "\n")] | to json --raw" | complete | get stdout | from json } catch { null }
+
+    if ($records | describe) =~ '^(list|table)' and ($records | length) == ($scripts | length) {
+        return ($scripts | enumerate | each {|s| {script: $s.item, toggle: ($records | get $s.index)} })
+    }
+
+    $scripts | par-each {|script|
+        {script: $script, toggle: (try { ^$script get --json | complete | if $in.exit_code == 0 { $in.stdout | from json } } catch { null })}
+    }
+}
 
 # names limits the list; --options adds the rows only the settings window edits
 def main [...names: string, --options] {
@@ -12,15 +34,14 @@ def main [...names: string, --options] {
         $names | each {|name| $TOGGLES_DIR | path join $"toggle-($name).nu" }
     }
 
-    $scripts | par-each {|script|
+    let shares = $scripts | enumerate | group-by --to-table {|e| $e.index mod $CHILDREN } | each { $in.items.item }
+
+    $shares | par-each {|share| toggles-get $share } | flatten | par-each {|got|
+        let script = $got.script
         let name = $script | path parse | get stem | str replace --regex '^toggle-' ''
 
-        # a script that cannot start (missing or rewritten mid-sync) raises: one toggle's error, not the whole list's
-        let reply = try { ^$script get --json | complete } catch { {exit_code: 127, stdout: ""} }
-
-        # empty stdout parses as null without raising: a toggle that broke shows as an error, not as nothing
-        let parsed = if $reply.exit_code == 0 { try { $reply.stdout | from json } catch { null } }
-        let toggle = $parsed | default {name: $name, label: $name, state: error, text: error, states: [], on: false, available: true}
+        # a toggle that broke (missing or rewritten mid-sync) shows as an error, not as nothing
+        let toggle = $got.toggle | default {name: $name, label: $name, state: error, text: error, states: [], on: false, available: true}
 
         if $options and (open --raw $script | str contains $OPTIONS_VERB) {
             # raised like the get reply: a broken options verb marks this toggle, never the whole list

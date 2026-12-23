@@ -168,7 +168,8 @@ BarWidget {
     // temperature and a low battery carry their panel tint in the bar too
     Stat {
       glyph: "\u{f050f}"
-      widest: "100\u00b0C"
+      // with the mark a warm reading takes, so crossing the threshold moves nothing
+      widest: "99\u00b0C !"
       value: root.reading(root.stats.tempC, "\u00b0C")
       tint: root.statsReceived ? root.critTemp(root.stats.tempC) : Colors.bar.text
     }

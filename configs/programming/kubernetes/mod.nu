@@ -15,51 +15,41 @@ const K9S_SKIN = "wallust"
 def k9s-skin []: nothing -> any {
     let p = palette-rgb "k9s skin"
     if $p == null { return null }
-    let bg = $p.bg | condition-bg
-    let accent = $p.c4 | accent-app
-    let current = $bg | shade $SHADE_CURRENT
-    let fg = $p.fg | readable-on $bg
-    let hex = {|colour| $colour | rgb-to-hex --prefix "#" }
-    let on = {|colour| $colour | readable-on $bg --ratio 4.5 | rgb-to-hex --prefix "#" }
-    let text = do $hex $fg
-    let dim = do $hex ($fg | dim-toward $bg)
-    let primary = do $on $accent
-    let alt = do $on ($p.c5 | vivify 0.35 0.55)
-    let cool = do $on ($p.c6 | vivify 0.35 0.55)
-    let ok = do $hex ($accent | semantic ok $bg)
-    let warn = do $hex ($accent | semantic warn $bg)
-    let error = do $hex ($accent | semantic error $bg)
-    let cursor = do $hex $current
-    let cursor_text = do $hex ($fg | readable-on $current)
+    let roles = $p | app-roles
+    let fg = $p.fg | readable-on $roles.bg
+    let current = $roles.bg | shade $SHADE_CURRENT
+    let c = $roles | merge {
+        text: $fg, dim: ($fg | dim-toward $roles.bg), cursor: $current, cursor_text: ($fg | readable-on $current)
+    } | update cells { rgb-to-hex --prefix "#" }
 
     let skin = {
         k9s: {
-            body: {fgColor: $text, bgColor: default, logoColor: $primary}
-            prompt: {fgColor: $text, bgColor: default, suggestColor: $dim}
-            info: {fgColor: $alt, sectionColor: $text}
+            body: {fgColor: $c.text, bgColor: default, logoColor: $c.primary}
+            prompt: {fgColor: $c.text, bgColor: default, suggestColor: $c.dim}
+            info: {fgColor: $c.alt, sectionColor: $c.text}
             dialog: {
-                fgColor: $text, bgColor: default, buttonFgColor: $text, buttonBgColor: $cursor
-                buttonFocusFgColor: (do $hex $bg), buttonFocusBgColor: $primary, labelFgColor: $alt, fieldFgColor: $text
+                fgColor: $c.text, bgColor: default, buttonFgColor: $c.text, buttonBgColor: $c.cursor
+                buttonFocusFgColor: $c.bg, buttonFocusBgColor: $c.primary, labelFgColor: $c.alt, fieldFgColor: $c.text
             }
             frame: {
-                border: {fgColor: $dim, focusColor: $primary}
-                menu: {fgColor: $text, keyColor: $primary, numKeyColor: $alt}
-                crumbs: {fgColor: $cursor_text, bgColor: $cursor, activeColor: $primary}
+                border: {fgColor: $c.dim, focusColor: $c.primary}
+                menu: {fgColor: $c.text, keyColor: $c.primary, numKeyColor: $c.alt}
+                crumbs: {fgColor: $c.cursor_text, bgColor: $c.cursor, activeColor: $c.primary}
                 status: {
-                    newColor: $cool, modifyColor: $alt, addColor: $ok, pendingColor: $warn, errorColor: $error
-                    highlightColor: $primary, killColor: $dim, completedColor: $dim
+                    newColor: $c.cool, modifyColor: $c.alt, addColor: $c.ok, pendingColor: $c.warn, errorColor: $c.error
+                    highlightColor: $c.primary, killColor: $c.dim, completedColor: $c.dim
                 }
-                title: {fgColor: $text, bgColor: default, highlightColor: $primary, counterColor: $alt, filterColor: $cool}
+                title: {fgColor: $c.text, bgColor: default, highlightColor: $c.primary, counterColor: $c.alt, filterColor: $c.cool}
             }
             views: {
-                charts: {bgColor: default, defaultDialColors: [$primary $error], defaultChartColors: [$primary $error]}
+                charts: {bgColor: default, defaultDialColors: [$c.primary $c.error], defaultChartColors: [$c.primary $c.error]}
                 table: {
-                    fgColor: $text, bgColor: default, cursorFgColor: $cursor_text, cursorBgColor: $cursor, markColor: $warn
-                    header: {fgColor: $alt, bgColor: default, sorterColor: $primary}
+                    fgColor: $c.text, bgColor: default, cursorFgColor: $c.cursor_text, cursorBgColor: $c.cursor, markColor: $c.warn
+                    header: {fgColor: $c.alt, bgColor: default, sorterColor: $c.primary}
                 }
-                xray: {fgColor: $text, bgColor: default, cursorColor: $cursor, graphicColor: $primary}
-                yaml: {keyColor: $primary, colonColor: $dim, valueColor: $text}
-                logs: {fgColor: $text, bgColor: default, indicator: {fgColor: $text, bgColor: default}}
+                xray: {fgColor: $c.text, bgColor: default, cursorColor: $c.cursor, graphicColor: $c.primary}
+                yaml: {keyColor: $c.primary, colonColor: $c.dim, valueColor: $c.text}
+                logs: {fgColor: $c.text, bgColor: default, indicator: {fgColor: $c.text, bgColor: default}}
             }
         }
     }

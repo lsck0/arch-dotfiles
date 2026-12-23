@@ -14,6 +14,7 @@ PanelWindow {
   property bool prompt: false
   property string query: ""
   property string placeholder: ""
+  property color placeholderColor: Colors.textDim
   property var hints: []
   property real cardWidth: Style.space(560)
   property real cardHeight: Style.space(480)
@@ -72,13 +73,15 @@ PanelWindow {
 
   BootIn {
     id: bootIn
-    active: root.open
+    active: scrim.claimed
+    instant: scrim.switching
     title: root.title
     span: Math.min(card.width, card.height) / 2
   }
 
   // under this surface: outside the card it is clear, so the card alone takes the wallpaper blur
   Scrim {
+    id: scrim
     shown: root.visible
     progress: bootIn.progress
     interactive: root.open
@@ -130,6 +133,7 @@ PanelWindow {
         height: root.promptHeight
         text: root.query
         placeholder: root.placeholder
+        placeholderColor: root.placeholderColor
         running: root.open && root.prompt
       }
 

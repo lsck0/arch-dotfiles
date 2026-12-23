@@ -3,7 +3,7 @@
 use state.nu [xdg tmp-dir-run]
 use log.nu [runs-dir RUNS_KEEP]
 use cli.nu [build]
-use ../../configs/desktop/quickshell/test/qml-test.nu [session-run]
+use ../../configs/desktop/quickshell/test/qml-test.nu [session-run shell-offscreen-build]
 use ../../configs/desktop/quickshell/test/toggles-world.nu
 
 const DOT = path self ../dot.nu
@@ -11,7 +11,6 @@ const TOGGLES_DIR = path self ../toggles
 const TOGGLE_STATUS = path self ../toggles/status.nu
 const METRICS = path self ../../configs/core/alloy/scripts/desktop-metrics.nu
 const SHELL_TREE = path self ../../configs/desktop/quickshell/config
-const SHELL_OFFSCREEN = path self ../../configs/desktop/quickshell/test/offscreen
 # what quickshell logs once the whole config is made; a test shell that has not got there by the wait is stuck
 const SHELL_LOADED = "Configuration Loaded"
 const SHELL_WAIT_MAX = 30sec
@@ -158,7 +157,7 @@ def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<floa
     let root = $scratch | path join settings-window
     let shell = $root | path join shell
     mkdir $root
-    shell-offscreen-build $shell
+    shell-offscreen-build $SHELL_TREE $shell
     settings-data-js $scratch | save --force ($shell | path join settings-data.js)
     let warmup = [1 ($warmup // $SETTINGS_PASS_DIVISOR)] | math max
     let passes = $warmup + ([1 ($runs // $SETTINGS_PASS_DIVISOR)] | math max)
@@ -198,18 +197,9 @@ def process-bench [
     }
 }
 
-# The live tree as a test shell offscreen Qt can load: PanelWindow shadowed by test/offscreen's, whose import follows
-# the file's last, the layer-shell attachments a FloatingWindow cannot take dropped, a quit on the first event loop pass.
-def shell-offscreen-build [shell: path]: nothing -> nothing {
-    ^cp --recursive $SHELL_TREE $shell
-    ^cp --recursive $SHELL_OFFSCREEN ($shell | path join offscreen)
-
-    glob ($shell | path join **/*.qml) | where {|file| (open --raw $file) =~ 'PanelWindow \{|WlrLayershell\.' } | each {|file|
-        let source = open --raw $file | lines | where $it !~ '^\s*WlrLayershell\.\w+:'
-        let up = $file | path dirname | path relative-to $shell | path split | each { ".." } | append offscreen | path join
-        let last = $source | enumerate | where item =~ '^import ' | last | get index
-        $source | insert ($last + 1) $'import "($up)"' | str join "\n" | save --force $file
-    } | ignore
+# The live tree as an offscreen test shell that quits on the first event loop pass.
+def shell-offscreen-quitting [shell: path]: nothing -> nothing {
+    shell-offscreen-build $SHELL_TREE $shell
 
     let root = $shell | path join shell.qml
     let source = open --raw $root
@@ -218,7 +208,7 @@ def shell-offscreen-build [shell: path]: nothing -> nothing {
 }
 
 # One test shell from its start to the loaded line, in desktop.test.nu's sandbox: offscreen, offline, a private bus and
-# home, so neither Luca's session nor his bar sees it.
+# home, so neither my session nor my bar sees it.
 def shell-start-ms [root: path, shell: path]: nothing -> float {
     let start = date now
     let run = session-run $root $SHELL_WAIT_MAX [quickshell --no-color --log-times -p $shell]
@@ -313,7 +303,7 @@ def benches []: nothing -> list<record> {
                 let root = $scratch | path join shell-start
                 let shell = $root | path join shell
                 mkdir $root
-                shell-offscreen-build $shell
+                shell-offscreen-quitting $shell
                 samples-take $runs $warmup {|_| shell-start-ms $root $shell }
             }
         }

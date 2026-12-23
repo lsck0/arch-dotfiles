@@ -14,7 +14,7 @@ use usage.nu [die]
 
 # --json marks fixed what dot set refuses here: options in root's file, the enable of a module the machine leaves off.
 export def options-list [mod: any, json: bool]: nothing -> any {
-    let ctx = pipeline-load $REPO user
+    let ctx = pipeline-load $REPO user --only (if $mod == null { null } else { [$mod] })
     let mods = $ctx.modules | where {|m| $mod == null or $m.id == $mod }
 
     if $json {

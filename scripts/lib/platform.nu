@@ -1,7 +1,7 @@
 # Machine facts, exported to modules as uppercase env vars (platform-has).
 
 use state.nu [file-trim]
-use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR options-file-beside nuon-files-without-options]
+use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR options-file-beside options-read nuon-files-without-options]
 
 export const PLATFORM_NAME_FILE = $"($ROOT_OPTIONS_DIR)platform"
 # a machine without a platform of its own (server, custom answers): its platform file and options, root's
@@ -49,8 +49,7 @@ export def platform-files [repo: path]: nothing -> list<path> {
 
 # A named platform's options file, {} for one without (vm).
 export def platform-options-read [repo: path, name: string]: nothing -> record {
-    let file = options-file-beside ($repo | path join platforms $"($name).nuon")
-    if ($file | path exists) { open $file } else { {} }
+    options-read (options-file-beside ($repo | path join platforms $"($name).nuon"))
 }
 
 # The platform file in effect: root's local one, the checkout's local one, else the named one; null for none.
@@ -191,7 +190,7 @@ export def platform-load [repo: path]: nothing -> record {
         flatpak_keep: ($raw.flatpak_keep? | default [])
         nix_keep: ($raw.nix_keep? | default [])
         options_file: $options_file
-        options: (if $options_file != null and ($options_file | path exists) { open $options_file } else { {} })
+        options: (if $options_file == null { {} } else { options-read $options_file })
     }
 }
 

@@ -48,13 +48,13 @@ body,
     --text-secondary: var(--wal-subtext) !important;
     --text-primary-muted: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
     --text-chat-muted: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
-    --text-tertiary: color-mix(in srgb, var(--wal-subtext) 75%, var(--wal-bg)) !important;
-    --text-tertiary-muted: color-mix(in srgb, var(--wal-subtext) 60%, var(--wal-bg)) !important;
-    --text-tertiary-secondary: color-mix(in srgb, var(--wal-subtext) 50%, var(--wal-bg)) !important;
-    --text-muted: color-mix(in srgb, var(--wal-subtext) 75%, var(--wal-bg)) !important;
+    --text-tertiary: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
+    --text-tertiary-muted: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
+    --text-tertiary-secondary: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
+    --text-muted: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
     --text-link: var(--wal-accent) !important;
     --interactive-active: var(--wal-fg) !important;
-    --interactive-muted: color-mix(in srgb, var(--wal-subtext) 60%, var(--wal-bg)) !important;
+    --interactive-muted: color-mix(in srgb, var(--wal-subtext) 85%, var(--wal-bg)) !important;
 
     /* the accent: the palette's is readable on the background, so the background is readable on it */
     --brand-primary: var(--wal-accent) !important;

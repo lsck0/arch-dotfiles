@@ -3,7 +3,7 @@
 use converge.nu [plan-module json-claims state-write state-read state-path ask-batch apply-module observe]
 use module.nu [file-text json-merge json-set exec step unit-enable root-decides]
 use ledger.nu [ledger-diff ledger-remove ledger-get ledger-set]
-use state.nu [nu-bin]
+use state.nu [nu-bin recorded-hashes]
 use std/assert
 
 const ID = "test/converge"
@@ -307,6 +307,28 @@ def then-on-remove-cases [work: path]: nothing -> nothing {
     assert ((state-read $ID remove-gone).outputs | is-empty) "a deleted module's removal kept its record, so every apply would retry it"
 }
 
+# A file dot took over goes back to its original on removal, also when the --then of its first write failed.
+def takeover-then-cases [work: path]: nothing -> nothing {
+    let file = $work | path join taken-conf
+    "original\n" | save $file
+
+    let round = {|decls|
+        let prev = state-read $ID takeover | get outputs
+        let actions = plan-module $ID $decls $prev (observe [$file] [] user) (recorded-hashes) $REPO false
+        let outcomes = apply-module $actions $work user
+        state-write $ID takeover "input" $actions $outcomes $prev
+        {kinds: ($actions | get kind), ok: ($outcomes | all { $in.ok })}
+    }
+
+    let ran = $work | path join takeover-ran
+    assert equal (do $round [(file-text $file "dot\n" --then ["false"])]) {kinds: [update], ok: false} "takeover with a failing --then"
+    assert equal (do $round [(file-text $file "dot\n" --then [touch $ran])]) {kinds: [record], ok: true} "the apply after a failed --then"
+    assert ($ran | path exists) "the apply after a failed --then did not run it again"
+    assert equal (do $round [(file-text $file "dot\n" --then [touch $ran])]) {kinds: [skip], ok: true} "a --then that went through is not owed"
+    do $round [] | ignore
+    assert equal (open --raw $file) "original\n" "a removal after a failed --then lost the original"
+}
+
 # A retired key goes back to what it held before dot set it, but a hand edit stays and a pre-tracking record is kept.
 def merge-keys-cases [work: path]: nothing -> nothing {
     let file = $work | path join keys.json
@@ -530,6 +552,7 @@ def main [] {
             action-cases $work
             then-once-cases $work
             then-on-remove-cases $work
+            takeover-then-cases $work
             merge-keys-cases $work
             hidden-cases $work
             root-decides-cases

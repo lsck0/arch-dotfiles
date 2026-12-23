@@ -11,6 +11,8 @@ use ../../configs/base/boot/luks/scripts/luks-root.nu [luks-root-partition luks-
 const BRANCH = "master"
 const PUSH_TRIES = 3
 const PUSH_REJECTED = "! [rejected]"
+# between tries of the last push, once the secrets are out and a lost network would leave no generation naming them
+const PUSH_BACKOFF = 2sec
 const SECRETS_GITLINK = "configs/secrets"
 const LUKS_HEADER_MAX_AGE_DAYS = 90
 
@@ -35,7 +37,7 @@ def origin-verified [repo: path]: nothing -> nothing {
 export def sync-pull [repo: path]: nothing -> nothing {
     sync-branch-check $repo
     origin-fetch $repo
-    origin-merge $repo $"git merge --ff-only failed: ($BRANCH) diverged from origin \(git -C ($repo) pull --rebase\)"
+    origin-merge $repo $"git merge --ff-only failed: ($BRANCH) diverged from origin: (rebase-command $repo)"
     secrets-follow $repo
 }
 
@@ -59,6 +61,10 @@ def secrets-follow-recorded [repo: path, secrets: path]: nothing -> nothing {
 
     if not (succeeds git -C $secrets cat-file -e $"($recorded)^{commit}") {
         try { ^git -C $secrets fetch --quiet origin } catch { error make {msg: "secrets: fetch failed, the pulled generation names a revision this checkout lacks"} }
+
+        if not (succeeds git -C $secrets cat-file -e $"($recorded)^{commit}") {
+            error make {msg: $"secrets: the pulled generation names ($recorded), which the secrets origin does not hold: dot sync, with the secrets unlocked, on the machine that signed it pushes it"}
+        }
     }
 
     if (succeeds git -C $secrets merge-base --is-ancestor $recorded $current) { return }
@@ -69,7 +75,8 @@ def secrets-follow-recorded [repo: path, secrets: path]: nothing -> nothing {
         }
 
         if not (succeeds git -C $secrets rebase --quiet $recorded) {
-            ^git -C $secrets rebase --abort
+            # a rebase that never started has nothing to abort
+            ^git -C $secrets rebase --abort | complete | ignore
             error make {msg: $"secrets: ($current) and the pulled ($recorded) changed the same file, merge them in ($secrets)"}
         }
 
@@ -164,45 +171,63 @@ def push-error [stderr: string]: nothing -> string {
     if $why == "" { error-brief $stderr } else { $why }
 }
 
-# Pushes the secrets checkout; a reject rebases onto the signed generation's revision, failing if origin holds more.
-export def secrets-push [repo: path, secrets: path]: nothing -> nothing {
-    mut tries = 0
-    mut push = ^git -C $secrets push origin $"HEAD:($BRANCH)" | complete
-
-    while $push.exit_code != 0 {
-        if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"secrets: push failed: (push-error $push.stderr)"} }
-        $tries += 1
-        if $tries > $PUSH_TRIES { error make {msg: $"secrets: push still rejected after ($PUSH_TRIES) rebases"} }
-        origin-fetch $repo
-        let named = secrets-named $repo $secrets
-
-        if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) {
-            ^git -C $secrets merge --ff-only --quiet $named
-            return
-        }
-
-        if (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) {
-            error make {msg: $"secrets origin holds commits no signed generation names, nothing adopted: finish the dot sync that pushed them, or inspect git -C ($secrets) log origin/($BRANCH)"}
-        }
-
-        if not (succeeds git -C $secrets rebase $named) {
-            ^git -C $secrets rebase --abort
-            error make {msg: $"secrets: this machine's backup and origin's ($named) changed the same file, resolve it in ($secrets)"}
-        }
-
-        $push = ^git -C $secrets push origin $"HEAD:($BRANCH)" | complete
-    }
+# Whether origin took the push, or with --dry-run would; a rejected one is false, any other failure raises as what.
+def --wrapped push-accepted [what: string, dir: path, ...args: string]: nothing -> bool {
+    let push = ^git -C $dir push ...$args | complete
+    if $push.exit_code == 0 { return true }
+    if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"($what): (push-error $push.stderr)"} }
+    false
 }
 
-# Fast-forwards the secrets checkout to the revision origin's signed generation names; origin-fetch ran before.
-export def secrets-fast-forward [repo: path, secrets: path]: nothing -> nothing {
+# push-accepted for the generation, a failure other than a reject tried again before it raises.
+def generation-push [repo: path]: nothing -> bool {
+    for attempt in 1..$PUSH_TRIES {
+        let accepted = try { push-accepted "push failed, nothing rewound" $repo --no-recurse-submodules } catch {|e|
+            if $attempt == $PUSH_TRIES { error make {msg: $e.msg} }
+            null
+        }
+
+        if $accepted != null { return $accepted }
+        sleep $PUSH_BACKOFF
+    }
+
+    false
+}
+
+# Pushes the secrets checkout: false when origin's signed generation names commits it lacks (secrets-catch-up adopts
+# them), an error when origin holds commits no signed generation names.
+export def secrets-push [repo: path, secrets: path]: nothing -> bool {
+    if (push-accepted "secrets: push failed" $secrets origin $"HEAD:($BRANCH)") { return true }
+    origin-fetch $repo
     let named = secrets-named $repo $secrets
-    if not (succeeds git -C $secrets merge --ff-only --quiet $named) {
-        error make {msg: $"secrets: ($secrets) and origin's ($named) diverged after pushing, nothing committed; reconcile it, then dot sync again"}
+    # nothing of its own to push
+    if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) { return true }
+
+    if (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) {
+        error make {msg: $"secrets origin holds commits no signed generation names, nothing adopted: finish the dot sync that pushed them, or inspect git -C ($secrets) log origin/($BRANCH)"}
+    }
+
+    false
+}
+
+# Puts the secrets checkout on the revision origin's signed generation names, its own commits rebased on top;
+# origin-fetch ran before.
+export def secrets-catch-up [repo: path, secrets: path]: nothing -> nothing {
+    let named = secrets-named $repo $secrets
+    if (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) { return }
+
+    if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) {
+        if (succeeds git -C $secrets merge --ff-only --quiet $named) { return }
+        error make {msg: $"secrets: local edits in ($secrets) conflict with origin's ($named), nothing committed; reconcile them, then dot sync again"}
+    }
+
+    if not (succeeds git -C $secrets rebase $named) {
+        ^git -C $secrets rebase --abort | complete | ignore
+        error make {msg: $"secrets: this machine's backup and origin's ($named) changed the same file, resolve it in ($secrets)"}
     }
 }
 
-# Commits secrets, then the signed generation, and pushes both; --no-verify skips dot test check and both gitleaks runs.
+# Commits secrets and the signed generation and publishes both; --no-verify skips dot test check and both gitleaks runs.
 export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     sync-branch-check $repo
     let fpr = fingerprint $repo
@@ -223,10 +248,10 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     # not behind --no-verify: `git add .` would put whatever a tool left in the checkout into a signed generation
     let stray = lint-stray $repo
     if ($stray | is-not-empty) { error make {msg: $"nothing committed:\n($stray | str join "\n")"} }
-    ^git -C $repo add .
-    mut committed = false
+    tree-stage $repo --secrets-backed-up=$secrets_backed_up
+    let changed = not (succeeds git -C $repo diff --cached --quiet)
 
-    if (succeeds git -C $repo diff --cached --quiet) {
+    if not $changed {
         log-info "sync: nothing changed, no new generation"
     } else {
         let broken = ^git -C $repo ls-files -z '*.sh' | split row (char nul) | where $it != "" | par-each {|f| if not (succeeds bash -n ($repo | path join $f)) { $f } } | compact
@@ -236,32 +261,42 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
             try { ^nu --no-config-file ($repo | path join scripts dot.nu) test check } catch { error make {msg: "dot test check found a problem, nothing committed (dot sync --no-verify overrides)"} }
             try { do { cd $repo; ^gitleaks git --staged --redact --no-banner } } catch { error make {msg: "gitleaks found a secret in the staged tree, nothing committed (dot sync --no-verify overrides)"} }
         }
-
-        # pushed only past the gates: a refused run leaves origin no secrets commit that no generation names
-        if $secrets_backed_up {
-            secrets-push $repo $secrets
-            # a rejected push rebases the checkout onto the signed revision, which moves the gitlink
-            ^git -C $repo add $SECRETS_GITLINK
-        }
-
-        if not (generation-commit $repo $fpr) { return }
-        $committed = true
     }
 
-    mut tries = 0
-    mut push = ^git -C $repo push --no-recurse-submodules | complete
+    generation-publish $repo $fpr --changed=$changed --secrets-backed-up=$secrets_backed_up
+}
 
-    while $push.exit_code != 0 {
-        if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"push failed, nothing rewound: (push-error $push.stderr)"} }
+# Signs the staged generation, when changed, and pushes the secrets, then it; a reject catches up with origin and signs
+# anew. The secrets go out only under a signature and once origin would take the generation: another machine cannot
+# adopt a secrets commit no signed generation names, so an unanswered YubiKey here would stop its sync.
+export def generation-publish [repo: path, fpr: string, --changed, --secrets-backed-up]: nothing -> nothing {
+    let secrets = $repo | path join $SECRETS_GITLINK
+    if not $changed { head-signed-check $repo $fpr }
+    mut tries = 0
+
+    while true {
+        if $changed and not (generation-commit $repo $fpr) { return }
+
+        let ready = try {
+            let accepted = push-accepted "push failed, nothing committed" $repo --dry-run --no-recurse-submodules
+            $accepted and (not $secrets_backed_up or (secrets-push $repo $secrets))
+        } catch {|e|
+            # left committed, it would name a secrets revision origin lacks
+            if $changed { ^git -C $repo reset --soft HEAD~1 }
+            error make {msg: $e.msg}
+        }
+
+        if $ready and (generation-push $repo) { return }
+        if $changed { ^git -C $repo reset --soft HEAD~1 }
         $tries += 1
         if $tries > $PUSH_TRIES { error make {msg: $"push still rejected after ($PUSH_TRIES) retries"} }
-        if $committed { ^git -C $repo reset --soft HEAD~1 }
         origin-fetch $repo
-        # move the secrets submodule first, so the stash carries no gitlink change
-        if (secrets-wanted) and ($secrets | path join .git | path exists) { secrets-fast-forward $repo $secrets }
+        if $secrets_backed_up or ((secrets-wanted) and ($secrets | path join .git | path exists)) { secrets-catch-up $repo $secrets }
         # a clean tree makes no stash entry, and popping then would apply an older sync's leftover one
         let stash_before = stash-top $repo
-        ^git -C $repo stash push --quiet --include-untracked
+        # the gitlink stays out: popped over the one origin's generation moved, it conflicts; `git add .` stages it anew
+        ^git -C $repo reset --quiet -- $SECRETS_GITLINK
+        ^git -C $repo stash push --quiet --include-untracked -- . $":\(exclude\)($SECRETS_GITLINK)"
         let stashed = (stash-top $repo) != $stash_before
 
         try { origin-merge $repo (sync-diverged $repo) } catch {|e|
@@ -273,10 +308,17 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
         }
 
         generated-refresh $repo
-        ^git -C $repo add .
-        if $committed and not (generation-commit $repo $fpr) { return }
-        $push = ^git -C $repo push --no-recurse-submodules | complete
+        tree-stage $repo --secrets-backed-up=$secrets_backed_up
     }
+}
+
+# Stages the whole tree. Only a run that backs the secrets up pushes them: any other leaves the gitlink where HEAD has
+# it, or the generation could name a secrets commit no other machine can fetch.
+export def tree-stage [repo: path, --secrets-backed-up]: nothing -> nothing {
+    ^git -C $repo add .
+    if $secrets_backed_up or (succeeds git -C $repo diff --cached --quiet -- $SECRETS_GITLINK) { return }
+    ^git -C $repo reset --quiet -- $SECRETS_GITLINK
+    log-warn "sync: the secrets are locked, so their new commits stay on this machine until a dot sync with them unlocked"
 }
 
 def stash-top [repo: path]: nothing -> string {
@@ -344,10 +386,30 @@ def origin-fetch [repo: path]: nothing -> nothing {
 }
 
 def sync-diverged [repo: path]: nothing -> string {
-    $"($BRANCH) diverged from origin while syncing, nothing committed: git -C ($repo) pull --rebase"
+    $"($BRANCH) diverged from origin while syncing, nothing committed: (rebase-command $repo)"
+}
+
+# The way out of a diverged branch; a rebase signs nothing by itself, and an unsigned head stops every machine's sync.
+def rebase-command [repo: path]: nothing -> string {
+    $"git -C ($repo) pull --rebase --autostash --gpg-sign=(fingerprint $repo)"
+}
+
+# Fails when commits of this checkout's own end in one the pinned key did not sign: published, it would stop every
+# machine's sync, and signing it is for the person who made it.
+def head-signed-check [repo: path, fpr: string]: nothing -> nothing {
+    if (^git -C $repo rev-list --count $"origin/($BRANCH)..HEAD" | into int) == 0 { return }
+    let key = $repo | path join (bootstrap-const $repo SIGNING_KEY_FILE)
+
+    if (signature-signer $key [git -C $repo verify-commit --raw HEAD]) != $fpr {
+        let head = ^git -C $repo log -1 --format='%h "%s" by %an' | str trim
+        error make {msg: $"HEAD, ($head), is not signed by ($fpr), nothing pushed: sign it with git -C ($repo) commit --amend --no-edit --gpg-sign=($fpr), then dot sync again"}
+    }
 }
 
 def origin-merge [repo: path, diverged: string]: nothing -> nothing {
+    # a refused run leaves the gitlink staged, and an autostash of it conflicts with the one origin's generation moved;
+    # secrets-follow reads the checkout, and tree-stage stages it anew
+    ^git -C $repo reset --quiet -- $SECRETS_GITLINK
     try { ^git -C $repo merge --ff-only --autostash $"origin/($BRANCH)" } catch { error make {msg: $diverged} }
 
     # a conflicting autostash pop still exits 0 and leaves markers that `git add .` would commit

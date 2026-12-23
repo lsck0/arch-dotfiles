@@ -1,7 +1,7 @@
 # One layer's run: load, plan (unchanged modules skipped), apply in dependency order as parallel jobs.
 
 use log.nu *
-use state.nu [dir-create LIB_DIR SYSTEM_STATE state-dir module-records save-atomic file-lines recorded-hashes]
+use state.nu [dir-create LIB_DIR state-dir module-records save-atomic file-lines recorded-hashes]
 use platform.nu [platform-load platform-env]
 use profile.nu [profile-load]
 use options.nu [options-resolve]
@@ -24,7 +24,7 @@ const REVERT_VERBS = [link system theme]
 # the verbs that run only once the module's packages are installed
 const GATED_VERBS = [link system]
 # per layer, in its state dir: "<id>: <why>" for each module the last run left pending
-export const PENDING_FILE = "modules-pending"
+const PENDING_FILE = "modules-pending"
 export const NIX_FLAGS = [--extra-experimental-features "nix-command flakes"]
 const PACKAGES_HINT = "dot apply --packages"
 export const PENDING_PACKAGES = "packages missing: "
@@ -104,14 +104,15 @@ def --env app-dirs-load [repo: path]: nothing -> nothing {
     | load-env
 }
 
-# The run context for a layer; --only limits detect to those modules and what they read, the rest stay unset.
-export def --env pipeline-load [repo: path, layer: string, --progress, --only: list<string>]: nothing -> record {
+# The run context for a layer; --only limits detect to those modules and what they read, the rest stay unset; --found
+# hands in what modules-discover answered.
+export def --env pipeline-load [repo: path, layer: string, --progress, --only: list<string>, --found: table]: nothing -> record {
     if $progress { pipeline-progress $"($layer) layer: reading modules" }
     $env.DOT_LAYER = $layer
     if $layer == "user" { app-dirs-load $repo }
     let platform = span platform {} { platform-load $repo }
     let profile = if $layer == "user" { profile-load } else { null }
-    let found = span discover {} { modules-discover $repo $platform.groups }
+    let found = if $found != null { $found } else { span discover {} { modules-discover $repo $platform.groups } }
     let base = {repo: $repo, layer: $layer, platform: $platform, profile: $profile}
     let detected = span detect {} { detect $base $found $only }
     let resolved = span resolve {} { options-resolve $found $platform $profile $detected }
@@ -247,16 +248,17 @@ def waits-on [why: string]: nothing -> list<string> {
 # The module id of a pending line, "<id>: <why>" as pending-save writes it.
 export def pending-id [line: string]: nothing -> string { $line | split row ": " | first }
 
+# The reason of a pending line, what follows its module id.
+def pending-why [line: string]: nothing -> string { $line | split row ": " | skip 1 | str join ": " }
+
 # The layer's pending lines after a run; keep: modules a full run never plans (root's early phase), lines kept.
 export def pending-lines [earlier: list<string>, planned: list<string>, results: table, full: bool, keep: list<string> = []]: nothing -> list<string> {
     let ran_ok = $results | where {|r| $r.ok and $r.pending? == null } | get id
 
     let kept = if $full { $earlier | where {|l| let id = pending-id $l; $id in $keep and $id not-in $planned } } else {
         $earlier | where {|l|
-            let parts = $l | split row ": "
-            let id = pending-id $l
-            let named = waits-on ($parts | skip 1 | str join ": ")
-            $id not-in $planned and (($named | is-empty) or ($named | any { $in not-in $ran_ok }))
+            let named = waits-on (pending-why $l)
+            (pending-id $l) not-in $planned and (($named | is-empty) or ($named | any { $in not-in $ran_ok }))
         }
     }
 
@@ -270,23 +272,27 @@ export def pending-save [planned: list<string>, results: table, --full, --keep: 
     if ($now | is-empty) { rm --force $file } else { $now | to text | save-atomic $file }
 }
 
+# The pending lines layer's last run left.
+export def pending-layer-lines [layer: string]: nothing -> list<string> {
+    file-lines (with-env {DOT_LAYER: $layer} { state-dir } | path join $PENDING_FILE)
+}
+
 # The pending lines both layers' last runs left, the user's first.
 export def pending-recorded []: nothing -> list<string> {
-    [(with-env {DOT_LAYER: user} { state-dir }) $SYSTEM_STATE] | uniq
-    | each {|dir| file-lines ($dir | path join $PENDING_FILE) } | flatten | uniq
+    [user system] | each {|layer| pending-layer-lines $layer } | flatten | uniq
 }
 
 # Ids of user-layer pending lines no root entry settles: neither root's own nor missing packages (an app open, a user
 # module failed, the network).
 export def pending-user-only [user: list<string>, root: list<string>]: nothing -> list<string> {
     let rooted = $root | each { pending-id $in }
-    $user | where {|l| (pending-id $l) not-in $rooted and not ($l | str replace $"(pending-id $l): " "" | str starts-with $PENDING_PACKAGES) }
+    $user | where {|l| (pending-id $l) not-in $rooted and not (pending-why $l | str starts-with $PENDING_PACKAGES) }
     | each { pending-id $in } | uniq
 }
 
 # Of pending lines, {offline: those waiting on the network, waiting: ids held by them, however many holds away}.
 export def pending-network [lines: list<string>]: nothing -> record {
-    let rows = $lines | each {|l| let parts = $l | split row ": "; {id: (pending-id $l), why: ($parts | skip 1 | str join ": "), line: $l} }
+    let rows = $lines | each {|l| {id: (pending-id $l), why: (pending-why $l), line: $l} }
     let offline = $rows | where { pending-is-network $in.why }
     mut held = $offline.id
     mut waiting = []
@@ -645,9 +651,11 @@ export def pipeline-plan [ctx: record, verb: string, ids: list<string>, force: b
 # Applies a module's actions, evaluating it again after an exec created something, up to EXEC_PASSES_MAX passes.
 # claims: every planned module's (eval-plan), so planning it again forgets what another one declares.
 def native-run [ctx: record, m: record, verb: string, args: list, claims: list<record>]: nothing -> record {
+    let replan = {|prev| eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first }
+
     # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
     mut actions = if not ($m.replan? | default false) { $m.actions } else {
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $m.prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first
+        let again = do $replan $m.prev
 
         if $again.error != null {
             # its record may still say converged, and next run nothing replans it: cleared, so that run evaluates it
@@ -684,7 +692,7 @@ def native-run [ctx: record, m: record, verb: string, args: list, claims: list<r
         $prev = (state-read $m.id $verb).outputs
         $pass += 1
         log-info $"($m.id): pass ($pass) after ($ran.target | str join ', ')" {kind: pass}
-        let again = eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first
+        let again = do $replan $prev
         if $again.error != null { error make {msg: $again.error} }
         # steps and plain execs plan on every pass; one that already went through this run does not run again, but
         # stays as a skip so state-write keeps its record (key, undo, creates) instead of dropping it

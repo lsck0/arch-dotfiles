@@ -52,8 +52,7 @@ BarWidget {
   readonly property var alertsShown: alertsShowAll ? lab.alerts : lab.alerts.slice(0, rowsShownMax)
   readonly property int clientRowsMax: Math.max((lab.clients.countries || []).length, (lab.clients.agents || []).length,
     (lab.clients.hosts || []).length, (lab.clients.traffic || []).length)
-  readonly property bool backupStale: lab.storage.backupAgeMin === null || lab.storage.backupAgeMin === undefined
-    || lab.storage.backupAgeMin > 26 * 60
+  readonly property bool backupStale: !known(lab.storage.backupAgeMin) || lab.storage.backupAgeMin > 26 * 60
 
   // web links only: the urls come over the network, and xdg-open would hand any other scheme to its handler
   function open(url) {
@@ -62,9 +61,10 @@ BarWidget {
     root.closePanel()
   }
 
-  function num(value, suffix) {
-    return value === null || value === undefined ? "--" : value + (suffix || "")
-  }
+  // a reading the lab did not give is null or left out
+  function known(value) { return value !== null && value !== undefined }
+
+  function num(value, suffix) { return known(value) ? value + (suffix || "") : "--" }
 
   function sizeOf(usedGib, totalGib) {
     return (Number(totalGib) || 0) > 0 ? Util.bytesOf((Number(usedGib) || 0) * Util.bytesPerGib, totalGib * Util.bytesPerGib) : "--"
@@ -337,7 +337,7 @@ BarWidget {
     property bool alert: false
     property string url: ""
     valueBeside: true
-    tint: alert ? Colors.urgent : Colors.accent
+    tint: alert ? Colors.urgent : Colors.menu.text
     clickable: url !== ""
     onActivated: root.open(url)
   }
@@ -421,7 +421,7 @@ BarWidget {
 
         PanelSectionHeader {
           text: "Host"
-          suffix: root.lab.host.uptimeH === null || root.lab.host.uptimeH === undefined ? "" : ":: up " + Util.span(root.lab.host.uptimeH * 60)
+          suffix: root.known(root.lab.host.uptimeH) ? ":: up " + Util.span(root.lab.host.uptimeH * 60) : ""
         }
 
         GaugeRow {
@@ -448,7 +448,7 @@ BarWidget {
         GaugeRow {
           label: "NAS free"
           value: root.sizeOf(root.lab.storage.nasFreeGb, root.lab.storage.nasTotalGb)
-          fraction: root.nasUsedFraction
+          fraction: root.nasKnown ? 1 - root.nasUsedFraction : 0
           alert: root.nasKnown && 1 - root.nasUsedFraction < root.nasFreeAlertBelow
           url: root.lab.links.nas
         }
@@ -457,16 +457,14 @@ BarWidget {
           label: "Disks OK"
           value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
           fraction: (Number(root.lab.storage.disksTotal) || 0) > 0 ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
-          note: root.lab.storage.nvmeWearPct === null || root.lab.storage.nvmeWearPct === undefined
-            ? "" : "NVMe wear " + root.lab.storage.nvmeWearPct + "%"
+          note: root.known(root.lab.storage.nvmeWearPct) ? "NVMe wear " + root.lab.storage.nvmeWearPct + "%" : ""
           alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
           url: root.lab.links.dashboard
         }
 
         LinkStat {
           label: "Last backup"
-          value: root.lab.storage.backupAgeMin === null || root.lab.storage.backupAgeMin === undefined
-            ? "never" : Util.ago(root.lab.storage.backupAgeMin)
+          value: root.known(root.lab.storage.backupAgeMin) ? Util.ago(root.lab.storage.backupAgeMin) : "never"
           alert: root.backupStale
           url: root.lab.links.nas
         }
@@ -531,7 +529,7 @@ BarWidget {
               readonly property bool running: modelData.phase === "running"
               readonly property bool asleep: modelData.phase === "sleeping"
               readonly property bool failing: modelData.startFailures > 0
-              readonly property bool measured: modelData.tps !== null && modelData.tps !== undefined
+              readonly property bool measured: root.known(modelData.tps)
               width: parent ? parent.width : 0
               implicitHeight: serverName.implicitHeight + Style.spacing.xxs * 2
 
@@ -544,8 +542,6 @@ BarWidget {
                 color: server.asleep && !server.failing ? Colors.textDim : Colors.menu.text
                 elide: Text.ElideRight
                 caption: true
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: Style.labelTracking
               }
               Row {
                 id: readings

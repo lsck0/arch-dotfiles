@@ -149,7 +149,8 @@ BarWidget {
             // the device picks its model name: plain text
             width: parent.width
             elide: Text.ElideRight
-            text: drive.modelData.name + " :: " + Util.bytes(drive.modelData.sizeBytes)
+            text: drive.modelData.name
+            suffix: Util.bytes(drive.modelData.sizeBytes)
               + (drive.modelData.transport !== "" ? " :: " + drive.modelData.transport : "")
           }
 
@@ -165,6 +166,7 @@ BarWidget {
 
               StatRow {
                 label: root.volumeTitle(volume.modelData)
+                upper: false
                 value: root.volumeUsage(volume.modelData)
                 note: root.volumeNote(volume.modelData)
               }

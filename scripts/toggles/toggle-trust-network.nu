@@ -1,13 +1,14 @@
 #!/usr/bin/env -S nu --no-config-file
 # Trusts the default route's gateway mac (no lockdown, no homelab wiring); a secret: a mac is all a rogue AP needs.
 
-use lib.nu [DOT switch-run trusted-links option-value failure-raise secrets-unlocked]
-use ../lib/secrets.nu [secret-is-plaintext]
+use lib.nu [DOT switch-run trusted-links option-value failure-raise]
+use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use ../lib/profile.nu [profile-has]
 use ../lib/state.nu [EXIT_PENDING file-lines save-atomic]
 # the links 70-home-network decided home; trusted too, but by home_gateways, which this switch does not change
 use ../lib/network.nu [HOME_NETWORK]
 
+const WITNESS = path self ../.. | path join $OWNER_WITNESS
 const SECRET = path self ../../configs/secrets/keys/trusted-gateways
 const MODULE = "base/networkmanager"
 const KEY = "trusted_gateways"
@@ -25,6 +26,8 @@ def uplink []: nothing -> any {
 
     {dev: $route.dev, mac: ($mac | str lowercase)}
 }
+
+def secrets-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
 
 def option-listed []: nothing -> list<string> { option-value $MODULE $KEY | str lowercase }
 

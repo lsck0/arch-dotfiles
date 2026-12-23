@@ -42,6 +42,8 @@ QtObject {
   // the roles colors.json sets, each fading on a change
   readonly property var paletteRoles: ["background", "foreground", "accent", "accentText", "textDim", "accent2", "urgent",
     "muted", "ok", "warn", "severe", "live", "urgentText", "warnText", "okText"]
+  readonly property var textRoles: [[foreground, foreground], [textDim, textDim], [accent, accentText], [ok, okText],
+    [warn, warnText], [urgent, urgentText]]
   readonly property var alertColors: [warn, warnText, severe, urgent, urgentText]
 
   readonly property color scrim: Util.alpha(root.background, Style.translucency.scrim)
@@ -111,17 +113,24 @@ QtObject {
 
   // c conditioned for text like accentText: readable at Theme.values.textContrast on background and surface
   function textFor(c) {
-    var out = Palette.readableOnAll([[background.r, background.g, background.b], [surface.r, surface.g, surface.b]], [c.r, c.g, c.b], Theme.values.textContrast)
-    return Qt.rgba(out[0], out[1], out[2], 1)
+    // a role's own text form fades with the palette; the walk below would flip from light to dark mid-fade
+    for (const [stroke, text] of textRoles) if (Qt.colorEqual(c, stroke) || Qt.colorEqual(c, text)) return text
+    return textOnFills(c, [])
   }
 
   // c conditioned for text on a translucent fill laid over background or surface, and on those two bare
-  function textOnFill(c, fill) {
+  function textOnFill(c, fill) { return textOnFills(c, [fill]) }
+
+  // a text form on a list row: stronger while the cursor or the pointer lights the row
+  function textOnRow(c, lit) { return lit ? textOnFills(c, [Style.selectedFill, Style.hoverFill]) : c }
+
+  function textOnFills(c, fills) {
     var bgs = []
 
     for (const b of [background, surface]) {
       const under = [b.r, b.g, b.b]
-      bgs.push(under, Palette.mix(under, [fill.r, fill.g, fill.b], fill.a))
+      bgs.push(under)
+      for (const fill of fills) bgs.push(Palette.mix(under, [fill.r, fill.g, fill.b], fill.a))
     }
 
     var out = Palette.readableOnAll(bgs, [c.r, c.g, c.b], Theme.values.textContrast)

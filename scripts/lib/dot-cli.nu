@@ -475,9 +475,8 @@ def "main test lint" []: nothing -> nothing {
 
 # every formatter and linter, verified (the sync gate), plus palette.nu against Palette.js
 def "main test check" []: nothing -> nothing {
-    let tools = gate-tools false
-    let palette = gate-palette
-    gate-report check ($tools.findings ++ $palette.findings) ($tools.notes ++ $palette.notes)
+    let gates = [{|| gate-tools false } {|| gate-palette }] | par-each --keep-order {|gate| do $gate }
+    gate-report check ($gates.findings | flatten) ($gates.notes | flatten)
 }
 
 # every formatter applied, then what is left

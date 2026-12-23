@@ -535,7 +535,6 @@ BarWidget {
         visible: root.travelHours !== 0
         width: parent.width
         text: "Reset to now"
-        foreground: Colors.accentText
         onClicked: root.travelHours = 0
       }
 

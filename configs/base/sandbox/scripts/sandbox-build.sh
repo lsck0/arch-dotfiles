@@ -91,12 +91,13 @@ status=0
 systemd-run --user --pty --wait --collect --quiet "--unit=sandbox-build-$$" "--working-directory=$work" \
     "${properties[@]/#/--property=}" -- "$@" || status=$?
 
+# a dir find cannot read fails the run, what it did find is still named
 # by ctime, which the build cannot backdate; the read-only ones skipped, git or an editor outside writes there
 match=()
 for name in "${RUNS_LATER[@]}"; do
     match+=(-o -name "$name" -o -path "*/$name/*")
 done
-planted=$(find "$work" \( -false "${top[@]}" \) -prune -o -cnewer "$stamp" \( "${match[@]:1}" \) -print)
+planted=$(find "$work" \( -false "${top[@]}" \) -prune -o -cnewer "$stamp" \( "${match[@]:1}" \) -print) || { [ "$status" -ne 0 ] || status=1; }
 if [ -n "$planted" ]; then
     echo "sandbox-build: the build wrote files that run outside the sandbox later; review or delete them:" >&2
     echo "$planted" >&2

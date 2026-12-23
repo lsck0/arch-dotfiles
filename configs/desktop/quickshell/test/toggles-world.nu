@@ -162,6 +162,11 @@ def "main apply" [...args: string, --system] {
     exit 3
 }'
 
+# cuts only the hanging call short: a slow machine still gets the whole timeout of every other
+const TIMEOUT_STUB = '
+case "$*" in *"power off") shift; set -- 0.2 "$@" ;; esac
+exec /usr/bin/timeout "$@"'
+
 def world [w: path, ...parts: string]: nothing -> path { $w | path join world ...$parts }
 
 def put [w: path, file: string, text: string]: nothing -> nothing { $text | save --force (world $w $file) }
@@ -415,7 +420,9 @@ def route-cases [w: path]: nothing -> nothing {
     expect $w "direct stops tor" (unit-up $w tor-router.service) false
     touch (world $w units system portmaster.service)
     take $w toasts | ignore
+}
 
+def route-failure-cases [w: path]: nothing -> nothing {
     # failures roll back to the state before and say so
     let r = failing $w protonvpn '^connect' 1 "Connection failed: no server" route set proton
     expect $w "proton failure" [$r.0 ($r.1 | last | str starts-with "critical\tRoute\tSwitch to ProtonVPN failed, now Direct: connect failed")] [1 true]
@@ -485,7 +492,9 @@ def focus-cases [w: path]: nothing -> nothing {
     toggle $w focus reapply | ignore
     expect $w "own keep-awake not reapplied" (rec $w keep-awake).state off
     toggle $w focus off | ignore
+}
 
+def focus-stuck-cases [w: path]: nothing -> nothing {
     # a part that cannot be turned off keeps focus on and its record for the next try
     toggle $w focus on | ignore
     let r = failing $w color-grading.py '^set nightlight off' 1 "hyprsunset: no socket" focus off
@@ -494,7 +503,9 @@ def focus-cases [w: path]: nothing -> nothing {
     toggle $w focus off | ignore
     expect $w "retry clears focus" (rec $w focus).state off
     take $w toasts | ignore
+}
 
+def focus-busy-cases [w: path]: nothing -> nothing {
     # a part busy with its own flip exits 0 unchanged: on goes without it, off keeps focus and the record
     let holder = lock-hold $w nightlight
     toggle $w focus on | ignore
@@ -794,9 +805,12 @@ def radio-cases [w: path]: nothing -> nothing {
     toggle $w ethernet on | ignore
     expect $w "mobile hidden" (rec $w mobile).available false
 
-    # a hung bluetoothd: the switch gives up after its timeout and says so
+    # a hung bluetoothd: the switch gives up after its timeout (its seconds cut short here) and says so
+    let timeout = $w | path join bin timeout
+    stub-write $timeout $TIMEOUT_STUB
     let r = failing $w bluetoothctl '^power off' hang "" bluetooth off
     expect $w "bluetooth hang" [$r.0 ($r.1 | last | str starts-with "critical\tBluetooth\tSwitch to off failed")] [1 true]
+    rm $timeout
     rm --force --recursive ($w | path join bt hci0)
     expect $w "no adapter: hidden" (rec $w bluetooth | select state available) {state: off, available: false}
     dir-create ($w | path join bt hci0)
@@ -840,6 +854,10 @@ def status-cases [w: path]: nothing -> nothing {
 
     expect $w "status lists every network toggle" ($list | get name) ($names | sort)
     expect $w "status: no error" ($list | where state == error | get name) []
+    # one that cannot load shares a process with others: they still answer
+    let mixed = sb $w ($TOGGLES | path join status.nu) ...$names no-such-toggle | get stdout | from json
+    expect $w "status: a broken toggle marks itself" ($mixed | where state == error | get name) [no-such-toggle]
+    expect $w "status: beside a broken toggle" ($mixed | where name != no-such-toggle) $list
     expect $w "portal hidden without the dispatcher" ($list | where name == portal | get 0.available?) false
 
     let theme = rec $w theme-mode
@@ -851,7 +869,10 @@ def groups []: nothing -> list<record> {
         [name cases];
         [status {|w| status-cases $w }]
         [route {|w| route-cases $w }]
+        [route-failure {|w| route-failure-cases $w }]
         [focus {|w| focus-cases $w }]
+        [focus-stuck {|w| focus-stuck-cases $w }]
+        [focus-busy {|w| focus-busy-cases $w }]
         [powermode {|w| powermode-cases $w }]
         [charge {|w| charge-cases $w }]
         [glass {|w| glass-cases $w }]

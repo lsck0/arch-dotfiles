@@ -1,5 +1,4 @@
 {% set bg_alt = background | blend(foreground) | blend(background) | blend(background) -%}
-{% set fg_dim = foreground | blend(background) | blend(foreground) -%}
 
 [mgr]
 cwd = { fg = "{{color4}}", bold = true }
@@ -22,17 +21,17 @@ border_style = { fg = "{{color8}}" }
 
 [tabs]
 active   = { fg = "{{background}}", bg = "{{color4}}", bold = true }
-inactive = { fg = "{{fg_dim}}", bg = "{{bg_alt}}" }
+inactive = { fg = "{{foreground}}", bg = "{{bg_alt}}" }
 sep_inner = { open = "", close = "" }
 sep_outer = { open = "", close = "" }
 
 [mode]
 normal_main = { fg = "{{background}}", bg = "{{color4}}", bold = true }
-normal_alt  = { fg = "{{color4}}", bg = "{{bg_alt}}" }
+normal_alt  = { fg = "{{color4}}", bg = "{{background}}" }
 select_main = { fg = "{{background}}", bg = "{{color5}}", bold = true }
-select_alt  = { fg = "{{color5}}", bg = "{{bg_alt}}" }
+select_alt  = { fg = "{{color5}}", bg = "{{background}}" }
 unset_main  = { fg = "{{background}}", bg = "{{color1}}", bold = true }
-unset_alt   = { fg = "{{color1}}", bg = "{{bg_alt}}" }
+unset_alt   = { fg = "{{color1}}", bg = "{{background}}" }
 
 [status]
 sep_left  = { open = "", close = "" }
@@ -44,7 +43,7 @@ perm_write      = { fg = "{{color1}}" }
 perm_exec       = { fg = "{{color2}}" }
 progress_label  = { fg = "{{foreground}}", bold = true }
 progress_normal = { fg = "{{color4}}", bg = "{{bg_alt}}" }
-progress_error  = { fg = "{{color1}}", bg = "{{bg_alt}}" }
+progress_error  = { fg = "{{color1}}", bg = "{{background}}" }
 
 [which]
 cand            = { fg = "{{color6}}" }
@@ -57,7 +56,7 @@ mask            = { bg = "{{bg_alt}}" }
 border  = { fg = "{{color4}}" }
 title   = { fg = "{{color4}}" }
 btn_yes = { fg = "{{background}}", bg = "{{color4}}", bold = true }
-btn_no  = { fg = "{{fg_dim}}" }
+btn_no  = { fg = "{{foreground}}" }
 
 [spot]
 border   = { fg = "{{color4}}" }

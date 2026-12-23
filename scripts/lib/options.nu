@@ -27,6 +27,16 @@ export def options-files [dir: path]: nothing -> list<path> {
     glob ($dir | path join $"*($OPTIONS_SUFFIX)") | sort
 }
 
+# An options file's values, {} for a missing one or one holding nothing but blanks and comments.
+export def options-read [file: path]: nothing -> record {
+    if not ($file | path exists) or (open --raw $file | nuon-blank) { {} } else { open $file }
+}
+
+# Whether a nuon text holds no value, only blanks and comments: from nuon refuses one.
+def nuon-blank []: string -> bool {
+    lines | all {|line| $line =~ '^\s*(#.*)?$' }
+}
+
 # The platform or profile file an options file sits beside.
 export def options-owner [file: path]: nothing -> path {
     $"($file | str substring 0..<(($file | str length) - ($OPTIONS_SUFFIX | str length))).nuon"
@@ -49,7 +59,6 @@ const OPTION_TEXT_CONTROL = '[\x00-\x1f\x7f]'
 # escape its closing quote, and the rest of the line would be read as options of its own
 const OPTION_PATH_QUOTE = '["\\]'
 const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
-const OPTION_INT_BOUNDS = [-9223372036854775808 9223372036854775807]
 # nan and inf too, so the check names them as no finite number
 const OPTION_FLOAT_TEXT = '^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|^[-+]?inf$|^(?i:nan)$'
 
@@ -75,13 +84,7 @@ export def option-value-parse [spec: record, text: any]: nothing -> any {
             } else { $value }
         }
         "int" if $text =~ $OPTION_INT_TEXT => {
-            # into int saturates at the 64-bit bounds: one landing there from other digits did not fit
-            let value = $text | into int
-            let digits = $text | str replace --regex '^\+' '' | str replace --regex '^(-?)0+([0-9])' '$1$2'
-            if $value in $OPTION_INT_BOUNDS and ($value | into string) != $digits {
-                error make {msg: $"($text) does not fit a 64-bit int"}
-            }
-            $value
+            try { $text | into int } catch { error make {msg: $"($text) does not fit a 64-bit int"} }
         }
         "float" if $text =~ $OPTION_FLOAT_TEXT => ($text | into float)
         "bool" if $text in ["true" "false"] => ($text == "true")
@@ -173,8 +176,8 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
     $low ++ $high
 }
 
-# A module's augmented option specs, built-in defaults and spec errors from one pass; enable is never validated.
-def module-options-built [module: record]: nothing -> record {
+# A module's option specs with the implicit enable option and label, group, apply and scope filled in.
+export def options-schema [module: record]: nothing -> record {
     let enable = {
         type: bool
         default: $module.selected
@@ -184,28 +187,16 @@ def module-options-built [module: record]: nothing -> record {
         scope: user
     }
 
-    let built = $module.options | insert $OPTION_ENABLE $enable | items {|name, spec|
-        let augmented = $spec | merge {
+    $module.options | insert $OPTION_ENABLE $enable | items {|name, spec|
+        let filled = $spec | merge {
             label: ($spec.label? | default ($name | str replace --all "_" " " | str capitalize))
             group: ($spec.group? | default $module.id)
             apply: ($spec.apply? | default $OPTION_APPLY_DEFAULT)
             scope: ($spec.scope? | default $OPTION_SCOPE_DEFAULT)
         }
 
-        {name: $name, spec: $augmented, errors: (if $name == $OPTION_ENABLE { [] } else { spec-errors $module $name $augmented })}
-    }
-
-    {
-        schema: ($built | each {|o| [$o.name $o.spec] } | into record)
-        values: ($built | each {|o| [$o.name $o.spec.default?] } | into record)
-        sources: ($built | each {|o| [$o.name default] } | into record)
-        errors: ($built | get errors | flatten)
-    }
-}
-
-# A module's option specs with the implicit enable option and label, group, apply and scope filled in.
-export def options-schema [module: record]: nothing -> record {
-    (module-options-built $module).schema
+        [$name $filled]
+    } | into record
 }
 
 # Lands value on option name with its source, or adds its errors; upsert: a module's update verb shadows nushell's.
@@ -265,14 +256,16 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
             return {id: $module.id, values: {enable: $module.selected}, sources: {enable: default}, errors: []}
         }
 
-        let built = module-options-built $module
-        let schema = $built.schema
+        let schema = options-schema $module
+        # enable is dot's own, never validated
+        let spec_errors = $schema | reject $OPTION_ENABLE | items {|name, spec| spec-errors $module $name $spec } | flatten
         let entries = $detected | get --optional $module.id | default {} | items {|name, value| {name: $name, value: $value} } | where value != null
         # a detected value lands only on an option defaulting to null; one with a default would drop it unseen
         let shadowed = $entries | where {|d| ($schema | get --optional $d.name).default? != null }
 
         let start = {
-            values: $built.values, sources: $built.sources
+            values: ($schema | items {|name, spec| [$name $spec.default?] } | into record)
+            sources: ($schema | items {|name, _| [$name default] } | into record)
             errors: ($shadowed | each { $"configs/($module.id)/mod.nu: detect returned ($in.name), whose non-null default always wins" })
         }
 
@@ -300,7 +293,7 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
             option-land $acc $e.name $e.value $e.layer.name $bad
         }
 
-        {id: $module.id, values: $resolved.values, sources: $resolved.sources, errors: ($built.errors ++ $resolved.errors)}
+        {id: $module.id, values: $resolved.values, sources: $resolved.sources, errors: ($spec_errors ++ $resolved.errors)}
     }
 
     {rows: ($rows | reject errors), errors: ($unknown_modules ++ ($rows | get errors | flatten))}
@@ -347,7 +340,8 @@ def nuon-word [text: string]: nothing -> string {
 # text, a nuon record, with cell set (--remove drops it), changing only the entry's lines, else written whole.
 export def options-nuon-set [cell: list<string>, value: any, --remove]: string -> string {
     let text = $in
-    let wanted = $text | from nuon | default {} | nuon-record-set $cell $value $remove
+    let record = if ($text | nuon-blank) { {} } else { $text | from nuon | default {} }
+    let wanted = $record | nuon-record-set $cell $value $remove
     let chars = $text | split chars
     let spliced = try { nuon-splice $chars (nuon-skip $chars 0) $cell $value $remove | str join } catch { null }
 
@@ -374,13 +368,19 @@ def nuon-record-set [cell: list<string>, value: any, remove: bool]: record -> re
     if ($inner | is-empty) { $record | reject --optional $key } else { $record | upsert $key $inner }
 }
 
+# The text of chars from start up to, not including, end.
+def nuon-text [chars: list<string>, start: int, end: int]: nothing -> string {
+    $chars | skip $start | first ($end - $start) | str join
+}
+
 def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any, remove: bool]: nothing -> list<string> {
     if ($chars | get $open) != "{" { error make {msg: "no record"} }
     let scan = nuon-entries $chars $open
     let entry = $scan.entries | where key == $cell.0 | get --optional 0
+    let span = nuon-text $chars $open ($scan.close + 1)
 
-    if ($chars | skip $open | first ($scan.close - $open) | all { $in != "\n" }) {
-        let record = $chars | skip $open | first ($scan.close - $open + 1) | str join | from nuon | nuon-record-set $cell $value $remove
+    if not ($span | str contains "\n") {
+        let record = $span | from nuon | nuon-record-set $cell $value $remove
         # the file's own record goes multi-line, a nested one stays on its line
         let root = $open == (nuon-skip $chars 0)
         let text = $record | options-to-nuon --inline=(not $root) --indent ((nuon-indent $chars $open) // $NUON_INDENT)
@@ -388,11 +388,8 @@ def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any,
         return (nuon-replace $chars $open ($scan.close + 1) $text)
     }
 
-    let nested = $cell | length | $in > 1
-
-    let through_null = $nested and $entry != null and (
-        $chars | skip $entry.value_start | first ($entry.value_end - $entry.value_start) | str join | str trim
-    ) == "null"
+    let nested = ($cell | length) > 1
+    let through_null = $nested and $entry != null and (nuon-text $chars $entry.value_start $entry.value_end) == "null"
 
     if $through_null and $remove { return $chars }
 
@@ -400,7 +397,7 @@ def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any,
         if ($chars | get $entry.value_start) != "{" { error make {msg: "no record"} }
         let inner = nuon-splice $chars $entry.value_start ($cell | skip 1) $value $remove
         let left = nuon-entries $inner $open | get entries | where key == $cell.0 | first
-        let empty = $inner | skip $left.value_start | first ($left.value_end - $left.value_start) | str join | from nuon | is-empty
+        let empty = nuon-text $inner $left.value_start $left.value_end | from nuon | is-empty
 
         return (if $empty { nuon-entry-remove $inner $left } else { $inner })
     }
@@ -525,7 +522,7 @@ def nuon-entries [chars: list<string>, open: int]: nothing -> record {
             $at + ($chars | skip $at | take while { $in != ":" and not ($in =~ '^\s$') } | length)
         }
 
-        let word = $chars | skip $key_start | first ($key_end - $key_start) | str join
+        let word = nuon-text $chars $key_start $key_end
         let key = if ($word | str substring 0..0) in $NUON_QUOTES { $word | from nuon } else { $word }
 
         $at = $key_end + ($chars | skip $key_end | take while { $in =~ '^[ \t]$' } | length)

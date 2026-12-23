@@ -1,6 +1,6 @@
 use module.nu *
 use ini.nu [ini-apply ini-rows]
-use ../../core/wallust/scripts/palette.nu [ICON_THEMES hex-rgb255 hex-to-rgb readable-on rgb-to-hex semantic shade]
+use ../../core/wallust/scripts/palette.nu [ICON_THEMES app-selection hex-rgb255 hex-to-rgb readable-on rgb-to-hex semantic shade]
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../cursor/mod.nu [CURSOR_SIZE_PX STOCK cursor-name cursor-size]
 
@@ -177,19 +177,13 @@ def modernclock []: nothing -> list<record> {
     $fetch | append (exec $"install ($MODERNCLOCK.id)" [kpackagetool6 -t Plasma/Applet -i $package] --creates $installed --requires $package)
 }
 
-# c6/c5 links nearly vanish on the selection accent, so readable-on walks them toward black or white.
-def selection [p: record]: nothing -> list<string> {
-    let accent = $p.c4 | hex-to-rgb
-    [$p.bg $p.c6 $p.c5] | each { hex-to-rgb | readable-on $accent | rgb-to-hex --prefix "#" }
-}
-
 def kde-colors [p: record]: nothing -> record {
     let kde_from_hex = {|hex| $hex | hex-rgb255 | str join "," }
 
     let accent = do $kde_from_hex $p.c4
-    let sel = selection $p | each { do $kde_from_hex $in }
     let kde_from_rgb = {|color| do $kde_from_hex ($color | rgb-to-hex) }
-    let sel_inactive = do $kde_from_rgb ($p.fg | hex-to-rgb | readable-on ($p.c4 | hex-to-rgb) --ratio $KDE_INACTIVE_RATIO)
+    let selection = $p.c4 | hex-to-rgb | app-selection ($p.fg | hex-to-rgb)
+    let sel = $selection | each { do $kde_from_rgb $in }
 
     let bg = $p.bg_conditioned | hex-to-rgb
     let surface = $KDE_SURFACE_SHADES | update cells {|amount| $bg | shade $amount } | insert base $bg
@@ -222,7 +216,8 @@ def kde-colors [p: record]: nothing -> record {
         do $set (do $kde_from_rgb $bg) (do $kde_from_rgb $alt) ($t | get $title) $accent $t
     }
 
-    let sel_text = do $text ($p.c4 | hex-to-rgb) | merge {inactive: $sel_inactive, link: $sel.1, visited: $sel.2}
+    let sel_inactive = do $kde_from_rgb ($p.fg | hex-to-rgb | readable-on $selection.0 --ratio $KDE_INACTIVE_RATIO)
+    let sel_text = do $text $selection.0 | merge {inactive: $sel_inactive}
     let plain = do $on $surface.base $surface.alt fg
     let title = do $text $surface.base
     let title_inactive = do $text $surface.alt
@@ -235,7 +230,7 @@ def kde-colors [p: record]: nothing -> record {
         "Colors:Header": (do $on $surface.header $surface.base fg)
         "Colors:Header][Inactive": (do $on $surface.header $surface.base inactive)
         "Colors:Complementary": $plain
-        "Colors:Selection": (do $set $accent $accent $sel.0 $sel.0 $sel_text)
+        "Colors:Selection": (do $set $sel.0 $sel.0 $sel.1 $sel.1 $sel_text)
         WM: {
             activeBackground: (do $kde_from_rgb $surface.base) activeBlend: (do $kde_from_rgb $surface.base) activeForeground: $title.fg
             inactiveBackground: (do $kde_from_rgb $surface.alt) inactiveBlend: (do $kde_from_rgb $surface.alt) inactiveForeground: $title_inactive.inactive

@@ -9,10 +9,10 @@ use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply claims-others pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only PENDING_FILE user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
+use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply claims-others pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only pending-layer-lines user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
 use converge.nu [state-read observe-outputs plan-module apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
 use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence mirror-awaits]
-use migrate.nu [migrations-run migrations-pending]
+use migrate.nu [migrations-fresh migrations-run migrations-pending]
 use ../../configs/base/yubikey/scripts/yubikey.nu [yubikey-unlock]
 use system.nu [system-pack system-archive system-secrets-digest entry-parses ENTRY SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-set]
@@ -115,6 +115,9 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
 export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: record]: nothing -> table {
     let full = $mods | is-empty
     let ctx = if $ctx != null { $ctx } else { pipeline-load $REPO user --progress=$full --only=(if $full { null } else { $mods }) }
+    # an added login or WSL has no install chain to do this: its first sync would take a migration it pulls for one that
+    # came before the login
+    if (migrations-fresh user) { migrations-run $REPO user --baseline | ignore }
     let planned = pipeline-plan $ctx link $mods $force --progress=$full
 
     $env.DOT_FULL_RUN = $full
@@ -782,10 +785,6 @@ def system-inputs-save [inputs: any]: nothing -> nothing {
 # The system layer's context, without its DOT_LAYER leaking to the caller.
 def system-ctx []: nothing -> record { pipeline-load $REPO system }
 
-def pending-file-lines [layer: string]: nothing -> list<string> {
-    file-lines (with-env {DOT_LAYER: $layer} { state-dir } | path join $PENDING_FILE)
-}
-
 # system-due's facts and the system plan's inputs; a plain def, so its DOT_LAYER stays in here.
 def system-facts [ctx: record]: nothing -> record {
     $env.DOT_LAYER = "system"
@@ -811,7 +810,7 @@ def system-facts [ctx: record]: nothing -> record {
     {
         facts: $facts, awaiting: $awaited
         # a module that waits only on the mirror's next build, or on what only the user layer settles (steam open)
-        settled_elsewhere: ((pending-awaited $ctx $awaited) ++ (pending-user-only (pending-file-lines user) (pending-file-lines system)) | uniq)
+        settled_elsewhere: ((pending-awaited $ctx $awaited) ++ (pending-user-only (pending-layer-lines user) (pending-layer-lines system)) | uniq)
         inputs: ($planned | where native and error == null and input != "" | each {|r| [$r.id $r.input] } | into record)
     }
 }

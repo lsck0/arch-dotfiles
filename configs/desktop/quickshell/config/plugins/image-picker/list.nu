@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
-# "<image>\t<thumb>\t<theme>\t<artist>\t<title>" per eligible wallpaper; <theme> is empty unless `themes` lists them
+# "<image>\t<thumb>\t<theme>\t<artist>\t<title>\t<palette>" per eligible wallpaper; <theme> and <palette> are empty unless `themes`
+# lists them
 
 const SELF = path self
 use ($SELF | path expand | path dirname | path join ../../scripts/lib/shell.nu) [xdg-path]
@@ -28,9 +29,9 @@ def thumb-path [image: string]: nothing -> string {
     if ($thumb | path exists) { $thumb } else { $image }
 }
 
-def row-render [image: string, theme: string, artists: record]: nothing -> string {
+def row-render [image: string, theme: string, artists: record, palette: string = ""]: nothing -> string {
     let credit = $artists | get --optional ($image | path basename) | default {artist: "", title: ""}
-    [$image (thumb-path $image) $theme $credit.artist $credit.title] | str join "\t"
+    [$image (thumb-path $image) $theme $credit.artist $credit.title $palette] | str join "\t"
 }
 
 def thumbnails-spawn [images: list<string>]: nothing -> nothing {
@@ -61,11 +62,16 @@ def wallpaper-resolve [wallpaper_list: string, name: string]: nothing -> any {
     if $found.exit_code == 0 { $found.stdout | str trim } else { null }
 }
 
+def palette-json [theme: record]: nothing -> string { $theme | select special colors | to json --raw }
+
 def "main themes" [theme_dir: string, wallpaper_list: string, credits?: string] {
     mkdir (cache-dir)
     if ($theme_dir | path type) != dir { return }
     let rows = glob $"($theme_dir)/*.json" | sort
-        | each {|file| {theme: ($file | path parse | get stem), name: (open $file | get wallpaper? | default "")} }
+        | each {|file|
+            let theme = open $file
+            {theme: ($file | path parse | get stem), name: ($theme.wallpaper? | default ""), palette: (palette-json $theme)}
+        }
         | where name != "" and not ($it.name | str contains /)
         | par-each {|t| $t | insert image (wallpaper-resolve $wallpaper_list $t.name) }
         | where image != null
@@ -74,24 +80,28 @@ def "main themes" [theme_dir: string, wallpaper_list: string, credits?: string] 
     thumbnails-spawn $rows.image
     let artists = artists-load $credits
 
-    $rows | each {|t| print (row-render $t.image $t.theme $artists) } | ignore
+    $rows | each {|t| print (row-render $t.image $t.theme $artists $t.palette) } | ignore
 }
 
-# "<theme|wallpaper>\t<pick>\t<thumb>\t<palette>" per recent pick in dot theme's record, themes first
-def "main recent" [theme_dir: string, wallpaper_list: string, recent_file: string] {
+# "<theme|wallpaper>\t<pick>\t<thumb>\t<palette>\t<title>" per recent pick in dot theme's record, themes first
+def "main recent" [theme_dir: string, wallpaper_list: string, recent_file: string, credits?: string] {
     mkdir (cache-dir)
     let recent = try { open $recent_file | into record } catch { {} }
     let themes = $recent.themes? | default [] | each {|name|
         let theme = try { open ($theme_dir | path join $"($name).json") } catch { {} }
         let image = wallpaper-resolve $wallpaper_list ($theme.wallpaper? | default "")
-        if $image != null { {kind: theme, pick: $name, image: $image, palette: ($theme | select special colors | to json --raw)} }
+        if $image != null { {kind: theme, pick: $name, image: $image, palette: (palette-json $theme)} }
     } | compact
     let wallpapers = $recent.wallpapers? | default [] | where { path exists }
         | each {|image| {kind: wallpaper, pick: $image, image: $image, palette: ""} }
     let rows = $themes ++ $wallpapers
     thumbnails-spawn ($rows | each { $in.image })
 
-    $rows | each {|r| print ([$r.kind $r.pick (thumb-path $r.image) $r.palette] | str join "\t") } | ignore
+    let artists = artists-load $credits
+    $rows | each {|r|
+        let title = if $r.kind == wallpaper { $artists | get --optional ($r.image | path basename) | get --optional title } else { "" }
+        print ([$r.kind $r.pick (thumb-path $r.image) $r.palette $title] | str join "\t")
+    } | ignore
 }
 
 def main [wallpaper_list: string, credits?: string] {

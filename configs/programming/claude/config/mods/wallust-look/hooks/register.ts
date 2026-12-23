@@ -53,7 +53,8 @@ export function look(palette: Palette): {
   const bg = palette.special.background.toLowerCase()
   const fg = palette.special.foreground.toLowerCase()
   const c = palette.colors
-  const light = luminance(bg) > 0.5
+  // palette.nu's LIGHT_LUMINANCE
+  const light = luminance(bg) >= 0.4
   const surfaces: [string, string, string, string] = light
     ? [mix(bg, fg, 0.06), mix(bg, fg, 0.03), bg, bg]
     : [bg, mix(bg, fg, 0.03), mix(bg, fg, 0.05), mix(bg, fg, 0.07)]

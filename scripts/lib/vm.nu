@@ -73,7 +73,8 @@ const DNS_FALLBACK = "9.9.9.9"
 const BEACON_BOOTSTRAP_OK = "bootstrap-ok"
 const DOMAIN_DOWN = ["shut off" "crashed"]
 const STAGES = [install config]
-const STAGE_OUTCOMES = [ok failed]
+const STAGE_STOPPED = "stopped"
+const STAGE_OUTCOMES = [ok failed $STAGE_STOPPED]
 # the guest end is /dev/virtio-ports/<name>: stage-report.nu writes its archive and verdict there, past any firewall
 const CHANNEL_NAME = "lsck0.report"
 const CHANNEL_BEACON = "beacon"
@@ -298,7 +299,7 @@ export def vm-network [run: record, host: record]: nothing -> record {
     }
 }
 
-# The guest's network: passt in a pasta namespace of luca's own, where the blocked cidrs are unreachable routes.
+# The guest's network: passt in a pasta namespace of my own, where the blocked cidrs are unreachable routes.
 def run-network [name: string, run: record, host_port: int = $PORT]: nothing -> record {
     let dir = cache-path $name
     let lab = vm-homelab ((host-platforms) ++ [$run.platform])
@@ -713,10 +714,13 @@ def await-chain [name: string, host: record, logs: path]: nothing -> path {
     $logs
 }
 
-# Every problem in the reported logs, plus notes; a chain stopped before config passes only with its online banner.
+# Every problem in the reported logs, plus notes; a chain stopped before config passes only with its online banner, and
+# only with no mirror in reach or under a scenario whose install stage is to stop.
 export def vm-verify [logs: path, run: record]: nothing -> record {
     let state = open --raw ($logs | path join verify.log) | lines | where ($it | str contains "=") | parse "{key}={value}" | each {|r| [$r.key $r.value] } | into record
     let stopped = $state.chain_stopped? == "yes"
+    let stop_wanted = ($run.stages | get --optional install) == $STAGE_STOPPED
+    let stop_accepted = $stopped and ($stop_wanted or $state.mirror_reachable? != "yes")
 
     let wanted = invariants-load | where want != "any" | reduce --fold {backup_roundtrip: ok} {|i, acc| $acc | insert $i.key $i.want }
         | merge $run.expect | merge (if $stopped { $run.stopped } else { {} })
@@ -728,6 +732,9 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
 
     let escape = ($state.issue_escape? == "yes")
     let banner = if $stopped and not $escape { ["the chain stopped before config with no banner naming a command to get online"] } else { [] }
+    let stop = if $stopped and not $stop_accepted { ["the chain stopped before config with a package mirror in reach"] } else if $stop_wanted and not $stopped {
+        ["the chain did not stop before config, the scenario wants it to"]
+    } else { [] }
     let reach = if $state.mirror_reachable? == "yes" or $escape { [] } else { ["no package mirror reachable and no banner names a command to get online"] }
 
     let lines = glob ($logs | path join "FAILURES.*") | sort | each {|f|
@@ -738,7 +745,7 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
     let unexpected = $lines | where {|l| $l not-in $allowed } | each { $"($in.file): ($in.line)" }
     let stage_log = try { open --raw ($logs | path join stage.log) } catch { "" }
 
-    let stages = if $stopped { [] } else {
+    let stages = if $stopped or $stop_wanted { [] } else {
         $STAGES | each {|s| {stage: $s, want: ($run.stages | get --optional $s | default ok)} }
         | where {|s| not ($stage_log | str contains $"($s.stage): ($s.want)") }
         | each { $"stage ($in.stage) did not end ($in.want), see ($in.stage).log" }
@@ -752,8 +759,8 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
     let allowed_notes = ($allowed | each { $"allowed: ($in.file): ($in.line)" }) ++ (if $errors_allowed { $errors } else { [] })
 
     {
-        problems: ($facts ++ $banner ++ $reach ++ $stages ++ (if $stopped { [] } else { $soft }))
-        notes: ((if $stopped { ["the chain stopped before config with its banner"] ++ $soft } else { [] }) ++ $allowed_notes ++ $checks)
+        problems: ($facts ++ $banner ++ $stop ++ $reach ++ $stages ++ (if $stop_accepted { [] } else { $soft }))
+        notes: ((if $stop_accepted { ["the chain stopped before config with its banner"] ++ $soft } else { [] }) ++ $allowed_notes ++ $checks)
     }
 }
 

@@ -28,11 +28,8 @@ BarWidget {
   readonly property int tightPct: 80
   readonly property bool tight: worstPct >= tightPct
   readonly property bool hasUsage: usage.t_total !== undefined && usage.t_total !== ""
-  readonly property var models: [
-    { name: usage.m1_name, tokens: usage.m1_tokens, cost: usage.m1_cost },
-    { name: usage.m2_name, tokens: usage.m2_tokens, cost: usage.m2_cost },
-    { name: usage.m3_name, tokens: usage.m3_tokens, cost: usage.m3_cost }
-  ].filter(function(m) { return m.name })
+  readonly property var models: ["m1", "m2", "m3"].filter(rank => usage[rank + "_name"])
+    .map(rank => ({ name: usage[rank + "_name"], tokens: usage[rank + "_tokens"], cost: usage[rank + "_cost"] }))
 
   // the panel's day, taken on each open and each usage update, so a reset reads right past midnight
   property string today: new Date().toDateString()

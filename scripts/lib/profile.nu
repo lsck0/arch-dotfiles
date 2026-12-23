@@ -1,7 +1,7 @@
 # User capabilities and identity from ~/.config/dotfiles/profile.nuon; the system layer never reads them.
 
 use state.nu [dir-create SYSTEM_STATE xdg layer-system file-trim file-lines]
-use options.nu [options-file-beside nuon-files-without-options]
+use options.nu [options-file-beside options-read nuon-files-without-options]
 
 const REPO = path self ../..
 # the copy's key naming the profiles/<name>.nuon it was copied from; absent: custom
@@ -42,7 +42,7 @@ export def profile-load []: nothing -> record {
         email: ($raw.email? | default "")
         gpg_fingerprint: ($raw.gpg_fingerprint? | default "")
         options_file: $options_file
-        options: (if ($options_file | path exists) { open $options_file } else { {} })
+        options: (options-read $options_file)
     }
 }
 
@@ -73,7 +73,6 @@ def profile-source [file: any, name: string]: nothing -> any {
 export def profile-match [raw: record]: nothing -> string {
     profile-names $REPO | where {|n| (open (profile-file $REPO $n)) == $raw } | get --optional 0 | default $PROFILE_CUSTOM
 }
-
 
 # The names of the repo's profiles (profiles/*.nuon, the options files left out), sorted; custom is none of them.
 export def profile-names [repo: path]: nothing -> list<string> {

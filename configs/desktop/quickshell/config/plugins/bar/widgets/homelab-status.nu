@@ -16,6 +16,7 @@ const WEB_PORTS = [80 443]
 const STATUS_CLASSES = [2xx 3xx 4xx 5xx]
 const FETCH_TIMEOUT = 5sec
 const PROBE_TIMEOUT = 3sec
+const QUERIES_PARALLEL = 8
 const GIB = 1073741824
 # mc-gate and mc-metrics on the minecraft guest (the one the route of this name reaches): one series per server label,
 # the phase series also for parked servers
@@ -232,18 +233,47 @@ export def minecraft-from [series: record]: nothing -> list<record> {
     } | sort-by {|s| if $s.phase == running { 0 } else { 1 } } name
 }
 
+# Each expression's series under its name, asked side by side; one failed fetch fails them all.
+def query-all [base: string, expressions: record]: nothing -> record {
+    $expressions | transpose name expr | par-each --threads $QUERIES_PARALLEL {|query|
+        let rows = fetch $base /api/v1/query $query.expr | get -o data.result | default []
+        [$query.name ($rows | each {|row| {metric: $row.metric, value: ($row.value.1 | into float)} })]
+    } | into record
+}
+
 def sample [src: record]: nothing -> record {
     if $src.error? != null { return {ok: false, error: $src.error} }
     # without the node job (a lab fault, warned in source-load) no guest's up can be asked
     if ($src.by_ip | is-empty) or ($src.prometheus | is-empty) or $src.node_job == null { return {ok: false, error: source} }
     # away without the tunnel every fetch would only run into its timeout
     if not ($HOME_NETWORK | path exists) and not ($WG_LINK | path exists) { return {ok: false, error: away} }
-    let query = {|expr| fetch $src.prometheus /api/v1/query $expr | get -o data.result | default [] | each {|r| {metric: $r.metric, value: ($r.value.1 | into float)} } }
-    let scalar = {|expr| do $query $expr | get 0?.value }
     let now_s = epoch-now
     let up = $'up{job="($src.node_job)"}'
     let seen = $"($up) and on\(instance) max_over_time\(($up)[($SEEN)]) > 0"
-    let services = do $query $seen | reduce --fold {} {|row, acc|
+    let host = $'instance="($src.host_ip):9100"'
+    let nas = $'instance="($src.nas_ip):9100",mountpoint="/"'
+    let requests = {|zone|
+        let pattern = ($src.subnets | get -o $zone | default "" | str replace -a '.' '\\.') + '\\..*'
+        $"sum\(rate\(traefik_entrypoint_requests_total{instance=~\"($pattern)\"}[5m]))"
+    }
+    let series = query-all $src.prometheus {
+        services: $seen
+        cpu: $"100 * \(1 - avg\(rate\(node_cpu_seconds_total{mode=\"idle\",($host)}[5m])))"
+        memTotal: $"node_memory_MemTotal_bytes{($host)}"
+        memAvailable: $"node_memory_MemAvailable_bytes{($host)}"
+        temperature: $"max\(node_hwmon_temp_celsius{($host)})"
+        uptime: $"node_time_seconds{($host)} - node_boot_time_seconds{($host)}"
+        nasFree: $"node_filesystem_avail_bytes{($nas)}"
+        nasSize: $"node_filesystem_size_bytes{($nas)}"
+        disksHealthy: "sum(smartmon_device_smart_healthy)"
+        disksTotal: "count(smartmon_device_smart_healthy)"
+        nvmeWear: "max(nvme_percentage_used_ratio)"
+        backup: "max(homelab_backup_last_success_timestamp_seconds)"
+        internal: (do $requests internal)
+        external: (do $requests external)
+        errors: 'sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))'
+    }
+    let services = $series.services | reduce --fold {} {|row, acc|
         let vm = vm-for ($row.metric.instance? | default "") $src
         if $vm.powered? == false or ($row.value != 1 and $vm.id == $UNKNOWN_VM_ID) { return $acc }
         let key = $"($vm.id)/($vm.name)"
@@ -273,39 +303,32 @@ def sample [src: record]: nothing -> record {
         } else if $target =~ '^\d+\.\d+\.\d+\.\d+' { vm-for $target $src }
         if $vm == null { {name: $target, disabled: false} } else { {name: $vm.name, disabled: ($vm.powered? == false)} }
     }
-    let alerts = try { do $query homelab_alert_firing } catch { [] } | each {|alert|
+    let alerts = try { query-all $src.prometheus {firing: homelab_alert_firing} | get firing } catch { [] } | each {|alert|
         let target = if ($alert.metric.target? | is-empty) { {name: "", disabled: false} } else { do $target_name $alert.metric.target }
         if not $target.disabled {
             {name: ($alert.metric.alertname? | default alert), target: $target.name, minutes: ([0 (($now_s - $alert.value) / 60 | into int)] | math max)}
         }
     } | sort-by minutes
     let services = $services | values | sort-by {|s| $s.order? | default $ORDER_UNLISTED } id name
-    let mc = {|expr| do $query ($expr | str replace -a SELECTOR $src.mc_selector) }
     let minecraft = if $src.mc_selector == null { [] } else { try {
-        minecraft-from {
-            phase: (do $mc "homelab_mc_phaseSELECTOR")
-            players: (do $mc "homelab_mc_playersSELECTOR")
-            dimensionTps: (do $mc "min by (server) (homelab_mc_dimension_tpsSELECTOR)")
-            tickMean: (do $mc "homelab_mc_tick_mean_msSELECTOR")
-            memUsed: (do $mc "homelab_mc_container_memory_bytesSELECTOR")
-            memLimit: (do $mc "homelab_mc_container_memory_limit_bytesSELECTOR")
-            metricsUp: (do $mc "homelab_mc_metrics_upSELECTOR")
-            startFailures: (do $mc $"sum by \(server) \(increase\(homelab_mc_start_failures_totalSELECTOR[($MC_FAILURE_WINDOW)]))")
-        }
+        minecraft-from (query-all $src.prometheus {
+            phase: $"homelab_mc_phase($src.mc_selector)"
+            players: $"homelab_mc_players($src.mc_selector)"
+            dimensionTps: $"min by \(server) \(homelab_mc_dimension_tps($src.mc_selector))"
+            tickMean: $"homelab_mc_tick_mean_ms($src.mc_selector)"
+            memUsed: $"homelab_mc_container_memory_bytes($src.mc_selector)"
+            memLimit: $"homelab_mc_container_memory_limit_bytes($src.mc_selector)"
+            metricsUp: $"homelab_mc_metrics_up($src.mc_selector)"
+            startFailures: $"sum by \(server) \(increase\(homelab_mc_start_failures_total($src.mc_selector)[($MC_FAILURE_WINDOW)]))"
+        })
     } catch { [] } }
 
-    let host = $'instance="($src.host_ip):9100"'
-    let nas = $'instance="($src.nas_ip):9100",mountpoint="/"'
-    let mem_total = do $scalar $"node_memory_MemTotal_bytes{($host)}"
-    let mem_avail = do $scalar $"node_memory_MemAvailable_bytes{($host)}"
-    let nas_free = do $scalar $"node_filesystem_avail_bytes{($nas)}"
-    let nas_size = do $scalar $"node_filesystem_size_bytes{($nas)}"
-    let backup = do $scalar "max(homelab_backup_last_success_timestamp_seconds)"
-    let rounded = {|value, digits| if $value == null { null } else { $value | math round --precision $digits } }
-    let rps = {|zone|
-        let pattern = ($src.subnets | get $zone | str replace -a '.' '\\.') + '\\..*'
-        do $rounded (do $scalar $"sum\(rate\(traefik_entrypoint_requests_total{instance=~\"($pattern)\"}[5m]))" | default 0) 2
-    }
+    let reading = {|name| $series | get $name | get 0?.value }
+    # a reading prometheus has no series for stays null
+    let scaled = {|value, unit, digits| if $value != null { $value / $unit | math round --precision $digits } }
+    let mem_total = do $reading memTotal | default 0
+    let mem_available = do $reading memAvailable
+    let backup = do $reading backup | default 0
     {
         ok: true
         links: $src.links
@@ -313,24 +336,24 @@ def sample [src: record]: nothing -> record {
         alerts: $alerts
         minecraft: $minecraft
         host: {
-            cpuPct: (do $rounded (do $scalar $"100 * \(1 - avg\(rate\(node_cpu_seconds_total{mode=\"idle\",($host)}[5m])))") 0)
-            memUsedGb: (if ($mem_total | default 0) != 0 and $mem_avail != null { do $rounded (($mem_total - $mem_avail) / $GIB) 1 })
-            memTotalGb: (if ($mem_total | default 0) != 0 { do $rounded ($mem_total / $GIB) 0 })
-            tempC: (do $rounded (do $scalar $"max\(node_hwmon_temp_celsius{($host)})") 0)
-            uptimeH: (let uptime_s = do $scalar $"node_time_seconds{($host)} - node_boot_time_seconds{($host)}"; if $uptime_s != null { do $rounded ($uptime_s / 3600) 0 })
+            cpuPct: (do $scaled (do $reading cpu) 1 0)
+            memUsedGb: (if $mem_total != 0 and $mem_available != null { do $scaled ($mem_total - $mem_available) $GIB 1 })
+            memTotalGb: (if $mem_total != 0 { do $scaled $mem_total $GIB 0 })
+            tempC: (do $scaled (do $reading temperature) 1 0)
+            uptimeH: (do $scaled (do $reading uptime) 3600 0)
         }
         storage: {
-            nasFreeGb: (if $nas_free != null { do $rounded ($nas_free / $GIB) 0 })
-            nasTotalGb: (if $nas_size != null { do $rounded ($nas_size / $GIB) 0 })
-            disksHealthy: (let healthy = do $scalar "sum(smartmon_device_smart_healthy)"; if $healthy != null { $healthy | into int })
-            disksTotal: (let total = do $scalar "count(smartmon_device_smart_healthy)"; if $total != null { $total | into int })
-            nvmeWearPct: (let wear = do $scalar "max(nvme_percentage_used_ratio)"; if $wear != null { do $rounded ($wear * 100) 0 })
-            backupAgeMin: (if ($backup | default 0) != 0 { ($now_s - $backup) / 60 | into int })
+            nasFreeGb: (do $scaled (do $reading nasFree) $GIB 0)
+            nasTotalGb: (do $scaled (do $reading nasSize) $GIB 0)
+            disksHealthy: (do $scaled (do $reading disksHealthy) 1 0)
+            disksTotal: (do $scaled (do $reading disksTotal) 1 0)
+            nvmeWearPct: (do $scaled (do $reading nvmeWear) 0.01 0)
+            backupAgeMin: (if $backup != 0 { ($now_s - $backup) / 60 | into int })
         }
         traffic: {
-            internalRps: (if internal in $src.subnets { do $rps internal })
-            externalRps: (if external in $src.subnets { do $rps external })
-            errorRps: (do $rounded (do $scalar 'sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))' | default 0) 2)
+            internalRps: (if internal in $src.subnets { do $scaled (do $reading internal | default 0) 1 2 })
+            externalRps: (if external in $src.subnets { do $scaled (do $reading external | default 0) 1 2 })
+            errorRps: (do $scaled (do $reading errors | default 0) 1 2)
         }
     }
 }

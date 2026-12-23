@@ -3,7 +3,6 @@ use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP save-atomic]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
 use ../lib/proc.nu [succeeds]
-use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use ../lib/network.nu [TRUSTED_NETWORK]
 # the shell's own bounded ipc call, shared with its action scripts and the wallpaper switch
 export use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [shell-call]
@@ -15,7 +14,6 @@ const IPC_TIMEOUT_S = 3
 const LOCK_BUSY_EXIT = 75
 # a latest-run press waits this long for the flip before it, a stuck one included, then says it is still switching
 const LOCK_WAIT_S = 120
-const WITNESS = path self ../.. | path join $OWNER_WITNESS
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
 export def state-file [name: string, --volatile]: nothing -> path {
@@ -75,18 +73,23 @@ export def root-run [...args: string]: nothing -> nothing {
 # flock holds it itself (--close), so a child the flip leaves running never keeps it.
 def lock-file []: nothing -> path { state-file $"($env.CURRENT_FILE | path basename).flock" --volatile }
 
-# Reruns the calling script with `args` under its flock and returns the exit code; a press meanwhile gets 75, never queued.
-def locked-rerun [label: string, ...args: string]: nothing -> int {
-    let lock = lock-file
+# Reruns the calling script with `args` and `vars` in its environment under its flock, taken as the `wait` flags say, and
+# returns the exit code; 75, with a toast, when the lock stayed busy.
+def flock-rerun [label: string, wait: list<any>, vars: record, args: list<string>]: nothing -> int {
     let code = try {
-        with-env {TOGGLE_LOCK_HELD: $lock} {
-            ^flock --nonblock --close --conflict-exit-code $LOCK_BUSY_EXIT $lock nu --no-config-file $env.CURRENT_FILE ...$args
+        with-env $vars {
+            ^flock ...$wait --close --conflict-exit-code $LOCK_BUSY_EXIT (lock-file) nu --no-config-file $env.CURRENT_FILE ...$args
         }
         0
     } catch {|err| $err.exit_code? | default 1 }
 
     if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
     $code
+}
+
+# A press while another flip runs gets 75, never queued.
+def locked-rerun [label: string, ...args: string]: nothing -> int {
+    flock-rerun $label [--nonblock] {TOGGLE_LOCK_HELD: (lock-file)} $args
 }
 
 # For an n-state toggle, whose `args` name its own apply command; a press meanwhile exits 75.
@@ -104,16 +107,7 @@ def want-file []: nothing -> path { state-file $"($env.CURRENT_FILE | path basen
 export def latest-run [label: string, want: string, ...args: string]: nothing -> nothing {
     let token = $"(random uuid)\t($want)"
     $token | save-atomic (want-file)
-
-    let code = try {
-        with-env {TOGGLE_LATEST: $token} {
-            (^flock --wait $LOCK_WAIT_S --close --conflict-exit-code $LOCK_BUSY_EXIT (lock-file)
-                nu --no-config-file $env.CURRENT_FILE ...$args)
-        }
-        0
-    } catch {|err| $err.exit_code? | default 1 }
-
-    if $code == $LOCK_BUSY_EXIT { notify $label "Still switching" }
+    let code = flock-rerun $label [--wait $LOCK_WAIT_S] {TOGGLE_LATEST: $token} $args
     if $code != 0 { exit $code }
 }
 
@@ -132,9 +126,6 @@ export def latest-want []: nothing -> any {
     if (^flock --nonblock (lock-file) true | complete).exit_code == 0 { return null }
     file-trim (want-file) | split row "\t" | get 1?
 }
-
-# Whether configs/secrets is unlocked here, by its witness alone (no profile read).
-export def secrets-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
 
 # An error in the journal, tagged with the calling toggle.
 export def toggle-log-err [message: string]: nothing -> nothing {

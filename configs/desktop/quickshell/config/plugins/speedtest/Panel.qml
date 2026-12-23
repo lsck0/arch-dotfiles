@@ -104,7 +104,8 @@ Item {
   OverlayCard {
     id: overlay
     name: "speedtest"
-    title: (root.disk ? root.readings.disk : root.readings.name) || (root.disk ? "disk speed" : "speed test")
+    title: root.disk ? "disk speed" : "speed test"
+    suffix: (root.disk ? root.readings.disk : root.readings.name) || ""
     hints: test.running ? [["ESC", "close"]] : [["ENTER", "run again"], ["ESC", "close"]]
     cardWidth: inner.implicitWidth + chromeWidth
     cardHeight: inner.implicitHeight + chromeHeight
@@ -152,8 +153,9 @@ Item {
 
       Label {
         width: inner.width
-        visible: text !== ""
-        text: !root.disk && root.readings.ping ? "> PING " + root.readings.ping + " ms" : ""
+        visible: !root.disk
+        // its line is held from the start, so the card keeps its height through a run
+        text: root.readings.ping ? "> PING " + root.readings.ping + " ms" : " "
         color: Colors.menu.text
         font.letterSpacing: Style.labelTracking
         wrapMode: Text.Wrap
@@ -253,6 +255,7 @@ Item {
     Sparkline {
       width: g.gaugeWidth
       height: Style.space(46)
+      visible: true
       values: g.history
       minValue: 0
       maxValue: g.fullScale

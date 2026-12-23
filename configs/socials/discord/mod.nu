@@ -1,6 +1,6 @@
 use module.nu *
 use ../spotify/mod.nu [spicetify-palette]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255]
+use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255 hex-to-rgb readable-on rgb-to-hex semantic]
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-port-args]
 
@@ -68,6 +68,7 @@ const THEME_SLOTS = {
     backgroundsecondaryalt: main, backgroundtertiary: main, backgroundaccent: highlight
     backgroundfloating: main-elevated, textbrightest: text, textbrighter: text, textdark: subtext
 }
+const THEME_STATUS = {successcolor: ok, warningcolor: warn, dangercolor: error}
 
 def betterdiscord-dir []: nothing -> path { xdg config BetterDiscord }
 
@@ -151,7 +152,12 @@ export def theme [cfg: record, wallpaper: string] {
     let palette = spicetify-palette
     if $palette == null { return [] }
     let font = font-load
-    let colours = $THEME_SLOTS | items {|var, key| {var: $var, hex: ($palette | get --optional $key)} }
+    let bg = $palette.main | hex-to-rgb
+    # semantic's hue walk is bounded, so readable-on holds the text ratio
+    let status = $THEME_STATUS | items {|var, role|
+        {var: $var, hex: ($palette.button | hex-to-rgb | semantic $role $bg | readable-on $bg | rgb-to-hex)}
+    }
+    let colours = $THEME_SLOTS | items {|var, key| {var: $var, hex: ($palette | get --optional $key)} } | append $status
         | where hex != null | each {|c| {var: $c.var, value: ($c.hex | hex-rgb255 | str join ", ")} }
     let values = $colours ++ [
         {var: radius, value: $"($RADIUS_PX)px"} {var: font, value: $'"($font.family)"'} {var: font-scale, value: $font.scale}

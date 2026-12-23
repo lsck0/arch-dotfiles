@@ -12,6 +12,8 @@ Item {
   // the rule's color, and the glyph's: Colors.urgent and urgentText mark a refused entry
   property color accent: Colors.accent
   property color glyphColor: Colors.accentText
+  property color textColor: Colors.menu.text
+  property color placeholderColor: Colors.textDim
   property real size: Style.font.heading
 
   implicitHeight: size + Style.spacing.controlPaddingY * 2
@@ -34,7 +36,7 @@ Item {
     Label {
       width: Math.min(implicitWidth, row.width - glyph.width - caret.width - row.spacing * 2)
       text: root.text || root.placeholder
-      color: root.text ? Colors.menu.text : Colors.textDim
+      color: root.text ? root.textColor : root.placeholderColor
       font.pixelSize: root.size
       elide: root.text ? Text.ElideLeft : Text.ElideRight
     }

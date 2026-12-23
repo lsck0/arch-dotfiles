@@ -7,47 +7,25 @@ BarWidget {
   id: root
   readonly property bool connected: ObsProcess.connected
   readonly property string errorText: ObsProcess.errorText
-  property bool streaming: false
-  property bool streamReconnecting: false
-  property bool recording: false
-  property bool recordPaused: false
-  property int streamSeconds: 0
-  property int recordSeconds: 0
-  property real streamBytes: 0
-  property real recordBytes: 0
-  property real congestion: 0
-  property int droppedFrames: 0
-  property real dropPct: 0
-  property real fps: 0
-  property real cpu: 0
-  property real memMb: 0
-  property real freeDiskMb: 0
-  property real frameTimeMs: 0
-  property int renderSkipped: 0
-  property int renderTotal: 0
-  property int encoderSkipped: 0
-  property int encoderTotal: 0
-  property string scene: ""
-  property var scenes: []
-  property real prevStreamBytes: -1
-  property real prevRecordBytes: -1
-  property real prevSampleMs: 0
+  // obs-status.nu's session; a key it leaves out, and every key while disconnected, takes the value here
+  readonly property var sessionEmpty: ({
+    streaming: false, streamReconnecting: false, recording: false, recordPaused: false, streamSeconds: 0,
+    recordSeconds: 0, streamBytes: 0, recordBytes: 0, congestion: 0, droppedFrames: 0, dropPct: 0, fps: 0, cpu: 0,
+    memMb: 0, freeDiskMb: 0, frameTimeMs: 0, renderSkipped: 0, renderTotal: 0, encoderSkipped: 0, encoderTotal: 0,
+    scene: "", scenes: []
+  })
+  property var session: sessionEmpty
+  property real sampleMs: 0
   property real bitrateKbps: 0
   property real recordKbps: 0
-  readonly property real diskSecondsLeft: recordKbps > 0 ? (freeDiskMb * 1024 * 8) / recordKbps : 0
-  readonly property bool active: streaming || recording
-  property bool virtualcam: false
-  property bool replayBuffer: false
+  readonly property real diskSecondsLeft: recordKbps > 0 ? (session.freeDiskMb * 1024 * 8) / recordKbps : 0
+  readonly property bool active: session.streaming || session.recording
   property var bitrateHist: []
   property var dropHist: []
-  readonly property color stateColor: (degraded || faulted) ? Colors.warn : (streaming ? Colors.live : (recording ? Colors.capturing : Colors.muted))
+  readonly property color stateColor: (degraded || faulted) ? Colors.warn : (session.streaming ? Colors.live : (session.recording ? Colors.capturing : Colors.muted))
   // stateColor is a stroke colour at 3:1; labels take its text form
   readonly property color stateText: Colors.textFor(stateColor)
-  readonly property real actionFillAlphaMax: Style.actionHotFillAlpha + Style.actionDangerFillAlpha
-  // the state tokens conditioned for text: action labels on their own tint
-  readonly property color liveActionText: Colors.textOnFill(Colors.live, Util.alpha(Colors.live, actionFillAlphaMax))
-  readonly property color recordingActionText: Colors.textOnFill(Colors.capturing, Util.alpha(Colors.capturing, actionFillAlphaMax))
-  readonly property bool degraded: streamReconnecting || dropPct >= 1 || congestion >= 0.3
+  readonly property bool degraded: session.streamReconnecting || session.dropPct >= 1 || session.congestion >= 0.3
   readonly property bool faulted: obsSeen && !connected && errorText !== ""
   readonly property bool obsSeen: ObsProcess.running
   // the inputs obs-status.nu reports, in its order: Mic, Desktop, Game, then each app capture by name
@@ -56,16 +34,11 @@ BarWidget {
   readonly property int mixerShownMax: 4
   property bool mixerShowAll: false
   readonly property var mixerShown: mixerShowAll ? mixerInputs : mixerInputs.slice(0, mixerShownMax)
-  // obs-status.nu's numbers and flags, each the property of its name
-  readonly property var numberKeys: ["streamSeconds", "recordSeconds", "recordBytes", "congestion", "droppedFrames",
-    "dropPct", "fps", "cpu", "memMb", "freeDiskMb", "frameTimeMs", "renderSkipped", "renderTotal", "encoderSkipped",
-    "encoderTotal"]
-  readonly property var flagKeys: ["streaming", "streamReconnecting", "recording", "recordPaused", "virtualcam", "replayBuffer"]
   // a degraded stream says so in the label too, not only by turning from the live to the warn colour
-  readonly property string sessionLabel: streamReconnecting ? "RECONNECTING"
-    : (streaming && recording ? "LIVE+REC"
-      : streaming ? "LIVE"
-      : recording ? (recordPaused ? "REC PAUSED" : "REC") : "") + (streaming && degraded ? " !" : "")
+  readonly property string sessionLabel: session.streamReconnecting ? "RECONNECTING"
+    : (session.streaming && session.recording ? "LIVE+REC"
+      : session.streaming ? "LIVE"
+      : session.recording ? (session.recordPaused ? "REC PAUSED" : "REC") : "") + (session.streaming && degraded ? " !" : "")
 
   // the timers keep a padded minute (05:03), so the pill does not widen at 10:00
   function clock(seconds) {
@@ -77,56 +50,41 @@ BarWidget {
 
   function skippedColor(skipped, total) { return total > 0 && skipped / total >= 0.01 ? Colors.warnText : Colors.menu.text }
 
-  function clearSession() {
-    for (const key of flagKeys) root[key] = false
-    bitrateKbps = 0
-    recordKbps = 0
-    prevStreamBytes = -1
-    prevRecordBytes = -1
-    prevSampleMs = 0
-    scene = ""
-    scenes = []
-  }
-
   // the session as ObsProcess read it; the rates and histories are this widget's own
   function apply(payload) {
     if (payload.connected !== true) {
-      clearSession()
+      session = sessionEmpty
+      sampleMs = 0
+      bitrateKbps = 0
+      recordKbps = 0
       return
     }
 
-    for (const key of flagKeys) root[key] = payload[key] === true
-    for (const key of numberKeys) root[key] = Number(payload[key]) || 0
-    scene = String(payload.scene || "")
-    if (Util.isList(payload.scenes)) scenes = Array.from(payload.scenes)
-    var sBytes = Number(payload.streamBytes) || 0
-    var rBytes = recordBytes
-    var nowMs = Date.now()
-    var deltaS = prevSampleMs > 0 ? (nowMs - prevSampleMs) / 1000 : 0
-    function rate(now, prev) {
-      if (prev < 0 || now < prev || deltaS <= 0.2) return -1
-      return Math.max(0, (now - prev) * 8 / 1000 / deltaS)
+    const next = {}
+
+    for (const key in sessionEmpty) {
+      const empty = sessionEmpty[key]
+      next[key] = typeof empty === "boolean" ? payload[key] === true
+        : typeof empty === "number" ? Number(payload[key]) || 0 : payload[key] ?? empty
     }
 
-    if (streaming) {
-      let sRate = rate(sBytes, prevStreamBytes)
-      if (sRate >= 0) bitrateKbps = sRate
-    } else {
-      bitrateKbps = 0
+    const previous = session
+    const nowMs = Date.now()
+    const deltaS = sampleMs > 0 ? (nowMs - sampleMs) / 1000 : 0
+
+    // a counter that restarted, or a sample right after the last, keeps the rate shown
+    function rate(key, shown) {
+      const grown = next[key] - previous[key]
+      return grown >= 0 && deltaS > 0.2 ? grown * 8 / 1000 / deltaS : shown
     }
 
-    if (recording && !recordPaused) {
-      let rRate = rate(rBytes, prevRecordBytes)
-      if (rRate >= 0) recordKbps = rRate
-    } else if (!recording) {
-      recordKbps = 0
-    }
-    streamBytes = sBytes
-    prevStreamBytes = sBytes
-    prevRecordBytes = rBytes
-    prevSampleMs = nowMs
-    bitrateHist = Util.historyPush(bitrateHist, streaming ? bitrateKbps : (recording ? recordKbps : 0))
-    dropHist = Util.historyPush(dropHist, dropPct)
+    session = next
+    sampleMs = nowMs
+    bitrateKbps = next.streaming ? rate("streamBytes", bitrateKbps) : 0
+    if (!next.recording) recordKbps = 0
+    else if (!next.recordPaused) recordKbps = rate("recordBytes", recordKbps)
+    bitrateHist = Util.historyPush(bitrateHist, next.streaming ? bitrateKbps : recordKbps)
+    dropHist = Util.historyPush(dropHist, next.dropPct)
   }
 
   // OBS volume is an amplitude multiplier, so its dB is 20 log10, not the 60 log10 of a pipewire cubic volume
@@ -183,8 +141,9 @@ BarWidget {
     Label {
       anchors.verticalCenter: parent.verticalCenter
       visible: root.active
-      text: root.clock(root.streaming ? root.streamSeconds : root.recordSeconds)
+      text: root.clock(root.session.streaming ? root.session.streamSeconds : root.session.recordSeconds)
       dim: true
+      highlighted: root.hovered
       caption: true
     }
   }
@@ -210,7 +169,7 @@ BarWidget {
           id: obsHero
           anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
-          value: String(root.streaming ? Math.round(root.bitrateKbps) : (root.recording ? Math.round(root.recordKbps) : root.fps.toFixed(0)))
+          value: String(root.session.streaming ? Math.round(root.bitrateKbps) : (root.session.recording ? Math.round(root.recordKbps) : root.session.fps.toFixed(0)))
           unit: root.active ? "kbps" : "fps"
           color: root.active ? root.stateColor : Colors.accent
           live: true
@@ -238,7 +197,7 @@ BarWidget {
             width: parent.width
             horizontalAlignment: Text.AlignRight
             visible: root.active
-            text: root.clock(root.streaming ? root.streamSeconds : root.recordSeconds)
+            text: root.clock(root.session.streaming ? root.session.streamSeconds : root.session.recordSeconds)
             dim: true
             caption: true
             font.letterSpacing: Style.displayTracking
@@ -276,7 +235,7 @@ BarWidget {
         }
       }
 
-      // everything below reads a live connection; clearSession zeroes it, so no row inside asks again
+      // everything below reads a live connection; the session is empty without one, so no row inside asks again
       Column {
         width: parent.width
         spacing: Style.spacing.sm
@@ -288,30 +247,30 @@ BarWidget {
 
           ActionButton {
             id: streamButton
-            iconText: root.streaming ? "\u{f1721}" : "\u{f1720}" // md-broadcast_off / md-broadcast
-            text: root.streaming ? "Stop" : "Go live"
-            foreground: root.streaming ? root.liveActionText : Colors.menu.text
-            danger: root.streaming
-            confirm: root.streaming
+            iconText: root.session.streaming ? "\u{f1721}" : "\u{f1720}" // md-broadcast_off / md-broadcast
+            text: root.session.streaming ? "Stop" : "Go live"
+            foreground: root.session.streaming ? Colors.live : Colors.menu.text
+            danger: root.session.streaming
+            confirm: root.session.streaming
             onClicked: ObsProcess.send({ "cmd": "toggleStream" })
           }
 
           ActionButton {
             id: recordButton
-            iconText: root.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
-            text: root.recording ? "Stop rec" : "Record"
-            foreground: root.recording ? root.recordingActionText : Colors.menu.text
-            danger: root.recording
-            confirm: root.recording
+            iconText: root.session.recording ? "\u{f04db}" : "\u{f044a}" // md-stop / md-record
+            text: root.session.recording ? "Stop rec" : "Record"
+            foreground: root.session.recording ? Colors.capturing : Colors.menu.text
+            danger: root.session.recording
+            confirm: root.session.recording
             onClicked: ObsProcess.send({ "cmd": "toggleRecord" })
           }
 
           ActionButton {
-            enabled: root.recording
-            iconText: root.recordPaused ? "\u{f040a}" : "\u{f03e4}" // md-play / md-pause
-            text: root.recordPaused ? "Resume" : "Pause"
-            foreground: root.recordPaused ? root.recordingActionText : Colors.menu.text
-            onClicked: if (root.recording) ObsProcess.send({ "cmd": "toggleRecordPause" })
+            enabled: root.session.recording
+            iconText: root.session.recordPaused ? "\u{f040a}" : "\u{f03e4}" // md-play / md-pause
+            text: root.session.recordPaused ? "Resume" : "Pause"
+            foreground: root.session.recordPaused ? Colors.capturing : Colors.menu.text
+            onClicked: if (root.session.recording) ObsProcess.send({ "cmd": "toggleRecordPause" })
           }
         }
 
@@ -329,7 +288,7 @@ BarWidget {
           spacing: Style.spacing.xs
 
           Repeater {
-            model: root.scenes
+            model: root.session.scenes
 
             delegate: Button {
               variant: "chip"
@@ -338,7 +297,7 @@ BarWidget {
 
               text: modelData
               upper: false
-              selected: modelData === root.scene
+              selected: modelData === root.session.scene
               onClicked: if (!selected) ObsProcess.send({ "cmd": "setScene", "scene": modelData })
             }
           }
@@ -346,7 +305,7 @@ BarWidget {
 
         Label {
           width: parent.width
-          visible: root.scenes.length === 0
+          visible: root.session.scenes.length === 0
           text: "> NO SCENES"
           dim: true
           caption: true
@@ -388,33 +347,33 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "Status" }
-        StatRow { visible: root.active; label: "Output FPS"; value: root.fps.toFixed(1) }
-        StatRow { label: "Frame render"; value: root.frameTimeMs.toFixed(2) + " ms" }
-        StatRow { label: "OBS CPU"; value: root.cpu.toFixed(1) + "%" }
-        StatRow { label: "OBS memory"; value: root.mibText(root.memMb) }
+        StatRow { visible: root.active; label: "Output FPS"; value: root.session.fps.toFixed(1) }
+        StatRow { label: "Frame render"; value: root.session.frameTimeMs.toFixed(2) + " ms" }
+        StatRow { label: "OBS CPU"; value: root.session.cpu.toFixed(1) + "%" }
+        StatRow { label: "OBS memory"; value: root.mibText(root.session.memMb) }
 
-        PanelSeparator { visible: root.streaming }
-        PanelSectionHeader { visible: root.streaming; text: "Stream" }
-        StatRow { visible: root.streaming; label: "Sent"; value: Util.bytes(root.streamBytes) }
+        PanelSeparator { visible: root.session.streaming }
+        PanelSectionHeader { visible: root.session.streaming; text: "Stream" }
+        StatRow { visible: root.session.streaming; label: "Sent"; value: Util.bytes(root.session.streamBytes) }
 
         StatRow {
-          visible: root.streaming
+          visible: root.session.streaming
           label: "Dropped frames"
-          value: root.droppedFrames + " (" + root.dropPct.toFixed(2) + "%)"
-          valueColor: root.dropPct >= 1 ? Colors.warnText : Colors.menu.text
+          value: root.session.droppedFrames + " (" + root.session.dropPct.toFixed(2) + "%)"
+          valueColor: root.session.dropPct >= 1 ? Colors.warnText : Colors.menu.text
         }
 
         StatRow {
-          visible: root.streaming
+          visible: root.session.streaming
           label: "Congestion"
-          value: Math.round(root.congestion * 100) + "%"
-          valueColor: root.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
+          value: Math.round(root.session.congestion * 100) + "%"
+          valueColor: root.session.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
         }
 
         Sparkline {
           width: parent.width
           height: Style.space(28)
-          visible: root.streaming && root.dropHist.length > 1
+          visible: root.session.streaming && root.dropHist.length > 1
           values: root.dropHist
           minValue: 0
           maxValue: 0
@@ -423,13 +382,13 @@ BarWidget {
 
         PanelSeparator {}
         PanelSectionHeader { text: "Recording" }
-        StatRow { visible: root.streaming && root.recording; label: "Elapsed"; value: root.clock(root.recordSeconds) }
-        StatRow { visible: root.streaming && root.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
-        StatRow { visible: root.recording; label: "Written"; value: Util.bytes(root.recordBytes) }
-        StatRow { label: "Disk free"; value: root.mibText(root.freeDiskMb) }
+        StatRow { visible: root.session.streaming && root.session.recording; label: "Elapsed"; value: root.clock(root.session.recordSeconds) }
+        StatRow { visible: root.session.streaming && root.session.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
+        StatRow { visible: root.session.recording; label: "Written"; value: Util.bytes(root.session.recordBytes) }
+        StatRow { label: "Disk free"; value: root.mibText(root.session.freeDiskMb) }
 
         StatRow {
-          visible: root.recording && root.diskSecondsLeft > 0
+          visible: root.session.recording && root.diskSecondsLeft > 0
           label: "Disk headroom"
           value: root.clock(root.diskSecondsLeft) + " at this rate"
           valueColor: root.diskSecondsLeft < 600 ? Colors.urgentText : (root.diskSecondsLeft < 3600 ? Colors.warnText : Colors.menu.text)
@@ -440,14 +399,14 @@ BarWidget {
 
         StatRow {
           label: "Rendering"
-          value: root.renderSkipped + "/" + root.renderTotal
-          valueColor: root.skippedColor(root.renderSkipped, root.renderTotal)
+          value: root.session.renderSkipped + "/" + root.session.renderTotal
+          valueColor: root.skippedColor(root.session.renderSkipped, root.session.renderTotal)
         }
 
         StatRow {
           label: "Encoding"
-          value: root.encoderSkipped + "/" + root.encoderTotal
-          valueColor: root.skippedColor(root.encoderSkipped, root.encoderTotal)
+          value: root.session.encoderSkipped + "/" + root.session.encoderTotal
+          valueColor: root.skippedColor(root.session.encoderSkipped, root.session.encoderTotal)
         }
       }
     }

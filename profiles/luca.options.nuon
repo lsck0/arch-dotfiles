@@ -1,4 +1,4 @@
-# luca's own option values on every machine (dot set), over the platform's; scope: user options only
+# my option values on every machine (dot set), over the platform's; scope: user options only
 {
     "desktop/hyprland": {
         blur_menus: false

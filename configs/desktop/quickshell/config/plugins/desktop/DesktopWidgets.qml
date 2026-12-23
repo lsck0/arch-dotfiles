@@ -26,6 +26,7 @@ Item {
   // narrower than this, the quote wraps a word per line: it is left out instead
   readonly property int quoteMinWidth: Style.space(240)
   readonly property int quoteWidth: Style.space(560)
+  readonly property real notesShareMax: 0.35
   readonly property int quoteMargin: Style.spacing.lg * 3
   // desktop_quotes_file: the person's own list, ~ for the home; unset, unreadable or empty, the built-in one
   readonly property string quotesPath: Prefs.desktopQuotesFile.replace(/^~(?=\/|$)/, Paths.home)
@@ -246,9 +247,9 @@ Item {
           heading: "Agenda"
           visible: !root.agendaEmpty
           // a busy day on a short screen: the agenda gives way, so the notes card below stays on screen and clickable
-          height: Math.min(implicitHeight, panel.height - widgetColumn.y - Style.spacing.lg
+          height: Math.max(0, Math.min(implicitHeight, panel.height - widgetColumn.y - Style.spacing.lg
             - (pomoCard.visible ? pomoCard.height + widgetColumn.spacing : 0)
-            - (notesCard.visible ? notesCard.height + widgetColumn.spacing : 0))
+            - (notesCard.visible ? notesCard.height + widgetColumn.spacing : 0)))
           clip: true
           censored: ObsProcess.live || Prefs.desktopBlur
           onHeadingClicked: TaskState.panelOpen = true
@@ -344,11 +345,12 @@ Item {
             delegate: Line {
               required property var modelData
 
-              // overdue first, then priority: H warns, M takes the accent, L and none stay dim
-              marker: modelData.overdue ? "!" : "\u25a1"
+              readonly property bool ranked: modelData.priority === "H" || modelData.priority === "M"
+
+              // overdue first, then the priority by its letter; L and none stay an empty box
+              marker: modelData.overdue ? "!" : ranked ? modelData.priority : "\u25a1"
               markerColor: modelData.overdue ? Colors.urgentText
-                : modelData.priority === "H" ? Colors.warnText
-                : modelData.priority === "M" ? Colors.accentText : Colors.textDim
+                : modelData.priority === "H" ? Colors.warnText : ranked ? Colors.foreground : Colors.textDim
               label: modelData.desc
               trailing: [modelData.scheduled, modelData.due].filter(t => t !== "").join("  ")
               trailingColor: modelData.overdue ? Colors.urgentText : Colors.textDim
@@ -377,23 +379,39 @@ Item {
             hints: [["CTRL+S", "overwrite disk"], ["CTRL+R", "take disk"]]
           }
 
-          TextEdit {
-            id: notesEdit
+          Flickable {
+            id: notesView
             width: parent.width
-            textFormat: TextEdit.PlainText
-            color: Colors.foreground
-            wrapMode: TextEdit.Wrap
-            readOnly: ObsProcess.live
-            selectByMouse: true
-            persistentSelection: true
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            Component.onCompleted: text = NotesState.text
-            onTextChanged: if (activeFocus) NotesState.edit(text)
-            onActiveFocusChanged: if (!activeFocus) NotesState.save()
-            Keys.onEscapePressed: notesEdit.focus = false
-            Keys.onPressed: function(event) {
-              event.accepted = NotesState.conflictKey(event.key, event.modifiers)
+            // a long note scrolls: the agenda above keeps its room
+            height: Math.min(contentHeight, panel.height * root.notesShareMax)
+            contentHeight: notesEdit.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            function cursorReveal(cursor) {
+              if (cursor.y < contentY) contentY = cursor.y
+              else if (cursor.y + cursor.height > contentY + height) contentY = cursor.y + cursor.height - height
+            }
+
+            TextEdit {
+              id: notesEdit
+              width: notesView.width
+              textFormat: TextEdit.PlainText
+              color: Colors.foreground
+              wrapMode: TextEdit.Wrap
+              readOnly: ObsProcess.live
+              selectByMouse: true
+              persistentSelection: true
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+              Component.onCompleted: text = NotesState.text
+              onCursorRectangleChanged: if (activeFocus) notesView.cursorReveal(cursorRectangle)
+              onTextChanged: if (activeFocus) NotesState.edit(text)
+              onActiveFocusChanged: if (!activeFocus) NotesState.save()
+              Keys.onEscapePressed: notesEdit.focus = false
+              Keys.onPressed: function(event) {
+                event.accepted = NotesState.conflictKey(event.key, event.modifiers)
+              }
             }
           }
 

@@ -1,11 +1,23 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
+import qs.Commons
 
-// a list masked by its ListFade while it overflows
+// an overlay's list: it stops at its ends, keeps its bar beside it and, while it overflows, its last row fades
 ListView {
   id: fadedList
-  required property ListFade fade
 
+  // what a page key steps by, for a list the keyboard cursor walks
+  property alias rowHeight: listCursor.rowHeight
+  readonly property ListCursor cursor: ListCursor { id: listCursor; list: fadedList }
+  // the room to leave on the right for the bar
+  readonly property int gutter: scrollBar.gutter
+  readonly property ListFade fade: ListFade { parent: fadedList.parent; list: fadedList }
+
+  clip: true
+  spacing: Style.spacing.xs
+  boundsBehavior: Flickable.StopAtBounds
+  ScrollBar.vertical: ListScrollBar { id: scrollBar; list: fadedList }
   layer.enabled: fade.overflows
   layer.effect: FadeMask { maskSource: fadedList.fade }
 }

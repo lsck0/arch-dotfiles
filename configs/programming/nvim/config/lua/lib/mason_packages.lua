@@ -23,7 +23,6 @@ local packages = {
     "google-java-format",
     "gopls",
     "graphql-language-service-cli",
-    "haskell-language-server",
     "hlint",
     "html-lsp",
     "hyprls",

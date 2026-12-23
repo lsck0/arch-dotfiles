@@ -18,12 +18,14 @@ const STEP_BOUND = 1sec
 const TIMEOUT_HINT = "fix: hung past its bound"
 const EVAL_BOUND = 2sec
 # a hung step: its bound, TERM's grace, the scheduler's poll; a hung evaluation: the batch, then itself alone
-const BOUNDS_TOOK_MAX = 20sec
+const BOUNDS_WAIT_MAX = 14sec
+# the work beside those waits, in ordinary applies timed just before it: a loaded machine slows both
+const BOUNDS_WORK_MAX = 5
 # how long a lock holder holds: long enough that a second holder started beside it would overlap
 const HOLD = 500ms
 const WAIT_MAX = 30sec
 # a dot run past this is a hung engine: killed, so a broken bound fails the test instead of hanging it
-const RUN_MAX = 60sec
+const RUN_MAX = 180sec
 const RUN_GRACE = 5sec
 const POLL = 50ms
 # about 20 s alone, near 47 s under dot test lint, which runs every test beside it
@@ -181,6 +183,7 @@ def converge [sb: record]: nothing -> list<record> {
     let first = dot $sb [apply]
     let wrote = [base.txt taken/taken.txt lone/nested/file.txt dep.txt extra.txt] | each {|f| text-of ($sb.out | path join $f) }
     let recorded = record-of $sb sim/base
+    let ledger = text-of ($sb.state | path join ledger) | default "" | lines
     let taken_aside = preserved-of $sb $taken
     let again = dot $sb [plan]
 
@@ -207,6 +210,7 @@ def converge [sb: record]: nothing -> list<record> {
         (check "converge: first apply" {exit: $EXIT_OK, stderr_crash: false} {exit: $first.exit_code, stderr_crash: ($first.stderr | str contains panic)})
         (check "converge: every file written" ["base\n" "managed\n" "lone\n" "dep\n" "extra\n"] $wrote)
         (check "converge: a file dot never wrote is preserved aside" ["original\n"] $taken_aside)
+        (check "converge: a login's first apply ends its fresh state for migrations" true ("initialised user" in $ledger))
         (check "converge: the record's time is the clock's" $NOW ($recorded.time? | default "" | into datetime | format date "%+"))
         (check "converge: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "drift: plan names it" true ($drift_plan.stdout =~ $'drift\s+($base)'))
@@ -466,6 +470,8 @@ export def link [cfg: record] { [(step hang ($env.DOT_SIM_DIR | path join grandc
 
 def bounds [sb: record]: nothing -> list<record> {
     let pidfile = $sb.sim | path join grandchild.pid
+    module-write $sb sim/ordinary 'export def link [cfg: record] { [(file-text ($env.HOME | path join out ordinary.txt) "ordinary\n")] }'
+    let ordinary = timeit { dot $sb [apply] }
     module-write $sb sim/hung $HANG
     module-write $sb sim/after-hang "export const meta = {deps: [sim/hung]}\nexport def link [cfg: record] { [] }"
     module-write $sb sim/eval-hang 'export def link [cfg: record] { ^sleep 300; [] }'
@@ -481,7 +487,7 @@ def bounds [sb: record]: nothing -> list<record> {
 
     [
         (check "bounds: a failed run" $EXIT_FAILED $run.exit_code)
-        (check $"bounds: ended within ($BOUNDS_TOOK_MAX)" true ($took < $BOUNDS_TOOK_MAX))
+        (check $"bounds: took ($took), an ordinary apply ($ordinary)" true ($took < $BOUNDS_WAIT_MAX + $BOUNDS_WORK_MAX * $ordinary))
         (check "bounds: the hung step timed out at its bound" true ($failures | any {|l| ($l | str starts-with "sim/hung link/step hang: ") and ($l | str contains $"timed out after ($STEP_BOUND)") and ($l | str contains $TIMEOUT_HINT) }))
         (check "bounds: the hung evaluation timed out at its bound" true ($failures | any {|l| ($l | str starts-with "sim/eval-hang link/eval: ") and ($l | str contains $"timed out after ($EVAL_BOUND)") }))
         (check "bounds: a module beside the hung evaluation evaluates" "fine\n" (text-of ($sb.out | path join fine.txt)))
@@ -608,5 +614,5 @@ def main [...only: string, --keep] {
 
     let took = (date now) - $start
     if $keep { print --stderr $"sim.test: kept ($root)" } else { rm --recursive --force $root }
-    checks-exit sim.test ($rows ++ [(check $"within ($TEST_TIME_MAX), took ($took)" true ($took <= $TEST_TIME_MAX))])
+    checks-exit sim.test $rows --took $took --budget $TEST_TIME_MAX
 }

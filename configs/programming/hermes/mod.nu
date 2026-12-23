@@ -68,7 +68,7 @@ def settings [cfg: record]: nothing -> record {
         telemetry.shared_metrics.enabled: false
         telemetry.shared_metrics.send: false
         telemetry.shared_metrics.offer_version: 2
-        # none: the Nous free tier needs a login Luca does not keep, so a fallback only adds a failed hop
+        # none: the Nous free tier needs a login I do not keep, so a fallback only adds a failed hop
         fallback_providers: []
     }
 }
@@ -219,44 +219,39 @@ export def link [cfg: record] {
 def skin []: nothing -> any {
     let p = palette-rgb "hermes skin"
     if $p == null { return null }
-    let bg = $p.bg | condition-bg
+    let roles = $p | app-roles
+    let bg = $roles.bg
     let raw_fg = $p.fg
-    let accent = $p.c4 | accent-app
-    let alt = $p.c5 | vivify 0.35 0.55
-    let cool = $p.c6 | vivify 0.35 0.55
+    let accent = $roles.accent
     let status = $bg | shade $SHADE_CHROME
     let current = $bg | shade $SHADE_CURRENT
     let fg = $raw_fg | readable-on $bg --ratio 7.0
-    let dim = $fg | dim-toward $bg --ratio 2.6
-    let urgent = $accent | semantic error $bg
-    let good = $accent | semantic ok $bg
-    let warn = $accent | semantic warn $bg
-    let bad = mix $warn $urgent 0.5
-    let added = mix $good [1.0 1.0 1.0] 0.88
-    let removed = mix $urgent [1.0 1.0 1.0] 0.88
-    let on = {|surface, colour, ratio| $colour | readable-on $surface --ratio $ratio | rgb-to-hex --prefix "#" }
-    let hex = {|c| $c | rgb-to-hex --prefix "#" }
+    let dim = $fg | dim-toward $bg
+    let bad = mix $roles.warn $roles.error 0.5
+    let added = mix $roles.ok $WHITE 0.88
+    let removed = mix $roles.error $WHITE 0.88
+    let on = {|surface, colour, ratio| $colour | readable-on $surface --ratio $ratio }
 
     let colors = [
         # no background key: the tui would paint it opaque through osc 11
-        [banner_border (do $on $bg $accent 3.0)] [banner_title (do $on $bg $accent 4.5)]
-        [banner_accent (do $on $bg $accent 4.5)] [banner_dim (do $hex $dim)] [banner_text (do $hex $fg)]
-        [ui_accent (do $on $bg $accent 4.5)] [ui_label (do $on $bg $alt 4.5)] [ui_ok (do $on $bg $good 4.5)]
-        [ui_error (do $on $bg $urgent 4.5)] [ui_warn (do $on $bg $warn 4.5)] [ui_tool (do $on $bg $accent 4.5)]
-        [ui_thinking (do $hex $dim)]
-        [diff_added (do $hex $added)] [diff_removed (do $hex $removed)]
-        [diff_added_word (do $on $added $good 4.5)] [diff_removed_word (do $on $removed $urgent 4.5)]
-        [syntax_string (do $on $bg $good 4.5)] [syntax_number (do $on $bg $cool 4.5)]
-        [syntax_keyword (do $on $bg $accent 4.5)] [syntax_comment (do $hex $dim)] [prompt (do $hex $fg)]
+        [banner_border (do $on $bg $accent 3.0)] [banner_title $roles.primary]
+        [banner_accent $roles.primary] [banner_dim $dim] [banner_text $fg]
+        [ui_accent $roles.primary] [ui_label $roles.alt] [ui_ok (do $on $bg $roles.ok 4.5)]
+        [ui_error (do $on $bg $roles.error 4.5)] [ui_warn (do $on $bg $roles.warn 4.5)] [ui_tool $roles.primary]
+        [ui_thinking $dim]
+        [diff_added $added] [diff_removed $removed]
+        [diff_added_word (do $on $added $roles.ok 4.5)] [diff_removed_word (do $on $removed $roles.error 4.5)]
+        [syntax_string (do $on $bg $roles.ok 4.5)] [syntax_number $roles.cool]
+        [syntax_keyword $roles.primary] [syntax_comment $dim] [prompt $fg]
         [input_rule (do $on $bg $accent 3.0)] [response_border (do $on $bg $accent 3.0)]
-        [session_label (do $on $bg $alt 4.5)] [session_border (do $hex $dim)] [status_bar_bg (do $hex $status)]
+        [session_label $roles.alt] [session_border $dim] [status_bar_bg $status]
         [status_bar_text (do $on $status $raw_fg 4.5)] [status_bar_strong (do $on $status $accent 4.5)]
-        [status_bar_dim (do $on $status $raw_fg 2.4)] [status_bar_good (do $on $status $good 4.5)]
-        [status_bar_warn (do $on $status $warn 4.5)] [status_bar_bad (do $on $status $bad 4.5)]
-        [status_bar_critical (do $on $status $urgent 4.5)] [voice_status_bg (do $hex $status)]
-        [selection_bg (do $hex $current)] [completion_menu_bg (do $hex $status)]
-        [completion_menu_current_bg (do $hex $current)] [completion_menu_meta_bg (do $hex $status)]
-        [completion_menu_meta_current_bg (do $hex $current)]
+        [status_bar_dim (do $on $status $dim $ACCENT_RATIO)] [status_bar_good (do $on $status $roles.ok 4.5)]
+        [status_bar_warn (do $on $status $roles.warn 4.5)] [status_bar_bad (do $on $status $bad 4.5)]
+        [status_bar_critical (do $on $status $roles.error 4.5)] [voice_status_bg $status]
+        [selection_bg $current] [completion_menu_bg $status]
+        [completion_menu_current_bg $current] [completion_menu_meta_bg $status]
+        [completion_menu_meta_current_bg $current]
     ]
 
     [
@@ -264,7 +259,7 @@ def skin []: nothing -> any {
         $"name: ($SKIN)"
         'description: "Generated from the current wallpaper (wallust), do not hand-edit"'
         "colors:"
-        ...($colors | each { $'  ($in.0): "($in.1)"' })
+        ...($colors | each { $'  ($in.0): "($in.1 | rgb-to-hex --prefix "#")"' })
     ] | to text
 }
 

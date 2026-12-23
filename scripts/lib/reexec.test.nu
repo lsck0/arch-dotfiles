@@ -1,6 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 # The apply runs under the flock with DOT_LOCK naming it; a run already holding the lock goes on without a re-exec.
+use proc.nu [succeeds wait-until]
 use std/assert
+
+const SUPERVISOR = path self interruptible.sh
+const STEP_WAIT = 20sec
 
 # A shell that prints DOT_LOCK and whether the lock is free to a third process.
 def probe [lock: path]: nothing -> list<string> {
@@ -24,10 +28,26 @@ def lock-cases [dir: path]: nothing -> nothing {
     assert equal ($nested.stdout | lines) [returned] "a run already holding run.lock re-execed under it again"
 }
 
+# A closed terminal hangs up the run's whole group; a step in a session of its own (log.nu's) has to end with it.
+def hangup-cases [dir: path]: nothing -> nothing {
+    let step = $dir | path join step
+    let code = $dir | path join code
+    let run = $"setsid sh -c 'echo $$ > ($step); exec sleep 300' & wait"
+    let group = ^bash -c 'setsid bash -c '"'"'"$@"; echo $? > "$0"'"'"' "$0" "$@" > /dev/null 2>&1 < /dev/null & echo $!' $code env $"TMPDIR=($dir)" $SUPERVISOR --lock ($dir | path join hangup.lock) bash -c $run | str trim
+
+    let started = wait-until $STEP_WAIT 50ms { ($step | path exists) and (open --raw $step | str trim) != "" }
+    assert $started "the supervised step never started"
+    let pid = open --raw $step | str trim
+    ^bash -c 'kill -HUP -- "-$1"' kill $group
+    let ended = wait-until $STEP_WAIT 50ms { not (succeeds kill -0 $pid) }
+    if not $ended { ^kill -KILL $pid }
+    assert $ended "a step in its own session outlived the closed terminal"
+}
+
 def main [] {
     let dir = mktemp --directory --tmpdir dot-reexec-test-XXXXXX
 
-    try { lock-cases $dir } catch {|e|
+    try { lock-cases $dir; hangup-cases $dir } catch {|e|
         rm --recursive --force $dir
         error make $e
     }

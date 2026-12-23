@@ -12,6 +12,8 @@ const AGENT_CGROUP = 'app-com\.anthropic\.Claude|/run-p[0-9]+-i[0-9]+\.scope$'
 const AGENT_CMDLINE = '/\.claude/shell-snapshots/|/tmp/claude-[0-9]+/'
 const AGENT_CWD = '^/tmp/claude-[0-9]+/|/\.claude/worktrees/'
 const COREDUMP_MESSAGE = "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"
+# only what crashes-desktop reads: whole entries carry the stack trace and environment, 84 MB for a month of dumps
+const COREDUMP_FIELDS = "--output-fields=COREDUMP_EXE,COREDUMP_CMDLINE,COREDUMP_CGROUP,COREDUMP_CWD"
 const HELP = {
     dot_run_last_timestamp_seconds: "Unix time the newest dot run of this verb ended"
     dot_run_last_success_timestamp_seconds: "Unix time the newest ok dot run of this verb ended"
@@ -232,19 +234,29 @@ def offload-rows []: nothing -> list<record> {
     offload-metrics ($OFFLOAD_WORKER | path exists) $states
 }
 
+# A field of journalctl's json as text: unprintable bytes make it a list of byte values, too many of them null.
+def journal-text [value: any]: nothing -> string {
+    match ($value | describe) {
+        "string" => $value
+        "list<int>" => ($value | each { char --integer $in } | str join)
+        _ => ""
+    }
+}
+
 # systemd-coredump's journal entries less development and agent crashes: the desktop's own programs dying.
 export def crashes-desktop []: list<record> -> list<record> {
     where {|d|
-        let exe = $d.COREDUMP_EXE? | default ""
-        let cmdline = $d.COREDUMP_CMDLINE? | default ""
-        let cgroup = $d.COREDUMP_CGROUP? | default ""
-        let cwd = $d.COREDUMP_CWD? | default ""
+        let exe = journal-text $d.COREDUMP_EXE?
+        let cmdline = journal-text $d.COREDUMP_CMDLINE?
+        let cgroup = journal-text $d.COREDUMP_CGROUP?
+        let cwd = journal-text $d.COREDUMP_CWD?
 
         ($exe != "" and $exe !~ $DEV_EXE and $cgroup !~ $AGENT_CGROUP and $cmdline !~ $AGENT_CMDLINE
             and $cwd !~ $AGENT_CWD)
     }
     | each {|d|
-        {program: ($d.COREDUMP_EXE | path basename), time: (($d.__REALTIME_TIMESTAMP | into int) // 1_000_000)}
+        let time = ($d.__REALTIME_TIMESTAMP | into int) // 1_000_000
+        {program: (journal-text $d.COREDUMP_EXE | path basename), time: $time}
     }
 }
 
@@ -255,7 +267,7 @@ def "main system" []: nothing -> nothing {
     let apparmor = $denied | uniq --count | each {|row|
         metric apparmor_denials_total counter {profile: $row.value} $row.count
     }
-    let dumps = ^journalctl $COREDUMP_MESSAGE --since $CRASH_WINDOW -o json --no-pager | complete
+    let dumps = ^journalctl $COREDUMP_MESSAGE --since $CRASH_WINDOW -o json $COREDUMP_FIELDS --no-pager | complete
 
     let crashes = if $dumps.exit_code != 0 { [] } else {
         $dumps.stdout | lines | each { from json } | crashes-desktop

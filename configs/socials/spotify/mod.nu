@@ -115,7 +115,7 @@ export def spicetify-palette []: nothing -> any {
     if $p == null { return null }
     let bg = $p.bg | condition-bg
     let fg = $p.fg | readable-on $bg --ratio 7.0
-    let accent = $p.c4 | accent-app | readable-on $bg --ratio 3.0
+    let accent = $p.c4 | accent-app | readable-on $bg
     let muted = $p.c8 | readable-on $bg --ratio 1.9
     let card = $bg | shade 0.03
     let highlight = $bg | shade 0.075

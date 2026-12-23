@@ -57,8 +57,11 @@ BorderSurface {
   readonly property real _dangerHotFillAlpha: 0.40
   readonly property bool _tinted: isChip && (danger || confirming)
   readonly property color _tint: confirming ? Colors.warn : Colors.urgent
-  // the tinted label stays readable on its own fill, the hot one included; only tinted chips pay for the walk
-  readonly property color _dangerText: _tinted ? Colors.textOnFill(_tint, Util.alpha(_tint, _dangerHotFillAlpha)) : foreground
+  // a tinted label stays readable on its own fill, the hot one included; only a tinted button pays for the walk
+  readonly property color _tintedText: _tinted ? Colors.textOnFill(_tint, Util.alpha(_tint, _dangerHotFillAlpha))
+    : isAction && !Qt.colorEqual(foreground, Colors.menu.text)
+      ? Colors.textOnFill(foreground, Util.alpha(foreground, Style.actionHotFillAlpha + Style.actionDangerFillAlpha))
+    : foreground
   readonly property bool _showFocusRing: (focusable || isAction) && activeFocus
 
   function press(event) {
@@ -133,8 +136,8 @@ BorderSurface {
   layer.effect: Glow {}
 
   readonly property color _textColor: !enabled && isIcon ? Util.alpha(foreground, Style.emphasis.faint)
-    : isChip ? (_tinted ? _dangerText : selected ? Colors.menu.selectedText : foreground)
-    : foreground
+    : isChip && selected && !_tinted ? Colors.menu.selectedText
+    : _tintedText
   readonly property bool _textGlow: Style.fx.glow > 0 && enabled
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# ctrl+c ends the whole run (nushell's try would swallow it): SIGTERM to every nu and setsid'd child, exit 130.
+# ctrl+c, a closed terminal or a TERM ends the whole run (nushell's try would swallow the first): SIGTERM to every nu and
+# setsid'd child, exit 130.
 set -euo pipefail
 
 if [[ ${1-} == --lock ]]; then
@@ -8,10 +9,10 @@ if [[ ${1-} == --lock ]]; then
     shift 2
 fi
 
-interrupted=0
-# shellcheck disable=SC2329 # the INT trap calls it
+interrupted=
+# shellcheck disable=SC2329 # the signal traps call it
 stop() {
-    interrupted=1
+    interrupted=$1
     local victims
     victims=$(ps -e -o pid=,ppid=,sid=,comm= | awk -v root=$$ -v sid="$sid" '
 		{ parent[$1] = $2; session[$1] = $3; name[$1] = $4 }
@@ -41,11 +42,16 @@ pointer_release() {
 sid=$(ps -o sid= -p $$ | tr -d ' ')
 pointer=$(mktemp --tmpdir dot-run.XXXXXX)
 trap pointer_release EXIT
-trap stop INT
+trap 'stop ctrl+c' INT
+trap 'stop "terminal closed"' HUP
+trap 'stop terminated' TERM
 # an asynchronous command starts with SIGINT ignored and stdin on /dev/null: undo both
 exec 3<&0
 (
-    trap - INT
+    trap - INT TERM
+    # a hangup reaches the whole process group: were nu to die of it first, its setsid'd steps would go on, orphaned, with
+    # the lock free. The supervisor ends them all instead
+    trap '' HUP
     exec env DOT_INTERRUPTIBLE="$sid" DOT_RUN_POINTER="$pointer" "$@" <&3 3<&- 9<&-
 ) &
 child=$!
@@ -57,9 +63,10 @@ while :; do
     kill -0 "$child" 2> /dev/null || break
 done
 
-if ((interrupted)); then
-    message="interrupted (ctrl+c): the run stopped, its later phases did not run"
-    echo "dot: $message" >&2
+if [[ -n $interrupted ]]; then
+    message="interrupted ($interrupted): the run stopped, its later phases did not run"
+    # a closed terminal takes no message
+    echo "dot: $message" >&2 || true
     logger -t dot -- "$message" 2> /dev/null || true
     run=$(cat "$pointer")
     if [[ -n $run && -f $run ]]; then

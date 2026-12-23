@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.Commons
+import qs.Ui
 import "plugins/bar"
 import "plugins/background"
 import "plugins/osd"
@@ -179,8 +180,9 @@ ShellRoot {
   Background { id: background }
   DesktopWidgets { mainScreenName: shell.mainScreenName; shellHost: shell; wallpaper: background.displayedBackground; wallpaperChanging: background.incomingBackground !== "" }
   Osd {}
-  Clipboard {}
-  AppSearch { appLibrary: shell.appLibrary }
+  ScrimLayer {}
+  Clipboard { id: clipboard }
+  AppSearch { appLibrary: shell.appLibrary; onClipboardRequested: clipboard.open() }
   PowerMenu {}
   Overview {}
   Settings {}

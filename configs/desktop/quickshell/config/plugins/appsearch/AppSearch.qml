@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 import "../../services"
@@ -14,6 +13,10 @@ Item {
   id: root
 
   property AppLibrary appLibrary: null
+
+  // ":" typed: the clipboard opens in the launcher's place, which its claim closes
+  signal clipboardRequested()
+
   property bool opened: false
   property string filterText: ""
   // the mode prefix openWith started on: ESC clears back to it, then closes
@@ -307,8 +310,7 @@ Item {
 
   function setFilter(text) {
     if (text === ":") {
-      root.close()
-      Quickshell.execDetached(Paths.ipcCall("clipboard", "open"))
+      root.clipboardRequested()
       return
     }
 
@@ -538,21 +540,15 @@ Item {
 
     FilterListKeys {
       id: listKeys
-      cursor: listCursor
+      cursor: resultList.cursor
       index: root.selectedIndex
       filter: root.filterText
       onEscaped: root.escClears ? root.setFilter(root.homeText) : root.close()
-      onStepped: function (delta) { root.selectAt(listCursor.step(root.selectedIndex, delta)) }
+      onStepped: function (delta) { root.selectAt(resultList.cursor.step(root.selectedIndex, delta)) }
       onJumped: function (index) { root.selectAt(index) }
       onActivated: function (modifiers) { root.activateAt(root.selectedIndex, (modifiers & Qt.ShiftModifier) !== 0) }
       onFilterCleared: root.setFilter(root.homeText)
       onFilterEdited: function (text) { root.setFilter(text) }
-    }
-
-    ListCursor {
-      id: listCursor
-      list: resultList
-      rowHeight: root.rowHeight
     }
 
     PointerMoveGate {
@@ -567,17 +563,13 @@ Item {
       anchors.top: parent.top
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.rightMargin: resultBar.gutter
+      anchors.rightMargin: gutter
       height: pageRows * rowPitch - spacing
-      clip: true
+      rowHeight: root.rowHeight
       model: ScriptModel {
         values: root.rows
         objectProp: "key"
       }
-      spacing: Style.spacing.xs
-      boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ListScrollBar { id: resultBar; list: resultList }
-      fade: resultFade
 
       delegate: CursorFill {
         id: rowDelegate
@@ -597,15 +589,12 @@ Item {
           anchors.rightMargin: Style.spacing.md
           spacing: Style.spacing.md
 
-          Label {
+          CursorMark {
             id: cursorMark
             anchors.verticalCenter: parent.verticalCenter
             width: Style.spacing.md
-            text: rowDelegate.selected ? ">" : ""
-            color: Colors.accentText
+            shown: rowDelegate.selected
             horizontalAlignment: Text.AlignHCenter
-            layer.enabled: rowDelegate.selected && Style.fx.glow > 0
-            layer.effect: Glow {}
           }
 
           Item {
@@ -637,6 +626,8 @@ Item {
 
           Column {
             anchors.verticalCenter: parent.verticalCenter
+            // a hidden description keeps its line: the name alone is centered on the icon
+            anchors.verticalCenterOffset: sub.visible ? sub.height * (1 - sub.opacity) / 2 : 0
             width: parent.width - root.iconSize - cursorMark.width - keysLabel.width - parent.spacing * 3
 
             Label {
@@ -644,13 +635,14 @@ Item {
               textFormat: Text.StyledText
               text: rowDelegate.modelData.kind === "app"
                 ? AppSearch.highlight(rowDelegate.modelData.name, root.modeQuery,
-                    String(rowDelegate.selected ? Colors.textOnFill(Colors.accent2Text, Colors.menu.selectedBackground) : Colors.accent2Text))
+                    String(Colors.textOnRow(Colors.accent2Text, rowDelegate.selected)))
                 : AppSearch.escapeHtml(rowDelegate.modelData.name)
               color: rowDelegate.selected ? Colors.menu.selectedText : Colors.menu.text
               elide: Text.ElideRight
             }
 
             Label {
+              id: sub
               width: parent.width
               visible: text.length > 0
               text: rowDelegate.modelData.sub
@@ -695,11 +687,6 @@ Item {
           : root.mode === "keys" && root.bindsState === "error" ? "> HYPRCTL BINDS FAILED"
           : root.modeQuery ? "> NO MATCH" : root.modeEmpty[root.mode]
       }
-    }
-
-    ListFade {
-      id: resultFade
-      list: resultList
     }
   }
 }

@@ -5,14 +5,14 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [build guarded flag rows-out argv-words]
 use usage.nu [counted die command-table words-misuse]
-use modules.nu [modules-discover modules-graph modules-packages modules-known]
+use modules.nu [modules-graph modules-packages modules-known modules-discover]
 use pipeline.nu [pipeline-load pipeline-plan]
 use ledger.nu [packages-convergence]
 use migrate.nu [migrations-pending]
 use preserve.nu [preserve-report]
 use doctor.nu [doctor-run doctor-checks]
 use state.nu [admin ADMIN_GROUP]
-use platform.nu [PLATFORM_TARGET platform-target]
+use platform.nu [PLATFORM_TARGET platform-target platform-load]
 use options.nu [option-target-parse option-value-parse]
 use set.nu [options-list option-target-check option-write option-apply platform-list platform-write platform-apply]
 use run.nu [plan-print theme-plan log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
@@ -71,14 +71,16 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
     let failed = guarded plan --read-only {
         # read before pipeline-load switches DOT_LAYER: the pending list lives in the user's state
         let waiting = pending-read
+        # once for both layers: after an edit it rereads every module
+        let found = modules-discover $REPO (platform-load $REPO).groups
         # the package reports need nothing the plan decides, so both run in jobs beside it
         let other = if $system { "user" } else { "system" }
 
         job spawn {
-            try { {report: (packages-report (pipeline-load $REPO $other))} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OTHER_TAG
+            try { {report: (packages-report (pipeline-load $REPO $other --found $found))} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OTHER_TAG
         } | ignore
 
-        let planned_ctx = pipeline-load $REPO $layer
+        let planned_ctx = pipeline-load $REPO $layer --found $found
 
         job spawn {
             try { {report: (packages-report $planned_ctx)} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OWN_TAG
@@ -232,8 +234,8 @@ def "main set" [
     if ($value | length) > 1 { die --misuse "dot set <module>.<option> <value>: one value, quote a list" }
     if $default and $given { die --misuse "dot set --default takes no value" }
     let cell = if $target == null { null } else { platform-target $target }
-    # every module whatever the groups, as pipeline-load's ids; discovering them spares the detect hooks
-    let whole = $target == $PLATFORM_TARGET or ($target != null and $cell == null and $target in (modules-discover $REPO [] | get id))
+    # option-target-check has no spec for a whole module or the platform
+    let whole = $target != null and $spec == null
     if $whole and ($default or $given) { die --misuse $"dot set ($target).<key> <value>, or --default" }
     let write = $target != null and ($default or $given)
     # re-execs this command under the run lock, which inherits the environment: nothing below may change it before

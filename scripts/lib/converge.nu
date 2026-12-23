@@ -222,7 +222,9 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
     let wanted = (fold-merges $decls) | each {|d|
         let obs = $seen.paths | get --optional $d.target
         if $obs.hash? == $UNREADABLE { return (action $id unreadable $d.target $UNREADABLE_REASON $d null null) }
-        let then_failed = ($d.then | is-not-empty) and ((prev-of $prev $d.kind $d.target).then_failed? | default false)
+        # a unit file's failed daemon-reload is owed without any --then
+        let unfinished = (prev-of $prev $d.kind $d.target).then_failed? | default false
+        let then_failed = ($d.then | is-not-empty) and $unfinished
 
         match $d.kind {
             "file" => {
@@ -236,11 +238,12 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 let c = file-classify $obs $want $rec $d.generated (link-stale $obs $d.target $repo) $force $d.mode
                 let before = match $obs.type { "" => null, "symlink" => $obs.link, _ => $obs.hash }
 
+                let c = if $c.kind == "skip" and $unfinished { {kind: record, reason: "its --then or daemon-reload failed last time", preserve: false} } else { $c }
                 action $id $c.kind $d.target $c.reason (if $c.preserve { $d | insert preserve true } else { $d }) $before $want
             }
             "link" => {
                 if $obs.type == symlink and $obs.link == $d.source {
-                    action $id skip $d.target "" $d $obs.link $d.source
+                    action $id (if $unfinished { "record" } else { "skip" }) $d.target (if $unfinished { "its --then or daemon-reload failed last time" } else { "" }) $d $obs.link $d.source
                 } else if $obs.type == "" or (link-stale $obs $d.target $repo) {
                     action $id create $d.target "missing" $d $obs.link $d.source
                 } else if $obs.type == file and ($d.source | path exists) and $obs.hash == (open --raw $d.source | hash sha256) {
@@ -675,7 +678,15 @@ export def state-write [id: string, verb: string, input: string, actions: list<r
             # a removal runs the --then of the file it removes, which only this record still knows
             | if $a.decl.kind in [file link] and ($a.decl.then? | default [] | is-not-empty) { insert then $a.decl.then } else { $in }
         } else {
-            $before
+            # the first write of a file dot took over landed, only its --then failed: this record alone knows the original
+            let taken = $outcomes | where {|o| $o.target == $a.target and ($o.aside? | default null) != null } | get --optional 0
+
+            if $before != null or $taken == null { $before } else {
+                {
+                    kind: $a.decl.kind, target: $a.target, hash: $taken.hash, mode: $a.decl.mode?, generated: ($a.decl.generated? | default false)
+                    source: $a.decl.source, state: null, aside: $taken.aside, at: $taken.at, then: $a.decl.then, then_failed: true
+                }
+            }
         }
     } | compact
 

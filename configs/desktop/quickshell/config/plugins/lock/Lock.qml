@@ -501,7 +501,8 @@ Item {
           Hero {
             anchors.horizontalCenter: parent.horizontalCenter
             value: root.clockText
-            size: Style.font.hero * 2
+            // ten digits and slashes, each about 0.6 of the size wide: a portrait screen caps it
+            size: Math.min(Style.font.hero * 2, Math.floor(surface.width / 7))
             color: Colors.textOnOverlay(Colors.accentText)
             live: true
           }
@@ -543,6 +544,8 @@ Item {
               running: root.locked && pwField.activeFocus
               accent: root.authError ? Colors.urgent : Colors.accent
               glyphColor: Colors.textOnOverlay(root.authError ? Colors.urgentText : Colors.accentText)
+              textColor: Colors.textOnOverlay(Colors.foreground)
+              placeholderColor: Colors.textOnOverlay(root.authError ? Colors.urgentText : Colors.textDim)
             }
 
             TextField {
@@ -602,6 +605,8 @@ Item {
 
           KeyHints {
             anchors.horizontalCenter: parent.horizontalCenter
+            keyColor: Colors.textOnOverlay(Colors.accentText)
+            textColor: Colors.textOnOverlay(Colors.textDim)
             hints: (root.keyMode || pwField.text.length > 0 ? [["ENTER", "unlock"]] : [["TYPE", "password"]])
               .concat(root.keyDevice !== "" && !root.keyMode ? [["CTRL+K", "security key"]] : [])
               .concat(root.keyMode ? [["ESC", "password"]] : pwField.text.length > 0 ? [["ESC", "clear"]]

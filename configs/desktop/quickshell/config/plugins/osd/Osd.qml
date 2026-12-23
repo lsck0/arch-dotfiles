@@ -266,7 +266,7 @@ Item {
             height: Math.max(Style.space(6), Style.spacing.xs)
             segments: 20
             value: root.maxValue > 0 ? root.value / root.maxValue : 0
-            color: Colors.accent
+            color: Colors.popups.text
           }
 
           Label {

@@ -341,6 +341,30 @@ return {
                 },
             }
 
+            dap.adapters.mix_task = {
+                type = "executable",
+                command = vim.fn.stdpath("data") .. "/mason/bin/elixir-ls-debugger",
+            }
+            dap.configurations.elixir = {
+                {
+                    name = "mix test",
+                    type = "mix_task",
+                    request = "launch",
+                    task = "test",
+                    taskArgs = { "--trace" },
+                    startApps = true,
+                    projectDir = "${workspaceFolder}",
+                    requireFiles = { "test/**/test_helper.exs", "test/**/*_test.exs" },
+                },
+                {
+                    name = "mix run",
+                    type = "mix_task",
+                    request = "launch",
+                    task = "run",
+                    projectDir = "${workspaceFolder}",
+                },
+            }
+
             local js_debug_server = vim.fn.stdpath("data")
                 .. "/mason/packages/js-debug-adapter/js-debug/src/dapDebugServer.js"
             dap.adapters["pwa-node"] = {
@@ -352,6 +376,7 @@ return {
 
             -- the types .vscode/launch.json names; js-debug serves node only under its own pwa-node type
             dap.adapters.debugpy = dap.adapters.python
+            dap.adapters.lldb = dap.adapters.codelldb
             dap.adapters.node = vim.tbl_extend("force", dap.adapters["pwa-node"], {
                 enrich_config = function(config, on_config)
                     on_config(vim.tbl_extend("force", config, { type = "pwa-node" }))

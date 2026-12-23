@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import Quickshell
 import Quickshell.Io
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 import "ClipboardHistory.js" as ClipboardHistory
@@ -102,8 +101,17 @@ Item {
 
   function gpgFailed(step, error) {
     if (!root.gpgCurrent()) return
+    if (root.gpgShow()) root.gpgError = "gpg " + step + ": " + error
+  }
+
+  // back on screen after gpg, unless another overlay opened meanwhile: that one stays
+  function gpgShow() {
+    if (root.gpgHidden && Overlays.scrim !== null) {
+      root.close()
+      return false
+    }
     root.gpgHidden = false
-    root.gpgError = "gpg " + step + ": " + error
+    return true
   }
 
   // release the keyboard and unmap while gpg runs, so pinentry is not drawn under the card
@@ -261,11 +269,14 @@ Item {
       "clipboard-sweep", root.imagesDir].concat(root.imagePaths()))
   }
 
+  // the entry DEL armed: a capture arriving before the answer moves the rows
+  property var forgetTarget: null
+
   ConfirmArm {
     id: destructiveArm
     onConfirmed: function(action) {
       if (action === "clear") root.confirmClearHistory()
-      else root.removeDisplayIndex(root.selectedIndex)
+      else root.removeEntry(root.forgetTarget)
     }
   }
 
@@ -274,12 +285,12 @@ Item {
     root.cursorActive = false
   }
 
-  function removeDisplayIndex(index) {
-    if (index < 0 || index >= displayModel.count) return
+  function removeEntry(entry) {
+    const index = root.history.indexOf(entry)
+    if (index < 0) return
 
-    var row = displayModel.get(index)
-    var imagePath = row.entryType === "image" ? row.path : ""
-    root.history = ClipboardHistory.removeEntryAt(root.history, row.historyIndex)
+    var imagePath = entry.type === "image" ? entry.path : ""
+    root.history = ClipboardHistory.removeEntryAt(root.history, index)
     root.saveHistory()
     root.dropImageFile(imagePath)
 
@@ -315,7 +326,7 @@ Item {
 
   function select(delta) {
     if (displayModel.count === 0) return
-    root.selectAbsolute(!root.cursorActive ? (delta < 0 ? displayModel.count - 1 : 0) : listCursor.step(root.selectedIndex, delta))
+    root.selectAbsolute(!root.cursorActive ? (delta < 0 ? displayModel.count - 1 : 0) : resultList.cursor.step(root.selectedIndex, delta))
   }
 
   function selectAbsolute(index) {
@@ -335,7 +346,7 @@ Item {
   }
 
   function selectFromPointer(index, item, mouse) {
-    if (!pointerGate.moved(item, mouse)) return
+    if (!pointerGate.moved(item, mouse) || root.armedAction) return
     root.cursorActive = true
     root.selectedIndex = index
   }
@@ -387,8 +398,7 @@ Item {
     id: gpgEncryptProc
     onParsed: function (data) {
       if (!root.gpgCurrent()) return
-      root.gpgHidden = false
-      if (!data.ok) { root.gpgError = data.error; return }
+      if (!data.ok) { root.gpgError = data.error; root.gpgShow(); return }
       var plain = root.gpgText
       root.close()
       root.copyText(data.armored + "\n")
@@ -403,8 +413,7 @@ Item {
     // gpg.nu answers one JSON line: parsed per line, no collector keeps the plaintext after the window closes
     streaming: true
     onParsed: function (data) {
-      if (!root.gpgCurrent()) return
-      root.gpgHidden = false
+      if (!root.gpgCurrent() || !root.gpgShow()) return
       if (!data.ok) { root.gpgError = data.error; return }
       root.gpgResult = { plaintext: String(data.plaintext || "").replace(/\n+$/, ""), signature: data.signature }
     }
@@ -516,45 +525,30 @@ Item {
   readonly property int watchStableMs: 10000
   readonly property int watchFailuresLogged: 5
 
-  function watchRetry(proc, timer, type) {
-    var quick = proc.startedMs === 0 || Date.now() - proc.startedMs < root.watchStableMs
-    proc.startedMs = 0
-    proc.failures = quick ? proc.failures + 1 : 0
-    if (proc.failures === root.watchFailuresLogged)
-      console.warn("clipboard: wl-paste --watch for " + type + " keeps exiting at once, retrying with backoff")
-    timer.interval = root.watchRetryDelaysMs[Math.min(Math.max(0, proc.failures - 1), root.watchRetryDelaysMs.length - 1)]
-    timer.restart()
-  }
-
-  Process {
-    id: textWatchProc
+  component ClipboardWatch: Process {
+    id: watch
+    required property string type
     property real startedMs: 0
     property int failures: 0
-    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", root.pluginDir + "/capture.nu", "text"]
-    onStarted: startedMs = Date.now()
-    onExited: root.watchRetry(textWatchProc, textWatchRetry, "text")
+    property Timer retry: Timer { onTriggered: if (!watch.running) watch.running = true }
+
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", type, "--watch", root.pluginDir + "/capture.nu", type]
     stdout: SplitParser { onRead: function(data) { root.addClipboardJson(data) } }
-  }
-
-  Timer {
-    id: textWatchRetry
-    onTriggered: if (!textWatchProc.running) textWatchProc.running = true
-  }
-
-  Process {
-    id: imageWatchProc
-    property real startedMs: 0
-    property int failures: 0
-    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "image/png", "--watch", root.pluginDir + "/capture.nu", "image/png"]
     onStarted: startedMs = Date.now()
-    onExited: root.watchRetry(imageWatchProc, imageWatchRetry, "image/png")
-    stdout: SplitParser { onRead: function(data) { root.addClipboardJson(data) } }
+
+    onExited: {
+      const quick = startedMs === 0 || Date.now() - startedMs < root.watchStableMs
+      startedMs = 0
+      failures = quick ? failures + 1 : 0
+      if (failures === root.watchFailuresLogged)
+        console.warn("clipboard: wl-paste --watch for " + type + " keeps exiting at once, retrying with backoff")
+      retry.interval = root.watchRetryDelaysMs[Math.min(Math.max(0, failures - 1), root.watchRetryDelaysMs.length - 1)]
+      retry.restart()
+    }
   }
 
-  Timer {
-    id: imageWatchRetry
-    onTriggered: if (!imageWatchProc.running) imageWatchProc.running = true
-  }
+  ClipboardWatch { id: textWatchProc; type: "text" }
+  ClipboardWatch { id: imageWatchProc; type: "image/png" }
 
   IpcHandler {
     target: "clipboard"
@@ -571,6 +565,7 @@ Item {
     suffix: "[" + displayModel.count + (displayModel.count < root.history.length ? "/" + root.history.length : "") + "]"
     prompt: true
     query: root.armedAction ? "" : root.filterText
+    placeholderColor: root.armedAction ? Colors.warnText : Colors.textDim
     placeholder: root.armedAction === "clear" ? "clear history?" : root.armedAction === "forget" ? "forget entry?" : "search clipboard"
     hints: root.armedAction ? [["Y/ENTER", root.armedAction], ["N/ESC", "keep"]]
       : root.gpgMode === "encrypt" && root.gpgKeys.length > 0 ? [["^/v", "key"], ["SPACE", "pick"], ["ENTER", "encrypt"], ["ESC", "back"]]
@@ -602,8 +597,11 @@ Item {
       }
       if (event.key === Qt.Key_Delete) {
         const clear = (event.modifiers & Qt.ShiftModifier) !== 0
-        if (!event.isAutoRepeat && (clear ? root.history.length > 0 : root.rowAt(root.selectedIndex)))
+        const row = root.rowAt(root.selectedIndex)
+        if (!event.isAutoRepeat && (clear ? root.history.length > 0 : row)) {
+          root.forgetTarget = clear ? null : root.rowEntry(row)
           destructiveArm.arm(clear ? "clear" : "forget")
+        }
         event.accepted = true
         return
       }
@@ -612,7 +610,7 @@ Item {
 
     FilterListKeys {
       id: listKeys
-      cursor: listCursor
+      cursor: resultList.cursor
       index: root.selectedIndex
       filter: root.filterText
       onEscaped: root.filterText ? root.setFilter("") : root.close()
@@ -638,22 +636,12 @@ Item {
           height: parent.height
           clip: true
 
-          ListCursor {
-            id: listCursor
-            list: resultList
-            rowHeight: root.rowHeight
-          }
-
           FadedList {
             id: resultList
             anchors.fill: parent
             anchors.rightMargin: root.contentMargin
             model: displayModel
-            clip: true
-            spacing: Style.spacing.xs
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ListScrollBar { list: resultList }
-            fade: resultFade
+            rowHeight: root.rowHeight
 
             delegate: CursorFill {
               id: rowDelegate
@@ -676,15 +664,11 @@ Item {
                 anchors.bottomMargin: Style.spacing.sm
                 spacing: Style.spacing.md
 
-                Label {
+                CursorMark {
                   id: reticle
                   anchors.verticalCenter: parent.verticalCenter
-                  width: Style.space(12)
-                  text: rowDelegate.hasCursor ? ">" : ""
-                  color: Colors.accentText
+                  shown: rowDelegate.hasCursor
                   horizontalAlignment: Text.AlignHCenter
-                  layer.enabled: rowDelegate.hasCursor && Style.fx.glow > 0
-                  layer.effect: Glow {}
                 }
 
                 Image {
@@ -734,11 +718,6 @@ Item {
               glyphSize: Style.font.displayLarge
               text: root.filterText ? "> NO MATCH" : "> NO CLIPBOARD ENTRIES"
             }
-          }
-
-          ListFade {
-            id: resultFade
-            list: resultList
           }
         }
 
@@ -815,12 +794,8 @@ Item {
               FadedList {
                 id: plainList
                 anchors.fill: parent
-                anchors.rightMargin: plainBar.gutter
+                anchors.rightMargin: gutter
                 model: root.gpgResult ? 1 : 0
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ListScrollBar { id: plainBar; list: plainList }
-                fade: plainFade
 
                 delegate: Label {
                   width: ListView.view.width
@@ -829,11 +804,6 @@ Item {
                   wrapMode: Text.WrapAnywhere
                   onTextChanged: plainList.positionViewAtBeginning()
                 }
-              }
-
-              ListFade {
-                id: plainFade
-                list: plainList
               }
             }
 
@@ -845,13 +815,8 @@ Item {
               FadedList {
                 id: keyList
                 anchors.fill: parent
-                anchors.rightMargin: keyBar.gutter
+                anchors.rightMargin: gutter
                 model: root.gpgKeys
-                clip: true
-                spacing: Style.spacing.xs
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ListScrollBar { id: keyBar; list: keyList }
-                fade: keyFade
                 currentIndex: root.gpgKeyIndex
                 onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
 
@@ -888,11 +853,6 @@ Item {
                     }
                   }
                 }
-              }
-
-              ListFade {
-                id: keyFade
-                list: keyList
               }
             }
           }

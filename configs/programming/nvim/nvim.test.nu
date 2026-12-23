@@ -15,7 +15,8 @@ const SESSION_LUA = path self test/session.lua
 const EVAL_WAIT_MAX = 20sec
 # a start without plugins takes well under a second; the key wait it guards against never returns
 const CLONE_FAIL_WAIT_MAX = 5sec
-const SESSION_WAIT_MAX = 30sec
+# only a hang guard: the session and the servers it starts take 2 s alone, and over 30 s beside the whole lint
+const SESSION_WAIT_MAX = 2min
 const DRAIN_WAIT_MS = 5000
 const PUSH_WAIT_MS = 10000
 const TEST_TIME_MAX = 10sec

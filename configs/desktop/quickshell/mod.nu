@@ -234,7 +234,7 @@ export def link [cfg: record] {
 
     [
         # in place: quickshell's watcher follows the inode; a new type file, changed library script or renamed inline
-        # component needs a restart, which only Luca starts
+        # component needs a restart, which only I start
         ($files | each {|f|
             let dest = $dir | path join $f.name
             let src = "config" | path join $f.name

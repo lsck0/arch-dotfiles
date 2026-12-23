@@ -32,35 +32,28 @@ BarWidget {
 
   implicitWidth: button.implicitWidth
 
+  // the entry named so, by its name, its id or the last part of a reverse-dns id
   function findEntry(name) {
-    var want = String(name || "").trim().toLowerCase()
-    if (!want) return null
-    var list = DesktopEntries.applications.values || []
+    const want = name.toLowerCase()
 
-    for (let i = 0; i < list.length; i++) {
-      let e = list[i]
-      if (!e) continue
-      let id = String(e.id || "").toLowerCase()
-      let nm = String(e.name || "").toLowerCase()
-      if (nm === want || id === want) return e
-      let tail = id.indexOf(".") >= 0 ? id.substring(id.lastIndexOf(".") + 1) : id
-      if (tail === want) return e
-    }
-
-    return null
+    return DesktopEntries.applications.values.find(entry => {
+      const id = String(entry.id || "").toLowerCase()
+      return String(entry.name || "").toLowerCase() === want || id === want || id.split(".").pop() === want
+    })
   }
 
   // as a popup opens: a running window of the app comes forward, its desktop entry launches only when none runs
   function openEntry(entry) {
     if (!entry || !root.service) return
     var launch = []
-    var candidates = [entry.appIcon, entry.app]
 
-    for (let i = 0; launch.length === 0 && i < candidates.length; i++) {
-      let id = String(candidates[i] || "").trim()
+    for (const candidate of [entry.appIcon, entry.app]) {
+      const id = String(candidate || "").trim()
       if (!id) continue
-      let de = DesktopEntries.byId(id) || DesktopEntries.heuristicLookup(id) || root.findEntry(id)
-      if (de) launch = ["gtk-launch", de.id + ".desktop"]
+      const found = DesktopEntries.byId(id) || DesktopEntries.heuristicLookup(id) || root.findEntry(id)
+      if (!found) continue
+      launch = ["gtk-launch", found.id + ".desktop"]
+      break
     }
 
     root.service.openEntry(entry, launch)

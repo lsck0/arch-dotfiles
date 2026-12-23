@@ -32,7 +32,7 @@ def idle-theme [r: record]: nothing -> record {
     [
         (do $pair normal $r.fg $r.bg) (do $pair keyword $r.keyword $r.bg) (do $pair builtin $r.builtin $r.bg)
         (do $pair comment $r.comment $r.bg) (do $pair string $r.string $r.bg) (do $pair definition $r.function $r.bg)
-        (do $pair hilite $r.fg $r.selection) (do $pair hit $r.search_current_text $r.search)
+        (do $pair hilite $r.fg $r.selection) (do $pair hit $r.fg $r.search)
         (do $pair error $r.bg $r.error) (do $pair stdin $r.fg $r.bg) (do $pair stdout $r.info $r.bg)
         (do $pair stderr $r.error $r.bg) (do $pair console $r.comment $r.bg) (do $pair break $r.fg $r.current)
         (do $pair context $r.fg $r.surface) (do $pair linenumber $r.line_number $r.bg)

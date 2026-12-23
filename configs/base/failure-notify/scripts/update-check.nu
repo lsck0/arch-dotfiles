@@ -2,7 +2,7 @@
 
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [notify notify-on-change]
-use ($REPO | path join scripts lib state.nu) [xdg]
+use ($REPO | path join scripts lib state.nu) [xdg file-lines save-atomic]
 
 const EXIT_NO_UPDATES = 2
 
@@ -23,8 +23,18 @@ def main []: nothing -> nothing {
         ^arch-audit --upgradable --quiet | complete
     }
 
-    if $audit.exit_code != 0 { print --stderr "update-check: arch-audit failed" }
-    let advisories = if $audit.exit_code == 0 { $audit.stdout | lines | where $it != "" } else { [] }
+    let audited = $state | path join advisories
+
+    # a failed audit keeps the last one's advisories for what is still to update: neither it nor the recovery is news
+    let advisories = if $audit.exit_code == 0 {
+        let found = $audit.stdout | lines | where $it != ""
+        $found | str join "\n" | save-atomic $audited
+        $found
+    } else {
+        print --stderr "update-check: arch-audit failed, using its last answer"
+        let pending = $updates | each { split row " " | first }
+        file-lines $audited | where {|a| ($a | split row --regex '[<>=]' | first) in $pending }
+    }
 
     let digest = $updates ++ ["--"] ++ $advisories | str join "\n" | hash sha256
 

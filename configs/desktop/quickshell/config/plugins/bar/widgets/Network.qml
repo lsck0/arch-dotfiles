@@ -85,18 +85,16 @@ BarWidget {
   readonly property bool offlineModeOn: route === "offline"
   readonly property bool portalOpen: toggleOn("portal")
 
-  property bool detailsConnected: false
-  property string connectivity: "unknown"
-  readonly property bool reallyOnline: connectivity === "full" || (detailsConnected && connectivity === "unknown")
+  // network-details.nu's answer; offline it leaves the device's keys out, which take the values here
+  readonly property var detailsEmpty: ({ connected: false, connectivity: "unknown", device: "", connection: "", ip4: "", mac: "" })
+  property var details: detailsEmpty
+  readonly property string connectivity: details.connectivity
   // limited, behind a portal or offline without the offline route chosen: warn in the bar and the panel
   readonly property bool trouble: !offlineModeOn && ["limited", "portal", "none"].includes(connectivity)
-  property string detailsDevice: ""
-  property string detailsConnection: ""
-  property string detailsIp4: ""
-  property string detailsMac: ""
-  property int detailsRxKbps: 0
-  property int detailsTxKbps: 0
 
+  // throughput in KiB a second
+  property int rxRate: 0
+  property int txRate: 0
   property var rxHist: []
   property var txHist: []
 
@@ -198,15 +196,7 @@ BarWidget {
     return "\u{f00af}"
   }
 
-  // rateSample counts KiB a second
   function speedText(kibPerSecond) { return Util.bytes(kibPerSecond * 1024) + "/s" }
-
-  function ratesPush(rxKbps, txKbps) {
-    detailsRxKbps = rxKbps
-    detailsTxKbps = txKbps
-    rxHist = Util.historyPush(rxHist, rxKbps)
-    txHist = Util.historyPush(txHist, txKbps)
-  }
 
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
@@ -313,14 +303,7 @@ BarWidget {
   JsonProcess {
     id: detailsProc
     command: [Paths.barWidget("network-details.nu")]
-    onParsed: function(d) {
-      root.detailsConnected = !!d.connected
-      root.connectivity = d.connectivity || "unknown"
-      root.detailsDevice = d.device || ""
-      root.detailsConnection = d.connection || ""
-      root.detailsIp4 = d.ip4 || ""
-      root.detailsMac = d.mac || ""
-    }
+    onParsed: function(data) { root.details = Object.assign({}, root.detailsEmpty, data) }
   }
 
   JsonProcess {
@@ -405,17 +388,19 @@ BarWidget {
   readonly property int netDevTxField: 8
 
   function rateSample(text) {
-    var prefix = root.detailsDevice + ":"
+    var prefix = root.details.device + ":"
     var line = text.split("\n").find(l => l.trim().startsWith(prefix))
     if (!line) return
     var fields = line.trim().slice(prefix.length).trim().split(/\s+/)
-    var next = { device: root.detailsDevice, rx: Number(fields[0]), tx: Number(fields[root.netDevTxField]), ms: Date.now() }
+    var next = { device: root.details.device, rx: Number(fields[0]), tx: Number(fields[root.netDevTxField]), ms: Date.now() }
     var last = root.rateLast
     root.rateLast = next
     if (!last || last.device !== next.device || next.ms <= last.ms) return
     var seconds = (next.ms - last.ms) / 1000
-    root.ratesPush(Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024)),
-      Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024)))
+    root.rxRate = Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024))
+    root.txRate = Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024))
+    root.rxHist = Util.historyPush(root.rxHist, root.rxRate)
+    root.txHist = Util.historyPush(root.txHist, root.txRate)
   }
 
   FileView {
@@ -428,20 +413,20 @@ BarWidget {
 
   Timer {
     interval: root.rxHist.length > 0 ? root.rateSampleMs : root.rateFirstSampleMs
-    running: panel.visible && root.detailsDevice !== ""
+    running: panel.visible && root.details.device !== ""
     repeat: true
     triggeredOnStart: true
     onTriggered: netDev.reload()
   }
 
-  readonly property bool onEthernet: detailsDevice.indexOf("en") === 0 || detailsDevice.indexOf("eth") === 0
+  readonly property bool onEthernet: details.device.indexOf("en") === 0 || details.device.indexOf("eth") === 0
 
   readonly property string statusIcon: {
     if (offlineModeOn) return "\u{f072}"
     // tor has its own glyph (md-incognito): the accent alone does not tell it from a vpn
     if (route === "tor") return "\u{f05f9}"
     if (vpnOn) return "\u{f023}"
-    if (!detailsConnected || connectivity === "none") return "\u{f0319}"
+    if (!details.connected || connectivity === "none") return "\u{f0319}"
     if (connectivity === "limited" || connectivity === "portal") return "\u{f071}"
 
     return onEthernet ? "\u{f0318}" : "\u{f1eb}"
@@ -453,7 +438,7 @@ BarWidget {
     case "limited": return "no internet"
     case "portal": return "captive portal"
     case "none": return "offline"
-    default: return root.detailsConnected ? "online" : "unknown"
+    default: return root.details.connected ? "online" : "unknown"
     }
   }
 
@@ -484,12 +469,12 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.xs
 
-      PanelSectionHeader { visible: root.detailsConnected; text: "Details" }
+      PanelSectionHeader { visible: root.details.connected; text: "Details" }
 
       Column {
         width: content.width
         spacing: Style.spacing.xs
-        visible: root.detailsConnected
+        visible: root.details.connected
 
         StatRow {
           label: "Status"
@@ -499,30 +484,30 @@ BarWidget {
 
         StatRow {
           label: "Device"
-          value: root.detailsDevice + (root.detailsConnection ? " (" + root.detailsConnection + ")" : "")
+          value: root.details.device + (root.details.connection ? " (" + root.details.connection + ")" : "")
           valueElide: Text.ElideLeft
         }
 
-        StatRow { label: "IP"; value: root.detailsIp4 || "--" }
-        StatRow { label: "MAC"; value: root.detailsMac || "--" }
+        StatRow { label: "IP"; value: root.details.ip4 || "--" }
+        StatRow { label: "MAC"; value: root.details.mac || "--" }
       }
 
-      PanelSeparator { visible: root.detailsConnected }
-      PanelSectionHeader { visible: root.detailsConnected; text: "Throughput" }
+      PanelSeparator { visible: root.details.connected }
+      PanelSectionHeader { visible: root.details.connected; text: "Throughput" }
 
       Column {
-        visible: root.detailsConnected
+        visible: root.details.connected
         width: content.width
         spacing: Style.spacing.xs
 
-        StatRow { label: "rx"; value: root.speedText(root.detailsRxKbps) }
+        StatRow { label: "rx"; value: root.speedText(root.rxRate) }
         Sparkline { width: parent.width; height: Style.space(30); values: root.rxHist }
 
-        StatRow { label: "tx"; value: root.speedText(root.detailsTxKbps) }
+        StatRow { label: "tx"; value: root.speedText(root.txRate) }
         Sparkline { width: parent.width; height: Style.space(30); values: root.txHist; color: Colors.menu.text }
       }
 
-      PanelSeparator { visible: root.detailsConnected && root.wifiOn }
+      PanelSeparator { visible: root.details.connected && root.wifiOn }
       // with the radio off there is nothing to list: the RADIOS section turns it on
       PanelSectionHeader { visible: root.wifiOn; text: "Wi-Fi networks" }
 
@@ -851,10 +836,10 @@ BarWidget {
       }
 
       ToggleRow {
-        visible: root.detailsConnected && !root.onEthernet
+        visible: root.details.connected && !root.onEthernet
         label: "Share Wi-Fi (QR)"
         glyph: "\u{f0432}"
-        onActivated: root.summon("panel.wifiqr", JSON.stringify({ iface: root.detailsDevice }))
+        onActivated: root.summon("panel.wifiqr", JSON.stringify({ iface: root.details.device }))
       }
     }
   }

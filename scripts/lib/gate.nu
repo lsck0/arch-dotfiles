@@ -22,6 +22,8 @@ const WALK_EXCLUDE = "configs/core/wallust/config/templates/"
 const SUBMODULE = "configs/secrets"
 const QMLLINT = "/usr/lib/qt6/bin/qmllint"
 const QML_DIR = "/usr/lib/qt6/qml"
+# one qmllint works through its files on one core, but every further process loads the imported modules again
+const QMLLINT_CHUNK = 25
 const PALETTE_NU = "configs/core/wallust/scripts/palette.nu"
 const PALETTE_JS = "configs/desktop/quickshell/config/Commons/Palette.js"
 const PALETTE_THEMES = [ayu-dark gruvbox-light]
@@ -197,7 +199,7 @@ const ENGINE_INTERNAL = [
 ]
 
 def lint-engine-imports []: nothing -> list<string> {
-    glob $"($REPO)/configs/**/mod.nu" --exclude $SECRETS_DATA | each {|f|
+    mod-files | each {|f|
         open --raw $f | lines | enumerate | each {|l|
             let used = $l.item | parse --regex '^\s*(?:export )?use (?<file>[a-z0-9-]+\.nu)\b' | get --optional 0.file
             if $used != null and $used in $ENGINE_INTERNAL {
@@ -406,10 +408,10 @@ def lint-patterns [files: list<path>, patterns: table]: nothing -> list<string> 
 
 # A shebang script runs directly, so it needs its executable bit in git; untracked ones count too.
 def lint-exec-bits []: nothing -> list<string> {
-    tracked-files $REPO --untracked | uniq
-    | where {|f| let p = $REPO | path join $f; ($p | path type) == file and (open --raw $p | into binary | bytes at 0..1) == 0x[2321] }
-    | where {|f| not (succeeds test -x ($REPO | path join $f)) }
-    | each { $"($in): has a shebang but is not executable, chmod +x it" }
+    let scripts = tracked-files $REPO --untracked | uniq | each {|f| $REPO | path join $f }
+        | where {|p| ($p | path type) == file and (open --raw $p | into binary | bytes at 0..1) == 0x[2321] }
+
+    ^find ...$scripts -not -executable | lines | each { $"(rel $in): has a shebang but is not executable, chmod +x it" }
 }
 
 # sim.test.nu's own knobs: the engine never branches on one; the class keeps this line from matching itself
@@ -722,15 +724,17 @@ def qml-reexport-overlay [root: path]: nothing -> nothing {
 }
 
 def qml-lint [files: list<string>]: nothing -> list<string> {
-    let run = tmp-dir-run {|root|
+    tmp-dir-run {|root|
         ^ln -s ($REPO | path join configs desktop quickshell config) ($root | path join qs)
         let overlay = $root | path join overlay
         qml-reexport-overlay $overlay
-        ^$QMLLINT -I $overlay -I $root --json - ...($files | each {|f| $REPO | path join $f }) | complete
-    }
 
-    let report = try { $run.stdout | from json } catch { return [$"qmllint: ($run.stderr | str trim | default --empty 'no json report')"] }
-    $report.files | each {|f| $f.warnings | where type != info | each {|w| $"(rel $f.filename):($w.line? | default 0):($w.column? | default 0): ($w.message | lines | first) [($w.id? | default $w.type)]" } } | flatten
+        $files | each {|f| $REPO | path join $f } | chunks $QMLLINT_CHUNK | par-each --keep-order {|chunk|
+            let run = ^$QMLLINT -I $overlay -I $root --json - ...$chunk | complete
+            let report = try { $run.stdout | from json } catch { return [$"qmllint: ($run.stderr | str trim | default --empty 'no json report')"] }
+            $report.files | each {|f| $f.warnings | where type != info | each {|w| $"(rel $f.filename):($w.line? | default 0):($w.column? | default 0): ($w.message | lines | first) [($w.id? | default $w.type)]" } } | flatten
+        } | flatten
+    }
 }
 
 def --wrapped tool [...cmd: string]: nothing -> record {
@@ -805,7 +809,7 @@ export def gate-tools [apply: bool]: nothing -> record {
         | where {|f| let t = open --raw ($REPO | path join $f); not ($t =~ '(?m)^set -euo pipefail\b' or $t =~ '(?m)^# no-errexit: \S') }
         | each { $"($in): executable without 'set -euo pipefail' \(or a '# no-errexit: <reason>' line\)" }
 
-    {findings: (($installed | each {|t| do $t.check $t.files } | flatten) ++ $errexit), notes: $notes}
+    {findings: (($installed | par-each --keep-order {|t| do $t.check $t.files } | flatten) ++ $errexit), notes: $notes}
 }
 
 def palette-expect [theme: path]: nothing -> list {

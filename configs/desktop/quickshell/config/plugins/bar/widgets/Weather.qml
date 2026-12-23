@@ -110,13 +110,8 @@ BarWidget {
 
   readonly property int radarRingStepKm: {
     if (radarReachKm <= 0) return 0
-    var target = radarReachKm / 3
-    var nice = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]
-    var chosen = nice[0]
-    for (let i = 0; i < nice.length; i++)
-      if (nice[i] <= target) chosen = nice[i]
-
-    return chosen
+    const nice = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]
+    return nice.filter(step => step <= radarReachKm / 3).pop() ?? nice[0]
   }
 
   readonly property var radarRingsKm: {
@@ -390,7 +385,6 @@ BarWidget {
                   if (alertItem.modelData.certainty) bits.push(String(alertItem.modelData.certainty).toLowerCase())
                   return bits.join(" :: ")
                 }
-                dim: true
                 caption: true
                 elide: Text.ElideRight
               }
@@ -541,6 +535,12 @@ BarWidget {
               anchors.bottom: parent.bottom
               color: Util.alpha(Colors.accent, 0.35)
               antialiasing: false
+
+              Rectangle {
+                width: parent.width
+                height: Math.min(parent.height, Style.spacing.xxs)
+                color: Colors.accent
+              }
             }
           }
 
@@ -747,8 +747,8 @@ BarWidget {
           onPaint: {
             var ctx = getContext("2d")
             ctx.reset()
-            var cells = root.fieldCells
-            if (!cells || cells.length === 0) return
+            const cells = root.fieldCells
+            if (cells.length === 0) return
 
             var n = Math.round(Math.sqrt(cells.length))
             if (n < 2 || n * n !== cells.length) return
@@ -761,38 +761,51 @@ BarWidget {
             function lerp(p, q, vp, vq) { return p + (q - p) * ((level - vp) / (vq - vp)) }
             function seg(p, q) { ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y) }
 
-            var values = []
-            var hasPressure = true
-
-            for (let i = 0; i < cells.length; i++) {
-              if (cells[i].hpa === undefined) { hasPressure = false; break }
-              values.push(Number(cells[i].hpa))
+            function circle(x, y, radius) {
+              ctx.beginPath()
+              ctx.arc(x, y, radius, 0, Math.PI * 2)
             }
 
-            if (hasPressure && root.field.pressureMax - root.field.pressureMin >= 0.8) {
+            function fillPolygon(points) {
+              ctx.beginPath()
+              ctx.moveTo(points[0][0], points[0][1])
+              for (const point of points.slice(1)) ctx.lineTo(point[0], point[1])
+              ctx.closePath()
+              ctx.fill()
+            }
+
+            if (cells.every(cell => cell.hpa !== undefined) && root.field.pressureMax - root.field.pressureMin >= 0.8) {
               let isobarStep = 1.0
               let firstIsobar = Math.ceil(root.field.pressureMin / isobarStep) * isobarStep
               ctx.lineWidth = 1
               ctx.strokeStyle = Colors.menu.text
               ctx.globalAlpha = 0.28
-              let sub = 6
-              let cellsAcross = (n - 1) * sub
+              const sub = 6
+              const cellsAcross = (n - 1) * sub
+              const pressures = cells.map(cell => Number(cell.hpa))
+              const samplesAcross = cellsAcross + 1
+              const samples = []
+
+              // the finer grid's corners, read by every isobar
+              for (let row = 0; row < samplesAcross; row++)
+                for (let column = 0; column < samplesAcross; column++)
+                  samples.push(bilinear(pressures, n, column / sub, row / sub))
+
               for (level = firstIsobar; level <= root.field.pressureMax; level += isobarStep) {
                 ctx.beginPath()
                 for (let msRow = 0; msRow < cellsAcross; msRow++) {
                   for (let msCol = 0; msCol < cellsAcross; msCol++) {
-                    let gx0 = msCol / sub, gy0 = msRow / sub
-                    let gx1 = (msCol + 1) / sub, gy1 = (msRow + 1) / sub
-                    let a = bilinear(values, n, gx0, gy0)
-                    let b = bilinear(values, n, gx1, gy0)
-                    let c = bilinear(values, n, gx1, gy1)
-                    let d = bilinear(values, n, gx0, gy1)
+                    let corner = msRow * samplesAcross + msCol
+                    let a = samples[corner]
+                    let b = samples[corner + 1]
+                    let c = samples[corner + samplesAcross + 1]
+                    let d = samples[corner + samplesAcross]
                     let idx = (a > level ? 8 : 0) | (b > level ? 4 : 0)
                             | (c > level ? 2 : 0) | (d > level ? 1 : 0)
                     if (idx === 0 || idx === 15) continue
 
-                    let px0 = px(gx0 / (n - 1)), px1 = px(gx1 / (n - 1))
-                    let py0 = py(gy0 / (n - 1)), py1 = py(gy1 / (n - 1))
+                    let px0 = px(msCol / cellsAcross), px1 = px((msCol + 1) / cellsAcross)
+                    let py0 = py(msRow / cellsAcross), py1 = py((msRow + 1) / cellsAcross)
                     let top = { x: lerp(px0, px1, a, b), y: py0 }
                     let right = { x: px1, y: lerp(py0, py1, b, c) }
                     let bottom = { x: lerp(px0, px1, d, c), y: py1 }
@@ -815,18 +828,15 @@ BarWidget {
               ctx.globalAlpha = 1
             }
 
-            var ux = [], vy = []
+            var ux = [], vy = [], maxWind = 1
 
-            for (let ci = 0; ci < cells.length; ci++) {
-              let sp = Number(cells[ci].wind) || 0
-              let rr0 = (Number(cells[ci].dir) + 180) * Math.PI / 180
-              ux.push(Math.sin(rr0) * sp)
-              vy.push(-Math.cos(rr0) * sp)
+            for (const cell of cells) {
+              let wind = Number(cell.wind) || 0
+              let bearing = (Number(cell.dir) + 180) * Math.PI / 180
+              ux.push(Math.sin(bearing) * wind)
+              vy.push(-Math.cos(bearing) * wind)
+              maxWind = Math.max(maxWind, wind)
             }
-
-            var maxWind = 1
-            for (let w = 0; w < cells.length; w++)
-              maxWind = Math.max(maxWind, Number(cells[w].wind) || 0)
 
             var density = 17
             var latticeStep = S / density
@@ -863,32 +873,23 @@ BarWidget {
                 let head = Math.max(1.5, arrowReach * 0.46)
                 let ang = Math.atan2(dx, -dy)
                 let la = ang + Math.PI * 0.82, ra = ang - Math.PI * 0.82
-                ctx.beginPath()
-                ctx.moveTo(tipX, tipY)
-                ctx.lineTo(tipX + Math.sin(la) * head, tipY - Math.cos(la) * head)
-                ctx.lineTo(tipX + Math.sin(ra) * head, tipY - Math.cos(ra) * head)
-                ctx.closePath()
-                ctx.fill()
+                fillPolygon([[tipX, tipY], [tipX + Math.sin(la) * head, tipY - Math.cos(la) * head],
+                  [tipX + Math.sin(ra) * head, tipY - Math.cos(ra) * head]])
               }
             }
 
             ctx.globalAlpha = 1
 
             var centreX = px(0.5), centreY = py(0.5)
-            var reachKm = Number(root.radarReachKm) || 0
-            var rings = root.radarRingsKm
             ctx.textAlign = "center"
             ctx.font = fieldCanvas.labelFont
 
-            for (let r = 0; r < rings.length; r++) {
-              let km = rings[r]
-              let rad = S / 2 * (Number(km) / Math.max(1, reachKm))
-              if (!isFinite(rad) || rad <= 0) continue
+            for (const km of root.radarRingsKm) {
+              let rad = S / 2 * (km / root.radarReachKm)
               ctx.strokeStyle = Colors.menu.text
-              ctx.globalAlpha = r === 0 ? 0.26 : 0.15
+              ctx.globalAlpha = km === root.radarRingStepKm ? 0.26 : 0.15
               ctx.lineWidth = 1
-              ctx.beginPath()
-              ctx.arc(centreX, centreY, rad, 0, Math.PI * 2)
+              circle(centreX, centreY, rad)
               ctx.stroke()
 
               let label = km + " km"
@@ -897,22 +898,19 @@ BarWidget {
               ctx.fillStyle = Colors.surface
               ctx.fillRect(centreX - lw / 2 - 4, centreY - rad - Style.font.caption * 0.80,
                            lw + 8, Style.font.caption * 1.30)
-              ctx.fillStyle = Colors.menu.text
-              ctx.globalAlpha = 0.5
+              ctx.fillStyle = Colors.textDim
               ctx.fillText(label, centreX, centreY - rad + Style.font.caption * 0.28)
             }
 
             ctx.globalAlpha = 1
 
-            var markerR = Math.max(2, (Number(S) || 0) * 0.006)
-            ctx.beginPath()
-            ctx.arc(centreX, centreY, markerR + 1.8, 0, Math.PI * 2)
+            var markerR = Math.max(2, S * 0.006)
+            circle(centreX, centreY, markerR + 1.8)
             ctx.fillStyle = Colors.surface
             ctx.globalAlpha = 0.9
             ctx.fill()
             ctx.globalAlpha = 1
-            ctx.beginPath()
-            ctx.arc(centreX, centreY, markerR, 0, Math.PI * 2)
+            circle(centreX, centreY, markerR)
             ctx.fillStyle = Colors.accent
             ctx.fill()
 
@@ -920,8 +918,7 @@ BarWidget {
             var cyc = Math.round(height * 0.78)
             var rr = Math.max(4, Math.min(width, height) * 0.075)
 
-            ctx.beginPath()
-            ctx.arc(cxc, cyc, rr + Style.space(3), 0, Math.PI * 2)
+            circle(cxc, cyc, rr + Style.space(3))
             ctx.fillStyle = Colors.surface
             ctx.globalAlpha = 0.85
             ctx.fill()
@@ -929,8 +926,7 @@ BarWidget {
             ctx.strokeStyle = Colors.menu.text
             ctx.lineWidth = 1
             ctx.globalAlpha = 0.28
-            ctx.beginPath()
-            ctx.arc(cxc, cyc, rr, 0, Math.PI * 2)
+            circle(cxc, cyc, rr)
             ctx.stroke()
 
             ctx.globalAlpha = 0.4
@@ -946,19 +942,13 @@ BarWidget {
 
             ctx.globalAlpha = 0.9
             ctx.fillStyle = Colors.accent
-            ctx.beginPath()
-            ctx.moveTo(cxc, cyc - rr * 0.6)
-            ctx.lineTo(cxc - rr * 0.19, cyc + rr * 0.15)
-            ctx.lineTo(cxc + rr * 0.19, cyc + rr * 0.15)
-            ctx.closePath()
-            ctx.fill()
+            fillPolygon([[cxc, cyc - rr * 0.6], [cxc - rr * 0.19, cyc + rr * 0.15], [cxc + rr * 0.19, cyc + rr * 0.15]])
 
             ctx.font = fieldCanvas.labelFont
             ctx.textAlign = "center"
-            ctx.fillStyle = Colors.menu.text
-            ctx.globalAlpha = 0.6
-            ctx.fillText("N", cxc, cyc - rr - Style.space(4))
+            ctx.fillStyle = Colors.textDim
             ctx.globalAlpha = 1
+            ctx.fillText("N", cxc, cyc - rr - Style.space(4))
           }
         }
 

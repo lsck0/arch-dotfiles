@@ -30,9 +30,14 @@ def crash-cases []: nothing -> nothing {
         (do $dump /usr/bin/clang-tidy "clang-tidy ./src/main.c" $"($app)/run-p3198359-i11561959.scope")
         ({COREDUMP_CWD: /home/luca/projects/x/.claude/worktrees/wf_1} | merge (do $dump /usr/bin/python3 "python -c 1" $"($app)/app-ghostty.scope"))
         {COREDUMP_CMDLINE: "no exe"}
+        # an escape byte in the command line: journalctl's json holds it as a list of byte values
+        (do $dump /usr/bin/kitty ("kitty \u{1b}[0m" | into binary | chunks 1 | each { into int }) $"($app)/app-kitty.scope")
+        (do $dump /usr/bin/magick ("magick \u{1b} /tmp/claude-1000/a" | into binary | chunks 1 | each { into int }) $"($app)/app-ghostty.scope")
     ]
 
-    assert equal ($entries | crashes-desktop) [{program: firefox, time: 1795800000}] "only firefox's crash is the desktop's"
+    assert equal ($entries | crashes-desktop) [
+        {program: firefox, time: 1795800000} {program: kitty, time: 1795800000}
+    ] "only firefox's and kitty's crashes are the desktop's"
 }
 
 def main [] {

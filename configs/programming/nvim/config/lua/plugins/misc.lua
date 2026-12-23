@@ -55,7 +55,7 @@ return {
     },
     { "sindrets/winshift.nvim", cmd = "WinShift" },
     { "tpope/vim-repeat" },
-    { "zeioth/garbage-day.nvim", event = "VeryLazy" },
+    { "zeioth/garbage-day.nvim", event = "VeryLazy", opts = {} },
     {
         "ziontee113/icon-picker.nvim",
         cmd = { "IconPickerNormal", "IconPickerInsert", "IconPickerYank" },
@@ -106,7 +106,34 @@ return {
         },
         opts = { use_armor = true, allow_clipboard = true, show_progress = "toast" },
     },
-    { "icarios-dev/privymd.nvim", ft = "markdown", opts = { auto_decrypt = true, auto_encrypt = true } },
+    {
+        "icarios-dev/privymd.nvim",
+        ft = "markdown",
+        config = function()
+            -- its BufWriteCmd writes every *.md itself and fires neither write event, so format on save and the rest never
+            -- ran there; a buffer with a gpg fence holds decrypted text and stays without them
+            local group = vim.api.nvim_create_augroup("privymd-write-events", { clear = true })
+            local function fire(event)
+                vim.api.nvim_create_autocmd("BufWriteCmd", {
+                    desc = "Fire " .. event .. " around privymd's own write",
+                    group = group,
+                    pattern = "*.md",
+                    callback = function(args)
+                        for _, line in ipairs(vim.api.nvim_buf_get_lines(args.buf, 0, -1, false)) do
+                            if line:match("^```+gpg%s*$") then
+                                return
+                            end
+                        end
+                        vim.api.nvim_exec_autocmds(event, { buffer = args.buf })
+                    end,
+                })
+            end
+            -- autocmds run in the order they were made: before its write, then after it
+            fire("BufWritePre")
+            require("privymd").setup({ auto_decrypt = true, auto_encrypt = true })
+            fire("BufWritePost")
+        end,
+    },
     {
         "matthandzel/taskwarrior.nvim",
         main = "taskwarrior",

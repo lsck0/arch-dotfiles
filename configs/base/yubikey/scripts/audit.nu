@@ -21,7 +21,7 @@ const SEALED_HEADER_BYTES = 4096
 const HOST = "{host}"
 # what a module's meta.secrets names and keys/ does not hold yet, as globs over the path with its host filled in
 const UNBACKED = [
-    # base/wazuh's enrollment password lives in the homelab's sops; Luca copies it over
+    # base/wazuh's enrollment password lives in the homelab's sops; I copy it over
     "wazuh-enrollment-password"
 ]
 # keys the homelab copies from here through its secrets-sync (`dotfiles:<path>` sources in its src): a missing one

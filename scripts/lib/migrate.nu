@@ -33,13 +33,15 @@ def migration-run [m: record]: nothing -> nothing {
     ledger-set migration (ledger-get migration | append $m.id)
 }
 
+# Whether no migration run has marked this layer yet, as on a login that never synced.
+export def migrations-fresh [layer: string]: nothing -> bool { $layer not-in (ledger-get initialised) }
+
 # A layer's first run baselines every migration; its initialised marker keeps it from looking fresh later.
 export def migrations-run [repo: path, layer: string, --baseline]: nothing -> list<string> {
     let pending = migrations-pending $repo $layer
-    let initialised = ledger-get initialised
-    let fresh = $layer not-in $initialised
+    let fresh = migrations-fresh $layer
 
-    if $fresh { ledger-set initialised ($initialised | append $layer) }
+    if $fresh { ledger-set initialised (ledger-get initialised | append $layer) }
 
     if $baseline or $fresh {
         ledger-set migration (ledger-get migration | append $pending.id)

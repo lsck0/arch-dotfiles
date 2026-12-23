@@ -76,6 +76,8 @@ const NETWORK_TIMEOUT_S = 10
 const NETWORK_TRIES = 3
 const NETWORK_BACKOFF = 3sec
 const PING_TIMEOUT_S = 2
+const PACSTRAP_TRIES = 5
+const PACSTRAP_BACKOFF = 30sec
 const MIRROR_PROBE_TIMEOUT_S = 2
 const PLATFORM_NEW = "custom"
 const SERVER = "server"
@@ -1214,8 +1216,11 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
             if $synced != $conf { $synced | save --force $PACMAN_CONF }
         }
 
-        ^pacman -Sy --noconfirm --needed archlinux-keyring
-        ^pacstrap -K $MOUNT ...$PACSTRAP $ucode
+        # the disk is erased by now: a lost network must not end an unattended install here
+        let pacstrapped = retry $PACSTRAP_TRIES $PACSTRAP_BACKOFF {
+            try { ^pacman -Sy --noconfirm --needed archlinux-keyring; ^pacstrap -K $MOUNT ...$PACSTRAP $ucode; true } catch { false }
+        }
+        if not $pacstrapped { die $"pacstrap failed ($PACSTRAP_TRIES) times, pacman's own error is above" }
         if ($MIRROR_COUNTRIES | path exists) { ^install -Dm644 $MIRROR_COUNTRIES $"($MOUNT)($MIRROR_COUNTRIES)" }
         ^genfstab -U $MOUNT | save --append $"($MOUNT)/etc/fstab"
 

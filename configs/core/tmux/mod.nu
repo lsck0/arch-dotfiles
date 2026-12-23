@@ -45,7 +45,11 @@ export def tmux-reload []: nothing -> nothing {
     let sockets = if ($dir | path exists) { ls $dir | where type == socket | get name } else { [] }
 
     for socket in $sockets {
-        try { ^tmux -S $socket source-file $colors o+e>| ignore }
+        let reload = ^tmux -S $socket source-file $colors o+e>| complete
+        # a socket whose server is gone stays behind
+        if $reload.exit_code != 0 and $reload.stdout !~ 'no server running|error connecting' {
+            log-warn $"tmux: ($socket) kept its colours: ($reload.stdout | str trim)"
+        }
     }
 }
 

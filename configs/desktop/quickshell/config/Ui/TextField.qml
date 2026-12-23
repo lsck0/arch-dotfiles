@@ -16,6 +16,7 @@ TextField {
 
   readonly property bool _focused: activeFocus
   readonly property bool _hot: hovered || hasCursor
+  readonly property color _fill: Style.controlFill(_focused, _hot, foreground, accent)
   readonly property var _borderSpec: Border.controlSpec(_focused ? "focus" : (_hot ? "hover-cursor" : "normal"), root.foreground, root.accent)
 
   echoMode: password ? TextInput.Password : TextInput.Normal
@@ -24,7 +25,7 @@ TextField {
   color: foreground
   selectionColor: selectionTint
   selectedTextColor: Style.selectionTextFor(foreground, accent)
-  placeholderTextColor: Colors.textDim
+  placeholderTextColor: _focused || _hot ? Colors.textOnFill(Colors.textDim, _fill) : Colors.textDim
 
   Keys.onPressed: function (event) {
     if (root.readOnly || !Util.isWordDelete(event.key, event.modifiers)) return
@@ -40,7 +41,7 @@ TextField {
   bottomPadding: verticalPadding + Border.width(_borderSpec)
 
   background: BorderSurface {
-    color: Style.controlFill(root._focused, root._hot, root.foreground, root.accent)
+    color: root._fill
     borderSpec: root._borderSpec
 
     layer.enabled: Style.fx.glow > 0 && root._focused

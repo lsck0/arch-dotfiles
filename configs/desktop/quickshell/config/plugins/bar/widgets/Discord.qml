@@ -148,6 +148,9 @@ BarWidget {
         }
 
         Rectangle {
+          // red is a mute the server set; one's own is a plain state
+          readonly property color tint: chip.person.mute || chip.person.deaf ? Colors.urgentText : Colors.textDim
+
           visible: chip.silenced
           anchors.right: parent.right
           anchors.bottom: parent.bottom
@@ -157,14 +160,14 @@ BarWidget {
           height: width
           color: Colors.background
           border.width: root.ringWidth
-          border.color: Util.alpha(Colors.urgent, 0.55)
+          border.color: Util.alpha(tint, 0.55)
 
           OpticalGlyph {
             anchors.centerIn: parent
             text: (chip.person.selfDeaf || chip.person.deaf)
               ? "\u{f0581}"    // md-volume_off
               : "\u{f036d}"    // md-microphone_off
-            color: Colors.urgent
+            color: parent.tint
             fontSize: Math.max(Style.font.captionFloor, Math.round(parent.width * 0.72))
           }
         }
@@ -285,14 +288,12 @@ BarWidget {
         VoiceButton {
           iconText: root.selfMute ? "\u{f036d}" : "\u{f036c}"
           text: root.selfMute ? "Unmute" : "Mute"
-          danger: root.selfMute
           onClicked: DiscordControl.send("toggleSelfMute")
         }
 
         VoiceButton {
           iconText: root.selfDeaf ? "\u{f0581}" : "\u{f02cb}"
           text: root.selfDeaf ? "Undeafen" : "Deafen"
-          danger: root.selfDeaf
           onClicked: DiscordControl.send("toggleSelfDeaf")
         }
 
@@ -346,7 +347,7 @@ BarWidget {
               id: nameLabel
               width: Math.min(implicitWidth, parent.width - (youLabel.visible ? youLabel.implicitWidth + parent.spacing : 0))
               text: participant.person.name || ""
-              color: participant.person.speaking ? Colors.accentText : Colors.menu.text
+              color: participant.person.speaking ? Colors.okText : Colors.menu.text
               elide: Text.ElideRight
               layer.enabled: Style.fx.glow > 0 && participant.person.speaking
               layer.effect: Glow {}
@@ -370,12 +371,12 @@ BarWidget {
             StatusIcon {
               visible: participant.person.selfDeaf || participant.person.deaf
               text: "\u{f0581}"   // md-volume_off
-              color: participant.person.deaf ? Colors.urgentText : Colors.urgent
+              color: participant.person.deaf ? Colors.urgentText : Colors.textDim
             }
             StatusIcon {
               visible: participant.person.selfMute || participant.person.mute
               text: "\u{f036d}"   // md-microphone_off
-              color: participant.person.mute ? Colors.urgentText : Colors.urgent
+              color: participant.person.mute ? Colors.urgentText : Colors.textDim
             }
             StatusIcon {
               visible: participant.person.video

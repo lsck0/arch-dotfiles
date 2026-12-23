@@ -93,7 +93,7 @@ titleFg: {{color8}}; // custom window title text when window is inactive (macOS 
 titleFgActive: {{color4}}; // custom window title text when window is active (macOS only)
 trayCounterBg: {{color1}}; // tray icon counter background
 trayCounterBgMute: {{color8}}; // tray icon counter background if all unread messages are muted
-trayCounterFg: {{foreground}}; // tray icon counter text
+trayCounterFg: {{background}}; // tray icon counter text
 trayCounterBgMacInvert: {{foreground}}; // tray icon counter background when tray icon is pressed or when dark theme of macOS is used (macOS only)
 trayCounterFgMacInvert: {{foreground}}01; // tray icon counter text when tray icon is pressed or when dark theme of macOS is used (macOS only)
 layerBg: {{color0}}7f; // box and main menu background layer fade
@@ -277,7 +277,7 @@ msgOutDateFg: {{color4}}ad; // outbox message time text
 msgOutDateFgSelected: {{color4}}ad; // outbox selected message time text
 msgServiceFg: {{foreground}}; // service message text (like date dividers or service message about the group title being changed)
 msgServiceBg: {{ bg_alt }}d5; // service message background (like in a service message about group title being changed) (adjusted)
-msgServiceBgSelected: {{color4}}; // service message selected text background (like in a service message about group title being changed) (adjusted)
+msgServiceBgSelected: {{color4}}2a; // service message selected text background (like in a service message about group title being changed) (adjusted)
 msgInReplyBarColor: {{color4}}; // inbox message reply outline
 msgInReplyBarSelColor: {{foreground}}; // inbox selected message reply outline
 msgOutReplyBarColor: {{foreground}}; // outbox message reply outline
@@ -317,14 +317,14 @@ msgFile4Bg: {{color3}}; // yellow shared links / shared files without image squa
 msgFile4BgDark: {{color3}}; // yellow shared files without image download circle background
 msgFile4BgOver: {{color3}}; // yellow shared files without image download circle background with mouse over
 msgFile4BgSelected: {{color3}}; // yellow shared files without image download circle background if file is selected
-historyFileInIconFg: {{foreground}}; // inbox file without thumbnail (like audio file) download arrow icon
-historyFileInIconFgSelected: {{foreground}}; // inbox selected file without thumbnail (like audio file) download arrow icon
-historyFileInRadialFg: {{foreground}}; // inbox file without thumbnail (like audio file) radial download animation line
+historyFileInIconFg: {{background}}; // inbox file without thumbnail (like audio file) download arrow icon
+historyFileInIconFgSelected: {{background}}; // inbox selected file without thumbnail (like audio file) download arrow icon
+historyFileInRadialFg: {{background}}; // inbox file without thumbnail (like audio file) radial download animation line
 historyFileInRadialFgSelected: historyFileInIconFgSelected; // inbox selected file without thumbnail (like audio file) radial download animation line
-historyFileOutIconFg: {{color4}}; // outbox file without thumbnail (like audio file) download arrow icon
-historyFileOutIconFgSelected: {{color4}}; // outbox selected file without thumbnail (like audio file) download arrow icon
-historyFileOutRadialFg: {{color4}}; // outbox file without thumbnail (like audio file) radial download animation line
-historyFileOutRadialFgSelected: {{color4}}; // outbox selected file without thumbnail (like audio file) radial download animation line
+historyFileOutIconFg: {{background}}; // outbox file without thumbnail (like audio file) download arrow icon
+historyFileOutIconFgSelected: {{background}}; // outbox selected file without thumbnail (like audio file) download arrow icon
+historyFileOutRadialFg: {{background}}; // outbox file without thumbnail (like audio file) radial download animation line
+historyFileOutRadialFgSelected: {{background}}; // outbox selected file without thumbnail (like audio file) radial download animation line
 historyFileThumbIconFg: {{foreground}}; // file with thumbnail (or photo / video) download arrow icon
 historyFileThumbIconFgSelected: {{foreground}}; // selected file with thumbnail (or photo / video) download arrow icon
 historyFileThumbRadialFg: historyFileThumbIconFg; // file with thumbnail (or photo / video) radial download animation line

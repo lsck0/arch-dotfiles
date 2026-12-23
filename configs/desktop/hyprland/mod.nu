@@ -514,13 +514,11 @@ export def --env reload []: nothing -> nothing { if (hyprland-live) { hyprland-r
 def share-picker-colors []: nothing -> any {
     let p = palette-rgb "share picker"
     if $p == null { return null }
-    let hex = {|c| $c | rgb-to-hex --prefix "#" }
 
-    {
-        mode: (if ($p.bg | is-light) { "light" } else { "dark" })
-        background: (do $hex $p.bg), foreground: (do $hex $p.fg), muted: (do $hex $p.c8), accent: (do $hex $p.c4)
-        lighter_background: (do $hex ($p.bg | shade $SHADE_CHROME)), selection: (do $hex ($p.bg | shade $SHADE_CURRENT))
-    } | to toml
+    {mode: (if ($p.bg | is-light) { "light" } else { "dark" })} | merge ({
+        background: $p.bg, foreground: $p.fg, muted: $p.c8, accent: $p.c4
+        lighter_background: ($p.bg | shade $SHADE_CHROME), selection: ($p.bg | shade $SHADE_CURRENT)
+    } | update cells { rgb-to-hex --prefix "#" }) | to toml
 }
 
 # style.lua and hyprlock.conf carry the font and the bar colours, both theme inputs

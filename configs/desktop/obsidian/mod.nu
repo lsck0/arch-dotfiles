@@ -1,6 +1,6 @@
 use module.nu *
 use ../../core/wallust/scripts/font.nu [PX_PER_PT font-load]
-use ../../core/wallust/scripts/palette.nu [ACCENT_RATIO accent-app hex-to-rgb readable-on rgb-to-hex]
+use ../../core/wallust/scripts/palette.nu [accent-app hex-to-rgb readable-on rgb-to-hex]
 
 export const meta = {packages: {pacman: [obsidian]}}
 
@@ -78,11 +78,11 @@ export def link [cfg: record] {
     ]
 }
 
-# The palette's dark or light base theme and its accent, raised to ACCENT_RATIO on the palette's background.
+# The palette's dark or light base theme and its accent, readable on the palette's background.
 def palette-appearance []: nothing -> list<record> {
     let p = palette-load
     if $p == null { return [] }
-    let accent = $p.c4 | hex-to-rgb | accent-app | readable-on ($p.bg | hex-to-rgb) --ratio $ACCENT_RATIO
+    let accent = $p.c4 | hex-to-rgb | accent-app | readable-on ($p.bg | hex-to-rgb)
 
     [
         (json-set [theme] (if $p.light == "1" { $BASE_THEMES.light } else { $BASE_THEMES.dark }))

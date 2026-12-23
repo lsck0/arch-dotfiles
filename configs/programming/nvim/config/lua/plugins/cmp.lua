@@ -2,6 +2,8 @@ return {
     {
         "saghen/blink.cmp",
         version = "1.*",
+        -- not at startup: its plugin file sets the LSP capabilities, so before the first buffer's servers start
+        event = { "BufReadPre", "BufNewFile", "VeryLazy" },
         dependencies = {
             {
                 "windwp/nvim-autopairs",

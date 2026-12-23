@@ -48,15 +48,38 @@ NAMES is a list of file names, or a predicate on a directory, searched upward fr
                (insert-file-contents pyproject)
                (search-forward "[tool.ruff" nil t))))))
 
+(defun my/rust-edition ()
+  "The edition of the nearest Cargo.toml that states one, else 2021; a workspace member's is its root's."
+  (let ((dir default-directory) edition)
+    (while (and (not edition) dir (setq dir (locate-dominating-file dir "Cargo.toml")))
+      (with-temp-buffer
+        (insert-file-contents (expand-file-name "Cargo.toml" dir))
+        (when (re-search-forward "^edition *= *\"\\([0-9]+\\)\"" nil t)
+          (setq edition (match-string 1))))
+      (setq dir (file-name-parent-directory dir)))
+    (or edition "2021")))
+
 (defconst my/formatting-args
   '(("clang-format" . (my/formatting-arg '(".clang-format" "_clang-format") "--style=file:" "clang-format"))
     ("stylua"       . (my/formatting-arg '("stylua.toml" ".stylua.toml") "--config-path=" "stylua.toml"))
     ("prettier"     . (my/formatting-arg my/prettier-configs "--config=" "prettierrc.json"))
-    ;; the personal rustfmt.toml is nightly-only; a project's own config runs on its toolchain
-    ("rustfmt"      . (when-let* ((arg (my/formatting-arg '("rustfmt.toml" ".rustfmt.toml") "--config-path=" "rustfmt.toml")))
-                        (list "+nightly" arg)))
+    ;; the personal rustfmt.toml is nightly-only; a project's own config runs on its toolchain. Without an edition
+    ;; rustfmt parses stdin as Rust 2015 and fails on async
+    ("rustfmt"      . (append (when-let* ((arg (my/formatting-arg '("rustfmt.toml" ".rustfmt.toml") "--config-path=" "rustfmt.toml")))
+                                (list "+nightly" arg))
+                              (list (concat "--edition=" (my/rust-edition)))))
+    ;; any style flag makes shfmt ignore .editorconfig
+    ("shfmt"        . (unless (locate-dominating-file default-directory ".editorconfig") (list "-i" "4")))
     ("ruff"         . (my/formatting-arg #'my/ruff-config-p "--config=" "ruff.toml")))
-  "Per formatter program, the form apheleia evaluates into its personal config argument, placed after the program.")
+  "Per formatter program, the form apheleia evaluates into its personal config arguments, placed after the program.")
+
+(defun my/format-json-inhibit-p ()
+  "Non-nil in a JSON buffer nvim does not format on save either: a lockfile, or no project prettier config."
+  (and (derived-mode-p 'js-json-mode 'json-mode 'json-ts-mode)
+       (or (string-suffix-p "-lock.json" (or buffer-file-name ""))
+           (not (seq-some (lambda (name) (locate-dominating-file default-directory name)) my/prettier-configs)))))
+
+(add-hook 'apheleia-inhibit-functions #'my/format-json-inhibit-p)
 
 (defun my/cargo-toml-mentions-p (word)
   (when-let* ((root (locate-dominating-file default-directory "Cargo.toml")))

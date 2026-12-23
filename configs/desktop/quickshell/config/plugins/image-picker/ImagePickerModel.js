@@ -14,6 +14,14 @@ function labelForImage(image) {
   return image.title || titleCase(nameForPath(image.filePath))
 }
 
+function paletteParse(text) {
+  try {
+    return text ? JSON.parse(text) : null
+  } catch (e) {
+    return null
+  }
+}
+
 // one image per file name: the first row naming it wins
 function loadRows(rows) {
   var seen = {}
@@ -23,7 +31,8 @@ function loadRows(rows) {
     seen[fileName] = true
     return true
   }).map(function(columns) {
-    return { filePath: columns[0], thumbnailPath: columns[1] || columns[0], displayName: columns[2] || "", artist: columns[3] || "", title: columns[4] || "" }
+    return { filePath: columns[0], thumbnailPath: columns[1] || columns[0], displayName: columns[2] || "", artist: columns[3] || "",
+      title: columns[4] || "", palette: paletteParse(columns[5]) }
   })
 }
 
@@ -32,9 +41,16 @@ function pickFor(image) {
   return image.displayName || image.filePath
 }
 
-// Every word occurs in the file name, the theme name, the artist or the title, in any order.
+// "light" or "dark" for a theme, "" for a wallpaper
+function modeOf(image) {
+  if (!image.palette || !image.palette.special) return ""
+  var bg = parseInt(String(image.palette.special.background).slice(1), 16)
+  return luma({ r: (bg >> 16) / 255, g: (bg >> 8 & 255) / 255, b: (bg & 255) / 255 }) > 0.5 ? "light" : "dark"
+}
+
+// Every word occurs in the file name, the theme name, its mode, the artist or the title, in any order.
 function matches(image, words) {
-  var text = (nameForPath(image.filePath) + " " + image.displayName + " " + image.artist + " " + (image.title || "")).toLowerCase().replace(/[-_]+/g, " ")
+  var text = (nameForPath(image.filePath) + " " + image.displayName + " " + modeOf(image) + " " + image.artist + " " + (image.title || "")).toLowerCase().replace(/[-_]+/g, " ")
   return words.every(function(word) { return text.indexOf(word) !== -1 })
 }
 
@@ -47,11 +63,8 @@ function indexOfPick(images, pick) {
 function loadRecent(rows) {
   return String(rows || "").split("\n").filter(Boolean).map(function(row) {
     var columns = row.split("\t")
-    var palette = null
-    try {
-      palette = columns[3] ? JSON.parse(columns[3]) : null
-    } catch (e) {}
-    return { kind: columns[0], pick: columns[1], thumbnailPath: columns[2], label: titleCase(nameForPath(columns[1])), palette: palette }
+    return { kind: columns[0], pick: columns[1], thumbnailPath: columns[2], label: columns[4] || titleCase(nameForPath(columns[1])),
+      palette: paletteParse(columns[3]) }
   })
 }
 

@@ -113,14 +113,19 @@ export def packages-resolve [declared: list<string>]: nothing -> list<string> {
 
 # Explicitly installed packages and orphaned dependencies that no module declares, keep lists or PACKAGES_DENY spares.
 export def packages-convergence [declared: list<string>, keep: list<string>]: nothing -> record {
-    let resolved = packages-resolve $declared
-    let explicit = ^pacman -Qqe | lines
-
+    # at once: the orphans alone take a second on 3400 packages (-tt: not even optionally required)
+    let queries = [
+        {|| packages-resolve $declared }
+        {|| ^pacman -Qqe | lines }
+        {|| ^pacman -Qdttq | complete | get stdout | lines }
+    ]
+    let answers = $queries | par-each --keep-order {|query| {names: (do $query)} } | get names
+    let resolved = $answers.0
+    let explicit = $answers.1
     # nothing resolved is no evidence: every explicit package would read as removable (ledger-packages refuses too)
     if ($resolved | is-empty) { return {declared: 0, explicit: ($explicit | length), remove: [], resolved: []} }
-    # a dependency an upgrade stopped requiring (-tt: not even optionally) is nobody's, and no removal would reach it
-    let orphans = ^pacman -Qdttq | complete | get stdout | lines
-    let extra = $explicit ++ $orphans | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
+    # an orphan, a dependency an upgrade stopped requiring, is nobody's, and no removal would reach it
+    let extra = $explicit ++ $answers.2 | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
     {declared: ($resolved | length), explicit: ($explicit | length), remove: $extra, resolved: $resolved}
 }
 

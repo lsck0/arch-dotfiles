@@ -45,7 +45,7 @@ def --wrapped main [...args] {
         let uri = if "everywhere" in $args { "ipp://EXAMPLE0A0B0C.local:631/ipp/print" } else { $args | get ($v + 1) }
         let name = $args | get ($p + 1)
         let queues = $env.STUB_STATE | path join queues
-        open --raw $queues | lines | where $it != "" and not ($it | str starts-with $"($name) ") | append $"($name) ($uri)" | to text | save --force $queues
+        open --raw $queues | lines | where $it != "" and not ($it | str starts-with $"($name) ") | append $"($name) ($uri)" | collect | to text | save --force $queues
     }
 }'
 }

@@ -1,4 +1,4 @@
-vim.keymap.set("n", "<C-s>", "<cmd>w<CR>", { desc = "Save file" })
+vim.keymap.set({ "n", "i", "x", "s" }, "<C-s>", "<cmd>w<CR>", { desc = "Save file" })
 vim.keymap.set("i", "<C-c>", "<ESC>", { desc = "Escape insert mode" })
 -- a double Esc, not C-e: zsh, lazygit and Claude Code need C-e, and a single Esc still reaches the program
 vim.keymap.set("t", "<Esc><Esc>", [[<C-\><C-n>]], { desc = "Exit terminal mode" })
@@ -14,24 +14,25 @@ end
 
 if vim.g.neovide then
     local ZOOM_STEP = 1.1
+    local zoom = require("lib.neovide_zoom")
+    zoom.setup()
 
-    local function scale(factor)
-        vim.g.neovide_scale_factor = vim.g.neovide_scale_factor * factor
+    -- every mode, a terminal's too: a zoom key that waits for normal mode reads as broken
+    local function map(keys, desc, action)
+        for _, lhs in ipairs(keys) do
+            vim.keymap.set({ "n", "x", "s", "i", "c", "t" }, lhs, action, { desc = desc })
+        end
     end
 
-    for _, lhs in ipairs({ "<C-=>", "<C-+>" }) do
-        vim.keymap.set("n", lhs, function()
-            scale(ZOOM_STEP)
-        end, { desc = "Neovide zoom in" })
-    end
+    map({ "<C-=>", "<C-+>", "<C-kPlus>" }, "Neovide zoom in", function()
+        zoom.step(ZOOM_STEP)
+    end)
 
-    vim.keymap.set("n", "<C-->", function()
-        scale(1 / ZOOM_STEP)
-    end, { desc = "Neovide zoom out" })
+    map({ "<C-->", "<C-kMinus>" }, "Neovide zoom out", function()
+        zoom.step(1 / ZOOM_STEP)
+    end)
 
-    vim.keymap.set("n", "<C-0>", function()
-        vim.g.neovide_scale_factor = 1.0
-    end, { desc = "Neovide zoom reset" })
+    map({ "<C-0>", "<C-k0>" }, "Neovide zoom reset", zoom.reset)
 end
 
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>", { desc = "Clear search highlight" })
@@ -88,7 +89,7 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     end, { desc = "Resize split " .. dir })
 
     -- tmux's pane keys: past the last split they move on to the next tmux pane
-    vim.keymap.set("n", "<M-" .. key:upper() .. ">", function()
+    vim.keymap.set({ "n", "t" }, "<M-" .. key:upper() .. ">", function()
         require("smart-splits")["move_cursor_" .. dir]()
     end, { desc = "Move to split " .. dir })
 end

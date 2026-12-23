@@ -3,6 +3,7 @@
 use ../../../../scripts/lib/checks.nu [sandbox-dirs env-args]
 
 const RUNNER = "/usr/lib/qt6/bin/qmltestrunner"
+const SHELL_OFFSCREEN = path self offscreen
 # @RUN@: the session's runtime dir, gone with the test root; a killed bus never unlinks its socket file
 const DBUS_SESSION_CONF = '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -53,4 +54,18 @@ export def session-run [root: path, wait: duration, command: list<string>]: noth
     (^env -i ...(session-env $root) timeout ($wait / 1sec | into string)
         unshare --user --map-current-user --net --pid --fork --kill-child
         dbus-run-session $"--config-file=($root | path join dbus.conf)" -- ...$command) | complete
+}
+
+# The tree as a test shell offscreen Qt can load: PanelWindow shadowed by offscreen/'s, whose import follows the file's
+# last, and the layer-shell attachments a FloatingWindow cannot take dropped.
+export def shell-offscreen-build [tree: path, shell: path]: nothing -> nothing {
+    ^cp --recursive $tree $shell
+    ^cp --recursive $SHELL_OFFSCREEN ($shell | path join offscreen)
+
+    glob ($shell | path join **/*.qml) | where {|file| (open --raw $file) =~ 'PanelWindow \{|WlrLayershell\.' } | each {|file|
+        let source = open --raw $file | lines | where $it !~ '^\s*WlrLayershell\.\w+:'
+        let up = $file | path dirname | path relative-to $shell | path split | each { ".." } | append offscreen | path join
+        let last = $source | enumerate | where item =~ '^import ' | last | get index
+        $source | insert ($last + 1) $'import "($up)"' | str join "\n" | save --force $file
+    } | ignore
 }

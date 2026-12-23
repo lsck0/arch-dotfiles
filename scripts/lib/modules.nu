@@ -1,5 +1,5 @@
 # Module discovery, ordering and evaluation, each batch in parallel child nus.
-use options.nu [options-files]
+use options.nu [options-files options-read]
 
 use log.nu *
 use state.nu [dir-create LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic bound-env]
@@ -488,7 +488,7 @@ export def packages-every-context [repo: path]: nothing -> record {
     let options_files = options-files ($repo | path join platforms) | append (options-files ($repo | path join profiles))
 
     let values = $options_files | sort | each {|f|
-        open $f | items {|id, opts| $opts | items {|name, value| {id: $id, name: $name, value: $value} } } | flatten
+        options-read $f | items {|id, opts| $opts | items {|name, value| {id: $id, name: $name, value: $value} } } | flatten
     } | flatten
 
     {profiles: $profiles, values: $values}

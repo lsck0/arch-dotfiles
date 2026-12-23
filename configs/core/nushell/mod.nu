@@ -1,7 +1,8 @@
 use module.nu *
 use ../zsh/scripts/shell-path.nu [shell-path-lines]
+use ../wallust/scripts/palette.nu [ACCENT_RATIO palette-rgb readable-on rgb-to-hex]
 
-export const meta = {packages: {pacman: [nushell]}, inputs: [/usr/bin/starship /usr/bin/zoxide], reads: [core/fastfetch]}
+export const meta = {deps: [core/wallust], packages: {pacman: [nushell]}, inputs: [/usr/bin/starship /usr/bin/zoxide], reads: [core/fastfetch]}
 
 # the indent of env.nu's PATH append list, where @SHELL_PATH@ sits
 const ENV_PATH_INDENT = "        "
@@ -52,4 +53,15 @@ export def link [cfg: record] {
             }
         })
     ]
+}
+
+# config.nu sources the file at each start.
+export def theme [cfg: record, wallpaper: string] {
+    let p = palette-rgb nushell
+    if $p == null { return [] }
+
+    let text = $p | select c1 c2 c3 c4 c5 c6 | update cells { readable-on $p.bg }
+    let colors = $text | merge {bg: $p.bg, fg: $p.fg, c8: ($p.c8 | readable-on $p.bg --ratio $ACCENT_RATIO)}
+        | update cells { rgb-to-hex --prefix "#" } | rename --block { str uppercase }
+    file-render config/colors.nu (xdg cache wal colors-nushell.nu) $colors --generated
 }

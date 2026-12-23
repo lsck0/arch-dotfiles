@@ -195,18 +195,17 @@ def startpage-colors []: nothing -> record {
     # text sits on the panel, a mix of surface and bg: readable on surface is readable on any mix of the two
     let surface = $bg | shade $STARTPAGE_SURFACE_SHADE
     let accent = accent-from $p $knobs
-    let hex = {|c| $c | rgb-to-hex --prefix "#" }
 
     {
-        BG: (do $hex $bg)
-        SURFACE: (do $hex $surface)
-        FG: (do $hex ($p.fg | readable-on $surface --ratio $knobs.foregroundContrast))
-        MUTED: (do $hex ($p.c8 | readable-on $surface --ratio $knobs.textContrast))
-        ACCENT: (do $hex ($accent | readable-on $surface --ratio $knobs.textContrast))
-        ACCENT2: (do $hex (accent2-from $p $accent $bg --saturation $knobs.accentMinSaturation --value $knobs.accentMinValue | readable-on $surface --ratio $knobs.textContrast))
+        BG: $bg
+        SURFACE: $surface
+        FG: ($p.fg | readable-on $surface --ratio $knobs.foregroundContrast)
+        MUTED: ($p.c8 | readable-on $surface --ratio $knobs.textContrast)
+        ACCENT: ($accent | readable-on $surface --ratio $knobs.textContrast)
+        ACCENT2: (accent2-from $p $accent $bg --saturation $knobs.accentMinSaturation --value $knobs.accentMinValue | readable-on $surface --ratio $knobs.textContrast)
         # the urgent slot, a lab service's down dot
-        URGENT: (do $hex ($p.c1 | readable-on $surface --ratio $knobs.textContrast))
-    }
+        URGENT: ($p.c1 | readable-on $surface --ratio $knobs.textContrast)
+    } | update cells { rgb-to-hex --prefix "#" }
 }
 
 # config.py's chrome roles, conditioned like the startpage; config.py falls back to the raw slots without it.
@@ -220,21 +219,22 @@ def chrome-colors []: nothing -> any {
     let fg = $p.fg | readable-on $alt
     let accent = accent-from $p (bar-knobs)
     let selection = $p.c8 | selection-pair $fg
-    let hex = {|c| $c | rgb-to-hex --prefix "#" }
 
     {
-        bg: (do $hex $bg)
-        bg_alt: (do $hex $alt)
-        fg: (do $hex $fg)
-        muted: (do $hex ($p.c8 | readable-on $alt --ratio $ACCENT2_RATIO))
-        accent: (do $hex ($accent | readable-on $alt))
-        selection_bg: (do $hex $selection.0)
-        selection_fg: (do $hex $selection.1)
-        selection_match: (do $hex ($accent | readable-on $selection.0 --ratio $ACCENT2_RATIO))
-        hint_bg: (do $hex $accent)
-        hint_fg: (do $hex ($bg | readable-on $accent))
-        hint_match: (do $hex ($p.c1 | readable-on $accent --ratio $ACCENT2_RATIO))
-    }
+        bg: $bg
+        bg_alt: $alt
+        fg: $fg
+        muted: ($p.c8 | readable-on $alt --ratio $ACCENT2_RATIO)
+        accent: ($accent | readable-on $alt)
+        green: ($p.c2 | readable-on $alt)
+        red: ($p.c1 | readable-on $alt)
+        selection_bg: $selection.0
+        selection_fg: $selection.1
+        selection_match: ($accent | readable-on $selection.0 --ratio $ACCENT2_RATIO)
+        hint_bg: $accent
+        hint_fg: ($bg | readable-on $accent)
+        hint_match: ($p.c1 | readable-on $accent --ratio $ACCENT2_RATIO)
+    } | update cells { rgb-to-hex --prefix "#" }
 }
 
 # Without a running instance the command would start one.

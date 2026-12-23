@@ -2,6 +2,7 @@
 
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib log.nu) [log-warn]
+use ($SCRIPTS | path join lib state.nu) [files-under]
 use ($SCRIPTS | path join lib usage.nu) [die]
 
 const EXTRACT = $SCRIPTS | path join extract.nu
@@ -28,11 +29,6 @@ def is-image [file: path]: nothing -> bool {
     ($file | path parse | get extension | str lowercase) in $IMAGE_SUFFIXES
 }
 
-# find, not glob: a dir name like "Pack [4K]" would be read as a pattern and match nothing
-def files-under [dir: path]: nothing -> list<path> {
-    ^find $dir -type f -print0 | split row (char nul) | where $it != "" | sort
-}
-
 # Import high-res wallpapers (files, dirs, zips) into ~/sync/wallpapers/, shadowing matching low-res ones.
 def main [...sources: path]: nothing -> nothing {
     if ($sources | is-empty) { die --misuse "no source given: wallpaper-import.nu <file|dir|zip>..." }
@@ -49,11 +45,11 @@ def main [...sources: path]: nothing -> nothing {
     try {
         let images = $sources | each {|source|
             let found = match ($source | path type) {
-                dir => (files-under ($source | path expand))
+                dir => (files-under ($source | path expand) | sort)
                 _ if ($source | str lowercase | str ends-with .zip) => {
                     let done = ^$EXTRACT $source $unzipped | complete
                     if $done.exit_code != 0 { error make {msg: ($done.stderr | str trim)} }
-                    files-under ($done.stdout | str trim)
+                    files-under ($done.stdout | str trim) | sort
                 }
                 _ => [$source]
             } | where { is-image $in }

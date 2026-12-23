@@ -32,10 +32,11 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 
 One look for every surface; the shared component owns it, a caller never restyles one.
 
-- Material: colors from `Colors.qml`/`Theme.qml` tokens only; `Ui/GlassCard.qml` the one card, `Ui/Scrim.qml` the dim
-  behind every overlay, one at a time: an overlay opening dismisses the open one (`Overlays`), a `stacked` one (the
-  polkit prompt) rises above it; `HudFrame` corners mark only a card's outline or the cursor row, never static content.
-  Text is never faded with `opacity`: dim is `Colors.textDim`.
+- Material: colors from `Colors.qml`/`Theme.qml` tokens only; `Ui/GlassCard.qml` the one card, `Ui/ScrimLayer.qml` the
+  one dim behind every overlay, one at a time: an overlay opening dismisses the open one (`Overlays`), a `stacked` one
+  (the polkit prompt) rises above it; `HudFrame` corners mark only a card's outline or the cursor row, never static
+  content. Text is never faded with `opacity`: dim is `Colors.textDim`. A `*Text` colour on a row the cursor or pointer
+  lights goes through `Colors.textOnRow`.
 - State colours are one scale from palette.nu's `SEMANTIC_HUES`: `Colors.ok`, `warn`, `severe`, `urgent`, plus `live`
   (on air) and `capturing` (a recording), each with a `*Text` form. An armed confirm is `warn`, mute is `textDim` with
   the slashed glyph, accent marks only focus and selection, a normal reading is plain text. A value tinted warn or worse

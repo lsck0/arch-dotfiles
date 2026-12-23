@@ -1,5 +1,5 @@
 use module.nu *
-use ../../core/wallust/scripts/palette.nu [palette-rgb condition-bg accent-app shade selection-pair readable-on is-light rgb-to-hex RADIUS_PX SHADE_CHROME]
+use ../../core/wallust/scripts/palette.nu [palette-rgb condition-bg app-selection shade readable-on is-light rgb-to-hex RADIUS_PX SHADE_CHROME]
 
 export const meta = {packages: {pacman: [themix-gui-git themix-plugin-base16-git xorg-server-xvfb]}}
 
@@ -28,8 +28,7 @@ export def theme [cfg: record, wallpaper: string] {
 
     let bg = $p.bg | condition-bg
     let fg = $p.fg
-    let accent = $p.c4 | accent-app
-    let selection = $accent | selection-pair $fg
+    let selection = $p.c4 | app-selection $fg
 
     let hex = {|c| $c | rgb-to-hex }
     let on = {|c| $fg | readable-on $c | rgb-to-hex }

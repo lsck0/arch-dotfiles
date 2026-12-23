@@ -239,7 +239,11 @@ export def theme-push []: nothing -> nothing {
     let expr = $"luaeval\('require\(\"theme\"\).apply\(\"(open --raw $name | str trim)\"\)'\)"
 
     for server in (glob (xdg runtime "nvim.*")) {
-        try { ^timeout ($THEME_PUSH_TIMEOUT / 1sec) nvim --server $server --remote-expr $expr o+e>| ignore }
+        let push = ^timeout ($THEME_PUSH_TIMEOUT / 1sec) nvim --server $server --remote-expr $expr | complete
+        # E247: a socket whose nvim is gone
+        if $push.exit_code != 0 and $push.stderr !~ 'E247' {
+            log-warn $"nvim: ($server) kept its colours, exit ($push.exit_code): ($push.stderr | lines | first 1 | str join)"
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # The one location every weather script shares: a manual pin, else geoclue, the timezone's coordinate, then ip geo.
 
-use lib.nu [switch-run state-file notify secrets-unlocked]
-use ../lib/secrets.nu [secret-is-plaintext]
+use lib.nu [switch-run state-file notify]
+use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use ../lib/state.nu [save-atomic]
 use ../lib/profile.nu [profile-has]
 use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [prefs-load]
@@ -20,9 +20,12 @@ const COORD_DECIMALS = 2
 # desktop/quickshell's weather_location_sources, through the shell's prefs.json; [] leaves only the manual pin
 const SOURCES_DEFAULT = [geoclue timezone ipgeo]
 
+const WITNESS = path self ../.. | path join $OWNER_WITNESS
 const SECRET = path self ../../configs/secrets/keys/weather-location.coords
 
-# Unlocked, the pin is a secret (where Luca lives); locked, a new one is refused rather than left in plain state.
+def secrets-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
+
+# Unlocked, the pin is a secret (where I live); locked, a new one is refused rather than left in plain state.
 def manual-file []: nothing -> path {
     if (secrets-unlocked) { return $SECRET }
     if (profile-has secrets) { error make {msg: "configs/secrets is locked: unlock it to pin the weather location"} }

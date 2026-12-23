@@ -133,14 +133,14 @@ button:active,
 [class*="Green"],
 [class*="appactionbutton"],
 [class*="AppActionButton"] {
-    background-color: color-mix(in srgb, var(--cp-accent) 22%, var(--cp-bg)) !important;
+    background-color: color-mix(in srgb, var(--cp-accent) 12%, var(--cp-bg)) !important;
     color: var(--cp-fg) !important;
     box-shadow: inset 0 0 0 1px var(--cp-accent) !important;
 }
 [class*="Green"]:hover,
 [class*="appactionbutton"]:hover,
 [class*="AppActionButton"]:hover {
-    background-color: color-mix(in srgb, var(--cp-accent) 34%, var(--cp-bg)) !important;
+    background-color: color-mix(in srgb, var(--cp-accent) 20%, var(--cp-bg)) !important;
     box-shadow:
         inset 0 0 0 1px var(--cp-accent),
         0 0 10px -2px var(--cp-accent) !important;

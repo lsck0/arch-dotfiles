@@ -3,7 +3,8 @@
 # homelab for base/networkmanager's homelab_subnets, lsck0 for mirror.lsck0.dev's public addresses, unreachable routes in the pasta namespace passt runs in), dns (the
 # guest's resolver; none relays to the home one, homelab_dns), ipv6 (false: passt -4)}, profile, usb_redirect,
 # extra_packages (into the platform file), replace (path, regex pattern, to; in the snapshot), expect (vm rows of
-# invariants.txt and their wanted value), stages (install or config: ok or failed, ok by default) and
+# invariants.txt and their wanted value), stages (install or config: ok or failed, ok by
+# default; install: stopped wants the chain stopped before config, else accepted only with no mirror in reach) and
 # failures_allowed (regexes; FAILURES.* lines matching one are notes). Selected scenarios combine; two that disagree
 # are refused. stopped: the rows a chain stopped before config holds instead (any: unchecked); its disarm rows
 # (stage_armed, sudo_passwordless, keyfile_present, luks_keyslots) keep their values, so the report proves the disarm.

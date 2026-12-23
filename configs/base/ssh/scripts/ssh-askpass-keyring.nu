@@ -7,6 +7,9 @@ use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 const PASSPHRASE = "configs/secrets/keys/ssh/passphrase"
 
 def main [...prompt: string]: nothing -> nothing {
+    # ssh-add asks again without limit, and the answer here never changes
+    if ($prompt | str join " ") starts-with "Bad passphrase" { exit 1 }
+
     # no daemon yet (linger starts ssh-add before login): a lookup would d-bus-activate a bare one ahead of pam's
     let runtime = $env.XDG_RUNTIME_DIR?
     if $runtime != null and ($runtime | path join keyring control | path exists) {

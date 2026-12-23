@@ -33,7 +33,7 @@ def check-check [] {
         ["unclosed" "{\n  disk: /dev/vda\n" '^not nuon, line \d+: ']
         ["bad field" "{\n  disk: a b\n}" '^not nuon, line 2: ']
         ["list" "[1]" '^not a record$']
-        ["empty" "" '^not a record$']
+        ["empty" "" '^not nuon, line 1: ']
     ]
 
     for c in $cases {

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -220,7 +219,7 @@ Item {
     root.sectionId = root.sections[next].id
     root.expandedId = ""
     root.selectFirstRow()
-    root.reveal(sectionList, sectionFade, root.sectionIndex)
+    root.reveal(sectionList, root.sectionIndex)
   }
 
   // a section picked during a search opens with the search cleared, which lists the sections it hid
@@ -235,17 +234,17 @@ Item {
 
   function selectRow(index) {
     root.rowIndex = index
-    if (index >= 0) root.reveal(rowList, rowFade, index)
+    if (index >= 0) root.reveal(rowList, index)
   }
 
   function selectFirstRow() { root.selectRow(Schema.selectable(root.rows, 0, 1)) }
 
   // the overflow fade covers the bottom row: scroll the cursor row above it, unless that runs past the end
-  function reveal(list, fade, index) {
+  function reveal(list, index) {
     list.positionViewAtIndex(index, ListView.Contain)
     var item = list.itemAtIndex(index)
-    if (!item || !fade.overflows) return
-    var over = item.y + item.height - (list.contentY + list.height - fade.reach)
+    if (!item || !list.fade.overflows) return
+    var over = item.y + item.height - (list.contentY + list.height - list.fade.reach)
     if (over > 0) list.contentY = Math.min(list.contentY + over, list.originY + list.contentHeight - list.height)
   }
 
@@ -421,7 +420,7 @@ Item {
       return true
     }
 
-    var pageRows = (root.pane === "sections" ? sectionCursor : rowCursor).pageRows
+    var pageRows = (root.pane === "sections" ? sectionList : rowList).cursor.pageRows
     var vertical = step !== 0 ? step : key === Qt.Key_PageUp ? -pageRows : key === Qt.Key_PageDown ? pageRows : 0
     var horizontal = key === Qt.Key_Left ? -1 : key === Qt.Key_Right ? 1 : 0
 
@@ -791,7 +790,7 @@ Item {
       root.restoreScroll(sectionList, sectionY)
       if (root.rowIndex < 0 || root.rowIndex >= root.rows.length) root.selectFirstRow()
       else root.selectRow(root.rowIndex)
-      root.reveal(sectionList, sectionFade, root.sectionIndex)
+      root.reveal(sectionList, root.sectionIndex)
     }
   }
 
@@ -871,6 +870,8 @@ Item {
     property var row: null
     stdout: StdioCollector { id: pickOut; waitForEnd: true }
     onExited: function (exitCode) {
+      // another overlay opened over the dialog stays; the picked value still applies
+      if (Overlays.scrim !== null) root.opened = false
       root.picking = false
       var path = String(pickOut.text || "").trim()
       if (exitCode === 0 && path && pickProc.row) root.change(pickProc.row, path)
@@ -938,16 +939,9 @@ Item {
       anchors.bottom: parent.bottom
       anchors.left: parent.left
       // the bar's gutter is kept when the list fits so the rows never jump
-      width: Style.space(200) - sectionBar.gutter
+      width: Style.space(200) - gutter
       model: root.sections
-      clip: true
-      spacing: Style.spacing.xs
-      boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ListScrollBar {
-        id: sectionBar
-        list: sectionList
-      }
-      fade: sectionFade
+      rowHeight: Style.row.list
 
       // dot set --json takes seconds on a slow machine: the sections still to come say so under the ones listed
       footer: Label {
@@ -1023,22 +1017,11 @@ Item {
       }
     }
 
-    ListFade {
-      id: sectionFade
-      list: sectionList
-    }
-
-    ListCursor {
-      id: sectionCursor
-      list: sectionList
-      rowHeight: Style.row.list
-    }
-
     Item {
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.left: sectionList.right
-      anchors.leftMargin: sectionBar.gutter + Style.spacing.xl
+      anchors.leftMargin: sectionList.gutter + Style.spacing.xl
       anchors.right: parent.right
 
       // a load error, else the listed module's doc under its section's title
@@ -1061,18 +1044,11 @@ Item {
         anchors.top: sourceLine.visible ? sourceLine.bottom : parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.rightMargin: rowBar.gutter
+        anchors.rightMargin: gutter
         anchors.bottom: pendingBar.top
         anchors.bottomMargin: pendingBar.visible ? Style.spacing.lg : 0
         model: root.rows
-        clip: true
-        spacing: Style.spacing.xs
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ListScrollBar {
-          id: rowBar
-          list: rowList
-        }
-        fade: rowFade
+        rowHeight: Style.row.list
 
         delegate: Item {
           id: slot
@@ -1154,7 +1130,7 @@ Item {
                 text: !parent.toggle ? slot.modelData.detail + (slot.modelData.terminal ? "  [terminal]" : "")
                   : parent.busy ? "..." : "[" + String(parent.toggle.text).toLowerCase() + "]"
                 color: !parent.toggle ? (parent.valueHighlighted ? Colors.foreground : Colors.textDim)
-                  : parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText
+                  : Colors.textOnRow(parent.toggle.state === "error" ? Colors.urgentText : Colors.accentText, parent.valueHighlighted)
                 caption: true
                 font.bold: parent.toggle !== null
               }
@@ -1178,9 +1154,9 @@ Item {
             id: checkRow
             CursorFill {
               readonly property var check: slot.modelData
-              readonly property color levelColor: check.level === "FAIL" ? Colors.urgentText
+              readonly property color levelColor: Colors.textOnRow(check.level === "FAIL" ? Colors.urgentText
                 : check.level === "WARN" || check.level === "pending" || check.level === "todo" ? Colors.warnText
-                : check.level === "ok" ? Colors.okText : Colors.accentText
+                : check.level === "ok" ? Colors.okText : Colors.accentText, slot.hasCursor || checkMouse.containsMouse)
 
               implicitHeight: Math.max(Style.row.list, checkText.implicitHeight + Style.spacing.sm * 2)
               hasCursor: slot.hasCursor
@@ -1267,7 +1243,7 @@ Item {
                 Label {
                   width: parent.width
                   text: drift.confirming ? "> RESET?" : drift.entry.module + " :: " + drift.entry.drift
-                  color: drift.confirming ? Colors.warnText
+                  color: drift.confirming ? Colors.textOnRow(Colors.warnText, true)
                     : slot.hasCursor || driftMouse.containsMouse ? Colors.menu.selectedText : Colors.textDim
                   caption: true
                   elide: Text.ElideRight
@@ -1344,17 +1320,6 @@ Item {
           text: root.loadError ? "> FAILED" : !root.loaded ? "> LOADING" : root.searched ? "> NO MATCH" : "> NO OPTIONS"
           dim: true
         }
-      }
-
-      ListFade {
-        id: rowFade
-        list: rowList
-      }
-
-      ListCursor {
-        id: rowCursor
-        list: rowList
-        rowHeight: Style.row.list
       }
 
       Column {

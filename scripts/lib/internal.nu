@@ -12,7 +12,7 @@ use online.nu [network-online]
 use pipeline.nu [pipeline-load pipeline-plan pipeline-apply THEME_VERB_TIMEOUT]
 use secrets.nu [secret-is-plaintext secrets-wanted OWNER_WITNESS]
 use preserve.nu [preserve-prune]
-use migrate.nu [migrations-run]
+use migrate.nu [migrations-fresh migrations-run]
 use fetch.nu [fetch-file-run fetch-git-run]
 use state.nu [EXIT_PENDING tmp-dir-run]
 use proc.nu [notify]
@@ -187,8 +187,9 @@ def "main packages" [kind: string@[pacman flatpak nix] = "pacman", --groups: str
 # pending one-time user migrations; --baseline marks them run on a fresh install (root's: system-apply.nu migrate)
 def "main migrate" [--baseline]: nothing -> nothing {
     guarded migrate {
+        let marked = $baseline or (migrations-fresh user)
         let done = migrations-run $REPO user --baseline=$baseline
-        if ($done | is-not-empty) { log-info $"migrations (if $baseline { 'marked' } else { 'applied' }): ($done | str join ' ')" }
+        if ($done | is-not-empty) { log-info $"migrations (if $marked { 'marked' } else { 'applied' }): ($done | str join ' ')" }
     }
 }
 

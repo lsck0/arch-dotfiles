@@ -10,7 +10,8 @@ Item {
   // holds the frame timer while nobody can see the field (screens off); the picture stays as it is
   property bool paused: false
 
-  readonly property string ramp: " .:-=+*#%@"
+  // sparse to dense: on a dark theme the bright cells are the dense ones, on a light theme the dark cells
+  readonly property string ramp: Style.translucency.light ? "@%#*+=-:. " : " .:-=+*#%@"
   readonly property int maxCols: 240
   readonly property int maxRows: 70
   readonly property real glyphAspect: 0.6

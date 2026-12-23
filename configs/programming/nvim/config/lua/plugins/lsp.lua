@@ -46,8 +46,19 @@ local PRETTIER_CONFIGS = {
     "prettier.config.ts",
 }
 
--- the personal prettier config rewraps prose and tables, and the dotfiles gate leaves these alone
+-- the personal prettier config rewraps prose and tables: only where a project has its own config, or the dotfiles gate
+-- applies the personal one
 local PROJECT_FORMAT_FILETYPES = { json = true, jsonc = true, markdown = true }
+-- what scripts/lib/gate.nu keeps from prettier (WALK_EXCLUDE, walk-secrets, PRETTIER_SKIP), relative to the checkout
+local DOTFILES_PRETTIER_SKIP = {
+    "^configs/core/wallust/config/templates/",
+    "^configs/secrets/keys/",
+    "^configs/secrets/state/",
+    "%-lock%.json$",
+    "^configs/creating/obs/config/scenes/",
+    "^configs/creating/obs/config/profiles/",
+    "^configs/desktop/plasma/config/kwinoutputconfig%.json$",
+}
 -- lazy writes it one entry per line and rewrites it on every update
 local FORMAT_SKIP_NAMES = { ["lazy-lock.json"] = true }
 -- latexindent takes seconds on a long chapter: formatted after the write, so a save never waits or times out
@@ -68,6 +79,21 @@ end
 
 local function project_config_find(names, dir)
     return vim.fs.find(names, { path = dir, upward = true })[1]
+end
+
+local function dotfiles_gate_formats(bufnr, name)
+    local root = vim.uv.fs_realpath(require("lib.dotfiles"))
+    local path = root and vim.fs.relpath(root, vim.uv.fs_realpath(name) or name)
+    if not path then
+        return false
+    end
+    for _, pattern in ipairs(DOTFILES_PRETTIER_SKIP) do
+        if path:find(pattern) then
+            return false
+        end
+    end
+    -- the gate's template check: a file with @KEY@ placeholders keeps its layout
+    return not table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n"):find("@[%a_]+@")
 end
 
 return {
@@ -433,10 +459,11 @@ return {
                 settings = { metals = { scalaCliLauncher = COURSIER_BIN .. "scala-cli" } },
             })
 
-            -- servers pacman, opam and coursier install: mason-lspconfig enables only its own
+            -- servers pacman, opam, coursier and ghcup install: mason-lspconfig enables only its own
             vim.lsp.enable({
                 "clangd",
                 "gleam",
+                "hls",
                 "metals",
                 "ocamllsp",
                 "ols",
@@ -480,7 +507,7 @@ return {
                 prepend_args = personal({ "stylua.toml", ".stylua.toml" }, "--config-path=", "stylua.toml"),
             }
             formatters.prettier = { prepend_args = personal(PRETTIER_CONFIGS, "--config=", "prettierrc.json") }
-            -- nixfmt reads no config: the width of Luca's style and the homelab's formatter check
+            -- nixfmt reads no config: the width of my style and the homelab's formatter check
             formatters.nixfmt = { prepend_args = { "--width=120" } }
             -- the personal rustfmt.toml is nightly-only; a project's own config runs on its toolchain
             local rustfmt = personal({ "rustfmt.toml", ".rustfmt.toml" }, "--config-path=", "rustfmt.toml")
@@ -591,7 +618,11 @@ return {
                     return nil
                 end
                 local ft = vim.bo[bufnr].filetype
-                if PROJECT_FORMAT_FILETYPES[ft] and not project_config_find(PRETTIER_CONFIGS, vim.fs.dirname(name)) then
+                if
+                    PROJECT_FORMAT_FILETYPES[ft]
+                    and not project_config_find(PRETTIER_CONFIGS, vim.fs.dirname(name))
+                    and not dotfiles_gate_formats(bufnr, name)
+                then
                     return nil
                 end
                 return FORMAT_AFTER_SAVE_FILETYPES[ft] and "after" or "before"

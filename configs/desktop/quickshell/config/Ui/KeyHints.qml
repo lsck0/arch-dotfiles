@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import qs.Commons
 
@@ -6,6 +7,8 @@ Flow {
   id: root
 
   property var hints: []
+  property color keyColor: Colors.accentText
+  property color textColor: Colors.textDim
 
   spacing: Style.spacing.md
 
@@ -18,13 +21,13 @@ Flow {
 
       Label {
         text: "[" + parent.modelData[0] + "]"
-        color: Colors.accentText
+        color: root.keyColor
         caption: true
         font.bold: true
       }
       Label {
         text: parent.modelData[1]
-        dim: true
+        color: root.textColor
         caption: true
         font.capitalization: Font.AllUppercase
         font.letterSpacing: Style.labelTracking

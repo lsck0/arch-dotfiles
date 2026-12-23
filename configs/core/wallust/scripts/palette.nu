@@ -53,7 +53,6 @@ const OPACITY_DIM_TEXT_STEP = 0.05
 export const EDGE_ALPHA = 0.22
 # the one icon theme GTK and Qt share, picked by the palette's light flag
 export const ICON_THEMES = {light: "breeze", dark: "breeze-dark"}
-const DIM_RATIO = 2.6
 const DIM_STEP = 0.08
 const DIM_COUNT_MAX = 40
 const SELECTION_COUNT_MAX = 30
@@ -127,8 +126,12 @@ export def hex-rgb255 []: string -> list<int> {
 
 export def hex-to-rgb []: string -> list<float> { hex-rgb255 | each { $in / 255 } }
 
+def channels-255 []: list<float> -> list<int> {
+    each { $in * 255 | round-even | max2 0 (min2 255 $in) }
+}
+
 export def rgb-to-hex [--prefix: string = ""]: list<float> -> string {
-    $prefix + ($in | each { $in * 255 | round-even | max2 0 (min2 255 $in) | format number | get upperhex | str substring 2.. | fill --alignment right --character "0" --width 2 } | str join)
+    $prefix + ($in | channels-255 | each { format number | get upperhex | str substring 2.. | fill --alignment right --character "0" --width 2 } | str join)
 }
 
 export def rgb-to-hsv []: list<float> -> list<float> {
@@ -169,7 +172,8 @@ export def contrast [a: list<float>, b: list<float>]: nothing -> float {
     ((max2 $la $lb) + 0.05) / ((min2 $la $lb) + 0.05)
 }
 
-export def quantize []: list<float> -> list<float> { rgb-to-hex | hex-to-rgb }
+# What a colour becomes once written as hex and read back.
+export def quantize []: list<float> -> list<float> { channels-255 | each { $in / 255 } }
 
 # Whether fg on bg reaches ratio, compared after quantizing: a float that clears it can round below.
 export def passes [fg: list<float>, bg: list<float>, ratio: float]: nothing -> bool {
@@ -243,9 +247,10 @@ export def readable-light-on [bg: list<float>]: list<float> -> list<float> {
     (walk $bg $in $WHITE $TEXT_RATIO).out
 }
 
-# The input mixed into bg until its contrast drops to ratio.
-export def dim-toward [bg: list<float>, --ratio: float = $DIM_RATIO]: list<float> -> list<float> {
-    (search-until $DIM_COUNT_MAX $in {|out| mix $out $bg $DIM_STEP } {|out| if (cmp (contrast $out $bg) $ratio) <= 0 { $out } }).out
+# The input mixed into bg as far as its contrast keeps ratio; as is when it starts below.
+export def dim-toward [bg: list<float>, --ratio: float = $ACCENT_RATIO]: list<float> -> list<float> {
+    let step = {|out| mix $out $bg $DIM_STEP }
+    (search-until $DIM_COUNT_MAX $in $step {|out| if not (passes (do $step $out) $bg $ratio) { $out } }).out
 }
 
 # The error, severe, warn or ok hue at the input's saturation and value, readable on bg.
@@ -285,6 +290,21 @@ export def selection-pair [fg: list<float>]: list<float> -> list<list<float>> {
     let r = search-until $SELECTION_COUNT_MAX $hsv.2 {|v| $v * $SELECTION_DARKEN } $stop
 
     if $r.ok { $r.found } else { [(hsv-to-rgb $hsv.0 $hsv.1 $r.out) $WHITE] }
+}
+
+# The selection GTK and Qt share, from color4: its background and the text on it.
+export def app-selection [fg: list<float>]: list<float> -> list<list<float>> { accent-app | selection-pair $fg }
+
+# The roles the terminal and web app themes share, from a `palette-rgb` record: all but bg and accent are text on bg.
+export def app-roles []: record -> record {
+    let p = $in
+    let bg = $p.bg | condition-bg
+    let accent = $p.c4 | accent-app
+    {
+        bg: $bg, accent: $accent, primary: ($accent | readable-on $bg)
+        alt: ($p.c5 | vivify 0.35 0.55 | readable-on $bg), cool: ($p.c6 | vivify 0.35 0.55 | readable-on $bg)
+        ok: ($accent | semantic ok $bg), warn: ($accent | semantic warn $bg), error: ($accent | semantic error $bg)
+    }
 }
 
 # Degrees between the hues of a and b, 0 to 180.

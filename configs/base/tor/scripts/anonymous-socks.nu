@@ -2,7 +2,7 @@
 
 use ../../../../scripts/lib/state.nu [admin unit-active xdg]
 
-# each overridable as ANONYMOUS_SOCKS_<KEY>, in the env or in ~/.config/anonymous-socks/config
+# each overridable as ANONYMOUS_SOCKS_<KEY>, in ~/.config/anonymous-socks/config or, over it, in the env
 const DEFAULTS = {
     PORT: 9061, RATE: 0, TOR_BIN: tor, POOL_SIZE: 10, CONTROL_PORT: 9161, MAX_CIRCUIT_DIRTINESS: 600, PERSONA: 1
     PERSONA_OS: windows, TOR_CHECK_URL: "https://check.torproject.org/api/ip"
@@ -33,7 +33,7 @@ def settings []: nothing -> record {
         | reduce --fold {} {|r, acc| $acc | upsert $r.k ($r.v | str trim --char '"') }
     } else { {} }
 
-    let s = $DEFAULTS | merge $from_env | merge $from_file
+    let s = $DEFAULTS | merge $from_file | merge $from_env
     let datadir = $env.ANONYMOUS_SOCKS_TOR_DATADIR? | default (xdg runtime anonymous-socks-tor)
 
     $s | merge {

@@ -58,6 +58,9 @@ def verify-cases []: nothing -> nothing {
         [name run facts failures stage errors problems];
         [finished $off_home $away {} $STAGES_OK 0 0]
         [stopped $off_home $stopped $stopped_failures $STAGES_STOPPED 2 0]
+        [stopped-unwanted $off_home ($stopped | merge {mirror_reachable: yes}) {} $STAGES_STOPPED 0 1]
+        [stopped-wanted ($off_home | merge {stages: {install: stopped}}) ($stopped | merge {mirror_reachable: yes}) $stopped_failures $STAGES_STOPPED 2 0]
+        [not-stopped-wanted ($off_home | merge {stages: {install: stopped}}) $away {} $STAGES_OK 0 1]
         [stopped-still-armed $off_home ($stopped | merge {stage_armed: yes, sudo_passwordless: yes, keyfile_present: yes, luks_keyslots: 2}) $stopped_failures $STAGES_STOPPED 2 4]
         [stopped-unmarked $off_home ($stopped | merge {chain_stopped: no}) $stopped_failures $STAGES_STOPPED 2 8]
         [stopped-no-banner $off_home ($stopped | merge {issue_escape: no}) $stopped_failures $STAGES_STOPPED 2 2]

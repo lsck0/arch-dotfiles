@@ -30,7 +30,8 @@ def move [source: path, target: path]: nothing -> nothing {
 }
 
 def dir-empty-remove [dir: path]: nothing -> nothing {
-    if ($dir | path type) == dir { ^find $dir -depth -type d -empty -delete }
+    # -xdev: an sshfs mounted below ~/.sshfs would lose the remote's empty dirs
+    if ($dir | path type) == dir { ^find $dir -xdev -depth -type d -empty -delete }
 }
 
 def gradle-move []: nothing -> nothing {

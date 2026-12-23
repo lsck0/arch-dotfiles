@@ -75,16 +75,19 @@ Item {
   readonly property int filteredCount: filterOrder.length
   property var imageArray: []
   readonly property color unselectedBorder: Util.alpha(Colors.foreground, Style.surface.edgeAlpha)
-  property int expandedWidth: Style.space(768)
-  property int expandedHeight: Style.space(475)
-  property int sliceWidth: Style.space(108)
-  property int sliceHeight: Style.space(432)
+  // a big font on a short screen shrinks the images; the text under them keeps its size
+  property real screenHeight: 0
+  readonly property real imageScale: screenHeight <= 0 ? 1
+    : Math.max(0.3, Math.min(1, (screenHeight - Style.space(30 + 104 + 40 + 60) - Style.gapsOut * 2) / Style.space(475)))
+  readonly property int expandedWidth: Math.round(Style.space(768) * imageScale)
+  readonly property int expandedHeight: Math.round(Style.space(475) * imageScale)
+  readonly property int sliceWidth: Math.round(Style.space(108) * imageScale)
+  readonly property int sliceHeight: Math.round(Style.space(432) * imageScale)
   property int sliceSpacing: -Style.space(30)
   property int skewOffset: Style.space(28)
   readonly property int sliceCount: 13
   readonly property int nearbyRange: 16
-  readonly property bool showPalette: mode === 0
-  readonly property int paletteHeight: showPalette ? Style.space(40) : 0
+  readonly property int paletteHeight: Style.space(40)
   property int bottomChromeHeight: paletteHeight + Style.space(104) + keyHints.height + Style.spacing.sm
   property var preview: null
   readonly property int quantizeDepth: 3
@@ -220,7 +223,6 @@ Item {
     root.imageArray = newImages
     root.rebuildFilterCache()
     root.imagesLoaded = true
-    root.opened = true
     var serial = root.requestSerial
     Qt.callLater(function() {
       if (serial === root.requestSerial && root.opened && root.imagesLoaded && root.imageArray.length > 0) root.layoutSettled = true
@@ -251,18 +253,28 @@ Item {
     root.scan()
   }
 
+  // a theme's own colours; a wallpaper's are drawn from its picture (quantizer)
+  function previewUpdate() {
+    const image = root.imageArray[root.selectedIndex]
+    root.preview = image && image.palette ? root.themePalette(image.palette) : null
+    if (!root.preview) quantizeDelay.restart()
+  }
+
   // payload: {mode: 0 wallpapers | 1 themes, wallpaper: the path on screen, theme: the theme in effect or ""}
   function open(args) {
     args = args || {}
+    const source = args.mode === 1 ? 1 : 0
+    // the other picker's key turns the open one over
+    if (opened) return mode === source ? undefined : switchMode()
     lotteryCancel()
-    mode = args.mode === 1 ? 1 : 0
+    mode = source
     current = [String(args.wallpaper || ""), String(args.theme || "")]
-    opened = false
     recentIndex = -1
     recentHovered = -1
     filterField.clear()
     recentProc.running = true
     scan()
+    opened = true
   }
 
   onFilterTextChanged: {
@@ -274,13 +286,12 @@ Item {
   onLotteryTravelChanged: if (lotterySpin.running) selectAt(lotteryStart + Math.floor(lotteryTravel), true)
 
   onSelectedIndexChanged: {
-    root.preview = null
-    quantizeDelay.restart()
+    root.previewUpdate()
   }
 
   onImageArrayChanged: {
     slotsSync()
-    quantizeDelay.restart()
+    previewUpdate()
   }
 
   onOpenedChanged: {
@@ -335,7 +346,7 @@ Item {
 
   Process {
     id: recentProc
-    command: [root.pluginDir + "/list.nu", "recent", Paths.themes, Paths.wallpaperList, root.recentFile]
+    command: [root.pluginDir + "/list.nu", "recent", Paths.themes, Paths.wallpaperList, root.recentFile, root.credits]
     stdout: StdioCollector { id: recentOut; waitForEnd: true }
     onExited: root.recentPicks = ImagePickerModel.loadRecent(recentOut.text)
   }
@@ -361,7 +372,7 @@ Item {
 
     onTriggered: {
       var image = root.imageArray[root.selectedIndex]
-      quantizer.source = root.opened && root.showPalette && image ? Util.fileUrl(image.thumbnailPath || image.filePath) : ""
+      quantizer.source = root.opened && image && !image.palette ? Util.fileUrl(image.thumbnailPath || image.filePath) : ""
     }
   }
 
@@ -387,7 +398,7 @@ Item {
 
     onExited: function (exitCode) {
       streamFlush.stop()
-      if (activeSerial === root.requestSerial && streamBuffer !== loadedBuffer) root.loadRows(streamBuffer)
+      if (activeSerial === root.requestSerial && (streamBuffer !== loadedBuffer || !root.imagesLoaded)) root.loadRows(streamBuffer)
       if (activeSerial === root.requestSerial && (exitCode !== 0 || streamBuffer === "")) {
         const reason = String(loadImagesErr.text || "").trim().split("\n").pop()
         Util.actionNotify("", root.modeNames[root.mode] || "Image picker", reason || (exitCode !== 0 ? "list.nu exited with " + exitCode : "no images"))
@@ -418,7 +429,8 @@ Item {
 
   BootIn {
     id: boot
-    active: root.opened
+    active: scrim.claimed
+    instant: scrim.switching
     title: root.modeNames[root.mode] || ""
     span: Math.min(root.expandedWidth, root.expandedHeight) / 2
     onProgressChanged: if (progress <= 0 && !root.opened) root.release()
@@ -427,7 +439,10 @@ Item {
   ListModel { id: slots }
 
   PanelWindow {
+    id: window
     visible: root.opened || boot.progress > 0
+    onScreenChanged: root.screenHeight = screen ? screen.height : 0 // qmllint disable missing-property
+    Component.onCompleted: root.screenHeight = screen ? screen.height : 0 // qmllint disable missing-property
     color: "transparent"
     WlrLayershell.namespace: "quickshell-image-picker"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -437,6 +452,7 @@ Item {
     anchors { top: true; bottom: true; left: true; right: true }
 
     Scrim {
+      id: scrim
       shown: root.opened || boot.progress > 0
       progress: boot.progress
       interactive: root.opened
@@ -449,7 +465,26 @@ Item {
       onClicked: root.cancel()
     }
 
+    // the shell's glass from edge to edge: the scrim alone leaves the text on whatever window is behind
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      height: picker.height + Style.surface.padding * 2
+      opacity: boot.progress
+      color: Colors.panelFill
+
+      component Edge: Rectangle {
+        width: parent.width
+        height: Style.surface.borderWidth
+        color: Colors.edge
+      }
+      Edge { anchors.top: parent.top }
+      Edge { anchors.bottom: parent.bottom }
+    }
+
     Item {
+      id: picker
       opacity: boot.progress
       width: Math.min(parent.width - Style.space(80), root.expandedWidth + root.sliceCount * (root.sliceWidth + root.sliceSpacing) + Style.space(40))
       height: root.expandedHeight + Style.space(30) + root.bottomChromeHeight
@@ -603,7 +638,7 @@ Item {
 
       Row {
         id: paletteStrip
-        visible: root.showPalette && root.ready
+        visible: root.ready
         anchors.top: carousel.bottom
         anchors.topMargin: Style.spacing.sm
         anchors.horizontalCenter: carousel.horizontalCenter
@@ -768,19 +803,18 @@ Item {
 
       TextField {
         id: filterField
-        anchors.top: root.showPalette ? paletteStrip.bottom : carousel.bottom
+        anchors.top: paletteStrip.bottom
         anchors.horizontalCenter: carousel.horizontalCenter
         width: Math.min(root.expandedWidth, Style.space(360))
-        // shown only once something is typed; it keeps the key focus while collapsed, which visible: false would drop
-        height: text !== "" ? implicitHeight : 0
+        // shown only once something is typed; its room stays held, and visible: false would drop the key focus
         opacity: text !== "" ? 1 : 0
-        anchors.topMargin: text !== "" ? Style.spacing.md : 0
+        anchors.topMargin: Style.spacing.md
         placeholderText: "filter"
         Keys.onPressed: function(event) {
           const key = event.key
           const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
           const enter = key === Qt.Key_Return || key === Qt.Key_Enter
-          const direction = key === Qt.Key_Right || key === Qt.Key_Tab ? 1 : key === Qt.Key_Left || key === Qt.Key_Backtab ? -1 : 0
+          const direction = key === Qt.Key_Right ? 1 : key === Qt.Key_Left ? -1 : 0
           root.heldRepeats = direction !== 0 && event.isAutoRepeat ? root.heldRepeats + 1 : 0
           const tiles = recentGroups.visible ? root.recentTiles.length : 0
           const tileStep = ctrl && (key === Qt.Key_Left || key === Qt.Key_Right)
@@ -805,9 +839,12 @@ Item {
             root.selectAt(root.selectedPosition + (key === Qt.Key_PageDown ? root.pageStep : -root.pageStep), false)
           else if (key === Qt.Key_Home) root.selectAt(0, false)
           else if (key === Qt.Key_End) root.selectAt(root.filteredCount - 1, false)
-          else if (key === Qt.Key_Up || key === Qt.Key_Down) root.switchMode()
+          else if ([Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Up, Qt.Key_Down].includes(key)) root.switchMode()
           else event.accepted = false
-          if (event.accepted && !tileStep) root.recentIndex = -1
+          if (!event.accepted) return
+          // the keys took over: the name shown is what ENTER applies, not the tile the pointer rests on
+          root.recentHovered = -1
+          if (!tileStep) root.recentIndex = -1
         }
       }
 
@@ -843,6 +880,7 @@ Item {
           typed: boot.typed
           suffix: !root.selected ? "[0]" : "[" + (root.selectedPosition + 1) + "/" + root.filteredCount + "]"
             + (root.selected.artist ? " :: " + root.selected.artist : "")
+            + (ImagePickerModel.pickFor(root.selected) === root.current[root.mode] ? " :: current" : "")
           blinking: root.opened
         }
       }
@@ -852,8 +890,9 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Style.spacing.sm
         anchors.left: titleLine.left
+        width: titleLine.width
         hints: root.lotteryRunning || root.lotteryPending ? [["ESC", "stop"]]
-          : [["</>", "select"], ["PGUP/PGDN", "ten"], ["^/v", root.mode === 1 ? "wallpapers" : "themes"]]
+          : [["</>", "select"], ["PGUP/PGDN", "ten"], ["TAB", root.mode === 1 ? "wallpapers" : "themes"]]
             .concat(recentGroups.visible ? [["CTRL+</>", "recent"]] : [],
               [["TYPE", "filter"], ["CTRL+R", "lottery"], ["CTRL+T", "theme lottery"], ["ENTER", "apply"], ["ESC", root.recentIndex >= 0 ? "back" : root.filterText ? "clear" : "close"]])
       }

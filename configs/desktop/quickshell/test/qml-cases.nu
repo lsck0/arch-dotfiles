@@ -229,6 +229,8 @@ TestCase {
     compare(Model.matches(credited, ["dawn"]), true)
     compare(Model.labelForImage(Model.loadRows("/w/al-lake.jpg\t/t/a.jpg\t\tAl\t")[0]), "Al Lake")
     compare(Model.labelForImage(Model.loadRows("/w/x.jpg\t/t/x.jpg\tnord\tBo\tSea")[0]), "Nord")
+    const day = Model.loadRows("/w/x.jpg\t/t/x.jpg\tdayfox\tBo\tSea\t{\"special\":{\"background\":\"#f6f2ee\"}}")[0]
+    verify(Model.matches(day, ["light"]) && !Model.matches(day, ["dark"]), "a theme is found by its mode")
     compare(Model.indexOfPick(images, "/w/bo-night-sea.jpg"), 5)
     compare(Model.indexOfPick(images, ""), 0)
   }

@@ -104,6 +104,12 @@ def _finish():
     return None
 
 
+def _busy():
+    # opening another file drops the timer, and with it the only thing that clears the thread
+    thread = _job["thread"]
+    return thread is not None and (thread.is_alive() or bpy.app.timers.is_registered(_finish))
+
+
 def _start(kind, args, targets=()):
     _job.update(result=None, error=None, kind=kind, targets=list(targets))
     _job["thread"] = threading.Thread(target=_run, args=(kind, args), daemon=True)
@@ -119,7 +125,7 @@ class COMFY_OT_texture(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         return (
-            _job["thread"] is None
+            not _busy()
             and context.scene.comfy_prompt.strip()
             and any(o.type == "MESH" for o in context.selected_objects)
         )
@@ -139,7 +145,7 @@ class COMFY_OT_mesh(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         scene = context.scene
-        return _job["thread"] is None and (scene.comfy_prompt.strip() or scene.comfy_image)
+        return not _busy() and (scene.comfy_prompt.strip() or scene.comfy_image)
 
     def execute(self, context):
         scene = context.scene

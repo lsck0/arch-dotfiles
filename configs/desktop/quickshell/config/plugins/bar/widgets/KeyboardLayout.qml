@@ -16,6 +16,9 @@ BarWidget {
   property string typedKeyboardName: ""
   property bool multipleLayouts: true
   property var layoutBriefs: ({})
+  // a lone layout shows no label, so its briefs are never listed
+  property bool briefsAsked: false
+  onVisibleChanged: if (visible && !briefsAsked) briefsAsked = briefsProc.running = true
   readonly property string layoutLabel: KeyboardLayoutModel.shortLabel(layoutFull, layoutBriefs)
 
   function cycleLayout() {
@@ -24,10 +27,7 @@ BarWidget {
     refreshTimer.restart()
   }
 
-  Component.onCompleted: {
-    briefsProc.running = true
-    queryProc.run()
-  }
+  Component.onCompleted: queryProc.run()
 
   Connections {
     target: Hyprland

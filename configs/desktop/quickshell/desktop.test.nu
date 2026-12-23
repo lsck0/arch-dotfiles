@@ -2,7 +2,7 @@
 # Headless tiers side by side on scratch dirs, never the live session; a tier without its tools skips with a note.
 
 use mod.nu [BAR_WIDGETS POMODORO_OPTIONS PREFS_OPTIONS options]
-use test/qml-test.nu [qml-test-available qml-test-run session-run]
+use test/qml-test.nu [qml-test-available qml-test-run session-run shell-offscreen-build]
 use test/qml-cases.nu *
 use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit stubs-save]
@@ -32,7 +32,7 @@ const SCREENSHOT = path self ../hyprland/scripts/screenshot.nu
 const TEST_TIME_MAX = 25sec
 const MEDIA_WAIT_MAX = 60sec
 # test/media-driver.py's scenario groups, run side by side
-const MEDIA_GROUPS = [playback selection]
+const MEDIA_GROUPS = [playback selection covers]
 const WIDGETS_WAIT_MAX = 15sec
 # a hang bound, not a budget: under lint's load on a laptop a clean render passes 30sec
 const HYPRLAND_WAIT_MAX = 90sec
@@ -925,6 +925,70 @@ def widgets-load [root: path]: nothing -> list<record> {
     ]
 }
 
+# ":" in the launcher: the clipboard takes its place while the one scrim behind both stays dimmed
+const OVERLAY_SWITCH = 'import QtQuick
+import Quickshell
+import qs.Commons
+import qs.Ui
+import "plugins/appsearch"
+import "plugins/clipboard"
+
+ShellRoot {
+  id: shell
+  property real dimmedMin: 1
+  property bool switched: false
+
+  function state() {
+    return { launcher: launcher.opened, clipboard: clipboard.opened, scrims: Overlays.shown.length, progress: Overlays.progress }
+  }
+
+  ScrimLayer {}
+  Clipboard { id: clipboard }
+  AppSearch { id: launcher; onClipboardRequested: clipboard.open() }
+
+  Connections {
+    target: Overlays
+    function onProgressChanged() { if (shell.switched) shell.dimmedMin = Math.min(shell.dimmedMin, Overlays.progress) }
+  }
+
+  SequentialAnimation {
+    running: true
+    ScriptAction { script: launcher.open() }
+    PauseAnimation { duration: 600 }
+    ScriptAction { script: { console.log("OPENED " + JSON.stringify(shell.state())); shell.switched = true; launcher.setFilter(":") } }
+    PauseAnimation { duration: 600 }
+    ScriptAction { script: {
+      console.log("SWITCHED " + JSON.stringify(Object.assign(shell.state(), { dimmed: shell.dimmedMin > 0.85 })) + " min " + shell.dimmedMin)
+      shell.switched = false
+      clipboard.close()
+    } }
+    PauseAnimation { duration: 600 }
+    ScriptAction { script: { console.log("CLOSED " + JSON.stringify(shell.state())); Qt.quit() } }
+  }
+}
+'
+
+def overlay-switch [root: path]: nothing -> list<record> {
+    if (missing $SESSION_TOOLS | is-not-empty) { return (tier-skip overlays $"needs ($SESSION_TOOLS | str join ', ')") }
+
+    let shell = $root | path join shell
+    shell-offscreen-build $TREE $shell
+    $OVERLAY_SWITCH | save --force ($shell | path join shell.qml)
+
+    let run = session-run $root $WIDGETS_WAIT_MAX [quickshell --no-color -p $shell]
+    let log = $run.stdout + $run.stderr
+    let got = $log | lines | parse --regex '(?<step>OPENED|SWITCHED|CLOSED) (?<state>\{.*?\})' | each {|r| {$r.step: ($r.state | from json)} } | into record
+
+    [
+        (check "overlays: : hands the launcher over to the clipboard, the screen dimmed throughout" {
+            OPENED: {launcher: true, clipboard: false, scrims: 1, progress: 1}
+            SWITCHED: {launcher: false, clipboard: true, scrims: 1, progress: 1, dimmed: true}
+            CLOSED: {launcher: false, clipboard: false, scrims: 0, progress: 0}
+        } $got)
+        (check "overlays: no QML error" [] (qml-errors ($log | split row "CLOSED" | first)))
+    ]
+}
+
 def media-run [root: path]: nothing -> list<record> {
     let tools = $SESSION_TOOLS ++ [python3 magick]
 
@@ -1008,6 +1072,7 @@ def main [] {
         [units {|dir| units $dir }]
         [scripts {|dir| scripts-run $dir }]
         [widgets {|dir| widgets-load $dir }]
+        [overlays {|dir| overlay-switch $dir }]
         [media {|dir| media-run $dir }]
         [toggles {|dir| toggles-tier $dir }]
         [hyprland {|dir| hyprland-run $dir }]

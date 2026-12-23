@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -412,22 +411,16 @@ Item {
             elide: Text.ElideRight
           }
 
-          ListCursor {
-            id: listCursor
-            list: taskList
-            rowHeight: root.rowHeight
-          }
-
           FilterListKeys {
             id: listKeys
-            cursor: listCursor
+            cursor: taskList.cursor
             index: root.selectedIndex
             filter: root.filterText
             onEscaped: {
               if (root.filterText) root.filterText = ""
               else root.close()
             }
-            onStepped: function (delta) { root.select(listCursor.step(root.selectedIndex, delta)) }
+            onStepped: function (delta) { root.select(taskList.cursor.step(root.selectedIndex, delta)) }
             onJumped: function (index) { root.select(index) }
             onActivated: { if (root.selectedTask) root.startInput("modify") }
             onFilterCleared: root.filterText = ""
@@ -444,15 +437,12 @@ Item {
             anchors.topMargin: Style.spacing.md
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.rightMargin: taskBar.gutter
+            anchors.rightMargin: gutter
             anchors.bottom: timerStrip.top
             anchors.bottomMargin: timerStrip.visible ? Style.spacing.lg : 0
             model: root.filtered
-            clip: true
+            rowHeight: root.rowHeight
             spacing: Style.spacing.sm
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ListScrollBar { id: taskBar; list: taskList }
-            fade: taskFade
 
             delegate: CursorFill {
               id: row
@@ -484,16 +474,12 @@ Item {
                 onDoubleClicked: { root.select(row.index); root.startInput("modify") }
               }
 
-              Label {
+              CursorMark {
                 id: reticle
                 anchors.left: parent.left
                 anchors.leftMargin: Style.spacing.md
                 anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(12)
-                text: row.hasCursor ? ">" : ""
-                color: Colors.accentText
-                layer.enabled: row.hasCursor && Style.fx.glow > 0
-                layer.effect: Glow {}
+                shown: row.hasCursor
               }
 
               Label {
@@ -570,7 +556,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   visible: row.modelData.due !== ""
                   text: row.modelData.due
-                  color: row.modelData.overdue ? Colors.urgentText : row.lit ? Colors.foreground : Colors.textDim
+                  color: row.modelData.overdue ? Colors.textOnRow(Colors.urgentText, row.lit) : row.lit ? Colors.foreground : Colors.textDim
                   caption: true
                 }
               }
@@ -583,11 +569,6 @@ Item {
               glyph: "\u{f0135}" // md-checkbox-marked-outline
               text: TaskState.errorText ? "> FAILED" : !TaskState.loaded ? "> LOADING" : root.filterText ? "> NO MATCH" : "> NO TASKS"
             }
-          }
-
-          ListFade {
-            id: taskFade
-            list: taskList
           }
 
           Column {

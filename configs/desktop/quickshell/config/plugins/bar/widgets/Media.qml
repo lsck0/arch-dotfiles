@@ -143,6 +143,7 @@ BarWidget {
       text: (MediaState.pinnedPlayer !== "" && root.player && root.player.dbusName === MediaState.pinnedPlayer
         ? "\u{f0403} " : "") + root.line
       dim: true
+      highlighted: root.hovered
     }
   }
 
@@ -384,7 +385,7 @@ BarWidget {
         spacing: Style.spacing.sm
 
         TransportButton {
-          iconText: "\u{f074}"
+          iconText: root.player && root.player.shuffle ? "\u{f049d}" : "\u{f049e}"
           tooltipText: root.player && root.player.shuffle ? "Shuffle: on" : "Shuffle: off"
           foreground: root.player && root.player.shuffle ? MediaState.accentText : Colors.menu.text
           visible: root.player !== null && root.player.shuffleSupported
@@ -414,8 +415,8 @@ BarWidget {
         }
 
         TransportButton {
-          iconText: root.player && root.player.loopState === MprisLoopState.Track
-            ? "\u{f0458}" : "\u{f0456}"
+          iconText: !root.player || root.player.loopState === MprisLoopState.None ? "\u{f0457}"
+            : root.player.loopState === MprisLoopState.Track ? "\u{f0458}" : "\u{f0456}"
           tooltipText: {
             if (!root.player) return "Repeat"
             switch (root.player.loopState) {

@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Quickshell
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 import "ReminderFlowModel.js" as ReminderFlowModel
@@ -177,9 +176,9 @@ Item {
   }
 
   function phaseLabel() {
-    if (!pomo.running) return "Ready"
-    if (pomo.paused) return "Paused"
-    return pomo.phase === "work" ? "Focus" : pomo.phase === "long" ? "Long break" : "Break"
+    if (!pomo.running) return "ready"
+    if (pomo.paused) return "paused"
+    return pomo.phase === "work" ? "focus" : pomo.phase === "long" ? "long break" : "break"
   }
 
   Binding { target: TimerState; property: "overlayOpen"; value: root.opened }
@@ -274,17 +273,12 @@ Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.rightMargin: pendingBar.gutter
+            anchors.rightMargin: gutter
             // bounded, so a long pending set scrolls instead of pushing the pomodoro off the clamped card
             height: Math.min(root.reminders.length, root.pendingShownMax) * rowPitch - spacing
             model: root.reminders
-            clip: true
-            spacing: Style.spacing.xs
-            boundsBehavior: Flickable.StopAtBounds
             currentIndex: root.selectedRow
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-            ScrollBar.vertical: ListScrollBar { id: pendingBar; list: pendingList }
-            fade: pendingFade
 
             delegate: CursorFill {
               id: reminderRow
@@ -297,16 +291,12 @@ Item {
               height: Style.row.list
               HoverHandler { id: rowHover }
 
-              Label {
+              CursorMark {
                 id: reticle
                 anchors.left: parent.left
                 anchors.leftMargin: Style.spacing.xs
                 anchors.verticalCenter: parent.verticalCenter
-                width: Style.space(12)
-                text: reminderRow.hasCursor ? ">" : ""
-                color: Colors.accentText
-                layer.enabled: reminderRow.hasCursor && Style.fx.glow > 0
-                layer.effect: Glow {}
+                shown: reminderRow.hasCursor
               }
               Label {
                 id: bell
@@ -334,8 +324,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.spacing.xs
                 Label {
-                  text: cancelArm.armed && reminderRow.modelData.unit === cancelArm.target ? "> CANCEL?" : "in " + (reminderRow.modelData.remaining || "")
-                  color: reminderRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
+                  readonly property bool armed: cancelArm.armed && reminderRow.modelData.unit === cancelArm.target
+                  text: armed ? "> CANCEL?" : "in " + (reminderRow.modelData.remaining || "")
+                  color: armed ? Colors.textOnRow(Colors.warnText, true) : reminderRow.hasCursor ? Colors.menu.selectedText : Colors.menu.text
                 }
                 Label {
                   text: reminderRow.modelData.atTime || ""
@@ -366,11 +357,6 @@ Item {
 
               HudFrame { shown: reminderRow.hasCursor }
             }
-          }
-
-          ListFade {
-            id: pendingFade
-            list: pendingList
           }
         }
       }
@@ -476,7 +462,8 @@ Item {
           width: parent.width
           visible: !root.pomo.running
           glyph: "\u{f040a}"
-          label: "Start focus :: " + root.pomoValue("focus") + "m"
+          label: "Start focus"
+          trailing: root.pomoValue("focus") + "m"
           filled: true
           onActivated: root.run([root.pomodoroScript, "start"])
         }
@@ -502,6 +489,8 @@ Item {
                 text: length.modelData.label
                 dim: true
                 caption: true
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: Style.labelTracking
                 elide: Text.ElideRight
               }
 

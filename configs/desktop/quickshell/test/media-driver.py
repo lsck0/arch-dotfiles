@@ -1,5 +1,5 @@
 # The media path end to end, run by desktop.test.nu inside a private session bus and runtime dir, offline:
-# media-driver.py <shell tree> <work dir> <playback|selection>. Fake MPRIS players drive a copy of the shell
+# media-driver.py <shell tree> <work dir> <playback|selection|covers>. Fake MPRIS players drive a copy of the shell
 # (MediaState, the bar's Media widget, the lock's media line) under an offscreen quickshell; each scenario checks what the
 # bar and the lock show, and the accent the media surfaces take from a generated cover. The copy takes the hover panel
 # stub desktop.test.nu wrote into the work dir, shortens the pause linger and fetches remote art through a stub that
@@ -8,12 +8,10 @@
 import hashlib
 import json
 import os
-import queue
 import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
 
 import dbus
@@ -21,14 +19,21 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
+TREE, WORK, GROUP = sys.argv[1:]
 LINGER_MS = 500
 # how long a state must hold unchanged to count as kept: any flip comes on the next event, well inside it
 HOLD_S = 0.5
 # Colors.qml's accent with no colors.json, and a cover colour readable as is on its background
 THEME_ACCENT = "#39bae6"
 ART_ORANGE = "#FF8000"
+# colourless covers main makes: a missing file logs a load warning, late enough to land in a later scenario
+COVER_A, COVER_B, PBI_ARTWORK = (f"file://{WORK}/{name}.png" for name in ("cover-a", "cover-b", "pbi-artwork"))
 # an upper bound on reaching a state, never a wait: generous for a loaded machine, and a pass costs no more
 SETTLE_S = 20.0
+# a state counts once the shell has logged nothing for this long: a binding chain passes through half-updated states
+QUIET_S = 0.01
+# how long a state that already holds before its step is watched, so a wrong flip the step causes still shows
+WATCH_S = 0.05
 MPRIS = "org.mpris.MediaPlayer2"
 PLAYER = MPRIS + ".Player"
 PROPS = "org.freedesktop.DBus.Properties"
@@ -265,8 +270,9 @@ class Harness:
         self.address = os.environ["DBUS_SESSION_BUS_ADDRESS"]
 
         self.players = {}
-        self.lines = queue.Queue()
         self.log = []
+        self.partial = b""
+        self.exited = False
         self.state = None
         self.failures = []
 
@@ -274,44 +280,56 @@ class Harness:
             ["quickshell", "--no-color", "-p", shell_dir],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
         )
 
-        threading.Thread(target=self.read, daemon=True).start()
+        GLib.unix_fd_add_full(
+            GLib.PRIORITY_DEFAULT, self.qs.stdout.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self.read
+        )
 
-    def read(self):
-        for line in self.qs.stdout:
-            self.lines.put(line.rstrip("\n"))
-        self.lines.put(None)
+    def read(self, fd, _condition):
+        data = os.read(fd, 65536)
+        *lines, self.partial = (self.partial + data).split(b"\n")
 
-    def pump(self, seconds):
-        end = time.monotonic() + seconds
-        ctx = GLib.MainContext.default()
-        while True:
-            while ctx.pending():
-                ctx.iteration(False)
-            try:
-                line = self.lines.get(timeout=0.02)
-            except queue.Empty:
-                line = ""
-            if line is None:
+        for line in lines:
+            self.log.append(line.decode(errors="replace"))
+            m = re.search(r"STATE (\{.*\})$", self.log[-1])
+            if m:
+                self.state = json.loads(m.group(1))
+
+        self.exited = not data
+        return not self.exited
+
+    def pump(self, seconds, until=lambda: False):
+        """serve the players and read the shell until `until` holds, at most `seconds`; whether it held"""
+        expired = []
+        timer = GLib.timeout_add(max(0, round(seconds * 1000)), lambda: expired.append(True))
+
+        while not (held := until()) and not expired:
+            GLib.MainContext.default().iteration(True)
+            if self.exited:
                 raise SystemExit("quickshell exited:\n" + "\n".join(self.log[-40:]))
-            if line:
-                self.log.append(line)
-                m = re.search(r"STATE (\{.*\})$", line)
-                if m:
-                    self.state = json.loads(m.group(1))
-            if time.monotonic() >= end:
-                return
+
+        # an expired timer is gone already: its callback returned None
+        if not expired:
+            GLib.source_remove(timer)
+        return held
 
     def wait(self, pred, seconds=SETTLE_S):
         end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            self.pump(0.05)
-            if self.state is not None and pred(self.state):
+
+        def met():
+            return self.state is not None and pred(self.state)
+
+        if met():
+            self.pump(WATCH_S)
+        while self.pump(end - time.monotonic(), met):
+            if self.quiet():
                 return True
         return False
+
+    def quiet(self):
+        lines = len(self.log)
+        return not self.pump(QUIET_S, lambda: len(self.log) > lines)
 
     def seen(self, name, status):
         """wait until the shell knows the player in that status: the start order and the list order follow the order
@@ -335,7 +353,8 @@ class Harness:
     def clear(self):
         for name in list(self.players):
             self.remove(name)
-        self.ipc("harness", "pin", "")
+        if self.state["pinned"]:
+            self.ipc("harness", "pin", "")
         if not self.wait(
             lambda s: not s["seen"] and not s["players"] and not s["shown"] and not s["pinned"],
             LINGER_MS / 1000 + SETTLE_S,
@@ -349,7 +368,6 @@ class Harness:
             text=True,
             timeout=10,
         )
-        self.pump(0.1)
         return r.stdout.strip()
 
     def fail(self, scenario, expected, actual):
@@ -370,11 +388,9 @@ class Harness:
         """want holds for the whole window, not just once; with since, the window ends seconds after that moment"""
         end = (since if since is not None else time.monotonic()) + seconds
 
-        while time.monotonic() < end:
-            self.pump(0.05)
-            if not all(self.state.get(k) == v for k, v in want.items()):
-                self.fail(scenario, want, {k: self.state.get(k) for k in want})
-                return False
+        if self.pump(end - time.monotonic(), lambda: any(self.state.get(k) != v for k, v in want.items())):
+            self.fail(scenario, want, {k: self.state.get(k) for k in want})
+            return False
 
         print(f"ok   {scenario}", flush=True)
         return True
@@ -386,7 +402,7 @@ SONG = {
     "xesam:artist": ["Artist A"],
     "xesam:album": "Album A",
     "mpris:length": dbus.Int64(200_000_000),
-    "mpris:artUrl": "file:///tmp/cover-a.jpg",
+    "mpris:artUrl": COVER_A,
 }
 YT = "https://www.youtube.com/watch?v=oYmREV6m-Fg"
 FIREFOX = {
@@ -399,7 +415,7 @@ FIREFOX = {
 }
 PBI = {
     "kde:pid": dbus.Int32(4857),
-    "mpris:artUrl": "file:///tmp/pbi-artwork.jpg",
+    "mpris:artUrl": PBI_ARTWORK,
     "mpris:length": dbus.Int64(2641071766),
     "mpris:trackid": dbus.ObjectPath("/org/kde/plasma/browser_integration/1337"),
     "xesam:artist": ["The Channel"],
@@ -445,16 +461,16 @@ def song(title, artist, **extra):
     return {**SONG, "xesam:title": title, "xesam:artist": [artist], **extra}
 
 
-def cover(work, name, color):
-    path = os.path.join(work, name + ".png")
+def cover(name, color):
+    path = os.path.join(WORK, name + ".png")
     subprocess.run(["magick", "-size", "64x64", "xc:" + color, path], check=True)
     return "file://" + path
 
 
-def fetch_stub(work):
+def fetch_stub():
     """a curl stand-in that writes one local image to its -o file, whatever the url"""
-    image = cover(work, "fetched", "#3060FF")[len("file://") :]
-    path = os.path.join(work, "fetch")
+    image = cover("fetched", "#3060FF")[len("file://") :]
+    path = os.path.join(WORK, "fetch")
 
     with open(path, "w") as f:
         f.write(f"""#!/bin/sh
@@ -534,7 +550,7 @@ def youtube_twins(h):
         h.fail("youtube twins: no art load warnings", "none", warnings)
 
 
-def scenarios(h, work):
+def playback(h):
     linger = LINGER_MS / 1000
 
     h.expect("nothing: bar hidden, no lock line", players=[], player="", shown=False, lock="")
@@ -554,7 +570,7 @@ def scenarios(h, work):
         playing=True,
         line="Song A :: Artist A",
         album="Album A",
-        artUrl="file:///tmp/cover-a.jpg",
+        artUrl=COVER_A,
         lock="> Artist A :: Song A",
     )
 
@@ -578,7 +594,7 @@ def scenarios(h, work):
         player=MPRIS + ".plasma-browser-integration",
         shown=True,
         line="The Video :: The Channel",
-        artUrl="file:///tmp/pbi-artwork.jpg",
+        artUrl=PBI_ARTWORK,
         lock="> The Channel :: The Video",
     )
     h.status("firefox.instance_1_58", "Paused")
@@ -646,59 +662,6 @@ def scenarios(h, work):
     h.expect("... then hides after the linger", shown=False, seconds=linger + SETTLE_S)
 
     h.clear()
-    h.add("mpv", "mpv", "Playing", song("Pinned Song", "Pin"), "mpv")
-    h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.expect("pin-playing setup", players=[MPRIS + ".mpv=1", MPRIS + ".spotify=1"])
-    h.ipc("harness", "pin", MPRIS + ".mpv")
-    h.expect(
-        "pinned player shown over another playing one",
-        pinned=MPRIS + ".mpv",
-        player=MPRIS + ".mpv",
-        shown=True,
-        line="Pinned Song :: Pin",
-    )
-    h.remove("mpv")
-    h.expect(
-        "pinned player vanishing: pin cleared, the playing one shown",
-        pinned="",
-        player=MPRIS + ".spotify",
-        shown=True,
-        line="Supernova :: Electric Callboy",
-    )
-
-    h.clear()
-    h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.add("mpv", "mpv", "Paused", song("Paused Pin", "Pin"), "mpv")
-    h.add("vlc", "VLC media player", "Paused", song("Newcomer", "Vlc"), "vlc")
-    h.expect(
-        "pin-paused setup",
-        player=MPRIS + ".spotify",
-        shown=True,
-        players=[MPRIS + ".spotify=1", MPRIS + ".mpv=2", MPRIS + ".vlc=2"],
-    )
-    h.ipc("harness", "pin", MPRIS + ".mpv")
-    h.expect(
-        "paused player pinned while another plays: bar shows the pin, lock the playing one",
-        player=MPRIS + ".mpv",
-        pinned=MPRIS + ".mpv",
-        line="Paused Pin :: Pin",
-        lock="> Electric Callboy :: Supernova",
-    )
-
-    h.hold("paused pin stays shown past the linger while something plays", linger + HOLD_S, shown=True)
-
-    h.status("spotify", "Paused")
-    h.status("spotify", "Playing")
-    h.hold("another player starting: pin kept", HOLD_S, pinned=MPRIS + ".mpv", player=MPRIS + ".mpv")
-
-    h.ipc("harness", "pin", "")
-    h.expect("pin clicked off: the playing one shown", pinned="", player=MPRIS + ".spotify")
-
-    h.ipc("harness", "pin", MPRIS + ".vlc")
-    h.status("vlc", "Playing")
-    h.hold("the pinned player itself starting: pin kept", HOLD_S, pinned=MPRIS + ".vlc", player=MPRIS + ".vlc")
-
-    h.clear()
     h.add("mpv", "mpv", "Playing", song("Older", "Mpv"), "mpv")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
     h.expect("two-playing setup: the later starter shown", player=MPRIS + ".spotify")
@@ -727,54 +690,14 @@ def scenarios(h, work):
     h.clear()
     h.add("mpv", "mpv", "Playing", SONG, "mpv")
     h.expect("track setup", shown=True)
-    h.players["mpv"].update(
-        Metadata=song("Song B", "Artist B", **{"mpris:artUrl": "file:///tmp/cover-b.jpg", "xesam:album": "Album B"})
-    )
+    h.players["mpv"].update(Metadata=song("Song B", "Artist B", **{"mpris:artUrl": COVER_B, "xesam:album": "Album B"}))
     h.expect(
         "track change: bar and lock follow",
         line="Song B :: Artist B",
         album="Album B",
-        artUrl="file:///tmp/cover-b.jpg",
+        artUrl=COVER_B,
         lock="> Artist B :: Song B",
     )
-
-    h.clear()
-    meta = dict(SONG)
-    del meta["mpris:artUrl"]
-    h.add("mpv", "mpv", "Playing", meta, "mpv")
-    h.expect("missing art: no art url", shown=True, artUrl="")
-    h.players["mpv"].update(Metadata={**meta, "mpris:artUrl": "file:///"})
-    h.expect("bare file:/// art: no art url", artUrl="")
-    h.players["mpv"].update(Metadata={**meta, "mpris:artUrl": "file:///tmp/covers/"})
-    h.expect("directory art: no art url", artUrl="")
-
-    # an orange that already clears the stroke and text contrast on the default dark background, so it shows unchanged
-    orange = cover(work, "orange", ART_ORANGE)
-    black = cover(work, "black", "#000000")
-
-    h.clear()
-    h.expect("no player: theme accent", artAccent="", accent=THEME_ACCENT, themeAccent=THEME_ACCENT)
-
-    h.add("mpv", "mpv", "Playing", song("Orange", "Cover", **{"mpris:artUrl": orange}), "mpv")
-    h.expect(
-        "playing with a coloured cover: accent from the art",
-        artUrl=orange,
-        artAccent=ART_ORANGE.lower(),
-        accent=ART_ORANGE.lower(),
-    )
-
-    h.status("mpv", "Paused")
-    h.expect("paused: back to the theme accent", playing=False, artAccent="", accent=THEME_ACCENT)
-    h.status("mpv", "Playing")
-    h.expect("playing again: the art accent returns", artAccent=ART_ORANGE.lower(), accent=ART_ORANGE.lower())
-
-    h.players["mpv"].update(Metadata=song("Black", "Cover", **{"mpris:artUrl": black}))
-    h.expect("cover without a colour: theme accent", artUrl=black, artAccent="", accent=THEME_ACCENT)
-    h.players["mpv"].update(Metadata=song("Orange", "Cover", **{"mpris:artUrl": orange}))
-    h.expect("art accent setup", artAccent=ART_ORANGE.lower())
-
-    h.players["mpv"].update(Metadata=meta)
-    h.expect("track without art: theme accent", artUrl="", artAccent="", accent=THEME_ACCENT)
 
     h.clear()
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
@@ -809,7 +732,7 @@ def scenarios(h, work):
     h.expect("no title and paused: dropped as noise", players=[], player="")
 
 
-def selection(h, work):
+def selection(h):
     """the shown player: pinned, else the playing one that started last, else the one shown before, else the one that
     played last; noise never listed"""
     h.clear()
@@ -876,17 +799,112 @@ def selection(h, work):
         line="Voice Note :: Chat",
     )
 
+    h.clear()
+    h.add("mpv", "mpv", "Playing", song("Pinned Song", "Pin"), "mpv")
+    h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
+    h.expect("pin-playing setup", players=[MPRIS + ".mpv=1", MPRIS + ".spotify=1"])
+    h.ipc("harness", "pin", MPRIS + ".mpv")
+    h.expect(
+        "pinned player shown over another playing one",
+        pinned=MPRIS + ".mpv",
+        player=MPRIS + ".mpv",
+        shown=True,
+        line="Pinned Song :: Pin",
+    )
+    h.remove("mpv")
+    h.expect(
+        "pinned player vanishing: pin cleared, the playing one shown",
+        pinned="",
+        player=MPRIS + ".spotify",
+        shown=True,
+        line="Supernova :: Electric Callboy",
+    )
+
+    h.clear()
+    h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
+    h.add("mpv", "mpv", "Paused", song("Paused Pin", "Pin"), "mpv")
+    h.add("vlc", "VLC media player", "Paused", song("Newcomer", "Vlc"), "vlc")
+    h.expect(
+        "pin-paused setup",
+        player=MPRIS + ".spotify",
+        shown=True,
+        players=[MPRIS + ".spotify=1", MPRIS + ".mpv=2", MPRIS + ".vlc=2"],
+    )
+    h.ipc("harness", "pin", MPRIS + ".mpv")
+    h.expect(
+        "paused player pinned while another plays: bar shows the pin, lock the playing one",
+        player=MPRIS + ".mpv",
+        pinned=MPRIS + ".mpv",
+        line="Paused Pin :: Pin",
+        lock="> Electric Callboy :: Supernova",
+    )
+
+    h.hold("paused pin stays shown past the linger while something plays", LINGER_MS / 1000 + HOLD_S, shown=True)
+
+    h.status("spotify", "Paused")
+    h.status("spotify", "Playing")
+    h.hold("another player starting: pin kept", HOLD_S, pinned=MPRIS + ".mpv", player=MPRIS + ".mpv")
+
+    h.ipc("harness", "pin", "")
+    h.expect("pin clicked off: the playing one shown", pinned="", player=MPRIS + ".spotify")
+
+    h.ipc("harness", "pin", MPRIS + ".vlc")
+    h.status("vlc", "Playing")
+    h.hold("the pinned player itself starting: pin kept", HOLD_S, pinned=MPRIS + ".vlc", player=MPRIS + ".vlc")
+
+
+def covers(h):
+    """art urls and the accent the media surfaces take from a cover"""
+    h.clear()
+    meta = dict(SONG)
+    del meta["mpris:artUrl"]
+    h.add("mpv", "mpv", "Playing", meta, "mpv")
+    h.expect("missing art: no art url", shown=True, artUrl="")
+    h.players["mpv"].update(Metadata={**meta, "mpris:artUrl": "file:///"})
+    h.expect("bare file:/// art: no art url", artUrl="")
+    h.players["mpv"].update(Metadata={**meta, "mpris:artUrl": f"file://{WORK}/covers/"})
+    h.expect("directory art: no art url", artUrl="")
+
+    # an orange that already clears the stroke and text contrast on the default dark background, so it shows unchanged
+    orange = cover("orange", ART_ORANGE)
+    black = cover("black", "#000000")
+
+    h.clear()
+    h.expect("no player: theme accent", artAccent="", accent=THEME_ACCENT, themeAccent=THEME_ACCENT)
+
+    h.add("mpv", "mpv", "Playing", song("Orange", "Cover", **{"mpris:artUrl": orange}), "mpv")
+    h.expect(
+        "playing with a coloured cover: accent from the art",
+        artUrl=orange,
+        artAccent=ART_ORANGE.lower(),
+        accent=ART_ORANGE.lower(),
+    )
+
+    h.status("mpv", "Paused")
+    h.expect("paused: back to the theme accent", playing=False, artAccent="", accent=THEME_ACCENT)
+    h.status("mpv", "Playing")
+    h.expect("playing again: the art accent returns", artAccent=ART_ORANGE.lower(), accent=ART_ORANGE.lower())
+
+    h.players["mpv"].update(Metadata=song("Black", "Cover", **{"mpris:artUrl": black}))
+    h.expect("cover without a colour: theme accent", artUrl=black, artAccent="", accent=THEME_ACCENT)
+    h.players["mpv"].update(Metadata=song("Orange", "Cover", **{"mpris:artUrl": orange}))
+    h.expect("art accent setup", artAccent=ART_ORANGE.lower())
+
+    h.players["mpv"].update(Metadata=meta)
+    h.expect("track without art: theme accent", artUrl="", artAccent="", accent=THEME_ACCENT)
+
     youtube_twins(h)
 
 
 # the scenario groups, each its own run so they go side by side
-GROUPS = {"playback": scenarios, "selection": selection}
+GROUPS = {"playback": playback, "selection": selection, "covers": covers}
 
 
 def main():
-    src, work, group = sys.argv[1], sys.argv[2], sys.argv[3]
-    shell_dir = os.path.join(work, "shell")
-    build(src, shell_dir, fetch_stub(work), os.path.join(work, "HoverPanel.qml"))
+    shell_dir = os.path.join(WORK, "shell")
+    for name in ("cover-a", "cover-b", "pbi-artwork"):
+        cover(name, "#000000")
+    build(TREE, shell_dir, fetch_stub(), os.path.join(WORK, "HoverPanel.qml"))
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     h = Harness(shell_dir)
@@ -894,7 +912,7 @@ def main():
     try:
         if not h.wait(lambda s: True):
             raise SystemExit("no STATE from quickshell:\n" + "\n".join(h.log[-60:]))
-        GROUPS[group](h, work)
+        GROUPS[GROUP](h)
     finally:
         for name in list(h.players):
             h.remove(name)
@@ -906,7 +924,7 @@ def main():
         except subprocess.TimeoutExpired:
             h.qs.kill()
 
-    with open(os.path.join(work, "quickshell.log"), "w") as f:
+    with open(os.path.join(WORK, "quickshell.log"), "w") as f:
         f.write("\n".join(h.log))
 
     invalid = art_sources_invalid(h.log)

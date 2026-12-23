@@ -1,6 +1,6 @@
 use module.nu *
 use secrets.nu [owner-system-unlocked]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light passes quantize readable-on wal-colors-file]
+use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME WHITE EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light mix passes quantize readable-on shade wal-colors-file]
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../base/xdg/mod.nu [search-engine]
 
@@ -255,18 +255,16 @@ def pywalfox-colors []: nothing -> string {
 def chrome-colors [p: any]: nothing -> string {
     if $p == null { return "" }
 
+    let bg = $p.bg | hex-to-rgb
     let s = if $p.light == "1" {
-        {
-            bg: $"color-mix\(in srgb, ($p.c7) 15%, #d4d4d4\)", light: "#ffffff", extra: $p.c7
-            accent: $p.c3, accent2: $p.c5, text: $"color-mix\(in srgb, ($p.c0), white 20%\)", focus: $p.c0
-        }
+        {bg: $bg, light: $WHITE, extra: ($bg | shade $SHADE_CHROME), accent: $p.c4, accent2: $p.c5, text: $p.fg, focus: $p.fg}
     } else {
-        {
-            bg: $p.bg, light: $"color-mix\(in srgb, ($p.bg), white 6%\)"
-            extra: $"color-mix\(in srgb, ($p.bg), white 18%\)"
-            accent: $p.c10, accent2: $p.c13, text: $p.c15, focus: "#ffffff"
-        }
+        {bg: $bg, light: (mix $bg $WHITE 0.06), extra: (mix $bg $WHITE 0.18), accent: $p.c10, accent2: $p.c13, text: $p.c15, focus: "#ffffff"}
     }
+    # extra, the field, is the surface nearest the text: readable there is readable on all three
+    let text = $s | select text focus | update cells { hex-to-rgb | readable-on $s.extra }
+    let icon = $s | select accent accent2 | update cells { hex-to-rgb | readable-on $s.light --ratio $ACCENT2_RATIO }
+    let s = $s | merge $text | merge $icon | insert on_accent ($bg | readable-on $icon.accent) | update cells { rgb-to-hex --prefix "#" }
 
     let vars = {
         lwt-accent-color: $s.bg, lwt-accent-color-inactive: $s.bg, lwt-text-color: $s.text
@@ -276,7 +274,7 @@ def chrome-colors [p: any]: nothing -> string {
         toolbar-field-border-color: $s.light, toolbar-field-focus-border-color: $s.light
         tab-selected-bgcolor: $s.light, tab-selected-textcolor: $s.focus, tab-loading-fill: $s.accent
         toolbarbutton-icon-fill: $s.accent, toolbarbutton-icon-fill-attention: $s.accent2
-        lwt-tab-line-color: $s.light, lwt-toolbar-field-highlight: $s.accent, lwt-toolbar-field-highlight-text: $s.bg
+        lwt-tab-line-color: $s.light, lwt-toolbar-field-highlight: $s.accent, lwt-toolbar-field-highlight-text: $s.on_accent
         arrowpanel-background: $s.light, arrowpanel-color: $s.text, arrowpanel-border-color: $s.light
         sidebar-background-color: $s.light, sidebar-text-color: $s.text
     }

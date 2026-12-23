@@ -24,7 +24,7 @@ const MIX_CONSTANT = 0.45
 const SYNTAX_APART_MIN_DEG = 18.0
 
 # color mixed into bg at most by t, less until fg stays readable on it.
-def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: float]: nothing -> list<float> {
+export def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: float]: nothing -> list<float> {
     mut out = mix $bg $color $t
     mut step = $t
 

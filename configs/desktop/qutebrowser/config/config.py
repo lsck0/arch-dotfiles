@@ -57,8 +57,8 @@ def _is_light(hex_color):
 
 accent = _role("accent", "colors", "color4")
 blue = _c("colors", "color4")
-green = _c("colors", "color2")
-red = _c("colors", "color1")
+green = _role("green", "colors", "color2")
+red = _role("red", "colors", "color1")
 comment = _role("muted", "colors", "color8")
 sel = _role("selection_bg", "colors", "color8")
 sel_fg = _role("selection_fg", "special", "foreground")
@@ -113,8 +113,11 @@ c.hints.border = "0px"
 c.hints.radius = _style["radius_px"]
 
 c.colors.messages.error.bg = red
-c.colors.messages.warning.bg = accent
+c.colors.messages.error.fg = bg
+c.colors.messages.warning.bg = hint_bg
+c.colors.messages.warning.fg = hint_fg
 c.colors.messages.info.bg = bg
+c.colors.messages.info.fg = fg
 
 c.tabs.position = "@TABS_POSITION@"
 c.tabs.show = "@TABS_SHOW@"

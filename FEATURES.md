@@ -29,7 +29,8 @@ Everything here is set up by the install, bootstrap and then `dot apply`, and ke
 - Untrusted networks: a MAC per network and boot, Avahi masked (IPv6 off too under lockdown-tor), ProtonVPN or tor;
   fail-closed VPN namespace for `vpn <cmd>`; Steam and its games bypass ProtonVPN as group `vpn-bypass` after a key
   touch; Portmaster.
-- DNS over TLS to Quad9 with opportunistic DNSSEC (allow-downgrade), LLMNR and mDNS off (systemd-resolved).
+- DNS over TLS to Quad9 with opportunistic DNSSEC (allow-downgrade), LLMNR and mDNS off (systemd-resolved); while
+  Portmaster runs, through it to Cloudflare's malware-blocking resolver over TLS instead.
 - Audit timers (lynis, arch-audit, update and doctor checks, recovery drill); a failed unit notifies, and the login
   shows what the last run left in `FAILURES.*`.
 - Secrets in a git-crypt submodule unlocked with the YubiKey, `dot secrets audit` for what is due for rotation or a

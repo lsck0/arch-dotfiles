@@ -21,7 +21,7 @@ def main [] {
         return
     }
 
-    let show = ^nmcli -t -f GENERAL.CONNECTION,IP4.ADDRESS dev show $device | lines | split column -n 2 ":" key value
+    let show = ^nmcli -t -e no -f GENERAL.CONNECTION,IP4.ADDRESS dev show $device | lines | split column -n 2 ":" key value
     {
         connected: true
         connectivity: $connectivity

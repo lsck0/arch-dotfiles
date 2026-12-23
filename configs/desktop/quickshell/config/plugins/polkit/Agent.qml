@@ -62,7 +62,6 @@ Item {
     open: root.opened
     name: "polkit"
     title: "authenticate"
-    suffix: root.flow ? root.flow.actionId : ""
     hints: (root.responseRequired ? [["ENTER", "submit"]] : []).concat([["ESC", "cancel"]])
     scanlines: false
     // a password a panel's own run asks for (a dot set from settings) must not close that panel
@@ -90,6 +89,14 @@ Item {
         text: root.flow ? root.flow.message : ""
         color: Colors.menu.text
         wrapMode: Text.WordWrap
+      }
+
+      Label {
+        Layout.fillWidth: true
+        text: root.flow ? root.flow.actionId : ""
+        dim: true
+        caption: true
+        elide: Text.ElideMiddle
       }
 
       Label {

@@ -1,5 +1,5 @@
 use module.nu *
-use ../../core/wallust/scripts/palette.nu [hex-to-rgb mix rgb-to-hex]
+use ../../core/wallust/scripts/palette.nu [accent-app hex-to-rgb mix readable-on rgb-to-hex semantic]
 
 export const meta = {packages: {pacman: [gh-dash gh-enhance-bin]}}
 
@@ -12,10 +12,13 @@ def config-render []: nothing -> record {
 
     let merged = if $p == null { $base } else {
         let c = $p | update cells { str lowercase }
+        let bg = $c.bg | hex-to-rgb
+        let accent = $c.c4 | hex-to-rgb
+        let status = {|role| $accent | accent-app | semantic $role $bg | readable-on $bg | rgb-to-hex --prefix "#" | str lowercase }
 
         $base | upsert theme.colors {
-            text: {primary: $c.fg, secondary: $c.c4, inverted: $c.bg, faint: $c.c8, warning: $c.c3, success: $c.c2}
-            background: {selected: (mix ($c.bg | hex-to-rgb) ($c.c4 | hex-to-rgb) $SELECTED_MIX | rgb-to-hex --prefix '#')}
+            text: {primary: $c.fg, secondary: $c.c4, inverted: $c.bg, faint: $c.c8, warning: (do $status warn), success: (do $status ok)}
+            background: {selected: (mix $bg $accent $SELECTED_MIX | rgb-to-hex --prefix '#')}
             border: {primary: $c.c4, secondary: $c.c8, faint: $c.c0}
         }
     }

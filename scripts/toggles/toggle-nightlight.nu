@@ -87,14 +87,15 @@ def "main schedule" [--now: string, --coords: string, --plan] {
     let planned = schedule-plan $schedule $moment $located
     if $plan { return ($planned | update next { format date "%Y-%m-%dT%H:%M:%S%:z" } | to json --raw) }
 
-    # only a change switches: a login whose state already matches gets no "Already off" toast
-    let current = try { ^$GRADING get nightlight | str trim } catch { "unknown" }
-    if ($current == on) != $planned.on or $current not-in [on off] { main (if $planned.on { "on" } else { "off" }) }
-
-    # the timer elapsed or is replaced; RemainAfterElapse=no unloads the next one once it fired
+    # armed before the switch, whose failure ends the script: the next change still comes. The timer elapsed or is
+    # replaced; RemainAfterElapse=no unloads the next one once it fired
     ^systemctl --user stop $"($SCHEDULE_UNIT).timer" | complete | ignore
     (^systemd-run --user --quiet $"--unit=($SCHEDULE_UNIT)" $"--on-calendar=($planned.next | date to-timezone local | format date '%Y-%m-%d %H:%M:%S')"
         --timer-property=RemainAfterElapse=no | complete | failure-raise systemd-run)
+
+    # only a change switches: a login whose state already matches gets no "Already off" toast
+    let current = try { ^$GRADING get nightlight | str trim } catch { "unknown" }
+    if ($current == on) != $planned.on or $current not-in [on off] { main (if $planned.on { "on" } else { "off" }) }
 }
 
 # Night light: get [--json] prints the state, on, off or toggle switches it, a bare call toggles; schedule runs the
