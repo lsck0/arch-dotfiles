@@ -11,8 +11,8 @@ it is changed by hand.
   `arch-dotfiles-*`) with the exact need, e.g. "adb on PATH", and continue once it confirms.
 - Project-local dependencies stay yours: venvs, `node_modules`, devenv, files inside the project.
 - Homelab changes go through the homelab repo's session (`homelab-*`), never ad hoc on a guest: skill `l-homelab`.
-- The arch-dotfiles, homelab, nyangine and university sessions are one team (system configuration, hosting, software,
-  knowledge): what each owns and how to ask it is skill `l-project-agents`.
+- The arch-dotfiles, homelab, nyangine, project-nya and university sessions are one team (system configuration, hosting,
+  software, the nya language, knowledge): what each owns and how to ask it is skill `l-project-agents`.
 - Heavy builds and tests: `fence <cmd>` (memory, CPU and IO caps); details in skill `l-resources`.
 
 # Clean up after yourself
