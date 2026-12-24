@@ -78,8 +78,11 @@
     box-shadow: inset 0 -2px @theme_selected_bg_color;
 }
 
+/* the icon view reads its band colors from its own widget with .rubberband added, where .nemo-window .view's base
+   fill would otherwise win and leave the band empty */
 .nemo-window rubberband,
-.nemo-window .view rubberband {
+.nemo-window .view rubberband,
+.nemo-window .view.rubberband {
     background-color: alpha(@theme_selected_bg_color, 0.25);
     border: 1px solid @theme_selected_bg_color;
 }

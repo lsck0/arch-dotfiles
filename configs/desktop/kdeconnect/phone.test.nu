@@ -71,9 +71,9 @@ for c in $SOURCE_CASES {
 
 const PICK_CASES = [
     [name listing want];
-    ["one phone" $"($DEVICE_ID) Galaxy S22\n" {id: $DEVICE_ID, name: "Galaxy S22"}]
+    ["one phone" $"($DEVICE_ID) Nothing Phone\n" {id: $DEVICE_ID, name: "Nothing Phone"}]
     ["none reachable" "" "phone not reachable"]
-    ["two reachable" $"($DEVICE_ID) Galaxy S22\nabc Tablet\n" "2 devices reachable: Galaxy S22, Tablet"]
+    ["two reachable" $"($DEVICE_ID) Nothing Phone\nabc Tablet\n" "2 devices reachable: Nothing Phone, Tablet"]
 ]
 
 for c in $PICK_CASES {

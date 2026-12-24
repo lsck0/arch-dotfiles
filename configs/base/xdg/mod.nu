@@ -142,7 +142,6 @@ const DEVICE_PLACES = {
     pc: {title: PC, icon: computer}
     notebook: {title: Notebook, icon: computer-laptop}
     phone: {title: Phone, icon: smartphone}
-    s22: {title: S22, icon: smartphone}
     ipad: {title: iPad, icon: tablet}
 }
 
