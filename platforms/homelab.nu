@@ -69,11 +69,6 @@ export const HOMELAB = {
                 device: phone
                 path: "devices/phone/storage"
             }
-            {
-                id: s22-storage
-                device: s22
-                path: "devices/s22/storage"
-            }
         ]
     }
     mirror: {
@@ -109,4 +104,4 @@ export const HOMELAB = {
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-23T15:41:29+01:00"
+export const HOMELAB_SOURCE = "2026-12-24T02:27:40+01:00"

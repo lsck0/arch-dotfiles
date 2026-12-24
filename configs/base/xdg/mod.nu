@@ -191,11 +191,23 @@ def bookmark-span [text: string, href: string]: nothing -> any {
     {start: $start, end: ($start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length))}
 }
 
+# text without the device backup marks that marks no longer hold (a retired device, the share gated off): every mark
+# under the NAS's syncthing dir is one dot wrote
+def places-retired [text: string, marks: list<record>]: nothing -> string {
+    let prefix = $"file://($NAS_MOUNT)/($NAS_SYNCTHING)/"
+    $text | parse --regex '<bookmark href="(?<href>[^"]+)"' | get href
+    | where {|href| ($href | str starts-with $prefix) and $href not-in $marks.href }
+    | reduce --fold $text {|href, kept|
+        let span = bookmark-span $kept $href
+        ($kept | str substring ..<$span.start) + ($kept | str substring $span.end..)
+    }
+}
+
 # The live places file (kio rewrites it on every change) with the marks in their order and titles, so an apply writes
 # only when one is gone, out of place or renamed. A mark kio holds keeps its own xml (kio adds an id) under the mark's
-# title; other bookmarks stay where they are.
+# title; other bookmarks stay where they are, but a device backup mark no longer among the marks goes.
 def places-xbel [file: path, marks: list<record>]: nothing -> string {
-    let live = if ($file | path exists) { open --raw $file } else { "" }
+    let live = if ($file | path exists) { places-retired (open --raw $file) $marks } else { "" }
 
     if not ($live | str contains $XBEL_END) {
         let head = $"<?xml version='1.0' encoding='UTF-8'?>\n<xbel xmlns:bookmark=\"($XBEL_NS)\">"
