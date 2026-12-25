@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hooks-merge]
 
@@ -69,11 +70,23 @@ def look-dir []: nothing -> path { xdg data claude mods wallust-look }
 
 # every file of the mod, relative to it, so a new hook or asset is copied without a list to keep
 def look-files []: nothing -> list<path> {
-    glob ($LOOK_MOD | path join "**" "*") --no-dir | path relative-to ($env.PWD | path join $LOOK_MOD) | sort
+    let files = glob ($LOOK_MOD | path join "**" "*") --no-dir | path relative-to ($env.PWD | path join $LOOK_MOD) | sort
+    # claude takes a plugin dir without them for no plugin and says nothing
+    assert (".claude-plugin/plugin.json" in $files) $"claude: ($LOOK_MOD) lacks its manifest"
+    assert ("hooks/hooks.json" in $files) $"claude: ($LOOK_MOD) lacks its hooks"
+    # its settings and errors go by the manifest's name
+    (assert equal (open ($LOOK_MOD | path join .claude-plugin plugin.json) | get name) (look-dir | path basename)
+        "claude: the look mod is installed under another name")
+    assert ("palette.json" not-in $files) $"claude: ($LOOK_MOD) ships the palette.json the theme verb writes"
+    $files
 }
 
 # Per machine: it holds credentials, so a new machine logs in itself instead of being seeded.
-def backup-dir []: nothing -> path { host-file (secret-path keys claude) }
+def backup-dir []: nothing -> path {
+    let dir = host-file (secret-path keys claude)
+    assert ($dir | str contains "/secrets/keys/") $"claude: ($dir) is not encrypted, the login would land in git readable"
+    $dir
+}
 
 # `//` is an absolute path in a permission rule, `~/` the home dir.
 def secret-reads-deny []: nothing -> list<string> {
@@ -81,7 +94,13 @@ def secret-reads-deny []: nothing -> list<string> {
     let agent = $SECRET_READS_AGENT | each {|glob| [$".($glob)" $".local/share/($glob)"] } | flatten
     let home = $SECRET_READS_HOME ++ $agent ++ ($SECRET_READS_IDENTITY | each {|glob| $"**/.identity/($glob)" })
 
-    ($absolute | each {|path| $"Read\(/($path)\)" }) ++ ($home | each {|glob| $"Read\(~/($glob)\)" })
+    # a rule claude cannot match denies nothing and reports nothing
+    assert ($absolute | all {|path| $path | str starts-with "/" }) $"claude: a relative path among the absolute denials: ($absolute | str join ' ')"
+    assert ($home | all {|glob| $glob !~ '^[/~]' }) $"claude: a home denial names its root again: ($home | str join ' ')"
+    let rules = ($absolute | each {|path| $"Read\(/($path)\)" }) ++ ($home | each {|glob| $"Read\(~/($glob)\)" })
+    assert equal ($rules | uniq) $rules "claude: a credential is denied twice"
+
+    $rules
 }
 
 # A granted permission prompt resumes the turn without a new prompt, so every tool call re-arms the guard.
@@ -94,6 +113,10 @@ const NOTIFICATION_MATCHER = "idle_prompt|permission_prompt|agent_needs_input|el
 
 def guard-hooks [guard: path]: nothing -> record {
     if not ($guard | path exists) { return {} }
+    assert ("Notification" in $GUARD_EVENTS) "claude: no guard hook is left for NOTIFICATION_MATCHER"
+    # a turn that dies on an api error ends with StopFailure alone
+    (assert ([Stop StopFailure SessionEnd] | all {|event| ($GUARD_EVENTS | get $event) == turn-end })
+        "claude: a way a turn ends keeps the machine awake")
 
     $GUARD_EVENTS | items {|event, action|
         let entry = {hooks: [{type: command, command: $"($guard) ($action)"}]}
@@ -109,37 +132,45 @@ export def link [cfg: record] {
     let restore = (secret-is-plaintext ($backup | path join credentials.json)) and not ($creds | path exists)
 
     let machine_import = if (home .claude MACHINE.md | path exists) { "@MACHINE.md\n\n" } else { "" }
+    let rules = open --raw config/CLAUDE.md
+    assert (not ($rules | str contains "@MACHINE.md")) "claude: config/CLAUDE.md imports MACHINE.md itself, dangling without agent-rules"
+
+    let edits = [
+        (json-set [env CLAUDE_CODE_PLUGIN_DIRS] (look-dir))
+        (json-set [remoteControlAtStartup] $cfg.remote_control)
+        (json-set [model] $cfg.model)
+        (json-set [voice] {enabled: $cfg.voice, mode: hold})
+        ...(if $cfg.remote_control {
+            # remote control needs the feature flags that DO_NOT_TRACK and DISABLE_TELEMETRY switch off
+            [(json-set [env DO_NOT_TRACK] "0") (json-delete [env DISABLE_TELEMETRY])]
+        } else {
+            [(json-delete [env DO_NOT_TRACK]) (json-set [env DISABLE_TELEMETRY] "1")]
+        })
+        (json-set [permissions deny] (secret-reads-deny))
+        (json-set [env DISABLE_ERROR_REPORTING] "1")
+        (json-set [env CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY] "1")
+        (json-set [attribution] {commit: "", pr: ""})
+        # ~80 l-* skills overflow the default 1% of the context, and the listing drops their descriptions
+        (json-set [skillListingBudgetFraction] 0.04)
+        (json-set [modelSettings $cfg.model effortLevel] $cfg.effort)
+        (json-set [hooks] (guard-hooks-merge $current (guard-hooks (home $AGENT_GUARD))))
+        # login via credentials.json only: settings.json is shared into every identity
+        (json-delete [env CLAUDE_CODE_OAUTH_TOKEN])
+    ]
+    let paths = $edits | get path
+    assert equal ($paths | uniq) $paths "claude: a setting is written twice, the last one wins"
+    # in both states of remote_control: a switch left out keeps what the other state wrote
+    assert ([[env DO_NOT_TRACK] [env DISABLE_TELEMETRY]] | all {|path| $path in $paths }) "claude: a telemetry switch keeps its old value"
 
     [
         # the wrapper that drops the session's DO_NOT_TRACK, only where remote control wants the feature flags
         (if $cfg.remote_control { shell-aliases claude })
         # MACHINE.md's import only while programming/agent-rules has written it: off, its group dropped or a login
         # without the secrets capability leaves no dangling import
-        (file-text (home .claude CLAUDE.md) $"($machine_import)(open --raw config/CLAUDE.md)")
+        (file-text (home .claude CLAUDE.md) $"($machine_import)($rules)")
         (files-into (home .claude) config/RTK.md config/keybindings.json)
         (look-files | each {|f| file-copy ($LOOK_MOD | path join $f) (look-dir | path join $f) })
-        (json-merge $settings [
-            (json-set [env CLAUDE_CODE_PLUGIN_DIRS] (look-dir))
-            (json-set [remoteControlAtStartup] $cfg.remote_control)
-            (json-set [model] $cfg.model)
-            (json-set [voice] {enabled: $cfg.voice, mode: hold})
-            ...(if $cfg.remote_control {
-                # remote control needs the feature flags that DO_NOT_TRACK and DISABLE_TELEMETRY switch off
-                [(json-set [env DO_NOT_TRACK] "0") (json-delete [env DISABLE_TELEMETRY])]
-            } else {
-                [(json-delete [env DO_NOT_TRACK]) (json-set [env DISABLE_TELEMETRY] "1")]
-            })
-            (json-set [permissions deny] (secret-reads-deny))
-            (json-set [env DISABLE_ERROR_REPORTING] "1")
-            (json-set [env CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY] "1")
-            (json-set [attribution] {commit: "", pr: ""})
-            # ~80 l-* skills overflow the default 1% of the context, and the listing drops their descriptions
-            (json-set [skillListingBudgetFraction] 0.04)
-            (json-set [modelSettings $cfg.model effortLevel] $cfg.effort)
-            (json-set [hooks] (guard-hooks-merge $current (guard-hooks (home $AGENT_GUARD))))
-            # login via credentials.json only: settings.json is shared into every identity
-            (json-delete [env CLAUDE_CODE_OAUTH_TOKEN])
-        ])
+        (json-merge $settings $edits)
         (if $restore { exec claude-login [install -Dm600 ($backup | path join credentials.json) $creds] --creates $creds })
         (account-merge $restore $backup)
         # an interrupted atomic write of ~/.claude.json leaves its temp copy, account config included, in $HOME; the
@@ -150,6 +181,10 @@ export def link [cfg: record] {
 
 # Declared every run (the backup's only on restore): keys declared only while missing get deleted by the next run.
 def account-merge [restore: bool, backup: path]: nothing -> any {
+    (assert ([oauthAccount hasCompletedOnboarding] | all { $in in $ACCOUNT_KEYS })
+        "claude: ACCOUNT_KEYS drops what a login needs to skip the first-run walk")
+    # account.json is saved without credentials.json's 0600
+    assert ($ACCOUNT_KEYS | all { $in !~ '(?i)token|secret|key' }) $"claude: a credential among the account keys: ($ACCOUNT_KEYS | str join ' ')"
     let file = home .claude.json
     let current = open-or-empty $file | select --optional ...$ACCOUNT_KEYS
     let saved = if $restore { open ($backup | path join account.json) } else { {} }
@@ -169,6 +204,7 @@ export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
     let wal = xdg cache wal colors.json
+    assert ($p.light in ["0" "1"]) $"claude: light is ($p.light), every other value reads as dark"
 
     [
         # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
@@ -186,6 +222,7 @@ export def backup [cfg: record]: nothing -> nothing {
     }
 
     let dir = backup-dir
+    assert ($creds != ($dir | path join credentials.json)) "claude: the backup would be the live login itself"
     mkdir $dir
     ^install -m600 $creds ($dir | path join credentials.json)
 

@@ -10,7 +10,10 @@ local IMPORT_PATTERN_PLAIN = "^%s*import manim"
 local last
 
 local function imports_manim(buf)
-    for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, IMPORT_SCAN_LINES, false)) do
+    assert(vim.api.nvim_buf_is_loaded(buf), "imports_manim: an unloaded buffer shows no import")
+    local head = vim.api.nvim_buf_get_lines(buf, 0, IMPORT_SCAN_LINES, false)
+    assert(#head <= IMPORT_SCAN_LINES, "imports_manim: read the whole file")
+    for _, line in ipairs(head) do
         if line:match(IMPORT_PATTERN) or line:match(IMPORT_PATTERN_PLAIN) then
             return true
         end
@@ -24,10 +27,14 @@ local function scene_at_cursor()
     if row == 0 then
         return nil
     end
-    return vim.fn.getline(row):match("^class%s+([%w_]+)")
+    assert(row <= vim.fn.line("."), "scene_at_cursor: found a class below the cursor")
+    local scene = vim.fn.getline(row):match("^class%s+([%w_]+)")
+    assert(scene, "scene_at_cursor: the search and the match disagree on line " .. row)
+    return scene
 end
 
 local function render(flags, whole_file)
+    assert(vim.startswith(flags[1], "-"), "render: " .. flags[1] .. " would be read as the scene file")
     local target = { vim.api.nvim_buf_get_name(0) }
     if not whole_file then
         local scene = scene_at_cursor()
@@ -37,7 +44,9 @@ local function render(flags, whole_file)
         end
         table.insert(target, scene)
     end
+    assert(whole_file == (#target == 1), "render: names a scene or takes the whole file")
     vim.cmd.update()
+    assert(not vim.bo.modified, "render: manim reads the file, which lacks the buffer's changes")
     if last and last:valid() then
         last:close()
     end
@@ -55,6 +64,13 @@ local KEYS = {
     { "s", { "-psql" }, false, "Render last frame (preview)" },
     { "a", { "-aql" }, true, "Render all scenes (low)" },
 }
+local keys_seen = {}
+for _, key in ipairs(KEYS) do
+    assert(not keys_seen[key[1]], "manim: two renders on " .. key[1])
+    assert(key[3] == (key[2][1]:find("a", 1, true) ~= nil), "manim: -a and the whole file go together, " .. key[2][1])
+    assert(key[2][1]:find("q[lh]$"), "manim: no quality in " .. key[2][1])
+    keys_seen[key[1]] = true
+end
 
 local function attach(buf)
     if vim.fn.executable("manim") == 0 or not imports_manim(buf) then

@@ -1,5 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
+
 const COOLDOWN = 1hr
 const PRIORITY_ERR = 3
 # trusted fields only: journald sets _PID and _UID, a client cannot forge them
@@ -31,6 +33,13 @@ def card [entry: record]: nothing -> any {
 }
 
 def main []: nothing -> nothing {
+    let groups = $MATCHES | split list "+"
+    assert ($groups | all { is-not-empty }) "system-notify: an empty match group takes the whole journal"
+    assert ($groups | all {|group| $group | any { $in =~ '^_(PID|UID)=' } }) "system-notify: a match any client can forge"
+    let identifiers = $MATCHES | parse "SYSLOG_IDENTIFIER={name}" | get name
+    assert equal $identifiers [smartd dotfiles-health] "system-notify: card knows other senders than the ones matched"
+    assert ($COOLDOWN > 0sec) "system-notify: a repeating failure would show each time"
+
     mut shown = {}
 
     for line in (^journalctl --no-pager -f -n 0 -o json ...$MATCHES | lines) {

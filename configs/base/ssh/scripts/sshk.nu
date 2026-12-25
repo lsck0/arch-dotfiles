@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file -I @DOTFILES@/scripts/lib
 # knock, then ssh to the hidden port; 22 is a tarpit. All ipv4: fw-inbound's knock sets hold ipv4 addresses only
 
+use std/assert
+
 const REPO = "@DOTFILES@"
 use secrets.nu [secret-is-plaintext]
 # resolved against -I, the checkout's scripts/lib
@@ -18,6 +20,10 @@ def --wrapped main [target, ...args]: nothing -> nothing {
     # untyped: a wrapped main gets a leading - word (--help) as a glob, which a string parameter refuses
     let target = $target | into string
     if $target in ["-h" "--help"] { print $"usage: sshk [user@]<host> [ssh args...]: knock, then ssh to the hidden port ($PORT)"; return }
+
+    # ssh would read it as an option of its own, with the next word as the host
+    if ($target | str starts-with "-") { error make {msg: $"sshk: the host comes first, not ($target)"} }
+    assert ($PORT =~ '^\d+$') $"sshk: rendered with port ($PORT)"
 
     let config = ^ssh -G $target | lines | split column --number 2 " " key value
     let host = $config | where key == hostname | get 0.value

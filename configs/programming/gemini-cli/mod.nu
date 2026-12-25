@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hooks-merge]
 use ../../core/wallust/scripts/editor.nu [editor-roles]
@@ -16,6 +17,8 @@ const GUARD_EVENTS = {BeforeAgent: turn-start, AfterTool: turn-start, AfterAgent
 
 # Each guard event's hook groups: the ones others put there, then the guard's while it exists.
 def guard-hooks [settings: path]: nothing -> list<record> {
+    assert ("BeforeTool" not-in $GUARD_EVENTS) "gemini-cli: BeforeTool is rtk's hook, the merge would drop it with the guard"
+    assert ([AfterAgent SessionEnd] | all {|event| ($GUARD_EVENTS | get $event) == turn-end }) "gemini-cli: a finished turn keeps the machine awake"
     let guard = $nu.home-dir | path join $AGENT_GUARD
     let current = open-or-empty $settings | get --optional hooks | default {}
     let wanted = if not ($guard | path exists) { {} } else {
@@ -33,10 +36,15 @@ def guard-hooks [settings: path]: nothing -> list<record> {
 export def link [cfg: record] {
     let settings = $nu.home-dir | path join .gemini settings.json
 
-    json-merge $settings ([
+    let edits = [
         (json-set [privacy usageStatisticsEnabled] false)
         (json-set [telemetry enabled] false)
-    ] ++ (guard-hooks $settings))
+    ] ++ (guard-hooks $settings)
+    assert equal ($edits.path | uniq) $edits.path "gemini-cli: a setting is written twice, the last one wins"
+    # agent-rules, rtk and the theme verb write other keys of this file
+    assert ($edits.path | all { ($in | length) > 1 }) $"gemini-cli: an edit replaces a whole top-level group: ($edits.path | to nuon)"
+
+    json-merge $settings $edits
 }
 
 # A custom theme from the palette in gemini's own theme.json, kept out of settings.json; read when a session starts.
@@ -45,6 +53,8 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null { return [] }
 
     let r = $p | editor-roles $p.bg
+    assert ($r.bg =~ '^#[0-9A-Fa-f]{6}$') $"gemini-cli: its theme takes #rrggbb, not ($r.bg)"
+    assert ($r.ok != $r.error) $"gemini-cli: a finished and a failed tool look the same, ($r.ok)"
     let theme = {
         name: $THEME, type: custom
         background: {primary: $r.bg, diff: {added: $r.diff_add, removed: $r.diff_delete}}

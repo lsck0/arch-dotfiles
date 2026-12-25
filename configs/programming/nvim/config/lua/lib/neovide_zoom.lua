@@ -12,6 +12,7 @@ local QUERY_TIMEOUT_MS = 200
 local cell, unit_min, unit_max, font
 
 local function query(what)
+    assert(what == "clients" or what == "monitors", "neovide_zoom: only reads, never " .. what)
     local run = vim.system({ "hyprctl", "-j", what }, { text = true }):wait(QUERY_TIMEOUT_MS)
     local ok, answer = pcall(vim.json.decode, run.stdout or "")
     return run.code == 0 and ok and answer or {}
@@ -35,6 +36,7 @@ end
 
 -- The largest row height the row count allows: a guess too small would only leave more below, one too large costs a row.
 local function cell_measure(height)
+    assert(height % 1 == 0, "cell_measure: takes whole pixels, not " .. height)
     local scale = vim.g.neovide_scale_factor
     if font ~= vim.o.guifont then
         font, unit_min, unit_max = vim.o.guifont, 0, math.huge
@@ -50,10 +52,13 @@ local function cell_measure(height)
             unit_min, unit_max = 0, math.huge
         end
     end
+    assert(unit_min < unit_max, ("cell_measure: no unit between %f and %f"):format(unit_min, unit_max))
+    assert(most % 1 == 0, "cell_measure: neovide draws whole pixel rows, not " .. most)
     return most
 end
 
 local function rest(height, row)
+    assert(row % 1 == 0, "rest: a row is whole pixels, not " .. row)
     return (height - 2 * PADDING_PX) % row
 end
 
@@ -64,14 +69,24 @@ function M.balance()
         return
     end
     cell = cell_measure(height)
+    -- a window lower than its padding holds no row to balance
+    if cell < 1 then
+        return
+    end
     local left = rest(height, cell)
     vim.g.neovide_padding_top = PADDING_PX + math.floor(left / 2)
     vim.g.neovide_padding_bottom = PADDING_PX + math.ceil(left / 2)
+    local above, below = vim.g.neovide_padding_top, vim.g.neovide_padding_bottom
+    assert(above + below == 2 * PADDING_PX + left, ("balance: %d and %d do not split %d"):format(above, below, left))
+    assert(above <= below, "balance: the odd pixel goes below")
 end
 
 -- One step by factor, to the row height near it that leaves the least of the window empty.
 function M.step(factor)
+    assert(factor > 0, "step: no scale by " .. factor)
+    assert(math.abs(factor - 1) > SNAP, "step: a step inside the snap range could stay where it is, " .. factor)
     local scale = vim.g.neovide_scale_factor
+    assert(scale > 0, "step: neovide's scale is " .. scale)
     local height = window_height()
     if not height then
         vim.g.neovide_scale_factor = scale * factor
@@ -91,17 +106,24 @@ function M.step(factor)
         cell = nil
         return
     end
+    assert((best > cell) == (factor > 1), ("step: from %d to %d by %f"):format(cell, best, factor))
     local unit = unit_min and unit_min > 0 and (unit_min + unit_max) / 2 or (cell - 0.5) / scale
     vim.g.neovide_scale_factor = (best - 0.5) / unit
+    local landed = math.ceil(unit * vim.g.neovide_scale_factor)
+    assert(landed == best, ("step: the new scale draws rows of %d, not %d"):format(landed, best))
     cell = best
 end
 
 function M.reset()
+    assert(vim.g.neovide, "reset: only neovide has a scale")
     vim.g.neovide_scale_factor = 1.0
     cell = nil
 end
 
 function M.setup()
+    assert(vim.g.neovide, "setup: only neovide reads the paddings")
+    assert(cell == nil, "setup: runs before the first measurement")
+    assert(vim.g.neovide_scale_factor, "setup: options.lua sets the scale the steps start from")
     vim.g.neovide_padding_top = PADDING_PX
     vim.g.neovide_padding_bottom = PADDING_PX
     vim.api.nvim_create_autocmd({ "UIEnter", "VimResized" }, {

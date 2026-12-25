@@ -45,8 +45,10 @@ BorderSurface {
   function gaugeSync() {
     gaugeDrain.stop()
     gaugeFraction = lifetimeMs > 0 ? Math.min(1, remainingMs / lifetimeMs) : 0
+    console.assert(gaugeFraction >= 0, "gaugeSync: less than no time left", remainingMs)
     if (!ticking || !gaugeSmooth || isRow) return
     gaugeDrain.duration = remainingMs
+    console.assert(gaugeDrain.duration >= 0, "gaugeSync: the gauge drains backwards", remainingMs)
     gaugeDrain.start()
   }
 
@@ -60,7 +62,9 @@ BorderSurface {
 
   function formatTime(ts, ref) {
     if (!ts) return ""
+    console.assert(ts > 0, "formatTime: a time before the epoch", ts)
     var when = new Date(ts * (ts < 1e12 ? 1000 : 1))
+    console.assert(!isNaN(when.getTime()), "formatTime: no time", ts)
     if (ref && Math.round((ref - when.getTime()) / 1000) < 60) return "NOW"
     var sameDay = when.toDateString() === (ref ? new Date(ref) : new Date()).toDateString()
     return Qt.formatDateTime(when, sameDay ? Util.timeFormat : Util.dayFormat + " " + Util.timeFormat)

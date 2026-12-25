@@ -19,7 +19,11 @@ except ValueError, ImportError:
 
 AGENT_PATH = "/dev/lsck0/quickshell/bluetooth_agent"
 BLUEZ = "org.bluez"
+AGENT_INTERFACE = "org.bluez.Agent1"
 CAPABILITY = "KeyboardDisplay"
+# the requests BluetoothAgent.qml shows: bluez waits on an answer to the first ones, the others only show a code
+KINDS_ANSWERED = ("pin", "passkey", "confirm", "authorize", "service")
+KINDS_SHOWN = ("display-pin", "display-passkey")
 
 INTROSPECTION = """
 <node>
@@ -46,11 +50,16 @@ next_id = 0
 
 
 def emit(record):
+    assert record.get("type"), f"emit: the shell drops a line without a type: {record}"
+    assert ("id" in record) == (record["type"] in KINDS_ANSWERED + KINDS_SHOWN), (
+        f"emit: only requests have an id: {record}"
+    )
     sys.stdout.write(json.dumps(record) + "\n")
     sys.stdout.flush()
 
 
 def device_name(path):
+    assert path.startswith("/"), f"device_name: {path} is no object path"
     try:
         reply = bus.call_sync(
             BLUEZ,
@@ -82,28 +91,40 @@ def bluez_owner():
             2000,
             None,
         )
-        return reply.unpack()[0]
     except GLib.Error:
         return None
+    owner = reply.unpack()[0]
+    assert owner.startswith(":"), f"bluez_owner: {owner} is no unique name, no sender would match it"
+    return owner
 
 
 def reject(invocation, reason="Rejected"):
+    assert invocation is not None, "reject: a request nobody waits on"
+    assert reason in ("Rejected", "Canceled"), f"reject: bluez knows no error {reason}"
     invocation.return_dbus_error("org.bluez.Error." + reason, reason)
 
 
 def request(kind, device, invocation=None, passkey=""):
     global next_id
+    assert kind in KINDS_ANSWERED + KINDS_SHOWN, f"request: the shell shows no {kind}"
+    assert (invocation is not None) == (kind in KINDS_ANSWERED), (
+        f"request: {kind}: bluez would wait in vain, or not at all"
+    )
     next_id += 1
+    assert next_id not in pending, f"request: {next_id} still waits for its answer"
     if invocation is not None:
         pending[next_id] = (invocation, kind)
     emit({"id": next_id, "type": kind, "device": device, "name": device_name(device), "passkey": passkey})
 
 
 # Only bluetoothd may ask: any other local process could otherwise raise a fake pairing prompt in the shell.
-def on_call(_conn, sender, _path, _iface, method, params, invocation):
+def on_call(_conn, sender, path, iface, method, params, invocation):
+    assert sender, "on_call: a call without a sender would pass for bluez while bluetoothd is gone"
     if sender != bluez_owner():
         invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "only " + BLUEZ + " calls this agent")
         return
+    assert path == AGENT_PATH, f"on_call: {path} is not the agent"
+    assert iface == AGENT_INTERFACE, f"on_call: {method} of {iface}"
     args = params.unpack()
     if method == "Release":
         invocation.return_value(None)
@@ -139,6 +160,7 @@ def answer(line):
         invocation, kind = pending.pop(int(reply["id"]))
     except ValueError, KeyError, TypeError:
         return
+    assert kind in KINDS_ANSWERED, f"answer: nobody waits on {kind}"
     if not reply.get("accept"):
         reject(invocation)
     elif kind == "pin":
@@ -146,13 +168,14 @@ def answer(line):
     elif kind == "passkey":
         try:
             invocation.return_value(GLib.Variant("(u)", (int(reply.get("value", "")),)))
-        except ValueError:
+        except ValueError, OverflowError:
             reject(invocation)
     else:
         invocation.return_value(None)
 
 
 def on_stdin(stream, result):
+    assert stream is stdin, "on_stdin: a line from elsewhere would answer bluez"
     line, _ = stream.read_line_finish_utf8(result)
     if line is None:  # the shell closed the pipe: quit, bluez drops the agent with the bus name
         loop.quit()
@@ -162,6 +185,9 @@ def on_stdin(stream, result):
 
 
 def register():
+    assert registration > 0, "register: bluez would call an object nobody serves"
+    assert GLib.Variant.is_object_path(AGENT_PATH), f"register: {AGENT_PATH} is no object path"
+    assert CAPABILITY in ("DisplayOnly", "DisplayYesNo", "KeyboardOnly", "NoInputNoOutput", "KeyboardDisplay")
     manager = Gio.DBusProxy.new_sync(
         bus, Gio.DBusProxyFlags.NONE, None, BLUEZ, "/org/bluez", "org.bluez.AgentManager1", None
     )
@@ -170,7 +196,8 @@ def register():
 
 
 node = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION)
-bus.register_object(AGENT_PATH, node.interfaces[0], on_call, None, None)
+assert node.interfaces[0].name == AGENT_INTERFACE, f"the agent serves {node.interfaces[0].name}"
+registration = bus.register_object(AGENT_PATH, node.interfaces[0], on_call, None, None)
 # bluetoothd not running (no adapter): exit non-zero, the shell retries later
 register()
 emit({"type": "ready"})

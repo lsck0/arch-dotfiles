@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/palette.nu [opacity-boost opacity-dim-text opacity-shell]
 use ../../core/wallust/scripts/font.nu [font-load]
 
@@ -47,11 +48,20 @@ export def link [cfg: record] {
     let apps = xdg data applications
     let scale = xwayland-scale-for $cfg
 
+    assert ($scale >= 1) $"ghostty: GDK_SCALE=($scale) for what a tab runs"
+
+    let main = file-render config/config ($config | path join ghostty config) {
+        CACHE: (xdg cache), CONFIG: $config, STATE: (xdg state), CURSOR_STYLE: $cfg.cursor_style, CURSOR_BLINK: $cfg.cursor_blink
+        WINDOW_COLUMNS: $cfg.window_columns, WINDOW_ROWS: $cfg.window_rows, SCROLL_MULTIPLIER: $cfg.scroll_multiplier
+    } --then [$RELOAD]
+    assert ($main.content !~ '@[A-Z_]+@') "ghostty: a placeholder of config/config no option fills"
+    # each optional include is skipped without a word when its name differs
+    let included = [ghostty-style.conf ghostty-font.conf ghostty-env.conf ghostty-powersave.conf]
+    let missing = $included | where {|file| $main.content !~ $"config-file=\\?.*/($file)" }
+    assert equal $missing [] "ghostty: config/config includes no such file"
+
     [
-        (file-render config/config ($config | path join ghostty config) {
-            CACHE: (xdg cache), CONFIG: $config, STATE: (xdg state), CURSOR_STYLE: $cfg.cursor_style, CURSOR_BLINK: $cfg.cursor_blink
-            WINDOW_COLUMNS: $cfg.window_columns, WINDOW_ROWS: $cfg.window_rows, SCROLL_MULTIPLIER: $cfg.scroll_multiplier
-        } --then [$RELOAD])
+        $main
         (link-commands scripts/ghostty-window.sh scripts/ghostty-reload.sh)
         (file-render config/ghostty-new-window.desktop ($apps | path join ghostty-new-window.desktop) {HOME: $nu.home-dir})
         (file-copy config/xdg-terminals.list ($config | path join xdg-terminals.list))
@@ -69,7 +79,9 @@ export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let fragment = $"font-family = ($font.mono)\nfont-family = Symbols Nerd Font Mono\nfont-size = ($font.size)\n"
     let faint = opacity-dim-text $FAINT_OPACITY_MIN | if $in == null { "" } else { $"faint-opacity = ($in)\n" }
-    let style = $"background-opacity = (opacity-shell (opacity-boost $cfg))\n($faint)"
+    let opacity = opacity-shell (opacity-boost $cfg)
+    assert ($opacity > 0.0 and $opacity <= 1.0) $"ghostty: a background opacity of ($opacity)"
+    let style = $"background-opacity = ($opacity)\n($faint)"
 
     [
         (file-text ($config | path join dotfiles ghostty-font.conf) $fragment --generated)

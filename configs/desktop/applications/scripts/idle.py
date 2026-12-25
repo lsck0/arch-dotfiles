@@ -8,8 +8,13 @@ fix_scaling = idlelib.util.fix_scaling
 
 
 def fix_scaling_xwayland(root):
+    assert fix_scaling is not fix_scaling_xwayland, (
+        "fix_scaling was saved after its replacement: this would call itself"
+    )
     scale = float(os.environ.get("GDK_SCALE", "1"))
-    root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * scale)
+    unscaled = float(root.tk.call("tk", "scaling"))
+    assert unscaled > 0, f"tk scaling {unscaled} gives every font size 0"
+    root.tk.call("tk", "scaling", unscaled * scale)
     fix_scaling(root)
 
 

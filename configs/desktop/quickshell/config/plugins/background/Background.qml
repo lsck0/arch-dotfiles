@@ -49,6 +49,7 @@ Item {
   onRevealProgressChanged: if (revealProgress >= paletteCue) Colors.syncHold = false
 
   function refreshBackground() {
+    console.assert(root.currentBackgroundLink.charAt(0) === "/", "refreshBackground: the link is not absolute", root.currentBackgroundLink)
     if (!readlinkProc.running) readlinkProc.running = true
   }
 
@@ -61,6 +62,8 @@ Item {
 
     revealAnimation.stop()
     finishingTransition = false
+    console.assert(!revealAnimation.running, "setBackground: the last reveal still runs", revealProgress)
+    console.assert(displayedBackground !== "" || incomingBackground === "", "setBackground: an image comes in over nothing", incomingBackground)
 
     if (!displayedBackground) {
       oldBackground = ""
@@ -75,6 +78,8 @@ Item {
     incomingBackground = path
     revealProgress = 0
     Colors.syncHold = Style.motion.enabled
+    console.assert(oldBackground !== "", "setBackground: the reveal opens over nothing", path)
+    console.assert(revealStartedVersion !== backgroundVersion, "setBackground: the reveal counts as started already", backgroundVersion)
   }
 
   function endTransition() {
@@ -84,6 +89,9 @@ Item {
     oldBackground = ""
     revealProgress = 1
     Colors.syncHold = false
+    console.assert(!transitionWatchdog.running, "endTransition: the watchdog would swap a finished image", currentBackground)
+    console.assert(displayedBackground !== "", "endTransition: no image is left", currentBackground)
+    console.assert(!Colors.syncHold, "endTransition: the palette is held with no reveal running")
   }
 
   // an undecodable wallpaper keeps the displayed one and lets the same path be set again
@@ -91,20 +99,30 @@ Item {
     if (!path || path !== incomingBackground) return
     console.warn("Background: cannot decode", path)
     currentBackground = displayedBackground
+    console.assert(currentBackground !== path, "abortReveal: the broken image stays the current one", path)
+    console.assert(displayedBackground !== "", "abortReveal: nothing to fall back to", path)
     endTransition()
   }
 
   // only once every screen holds the new image in its base frame; one screen first would blank the slower ones
   function finishTransition() {
+    console.assert(!finishingTransition || displayedBackground === currentBackground,
+      "finishTransition: the base frame holds an older image", displayedBackground)
+    console.assert(!finishingTransition || incomingBackground !== "", "finishTransition: a transition ends that never began", currentBackground)
+    console.assert(!finishingTransition || !revealAnimation.running, "finishTransition: the reveal is still opening", revealProgress)
     if (finishingTransition && screenPanels.instances.every(p => p.displayedReady)) endTransition()
   }
 
   function startReveal(panel) {
     if (!incomingBackground) return
+    console.assert(displayedBackground !== "", "startReveal: no image under the wedge", incomingBackground)
+    console.assert(revealStartedVersion <= backgroundVersion, "startReveal: a reveal of an image not set yet", revealStartedVersion)
     panel.maskReady = true
     if (revealStartedVersion === backgroundVersion) return
     revealStartedVersion = backgroundVersion
     revealAnimation.restart()
+    console.assert(incomingBackground === currentBackground, "startReveal: an older image is revealed", incomingBackground)
+    console.assert(!finishingTransition, "startReveal: the last transition is not over", incomingBackground)
   }
 
   Process {
@@ -341,6 +359,10 @@ Item {
         target: root
 
         function onIncomingBackgroundChanged() {
+          console.assert(root.incomingBackground === "" || root.incomingBackground === root.currentBackground,
+            "onIncomingBackgroundChanged: the image coming in is not the one set", root.incomingBackground)
+          console.assert(root.incomingBackground !== root.displayedBackground || root.incomingBackground === "",
+            "onIncomingBackgroundChanged: the image opens over itself", root.incomingBackground)
           panel.maskReady = false
         }
       }

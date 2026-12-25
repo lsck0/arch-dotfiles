@@ -54,6 +54,7 @@ QtObject {
 
   // booleans and counts by their default's type; strings, enums and the price by their own guard
   function apply(prefs) {
+    console.assert(Util.isPlainObject(prefs), "apply: takes the parsed file, not", prefs)
     const defaults = root.defaults
     for (const key in defaults) {
       const fallback = defaults[key]
@@ -66,5 +67,7 @@ QtObject {
     root.trayDefault = ["pinned", "hidden"].indexOf(prefs.trayDefault) >= 0 ? prefs.trayDefault : defaults.trayDefault
     const price = prefs.electricityPricePerKwh
     root.electricityPricePerKwh = typeof price === "number" && price >= 0 ? price : defaults.electricityPricePerKwh
+    console.assert(Object.keys(defaults).every(key => typeof root[key] === typeof defaults[key]),
+      "apply: an option changed its type", Object.keys(defaults))
   }
 }

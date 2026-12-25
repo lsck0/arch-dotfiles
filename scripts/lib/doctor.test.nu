@@ -1,10 +1,14 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each check's level and wording, the lines sorted by what needs action, never a false untrusted_policy way through.
 use ledger.nu [awaited-names]
-use doctor.nu [luks-reports crash-reports packages-reports pending-reports doctor-lines units-owned stuck-candidates stuck-reports cores-reports]
+use doctor.nu [
+    luks-reports crash-reports packages-reports pending-reports doctor-lines units-owned stuck-candidates stuck-reports cores-reports
+    BOOT_BARRIER FIREWALL_UNITS VAULT_MODULE_RECORD XDG_MODULE_RECORD
+]
 use online.nu [OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
 use std/assert
 
+const REPO = path self ../..
 const UUID = "39244fe4-3a83-414e-aa5e-f1a17f10057d"
 
 def luks-cases []: nothing -> nothing {
@@ -137,8 +141,21 @@ def pending-cases []: nothing -> nothing {
     assert ($way | str contains "sudo systemctl stop portmaster.service && dot apply") $"pending portmaster, no way through: ($way)"
 }
 
+# A check asks for a unit or a module's record by name: with either renamed it says ok for ever.
+def names-cases []: nothing -> nothing {
+    for record in [($BOOT_BARRIER | path split) $VAULT_MODULE_RECORD $XDG_MODULE_RECORD] {
+        let owner = $REPO | path join configs ...($record | skip 1 | drop 1) mod.nu
+        assert ($owner | path exists) $"no module writes ($record | path join): ($owner) is gone"
+    }
+
+    for unit in [...$FIREWALL_UNITS.inbound $FIREWALL_UNITS.egress] {
+        assert ($REPO | path join configs base nftables services $unit | path exists) $"firewall: base/nftables has no ($unit)"
+    }
+}
+
 def main []: nothing -> nothing {
     let dir = mktemp --directory --tmpdir dot-doctor-test-XXXXXX
+    names-cases
     luks-cases
     packages-cases
     units-cases

@@ -57,6 +57,9 @@ QtObject {
   }
 
   function clampNumber(value, fallback, min, max) {
+    console.assert(min < max, "clampNumber: an empty range", min, max)
+    console.assert(fallback >= min, "clampNumber: the fallback lies below the range", fallback, min)
+    console.assert(fallback <= max, "clampNumber: the fallback lies above the range", fallback, max)
     var n = Number(value)
     if (!isFinite(n)) return fallback
     return Math.max(min, Math.min(max, n))
@@ -75,6 +78,9 @@ QtObject {
     const brackets = (parsed.fx || {}).cornerBrackets
     out.cornerBrackets = brackets === undefined || !!brackets
 
+    console.assert(Object.keys(out).length === Object.keys(knobs).length + 1,
+      "knobValues: knobs, wants each of them and the brackets", Object.keys(out))
+    console.assert(Number.isInteger(out.transitionMs), "knobValues: a fade of a broken millisecond", out.transitionMs)
     return out
   }
 
@@ -92,10 +98,13 @@ QtObject {
     }
     fontFamily = (typeof font.family === "string" && font.family.trim().length > 0) ? font.family.trim() : fontFamilyDefault
     fontSize = Math.round(clampNumber(font.size, fontSizeDefault, fontSizeMin, fontSizeMax))
+    console.assert(fontFamily !== "", "applyFont: no font family")
+    console.assert(fontSize >= fontSizeMin, "applyFont: text below the smallest size", fontSize)
     revision++
   }
 
   function apply(raw) {
+    console.assert(typeof raw === "string", "apply: takes the file's text, not", raw)
     if (!String(raw || "").trim()) return
     var parsed
     try {

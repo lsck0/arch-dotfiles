@@ -114,6 +114,7 @@ return {
             -- ran there; a buffer with a gpg fence holds decrypted text and stays without them
             local group = vim.api.nvim_create_augroup("privymd-write-events", { clear = true })
             local function fire(event)
+                assert(event == "BufWritePre" or event == "BufWritePost", "privymd: no write event " .. event)
                 vim.api.nvim_create_autocmd("BufWriteCmd", {
                     desc = "Fire " .. event .. " around privymd's own write",
                     group = group,
@@ -127,6 +128,8 @@ return {
                         vim.api.nvim_exec_autocmds(event, { buffer = args.buf })
                     end,
                 })
+                local made = vim.api.nvim_get_autocmds({ group = group, event = "BufWriteCmd" })
+                assert(#made == (event == "BufWritePre" and 1 or 2), ("privymd: %s is handler %d"):format(event, #made))
             end
             -- autocmds run in the order they were made: before its write, then after it
             fire("BufWritePre")

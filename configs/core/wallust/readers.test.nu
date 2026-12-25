@@ -11,6 +11,9 @@ const KEYS = [
 ]
 
 def main [] {
+    # a renamed module or template would skip its row, and the check would pass on nothing
+    let gone = $KEYS | where {|r| not ($TEMPLATES | path join $r.file | path exists) or not ($REPO | path join $r.present | path exists) }
+    if ($gone | is-not-empty) { error make {msg: $"readers.test: no file for ($gone.reader | str join ', ')"} }
     let keyless = $KEYS | where {|r|
         let path = $REPO | path join $r.present
         let template = $TEMPLATES | path join $r.file

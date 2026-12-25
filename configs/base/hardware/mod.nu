@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set cmdline-unset]
 use ../boot/scripts/boot.nu [KERNEL_HEADERS hooks-read hooks-write hooks-insert]
@@ -51,10 +52,17 @@ export def detect [cfg: record]: nothing -> record {
         open --raw $"/sys/class/drm/card($gpu.index)/device/device" | str trim | into int
     }
 
-    {nvidia_driver: (nvidia-driver-for $id)}
+    let driver = nvidia-driver-for $id
+    assert ($driver in $options.nvidia_driver.choices) $"hardware: detected ($driver), which the option does not take"
+    {nvidia_driver: $driver}
 }
 
 export def nvidia-driver-for [id: int]: nothing -> string {
+    assert ($id >= 0) $"nvidia-driver-for: device id ($id)"
+    # the arms below fall through from the newest cutoff to the oldest
+    assert ($NVIDIA_TURING > $NVIDIA_MAXWELL) "nvidia-driver-for: Turing's cutoff is not above Maxwell's"
+    assert ($NVIDIA_MAXWELL > $NVIDIA_KEPLER) "nvidia-driver-for: Maxwell's cutoff is not above Kepler's"
+    assert ($NVIDIA_PRE_KEPLER | all { $in.from <= $in.to }) "nvidia-driver-for: a reversed id range matches no card"
     match $id {
         _ if ($NVIDIA_PRE_KEPLER | any { $id >= $in.from and $id <= $in.to }) => "none"
         _ if $id >= $NVIDIA_TURING => "open"
@@ -65,6 +73,9 @@ export def nvidia-driver-for [id: int]: nothing -> string {
 }
 
 export def packages [cfg: record]: nothing -> record {
+    let branches = $options.nvidia_driver.choices | where $it != none
+    assert equal ($NVIDIA_PACKAGES | columns) $branches "hardware: a driver choice installs nothing"
+    assert ($NVIDIA_PACKAGES | values | all { $in | any { str ends-with "-dkms" } }) "hardware: a branch without its kernel module"
     let driver = $NVIDIA_PACKAGES | get --optional ($cfg.nvidia_driver | default none)
     {native: (if $driver == null { [] } else { $driver ++ $KERNEL_HEADERS })}
 }
@@ -77,7 +88,11 @@ export def system [cfg: record] {
     }
 
     let apst = $cfg.nvme_apst_max_latency_us
+    assert ($apst == null or $apst >= 0) $"hardware: an NVMe latency of ($apst)"
+    assert ($APST_KEY !~ '=') $"hardware: ($APST_KEY) is a token, unset would never find it"
     let apst_step = if $apst == null { step cmdline-unset $APST_KEY } else { step cmdline-set $"($APST_KEY)=($apst)" }
+    # gen-fancontrol runs before udev loads them: without either it leaves the fans to the BIOS
+    assert equal (file-lines config/fancontrol-modules-load.conf) [it87 k10temp] "hardware: a sensor gen-fancontrol reads is not loaded at boot"
     let powercap_restart = unit-restart powercap-watts.service
     let scx_supported = ("/sys/kernel/sched_ext" | path exists) and (command-exists scx_lavd)
 
@@ -112,11 +127,16 @@ export def system [cfg: record] {
 }
 
 # The /etc/fancontrol from before gen-fancontrol took it over, kept under preserved/.
-export def fancontrol-preserve []: nothing -> nothing { preserve-once $CONFIG }
+export def fancontrol-preserve []: nothing -> nothing {
+    assert ($CONFIG | str starts-with "/etc/") $"fancontrol-preserve: ($CONFIG) is not the machine's config"
+    preserve-once $CONFIG
+}
 
 # Drops kms from the hooks: it would put nouveau in the initramfs, claiming the gpu before nvidia loads.
 export def kms-drop []: nothing -> nothing {
-    hooks-write (hooks-read | where $it != kms)
+    let hooks = hooks-read | where $it != kms
+    assert ("nouveau" not-in $hooks) "kms-drop: a hook of its own still puts nouveau in the initramfs"
+    hooks-write $hooks
 }
 
 # Restores kms (inverse of kms-drop) so a box moved off nvidia gets early KMS back for the boot console.
@@ -127,5 +147,7 @@ export def kms-restore []: nothing -> nothing {
     let anchor = [modconf udev base] | where $it in $hooks | get --optional 0
     if $anchor == null { error make {msg: "hardware: HOOKS has no modconf/udev/base to insert kms after"} }
 
-    hooks-write (hooks-insert $hooks kms $anchor --after)
+    let placed = hooks-insert $hooks kms $anchor --after
+    assert equal ($placed | first) ($hooks | first) $"kms-restore: kms before the image's first hook: ($placed | str join ' ')"
+    hooks-write $placed
 }

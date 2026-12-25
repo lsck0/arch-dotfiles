@@ -3,6 +3,8 @@
 
 use /var/lib/dotfiles/repo/scripts/lib/vm.nu [vm-network-command]
 
+use std/assert
+
 const GROUP = "vmnet"
 # the paths land unquoted in pasta's sh -c, so no shell metacharacters
 const PATH_SAFE = '^/[A-Za-z0-9_./-]+$'
@@ -39,6 +41,7 @@ def main [
     }
 
     let argv = vm-network-command $net
+    assert ("pasta" in $argv) $"vm-net: polkit let a command through that starts no pasta: ($argv | str join ' ')"
 
     # the log is opened after the drop, so it is the caller's file
     ^setsid -f setpriv $"--reuid=($uid)" $"--regid=($GROUP)" --init-groups -- sh -c 'exec "$@" > "$0" 2>&1' $net.log ...$argv

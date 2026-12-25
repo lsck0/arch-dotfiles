@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../base/nftables/mod.nu [devtools-guard]
 use ../../core/wallust/scripts/editor.nu [editor-roles]
@@ -22,6 +23,11 @@ const ICON_AND_FONT_COLOR = {dark: 2, light: 1}
 const COLOR_PRECISION = 3
 
 export def link [cfg: record] {
+    let server = open config/mcp/package.json | get dependencies."godot-mcp-server"
+    assert ($server =~ '^\d+\.\d+\.\d+$') $"godot: the bridge floats at ($server) while the addon is pinned"
+    assert ($COMMIT =~ '^[0-9a-f]{40}$') $"godot: ($COMMIT) pins no commit"
+    assert ($EDITOR_LSP | str starts-with "127.0.0.1:") $"godot: ($EDITOR_LSP) probes another machine's editor"
+
     [
         (fetch-git $URL $COMMIT (xdg data godot-mcp))
         # the bridge and every dependency at the lock's hashes; none needs an install script
@@ -35,21 +41,28 @@ export def link [cfg: record] {
 # keeps every uid but the owners off both
 export def system [cfg: record] {
     let visualizer = 0..<$VISUALIZER_PORT_COUNT | each { $VISUALIZER_PORT_FIRST + $in }
+    assert ($BRIDGE_PORT not-in $visualizer) $"godot: the bridge's port ($BRIDGE_PORT) is among the visualizer's"
+    # nushell's ranges count down: a count of 0 would guard two ports nobody asked for
+    assert equal ($visualizer | length) $VISUALIZER_PORT_COUNT "godot: not every visualizer port is guarded"
     devtools-guard godot [$BRIDGE_PORT ...$visualizer]
 }
 
 # the editor keeps its settings per major.minor
 def editor-settings []: nothing -> path {
     let version = package-version godot | split row "." | first 2 | str join "."
+    assert ($version =~ '^\d+\.\d+$') $"godot: no major.minor in the version ($version), the editor reads another settings file"
     xdg config godot $"editor_settings-($version).tres"
 }
 
 def editor-color [hex: string]: nothing -> string {
+    assert ($hex =~ '^#[0-9A-Fa-f]{6}$') $"godot: ($hex) is no #rrggbb colour"
     let channels = $hex | hex-to-rgb | each { math round --precision $COLOR_PRECISION | into string }
+    assert ($channels | all { $in !~ 'e|,' }) $"godot: the editor cannot read the channels ($channels | str join ' ')"
     $"Color\(($channels | str join ', '), 1\)"
 }
 
 def editor-settings-has [file: path, settings: record]: nothing -> bool {
+    assert ($settings | is-not-empty) "godot: no setting asked for, every file would have them all"
     if not ($file | path exists) { return false }
     let lines = open --raw $file | lines
     $settings | items {|key, value| $"($key) = ($value)" } | all {|line| $line in $lines }
@@ -58,10 +71,15 @@ def editor-settings-has [file: path, settings: record]: nothing -> bool {
 # Sets each key where the file has it, appending the ones it lacks to its one [resource] section.
 export def editor-settings-merge [file: path, settings: string]: nothing -> nothing {
     let raw = if ($file | path exists) { open --raw $file } else { $EDITOR_SETTINGS_HEADER }
-    let text = $settings | from nuon | items {|key, value| {pattern: $"\(?m\)^($key) = .*$", line: $"($key) = ($value)"} }
+    let wanted = $settings | from nuon
+    (assert ($wanted | columns | all { $in =~ '^[a-z_/]+$' })
+        $"godot: a key the pattern below would read as a regex: ($wanted | columns | str join ' ')")
+    assert ($wanted | values | all { $in !~ '[$\n]' }) "godot: a value the replacement below would expand or split"
+    let text = $wanted | items {|key, value| {pattern: $"\(?m\)^($key) = .*$", line: $"($key) = ($value)"} }
         | reduce --fold $raw {|setting, text|
             if $text =~ $setting.pattern { $text | str replace --regex $setting.pattern $setting.line } else { $"($text)($setting.line)\n" }
         }
+    assert ($wanted | items {|key, value| $"($key) = ($value)" } | all { $in in ($text | lines) }) "godot: a setting did not reach the editor's file"
     mkdir ($file | path dirname)
     $text | save --force $file
 }
@@ -80,6 +98,9 @@ export def theme [cfg: record, wallpaper: string] {
         interface/theme/icon_and_font_color: ($ICON_AND_FONT_COLOR | get (if $roles.light { "light" } else { "dark" }) | into string)
     }
     let file = editor-settings
+    (assert ($settings | columns | all { str starts-with "interface/theme/" })
+        $"godot: the theme verb sets more than the theme: ($settings | columns | str join ' ')")
+    assert ($settings."interface/theme/base_color" != $settings."interface/theme/accent_color") "godot: the accent vanishes in the base colour"
 
     [(step editor-settings-merge $file ($settings | to nuon) --done=(editor-settings-has $file $settings))]
 }

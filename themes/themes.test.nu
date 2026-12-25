@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use ../configs/core/wallust/scripts/palette.nu [ACCENT_RATIO contrast-floors hex-to-rgb is-light passes]
 
 const THEMES = path self .
@@ -11,8 +12,11 @@ def hex-color [value: any]: nothing -> bool { ($value | describe) == "string" an
 
 # Every key the contrast checks and the wallpaper contract read, so a malformed theme is a problem, not a crash.
 def schema-problems [name: string, spec: record]: nothing -> list<string> {
-    let slots = ($SPECIAL_SLOTS | each { {group: special, slot: $in} }) ++ (0..<$COLOR_SLOTS_COUNT | each { {group: colors, slot: $"color($in)"} })
+    let special = $SPECIAL_SLOTS | each { {group: special, slot: $in} }
+    let slots = $special ++ (0..<$COLOR_SLOTS_COUNT | each { {group: colors, slot: $"color($in)"} })
 
+    let slots_count = ($SPECIAL_SLOTS | length) + $COLOR_SLOTS_COUNT
+    assert equal ($slots | uniq | length) $slots_count "schema-problems: a slot is checked twice, another not at all"
     $slots | each {|s|
         let v = $spec | get --optional $s.group | default {} | get --optional $s.slot
         if not (hex-color $v) { $"($name): ($s.group).($s.slot) ($v) is not a #rrggbb color" }
@@ -20,12 +24,15 @@ def schema-problems [name: string, spec: record]: nothing -> list<string> {
 }
 
 def contrast-problems [name: string, spec: record]: nothing -> list<string> {
+    assert (hex-color $spec.special.background) $"contrast-problems: ($name) did not pass the schema"
     let bg = $spec.special.background | hex-to-rgb
 
     # the cursor is a non-text mark: WCAG's 3:1, the accents' floor
     let cursor = {slot: cursor, hex: $spec.special.cursor, ratio: $ACCENT_RATIO}
 
-    contrast-floors ($bg | is-light) | each {|r|
+    let floors = contrast-floors ($bg | is-light)
+    assert ($floors.slot | all { $in == foreground or $in in $spec.colors }) $"contrast-problems: ($name) lacks a slot of ($floors.slot)"
+    $floors | each {|r|
         let hex = if $r.slot == foreground { $spec.special.foreground } else { $spec.colors | get $r.slot }
         {slot: $r.slot, hex: $hex, ratio: $r.ratio}
     } | append $cursor | each {|r|
@@ -36,6 +43,7 @@ def contrast-problems [name: string, spec: record]: nothing -> list<string> {
 # Each theme's wallpaper has a public copy in wallpapers/, and no two themes share one: a home without a record of the
 # theme in effect takes the one naming its wallpaper (wallpaper.nu, `palette-kept`).
 def wallpaper-problems [themes: list<record>]: nothing -> list<string> {
+    assert ($WALLPAPERS | path exists) $"wallpaper-problems: no ($WALLPAPERS), every theme would be a problem"
     let missing = $themes | each {|t|
         let w = $t.spec.wallpaper?
         if ($w | describe) != "string" or ($w | is-empty) {
@@ -54,10 +62,17 @@ def wallpaper-problems [themes: list<record>]: nothing -> list<string> {
 }
 
 def main [] {
+    # the checks have to catch a broken theme before their silence says anything about mine
+    assert not (hex-color "#12345") "a color a digit short passes"
+    assert not (hex-color null) "a missing color passes"
+    assert equal (schema-problems planted {} | length) 19 "an empty theme has not every slot missing"
+    assert equal (wallpaper-problems [{name: planted, spec: {wallpaper: "no-such.png"}}] | length) 1 "a missing wallpaper passes"
     let themes = glob ($THEMES | path join "*.json") | each {|file|
         {name: ($file | path parse | get stem), spec: (open $file)}
     } | insert schema {|t| schema-problems $t.name $t.spec }
 
+    assert ($themes | is-not-empty) $"no theme under ($THEMES)"
+    assert equal ($themes.name | uniq --ignore-case) $themes.name "two themes differ only in case, dot theme takes either"
     let schema = $themes | get schema | flatten
     let wallpaper = wallpaper-problems $themes
 
@@ -86,7 +101,7 @@ def main [] {
     let problems = [...$schema ...$wallpaper ...$contrast ...$pairs]
 
     if ($problems | is-not-empty) {
-        print -e ($problems | str join "\n")
+        print --stderr ($problems | str join "\n")
         exit 1
     }
     print "themes.test: ok"

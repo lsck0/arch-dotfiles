@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../scripts/boot.nu [cmdline-set hooks-read hooks-write hooks-insert MKINITCPIO]
 use scripts/luks-root.nu [luks-root-partition]
@@ -18,13 +19,18 @@ def luks-parts []: nothing -> table {
 
 export def system [cfg: record] {
     if (luks-parts | is-empty) { return [] }
+    # one of these volumes missing must not hold the boot
+    assert ("nofail" in ($ENTRY_OPTIONS | split row ",")) $"luks: ($ENTRY_OPTIONS) makes a data volume a boot dependency"
+    assert ($CRYPTTAB in $meta.writes) $"luks: ($CRYPTTAB) is written but not declared in writes"
     [(file-copy config/crypto-modules.conf $CRYPTO_CONF) (step configure)]
 }
 
 # Partitions no kept crypttab line opens, by luks-<uuid> name or device: archinstall's entry must not get a second unit.
 export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
+    assert ($MARKER not-in $kept) "luks-unlisted: our own entries passed as kept ones, their volumes would lose them"
     let fields = $kept | str trim | where { $in != "" and not ($in | str starts-with "#") }
         | each { split row --regex '\s+' }
+    assert ($fields | all { is-not-empty }) "luks-unlisted: a crypttab line without a name"
     let named = $fields | each { first }
     let devices = $fields | each { get --optional 1 | default "" }
 
@@ -36,17 +42,24 @@ export def luks-unlisted [kept: list<string>, parts: table]: nothing -> table {
 
 def crypttab-write [root: any]: nothing -> nothing {
     let current = try { open --raw $CRYPTTAB } catch { $MARKER }
-
-    if not ($current | str contains $MARKER) { preserve-once $CRYPTTAB }
     let kept = $current | lines | take until {|l| $l == $MARKER }
 
-    let entries = luks-unlisted $kept (luks-parts | where name != $root) | where {|p|
+    let parts = luks-parts
+    let entries = luks-unlisted $kept ($parts | where name != $root) | where {|p|
         let disk = ^lsblk -dno PKNAME $"/dev/($p.name)" | str trim
         (^lsblk -dno RM,HOTPLUG $"/dev/($disk)" | str replace --all " " "" | str trim) == "00"
     } | each {|p| $"luks-($p.uuid)\tUUID=($p.uuid)\tnone\t($ENTRY_OPTIONS)" }
 
     let text = $kept | append $MARKER | append $entries | to text
 
+    # the initramfs opens the root: an entry here would ask for it a second time
+    let root_uuid = $parts | where name == $root | get --optional 0.uuid
+    assert ($root_uuid == null or not ($entries | any { str contains $root_uuid })) $"luks: a crypttab entry for the root ($root)"
+    assert ($entries | all { ($in | split row "\t" | length) == 4 }) $"luks: a crypttab entry without its four fields: ($entries | to nuon)"
+    # the next run keeps what stands before the first marker
+    assert equal ($text | lines | where $it == $MARKER | length) 1 "luks: crypttab would hold the marker more than once"
+
+    if not ($current | str contains $MARKER) { preserve-once $CRYPTTAB }
     if $text == $current { return }
     $text | save --force $CRYPTTAB
     print $"luks: crypttab configured, ($entries | length) non-root LUKS volume\(s\)"
@@ -69,15 +82,20 @@ def hook-place []: nothing -> nothing {
         if $need not-in $hooks { error make {msg: $"luks: HOOKS has no `($need)` hook, refusing to place `($hook)`"} }
     }
 
-    hooks-write (hooks-insert $hooks $hook filesystems)
+    let placed = hooks-insert $hooks $hook filesystems
+    let order = $placed | where $it in [$hook filesystems]
+    assert equal $order [$hook filesystems] $"luks: the root would be mounted before it is opened: ($placed | str join ' ')"
+    hooks-write $placed
 }
 
 # Sets the root's unlock options on the cmdline; the TPM2 enrol note and header reminder print once per keyslot change.
 def root-unlock [part: string]: nothing -> nothing {
+    assert ($part !~ '/') $"root-unlock: ($part) is a path, not the partition's name"
     # the json metadata: with systemd's token plugin the text dump prints every token after the first on stderr
     let header = ^cryptsetup luksDump --dump-json-metadata $"/dev/($part)"
     let stamp = $SYSTEM_STATE | path join $HEADER_STAMP
     let header_hash = $header | hash sha256
+    assert ($header_hash =~ '^[0-9a-f]{64}$') $"root-unlock: ($header_hash) is no sha256"
     let header_changed = $header_hash != (file-trim $stamp)
     let unlock = unlock-plan ($header | from json | get tokens | values) $part $header_changed
 
@@ -100,6 +118,8 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
     # tpm2-device=auto without a tpm2 token logs "No valid TPM2 token data found" on every boot
     let tpm2 = "systemd-tpm2" in $types
 
+    assert ($PCR15_INITIAL =~ '^0{64}$') "unlock-plan: the PCR 15 value is not a sha256 bank's reset state"
+
     let devices = [(if $tpm2 { 'tpm2-device=auto' }) (if $fido { 'fido2-device=auto' })] | compact
 
     # never TPM-only: any signed uki would unseal it unattended
@@ -120,12 +140,18 @@ export def unlock-plan [tokens: list<record>, part: string, header_changed: bool
         (if $header_changed { "luks: keyslots changed, back up the header: configs/base/boot/luks/scripts/header-backup.nu (as the admin)" })
     ] | compact
 
+    assert (($devices | length) <= ($types | uniq | length)) $"unlock-plan: ($devices | str join ' ') without a token of its own"
+    assert ($notes | all { $in =~ '^(note: )?luks: ' }) "unlock-plan: a note that does not name its module"
+
     # tries=0: the default 3, one spent on the token, drops a typo into an emergency shell whose root is locked
-    {cmdline: $"rd.luks.options=($devices | append [tpm2-measure-pcr=yes tries=0] | str join ',')", notes: $notes}
+    let options = $devices | append [tpm2-measure-pcr=yes tries=0] | str join ","
+    assert ($options !~ '\s') $"unlock-plan: ($options) does not stay one cmdline word"
+    {cmdline: $"rd.luks.options=($options)", notes: $notes}
 }
 
 export def configure []: nothing -> nothing {
     let root = luks-root-partition
+    assert ($root != "") "luks: the root partition has no name, it would get a crypttab entry of its own"
     crypttab-write $root
 
     if ($MKINITCPIO | path exists) { hook-place }

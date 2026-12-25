@@ -1,10 +1,15 @@
 #!/usr/bin/env -S nu --no-config-file
 # only the managers write these ids and journald sets _PID, so a local logger --journald cannot fake a kill
 
+use std/assert
+
 const OOMD_KILL_ID = "d989611b15e44c9dbf31e3c81256e4ed"
 const KERNEL_KILL_ID = "fe6faa94e7774663a0da52717891d8ef"
 
 def main []: nothing -> nothing {
+    # an id journalctl cannot match leaves the follower silent for good
+    assert ([$OOMD_KILL_ID $KERNEL_KILL_ID] | all { $in =~ '^[0-9a-f]{32}$' }) "oom-notify: a message id that is no 128-bit hex"
+    assert ($OOMD_KILL_ID != $KERNEL_KILL_ID) "oom-notify: both killers under one id"
     let manager = $env.MANAGERPID? | default ""
 
     if $manager == "" {

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
@@ -47,6 +48,9 @@ systemctl is-active -q fw-inbound.service fw-lockdown.service || systemctl start
 # One --then reloading each running unit in turn, as a loader they share changed; one failing still reloads the rest,
 # and fails the --then.
 def units-reload [...units: string]: nothing -> list<string> {
+    let unknown = $units | where $it not-in $UNITS
+    assert ($unknown | is-empty) $"units-reload: not firewall units: ($unknown | str join ' ')"
+    assert ($units | is-not-empty) "units-reload: no unit, a changed loader would never run"
     let reloads = $units | each { $"\((unit-restart $in --reload --if-running | last)\) || status=1" }
     [sh -c (["status=0" ...$reloads "exit $status"] | str join "; ")]
 }
@@ -83,6 +87,11 @@ export def system [cfg: record] {
         SSH_RULE_PREFIX: (if $ssh.server { $SSH_RULES_ON } else { $SSH_RULES_OFF })
     }
 
+    let inbound_text = open --raw config/fw-inbound.nft
+    assert ($inbound | columns | all {|key| $inbound_text | str contains $"@($key)@" }) "nftables: fw-inbound.nft leaves an option out"
+    # any other word disables fw-egress below
+    assert ($policy in [lockdown-tor firewall-only off]) $"nftables: no policy ($policy)"
+
     # reload only on a changed ruleset (it empties knock and portal sets); a fw-egress start would cut this run
     [
         (file-copy scripts/fw-devtools-load.sh /usr/local/bin/fw-devtools-load --mode 755
@@ -117,11 +126,15 @@ export def system [cfg: record] {
 # The file devtools-guard writes for name: a user layer opens its port only once this exists, as the system layer may
 # run after it (a fresh install, DOT_SYSTEM=skip); a module lists it in meta.inputs (from DEVTOOLS_DIR, a const) so its
 # appearing re-plans that.
-def devtools-guard-file [name: string]: nothing -> path { $"($DEVTOOLS_DIR)/($name).nft" }
+def devtools-guard-file [name: string]: nothing -> path {
+    assert ($name =~ '^[\w-]+$') $"devtools-guard-file: ($name) leaves ($DEVTOOLS_DIR)"
+    $"($DEVTOOLS_DIR)/($name).nft"
+}
 
 # A CDP client's launch args: its remote debugging port once name's guard file exists, else none, as unguarded every
 # local uid could drive the client.
 export def devtools-port-args [name: string, port: int]: nothing -> list<string> {
+    assert ($port in 1..$PORT_MAX) $"devtools-port-args: ($name) on port ($port)"
     if (devtools-guard-file $name | path exists) { [$"--remote-debugging-port=($port)"] } else { [] }
 }
 
@@ -130,7 +143,10 @@ export def devtools-port-args [name: string, port: int]: nothing -> list<string>
 # without --backend-user the proxy is an owner's user service, which the owners' rule already lets through.
 export def devtools-guard [name: string, port: oneof<int, list<int>>, --backend: int, --backend-user: string]: nothing -> any {
     if not (command-exists nft) or $env.FORM_FACTOR? == "wsl" { return null }
-    let ports = [$port $backend] | flatten | compact | str join ", "
+    let guarded = [$port $backend] | flatten | compact
+    assert ($guarded | is-not-empty) $"devtools-guard ($name): no port"
+    assert ($guarded | all { $in in 1..$PORT_MAX }) $"devtools-guard ($name): no port number in ($guarded | to nuon)"
+    let ports = $guarded | str join ", "
     let proxy = if $backend == null or $backend_user == null { "" } else {
         if $backend_user !~ '^[a-z_][a-z0-9_-]*$' {
             error make {msg: $"devtools-guard ($name): --backend-user ($backend_user) is not a user name"}

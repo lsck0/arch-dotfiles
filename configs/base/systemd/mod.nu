@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set]
 
@@ -59,13 +60,16 @@ const KBD_DROPIN = "systemd-backlight@.service"
 const AVAHI_ALIAS = "/etc/systemd/system/dbus-org.freedesktop.Avahi.service"
 const ENABLED = [avahi-daemon.socket bluetooth.service fstrim.timer]
 # unused (luks binds pcr 7+15, cryptenroll makes the srk); systemd 258 fails them on a tpm without nvpcr indices
-const TPM_UNUSED = [systemd-pcrproduct.service systemd-pcrlogin@.service systemd-tpm2-setup-early.service]
+const TPM_EARLY = "systemd-tpm2-setup-early.service"
+const TPM_UNUSED = [systemd-pcrproduct.service systemd-pcrlogin@.service $TPM_EARLY]
 const MASKED = [NetworkManager-wait-online.service ...$TPM_UNUSED]
 # the user preset enables these but arch never applies user presets, so they are linked as --global enable would
 const USER_PRESET = [[unit target]; [systemd-tmpfiles-setup.service basic.target] [systemd-tmpfiles-clean.timer timers.target]]
 
 # The units this layer's systemd knows.
 def installed [units: list<string>]: nothing -> list<string> {
+    assert ($units | all { $in =~ '\.(service|socket|timer)$' }) $"installed: not all units: ($units | str join ' ')"
+    assert equal ($units | uniq --repeated) [] "installed: a unit declared twice"
     $units | where {|u| unit-installed $u }
 }
 
@@ -74,6 +78,16 @@ def binfmt-rules []: nothing -> list<string> {
 }
 
 export def system [cfg: record] {
+    assert ($ENABLED | all { $in not-in $MASKED }) "systemd: a unit both enabled and masked"
+    assert ($TPM_EARLY in $MASKED) $"systemd: ($TPM_EARLY) is masked in the initrd alone"
+    assert ($USER_PRESET.target | all { str ends-with ".target" }) $"systemd: no targets: ($USER_PRESET.target | str join ' ')"
+    # a machine without a way to end a hang needs its plug pulled
+    assert ($cfg.power_key_long_press in $POWER_KEY_ACTIONS) $"systemd: the power key does ($cfg.power_key_long_press)"
+    assert ($cfg.mem_sleep in [null ...$options.mem_sleep.choices]) $"systemd: the kernel knows no mem_sleep ($cfg.mem_sleep)"
+    if ($cfg.ntp_servers | any { $in !~ '^[^\s\[\]=]+$' }) {
+        error make {msg: $"systemd: ntp_servers ($cfg.ntp_servers | to nuon) are not all host names"}
+    }
+
     [
         (if (unit-installed proton.VPN.service) { unit-disable proton.VPN.service })
         (installed $ENABLED | each {|u| unit-enable $u })
@@ -97,7 +111,7 @@ export def system [cfg: record] {
             unit-mask systemd-binfmt.service
         })
         # the initrd copies the unit from /usr/lib without the /etc mask, so mask it there too
-        (if $env.FORM_FACTOR? != "wsl" { step cmdline-set rd.systemd.mask=systemd-tpm2-setup-early.service })
+        (if $env.FORM_FACTOR? != "wsl" { step cmdline-set $"rd.systemd.mask=($TPM_EARLY)" })
         (if $env.FORM_FACTOR? == "laptop" { dropin $KBD_DROPIN services/kbd-backlight.conf })
         (file-copy config/user-stop-timeout.conf /etc/systemd/user.conf.d/10-stop-timeout.conf)
         (file-render config/logind.conf /etc/systemd/logind.conf.d/10-keys.conf
@@ -125,6 +139,9 @@ const KEYRING_NAMES = [org.freedesktop.secrets org.gnome.keyring org.freedesktop
 # A secret asked for before the session's keyring is up activates keyring-secrets.service instead, which hands it to
 # pam's daemon and fails before the login: one daemon, the one pam unlocks.
 def keyring-activation []: nothing -> list<record> {
+    assert equal ($KEYRING_NAMES | uniq --repeated) [] "keyring-activation: one name's file written twice"
+    let unit = open --raw services/keyring-secrets.service
+    assert ($unit | str contains "--components=secrets\n") "keyring-activation: the unit starts no secrets component"
     $KEYRING_NAMES | each {|name|
         let text = $"[D-BUS Service]\nName=($name)\nExec=/usr/bin/false\nSystemdService=keyring-secrets.service\n"
         file-text (xdg data dbus-1 services $"($name).service") $text

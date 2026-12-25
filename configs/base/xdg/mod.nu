@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use scripts/reclaim.nu [RECLAIM reclaim-target reclaim-wanted]
@@ -80,11 +81,15 @@ export const options = {
 # The default engine of search_url ({name, url, alias?}), the url with placeholder for the query: firefox's and
 # chromium's {searchTerms}, qutebrowser's {}.
 export def search-engine [search_url: any, placeholder: string]: nothing -> record {
+    assert ($placeholder != "") "search-engine: the browser's url would drop the query"
     let engine = if $search_url != null {
         {name: ($search_url | url parse | get host | str replace --regex '^www\.' ''), url: $search_url}
     } else if (platform-has homelab) { $SEARCH_ENGINE_HOMELAB } else { $SEARCH_ENGINE_OFF_HOMELAB }
 
-    $engine | update url { str replace $SEARCH_QUERY $placeholder }
+    assert ($engine.url | str contains $SEARCH_QUERY) $"search-engine: ($engine.url) has no place for the query"
+    let own = $engine | update url { str replace $SEARCH_QUERY $placeholder }
+    assert ($own.name != "") $"search-engine: ($own.url) without a name"
+    $own
 }
 
 const PAM_ENV = "/etc/security/pam_env.conf"
@@ -96,18 +101,24 @@ const PAM_LINES = [
 ]
 
 export def system [cfg: record] {
+    # pam_env reads "NAME DEFAULT=value", any other line is an error in every login's journal
+    assert ($PAM_LINES | all { $in =~ '^[A-Z_]+\s+DEFAULT=\S+$' }) $"xdg: not pam_env.conf lines: ($PAM_LINES | str join '; ')"
     step pam-env
 }
 
 # Replaces any other line for a variable it sets, so a changed value never leaves the old one ahead of it.
 export def pam-env []: nothing -> nothing {
     let names = $PAM_LINES | each { split row " " | first }
+    assert equal ($names | uniq --repeated) [] "pam-env: a variable set twice"
     let have = open --raw $PAM_ENV | lines
     let kept = $have | where {|l| $l in $PAM_LINES or ($l | split row --regex '\s+' | first) not-in $names }
     let missing = $PAM_LINES | where $it not-in $kept
 
     if ($missing | is-empty) and ($kept | length) == ($have | length) { return }
-    $kept ++ $missing | to text | save --force $PAM_ENV
+    let after = $kept ++ $missing
+    let own = $after | where {|l| ($l | split row --regex '\s+' | first) in $names } | uniq | sort
+    assert equal $own ($PAM_LINES | sort) $"pam-env: ($PAM_ENV) would hold another value for one of its variables"
+    $after | to text | save --force $PAM_ENV
 }
 
 const DIRS = [desktop documents downloads music pictures videos sync vault .local/share/applications]
@@ -117,9 +128,11 @@ const PLASMA_MENU = "/etc/xdg/menus/plasma-applications.menu"
 
 # A dir user-dirs.dirs names (DOCUMENTS, ...), from the repo: xdg-user-dir answers $HOME until this module applies.
 export def user-dir [name: string]: nothing -> path {
+    assert ($name =~ '^[A-Z]+$') $"user-dir: ($name) is no user-dirs.dirs name"
     let pattern = '^XDG_' + $name + '_DIR="\$HOME/(?<dir>.*)"$'
     let dir = open --raw $USER_DIRS | lines | parse --regex $pattern | get --optional 0.dir
     if $dir == null { error make {msg: $"xdg: user-dirs.dirs names no XDG_($name)_DIR under $HOME"} }
+    assert ($dir != "") $"user-dir: ($name) is $HOME itself"
     $nu.home-dir | path join $dir
 }
 
@@ -148,6 +161,10 @@ const DEVICE_PLACES = {
 
 # Each lab device's syncthing backups on the NAS, in DEVICE_PLACES' order, unknown devices after.
 def device-places [nas: bool]: nothing -> list<record> {
+    let folders = $HOMELAB.nas.syncthing_folders
+    assert ($folders.path | all { $in !~ '^/' }) $"device-places: a folder outside the share: ($folders.path | str join ' ')"
+    # a bare name has the share's whole syncthing dir as its parent
+    assert ($folders.path | all { str contains "/" }) $"device-places: a folder of no device: ($folders.path | str join ' ')"
     let order = $DEVICE_PLACES | columns
     $HOMELAB.nas.syncthing_folders | uniq-by device
     | sort-by {|f| $order | enumerate | where item == $f.device | get --optional 0.index | default ($order | length) }
@@ -172,6 +189,10 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
         [$"($h)/sync" Sync folder-sync true true] [$"file://($NAS_MOUNT)" NAS folder-network true $nas]
     ] ++ (device-places $nas)
 
+    # places-xbel finds a mark by its href
+    assert equal ($rows.href | uniq --repeated) [] "places: two marks on one place"
+    assert ("" not-in $rows.title) "places: a mark without a title"
+    assert ($rows.icon | all { $in =~ '^[\w-]+$' }) $"places: no icon names: ($rows.icon | str join ' ')"
     $rows | where shown | each {|r|
         let icon = $'<metadata owner="http://freedesktop.org"><bookmark:icon name="($r.icon)" /></metadata>'
         let system = '<metadata owner="http://www.kde.org"><isSystemItem>true</isSystemItem></metadata>'
@@ -182,32 +203,48 @@ def places [nas: bool, projects: bool]: nothing -> list<record> {
 
 # text as xml character data: a device's own name may hold & or <
 def xml-text []: string -> string {
-    str replace --all '&' '&amp;' | str replace --all '<' '&lt;' | str replace --all '>' '&gt;'
+    let escaped = $in | str replace --all '&' '&amp;' | str replace --all '<' '&lt;' | str replace --all '>' '&gt;'
+    assert ($escaped !~ '[<>]') $"xml-text: ($escaped) still opens a tag"
+    $escaped
+}
+
+def bookmark-hrefs [text: string]: nothing -> list<string> {
+    $text | parse --regex '<bookmark href="(?<href>[^"]+)"' | get href
 }
 
 # Where the bookmark of href sits in text, its closing tag included; null when text has none.
 def bookmark-span [text: string, href: string]: nothing -> any {
+    assert ($href !~ '["<>]') $"bookmark-span: ($href) ends its own attribute"
     let start = $text | str index-of $'<bookmark href="($href)"'
     if $start < 0 { return null }
-    {start: $start, end: ($start + ($text | str substring $start.. | str index-of $BOOKMARK_END) + ($BOOKMARK_END | str length))}
+
+    let length = $text | str substring $start.. | str index-of $BOOKMARK_END
+    if $length < 0 { error make {msg: $"xdg: the places file never closes its bookmark of ($href)"} }
+    {start: $start, end: ($start + $length + ($BOOKMARK_END | str length))}
 }
 
 # text without the device backup marks that marks no longer hold (a retired device, the share gated off): every mark
 # under the NAS's syncthing dir is one dot wrote
 def places-retired [text: string, marks: list<record>]: nothing -> string {
     let prefix = $"file://($NAS_MOUNT)/($NAS_SYNCTHING)/"
-    $text | parse --regex '<bookmark href="(?<href>[^"]+)"' | get href
+    assert ($marks | all { "href" in $in }) "places-retired: a mark without an href would retire every backup mark"
+    let hrefs = bookmark-hrefs $text
+    let left = $hrefs
     | where {|href| ($href | str starts-with $prefix) and $href not-in $marks.href }
     | reduce --fold $text {|href, kept|
         let span = bookmark-span $kept $href
         ($kept | str substring ..<$span.start) + ($kept | str substring $span.end..)
     }
+    let foreign = {|all: list<string>| $all | where {|href| not ($href | str starts-with $prefix) } }
+    assert equal (do $foreign (bookmark-hrefs $left)) (do $foreign $hrefs) "places-retired: a bookmark dot never wrote is gone"
+    $left
 }
 
 # The live places file (kio rewrites it on every change) with the marks in their order and titles, so an apply writes
 # only when one is gone, out of place or renamed. A mark kio holds keeps its own xml (kio adds an id) under the mark's
 # title; other bookmarks stay where they are, but a device backup mark no longer among the marks goes.
 export def places-xbel [file: path, marks: list<record>]: nothing -> string {
+    assert equal ($marks.href | uniq --repeated) [] "places-xbel: one place marked twice"
     let live = if ($file | path exists) { places-retired (open --raw $file) $marks } else { "" }
 
     if not ($live | str contains $XBEL_END) {
@@ -235,32 +272,52 @@ export def places-xbel [file: path, marks: list<record>]: nothing -> string {
     }
     let starts = $held | where span != null | get span.start
     let at = if ($starts | is-empty) { $rest | str index-of $XBEL_END } else { $starts | math min }
-    ($rest | str substring ..<$at) + ($blocks | str join) + ($rest | str substring $at..)
+    let text = ($rest | str substring ..<$at) + ($blocks | str join) + ($rest | str substring $at..)
+    let hrefs = bookmark-hrefs $text
+    assert ($marks.href | all { $in in $hrefs }) $"places-xbel: a mark is missing from ($hrefs | str join ' ')"
+    let foreign = bookmark-hrefs $live | where $it not-in $marks.href
+    assert equal ($hrefs | where $it not-in $marks.href) $foreign "places-xbel: a foreign bookmark is lost or moved"
+    $text
 }
 
 # mimeapps.list's value for desktop entries: each followed by a semicolon
 def mime-entries [entries: list<string>]: nothing -> string {
+    if ($entries | any { $in =~ '[;\s]' }) { error make {msg: $"xdg: not desktop file names: ($entries | to nuon)"} }
     $entries | each { $"($in);" } | str join
 }
 
 def mimeapps-values [cfg: record]: nothing -> record {
-    {
+    let values = {
         BROWSER: (mime-entries $cfg.browser), EDITOR: (mime-entries $cfg.editor)
         FILE_MANAGER: (mime-entries $cfg.file_manager), FILE_MANAGER_FIRST: (mime-entries ($cfg.file_manager | first 1))
         PDF_VIEWER: (mime-entries $cfg.pdf_viewer), PDF_VIEWER_FIRST: (mime-entries ($cfg.pdf_viewer | first 1))
         IMAGE_VIEWER: (mime-entries $cfg.image_viewer), MEDIA_PLAYER: (mime-entries $cfg.media_player)
     }
+    let named = open --raw config/mimeapps.list | parse --regex '@(?<key>[A-Z_]+)@' | get key | uniq
+    assert ($named | all { $in in $values }) $"mimeapps-values: mimeapps.list wants ($named | str join ' ')"
+    assert ($values | columns | all { $in in $named }) "mimeapps-values: an option mimeapps.list never uses"
+    $values
 }
 
 export def link [cfg: record] {
+    if ($cfg.autostart_hidden | any { $in !~ '^[\w.@+-]+$' }) {
+        error make {msg: $"xdg: autostart_hidden ($cfg.autostart_hidden | to nuon) are not all desktop file ids"}
+    }
+    # xdg-user-dir falls back to $HOME for a dir that is not there
+    let named = open --raw $USER_DIRS | lines | parse --regex '="\$HOME/(?<dir>.*)"$' | get dir
+    assert ($named | all { $in in [projects ...$DIRS] }) $"xdg: user-dirs.dirs names a dir nothing creates: ($named | str join ' ')"
+
     let config = xdg config
     # core/nas mounts the share only for an unlocked owner, so the bookmark follows the same gate
     let nas = (owner-unlocked) and (platform-has homelab)
     let projects = home projects | path exists
     let portals = $config | path join xdg-desktop-portal
     let places = places $nas $projects
+    # a mount nobody unlocked hangs every file dialog that shows it
+    assert ($nas or not ($places.href | any { str contains $NAS_MOUNT })) "xdg: the share is marked where it is not mounted"
     let bookmarks = $places | where gtk | each { $"($in.href) ($in.title)" }
     let xbel = xdg data user-places.xbel
+    assert ($bookmarks | all { $in !~ "\n" }) "xdg: a gtk bookmark over two lines"
     let links = $RECLAIM | where mode != move
         | where {|r| (reclaim-wanted $r) and (home $r.name | path type) not-in [dir file] }
 
@@ -299,6 +356,7 @@ export def link [cfg: record] {
 def desktop-database-stale []: nothing -> bool {
     let dir = xdg data applications
     let cache = $dir | path join mimeinfo.cache
+    assert ($DESKTOP_CACHE_SLACK > 0sec) "desktop-database-stale: every build would read as stale"
 
     if not ($cache | path exists) { return true }
     let built = ls $cache | get 0.modified
@@ -313,6 +371,7 @@ def desktop-database-stale []: nothing -> bool {
 
 # The dir a link reclaim needs in place: a link to nothing fails every mkdir through it.
 def reclaim-parent [r: record]: nothing -> any {
+    assert ($r.mode in [move link link-file]) $"reclaim-parent: ($r.name) has the mode ($r.mode)"
     if not (reclaim-wanted $r) { return null }
     let target = reclaim-target $r
     match $r.mode { "link" => $target, "link-file" => ($target | path dirname), _ => null }
@@ -320,6 +379,8 @@ def reclaim-parent [r: record]: nothing -> any {
 
 # Whether home-dirs has nothing left to do; a reclaim whose target already exists waits for a manual merge.
 def home-dirs-done []: nothing -> bool {
+    assert ($DIRS ++ $CAPITALIZED | all { $in !~ '^/' }) "home-dirs-done: a dir outside the home"
+    assert equal ($DIRS | uniq --repeated) [] "home-dirs-done: a dir named twice"
     let capitalized = $CAPITALIZED | each { home $in } | where { ($in | path type) == dir and (ls --all $in | is-empty) }
 
     let reclaim = $RECLAIM | where {|r|
@@ -334,6 +395,11 @@ def home-dirs-done []: nothing -> bool {
 }
 
 export def home-dirs []: nothing -> nothing {
+    assert ($CAPITALIZED | all { $in not-in $DIRS }) "home-dirs: a dir it makes and removes again"
+    let inside = $RECLAIM | where {|r| $r.target == $r.name or ($r.target | str starts-with $"($r.name)/") }
+    assert ($inside | is-empty) $"home-dirs: ($inside.name | str join ' ') would move into itself"
+    assert ($RECLAIM.name | all { $in not-in $DIRS }) "home-dirs: a dir it makes and moves away again"
+
     mkdir ...($DIRS | each { home $in })
 
     # rmdir refuses one that is missing or holds files, which stays

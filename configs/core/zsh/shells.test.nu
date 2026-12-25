@@ -2,6 +2,7 @@
 # The real rc files in an offline bwrap sandbox with fakes: every alias defined, every call reaching the right fake.
 
 use checks.nu [check checks-exit sandbox-dirs env-args]
+use std/assert
 
 const HERE = path self .
 const REPO = path self ../../..
@@ -132,47 +133,72 @@ $input.dropins | each {|m| cd $m.dir; shell-aliases $m.name | materialize } | ig
 '
 
 def line-starting [file: path, head: string]: nothing -> string {
-    open --raw $file | lines | where ($it | str starts-with $head) | first
+    let found = open --raw $file | lines | where ($it | str starts-with $head)
+    assert equal ($found | length) 1 $"($file) has ($found | length) lines starting with ($head)"
+    $found | first
 }
 
 def cli-markers []: nothing -> list<string> {
-    line-starting $CLI_NU $MARKERS_NU | parse --regex '\[(?<names>[^\]]*)\]' | get 0.names | split row " "
+    let markers = line-starting $CLI_NU $MARKERS_NU | parse --regex '\[(?<names>[^\]]*)\]' | get 0.names | split row " "
+    assert ("CLAUDECODE" in $markers) "cli.nu names no marker of the agent most used here"
+    assert ($markers | all { $in =~ '^[A-Z_]+$' }) $"no variable name in ($markers | str join ', ')"
+    $markers
 }
 
 def quote []: string -> string {
-    $"'($in | str replace --all "'" "'\\''")'"
+    let text = $in
+    let quoted = $"'($text | str replace --all "'" "'\\''")'"
+    assert equal (^sh -c $"printf %s ($quoted)") ($text | str trim --right --char "\n") "sh reads a quoted argument as another"
+    $quoted
 }
 
 def option-defaults [mod: path]: nothing -> record {
-    nu --no-config-file -I $LIB -c $"use ($mod | path join mod.nu | to nuon) [options]; $options | to nuon" | from nuon
-    | items {|k, o| {$k: $o.default} } | into record
+    let options = ^nu --no-config-file -I $LIB -c $"use ($mod | path join mod.nu | to nuon) [options]; $options | to nuon" | from nuon
+    assert ($options | is-not-empty) $"($mod) declares no option"
+    assert ($options | values | all { "default" in $in }) $"an option of ($mod) has no default, its link cannot render"
+    $options | items {|k, o| {$k: $o.default} } | into record
 }
 
 # Every module outside the secrets submodule whose link drops shell-aliases, under the name it passes.
 def dropin-modules []: nothing -> list<record> {
-    glob $"($CONFIGS)/**/mod.nu" --exclude [$"($SECRETS | path relative-to $CONFIGS)/**"]
-    | each {|mod|
-        {dir: ($mod | path dirname), name: (open --raw $mod | parse --regex $SHELL_ALIASES_CALL | get --optional 0.name)}
-    }
-    | where name != null
+    let found = glob $"($CONFIGS)/**/mod.nu" --exclude [$"($SECRETS | path relative-to $CONFIGS)/**"]
+        | each {|mod|
+            {dir: ($mod | path dirname), name: (open --raw $mod | parse --regex $SHELL_ALIASES_CALL | get --optional 0.name)}
+        }
+        | where name != null
+    assert ($found | is-not-empty) "no module drops shell-aliases, or its call is spelled another way"
+    assert equal ($found.name | uniq --repeated) [] "two modules write one drop-in"
+    # their aliases would be the owner's own, and a locked checkout has none
+    assert not ($found.dir | any { str starts-with $SECRETS }) "a module of the secrets submodule is read"
+    $found
 }
 
 def names [files: list<path>, regex: string]: nothing -> list<string> {
+    assert ($regex | str contains "(?<name>") $"no name group in ($regex)"
+    assert ($files | is-not-empty) "names read from no file"
     $files | where { path exists } | each { open --raw $in | parse --regex $regex | get name } | flatten | uniq | sort
 }
 
 def sandbox-create [root: path]: nothing -> record {
-    sandbox-dirs $root | insert LANG C.UTF-8 | insert TZ UTC
+    let sandbox = sandbox-dirs $root | insert LANG C.UTF-8 | insert TZ UTC
+    assert ($sandbox.HOME | str starts-with $root) $"the shells would start in ($sandbox.HOME)"
+    $sandbox
 }
 
 # The command in the sandbox: the filesystem read-only but root, no network, its processes gone with it.
 def bound [sandbox: record, root: path, command: list<string>]: nothing -> list<string> {
+    assert ($command | is-not-empty) "an empty command would open an interactive shell"
+    assert ($sandbox.HOME | path exists) $"bwrap cannot start in ($sandbox.HOME)"
+    # a login's own variables would let a missing one pass
+    assert ("DBUS_SESSION_BUS_ADDRESS" not-in $sandbox) "the sandbox reaches the live session bus"
     [env -i ...($sandbox | env-args) bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --bind $root $root
         --unshare-net --unshare-pid --die-with-parent --chdir $sandbox.HOME timeout --foreground $"($SESSION_WAIT_MAX / 1sec)" ...$command]
 }
 
 # --tty merges output and errors on a terminal, else stdin is /dev/null; --stdin-null and --stderr-file split them off.
 def session [sandbox: record, root: path, command: list<string>, --tty, --stdin-null, --stderr-file: path]: nothing -> record {
+    assert ($stderr_file == null or ($stderr_file | str starts-with $root)) $"($stderr_file) lies outside the sandbox"
+    assert ($tty or not $stdin_null) "without a terminal stdin is null already"
     let inner = if $stderr_file != null { [sh -c 'exec "$@" 2>"$0"' $stderr_file ...$command] } else { $command }
     let inner = if $stdin_null { [sh -c 'exec "$@" </dev/null' sh ...$inner] } else { $inner }
     let argv = bound $sandbox $root $inner
@@ -187,6 +213,8 @@ def session [sandbox: record, root: path, command: list<string>, --tty, --stdin-
 }
 
 def shell-argv [shell: string, code: string]: nothing -> list<string> {
+    assert ($shell in [zsh nu]) $"no session for ($shell)"
+    assert ($code != "") $"($shell) would start and say nothing"
     if $shell == zsh { [zsh -i -c $code] } else { [nu -e $"($code)\nexit"] }
 }
 
@@ -205,6 +233,9 @@ def prepare [root: path]: nothing -> record {
 
     ^chmod +x ...(glob $"($fakes)/*") ...(glob $"($dotfiles)/scripts/toggles/*")
     let input = $root | path join prepare.nuon
+    let runnable = ls --long $fakes | where mode starts-with "rwx" | length
+    assert equal $runnable ($FAKES | length) "a fake that cannot run lets the real program answer"
+    assert equal ($FAKES.name | uniq --repeated) [] "two fakes of one program"
 
     {
         zsh: $HERE, nushell: $NUSHELL_MOD
@@ -228,6 +259,7 @@ def start-clean [sandbox: record, root: path, shell: string]: nothing -> list<re
     let code = if $shell == zsh { $"print -r -- ($READY)" } else { $"print ($READY)" }
     let tty = session $sandbox $root (shell-argv $shell $code) --tty
     let plain = session $sandbox $root (shell-argv $shell $code)
+    assert ($sandbox.PATH | str starts-with ($root | path join fakes)) "the real programs come before the fakes"
 
     [
         (check $"($shell): starts clean at a terminal" {exit: 0, out: $READY} ($tty | select exit out))
@@ -253,6 +285,10 @@ def guard [sandbox: record, root: path, shell: string]: nothing -> list<record> 
         ...$agents
     ]
 
+    assert equal ($cases.name | uniq --repeated) [] "two cases share a name, and their error file"
+    assert equal ($cases | where ran | length) 1 "root is for one case only, a person at a terminal"
+    # else stderr could never be told from stdout
+    assert ($cases | where stderr | all { $in.tty }) "errors off a terminal that was never there"
     $cases | par-each {|c|
         let env_case = $c.markers | reduce --fold $sandbox {|m, acc| $acc | insert $m 1 }
         let err_file = if $c.stderr { $root | path join $"err-($shell)-($c.name | str replace --all ' ' '-')" }
@@ -269,6 +305,9 @@ def guard [sandbox: record, root: path, shell: string]: nothing -> list<record> 
 }
 
 def calls-for [shell: string, runtime: path]: nothing -> list<record> {
+    assert ("sudo" in $FAKES.name) "the calls would ask for real root"
+    assert ($PACMAN_CASES | any { $in.sudo }) "no pacman case needs root"
+    assert ($PACMAN_CASES | any { not $in.sudo }) "no pacman case runs without root"
     let pacman = $PACMAN_CASES | each {|c|
         let args = $c.argv | str join " "
         {call: $"pacman ($args)", want: (if $c.sudo { $"sudo pacman ($args)" } else { $"pacman ($args)" })}
@@ -276,7 +315,10 @@ def calls-for [shell: string, runtime: path]: nothing -> list<record> {
     let calls = $CALLS | where { $in.shells == null or $shell in $in.shells } | each {|c|
         {call: $c.call, want: ($c.want | str replace "@RUNTIME@" $runtime)}
     }
-    $pacman ++ $calls
+    let all = $pacman ++ $calls
+    assert not ($all | any { $in.want | str contains "@" }) "a placeholder is left in what a call should print"
+    assert equal ($all.call | uniq --repeated) [] $"a call is listed twice for ($shell)"
+    $all
 }
 
 # One person's session: the names it defines, the agent markers it names, then every call.
@@ -316,6 +358,8 @@ def calls [sandbox: record, root: path, shell: string]: nothing -> list<record> 
         } else { $acc }
     } | get blocks
     let rc = if $shell == zsh { [$ZSHRC] } else { [$CONFIG_NU] }
+    assert (which bwrap | is-not-empty) "no bwrap, the shells would run in this login's own home"
+    assert ($rc | all { path exists }) $"no ($rc | str join ', ')"
 
     let dropins = dropin-modules | each {|m| $m.dir | path join config $"aliases.($shell)" }
     let alias_regex = if $shell == zsh { $ZSH_ALIAS } else { $NU_ALIAS }
@@ -353,6 +397,7 @@ def main [] {
     }
 
     let root = mktemp --directory --tmpdir dot-shells-test-XXXXXX
+    assert not ($root | str starts-with $REPO) "the sandbox would be written into the checkout"
     let start = date now
 
     let rows = try {
@@ -374,6 +419,7 @@ def main [] {
     }
 
     let took = (date now) - $start
+    assert ($rows | is-not-empty) "nothing was checked"
 
     rm --recursive --force $root
     checks-exit shells.test $rows --took $took --budget $TEST_TIME_MAX

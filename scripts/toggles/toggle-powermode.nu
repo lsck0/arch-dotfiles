@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [
     status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call
     cycle-next exclusive-run state-check hyprland-instance failure-raise toggle-log-err
@@ -13,32 +14,51 @@ const GLASS = path self toggle-glass.nu
 # tlp's own record of a forced profile (tlp-func-base's MANUALMODEFILE): gone after any tlp start, a restart included
 const TLP_MANUAL = "/run/tlp/manual_mode"
 const TLP_PROFILES = {"0": performance, "1": balanced, "2": power-saver}
+# the root helper's word for auto: tlp start drops the forced profile
+const TLP_AUTO = "start"
+const UNSET = "off"
+const SAVER_VALUES = [on off]
 
 # tlp's mode; its record unreadable (a root umask), the last one forced here
 def current []: nothing -> string {
+    let forced = $MODES | columns | where $it != auto | sort
+    assert (($TLP_PROFILES | values | sort) == $forced) $"current: tlp's profiles are not the forced modes: ($forced | str join ', ')"
+    assert ($TLP_PROFILES | columns | all { $in =~ '^\d$' }) "current: tlp records a digit"
+    assert ($TLP_MANUAL | str starts-with "/run/") $"current: ($TLP_MANUAL) would outlive the boot that forced it"
+    assert ($UNSET not-in $MODES) $"current: a mode never forced reads as ($UNSET), which is one"
     if not ($TLP_MANUAL | path exists) { return "auto" }
     let code = try { open --raw $TLP_MANUAL | str trim } catch { "" }
     if $code in $TLP_PROFILES { return ($TLP_PROFILES | get $code) }
 
-    state-get powermode --volatile | if $in in $MODES and $in != auto { $in } else { "auto" }
+    let stored = state-get powermode --volatile
+    assert ($stored != auto) "current: auto is stored by clearing the mode"
+    if $stored in $MODES { $stored } else { "auto" }
 }
 
 def on-battery []: nothing -> bool {
-    (platform-load $REPO).form_factor == laptop and (
+    assert ($REPO | path join platforms | path exists) $"on-battery: no platform file under ($REPO)"
+    let form_factor = (platform-load $REPO).form_factor
+    assert ($form_factor != "") "on-battery: a machine without a form factor never reads as a laptop"
+    $form_factor == laptop and (
         ^busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery | complete
     ).stdout == "b true\n"
 }
 
 # The one saver rule: forced power-saver, or auto on a laptop's battery; a forced balanced or performance wins.
 def saver []: nothing -> bool {
+    assert ("power-saver" in $MODES) "saver: the forced saver has another name now"
+    assert ("auto" in $MODES) "saver: the battery rule hangs on auto"
     match (current) { power-saver => true, auto => (on-battery), _ => false }
 }
 
 # Reloads ghostty, hyprland (with the monitor layout and the shader) and the bar, only when the saver state flips.
 def saver-sync []: nothing -> nothing {
+    assert ($GLASS | path exists) $"saver-sync: ($GLASS) moved, the terminals would keep their glass"
     let saver = if (saver) { "on" } else { "off" }
 
-    let flipped = (state-get powersaver --volatile) != $saver
+    let stored = state-get powersaver --volatile
+    assert ($stored in $SAVER_VALUES) $"saver-sync: the saver is stored as ($stored)"
+    let flipped = $stored != $saver
     if $flipped { state-set powersaver $saver --volatile }
 
     # one blur pass in power saver: the terminals' glass lifts with it (the shell's follows Power.saver). Run on every
@@ -65,12 +85,17 @@ def saver-sync []: nothing -> nothing {
 }
 
 def "main _apply" [mode: string]: nothing -> nothing {
-    try { root-run tlp (if $mode == auto { "start" } else { $mode }) } catch {|err|
+    assert ($mode in $MODES) $"power mode: ($mode) is none of ($MODES | columns | str join ', ')"
+    assert ($env.TOGGLE_LOCK_HELD? != null) "power mode: two applies at once would leave tlp and the saver apart"
+    assert ($TLP_AUTO not-in $MODES) $"power mode: ($TLP_AUTO) is tlp's own word, not a mode"
+    assert ($GLASS | str ends-with "/toggle-glass.nu") $"power mode: ($GLASS) knows no sync"
+    try { root-run tlp (if $mode == auto { $TLP_AUTO } else { $mode }) } catch {|err|
         notify-failed "Power mode" $err.msg --to ($MODES | get $mode) --now ($MODES | get (current))
         exit 1
     }
 
     if $mode == auto { state-clear powermode --volatile } else { state-set powermode $mode --volatile }
+    assert ((state-get powermode --volatile) == (if $mode == auto { $UNSET } else { $mode })) $"power mode: ($mode) was not stored"
     saver-sync
 
     notify "Power mode" ($MODES | get $mode)
@@ -78,24 +103,54 @@ def "main _apply" [mode: string]: nothing -> nothing {
 
 def "main get" [--json] {
     let mode = current
+    assert ($mode in $MODES) $"get: ($mode) is none of ($MODES | columns | str join ', ')"
     let available = which tlp | is-not-empty
+    let labels = $MODES | values
+    assert (($MODES | columns | first) == auto) "get: the bar shows the first mode as off, that is tlp's own choice"
+    assert ($labels | all { $in != "" }) "get: a mode without a label"
+    assert (($labels | uniq | length) == ($labels | length)) $"get: two modes read the same: ($labels | str join ', ')"
 
     status-print (status-record "Power mode" $mode --text ($MODES | get $mode) --states ($MODES | columns) --available=$available) $json
 }
 
 # auto is a stop of its own: else the first press leaves it for good
-def "main toggle" [] { main set ($MODES | columns | cycle-next (current)) }
+def "main toggle" [] {
+    let next = $MODES | columns | cycle-next (current)
+    assert (($MODES | columns | length) == ($TLP_PROFILES | columns | length) + 1) "toggle: a press reaches a mode tlp has no profile for"
+    assert ($next in $MODES) $"toggle: ($next) is no mode"
+    main set $next
+}
 
 def "main set" [mode: string] {
     state-check "power mode" $mode ($MODES | columns)
+    assert ($mode == auto or $mode in ($TLP_PROFILES | values)) $"set: tlp would never report ($mode) back"
     exclusive-run "Power mode" _apply $mode
 }
 
-def "main auto" [] { main set auto }
-def "main balanced" [] { main set balanced }
-def "main performance" [] { main set performance }
-def "main power-saver" [] { main set power-saver }
-def "main sync" [] { saver-sync }
+def "main auto" [] {
+    assert ("auto" in $MODES) "main auto: the mode is gone, its verb is not"
+    main set auto
+}
+
+def "main balanced" [] {
+    assert ("balanced" in $MODES) "main balanced: the mode is gone, its verb is not"
+    main set balanced
+}
+
+def "main performance" [] {
+    assert ("performance" in $MODES) "main performance: the mode is gone, its verb is not"
+    main set performance
+}
+
+def "main power-saver" [] {
+    assert ("power-saver" in $MODES) "main power-saver: the mode is gone, its verb is not"
+    main set power-saver
+}
+
+def "main sync" [] {
+    saver-sync
+    assert ((state-get powersaver --volatile) in $SAVER_VALUES) "main sync: the saver was not stored, the shell reads it"
+}
 
 # Power mode: get [--json], set <mode> or auto|balanced|performance|power-saver, toggle (next; bare call).
 def main [] { main toggle }

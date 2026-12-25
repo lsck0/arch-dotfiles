@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE ipv6-method-set route-gateway]
@@ -107,6 +108,8 @@ const DOMAIN = '^[A-Za-z0-9.-]+$'
 const ONLINE_TIMEOUT_S = 60
 # behind wg0's routes and table 178's copies, so the lab fails fast off home
 const HOMELAB_UNREACHABLE_METRIC = 4000
+# NM's per-device default, a mobile modem's
+const NM_METRIC_MAX = 700
 const ARPHRD_ETHER = "1"
 const WIFI_OFF_MARK = "/var/lib/NetworkManager/dotfiles-wifi-off"
 # NM's blocking pre-up hook: a symlink would not find lib/, and only the tunnel's activation waits on nu
@@ -145,14 +148,27 @@ def homelab-env [cfg: record]: nothing -> any {
 
     if ($bad | is-not-empty) { error make {msg: $"networkmanager: homelab value ($bad.0.0) is not of its shape"} }
 
+    # one of these takes every route or every name to the lab
+    if ($cfg.homelab_subnets | any { str ends-with "/0" }) {
+        error make {msg: "networkmanager: homelab_subnets has the whole internet"}
+    }
+    if $cfg.homelab_domain =~ '^\.+$' { error make {msg: "networkmanager: homelab_domain is the root zone"} }
+
     let nets = $cfg.homelab_subnets | str join ' '
     let lab = $"HOMELAB_DNS=($cfg.homelab_dns)\nHOMELAB_ROUTER=($cfg.homelab_router)\nHOMELAB_DOMAIN=($cfg.homelab_domain)\n"
 
-    $"($lab)HOMELAB_NETS=\"($nets)\"\nHOMELAB_UNREACHABLE_METRIC=($HOMELAB_UNREACHABLE_METRIC)\n"
+    let text = $"($lab)HOMELAB_NETS=\"($nets)\"\nHOMELAB_UNREACHABLE_METRIC=($HOMELAB_UNREACHABLE_METRIC)\n"
+    let assignment = '^HOMELAB_[A-Z_]+=("[^"$`\\]*"|[\w./-]+)$'
+    assert ($text | lines | all { $in =~ $assignment }) $"networkmanager: homelab.env is more than assignments: ($text)"
+    assert ($HOMELAB_UNREACHABLE_METRIC > $NM_METRIC_MAX) "networkmanager: the unreachable routes would win over a link's own"
+    $text
 }
 
 export def system [cfg: record] {
     let home_wired = $cfg.home_wired
+    assert ($cfg.untrusted_policy in $options.untrusted_policy.choices) $"networkmanager: no policy ($cfg.untrusted_policy)"
+    let window = $options.portal_window_s
+    assert ($cfg.portal_window_s in $window.min..$window.max) $"networkmanager: a portal window of ($cfg.portal_window_s) s"
 
     for key in [[name shape what]; [home_gateways $HOME_LINE "a home gateway line"] [trusted_gateways $MAC "a mac"]] {
         let bad = $cfg | get $key.name | where not ($it =~ $key.shape)
@@ -162,6 +178,13 @@ export def system [cfg: record] {
     let homelab = homelab-env $cfg
     let online = $"nm-online -q --timeout=($ONLINE_TIMEOUT_S) || echo 'networkmanager: still offline' >&2"
     let restart = [sh -c $"systemctl restart NetworkManager.service && ($online)"]
+    let scripts = glob scripts/*.nu
+    # run by NM, they find the engine's network.nu only through this
+    let lib_flag = $"-I ($SYSTEM_REPO)/scripts/lib"
+    assert ($scripts | all { open --raw $in | lines | first | str contains $lib_flag }) "networkmanager: a dispatcher that would not start"
+    let pre_up = $PRE_UP | str replace @IFACE@ $VPN_IFACE | str replace @SCRIPT@ $"($DISPATCHERS)/90-anonymous-persona"
+    assert ($pre_up !~ '@[A-Z]+@') "networkmanager: the pre-up hook keeps a placeholder"
+    assert ($pre_up | str contains $"= ($VPN_IFACE) ]") "networkmanager: the pre-up hook blocks other links than the tunnel"
     let dispatcher = {|src, name| file-copy $src $"($DISPATCHERS)/($name)" --mode 755 }
 
     [
@@ -188,9 +211,7 @@ export def system [cfg: record] {
         (do $dispatcher scripts/home-network.nu 70-home-network)
         (do $dispatcher scripts/homelab-routes.nu 80-homelab-routes)
         (do $dispatcher scripts/persona-dispatcher.nu 90-anonymous-persona)
-        (file-text $"($DISPATCHERS)/pre-up.d/90-anonymous-persona" --mode 755 (
-            $PRE_UP | str replace @IFACE@ $VPN_IFACE | str replace @SCRIPT@ $"($DISPATCHERS)/90-anonymous-persona"
-        ))
+        (file-text $"($DISPATCHERS)/pre-up.d/90-anonymous-persona" --mode 755 $pre_up)
         (step home ($home_wired | into string) ($cfg.trusted_gateways | str join ",") ...$cfg.home_gateways)
         (if $cfg.wifi_radio == false {
             exec "wifi radio off" [sh -c $"nmcli radio wifi off && touch ($WIFI_OFF_MARK)"] --creates $WIFI_OFF_MARK
@@ -205,11 +226,14 @@ const PRIVATE_MODE = "600"
 def gateway-line []: string -> string { str trim | str lowercase | split row --regex '\s+' | str join " " }
 
 def lines-of [file: path, shape: string]: nothing -> list<string> {
+    assert ($shape =~ '^\^.*\$$') $"lines-of: ($shape) takes a line with junk around it"
     file-lines $file | where $it =~ $shape | each { gateway-line }
 }
 
 # Copies the secrets' list name into dest; a line of another shape (or none, --nonempty) fails and keeps the last copy.
 def secret-import [name: string, shape: string, dest: path, what: string, --nonempty]: nothing -> nothing {
+    assert ($name in $meta.secrets) $"networkmanager: ($name) is read but not declared in secrets"
+    assert ($dest in $meta.writes) $"networkmanager: ($dest) is written but not declared in writes"
     let secret = system-secret $name
     if not ($secret | path exists) { return }
 
@@ -225,6 +249,12 @@ def secret-import [name: string, shape: string, dest: path, what: string, --none
 
 # Merges secrets (kept while locked), .local and options into home- and trusted-gateways; macs stay out of the repo.
 export def home [home_wired: string, trusted: string, ...gateways: string]: nothing -> nothing {
+    assert ($home_wired in ["true" "false"]) $"home: home_wired is ($home_wired), which reads as false"
+    assert ($gateways | all { $in =~ $HOME_LINE }) $"home: ($gateways | to nuon) are not home gateway lines"
+    assert ($trusted | split row "," | where $it != "" | all { $in =~ $MAC }) $"home: ($trusted) is no list of macs"
+    # they name the home to any local account that can read them
+    assert ($PRIVATE_MODE =~ '^[0-7]00$') $"home: the gateway lists get mode ($PRIVATE_MODE)"
+
     let secret_gateways = $"($NM)/home-gateways.secret"
     let secret_trusted = $"($NM)/trusted-gateways.secret"
     let secret_ssids = $"($NM)/home-ssids.secret"
@@ -282,6 +312,8 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
 
 # Puts a wifi profile on the hardware mac, with ipv6 back on.
 def wifi-mac-permanent [uuid: string]: nothing -> nothing {
+    # the hardware mac on every network of a name that matches more than one profile
+    assert ($uuid =~ '(?i)^[0-9a-f-]{36}$') $"wifi-mac-permanent: ($uuid) is no profile's uuid"
     ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent
     ipv6-method-set $uuid auto
 }
@@ -295,10 +327,12 @@ def trusted-wifi-mac [dev: string, home: table, trusted_macs: list<string>, ssid
     if $gateway == null { return }
 
     let seen = link-seen $dev $gateway
+    assert ($seen.gateway == $gateway) $"trusted-wifi-mac: judged by ($seen.gateway), not by ($dev)'s gateway"
 
     # no arp reply says nothing about the network: keep the mac it has
     if $seen.mac == "" { return }
 
+    assert ("" not-in $ssids) "trusted-wifi-mac: a hidden network's empty name would count as home"
     let trusted = (link-tier $home $trusted_macs $seen) != $TIER_NONE
     let permanent = (^nmcli -g 802-11-wireless.cloned-mac-address connection show $uuid | str trim) == "permanent"
     let ssid = ^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim

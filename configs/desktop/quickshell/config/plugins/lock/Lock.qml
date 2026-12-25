@@ -89,6 +89,7 @@ Item {
   function lock() {
     // locked again inside the unlock's glitch: it stays locked, and unlock() had disarmed the finger
     if (unlockDelay.running) {
+      console.assert(root.locked, "lock: an unlock plays without a lock")
       unlockDelay.stop()
       root.fprintRounds = 0
       root.fprintArm()
@@ -107,9 +108,14 @@ Item {
     var scr = Quickshell.screens
     root.primaryScreenName = root.mainScreenName || ((scr && scr.length) ? String(scr[0].name) : "")
     root.locked = true
+    console.assert(root._pin === "", "lock: a PIN from the last lock is still held", root._pin.length)
+    console.assert(!root.keyMode, "lock: the lock opens on the key's PIN")
+    console.assert(root.fprintRounds === 0, "lock: the finger's tries are counted from the last lock", root.fprintRounds)
+    console.assert(root.primaryScreenName !== "" || Quickshell.screens.length === 0, "lock: no screen is named to show the field")
   }
 
   function unlock() {
+    console.assert(root.locked, "unlock: nothing is locked")
     root.authError = false
     root._pw = ""
     root.clearFields()
@@ -117,21 +123,29 @@ Item {
     root.fprintDisarm()
     root.glitchOut()
     unlockDelay.restart()
+    console.assert(root._pw === "", "unlock: the password outlives its use", root._pw.length)
+    console.assert(!root.activeField || root.activeField.text === "", "unlock: the field keeps what was typed")
+    console.assert(unlockDelay.running, "unlock: the lock never opens", unlockDelay.interval)
   }
 
   function submit() {
+    console.assert(!root.keyMode, "submit: the security key's PIN goes to the password check")
     if (!root.locked || !root.activeField || root.activeField.text.length === 0 || pamPw.active) return
     root._pw = root.activeField.text
     root.authError = false
     root.keyNote = ""
+    console.assert(root._pw !== "", "submit: an empty password is tried")
     pamPw.start()
   }
 
   function fail() {
+    console.assert(!root.keyMode, "fail: a password fails while the security key is asked")
     root.authError = true
     root._pw = ""
     root.clearFields()
     root.authFailed()
+    console.assert(root._pw === "", "fail: the refused password is still held", root._pw.length)
+    console.assert(!root.activeField || root.activeField.text === "", "fail: the field keeps the refused password")
   }
 
   function fprintArm() {
@@ -139,10 +153,13 @@ Item {
     if (pamFprint.active || pamPw.active || root.keyMode || unlockDelay.running) return
     root.fprintRounds++
     root.fprintCue = ""
+    console.assert(root.fprintRounds <= root.fprintRoundsMax, "fprintArm: a round past the limit", root.fprintRounds)
+    console.assert(root._pin === "", "fprintArm: the finger is read with a PIN still held", root._pin.length)
     pamFprint.start()
   }
 
   function fprintDisarm() {
+    console.assert(!pamFprint.active || root.fprintAvailable, "fprintDisarm: a finger is read without a sensor")
     if (pamFprint.active) pamFprint.abort()
   }
 
@@ -156,6 +173,9 @@ Item {
     root.pinRetries = -1
     root.keyMode = true
     retriesProc.running = true
+    console.assert(root._pin === "", "keyModeEnter: an earlier PIN is still held", root._pin.length)
+    console.assert(!pamU2f.active, "keyModeEnter: an earlier PIN is still being checked")
+    console.assert(!root.activeField || root.activeField.text === "", "keyModeEnter: a typed password stands in the PIN's field")
   }
 
   function keyModeLeave() {
@@ -164,6 +184,8 @@ Item {
     root.keyCue = ""
     root.clearFields()
     if (pamU2f.active) pamU2f.abort()
+    console.assert(!root.activeField || root.activeField.text === "", "keyModeLeave: a typed PIN stands in the password's field")
+    console.assert(root._pw === "", "keyModeLeave: a password is held while the key is asked", root._pw.length)
   }
 
   function submitPin() {
@@ -180,15 +202,20 @@ Item {
     root.clearFields()
     root.keyNote = ""
     root.keyCue = ""
+    console.assert(root._pin.length >= root.pinLengthMin, "submitPin: a try is spent on a PIN too short", root._pin.length)
+    console.assert(!root.activeField || root.activeField.text === "", "submitPin: the field keeps the PIN")
     pamU2f.start()
   }
 
   function keyFail(note) {
+    console.assert(!!note, "keyFail: a refusal without its reason")
     root.keyModeLeave()
     root.authError = true
     root.keyNote = note
     root.authFailed()
     if (root.keyDevice !== "") retriesProc.running = true
+    console.assert(!root.keyMode, "keyFail: the PIN is still asked for")
+    console.assert(root._pin === "", "keyFail: the refused PIN is still held", root._pin.length)
   }
 
   readonly property string lockMarker: Paths.runtime + "/locked"
@@ -211,6 +238,7 @@ Item {
       fprintProbe.running = true
     }
 
+    console.assert(root.lockMarker.charAt(0) === "/", "onLockedChanged: the marker is not absolute", root.lockMarker)
     Quickshell.execDetached(root.locked ? ["install", "-D", "-m", "600", "/dev/null", root.lockMarker] : ["rm", "-f", root.lockMarker])
     Quickshell.execDetached(root.lockedHintCall.concat([String(root.locked)]))
   }
@@ -229,13 +257,20 @@ Item {
     id: unlockDelay
     // the Glitch's run (its durationMs), 0 under the power saver or with the glitch off, when play() skips it
     interval: Prefs.glitch ? Style.motion.base : 0
-    onTriggered: root.locked = false
+    onTriggered: {
+      console.assert(root._pw === "", "unlockDelay: the password outlives the lock", root._pw.length)
+      root.locked = false
+    }
   }
 
   IpcHandler {
     target: "lock"
 
-    function lock() : string { root.lock(); return "ok" }
+    function lock() : string {
+      root.lock()
+      console.assert(root.locked, "lock: the caller hears ok on an open session")
+      return "ok"
+    }
     function isLocked() : string { return sessionLock.secure && !unlockDelay.running ? "true" : "false" }
 
     function screens(state: string) : string {
@@ -426,9 +461,11 @@ Item {
 
     WlSessionLockSurface {
       id: surface
-      readonly property bool isPrimary: root.primaryScreenName === "" || (screen && String(screen.name) === root.primaryScreenName) // qmllint disable missing-property
+      readonly property bool isPrimary: root.primaryScreenName === ""
+        || (screen && String(screen.name) === root.primaryScreenName) // qmllint disable missing-property
 
       function reveal() {
+        console.assert(pwField.text === "", "reveal: a new surface shows what was typed", pwField.text.length)
         pwField.forceActiveFocus()
         glitch.play()
       }
@@ -689,9 +726,18 @@ Item {
 
       Connections {
         target: root
-        function onAuthFailed() { pwShake.play() }
-        function onClearFields() { pwField.text = "" }
-        function onGlitchOut() { glitch.play() }
+        function onAuthFailed() {
+          console.assert(root.authError, "onAuthFailed: the field shakes without an error")
+          pwShake.play()
+        }
+        function onClearFields() {
+          pwField.text = ""
+          console.assert(pwField.text === "", "onClearFields: the field keeps what was typed", pwField.text.length)
+        }
+        function onGlitchOut() {
+          console.assert(!root.authError, "onGlitchOut: an unlock shows an error")
+          glitch.play()
+        }
       }
     }
   }

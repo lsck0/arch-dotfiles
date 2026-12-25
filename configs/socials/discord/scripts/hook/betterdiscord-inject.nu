@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # no betterdiscordctl: it assumes one discord_desktop_core suffix, which differs between hosts
 
+use std/assert
 use ../../../../../scripts/lib/state.nu [xdg]
 use ../../../../../scripts/lib/proc.nu [cef-relaunch]
 use core.nu [desktop-core]
@@ -25,11 +26,14 @@ def main []: nothing -> nothing {
     if $core == null or not ($index | path exists) { return }
     let current = ($asar | path exists) and (open --raw $asar | hash sha256) == $ASAR_SHA256
     let require = $"require\(\"($asar)\"\);"
+    assert ($asar !~ '["\\]') $"betterdiscord-inject: ($asar) ends the js string it is put in"
+    assert ($ASAR_SHA256 =~ '^[0-9a-f]{64}$') $"betterdiscord-inject: the asar has no sha256: ($ASAR_SHA256)"
     let injected = open --raw $index | str contains $require
 
     if $current and $injected { return }
     if not $current { ^nu --no-config-file ($REPO | path join scripts dot.nu) internal fetch file $ASAR_URL $ASAR_SHA256 $asar }
     $"($require)\nmodule.exports = require\(\"./core.asar\"\);\n" | save --force $index
+    assert (open --raw $index | str starts-with $require) $"betterdiscord-inject: ($index) does not load betterdiscord first"
     # a running discord already loaded betterdiscord through this index: a new asar takes effect on its next start
     if not $injected { relaunch-fresh }
 }
@@ -38,6 +42,7 @@ def main []: nothing -> nothing {
 def relaunch-fresh []: nothing -> nothing {
     let main = ^pgrep -o -x Discord | complete | get stdout | str trim
     if ($main | is-empty) { return }
+    assert ($main =~ '^\d+$') $"betterdiscord-inject: pgrep's oldest Discord is no single pid: ($main | to nuon)"
     let etime = ^ps -o etimes= -p $main | complete
     if $etime.exit_code != 0 or (($etime.stdout | str trim | into int) >= $FRESH_SECONDS) { return }
     # without uwsm nothing could start it again

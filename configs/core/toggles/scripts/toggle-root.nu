@@ -1,6 +1,7 @@
 #!/usr/bin/nu --no-config-file
 # root half of scripts/toggles via pkexec; main takes no flag, not --wrapped: nu evals --flag=(expr) before main as root
 
+use std/assert
 const PERSONA_LOCKDOWN = "/run/persona-lockdown"
 const WG_INTERFACE = "wg0"
 const WG_CONFIG = "/etc/wireguard/wg0.conf"
@@ -37,7 +38,7 @@ const MODEL_SERVERS = {
 }
 
 def usage []: nothing -> nothing {
-    print -e ([
+    print --stderr ([
         $"usage: toggle-root tlp ($TLP_MODES | append start | append $TLP_CHARGE | str join '|')"
         "       toggle-root wg up|down"
         "       toggle-root vllm|ollama|portal on|off"
@@ -50,13 +51,14 @@ def usage []: nothing -> nothing {
 }
 
 def die [msg: string]: nothing -> nothing {
-    print -e $"toggle-root: ($msg)"
+    print --stderr $"toggle-root: ($msg)"
     exit 1
 }
 
 def caller-uid []: nothing -> string {
     let uid = $env.PKEXEC_UID? | default ""
     if $uid !~ '^[0-9]+$' { die "no PKEXEC_UID, run it through pkexec" }
+    assert (($uid | str length) <= 10) $"caller-uid: ($uid) is no 32-bit uid, the chain names are sized for one"
     $uid
 }
 
@@ -78,18 +80,26 @@ def approval-record []: nothing -> nothing {
 
 def anonsocks-slice []: nothing -> string {
     let uid = caller-uid
-    $"user.slice/user-($uid).slice/user@($uid).service/anonsocks.slice"
+    let slice = $"user.slice/user-($uid).slice/user@($uid).service/anonsocks.slice"
+    # nft's `socket cgroupv2 level 4` compares that many parts
+    assert equal ($slice | split row "/" | length) 4 $"anonsocks-slice: the guard would never match ($slice)"
+    $slice
 }
 
 # Keeps the guard of a running slice; cgroup.events, as the slice's own cgroup.procs is always empty.
 def anonsocks-guard-release [what: string]: nothing -> nothing {
     let events = [$CGROUP_ROOT (anonsocks-slice) cgroup.events] | path join
+    assert ($events | str starts-with $"($CGROUP_ROOT)/user.slice/") $"anonsocks: ($events) is no login's cgroup"
     if ($events | path exists) and "populated 0" not-in (open --raw $events | lines) {
         die $"anonsocks.slice still runs something, ($what)"
     }
 }
 
-def persona-chain []: nothing -> string { $"($PERSONA_CHAIN)(caller-uid)" }
+def persona-chain []: nothing -> string {
+    let chain = $"($PERSONA_CHAIN)(caller-uid)"
+    assert (($chain | str length) <= 28) $"persona-chain: iptables refuses a name as long as ($chain)"
+    $chain
+}
 
 def persona-off []: nothing -> nothing {
     let chain = persona-chain
@@ -99,7 +109,7 @@ def persona-off []: nothing -> nothing {
 
         for rule in $jumps {
             let rule_args = $rule | str replace "-A" "-D" | split row " " | str trim --char '"'
-            try { ^$ipt -t mangle ...$rule_args } catch { print -e $"toggle-root: ($ipt) could not delete: ($rule)" }
+            try { ^$ipt -t mangle ...$rule_args } catch { print --stderr $"toggle-root: ($ipt) could not delete: ($rule)" }
         }
 
         ^$ipt -t mangle -F $chain | complete
@@ -125,6 +135,7 @@ def portal [direction: string]: nothing -> nothing {
         off => {
             let timers = ^systemctl list-units --type timer --state active --plain --no-legend $"($PORTAL_UNIT)-*.timer"
                 | lines | parse --regex '^(?<unit>\S+)\.timer' | get unit
+            assert ($timers | all { str starts-with $"($PORTAL_UNIT)-" }) "portal: a timer that is no portal's would be ended"
             for unit in $timers {
                 ^systemctl start $"($unit).service"
                 ^systemctl stop $"($unit).timer"
@@ -135,10 +146,17 @@ def portal [direction: string]: nothing -> nothing {
 }
 
 # The caller's own chain of the table: egress (the slice's guard) or out (the rate cap).
-def anonsocks-chain [kind: string]: nothing -> string { $"($kind)_(caller-uid)" }
+def anonsocks-chain [kind: string]: nothing -> string {
+    assert ($kind in [egress out]) $"anonsocks: nothing removes a ($kind) chain"
+    $"($kind)_(caller-uid)"
+}
 
 # Replaces the caller's chain with these rules in one nft transaction.
 def anonsocks-chain-load [chain: string, rules: list<string>]: nothing -> nothing {
+    assert ($chain | str ends-with $"_(caller-uid)") $"anonsocks: ($chain) is another login's"
+    # an empty chain accepts everything
+    assert ($rules | is-not-empty) $"anonsocks: ($chain) would guard nothing"
+    assert not ($rules | any { $in =~ '[\n{};]' }) $"anonsocks: a rule for ($chain) that ends the chain and goes on as root"
     $"add table inet ($NFT_TABLE)
 add chain inet ($NFT_TABLE) ($chain) { type filter hook output priority 0 ; policy accept ; }
 flush chain inet ($NFT_TABLE) ($chain)
@@ -153,6 +171,10 @@ table inet ($NFT_TABLE) {
 
 # Whether an `out` listing holds exactly this cap; nft prints a one-port range as the port and adds its default burst.
 export def anonsocks-rate-cap-loaded [listing: string, port: int, last: int, rate: int]: nothing -> bool {
+    assert ($port >= 1) $"anonsocks: a cap from port ($port)"
+    assert ($last >= $port) $"anonsocks: a cap from ($port) down to ($last)"
+    assert ($rate >= 1) $"anonsocks: a cap of ($rate) refuses every connection"
+    assert not ("oif \"lo\" accept" =~ $NFT_LISTING_FRAME) "anonsocks: a rule beside the cap would be read as part of the listing"
     let rules = $listing | lines | str trim | where { $in !~ $NFT_LISTING_FRAME } | str replace --regex ' burst \d+ packets' ""
     let dport = if $last == $port { $port } else { $"($port)-($last)" }
     $rules == [$"oif \"lo\" tcp dport ($dport) ct state new limit rate over ($rate)/second drop"]
@@ -218,7 +240,7 @@ def anonsocks [args: list<string>]: nothing -> nothing {
                 try {
                     ^$ipt -t mangle -A POSTROUTING -m cgroup --path $cgroup -j $chain
                 } catch {
-                    print -e $"toggle-root: ($ipt) persona jump failed, tor runs without it"
+                    print --stderr $"toggle-root: ($ipt) persona jump failed, tor runs without it"
                 }
             }
         }
@@ -232,16 +254,42 @@ def portmaster-decide []: nothing -> nothing {
     if ($PERSONA_DISPATCHER | path exists) {
         ^$PERSONA_DISPATCHER "" portmaster
     } else {
-        print -e "toggle-root: no persona dispatcher, portmaster left as it is"
+        print --stderr "toggle-root: no persona dispatcher, portmaster left as it is"
     }
 }
 
 def firewall-raise [state: string]: nothing -> nothing {
+    assert ($state in [default restrictive]) $"firewall-raise: ($state) does not raise it"
     ^systemctl start (if $state == default { "fw-inbound.service" } else { "fw-lockdown.service" })
     portmaster-decide
 }
 
+# What the verbs rest on, all of it before the first command runs as root.
+def constants-check []: nothing -> nothing {
+    assert ($TOR_UNIT in $GUARD_STOP_UNITS) "toggle-root: tor-start starts what guard-stop cannot stop"
+    assert ($GUARD_STOP_UNITS | all { str ends-with .service }) "toggle-root: guard-stop takes whole services only"
+    assert ("fw-lockdown.service" not-in $GUARD_STOP_UNITS) "toggle-root: guard-stop would lower the firewall unasked"
+    assert equal ($WG_CONFIG | path parse | get stem) $WG_INTERFACE "toggle-root: wg-quick brings up another interface than checked"
+    assert not ($TLP_MODES | any { $in in $TLP_CHARGE }) "toggle-root: a power mode that is a charge verb too"
+    assert ("start" not-in ($TLP_MODES ++ $TLP_CHARGE)) "toggle-root: tlp start runs without output, a mode would lose its own"
+    assert ("raise-default" not-in $FIREWALL_STATES) "toggle-root: raise-default would skip its check for restrictive"
+    assert ($MODEL_SERVERS | values | all { $in.0 | str ends-with .socket }) "toggle-root: a model server is started by its socket"
+    assert ($MODEL_SERVERS | columns | all { $in not-in [tlp wg firewall portal guard-stop anonsocks] }) "toggle-root: a model server hides a verb"
+    assert equal ($MODEL_SERVERS | values | flatten | uniq --repeated) [] "toggle-root: one model server's off would stop another"
+    assert ($PERSONA_TTLS | all { ($in | into int) in 1..255 }) "toggle-root: a ttl is one byte"
+    assert ($POOL_SIZE_MAX < $PORT_MAX) "toggle-root: a port pool larger than the ports"
+    assert ([$DISPATCHER_TOR $PERSONA_LOCKDOWN] | all { str starts-with /run/ }) "toggle-root: a mark that outlives the boot it describes"
+    assert ($DISPATCHER_TOR != $PERSONA_LOCKDOWN) "toggle-root: dropping one mark would drop the other"
+    assert ($TRUSTED_NETWORK | str starts-with /run/) "toggle-root: the last boot's links would still count as trusted"
+    # ps rounds down to a second, so a shorter margin lets a call extend its own window
+    assert ($APPROVAL_MARGIN > 1sec) "toggle-root: an approval would never end"
+    assert ($PORTAL_UNIT =~ '^[a-z-]+$') "toggle-root: a wildcard in the portal's unit would end other timers"
+    # the kernel's IFNAMSIZ
+    assert (($WG_INTERFACE | str length) <= 15) $"toggle-root: no link can be named ($WG_INTERFACE)"
+}
+
 def main [...args: string] {
+    constants-check
     match [($args | length) ($args.0? | default "")] {
         [2, "tlp"] => {
             let mode = $args.1
@@ -266,7 +314,7 @@ def main [...args: string] {
             # NetworkManager may not dispatch a link wg-quick made
             if ($PERSONA_DISPATCHER | path exists) {
                 try { ^$PERSONA_DISPATCHER $WG_INTERFACE $direction } catch {|e|
-                    print -e $"toggle-root: persona dispatcher on ($WG_INTERFACE) ($direction): ($e.msg)"
+                    print --stderr $"toggle-root: persona dispatcher on ($WG_INTERFACE) ($direction): ($e.msg)"
                 }
             }
         }

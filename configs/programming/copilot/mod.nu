@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT]
 
@@ -21,6 +22,11 @@ const GUARD_EVENTS = {
 export def link [cfg: record] {
     let home = $nu.home-dir | path join .copilot
     let guard = $nu.home-dir | path join $AGENT_GUARD
+    let guard_commands = open --raw ../../desktop/idle-guards/scripts/agent-guard.nu
+    let actions = $GUARD_EVENTS | values | uniq
+    (assert ($actions | all {|action| $guard_commands | str contains $'def "main ($action)"' })
+        $"copilot: agent-guard lacks one of ($actions | str join ' ')")
+    assert ("turn-end" in $actions) "copilot: a turn starts the guard and nothing ends it"
     let hooks = $GUARD_EVENTS | items {|event, action| {$event: [{type: command, command: $"($guard) ($action)", timeout: 10}]} }
 
     [

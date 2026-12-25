@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../core/wallust/scripts/palette.nu [ICON_THEMES RADIUS_PX hex-rgb255 hex-to-rgb rgb-to-hsv]
 use ../cursor/mod.nu [cursor-name cursor-size]
@@ -37,7 +38,10 @@ const GNOME_SLATE_SATURATION = 0.25
 
 # The named libadwaita accent nearest the palette's accent (c4, kdeglobals' AccentColor too).
 def gnome-accent [hex: string]: nothing -> string {
+    # hues are turns: the distance below wraps at 1
+    assert ($GNOME_ACCENTS | values | all {|hue| $hue >= 0.0 and $hue < 1.0 }) "gnome-accent: a hue past one turn"
     let hsv = $hex | hex-to-rgb | rgb-to-hsv
+    assert ($hsv.0 >= 0.0 and $hsv.0 <= 1.0) $"gnome-accent: ($hex) has hue ($hsv.0), not in turns"
     if $hsv.1 < $GNOME_SLATE_SATURATION { return "slate" }
 
     $GNOME_ACCENTS | transpose name hue
@@ -57,6 +61,9 @@ export def theme [cfg: record, wallpaper: string] {
     let theme_css = $nu.home-dir | path join .themes $GTK_THEME gtk-4.0 gtk.css
     let css4 = file-render config/gtk4.css (xdg config gtk-4.0 gtk.css) {THEME_CSS: $theme_css, RADIUS_PX: $RADIUS_PX} --generated
 
+    assert ($css.content !~ '@[A-Z_]+@') "gtk: a placeholder of gtk.css no value fills"
+    assert ($css4.content !~ '@[A-Z_]+@') "gtk: a placeholder of gtk4.css no value fills"
+
     let p = palette-load
     if $p == null { return [$css $css4] }
 
@@ -67,6 +74,9 @@ export def theme [cfg: record, wallpaper: string] {
     let breeze = if $light { $ICON_THEMES.light } else { $ICON_THEMES.dark }
     let icons = $"($breeze)($ICON_TINT_SUFFIX)"
     let tint_dir = xdg data icons $icons
+    # a user theme under breeze's own name would shadow it for kde too, and the undo removes it
+    assert ($icons not-in ($ICON_THEMES | values)) $"gtk: the tinted icons would shadow ($breeze)"
+    assert ($ICON_THEMES.light != $ICON_THEMES.dark) "gtk: light and dark would build one icon theme in turns"
 
     # rebuilt when the accent, the breeze package or the script changes; the settings below name it
     # the variant too: a light/dark flip that keeps c4 would otherwise find the other variant's key recorded
@@ -80,6 +90,8 @@ export def theme [cfg: record, wallpaper: string] {
         $"gtk-decoration-layout=($cfg.button_layout)" $"gtk-cursor-theme-name=($cursor)"
         $"gtk-cursor-theme-size=($size)"
     ]
+
+    assert ($ini | all { $in !~ '\n' }) $"gtk: a setting broke its line: ($ini | to nuon)"
 
     # gtk2 under xwayland ignores GDK_SCALE and sees 96 dpi, so only its font can follow the xwayland scale
     let ui2 = $"($font.family) ($font.ui_size * (xwayland-scale-for $cfg))"
@@ -113,6 +125,7 @@ export def theme [cfg: record, wallpaper: string] {
 
 # font-manager keeps its own dark switch, off by default, and paints its preview white whatever the theme says.
 def font-manager-style [p: record, light: bool]: nothing -> list<record> {
+    assert equal $light ($p.light == "1") "font-manager-style: a light preview under a dark palette"
     let schema = "com.github.FontManager.FontManager"
     if (^gsettings list-schemas | lines | all { $in != $schema }) { return [] }
 

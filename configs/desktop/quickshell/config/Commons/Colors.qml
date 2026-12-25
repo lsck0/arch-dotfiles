@@ -93,6 +93,7 @@ QtObject {
 
   property Connections themeWatch: Connections {
     function onRevisionChanged() {
+      console.assert(Theme.revision > 0, "onRevisionChanged: told of a theme that was never read")
       if (root.rawColors) root.applyColors(undefined)
     }
 
@@ -108,21 +109,30 @@ QtObject {
 
   // " !" after a value tinted warn, severe or urgent: the scale read without colour
   function alertMark(c) {
+    console.assert(c !== undefined, "alertMark: no colour")
     return alertColors.some(a => Qt.colorEqual(a, c)) ? " !" : ""
   }
 
   // c conditioned for text like accentText: readable at Theme.values.textContrast on background and surface
   function textFor(c) {
+    console.assert(c !== undefined, "textFor: no colour")
     // a role's own text form fades with the palette; the walk below would flip from light to dark mid-fade
     for (const [stroke, text] of textRoles) if (Qt.colorEqual(c, stroke) || Qt.colorEqual(c, text)) return text
     return textOnFills(c, [])
   }
 
   // c conditioned for text on a translucent fill laid over background or surface, and on those two bare
-  function textOnFill(c, fill) { return textOnFills(c, [fill]) }
+  function textOnFill(c, fill) {
+    console.assert(c !== undefined, "textOnFill: no colour")
+    console.assert(!!fill && fill.a !== undefined, "textOnFill: no fill to read on", fill)
+    return textOnFills(c, [fill])
+  }
 
   // a text form on a list row: stronger while the cursor or the pointer lights the row
-  function textOnRow(c, lit) { return lit ? textOnFills(c, [Style.selectedFill, Style.hoverFill]) : c }
+  function textOnRow(c, lit) {
+    console.assert(typeof lit === "boolean", "textOnRow: lit is no boolean but", lit)
+    return lit ? textOnFills(c, [Style.selectedFill, Style.hoverFill]) : c
+  }
 
   function textOnFills(c, fills) {
     var bgs = []
@@ -133,7 +143,10 @@ QtObject {
       for (const fill of fills) bgs.push(Palette.mix(under, [fill.r, fill.g, fill.b], fill.a))
     }
 
+    console.assert(bgs.length === 2 * (fills.length + 1),
+      "textOnFills: a fill was not laid on both backgrounds", bgs.length)
     var out = Palette.readableOnAll(bgs, [c.r, c.g, c.b], Theme.values.textContrast)
+    console.assert(out.length === 3, "textOnFills: channels, wants 3", out.length)
 
     return Qt.rgba(out[0], out[1], out[2], 1)
   }
@@ -141,11 +154,19 @@ QtObject {
   // c conditioned for text on panelFill over any backdrop: a white or black glyph showing through is the worst case
   function textOnOverlay(c) {
     const through = 1 - Style.translucency.shell
-    return textOnFill(textOnFill(c, Qt.rgba(1, 1, 1, through)), Qt.rgba(0, 0, 0, through))
+    console.assert(through >= 0, "textOnOverlay: the panel is more than opaque", through)
+    console.assert(through < 1, "textOnOverlay: the panel has no fill", through)
+    const text = textOnFill(textOnFill(c, Qt.rgba(1, 1, 1, through)), Qt.rgba(0, 0, 0, through))
+    console.assert(text.a === 1, "textOnOverlay: translucent text", text)
+    return text
   }
 
   function surfaceOf(bg, amount) {
-    return Qt.color(Palette.rgbToHex(Palette.shade([bg.r, bg.g, bg.b], amount, Theme.values.lightLuminance), "#"))
+    console.assert(amount > 0, "surfaceOf: a surface level with its background", amount)
+    console.assert(amount < 1, "surfaceOf: a lift past the whole value range", amount)
+    const raised = Qt.color(Palette.rgbToHex(Palette.shade([bg.r, bg.g, bg.b], amount, Theme.values.lightLuminance), "#"))
+    console.assert(raised.a === 1, "surfaceOf: a translucent surface", raised)
+    return raised
   }
 
   // raw is colors.json text or its parsed object; a role it lacks keeps the current colour
@@ -154,6 +175,8 @@ QtObject {
     var hex = {}
     for (const role of ["background", "foreground", "accent", "urgent", "muted"])
       hex[role] = Palette.rgbToHex([root[role].r, root[role].g, root[role].b], "#")
+    console.assert(Object.values(hex).every(value => /^#[0-9A-F]{6}$/.test(value)),
+      "conditionPalette: a current colour is no fallback", JSON.stringify(hex))
     var p = Palette.conditionPalette(parsed, hex, Object.assign({}, Theme.values, {
       "urgentRed": Palette.rgbToHex([root.liveBase.r, root.liveBase.g, root.liveBase.b], "#"),
       "accent2Contrast": root.accent2Contrast,
@@ -162,26 +185,35 @@ QtObject {
       "surfaceLift": root.surfaceLift
     }))
     var out = { "verdict": p.verdict }
+    console.assert(p.verdict === "OK" || p.verdict === "LOW", "conditionPalette: no such verdict", p.verdict)
     for (const role of root.paletteRoles.concat(["surface"])) out[role] = Qt.color(p[role])
 
+    console.assert(Object.keys(out).length === root.paletteRoles.length + 2,
+      "conditionPalette: roles, wants each of them, the surface and the verdict", Object.keys(out))
     return out
   }
 
   function assign(p, announce) {
+    console.assert(root.paletteRoles.every(role => p[role] !== undefined),
+      "assign: a role has no colour", Object.keys(p))
+    console.assert(typeof announce === "boolean", "assign: announce is no boolean but", announce)
     var changed = !Qt.colorEqual(p.background, background) || !Qt.colorEqual(p.accent, accent)
     for (const role of root.paletteRoles) root[role] = p[role]
     if (announce && changed) paletteSynced(p)
   }
 
   function applyColors(raw) {
+    console.assert(raw === undefined || typeof raw === "string", "applyColors: takes the file's text, not", raw)
     var fromFile = raw !== undefined
     var source = fromFile ? (raw || "") : rawColors
 
     try {
       const p = conditionPalette(source)
       if (fromFile) rawColors = source
+      console.assert(rawColors === source, "applyColors: the palette shown is not the one kept")
       if (fromFile && root.animatePalette && root.syncHold) {
         pendingPalette = p
+        console.assert(holdTimer.running, "applyColors: nothing ends the hold on the new palette")
         return
       }
       assign(p, fromFile && root.animatePalette)

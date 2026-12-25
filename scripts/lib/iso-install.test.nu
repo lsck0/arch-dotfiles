@@ -27,6 +27,7 @@ def handed-check [] {
 }
 
 def check-check [] {
+    assert equal (answers-check (["{" "disk: /dev/vda" "}"] | str join "\r\n")) "" "check: a file saved with windows line ends is broken"
     let cases = [
         [name text wants];
         ["record" "{unattended: true}" '^$']
@@ -43,6 +44,8 @@ def check-check [] {
 }
 
 def found [origin: string, real: string, hash: string]: nothing -> record {
+    assert ($real | str starts-with "/") $"found: a real path is absolute: ($real)"
+    assert ($hash != "") $"found ($origin): two files without a hash count as one"
     {origin: $origin, real: $real, hash: $hash}
 }
 
@@ -58,12 +61,15 @@ def dedupe-check [] {
     ]
 
     for c in $cases {
+        let once = answers-dedupe $c.found
+        assert equal (answers-dedupe $once) $once $"dedupe, ($c.name): a second pass drops more"
         let got = answers-dedupe $c.found | get --optional origin | default []
         assert equal $got $c.wants $"dedupe, ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
     }
 }
 
 def menu-timeout-check [] {
+    assert equal (answers-menu-timeout [{unattended: true}]) 10sec "menu timeout: one unattended file alone starts by itself"
     let cases = [
         [name usable wants];
         ["first unattended" [{unattended: true} {unattended: false}] 10sec]
@@ -84,9 +90,11 @@ def menu-items-check [] {
     let got = answers-menu-items $usable
     let wants = ["0" "/dev/sda2:lsck0.notebook.nuon" "1" "/dev/sda2:lsck0.pc.nuon"]
     assert equal $got $wants $"menu items: got ($got | to nuon), wants ($wants | to nuon)"
+    assert equal (answers-menu-items []) [] "menu items: rows of no file"
 }
 
 def picked [rel: string, text: string]: nothing -> record {
+    assert not ($rel | str starts-with "/") $"picked: a stick's files are named from its root: ($rel)"
     {rel: $rel, text: $text, hash: ($text | hash sha256)}
 }
 

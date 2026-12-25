@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # pulls the pinned models; llm/ollama's link runs it once per pin set where a gpu has vram
 
+use std/assert
+
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [wait-until]
 
@@ -34,17 +36,21 @@ const CONTEXT_VARIANTS = [[name tokens]; [$LONG_CONTEXT $LONG_CONTEXT_TOKENS] [$
 const START_TIMEOUT = 30sec
 
 def model-digest [model: string]: nothing -> string {
+    assert ($model | str contains ":") $"model-digest: ollama lists a model with its tag, not ($model)"
     http get $"($OLLAMA_URL)/api/tags" | get models | where name == $model | get --optional 0.digest | default ""
 }
 
 def manifest-get-pinned [entry: record]: nothing -> record {
     let name = $entry.model | split row ":"
+    assert equal ($name | length) 2 $"manifest-get-pinned: ($entry.model) is no name:tag"
+    assert ($REGISTRY | str starts-with "https://") $"manifest-get-pinned: ($REGISTRY) is not https"
     let repo = if ($name.0 | str contains "/") { $name.0 } else { $"library/($name.0)" }
     manifest-pinned $entry (http get --raw --headers [Accept $MANIFEST_TYPE] $"($REGISTRY)/($repo)/manifests/($name.1)")
 }
 
 # The manifest the registry served, parsed only when it is the pinned one.
 export def manifest-pinned [entry: record, manifest: string]: nothing -> record {
+    assert ($entry.pin =~ '^[0-9a-f]{64}$') $"manifest-pinned: ($entry.model)'s pin ($entry.pin) is no sha256"
     let served = $manifest | hash sha256
 
     if $served != $entry.pin {
@@ -60,6 +66,8 @@ def model-pull-pinned [entry: record]: nothing -> nothing {
 
 # Pulls entry unless its local digest is the pin; manifest raises first on a foreign manifest, a wrong pull is removed.
 export def pull-pinned [entry: record, digest: closure, manifest: closure]: nothing -> nothing {
+    # a model that is not installed has the digest ""
+    assert ($entry.pin != "") $"pull-pinned: ($entry.model) without a pin would count as installed"
     if (do $digest $entry.model) == $entry.pin { return }
     do $manifest $entry
     ^ollama pull $entry.model
@@ -72,6 +80,8 @@ export def pull-pinned [entry: record, digest: closure, manifest: closure]: noth
 
 # Whether the variant exists with its num_ctx and is built FROM base.
 def variant-is-current [variant: record, base: string]: nothing -> bool {
+    assert ($base | str starts-with "/sha256-") $"variant-is-current: ($base) is no blob's file name"
+    assert ($variant.tokens > 0) $"variant-is-current: ($variant.name) has ($variant.tokens) tokens"
     let parameters = do { ^ollama show $variant.name --parameters } | complete
     if $parameters.exit_code != 0 { return false }
     let expected = [num_ctx ($variant.tokens | into string)]
@@ -82,18 +92,32 @@ def variant-is-current [variant: record, base: string]: nothing -> bool {
 
 # Removes every model no pin keeps, hand-pulled ones too.
 def models-prune []: nothing -> nothing {
-    for model in (models-stale (http get $"($OLLAMA_URL)/api/tags" | get models | get name)) {
+    let installed = http get $"($OLLAMA_URL)/api/tags" | get models | get name
+    assert (models-kept | all { $in in $installed }) "models-prune: a pinned model is missing, what it replaces would go"
+    for model in (models-stale $installed) {
         print $"ollama: removing unpinned ($model)"
         ^ollama rm $model
     }
 }
 
-export def models-stale [installed: list<string>]: nothing -> list<string> {
+# Every model a pin names, as ollama lists it.
+def models-kept []: nothing -> list<string> {
     let kept = [$LARGE.model $EMBEDDING.model $CODING.model] | append ($CONTEXT_VARIANTS.name | each { $"($in):latest" })
+    assert ($kept | all { $in | str contains ":" }) $"models-kept: ollama lists a model with its tag, one of ($kept) would be pruned"
+    $kept
+}
+
+export def models-stale [installed: list<string>]: nothing -> list<string> {
+    let kept = models-kept
+    assert equal ($kept | uniq) $kept "models-stale: two pins name one model"
+    assert ($SMALL.model not-in $kept) $"models-stale: ($SMALL.model) is only the variants' base"
     $installed | where $it not-in $kept
 }
 
 def context-variants-ensure []: nothing -> nothing {
+    assert equal ($CONTEXT_VARIANTS.tokens | uniq) $CONTEXT_VARIANTS.tokens "context-variants-ensure: two variants are the same model"
+    assert ($SMALL.layer =~ '^sha256:[0-9a-f]{64}$') $"context-variants-ensure: ($SMALL.layer) is no layer digest"
+    assert ($CONTEXT_VARIANTS.name | all { $in !~ '[:/]' }) "context-variants-ensure: a variant's name would name a model of the registry"
     let base = $"/(($SMALL.layer | str replace ':' '-'))"
     let missing = $CONTEXT_VARIANTS | where {|v| not (variant-is-current $v $base) }
 
@@ -113,12 +137,15 @@ def context-variants-ensure []: nothing -> nothing {
         rm $modelfile
     }
 
+    assert ($CONTEXT_VARIANTS | all {|v| variant-is-current $v $base }) $"context-variants-ensure: ($SMALL.model) stays, a variant is not built on it"
     ^ollama rm $SMALL.model
 }
 
 def main [
     --keep-unpinned  # keep models no pin names (llm/ollama's prune_unpinned off)
 ]: nothing -> nothing {
+    assert equal ([$SMALL.pin $LARGE.pin $EMBEDDING.pin $CODING.pin] | uniq | length) 4 "ollama: two models carry one pin"
+    assert ($LONG_CONTEXT_TOKENS > $SHORT_CONTEXT_TOKENS) "ollama: the long context is the shorter one"
     if (which ollama | is-empty) { return }
 
     if not (wait-until $START_TIMEOUT 1sec { (do { ^ollama list } | complete).exit_code == 0 }) {

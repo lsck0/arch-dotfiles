@@ -25,6 +25,9 @@ Item {
     Overlays.add(root)
     if (!root.stacked) Overlays.scrim = root
     root.claimed = true
+    console.assert(Overlays.shown.includes(root), "overlayClaim: the open overlay dims nothing")
+    console.assert(root.stacked || Overlays.scrim === root,
+      "overlayClaim: claimed, yet another overlay is the open one")
     if (!root.switching) return
     previous.switching = true
     previous.dismissed()
@@ -34,6 +37,8 @@ Item {
     if (root.stacked || Overlays.scrim === root) root.switching = false
     if (Overlays.scrim === root) Overlays.scrim = null
     root.claimed = false
+    console.assert(!root.claimed, "overlayRelease: the release itself claimed")
+    console.assert(Overlays.scrim !== root, "overlayRelease: released, yet still the open one")
   }
 
   onInteractiveChanged: interactive ? overlayClaim() : overlayRelease()

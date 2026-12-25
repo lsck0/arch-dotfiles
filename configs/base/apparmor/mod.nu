@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set]
 use scripts/profile-flags.nu [BASELINE_FLAGS ETC MANUAL_FLAGS MARKER OWN_SUFFIX SOURCE text-mode upstream-files]
@@ -34,7 +35,10 @@ export const HOOKS = {
     "abstractions/app/firefox_crashhelper.d/dotfiles": firefox-crashhelper
 }
 
-export def hook-text [name: string]: nothing -> string { $"  include <abstractions/dotfiles/($name)>\n" }
+export def hook-text [name: string]: nothing -> string {
+    assert ($name in ($HOOKS | values)) $"hook-text: no hook of HOOKS takes ($name)"
+    $"  include <abstractions/dotfiles/($name)>\n"
+}
 
 def rows [file: path]: nothing -> table {
     if not ($file | path exists) { return [] }
@@ -44,24 +48,41 @@ def rows [file: path]: nothing -> table {
 }
 
 def own []: nothing -> list<string> {
-    ls config/profiles | get name | path basename | append ($OVERRIDES | columns) | sort
+    let names = ls config/profiles | get name | path basename | append ($OVERRIDES | columns) | sort
+    assert equal ($names | uniq) $names "own: a profile is both a file here and an override, two sources for one target"
+    assert ("" not-in $names) "own: a profile without a name"
+    $names
 }
 
 def modes []: nothing -> record {
-    rows config/profiles.conf | append (rows $MANUAL_FLAGS)
+    let baseline = rows config/profiles.conf
+    let unlisted = own | where $it not-in $baseline.name
+    assert ($unlisted | is-empty) $"modes: own profiles without a mode in profiles.conf: ($unlisted | str join ' ')"
+    let first = $baseline.flags | each { split row "," | first } | uniq
+    assert ($first | all { $in in [enforce complain] }) $"modes: profiles.conf sets ($first | str join ' ')"
+
+    $baseline | append (rows $MANUAL_FLAGS)
     | reduce --fold {} {|r, acc| $acc | upsert $r.name ($r.flags | split row "," | first) }
 }
 
 # Lowercase xdg dirs for apparmor.d; @{DOTFILES} is one literal for every user, so the system layer reads no user facts.
 export def tunables []: nothing -> string {
-    open --raw $USER_DIRS | lines | parse --regex '^(?<var>XDG_[A-Z]+_DIR)="\$HOME/(?<dir>.*)"$'
-    | each { $'@{($in.var)}+="($in.dir)"' }
+    let dirs = open --raw $USER_DIRS | lines | parse --regex '^(?<var>XDG_[A-Z]+_DIR)="\$HOME/(?<dir>.*)"$'
+    assert equal ($dirs | length) (open --raw $USER_DIRS | lines | where $it =~ '\$HOME' | length) $"tunables: a home dir of ($USER_DIRS) went unread"
+    assert ($dirs | is-not-empty) $"tunables: ($USER_DIRS) names no home dir"
+    # "" is $HOME itself: every rule on that dir would open the whole home
+    assert ("" not-in $dirs.dir) "tunables: an xdg dir is the home itself"
+
+    $dirs | each { $'@{($in.var)}+="($in.dir)"' }
     | append ['@{XDG_SYNC_DIR}+="sync"' '@{DOTFILES}=@{HOME}/projects/arch-dotfiles'] | to text
 }
 
 # apparmor.d's profile with only its attachment replaced.
 # files: upstream-files of apparmor.d's source, walked once for every override
 export def override-text [name: string, files: list<path>]: nothing -> string {
+    assert ($name in $OVERRIDES) $"override-text: ($name) is no override"
+    let attachment = $OVERRIDES | get $name
+    assert ($attachment | str starts-with "/usr/") $"override-text: ($name) attaches to ($attachment), the spelling an override exists to avoid"
     let upstream = $files | where ($it | path basename) == $name | get --optional 0
 
     if $upstream == null { error make {msg: $"apparmor: apparmor.d no longer ships ($name), drop it from OVERRIDES"} }
@@ -71,25 +92,34 @@ export def override-text [name: string, files: list<path>]: nothing -> string {
 
     if $text !~ $line { error make {msg: $"apparmor: ($upstream) has no 'profile ($name) <attachment>' line"} }
 
-    $"($MARKER)\n($text | str replace --regex $line $'profile ($name) ($OVERRIDES | get $name)')"
+    $"($MARKER)\n($text | str replace --regex $line $'profile ($name) ($attachment)')"
 }
 
 # The package's parser.conf (its .pacnew when an upgrade left one) with PARSER_LINES at the end; null without either.
 def parser-text []: nothing -> any {
     let base = [$PARSER_PACNEW $PARSER_CONF] | where ($it | path exists) | get --optional 0
     if $base == null { return null }
+    assert equal ($PARSER_LINES | uniq) $PARSER_LINES "parser-text: a parser option twice"
     let stock = open --raw $base | lines | where $it not-in $PARSER_LINES | str join "\n" | str trim --right
     $"($stock)\n($PARSER_LINES | to text)"
 }
 
 # --generated: aa rewrites the mode in place, so a drift check would keep a stale body after the source changes.
 def own-profile [name: string, text: string, mode: any]: nothing -> record {
+    # aa knows an own profile by its first line, and rewrites the mode on the profile line
+    assert ($text | str starts-with $"($MARKER)\n") $"own-profile: ($name) lacks the marker line"
+    assert ($text =~ ('(?m)^profile ' + $name + ' ')) $"own-profile: ($name)'s text opens another profile"
     file-text ($ETC | path join $"($name)($OWN_SUFFIX)") ($text | text-mode ($mode | default enforce)) --generated
 }
 
 export def system [cfg: record] {
     let upstream = rows config/profiles.conf | where name not-in (own)
     let parser = parser-text
+    let twice = $upstream | get name | uniq --repeated
+    assert ($twice | is-empty) $"apparmor: profiles.conf lists twice: ($twice | str join ' ')"
+    let abstractions = glob config/abstractions/* | path basename
+    assert ($HOOKS | values | all { $in in $abstractions }) "apparmor: a hook includes an abstraction config/ does not hold"
+    assert ($HOOKS | columns | all { str starts-with "abstractions/" }) "apparmor: a hook leaves the abstractions"
 
     [
         (step cmdline-set $LSM)
@@ -125,6 +155,12 @@ export def system [cfg: record] {
 
 # Runs aa-install before the own profiles are written, since it removes what it built earlier.
 export def build []: nothing -> nothing {
+    let own = own
+    let modes = modes
+    # each name is joined to a path rm --force gets
+    assert ($own | all { $in !~ '/' }) $"build: an own profile's name is a path: ($own | str join ' ')"
+    assert ($own | is-not-empty) "build: no own profile, the cleanup below would keep every stale stub"
+
     mkdir $EARLY_POLICY
     # merged once the declared parser.conf is what the pacnew gives
     if ($PARSER_PACNEW | path exists) and (open --raw $PARSER_CONF) == (parser-text) { rm $PARSER_PACNEW }
@@ -132,7 +168,6 @@ export def build []: nothing -> nothing {
     let built = if not (command-exists aa-install) { null } else { ^aa-install --install --no-reload | complete }
 
     # Own profile is the only source: drop apparmor.d's build, keep the stock unconfined stub disabled where one ships.
-    let own = own
     mkdir ($ETC | path join disable)
 
     for name in $own {
@@ -142,7 +177,7 @@ export def build []: nothing -> nothing {
     }
 
     # A disable/ link stays when <name>.apparmor.d replaces the stock stub (aa-install overwrite.d).
-    for name in (modes | items {|name, mode| if $mode == enforce and $name not-in $own { $name }} | compact) {
+    for name in ($modes | items {|name, mode| if $mode == enforce and $name not-in $own { $name }} | compact) {
         if not ($ETC | path join $"($name).apparmor.d" | path exists) { rm --force ($ETC | path join disable $name) }
     }
 
@@ -162,6 +197,8 @@ export def build []: nothing -> nothing {
 
 # Whether name's profile must load in its mode: false only for the stock unconfined stub of an absent program.
 export def profile-built [name: string, etc: path = $ETC, --own: list<string> = []]: nothing -> bool {
+    assert ($name != "") "profile-built: no name, the check would be about the whole directory"
+    assert ($etc | str starts-with "/") $"profile-built: ($etc) is relative"
     let stub = $etc | path join $name
 
     if $name in $own or not ($stub | path exists) or ($etc | path join $"($name).apparmor.d" | path exists) {
@@ -175,8 +212,12 @@ export def profile-built [name: string, etc: path = $ETC, --own: list<string> = 
 
 # The profiles of built whose loaded mode is not the one modes wants.
 export def modes-wrong [modes: record, built: list<string>, loaded: record]: nothing -> list<record> {
-    $modes | items {|name, want| {name: $name, want: $want, have: ($loaded | get --optional $name)} }
-    | where {|p| $p.name in $built and $p.have != $p.want }
+    let unknown = $built | where $it not-in $modes
+    assert ($unknown | is-empty) $"modes-wrong: built without a mode, never checked: ($unknown | str join ' ')"
+    let wrong = $modes | items {|name, want| {name: $name, want: $want, have: ($loaded | get --optional $name)} }
+        | where {|p| $p.name in $built and $p.have != $p.want }
+    assert (($wrong | length) <= ($built | length)) "modes-wrong: more wrong profiles than built ones"
+    $wrong
 }
 
 export def load []: nothing -> nothing {
@@ -205,6 +246,8 @@ export def load []: nothing -> nothing {
         | parse --regex '^(?<name>\S+) \((?<mode>[^)]*)\)' | reduce --fold {} {|p, acc| $acc | upsert $p.name $p.mode }
 
     let built = $modes | columns | where {|n| $n in $deployed and (profile-built $n --own $own) }
+    let unchecked = $own | where $it not-in $built
+    assert ($unchecked | is-empty) $"load: own profiles escape the mode check: ($unchecked | str join ' ')"
     let wrong = modes-wrong $modes $built $loaded
 
     if ($wrong | is-not-empty) {

@@ -22,6 +22,8 @@ local function is_pointer_type(hover)
         prev = ty
         ty = ty:gsub("%s*&+$", ""):gsub("%s*const$", ""):gsub("%s*volatile$", ""):gsub("%s*restrict$", "")
     until ty == prev
+    assert(#ty <= #line, "is_pointer_type: stripping made the type longer")
+    assert(not ty:find("&$"), "is_pointer_type: a reference hides the pointer in " .. ty)
     return ty:match("%*$") ~= nil
 end
 
@@ -29,6 +31,7 @@ end
 local function should_query_hover()
     local line = vim.api.nvim_get_current_line()
     local col = vim.api.nvim_win_get_cursor(0)[2]
+    assert(col <= #line, ("should_query_hover: column %d is past the line"):format(col))
     local prev_char = col > 0 and line:sub(col, col) or ""
     if not prev_char:match("[%w_%)%]]") then
         return false
@@ -44,6 +47,7 @@ local function should_query_hover()
 end
 
 function M.dot()
+    assert(vim.fn.mode():find("^[iR]"), "dot: an insert mapping, not for mode " .. vim.fn.mode())
     local ft = vim.bo.filetype
     if ft ~= "c" and ft ~= "cpp" then
         return "."
@@ -53,6 +57,8 @@ function M.dot()
     if #clients == 0 or not should_query_hover() then
         return "."
     end
+    assert(not vim.api.nvim_get_mode().blocking, "dot: a request would wait on a blocked editor")
+    assert(clients[1].offset_encoding, "dot: clangd has not said its encoding")
     -- clangd's own encoding (utf-16), else columns are off
     local params = vim.lsp.util.make_position_params(0, clients[1].offset_encoding)
     for _, resp in pairs(vim.lsp.buf_request_sync(0, "textDocument/hover", params, HOVER_TIMEOUT_MS) or {}) do
@@ -65,6 +71,9 @@ end
 
 function M.setup()
     vim.keymap.set("i", ".", M.dot, { expr = true, silent = true })
+    local mapped = vim.fn.maparg(".", "i", false, true)
+    assert(mapped.callback == M.dot, "setup: another mapping keeps the dot")
+    assert(mapped.expr == 1, "setup: without expr the returned text is never typed")
 end
 
 return M

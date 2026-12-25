@@ -20,6 +20,8 @@ def main []: nothing -> nothing {
     }
 
     let ws = open $ws_config
+    if ($ws.server_password? | default "") == "" { error make {msg: $"obs-mcp: ($ws_config) has no password, rerun dot apply --user creating/obs"} }
+    if $ws.server_port? not-in 1..65535 { error make {msg: $"obs-mcp: ($ws_config) names no port to reach obs on"} }
     $env.OBS_WEBSOCKET_PASSWORD = $ws.server_password
     $env.OBS_WEBSOCKET_URL = $"ws://127.0.0.1:($ws.server_port)"
     exec $bin

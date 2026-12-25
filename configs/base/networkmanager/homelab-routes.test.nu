@@ -20,6 +20,8 @@ const MOVED = [
 
 # ip answers the default route and, from ROUTE_GET, the route to the lab router; the rest only log.
 def stage [dir: path]: nothing -> path {
+    assert ($GATEWAY not-in [$ROUTER $ROUTER_OFF_LAN]) "the gateway is the router, no case tells the two apart"
+    assert equal ($STUBS | uniq) $STUBS "a program stubbed twice"
     let ip = [
         'case "$*" in'
         $"    \"-4 route show default dev ($IFACE)\"\) echo \"default via ($GATEWAY) dev ($IFACE) proto dhcp metric 100\";;"
@@ -45,7 +47,10 @@ def event [dir: path, script: path, home: bool, lab: string, route_get: string]:
 
     assert equal $r.exit_code 0 $"dispatcher failed: ($r.stderr)"
 
-    {calls: (dispatcher-calls $dir), stderr: $r.stderr}
+    let calls = dispatcher-calls $dir
+    assert ($calls | is-not-empty) "the dispatcher called no stub: it ran the real programs or nothing"
+    assert ($calls | all { ($in | split row " " | first) in $STUBS }) "a call of a program that is no stub"
+    {calls: $calls, stderr: $r.stderr}
 }
 
 def lab-env [router: string]: nothing -> string {
@@ -71,6 +76,9 @@ def main [] {
         ["away" false $ROUTER $on_lan null false]
     ]
 
+    assert ($cases | any { not $in.home }) "no case away from home"
+    assert equal ($cases.what | uniq) $cases.what "two cases share a name"
+
     for c in $cases {
         let r = event $dir $script $c.home (lab-env $c.router) $c.route_get
         let routes = table-routes $r.calls
@@ -79,6 +87,8 @@ def main [] {
             $NETS | each {|net| $"ip route replace ($net) via ($c.hop) dev ($IFACE) table ($TABLE)" }
         }
 
+        let rules = $r.calls | where { str starts-with "ip rule add" } | length
+        assert equal $rules ($want | length) $"($c.what): ($rules) rules for ($want | length) routes"
         assert equal $routes $want $"($c.what): table ($TABLE) got ($routes | to nuon)"
 
         let warned = $r.stderr | str contains "is not on"

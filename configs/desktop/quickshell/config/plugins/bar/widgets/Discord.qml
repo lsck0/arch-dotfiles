@@ -39,8 +39,10 @@ BarWidget {
   // the voice file leaves out a flag that is off; a bool binding on a missing one warns
   readonly property var flagKeys: ["speaking", "selfDeaf", "deaf", "selfMute", "mute", "video", "streaming"]
   function withFlags(p) {
+    console.assert(!!p, "withFlags: no participant")
     const out = Object.assign({}, p)
     for (const key of flagKeys) out[key] = p[key] === true
+    console.assert(Object.keys(out).length >= flagKeys.length, "withFlags: a flag is left out", out)
     return out
   }
 
@@ -60,6 +62,7 @@ BarWidget {
   }
 
   function armStale(updatedAt) {
+    console.assert(!isNaN(updatedAt), "armStale: no time", updatedAt)
     staleTimer.stop()
 
     if (updatedAt <= 0) {
@@ -70,6 +73,7 @@ BarWidget {
     var leftMs = staleAfterMs - (Date.now() - updatedAt)
     stale = leftMs <= 0
     if (stale) return
+    console.assert(leftMs > 0, "armStale: goes stale in the past", leftMs)
     staleTimer.interval = leftMs
     staleTimer.start()
   }
@@ -77,6 +81,7 @@ BarWidget {
   readonly property int speakingCount: participants.filter(p => p.speaking).length
 
   function apply(text) {
+    console.assert(typeof text === "string", "apply: takes the state file's text, not", text)
     var d = Util.parseObject(text)
     root.inVoice = d.inVoice === true
     root.armStale(Number(d.updatedAt) || 0)
@@ -86,6 +91,7 @@ BarWidget {
       return
     }
 
+    console.assert(root.inVoice, "apply: a channel outside a call")
     root.channelName = String(d.channel || "")
     root.guildName = String(d.guild || "")
     root.selfMute = d.selfMute === true

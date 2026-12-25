@@ -5,6 +5,7 @@ use state.nu [tmp-dir-run]
 use std/assert
 
 def --wrapped git-quiet [...args: string]: nothing -> nothing {
+    assert ($args | is-not-empty) "git-quiet: git without a command prints its help"
     ^git -c init.defaultBranch=main -c user.name=t -c user.email=t@t -c protocol.file.allow=always ...$args out+err> /dev/null
 }
 
@@ -17,6 +18,8 @@ def find-cases [work: path]: nothing -> nothing {
     git-quiet init ($work | path join node_modules c)
     git-quiet init ($work | path join x y z deep)
     git-quiet -C ($work | path join a) submodule add ($work | path join group b.git) sub
+    assert ($work | path join a sub .git | path exists) "no submodule made, so leaving it out proves nothing"
+    assert ($work | path join x y z deep .git | path exists) "no repo past the depth made"
     let got = repository-find-under $work 2 | update dir { path relative-to $work }
     let wants = [[dir kind]; [a checkout] [group/b.git bare] [wt worktree]]
 

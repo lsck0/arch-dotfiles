@@ -1,5 +1,6 @@
 # before module.nu: its exec would shadow the builtin exec the script parses with
-use scripts/mirrorlist-update.nu [COUNTRIES_FILE HOMELAB_FILE MIRRORLIST mirrorlist-swap]
+use scripts/mirrorlist-update.nu [COUNTRIES_FILE HOMELAB_FILE MIRRORLIST MODES mirrorlist-swap]
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -24,6 +25,13 @@ export const options = {
 const UPDATE_TIMEOUT_S = 600
 
 export def system [cfg: record] {
+    if $cfg.homelab_mirror != null and $cfg.homelab_mirror !~ '^https?://\S+$' {
+        error make {msg: $"ghostmirror: homelab_mirror ($cfg.homelab_mirror) is no URL"}
+    }
+    let odd = $cfg.mirror_countries | default [] | where $it =~ '[,\n]'
+    if ($odd | is-not-empty) { error make {msg: $"ghostmirror: mirror_countries takes one country per entry: ($odd | to nuon)"} }
+    let unit = open --raw services/ghostmirror.service
+    assert ($unit =~ '(?m)^ExecStart=/usr/local/bin/mirrorlist-update @MODE@$') "ghostmirror: both units would run the same mode"
     let homelab = if (platform-has homelab) and $cfg.homelab_mirror != null { $"Server=($cfg.homelab_mirror)" }
 
     [
@@ -42,6 +50,7 @@ export def system [cfg: record] {
 
 # homelab exits 0 when the lab mirror does not answer (away), so any failure here is a real one
 def mirrorlist-run [mode: string, ...args: string]: nothing -> bool {
+    assert ($mode in $MODES) $"mirrorlist-run: no mode ($mode)"
     let run = ^timeout $UPDATE_TIMEOUT_S /usr/local/bin/mirrorlist-update $mode ...$args | complete
 
     if $run.exit_code != 0 {
@@ -53,13 +62,16 @@ def mirrorlist-run [mode: string, ...args: string]: nothing -> bool {
 
 # homelab: the wanted Server line or empty; not HOMELAB_FILE, stale until the orphan removal after this step.
 export def place [homelab: string]: nothing -> nothing {
+    assert ($homelab == "" or ($homelab | str starts-with "Server=")) $"place: ($homelab) is no Server line"
+    let fallback = open --raw config/mirrorlist | lines
+    assert ($fallback | any { str starts-with "Server=https://" }) "place: the committed fallback names no https mirror"
     let linked = ($MIRRORLIST | path type) == "symlink"
 
     if $linked or not (open --raw $MIRRORLIST | lines | any { str starts-with "# lastsync" }) {
         if (mirrorlist-run rebuild) {
             mirrorlist-run sort | ignore
         } else if $linked or not (open --raw $MIRRORLIST | lines | any { str starts-with "Server" }) {
-            mirrorlist-swap (open --raw config/mirrorlist | lines)
+            mirrorlist-swap $fallback
         }
     }
 

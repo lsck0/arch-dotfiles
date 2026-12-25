@@ -9,6 +9,9 @@ local LATEX_IMAGES = [[
 
 -- the density pdfs (documents and math) rasterize at; snacks reads a png's size as pixels / dpi * 96 * terminal scale
 local PDF_DPI = 192
+-- css pixels per inch, snacks' unit for a png's size
+local CSS_DPI = 96
+assert(PDF_DPI % CSS_DPI == 0, "ui: snacks scales a pdf page by a whole factor")
 
 -- Pads a formula to whole cells: snacks rounds each side up and the terminal stretches the image into that box.
 local function math_args()
@@ -18,8 +21,10 @@ local function math_args()
     if term.cell_width <= 0 or term.cell_height <= 0 then
         return plain
     end
-    local k = PDF_DPI / (96 * term.scale)
+    local k = PDF_DPI / (CSS_DPI * term.scale)
     local w, h = term.cell_width * k, term.cell_height * k
+    assert(w > 0, "math_args: the formula would be padded to a cell of width " .. w)
+    assert(h > 0, "math_args: the formula would be padded to a cell of height " .. h)
     local extent = ("%%[fx:floor(ceil(w/%f)*%f)]x%%[fx:floor(ceil(h/%f)*%f)]"):format(w, w, h, h)
     return vim.list_extend(plain, { "+repage", "-background", "none", "-gravity", "center", "-extent", extent })
 end
@@ -252,6 +257,7 @@ return {
             vim.treesitter.query.set("latex", "images", LATEX_IMAGES)
             local inline = require("snacks.image.inline")
             local conceal = inline.conceal
+            assert(conceal, "ui: snacks' inline image has no conceal to extend")
             function inline:conceal()
                 conceal(self)
                 if vim.fn.mode():sub(1, 1) == "i" then

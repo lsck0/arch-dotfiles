@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [
     DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value
     latest-run latest-superseded latest-want
@@ -14,6 +15,14 @@ const SCALE_SETTLE = 400ms
 const BURST_SETTLE = 800ms
 const REFRESH_DECIMALS = 5
 const RELATIONS = [left-of right-of above below]
+# reapply brings these back, a kind it does not know would be lost
+const KINDS = [layout scale]
+const MODE = '^\d+x\d+@\d+(\.\d+)?$'
+const POSITION = '^-?\d+x-?\d+$'
+const SCALE = '^[0-9]+(\.[0-9]+)?$'
+# what this toggle sets of hl.monitor's fields
+const MONITOR_FIELDS = [output mode position scale mirror disabled]
+const TRANSFORMS = 0..7
 
 def monitor-get [name: string]: nothing -> record {
     let monitor = monitors-live --all | where name == $name | get 0?
@@ -21,7 +30,11 @@ def monitor-get [name: string]: nothing -> record {
     $monitor
 }
 
-def monitor-is-active [monitor: record]: nothing -> bool { not $monitor.disabled and $monitor.mirrorOf == "none" }
+def monitor-is-active [monitor: record]: nothing -> bool {
+    assert ("disabled" in $monitor) $"monitor-is-active: ($monitor.name?) comes from the list of active monitors alone"
+    assert ("mirrorOf" in $monitor) $"monitor-is-active: ($monitor.name?) does not say whether it mirrors"
+    not $monitor.disabled and $monitor.mirrorOf == "none"
+}
 
 def monitor-default []: nothing -> string {
     let active = monitors-live
@@ -31,7 +44,10 @@ def monitor-default []: nothing -> string {
 def scale-get [name: string]: nothing -> string { monitor-get $name | get scale | into string }
 
 def mode-of [monitor: record]: nothing -> string {
-    $"($monitor.width)x($monitor.height)@($monitor.refreshRate | into string --decimals $REFRESH_DECIMALS)"
+    assert ($REFRESH_DECIMALS >= 2) $"mode-of: with ($REFRESH_DECIMALS) decimals 59.94 Hz is saved as another mode"
+    let mode = $"($monitor.width)x($monitor.height)@($monitor.refreshRate | into string --decimals $REFRESH_DECIMALS)"
+    assert ($mode =~ $MODE) $"mode-of: ($monitor.name) runs ($mode), hl.monitor takes no such mode"
+    $mode
 }
 
 # A mode as hl.monitor takes it, `<w>x<h>@<hz>` without trailing zeros, from an availableModes entry or a saved mode.
@@ -39,14 +55,21 @@ export def mode-normalize [mode: string]: nothing -> string {
     let parsed = $mode | parse --regex '^(?<w>\d+)x(?<h>\d+)@(?<hz>\d+(\.\d+)?)(Hz)?$' | get --optional 0
     if $parsed == null { error make {msg: $"mode ($mode) is not <width>x<height>@<hz>"} }
     let hz = $parsed.hz | str replace --regex '(\.\d*?)0+$' '$1' | str replace --regex '\.$' ''
-    $"($parsed.w)x($parsed.h)@($hz)"
+    let normal = $"($parsed.w)x($parsed.h)@($hz)"
+    assert ($normal =~ $MODE) $"mode-normalize: ($mode) became ($normal)"
+    assert ($normal !~ '\.\d*0$') $"mode-normalize: ($normal) keeps a trailing zero, two spellings of one mode differ"
+    $normal
 }
 
 # The monitor's size in the layout's logical pixels: its mode over its scale, turned with its transform.
 export def monitor-logical-size [monitor: record]: nothing -> record {
+    assert ($monitor.scale > 0) $"monitor-logical-size: ($monitor.name?) has the scale ($monitor.scale), it is off"
+    assert (($monitor.transform? | default 0) in $TRANSFORMS) $"monitor-logical-size: ($monitor.name?) is turned by ($monitor.transform?)"
     let width = $monitor.width / $monitor.scale | math round | into int
     let height = $monitor.height / $monitor.scale | math round | into int
 
+    assert ($width > 0) $"monitor-logical-size: ($monitor.name?) is ($width) wide"
+    assert ($height > 0) $"monitor-logical-size: ($monitor.name?) is ($height) high"
     # an odd transform turns the monitor a quarter
     if ($monitor.transform? | default 0) mod 2 == 1 { {width: $height, height: $width} } else { {width: $width, height: $height} }
 }
@@ -56,13 +79,19 @@ export def position-relative [monitor: record, other: record, relation: string]:
     let size = monitor-logical-size $monitor
     let beside = monitor-logical-size $other
 
-    match $relation {
+    let placed = match $relation {
         left-of => {x: ($other.x - $size.width), y: $other.y}
         right-of => {x: ($other.x + $beside.width), y: $other.y}
         above => {x: $other.x, y: ($other.y - $size.height)}
         below => {x: $other.x, y: ($other.y + $beside.height)}
         _ => { error make {msg: $"relation is one of ($RELATIONS | str join ', ')"} }
     }
+
+    let gap_x = [($other.x - $placed.x - $size.width) ($placed.x - $other.x - $beside.width)] | math max
+    let gap_y = [($other.y - $placed.y - $size.height) ($placed.y - $other.y - $beside.height)] | math max
+    # hyprland turns an overlap away, and the pointer cannot cross a gap
+    assert (([$gap_x $gap_y] | math max) == 0) $"position-relative: ($relation) leaves ([$gap_x $gap_y] | math max) px between the two"
+    $placed
 }
 
 # Shifts the whole layout so its top left corner is 0x0: a monitor placed left of or above the origin moves the rest.
@@ -72,46 +101,78 @@ export def positions-normalize [placed: list<record>]: nothing -> list<record> {
     let dx = $placed.x | math min
     let dy = $placed.y | math min
 
-    $placed | each {|p| $p | merge {x: ($p.x - $dx), y: ($p.y - $dy)} }
+    let moved = $placed | each {|p| $p | merge {x: ($p.x - $dx), y: ($p.y - $dy)} }
+    assert (($moved.x | math min) == 0) $"positions-normalize: the layout starts at x ($moved.x | math min)"
+    assert (($moved.y | math min) == 0) $"positions-normalize: the layout starts at y ($moved.y | math min)"
+    $moved
 }
 
-def monitors-persisted []: nothing -> list<record> { option-value $HYPRLAND monitors | default [] }
+def monitors-persisted []: nothing -> list<record> {
+    let saved = option-value $HYPRLAND monitors | default []
+    assert ($saved | all { "output" in $in }) "monitors-persisted: a saved monitor names no output"
+    $saved
+}
 
 # The saved mode and position of a monitor, highrr and auto where none is saved.
 def persisted-of [name: string]: nothing -> record {
-    let saved = monitors-persisted | where output == $name | get --optional 0
+    let found = monitors-persisted | where output == $name
+    assert (($found | length) <= 1) $"persisted-of: ($name) is saved ($found | length) times, hyprland takes the last"
+    let saved = $found | get --optional 0
+    assert ($saved.mode? != "") $"persisted-of: the mode of ($name) is saved as nothing"
     {mode: ($saved.mode? | default highrr), position: ($saved.position? | default auto)}
 }
 
 def monitor-entry [monitor: record]: nothing -> record {
-    {output: $monitor.name, mode: (mode-of $monitor), position: $"($monitor.x)x($monitor.y)", scale: $monitor.scale}
+    let position = $"($monitor.x)x($monitor.y)"
+    assert ($position =~ $POSITION) $"monitor-entry: ($monitor.name) sits at ($position), no whole pixel"
+    assert ($monitor.name != "") "monitor-entry: an output without a name is hyprland's rule for every monitor"
+    {output: $monitor.name, mode: (mode-of $monitor), position: $position, scale: $monitor.scale}
 }
 
 # Merges each change ({output, ...fields}) into that output's saved hl.monitor; an unsaved one starts from live.
 export def monitors-merge [saved: list<record>, live: list<record>, changes: list<record>]: nothing -> list<record> {
-    $changes | reduce --fold $saved {|change, acc|
+    assert ($changes | all { "output" in $in }) "monitors-merge: a change that names no monitor"
+    let merged = $changes | reduce --fold $saved {|change, acc|
         let entry = $acc | where output == $change.output | get --optional 0
             | default (monitor-entry ($live | where name == $change.output | first))
         $acc | where output != $change.output | append ($entry | merge $change)
     } | sort-by output
+
+    let outputs = $merged | each { $in.output }
+    let changed = $changes | each { $in.output }
+    assert (($outputs | uniq | length) == ($outputs | length)) $"monitors-merge: a monitor is saved twice: ($outputs | str join ', ')"
+    assert ($saved | all { $in.output in $outputs }) $"monitors-merge: a saved monitor is gone from ($outputs | str join ', ')"
+    assert ($saved | all {|s| $s.output in $changed or $s in $merged }) "monitors-merge: a monitor nobody touched has changed"
+    $merged
 }
 
 def persisted-update [changes: list<record>]: nothing -> nothing {
     let updated = monitors-merge (monitors-persisted) (monitors-live --all) $changes
+    assert ($changes | all { $in | columns | all { $in in $MONITOR_FIELDS } }) $"persisted-update: a field hl.monitor has not: ($changes | to nuon)"
+    assert ($updated | all { "mode" in $in }) "persisted-update: a monitor without a mode starts in hyprland's own pick"
+    assert ($updated | all { "position" in $in }) "persisted-update: a monitor without a position moves at the next login"
     ^nu --no-config-file $DOT set --machine $"($HYPRLAND).monitors" ($updated | to json --raw)
 }
 
 # In saved order, as they ran live: else a scale saved before a mirror would undo it.
 def "main reapply" [] {
-    let saved = [layout scale] | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
+    assert (($KINDS | uniq | length) == ($KINDS | length)) $"reapply: a kind twice in ($KINDS | str join ', ')"
+    let saved = $KINDS | each {|kind| glob (state-file $"monitor-*-($kind)" --volatile) } | flatten
         | sort-by {|file| ls --directory $file | get 0.modified }
         | each { session-state-get ($in | path basename) } | compact
 
+    assert ($saved | all { $in | str starts-with "hl.monitor(" }) $"reapply: hyprland would evaluate something else: ($saved | str join '; ')"
     # a scale expression re-enables its output: a monitor turned off (lid closed) goes off again last
     for expr in ($saved ++ ($saved | where { $in =~ 'disabled = true' })) { ^hyprctl eval $expr o> /dev/null }
 }
 
 def lua-monitor [fields: record]: nothing -> string {
+    let names = $fields | columns
+    let texts = $fields | values | where { ($in | describe) == string }
+    assert ("output" in $names) $"lua-monitor: the rule would hold for every monitor: ($fields | to nuon)"
+    assert ($names | all { $in in $MONITOR_FIELDS }) $"lua-monitor: a field hl.monitor has not: ($names | str join ', ')"
+    assert ($texts | all { $in !~ '["\\\n]' }) $"lua-monitor: a value ends its own quote: ($texts | str join ', ')"
+    assert ($fields | values | all { ($in | describe) in [string int float bool] }) $"lua-monitor: lua has no form for a value of ($fields | to nuon)"
     let body = $fields | items {|key, value|
         $"($key) = (if ($value | describe) == string { $'"($value)"' } else { $value | into string })"
     }
@@ -121,7 +182,9 @@ def lua-monitor [fields: record]: nothing -> string {
 
 # Runs one hl.monitor and keeps it, per output and kind, for reapply.
 def monitor-eval [kind: string, fields: record]: nothing -> nothing {
+    assert ($kind in $KINDS) $"monitor-eval: reapply brings back no ($kind)"
     let expr = lua-monitor $fields
+    assert ($expr !~ "\n") $"monitor-eval: a kept expression is one line, not ($expr)"
     let reply = ^hyprctl eval $expr | complete
 
     if $reply.stdout !~ ok { error make {msg: $"hyprctl rejected ($expr): ($reply.stdout)($reply.stderr)"} }
@@ -131,14 +194,21 @@ def monitor-eval [kind: string, fields: record]: nothing -> nothing {
 
 # The monitor as it runs with some fields changed, saved as a scale: a later one replaces it.
 def geometry-apply [monitor: record, fields: record]: nothing -> nothing {
+    assert ($fields | is-not-empty) $"geometry-apply: nothing to change on ($monitor.name)"
+    assert ("output" not-in $fields) $"geometry-apply: ($monitor.name)'s geometry would go to ($fields.output?)"
     monitor-eval scale (monitor-entry $monitor | merge $fields)
 }
 
 def scale-apply [name: string, scale: string]: nothing -> nothing {
+    assert ($scale =~ $SCALE) $"scale-apply: ($scale) for ($name) went past scale-check"
     geometry-apply (monitor-get $name) {scale: ($scale | into float)}
 }
 
 def scale-set [name: string, scale: string]: nothing -> nothing {
+    assert ($SCALE_SETTLE > 0sec) "scale-set: the scale is read back before hyprland has rounded it"
+    assert (($SCALES | length) >= 2) "scale-set: a press has no other scale"
+    let steps = $SCALES | into float | window 2 | each { $in.1 - $in.0 }
+    assert ($SCALE_TOLERANCE < ($steps | math min)) $"scale-set: within ($SCALE_TOLERANCE) two of the scales are the same one"
     scale-apply $name $scale
     sleep $SCALE_SETTLE
 
@@ -146,7 +216,7 @@ def scale-set [name: string, scale: string]: nothing -> nothing {
     let scale = if (($applied | into float) - ($scale | into float) | math abs) < $SCALE_TOLERANCE {
         $scale
     } else {
-        print -e $"hyprland adjusted the scale to ($applied) \(asked for ($scale)\); persisting the real value"
+        print --stderr $"hyprland adjusted the scale to ($applied) \(asked for ($scale)\); persisting the real value"
         $applied
     }
 
@@ -161,6 +231,8 @@ def scale-press [name: string, scale: string]: nothing -> nothing {
 }
 
 def "main _set" [name: string, scale: string] {
+    assert ($BURST_SETTLE > $SCALE_SETTLE) $"_set: a press after ($BURST_SETTLE) reads a scale hyprland has not settled"
+    assert ($scale =~ $SCALE) $"_set: ($scale) went past scale-check"
     if not (latest-superseded --settle $BURST_SETTLE) { scale-set $name $scale }
 }
 
@@ -185,6 +257,9 @@ def "main layout" [name: string, action: string, source: string = ""] {
         _ => { error make {msg: "layout action is one of extend, off, mirror"} }
     }
 
+    assert ("output" not-in $fields) $"layout: ($action) on ($name) would go to ($fields.output?)"
+    assert ($fields.mirror? != $name) $"layout: ($name) would mirror itself"
+    assert ("disabled" in $fields) $"layout: ($action) leaves open whether ($name) is on"
     monitor-eval layout ({output: $name} | merge $fields)
 }
 
@@ -203,6 +278,7 @@ def "main mode" [name: string, mode: string] {
         error make {msg: $"($name) has no mode ($mode)"}
     }
 
+    assert ($monitor.scale > 0) $"mode: ($name) is on with the scale ($monitor.scale)"
     geometry-apply $monitor {mode: $mode}
     sleep $SCALE_SETTLE
     persisted-update [{output: $name, mode: $mode, scale: (monitor-get $name).scale}]
@@ -219,6 +295,11 @@ def "main position" [name: string, relation: string, other: string] {
 
     let placed = $active | each {|m| if $m.name == $name { {name: $name} | merge $moved } else { $m | select name x y } }
         | positions-normalize $in
+    let own = $placed | where name == $name | first
+    let beside = $placed | where name == $other | first
+    assert (($placed | length) == ($active | length)) $"position: ($active | length) monitors are on, ($placed | length) are placed"
+    assert ($own.x - $beside.x == $moved.x - $target.x) $"position: ($name) slid sideways along ($other)"
+    assert ($own.y - $beside.y == $moved.y - $target.y) $"position: ($name) slid up or down along ($other)"
     let changed = $placed | where {|p| $active | where name == $p.name and x == $p.x and y == $p.y | is-empty }
 
     for p in $changed { geometry-apply ($active | where name == $p.name | first) {position: $"($p.x)x($p.y)"} }
@@ -228,7 +309,8 @@ def "main position" [name: string, relation: string, other: string] {
 }
 
 def scale-check [scale: string]: nothing -> nothing {
-    if $scale !~ '^[0-9]+(\.[0-9]+)?$' { error make {msg: "scale must be a number"} }
+    assert ($SCALES | all { $in =~ $SCALE }) $"scale-check: it refuses one of ($SCALES | str join ', ')"
+    if $scale !~ $SCALE { error make {msg: "scale must be a number"} }
 }
 
 def "main get" [monitor?: string, --json] {
@@ -237,6 +319,8 @@ def "main get" [monitor?: string, --json] {
 
     let monitor = $monitor | default (monitor-default)
     let scale = scale-get $monitor
+    assert (($SCALES | into float) == ($SCALES | into float | sort)) $"get: the scales are not in order: ($SCALES | str join ', ')"
+    assert (($SCALES.0 | into float) == 1) $"get: the bar shows ($SCALES.0) as off, that is no plain scale"
     let shown = $scale | into float | math round --precision 2
 
     status-print (status-record "Monitor scale" $scale --text $"($monitor) ($shown)x" --states $SCALES) $json
@@ -253,9 +337,13 @@ def "main live" [scale: string, monitor?: string] { scale-check $scale; scale-ap
 # the next scale after the one a burst in flight aims at, else after the monitor's own
 def "main toggle" [] {
     let monitor = monitor-default
+    assert (" " not-in $monitor) $"toggle: a press is stored as name and scale, ($monitor) breaks in two"
     let pending = latest-want | default "" | parse "{name} {scale}" | where name == $monitor | get scale.0?
     let current = $pending | default (scale-get $monitor) | into float
-    scale-press $monitor ($SCALES | where ($it | into float) > $current + $SCALE_TOLERANCE | get 0? | default $SCALES.0)
+    let next = $SCALES | where ($it | into float) > $current + $SCALE_TOLERANCE | get 0? | default $SCALES.0
+    assert ($next =~ $SCALE) $"toggle: ($next) is no scale"
+    assert (($next | into float) > $current or $next == $SCALES.0) $"toggle: from ($current) down to ($next), past the smallest"
+    scale-press $monitor $next
 }
 
 # Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout (this session); bare: get

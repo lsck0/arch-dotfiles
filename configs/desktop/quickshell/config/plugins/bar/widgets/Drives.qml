@@ -23,18 +23,29 @@ BarWidget {
   property string actionDevice: ""
   readonly property string busyDevice: actionProc.running ? actionDevice : ""
   property var actionErrors: ({})
-  function actionError(device) { return actionErrors[device] || "" }
+  function actionError(device) {
+    console.assert(typeof device === "string", "actionError: takes a device's path, not", device)
+    console.assert(Util.isPlainObject(actionErrors), "actionError: the errors are no map", actionErrors)
+    return actionErrors[device] || ""
+  }
 
   visible: drives.length > 0
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
-  function refresh() { listProc.run() }
+  function refresh() {
+    console.assert(Util.isList(root.drives), "refresh: the last list is none", root.drives)
+    console.assert(listProc.command.length === 2, "refresh: drives.nu takes one verb", listProc.command)
+    listProc.run()
+  }
 
   // the locked volume whose passphrase line is open, one at a time
   property string unlockDevice: ""
 
   // drives.nu mount|unmount|unlock <volume>, eject <drive>; input goes to its stdin, unlock's passphrase
   function act(verb, device, input) {
+    console.assert(["mount", "unmount", "unlock", "eject"].includes(verb), "act: no verb of drives.nu", verb)
+    console.assert(!!device, "act: no device to", verb)
+    console.assert((input !== undefined) === (verb === "unlock"), "act: only unlock reads a passphrase", verb, device)
     if (actionProc.running) return
     actionDevice = device
     actionErrors = Util.mapWithout(actionErrors, device)
@@ -47,25 +58,37 @@ BarWidget {
   }
 
   function unlock(device, passphrase) {
+    console.assert(!!device, "unlock: no device")
+    console.assert(typeof passphrase === "string", "unlock: the passphrase is no text", device)
     if (passphrase === "") return
     unlockDevice = ""
     act("unlock", device, passphrase)
   }
 
   function openInFileManager(mountpoint) {
+    console.assert(mountpoint !== "", "openInFileManager: a volume that is not mounted")
+    console.assert(mountpoint.startsWith("/"), "openInFileManager: no path", mountpoint)
     closePanel()
     Quickshell.execDetached(["uwsm-app", "--", "xdg-open", mountpoint])
   }
 
-  function volumeTitle(volume) { return volume.label !== "" ? volume.label : volume.name }
+  function volumeTitle(volume) {
+    console.assert(!!volume, "volumeTitle: no volume")
+    console.assert(volume.label !== undefined, "volumeTitle: drives.nu left the label out", volume.name)
+    return volume.label !== "" ? volume.label : volume.name
+  }
 
   function volumeUsage(volume) {
+    console.assert(volume.mountpoint !== undefined, "volumeUsage: drives.nu left the mountpoint out", volume.name)
     if (volume.mountpoint === "" || !volume.fsSizeBytes) return Util.bytes(volume.sizeBytes)
+    console.assert(volume.fsSizeBytes > 0, "volumeUsage: a filesystem of no size", volume.name)
     return Util.bytesOf(volume.usedBytes, volume.fsSizeBytes) + " :: " + Math.round(volume.usedBytes / volume.fsSizeBytes * 100) + "%"
   }
 
   function volumeNote(volume) {
+    console.assert(volume.locked !== undefined, "volumeNote: drives.nu left the lock out", volume.name)
     if (volume.locked) return "locked"
+    console.assert(volume.fstype !== undefined, "volumeNote: drives.nu left the filesystem out", volume.name)
     return volume.fstype + (volume.readOnly ? " :: ro" : "")
   }
 
@@ -204,8 +227,10 @@ BarWidget {
                   onAccepted: submit()
                   Keys.onEscapePressed: { text = ""; root.unlockDevice = "" }
                   function submit() {
+                    console.assert(!!volume.modelData.path, "submit: no device to unlock")
                     root.unlock(volume.modelData.path, text)
                     text = ""
+                    console.assert(text === "", "submit: the passphrase stays in the field")
                   }
                 }
                 DriveButton {

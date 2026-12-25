@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../core/wallust/scripts/editor.nu [editor-roles]
 use ../../core/wallust/scripts/palette.nu [palette-rgb]
@@ -17,6 +18,8 @@ export const meta = {
 const BAT_THEME = "wal"
 
 export def link [cfg: record] {
+    assert ("bat" in $meta.packages.pacman) "devtools: the cache is built by a bat this module does not install"
+
     [
         (shell-aliases devtools)
         (files-into (xdg config asm-lsp) config/.asm-lsp.toml)
@@ -49,10 +52,16 @@ const BAT_SCOPES = [
 ]
 
 def tm-dict [entries: record]: nothing -> string {
+    assert ($entries | is-not-empty) "devtools: an empty dict drops the scope's colour without a word"
+    # bat skips a theme whose plist does not parse
+    assert ($entries | values | all { $in !~ '[<&]' }) $"devtools: a value needs xml escaping: ($entries | to nuon)"
     $entries | items {|k, v| $"<key>($k)</key><string>($v)</string>" } | str join ""
 }
 
 def bat-theme [roles: record]: nothing -> string {
+    let selectors = $BAT_SCOPES | get scope | each { split row ", " } | flatten
+    assert equal ($selectors | uniq) $selectors "devtools: two roles colour one scope"
+    assert equal ($BAT_SCOPES.role | uniq) $BAT_SCOPES.role "devtools: a role has two rows"
     let global = tm-dict {
         background: $roles.bg, foreground: $roles.fg, caret: $roles.fg, selection: $roles.selection
         lineHighlight: $roles.current, gutterForeground: $roles.line_number
@@ -78,6 +87,9 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null { return [] }
     let roles = $p | editor-roles $p.bg
     let file = xdg config bat themes $"($BAT_THEME).tmTheme"
+    assert ($roles.bg =~ '^#[0-9A-Fa-f]{6}$') $"devtools: bat and cppcheck take #rrggbb, not ($roles.bg)"
+    assert ($roles.fg != $roles.bg) $"devtools: text and background are both ($roles.bg)"
+    assert ($roles.current != $roles.bg) $"devtools: the current line in the background's ($roles.bg) does not show"
 
     [
         (file-text $file $"(bat-theme $roles)\n" --generated --then [bat cache --build])

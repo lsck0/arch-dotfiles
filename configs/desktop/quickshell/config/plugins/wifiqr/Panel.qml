@@ -43,6 +43,8 @@ Item {
     Qt.callLater(function() {
       if (root.opened) panel.focusKeys()
     })
+    console.assert(root.password === "", "open: another network's password is still held", root.password.length)
+    console.assert(!root.passwordVisible, "open: the password shows unasked")
   }
 
   function close() {
@@ -57,6 +59,9 @@ Item {
     root.reset()
     root.loading = false
     root.ssid = ""
+    console.assert(root.password === "", "close: the password outlives the panel", root.password.length)
+    console.assert(!root.showingQr, "close: the code outlives the panel", root.qrSize)
+    console.assert(!qrProc.running || root.expectedStop, "close: a stopped run would still show its code")
   }
 
   // drops the shown code and password; a running password read is stopped, its answer ignored
@@ -74,9 +79,12 @@ Item {
     root.password = ""
     root.passwordVisible = false
     root.passwordError = ""
+    console.assert(!pwProc.running || root.pwExpectedStop, "reset: a password still being read would be kept")
+    console.assert(!root.showingQr, "reset: the last code is still shown", root.qrSize)
   }
 
   function generate(requestedIface) {
+    console.assert(requestedIface.charAt(0) !== "-", "generate: the interface reads as a flag", requestedIface)
     if (qrProc.running) {
       pendingShow = true
       pendingIface = requestedIface
@@ -88,6 +96,7 @@ Item {
     }
 
     reset()
+    console.assert(!pendingShow, "generate: an earlier request is still waiting", pendingIface)
     loading = true
     expectedStop = false
 
@@ -96,6 +105,7 @@ Item {
   }
 
   function updateQr(raw) {
+    console.assert(!expectedStop, "updateQr: the output of a stopped run is shown")
     var parsed = WifiQrModel.parseQrOutput(raw)
 
     qrRows = parsed.matrix.rows
@@ -105,9 +115,12 @@ Item {
     if (parsed.meta.iface !== "") iface = parsed.meta.iface
     secured = parsed.meta.security !== "" && parsed.meta.security !== "nopass"
     if (qrSize > 0) error = ""
+    console.assert(qrRows.length === qrSize, "updateQr: a row of the code is missing", qrSize)
+    console.assert(qrRows.every(row => row.length === qrSize), "updateQr: the code is not square", qrSize)
   }
 
   function passwordKey() {
+    console.assert(!root.passwordVisible || root.password !== "", "passwordKey: an empty password shows")
     if (root.showingQr && root.secured) root.togglePassword()
   }
 
@@ -116,6 +129,7 @@ Item {
     if (password !== "") { passwordVisible = true; return }
     if (pwProc.running || !iface) return
 
+    console.assert(secured, "togglePassword: an open network has no password")
     passwordError = ""
     pwExpectedStop = false
     pwProc.command = [Paths.script("network-qr.nu"), "--password", iface]

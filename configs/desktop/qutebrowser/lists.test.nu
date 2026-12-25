@@ -11,6 +11,7 @@ const EARLY_MAX = 10sec
 const LISTS = [adblock-cache.dat blocked-hosts]
 
 def stand-in [bin: path, data: path] {
+    assert (($TIMER_S * 1sec) > $EARLY_MAX) "lists.test: the quit timer ends before the early end is over"
     let write = $LISTS | each {|f| $"echo list > ($data | path join $f)" } | str join "; "
     # the download's second: a fetch that gives up before any list exists returns ahead of it, its lists missing
     $"#!/bin/sh\nmkdir -p ($data)\nsleep 1\n($write)\nexec sleep ($TIMER_S)\n" | save --force ($bin | path join qutebrowser)
@@ -18,6 +19,7 @@ def stand-in [bin: path, data: path] {
 }
 
 def fetch-timed [work: path]: nothing -> duration {
+    assert ($work | path join bin qutebrowser | path exists) "lists.test: no stand-in, the fetch would start the real qutebrowser"
     let start = date now
     with-env {PATH: ($env.PATH | prepend ($work | path join bin)), XDG_DATA_HOME: ($work | path join data)} {
         lists-fetch "7"

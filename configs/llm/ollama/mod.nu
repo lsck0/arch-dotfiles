@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../base/nftables/mod.nu [devtools-guard]
 use scripts/ollama-ensure-models.nu [SMALL LARGE EMBEDDING CODING LONG_CONTEXT LONG_CONTEXT_TOKENS OLLAMA_PORT]
 
@@ -67,12 +68,15 @@ export const options = {
 
 # Whether ollama has the gpu backend for this gpu installed.
 def gpu-backed [gpu: record]: nothing -> bool {
+    # a backend outside the inputs would arrive without a new plan
+    assert ($BACKENDS | values | flatten | all { $in in $BACKEND_INPUTS }) "gpu-backed: a backend's dir is no input of this module"
     $BACKENDS | get --optional $gpu.vendor | default [] | any {|pattern| glob $pattern | is-not-empty }
 }
 
 # Whether link pulls and builds the pinned models, LONG_CONTEXT among them, which needs a gpu ollama can run them on;
 # gpus: a gpu-list the caller already has.
 export def models-pulled [cfg: record, gpus?: table]: nothing -> bool {
+    assert ($VRAM_MIN > $GPU_OVERHEAD_FALLBACK) $"models-pulled: ($VRAM_MIN) leaves no room for a model"
     if not $cfg.pull_models { return false }
     let gpus = if $gpus == null { gpu-list } else { $gpus }
     $gpus | any {|gpu| $gpu.vram >= $VRAM_MIN and (gpu-backed $gpu) }
@@ -80,9 +84,11 @@ export def models-pulled [cfg: record, gpus?: table]: nothing -> bool {
 
 export def link [cfg: record] {
     # the script's own hash too: a changed prune or ensure rule reruns it without a pin bump
+    let digests = [$SMALL.pin $LARGE.pin $EMBEDDING.pin $CODING.pin]
+    assert ($digests | all { $in =~ '^[0-9a-f]{64}$' }) $"link: a pin of ($digests) is no sha256"
     let script = open --raw scripts/ollama-ensure-models.nu | hash sha256
     let keep = if $cfg.prune_unpinned { [] } else { [--keep-unpinned] }
-    let pins = [$SMALL.pin $LARGE.pin $EMBEDDING.pin $CODING.pin $LONG_CONTEXT $LONG_CONTEXT_TOKENS $script ...$keep]
+    let pins = [...$digests $LONG_CONTEXT $LONG_CONTEXT_TOKENS $script ...$keep]
         | str join "\n" | hash sha256 | str substring 0..<12
     let gpus = gpu-list
 
@@ -104,7 +110,9 @@ export def link [cfg: record] {
 }
 
 export def system [cfg: record] {
-    [
+    assert ($OLLAMA_PORT != $BACKEND_PORT) $"system: the proxy would connect to itself on ($BACKEND_PORT)"
+    assert ("restart" not-in $RESTART) "system: a restart of ollama alone cancels its own start"
+    let decls = [
         (devtools-guard ollama $OLLAMA_PORT --backend $BACKEND_PORT --backend-user $BACKEND_USER)
         (unit-file services/ollama-proxy.service --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min, BACKEND_PORT: $BACKEND_PORT})
         (unit-sandbox ollama-proxy.service)
@@ -116,11 +124,19 @@ export def system [cfg: record] {
             --then $RESTART)
         (dropin ollama.service services/keep-alive.conf --values {KEEP_ALIVE_MIN: $cfg.keep_alive_min} --then $RESTART)
     ]
+
+    let files = $decls | decls-flatten | where kind == file and content != null
+    assert ($files | all { $in.content !~ '@[A-Z_]+@' }) "system: a unit keeps a placeholder"
+    assert equal ($files.target | uniq) $files.target "system: two drop-ins share one file"
+    $decls
 }
 
 # Bytes ollama leaves free: what vram_percent leaves of the largest gpu.
 def gpu-overhead [cfg: record]: nothing -> int {
+    assert ($cfg.vram_percent <= 100) $"gpu-overhead: ($cfg.vram_percent) percent of the vram"
     let vram = gpu-list | get vram | append 0b | math max
     let free = if $vram == 0b { $GPU_OVERHEAD_FALLBACK } else { $vram * (100 - $cfg.vram_percent) / 100 }
+    assert ($free >= 0b) $"gpu-overhead: ($free) kept free"
+    assert ($vram == 0b or $free <= $vram) $"gpu-overhead: ($free) kept free of ($vram)"
     $free | into int
 }

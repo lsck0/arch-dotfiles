@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [ghcup-hs-bin]}}
@@ -16,6 +17,8 @@ const TOOLS = [
 export def link [cfg: record] {
     if not ($GHCUP | path exists) { return [] }
     let bin = $env.GHCUP_INSTALL_BASE_PREFIX? | default $nu.home-dir | path join .ghcup bin
+    assert equal ($TOOLS.tool | uniq) $TOOLS.tool "ghcup: a tool is pinned twice, each run would switch it back"
+    assert ($TOOLS.version | all { $in =~ '^\d+(\.\d+)+$' }) $"ghcup: a floating version: ($TOOLS.version | str join ' ')"
 
     [(env-path-append ghcup $bin)] ++ ($TOOLS | each {|t|
         # versioned marker: a version bump has no matching file yet, so the install runs

@@ -43,7 +43,6 @@ const EXCEPTIONS = [
     [mirror/pkgbuilds/lean-tui/PKGBUILD rustup "the nightly current at build time"]
     # pinned another way
     [configs/desktop/hyprland/scripts/plugins.nu clone "cloned, then checked out at the pinned commit"]
-    [configs/core/git/config/aliases.nu clone "the git wrapper: it clones what its caller names"]
 ]
 
 const HEX_PIN = '\b(?:[0-9a-f]{40}|[0-9a-f]{64})\b'
@@ -62,6 +61,7 @@ def line-date [line: string]: nothing -> any { $line | parse --regex $COMMENT_DA
 
 # The lines of text a FLOATING rule flags.
 def floating-find [text: string]: nothing -> table<n: int, rule: string> {
+    assert equal ($FLOATING.rule | uniq) $FLOATING.rule "floating-find: an exception names two rules at once"
     let any = $FLOATING.pattern | str join "|"
     if $text !~ $any { return [] }
     let lines = $text | lines
@@ -121,11 +121,13 @@ def cases-check [] {
         ["mason on a registry tag" "require(\"mason\").setup({\n    registries = { \"github:mason-org/mason-registry@\" .. tag },\n})" []]
     ]
 
+    assert equal ($floating.name | uniq) $floating.name "cases: two floating cases of one name"
     for c in $floating {
         assert equal (floating-find $c.text | get rule) $c.wants $c.name
     }
 
     let commit = "0123456789abcdef0123456789abcdef01234567"
+    assert ($commit =~ $HEX_PIN) $"cases: ($commit) is no pin, so no case tests one"
 
     let pins = [
         [name text wants];
@@ -144,23 +146,38 @@ def cases-check [] {
         ["zeros are no pin" $"const INITIAL = \"('' | fill --character 0 --width 64)\"" []]
     ]
 
+    assert ($FLOATING | all { ($in.unless | is-empty) or $in.rule in [python cargo git-source mason] }) "cases: a rule's escape no case covers"
+    assert equal ($pins.name | uniq) $pins.name "cases: two pin cases of one name"
     for c in $pins {
         assert equal (pins-find $c.text) $c.wants $c.name
     }
 }
 
 def files []: nothing -> table<file: string, text: string, lock: bool> {
-    $SOURCES | each {|g| glob ($REPO | path join $g) --exclude $SKIPPED } | flatten | sort
-    | each {|f| {file: ($f | path relative-to $REPO), text: (open --raw $f | decode utf-8), lock: (($f | path basename) in $LOCKS)} }
+    let found = $SOURCES | each {|g|
+        let matches = glob ($REPO | path join $g) --exclude $SKIPPED
+        assert ($matches | is-not-empty) $"files: ($g) matches nothing, so nothing there is checked"
+        $matches
+    } | flatten | uniq | sort
+
+    $found | each {|f|
+        {file: ($f | path relative-to $REPO), text: (open --raw $f | decode utf-8), lock: (($f | path basename) in $LOCKS)}
+    }
 }
 
-def warn [msg: string]: nothing -> nothing { print --stderr $"pins.test: warn: ($msg)" }
+def warn [msg: string]: nothing -> nothing {
+    assert ($msg !~ "\n") $"warn: gate.nu reads marked lines alone, the rest is lost: ($msg)"
+    print --stderr $"pins.test: warn: ($msg)"
+}
 
 def main [] {
     cases-check
     let files = files
     let sources = $files | where not lock
     let floating = $sources | each {|s| floating-find $s.text | insert file $s.file } | flatten
+    assert ($sources | is-not-empty) "pins: no source file to check"
+    assert ($EXCEPTIONS.rule | all { $in in $FLOATING.rule }) "pins: an exception to no rule"
+    assert ($EXCEPTIONS.file | all {|f| $REPO | path join $f | path exists }) "pins: an exception for a file that is gone"
     let stale = $EXCEPTIONS | where {|e| ($floating | where file == $e.file and rule == $e.rule | is-empty) }
 
     for e in $stale { warn $"($e.file) no longer trips ($e.rule): drop its exception" }
@@ -172,8 +189,13 @@ def main [] {
     let locks = $files | where lock | each {|l|
         {file: $l.file, n: 1, date: ($l.text | parse --regex $UPLOAD_TIME | get date | sort | last 1 | get --optional 0)}
     }
+
+    assert ($locks | is-not-empty) $"pins: no lock file among the sources: ($LOCKS | str join ' ')"
     let pins = ($sources | each {|s| pins-find $s.text | insert file $s.file } | flatten) ++ $locks
     let today = date now
+    assert ($pins | is-not-empty) "pins: not one pin found, the patterns match nothing"
+    let ahead = $pins | where date != null | where {|p| ($p.date | into datetime) > $today + 1day }
+    assert ($ahead | is-empty) $"pins: dated in the future, so never stale: ($ahead | select file n date | to nuon)"
 
     for p in ($pins | where date != null | sort-by date) {
         let age = $today - ($p.date | into datetime)

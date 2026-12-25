@@ -15,13 +15,17 @@ use ../../../scripts/lib/state.nu [text-render]
 use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 def router-consts []: nothing -> record {
-    open --raw $ROUTER | parse --regex '(?m)^const (?<k>[A-Z_]+) = "?(?<v>[^"\n]*)"?$' | transpose --header-row --as-record
+    let consts = open --raw $ROUTER | parse --regex '(?m)^const (?<k>[A-Z_]+) = "?(?<v>[^"\n]*)"?$' | transpose --header-row --as-record
+    assert ([TABLE TRANS_PORT DNS_PORT TUNNEL_MARKS] | all { $in in $consts }) $"tor-router.nu's constants read as ($consts | columns | str join ' ')"
+    $consts
 }
 
 # tor-router.nu's RULESET with its own constants filled in; tor is a uid other than the test's, no homelab
 def ruleset []: nothing -> string {
-    open --raw $ROUTER | parse --regex "(?s)const RULESET = r#'(?<r>.*?)'#" | get 0.r
-    | text-render (router-consts | merge {TOR_UID: ((^id -u | into int) + 1) LAB_DNS: ""})
+    let text = open --raw $ROUTER | parse --regex "(?s)const RULESET = r#'(?<r>.*?)'#" | get 0.r
+        | text-render (router-consts | merge {TOR_UID: ((^id -u | into int) + 1) LAB_DNS: ""})
+    assert ($text !~ '@[A-Z_]+@') "the ruleset keeps a placeholder"
+    $text
 }
 
 # One tcp connect per port and one udp datagram out, then the packets lo received per port and those the uplink sent.
@@ -76,6 +80,8 @@ def main [] {
     let line = {|rule| $text | lines | enumerate | where ($it.item | str trim) == $rule | get 0.index }
     let wg_return = do $line 'oifname "wg0" ip daddr @wg4 return'
     let dns_redirect = do $line $"udp dport 53 redirect to :((router-consts).DNS_PORT)"
+    let trusted_dns = do $line 'oifname @trusted_links ip daddr @lab_dns meta l4proto { tcp, udp } th dport 53 return'
+    assert ($trusted_dns < $dns_redirect) "the lab's dns out a home link goes into tor"
     assert ($wg_return < $dns_redirect) "wg0 dns goes into tor"
 
     $text | save $rules

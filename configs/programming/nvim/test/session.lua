@@ -1,9 +1,15 @@
 -- nvim.test.nu's tier B, run by the started config (-c luafile): its start, every parser, every theme and theme-push,
 -- each a {case, ok, want, got} row in the results file $DOT_TEST_INPUT names
 local input = vim.json.decode(table.concat(vim.fn.readfile(vim.env.DOT_TEST_INPUT), "\n"))
+assert(#input.fixtures > 0, "session: no fixture to open")
+assert(#input.themes > 1, "session: a theme switch needs two themes")
+assert(input.drain_ms > 0, "session: no time to drain in")
+assert(input.push.wait_ms > input.drain_ms, "session: the push is judged after a drain of its own")
 local rows = {}
 
 local function report(case, ok, want, got)
+    assert(type(ok) == "boolean", "report: " .. case .. " is judged by a " .. type(ok))
+    assert(case ~= "", "report: a row without its case")
     table.insert(rows, {
         case = case,
         ok = ok,
@@ -32,24 +38,30 @@ local function drain(case)
 end
 
 local function notes_take()
+    assert(_G.dot_test, "notes_take: the hook did not run before the config")
     local notes = _G.dot_test.notes
     _G.dot_test.notes = {}
+    assert(vim.islist(notes), "notes_take: the hook keeps its notes in order")
     return notes
 end
 
 local function messages_take()
     local output = vim.api.nvim_exec2("messages", { output = true }).output
     vim.cmd("messages clear")
+    local left = vim.api.nvim_exec2("messages", { output = true }).output
+    assert(left == "", "messages_take: a message is taken twice: " .. left)
     return output
 end
 
 local function phase_end(case)
+    assert(case ~= "", "phase_end: names no phase")
     drain(case)
     expect(case .. ": no warning or error notified", {}, notes_take())
     expect(case .. ": no message", "", messages_take())
 end
 
 local function finish()
+    assert(#rows > 0, "finish: nothing was checked")
     vim.fn.writefile({ vim.json.encode(rows) }, input.results)
     vim.cmd("qa!")
 end
@@ -65,6 +77,7 @@ local function checks_run()
         end)
     )
     local lazy_plugins = require("lazy.core.config").plugins
+    assert(next(lazy_plugins) ~= nil, "session: lazy knows no plugin, so none can fail")
     local lazy_plugin = require("lazy.core.plugin")
     local failed = {}
     for name, plugin in pairs(lazy_plugins) do
@@ -83,6 +96,7 @@ local function checks_run()
     for _, fixture in ipairs(input.fixtures) do
         if fixture.highlight then
             local buf = vim.fn.bufnr(fixture.path)
+            assert(buf > 0, "session: the fixture is not open, " .. fixture.path)
             local case = "highlight " .. vim.fs.basename(fixture.path) .. " (" .. vim.bo[buf].filetype .. ")"
             expect(case, true, vim.treesitter.highlighter.active[buf] ~= nil)
         end
@@ -91,11 +105,15 @@ local function checks_run()
     -- :bd natively closes the windows on the buffer, and with only neo-tree left close_if_last_window quits nvim;
     -- typed keys would echo the cmdline to stderr headless, so the abbreviation is asked with that cmdline faked
     local function windows_split()
+        assert(#vim.api.nvim_tabpage_list_wins(0) > 0, "windows_split: a tab without a window")
         return #vim.tbl_filter(function(win)
             return vim.api.nvim_win_get_config(win).relative == ""
         end, vim.api.nvim_tabpage_list_wins(0))
     end
     local function abbreviation_expand(lhs, cmdline)
+        local mapping = vim.fn.maparg(lhs, "c", true, true)
+        assert(mapping.callback, "abbreviation_expand: no abbreviation " .. lhs)
+        assert(mapping.expr == 1, "abbreviation_expand: " .. lhs .. " types what it returns")
         local getcmdtype, getcmdline = vim.fn.getcmdtype, vim.fn.getcmdline
         vim.fn.getcmdtype = function()
             return ":"
@@ -103,8 +121,9 @@ local function checks_run()
         vim.fn.getcmdline = function()
             return cmdline
         end
-        local ok, expanded = pcall(vim.fn.maparg(lhs, "c", true, true).callback)
+        local ok, expanded = pcall(mapping.callback)
         vim.fn.getcmdtype, vim.fn.getcmdline = getcmdtype, getcmdline
+        assert(vim.fn.getcmdtype() == "", "abbreviation_expand: the cmdline is still faked")
         return ok and expanded or tostring(expanded)
     end
     for _, lhs in ipairs({ "bd", "bdelete" }) do
@@ -115,6 +134,7 @@ local function checks_run()
     vim.cmd.enew()
     local closed = vim.api.nvim_get_current_buf()
     local windows = windows_split()
+    assert(windows > 1, "session: one window cannot show that the layout stays")
     vim.cmd("Bdelete")
     drain("bd")
     expect("bd: keeps the windows", windows, windows_split())
@@ -126,6 +146,7 @@ local function checks_run()
     local todo_file = vim.fn.tempname() .. ".md"
     vim.fn.writefile({ "- [ ] task", "", "### heading" }, todo_file)
     vim.cmd.edit(vim.fn.fnameescape(todo_file))
+    assert(vim.bo.filetype == "markdown", "session: the todo file is " .. vim.bo.filetype)
     vim.fn.maparg("<C-Space>", "n", false, true).callback()
     expect("checkbox: toggles", "- [x] task", vim.api.nvim_get_current_line())
     vim.cmd.write()
@@ -152,6 +173,7 @@ local function checks_run()
     -- themes
     -- as a theme switch does: the theme's palette as the wal colors, then the apply theme-push asks for
     for _, theme in ipairs(input.themes) do
+        assert(theme.scheme ~= "", "session: no colorscheme to expect for " .. theme.name)
         vim.fn.writefile(vim.fn.readfile(theme.colors), input.wal_colors)
         _G.dot_test.colorscheme = nil
         require("theme").apply(theme.name)
@@ -165,6 +187,8 @@ end
 -- theme-push from outside, over this session's own server socket in the sandbox runtime dir; nvim answers it only
 -- from its main loop, so the push runs after this script returned and the session quits once it is judged
 local function push_start()
+    assert(vim.v.servername ~= "", "push_start: no socket for the push to reach")
+    assert(input.push.theme ~= input.themes[#input.themes].name, "push_start: the theme is on already")
     vim.fn.writefile({ input.push.theme }, input.push.marker)
     _G.dot_test.colorscheme = nil
     local timer = vim.defer_fn(function()

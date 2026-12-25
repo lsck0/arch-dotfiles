@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib repository.nu) [repository-url repository-name]
 
@@ -7,6 +8,7 @@ const PROJECTS = "projects"
 const COLOR_ERROR = "1"
 
 def popup-fail [message: string]: nothing -> nothing {
+    assert ($message != "") "popup-fail: an empty popup waits for a key"
     ^gum style --foreground $COLOR_ERROR $message
     input ""
     exit 1
@@ -19,9 +21,13 @@ def main []: nothing -> nothing {
 
     let url = repository-url $typed
     if $url == null { popup-fail "need a full URL or user/repo" }
+    assert ($url != null) $"pclone: popup-fail went on without a url for ($typed)"
     let name = repository-name $url
     let dest = $nu.home-dir | path join $PROJECTS $name
     if ($dest | path exists) { popup-fail $"($dest) already exists" }
+
+    assert (not ($dest | path exists)) $"pclone: popup-fail went on over ($dest)"
+    assert (($dest | path dirname) == ($nu.home-dir | path join $PROJECTS)) $"pclone: ($dest) is not directly in ($PROJECTS)"
 
     try {
         ^gum spin --title $"cloning ($name)..." -- git clone --recurse-submodules $url $dest

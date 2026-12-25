@@ -22,6 +22,10 @@ BarWidget {
   implicitWidth: button.implicitWidth
 
   function refreshAllBrightness() {
+    console.assert(Util.isList(root.activeMonitors),
+      "refreshAllBrightness: the monitors are no list", root.activeMonitors)
+    console.assert(root.activeMonitors.length <= root.monitors.length,
+      "refreshAllBrightness: a monitor that is not there", root.activeMonitors.length)
     for (const monitor of root.activeMonitors) {
       const proc = brightnessGetComponent.createObject(root, { monitorName: monitor.name }) as Process
       proc.running = true
@@ -34,18 +38,23 @@ BarWidget {
   property int brightnessApplying: -1
 
   function applyBrightnessAll(pct) {
+    console.assert(isFinite(pct), "applyBrightnessAll: no level", pct)
     pct = Math.max(1, Math.min(100, Math.round(pct)))
     root.brightnessPct = pct
     root.brightnessKnown = true
     root.brightnessPending = brightnessSet.running && pct === root.brightnessApplying ? -1 : pct
+    console.assert(root.brightnessPct >= 1, "applyBrightnessAll: turns the monitors dark", root.brightnessPct)
+    console.assert(root.brightnessPending >= 0 || brightnessSet.running, "applyBrightnessAll: the level is lost", pct)
     root.brightnessFlush()
   }
 
   function brightnessFlush() {
     if (brightnessSet.running || root.brightnessPending < 0)
       return
+    console.assert(root.brightnessPending <= 100, "brightnessFlush: a level past full", root.brightnessPending)
     root.brightnessApplying = root.brightnessPending
     root.brightnessPending = -1
+    console.assert(root.brightnessApplying >= 0, "brightnessFlush: sets no level", root.brightnessApplying)
     const names = root.activeMonitors.map(function (m) { return m.name })
     brightnessSet.command = ["sh", "-c", 'pct="$1"; script="$2"; shift 2; rc=0; for m; do "$script" set "$m" "$pct" || rc=1; done; exit $rc',
       "sh", String(root.brightnessApplying), Paths.script("monitor-brightness.nu")].concat(names)
@@ -82,7 +91,12 @@ BarWidget {
   // a running tool stays in sight with its row
   readonly property bool toolsShown: root.toolsExpanded || (root.shaderActive !== null && root.shaderActive.tool)
 
-  function presetLabel(name) { const p = (root.grading.presets || []).find(p => p.name === name); return p ? String(p.label) : name }
+  function presetLabel(name) {
+    console.assert(!!name, "presetLabel: no preset")
+    console.assert(name !== "off", "presetLabel: off is no look to name")
+    const p = (root.grading.presets || []).find(p => p.name === name)
+    return p ? String(p.label) : name
+  }
 
   // what the bar's glyph marks: night light, a preset other than off and the default, a shader
   readonly property var lookEffects: {
@@ -98,6 +112,10 @@ BarWidget {
   }
 
   function refreshColor() {
+    console.assert(gradingProc.command[0] !== shaderProc.command[0],
+      "refreshColor: reads one of the two twice", gradingProc.command)
+    console.assert(gradingProc.command[1] === shaderProc.command[1],
+      "refreshColor: one of the two would change the look", gradingProc.command)
     gradingProc.run()
     shaderProc.run()
   }
@@ -108,8 +126,20 @@ BarWidget {
     onIdle: root.refreshColor()
   }
 
-  function shaderName(entry) { return String(entry).split(":")[0] }
-  function shaderVariant(entry) { var i = String(entry).indexOf(":"); return i < 0 ? "" : String(entry).substring(i + 1) }
+  function shaderName(entry) {
+    console.assert(typeof entry !== "object" || entry === null,
+      "shaderName: takes a shader's entry, not its row", entry)
+    const name = String(entry).split(":")[0]
+    console.assert(!name.includes(":"), "shaderName: the variant is still on it", name)
+    return name
+  }
+  function shaderVariant(entry) {
+    console.assert(typeof entry !== "object" || entry === null,
+      "shaderVariant: takes a shader's entry, not its row", entry)
+    var i = String(entry).indexOf(":")
+    console.assert(i < String(entry).length, "shaderVariant: reads past the entry", entry)
+    return i < 0 ? "" : String(entry).substring(i + 1)
+  }
 
   JsonProcess {
     id: gradingProc
@@ -128,6 +158,9 @@ BarWidget {
     target: ToggleEvents
 
     function onChanged(script) {
+      console.assert(typeof script === "string", "onChanged: takes a script's file name, not", script)
+      console.assert(root.shaderScript.endsWith("/toggle-shader.nu"),
+        "onChanged: listens for another script than it runs", root.shaderScript)
       if (["toggle-nightlight.nu", "toggle-color-grading.nu", "toggle-shader.nu"].indexOf(script) >= 0) root.refreshColor()
     }
   }
@@ -140,9 +173,16 @@ BarWidget {
     onIdle: monitorsProc.run()
   }
 
-  function monitorRun(args) { monitorQueue.enqueue([root.monitorScript].concat(args)) }
+  function monitorRun(args) {
+    console.assert(Array.isArray(args), "monitorRun: takes arguments, not", args)
+    console.assert(args.every(arg => typeof arg === "string"), "monitorRun: an argument that is no text", args)
+    monitorQueue.enqueue([root.monitorScript].concat(args))
+  }
 
   function setMonitorLayout(name, action) {
+    console.assert(name !== "", "setMonitorLayout: no monitor", action)
+    console.assert(["extend", "off"].includes(action) || action.startsWith("mirror:"),
+      "setMonitorLayout: no layout", name, action)
     if (action.indexOf("mirror:") === 0) root.monitorRun(["layout", name, "mirror", action.substring(7)])
     else root.monitorRun(["layout", name, action])
   }
@@ -150,11 +190,22 @@ BarWidget {
   readonly property var monitorScales: [1, 1.25, 1.5, 1.666667, 2]
 
   // saved like mode and position: set persists the scale hyprland settled on
-  function setMonitorScale(name, scale) { root.monitorRun(["set", String(scale), name]) }
-  function setMonitorMode(name, mode) { root.monitorRun(["mode", name, mode]) }
+  function setMonitorScale(name, scale) {
+    console.assert(name !== "", "setMonitorScale: no monitor", scale)
+    console.assert(monitorScales.includes(scale), "setMonitorScale: no scale on offer", name, scale)
+    root.monitorRun(["set", String(scale), name])
+  }
+  function setMonitorMode(name, mode) {
+    console.assert(name !== "", "setMonitorMode: no monitor", mode)
+    console.assert(mode.includes("@"), "setMonitorMode: a mode without its rate", name, mode)
+    root.monitorRun(["mode", name, mode])
+  }
 
   function setMonitorPosition(name, placement) {
     const parts = placement.split(":")
+    console.assert(monitorRelations.some(relation => relation.value === parts[0]),
+      "setMonitorPosition: no relation", placement)
+    console.assert(parts.length === 2, "setMonitorPosition: no relation:monitor pair", placement)
     root.monitorRun(["position", name, parts[0], parts[1]])
   }
 
@@ -167,33 +218,52 @@ BarWidget {
   function modeParse(entry) {
     const match = /^(\d+)x(\d+)@([\d.]+)Hz$/.exec(String(entry))
     if (!match) return null
+    console.assert(!isNaN(Number(match[1])), "modeParse: no width", entry)
+    console.assert(match.length === 4, "modeParse: wants a width, a height and a rate", entry)
     return { resolution: match[1] + "x" + match[2], area: Number(match[1]) * Number(match[2]), rate: String(Number(match[3])) }
   }
 
   function monitorModes(monitor) {
-    return (monitor.availableModes || []).map(root.modeParse).filter(function (m) { return m !== null })
+    console.assert(!!monitor, "monitorModes: no monitor")
+    const modes = (monitor.availableModes || []).map(root.modeParse).filter(function (m) { return m !== null })
+    console.assert(modes.length <= (monitor.availableModes || []).length,
+      "monitorModes: a mode the monitor does not have", monitor.name)
+    return modes
   }
 
   function monitorResolutions(monitor) {
+    console.assert(!!monitor, "monitorResolutions: no monitor")
     const seen = {}
-    return root.monitorModes(monitor).filter(function (m) {
+    const resolutions = root.monitorModes(monitor).filter(function (m) {
       if (seen[m.resolution]) return false
       seen[m.resolution] = true
       return true
     }).sort(function (a, b) { return b.area - a.area }).map(function (m) { return m.resolution })
+    console.assert(new Set(resolutions).size === resolutions.length,
+      "monitorResolutions: a resolution twice", resolutions)
+    return resolutions
   }
 
   function monitorRates(monitor, resolution) {
+    console.assert(resolution.includes("x"), "monitorRates: no resolution", resolution)
     const rates = []
     for (const m of root.monitorModes(monitor))
       if (m.resolution === resolution && rates.indexOf(m.rate) < 0) rates.push(m.rate)
+    console.assert(new Set(rates).size === rates.length, "monitorRates: a rate twice", rates)
     return rates.sort(function (a, b) { return Number(b) - Number(a) })
   }
 
-  function monitorActive(monitor) { return !monitor.disabled && (!monitor.mirrorOf || monitor.mirrorOf === "none") }
+  function monitorActive(monitor) {
+    console.assert(!!monitor, "monitorActive: no monitor")
+    console.assert(Util.isPlainObject(monitor), "monitorActive: takes a monitor, not its name", monitor)
+    return !monitor.disabled && (!monitor.mirrorOf || monitor.mirrorOf === "none")
+  }
 
   // the layout's logical size, as toggle-monitor-scale.nu places it: mode over scale, axes swapped when turned
   function monitorLogicalSize(monitor) {
+    console.assert(!!monitor, "monitorLogicalSize: no monitor")
+    console.assert(!(monitor.transform > 7),
+      "monitorLogicalSize: no transform wayland has", monitor.name, monitor.transform)
     const w = Math.round(monitor.width / monitor.scale)
     const h = Math.round(monitor.height / monitor.scale)
     return monitor.transform % 2 === 1 ? { w: h, h: w } : { w: w, h: h }
@@ -201,6 +271,9 @@ BarWidget {
 
   // "<relation>:<other>" when the monitor sits exactly where position <relation> <other> would put it
   function monitorPlacement(monitor) {
+    console.assert(!!monitor, "monitorPlacement: no monitor")
+    console.assert(root.monitorRelations.length === 4,
+      "monitorPlacement: reads four relations, and there are", root.monitorRelations.length)
     const size = root.monitorLogicalSize(monitor)
 
     for (const other of root.activeMonitors) {
@@ -216,12 +289,15 @@ BarWidget {
   }
 
   function monitorPlacementOptions(monitor) {
+    console.assert(!!monitor, "monitorPlacementOptions: no monitor")
     const others = root.activeMonitors.filter(function (m) { return m.name !== monitor.name && root.monitorActive(m) })
     const opts = []
     for (const other of others)
       for (const relation of root.monitorRelations)
         opts.push({ value: relation.value + ":" + other.name, label: relation.label, suffix: others.length > 1 ? other.name : "" })
 
+    console.assert(opts.length === others.length * root.monitorRelations.length,
+      "monitorPlacementOptions: a place is left out", monitor.name)
     return opts
   }
 
@@ -261,6 +337,9 @@ BarWidget {
     target: Hyprland
 
     function onRawEvent(event) {
+      console.assert(event.name !== undefined, "onRawEvent: no hyprland event", event)
+      console.assert(monitorsProc.command.includes("all"),
+        "onRawEvent: a disabled monitor would leave the list", monitorsProc.command)
       if (event.name === "monitoradded" || event.name === "monitorremoved") monitorsProc.run()
     }
   }
@@ -540,7 +619,11 @@ BarWidget {
     property ProcessQueue queue: ProcessQueue {
       onRunItem: function (argv) { queueProcess.command = argv; queueProcess.running = true }
     }
-    function enqueue(argv) { queue.enqueue(argv) }
+    function enqueue(argv) {
+      console.assert(Array.isArray(argv), "enqueue: takes a command's arguments, not", argv)
+      console.assert(argv.length > 1, "enqueue: a script without its verb", argv)
+      queue.enqueue(argv)
+    }
     onExited: {
       queue.done()
       if (!queue.running) idle()

@@ -3,6 +3,7 @@
 # TryExec that names no installed program (the spec's rule: a group off this machine keeps its entries)
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join ../scripts/lib/shell.nu) [xdg-path]
 
 const DATA_DIRS_DEFAULT = "/usr/local/share:/usr/share"
@@ -32,10 +33,14 @@ def entry-hidden [file: string, desktops: list<string>]: nothing -> bool {
 }
 
 def main [desktops: string = ""] {
+    assert (not ($desktops | str contains ";")) $"hidden-entries: desktops are separated by colons: ($desktops)"
     let wanted = $desktops | split row ":"
-    $env.XDG_DATA_DIRS? | default --empty $DATA_DIRS_DEFAULT | split row ":"
+    let data_dirs = $env.XDG_DATA_DIRS? | default --empty $DATA_DIRS_DEFAULT | split row ":"
         | prepend (xdg-path data)
         | append (xdg-path state nix profile share)
+    assert (($data_dirs | first) == (xdg-path data)) $"hidden-entries: my own entries no longer win: ($data_dirs | to nuon)"
+
+    let entries = $data_dirs
         | each { path join applications }
         | where { ($in | path expand | path type) == dir }
         | each {|dir|
@@ -45,6 +50,9 @@ def main [desktops: string = ""] {
         }
         | flatten
         | uniq-by id
-        | par-each -k {|e| if (try { entry-hidden $e.file $wanted } catch { false }) { $e.id } }
-        | each { print } | ignore
+    assert ($entries | all {|e| not ($e.id | str contains "/") }) "hidden-entries: an id holds a slash, the launcher joins them by dashes"
+
+    let hidden = $entries | par-each -k {|e| if (try { entry-hidden $e.file $wanted } catch { false }) { $e.id } } | compact
+    assert (($hidden | length) <= ($entries | length)) $"hidden-entries: ($hidden | length) hidden of ($entries | length)"
+    $hidden | each { print $in } | ignore
 }

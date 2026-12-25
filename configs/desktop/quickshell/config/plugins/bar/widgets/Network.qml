@@ -68,11 +68,31 @@ BarWidget {
   property var toggles: ({})
   property real togglesUpdatedMs: 0
   property string togglesError: ""
-  function toggleState(name) { return toggles[name] ? toggles[name].state : "" }
-  function toggleOn(name) { return toggleState(name) === "on" }
-  function toggleError(name) { return toggleState(name) === "error" }
-  function toggleAvailable(name) { return !!toggles[name] && toggles[name].available }
-  function toggleLabel(name, fallback) { return toggles[name] && toggles[name].label ? toggles[name].label : fallback }
+  function toggleState(name) {
+    console.assert(typeof name === "string", "toggleState: takes a toggle's name, not", name)
+    console.assert(!name.startsWith("toggle-"), "toggleState: takes the short name, not the script's", name)
+    return toggles[name] ? toggles[name].state : ""
+  }
+  function toggleOn(name) {
+    console.assert(!name.endsWith(".nu"), "toggleOn: takes the short name, not the script's", name)
+    console.assert(name !== "route", "toggleOn: the route is one of four, never on")
+    return toggleState(name) === "on"
+  }
+  function toggleError(name) {
+    console.assert(typeof name === "string", "toggleError: takes a toggle's name, not", name)
+    console.assert(!name.endsWith(".nu"), "toggleError: takes the short name, not the script's", name)
+    return toggleState(name) === "error"
+  }
+  function toggleAvailable(name) {
+    console.assert(typeof name === "string", "toggleAvailable: takes a toggle's name, not", name)
+    console.assert(!name.includes("/"), "toggleAvailable: takes a name, not a path", name)
+    return !!toggles[name] && toggles[name].available
+  }
+  function toggleLabel(name, fallback) {
+    console.assert(typeof name === "string", "toggleLabel: takes a toggle's name, not", name)
+    console.assert(!!fallback, "toggleLabel: a row without a label until the first read", name)
+    return toggles[name] && toggles[name].label ? toggles[name].label : fallback
+  }
   readonly property var toggleNames: ["route", "vpn", "anonymous-socks", "bluetooth", "wifi", "ethernet", "mobile", "firewall",
     "trust-network", "portal"]
 
@@ -116,7 +136,11 @@ BarWidget {
   readonly property var btDevices: {
     if (!btOn) return []
     var list = btAdapter.devices.values.filter(d => d.connected || d.paired || d.deviceName !== "") // qmllint disable missing-property
-    function rank(d) { return d.connected ? 0 : d.paired ? 1 : 2 }
+    function rank(d) {
+      console.assert(!!d, "rank: no device")
+      console.assert(typeof d.connected === "boolean", "rank: takes a bluetooth device, not", d)
+      return d.connected ? 0 : d.paired ? 1 : 2
+    }
     return list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
   }
 
@@ -131,14 +155,17 @@ BarWidget {
   readonly property bool btScanning: !!btAdapter && btAdapter.discovering
 
   function btScan(on) {
+    console.assert(typeof on === "boolean", "btScan: on is no boolean but", on)
     if (on && btOn && !btScanAdapter) {
       btScanAdapter = btAdapter
+      console.assert(btScanAdapter !== null, "btScan: nobody would stop the scan")
       btAdapter.discovering = true
       btScanStop.restart()
     } else if (!on && btScanAdapter) {
       btScanStop.stop()
       btScanAdapter.discovering = false
       btScanAdapter = null
+      console.assert(!btScanStop.running, "btScan: a stop is due with no scan")
     }
   }
 
@@ -148,13 +175,17 @@ BarWidget {
   property var btFailed: ({})
 
   function btPair(device) {
+    console.assert(!!device, "btPair: no device")
     btFailed = Util.mapWithout(btFailed, device.address)
     if (btPending.indexOf(device) < 0) btPending = btPending.concat([device])
+    console.assert(btPending.includes(device), "btPair: the pairing's end finds no start", device.address)
     device.pair()
   }
 
   function btPairDone(device, ok) {
+    console.assert(typeof ok === "boolean", "btPairDone: ok is no boolean but", ok)
     btPending = btPending.filter(d => d !== device)
+    console.assert(!btPending.includes(device), "btPairDone: still counts as pairing", device.address)
 
     if (!ok) {
       btFailed = Util.mapSet(btFailed, device.address, true)
@@ -185,6 +216,8 @@ BarWidget {
     && (BluetoothAgent.request.type === "pin" || BluetoothAgent.request.type === "passkey")
 
   function btIcon(icon) {
+    console.assert(typeof icon === "string", "btIcon: takes an icon's name, not", icon)
+    console.assert(!icon.includes("/"), "btIcon: takes a name, not a path", icon)
     if (icon.indexOf("headset") >= 0) return "\u{f02ce}"
     if (icon.indexOf("audio") >= 0) return "\u{f02cb}"
     if (icon.indexOf("mouse") >= 0) return "\u{f037d}"
@@ -196,7 +229,11 @@ BarWidget {
     return "\u{f00af}"
   }
 
-  function speedText(kibPerSecond) { return Util.bytes(kibPerSecond * 1024) + "/s" }
+  function speedText(kibPerSecond) {
+    console.assert(typeof kibPerSecond === "number", "speedText: takes a rate, not", kibPerSecond)
+    console.assert(kibPerSecond >= 0, "speedText: a rate below none", kibPerSecond)
+    return Util.bytes(kibPerSecond * 1024) + "/s"
+  }
 
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
@@ -205,15 +242,20 @@ BarWidget {
   property real lastScanMs: 0
 
   function refreshAll() {
+    console.assert(refreshMinAgeMs > rateSampleMs, "refreshAll: a full read as often as a sample", refreshMinAgeMs)
     lastRefreshMs = Date.now()
+    console.assert(lastRefreshMs > 0, "refreshAll: the next opening reads it all again")
     togglesProc.run()
     detailsProc.run()
   }
 
   function refreshWifiList(rescan) {
+    console.assert(typeof rescan === "boolean", "refreshWifiList: rescan is no boolean but", rescan)
     if (wifiScanProc.running) return
     if (rescan) lastScanMs = Date.now()
     wifiScanProc.command = [Paths.barWidget("network-wifi.nu"), "scan"].concat(rescan ? ["--rescan"] : [])
+    console.assert(wifiScanProc.command.length === (rescan ? 3 : 2),
+      "refreshWifiList: rescans when not asked, or the reverse", rescan)
     wifiScanProc.running = true
   }
 
@@ -226,6 +268,8 @@ BarWidget {
     rxHist = []
     txHist = []
     rateLast = null
+    console.assert(!wifiShowAll, "panelOpened: opens unfolded")
+    console.assert(rxHist.length === txHist.length, "panelOpened: one line is ahead of the other", rxHist.length)
     if (now - lastRefreshMs >= refreshMinAgeMs || togglesError !== "") refreshAll()
     else detailsProc.run()
     refreshWifiList(now - lastScanMs >= refreshMinAgeMs)
@@ -233,6 +277,8 @@ BarWidget {
 
   // identity (user@realm) only for a wpa-eap network: the script's second stdin line
   function connectTo(ssid, password, identity) {
+    console.assert(typeof ssid === "string", "connectTo: takes a network's name, not", ssid)
+    console.assert(password !== undefined, "connectTo: an open network passes an empty password", ssid)
     if (connectProc.running) return
     root.connectSsid = ssid
     root.connectError = ""
@@ -246,13 +292,23 @@ BarWidget {
   // started here, not reported back yet: marked "...", presses ignored so it never flips twice; freed after busyMaxMs
   property var busyToggles: ({})
   readonly property int busyMaxMs: 5 * 60 * 1000
-  function toggleBusy(name) { return busyToggles[name] === true }
+  function toggleBusy(name) {
+    console.assert(typeof name === "string", "toggleBusy: takes a toggle's name, not", name)
+    console.assert(Util.isPlainObject(busyToggles), "toggleBusy: the busy ones are no map", busyToggles)
+    return busyToggles[name] === true
+  }
   // Settings' toggle rows show the same while their toggle runs
   readonly property string busyMark: "..."
-  function busyLabel(name, label) { return label + (toggleBusy(name) ? busyMark : "") }
+  function busyLabel(name, label) {
+    console.assert(typeof label === "string", "busyLabel: takes a label, not", label)
+    console.assert(!label.endsWith(busyMark), "busyLabel: the label is marked already", label)
+    return label + (toggleBusy(name) ? busyMark : "")
+  }
 
   // scripts/toggles/toggle-<name>.nu, "toggle" unless a verb and value are given
   function runToggle(name, ...args) {
+    console.assert(!!name, "runToggle: no toggle")
+    console.assert(args.every(arg => typeof arg === "string"), "runToggle: an argument that is no text", name, args)
     if (toggleBusy(name)) return
     busyToggles = Util.mapSet(busyToggles, name, true)
     busyExpiry.restart()
@@ -333,6 +389,8 @@ BarWidget {
 
     function onChanged(script) {
       var name = script.replace(/^toggle-(.*)\.nu$/, "$1")
+      console.assert(!name.startsWith("toggle-"), "onChanged: the script's name is not cut", script)
+      console.assert(name !== "", "onChanged: no toggle", script)
       if (root.toggleBusy(name)) root.busyToggles = Util.mapWithout(root.busyToggles, name)
       if (root.toggleNames.indexOf(name) >= 0) nmMonitor.queue()
     }
@@ -361,7 +419,10 @@ BarWidget {
 
     function onShownChanged() {
       if (!panel.shown) root.btScan(false)
+      console.assert(panel.shown || root.btScanAdapter === null, "onShownChanged: a closed panel goes on scanning")
       BluetoothAgent.viewers += panel.shown ? 1 : -1
+      console.assert(BluetoothAgent.viewers >= 0,
+        "onShownChanged: closed more often than opened", BluetoothAgent.viewers)
     }
   }
 
@@ -375,8 +436,18 @@ BarWidget {
     delegate: Connections {
       required property BluetoothDevice modelData
       target: modelData
-      function onPairedChanged() { if (modelData.paired) root.btPairDone(modelData, true) }
-      function onPairingChanged() { if (!modelData.pairing && !modelData.paired) root.btPairDone(modelData, false) }
+      function onPairedChanged() {
+        console.assert(!!modelData, "onPairedChanged: no device")
+        console.assert(typeof modelData.paired === "boolean",
+          "onPairedChanged: takes a bluetooth device, not", modelData)
+        if (modelData.paired) root.btPairDone(modelData, true)
+      }
+      function onPairingChanged() {
+        console.assert(!!modelData, "onPairingChanged: no device")
+        console.assert(typeof modelData.pairing === "boolean",
+          "onPairingChanged: takes a bluetooth device, not", modelData)
+        if (!modelData.pairing && !modelData.paired) root.btPairDone(modelData, false)
+      }
     }
   }
 
@@ -388,6 +459,7 @@ BarWidget {
   readonly property int netDevTxField: 8
 
   function rateSample(text) {
+    console.assert(typeof text === "string", "rateSample: takes the interface table's text, not", text)
     var prefix = root.details.device + ":"
     var line = text.split("\n").find(l => l.trim().startsWith(prefix))
     if (!line) return
@@ -397,10 +469,13 @@ BarWidget {
     root.rateLast = next
     if (!last || last.device !== next.device || next.ms <= last.ms) return
     var seconds = (next.ms - last.ms) / 1000
+    console.assert(seconds > 0, "rateSample: two samples at once", seconds)
     root.rxRate = Math.max(0, Math.round((next.rx - last.rx) / seconds / 1024))
     root.txRate = Math.max(0, Math.round((next.tx - last.tx) / seconds / 1024))
     root.rxHist = Util.historyPush(root.rxHist, root.rxRate)
     root.txHist = Util.historyPush(root.txHist, root.txRate)
+    console.assert(root.rxHist.length === root.txHist.length,
+      "rateSample: one line is ahead of the other", root.rxHist.length)
   }
 
   FileView {
@@ -540,17 +615,22 @@ BarWidget {
               onActivated: activate()
 
               function submit() {
+                console.assert(wifiNet.modelData.ssid !== undefined, "submit: no network")
                 root.connectTo(wifiNet.modelData.ssid, pwInput.text, idInput.text)
                 netRow.pendingConnect = false
+                console.assert(!netRow.pendingConnect, "submit: the password stays asked for", wifiNet.modelData.ssid)
               }
 
               function activate() {
+                console.assert(wifiNet.modelData.ssid !== undefined, "activate: no network")
                 if (wifiNet.modelData.active) return
                 // open or saved: the profile's own secret; a wrong one fails into connectError, then the field shows
                 if (!wifiNet.modelData.secure || (wifiNet.modelData.known && !netRow.pendingConnect && !netRow.connectFailed)) {
                   root.connectTo(wifiNet.modelData.ssid, "")
                   return
                 }
+                console.assert(wifiNet.modelData.secure,
+                  "activate: asks an open network's password", wifiNet.modelData.ssid)
                 netRow.pendingConnect = !netRow.pendingConnect
                 if (netRow.pendingConnect) Qt.callLater(wifiNet.modelData.enterprise ? idInput.forceActiveFocus : pwInput.forceActiveFocus)
               }
@@ -725,6 +805,8 @@ BarWidget {
             onSecondaryActivated: forget()
 
             function forget() {
+              console.assert(!!modelData, "forget: no device")
+              console.assert(!!root.btAdapter, "forget: a device without an adapter", modelData)
               if (modelData.paired) modelData.forget()
             }
 

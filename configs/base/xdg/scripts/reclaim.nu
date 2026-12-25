@@ -1,4 +1,5 @@
 # base/xdg's dirs moved out of $HOME, shared with dot status, which reports a reclaim waiting for a manual merge.
+use std/assert
 use ../../../../scripts/lib/state.nu [home xdg]
 
 # program: the file that shows the tool is installed; its link waits for it, and meta.inputs re-plans on an install
@@ -63,6 +64,8 @@ export const RECLAIM = [
 ]
 
 export def reclaim-target [r: record]: nothing -> path {
+    assert ($r.target !~ '^[/~]') $"reclaim-target: ($r.target) is not relative to the home"
+    assert (".." not-in ($r.target | path split)) $"reclaim-target: ($r.target) leaves the home"
     # a cache target follows XDG_CACHE_HOME, as app-dirs.conf's npm_config_cache does
     if ($r.target | str starts-with .cache/) {
         xdg cache ($r.target | str replace --regex '^\.cache/' '')
@@ -72,10 +75,15 @@ export def reclaim-target [r: record]: nothing -> path {
 }
 
 export def reclaim-wanted [r: record]: nothing -> bool {
+    # path expand would take a bare name from the current directory
+    assert ($r.program =~ '^(/|~/)') $"reclaim-wanted: ($r.name) waits for ($r.program), which is no absolute path"
     $r.program | path expand | path exists
 }
 
 # The rows home-dirs leaves for a manual merge: both the dir in $HOME and its target exist.
 export def reclaim-conflicts []: nothing -> list<record> {
+    assert equal ($RECLAIM.name | uniq --repeated) [] "reclaim: a dir reclaimed twice"
+    assert equal ($RECLAIM.target | uniq --repeated) [] "reclaim: two dirs share a target"
+    assert ($RECLAIM.name | all { not ($in | str contains "/") }) "reclaim: a name below another dir of the home"
     $RECLAIM | where {|r| (home $r.name | path type) in [dir file] and (reclaim-target $r | path exists) }
 }

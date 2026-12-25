@@ -60,7 +60,7 @@ def main [] {
             let ran = $work | path join ran
             let command = $bin | path join command
             $"#!/bin/sh\ntouch ($ran)\n" | save $command
-            chmod +x $command
+            ^chmod +x $command
 
             let log = $work | path join ip.log
             let down = with-env {STUB_DOWN: "1", STUB_LOG: $log} { ^$RUN $command | complete }

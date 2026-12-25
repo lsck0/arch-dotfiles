@@ -26,6 +26,9 @@ Item {
 
   // phase is the linear timeline; each row eases out of it like the card does (cubic out in, cubic in on the way out)
   function rowOpacity(index) {
+    // a delegate being removed has index -1
+    console.assert(index >= -1, "rowOpacity: no row", index)
+    console.assert(staggerCap * staggerStep < 1, "rowOpacity: the last row starts after the boot's end", staggerStep)
     var start = Math.min(Math.max(0, index), staggerCap) * staggerStep
     var t = Math.max(0, Math.min(1, (phase - start) / (1 - staggerCap * staggerStep)))
     return 1 - Math.pow(1 - t, 3)
@@ -51,6 +54,9 @@ Item {
       typer.stop()
     }
 
+    console.assert(root.typed <= root.title.length, "run: typed past the title", root.title)
+    console.assert(phaseAnim.duration >= progressAnim.duration || !opening,
+      "run: the rows are up before their card", root.title)
     anim.start()
   }
 

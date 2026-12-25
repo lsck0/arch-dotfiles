@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
 # NM dispatcher: every link stays locked down until 70-home-network decided it trusted; the nas follows home only
 
+use std/assert
 use lib/dispatch.nu [
     HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines ipv6-method-set
     lab-env lab-nets link-domains link-physical ok out untrusted-policy
@@ -19,9 +20,11 @@ const NETNS_IFACE = "wg-protonvpn"
 # base/networkmanager's portal_window_s; the fallback is its default
 const PORTAL_FILE = "/etc/NetworkManager/portal-seconds"
 const PORTAL_S = 300
+const PORTAL_S_MAX = 900
 const PORTAL_UNIT = "persona-portal"
 # portal-end's saved link domains, as json
 const PORTAL_DOMAINS_ENV = "PERSONA_PORTAL_DOMAINS"
+const POLICIES = [lockdown-tor firewall-only off]
 const IFNAME = '^[A-Za-z0-9_.-]{1,15}$'
 
 def policy []: nothing -> string {
@@ -29,7 +32,11 @@ def policy []: nothing -> string {
     let policy = if $policy in [firewall-only off] { $policy } else { "lockdown-tor" }
 
     # tor would carry every download of the install through a few slow exits that some hosts refuse; inbound stays shut
-    if $policy == lockdown-tor and ($STAGE_UNIT | path exists) { "firewall-only" } else { $policy }
+    let held = if $policy == lockdown-tor and ($STAGE_UNIT | path exists) { "firewall-only" } else { $policy }
+    assert ($held in $POLICIES) $"policy: no policy ($held)"
+    # the install chain may open egress, never trust a network
+    assert ($held != off or $policy == off) $"policy: ($policy) became off, every network trusted"
+    $held
 }
 
 # The links NM has connected (not operstate: a cable without a profile is up, a modem reads unknown).
@@ -41,6 +48,7 @@ def connected []: nothing -> table<type: string, state: string, dev: string> {
 
 # Whether any link is not trusted, by NM's state.
 def foreign [policy: string]: nothing -> bool {
+    assert ($policy in $POLICIES) $"foreign: no policy ($policy)"
     if $policy == off { return false }
     let links = connected
 
@@ -54,16 +62,15 @@ def foreign [policy: string]: nothing -> bool {
     ($physical | is-empty) or ($physical | any { $in not-in $trusted })
 }
 
-def portal-seconds []: nothing -> int {
-    file-lines $PORTAL_FILE | get --optional 0 | default "" | if $in =~ '^[1-9]\d*$' { $in | into int } else { $PORTAL_S }
-}
-
 def tor-missing []: nothing -> bool {
     not ($TOR | path exists) or not ($TOR_ROUTER | path exists)
 }
 
 # Switches to tor; gone names the tunnel going down, whose link may linger until NM deletes it.
 def tor-on [policy: string, gone: string = ""]: nothing -> nothing {
+    assert ($policy in $POLICIES) $"tor-on: no policy ($policy), a lockdown would stay without tor"
+    # any other name leaves the tunnel going down counted as up, and tor off
+    assert ($gone in ["" $VPN_IFACE $WG_IFACE]) $"tor-on: ($gone) is no tunnel"
     if $policy != lockdown-tor or (tor-missing) or ($VM_GUEST | path exists) { return }
     if ([$VPN_IFACE $WG_IFACE] | any {|t| $t != $gone and (ok ip link show $t) }) { return }
     if (ok systemctl is-active -q tor-router.service) { return }
@@ -73,6 +80,7 @@ def tor-on [policy: string, gone: string = ""]: nothing -> nothing {
 }
 
 def tor-off []: nothing -> nothing {
+    assert ($TOR_MARKER != $LOCKDOWN_MARKER) "tor-off: removing its marker would lift the lockdown's"
     if not ($TOR_MARKER | path exists) { return }
 
     rm --force $TOR_MARKER
@@ -81,6 +89,9 @@ def tor-off []: nothing -> nothing {
 
 # Off under proton or a read netns mark (connmark clobbers wg's fwmark), and locked without tor (fw-egress blocks it).
 def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
+    assert ($policy in $POLICIES) $"portmaster-on: no policy ($policy), portmaster would start in a lockdown"
+    assert ($gone in ["" $VPN_IFACE]) $"portmaster-on: ($gone) is not the tunnel it stays off under"
+    assert ($NETNS_IFACE != $VPN_IFACE) "portmaster-on: the namespace's tunnel has the name of ours"
     let locked = $policy == lockdown-tor and (foreign $policy)
     let mark_read = $locked or (ok systemctl is-active -q tor-router.service)
 
@@ -95,6 +106,9 @@ def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
 
 # A foreign link's dhcp search domains would route those names to its resolver, ahead of the global ~.
 def foreign-dns [iface: string]: nothing -> nothing {
+    # its result is ignored: a refused call would leave dhcp's domains routing to that resolver
+    assert ($iface != "") "foreign-dns: no link"
+    assert ($iface !~ '^-') $"foreign-dns: ($iface) is a flag to resolvectl"
     ok resolvectl domain $iface "" | ignore
     ok resolvectl default-route $iface no | ignore
 }
@@ -102,6 +116,7 @@ def foreign-dns [iface: string]: nothing -> nothing {
 # Portmaster's drop-in goes when it stops; strict dot would strand lab and lan names (no dot on 853). A home link asks
 # only the lab resolver (80-homelab-routes), which serves no dot: opportunistic re-probes it after every grace period.
 def link-tls [iface: string, trusted: bool]: nothing -> string {
+    assert ($iface != "") "link-tls: no link"
     if (ok systemctl is-active -q portmaster.service) { return "no" }
     if not $trusted { return "yes" }
 
@@ -111,14 +126,20 @@ def link-tls [iface: string, trusted: bool]: nothing -> string {
 }
 
 def ipv6-set [dev: string, on: bool]: nothing -> nothing {
+    assert ($dev != "") "ipv6-set: no link"
+    assert ($dev not-in [all default lo]) $"ipv6-set: ($dev) is every link's setting"
+    assert ($dev !~ '[/=\s]') $"ipv6-set: ($dev) names another key"
     ok sysctl -wq $"net.ipv6.conf.($dev).disable_ipv6=(if $on { 0 } else { 1 })" | ignore
 }
 
 def portal-open [iface: string]: nothing -> bool {
+    assert ($iface != "") "portal-open: no link, an open portal would read as closed"
     ok systemctl is-active -q $"($PORTAL_UNIT)-($iface).timer"
 }
 
 def vpn-event [policy: string, action: string]: nothing -> nothing {
+    assert ($VPN_IFACE != $WG_IFACE) "vpn-event: the lab's tunnel would count as the vpn, which routes everything"
+    assert ($policy in $POLICIES) $"vpn-event: no policy ($policy)"
     match $action {
         # as root before the tunnel activates, so toggle-route asks for no portmaster stop of its own
         "pre-up" => { ok systemctl stop portmaster.service | ignore }
@@ -136,6 +157,8 @@ def vpn-event [policy: string, action: string]: nothing -> nothing {
 }
 
 def wg-event [policy: string, action: string]: nothing -> nothing {
+    assert ($WG_IFACE != $NETNS_IFACE) "wg-event: the namespace's tunnel has the lab tunnel's name"
+    assert ($policy in $POLICIES) $"wg-event: no policy ($policy)"
     let lab = lab-env
     let metric = $lab.HOMELAB_UNREACHABLE_METRIC? | default ""
 
@@ -157,8 +180,15 @@ def wg-event [policy: string, action: string]: nothing -> nothing {
 
 # Captive portal mode: its pages live on the foreign network, out of reach of tor and strict dot.
 def portal [iface: string]: nothing -> nothing {
+    # it becomes nft syntax, a unit's name and an argument of the end's own call
+    assert ($iface =~ $IFNAME) $"portal: ($iface) is no link name"
+    assert ($iface not-in [$VPN_IFACE $WG_IFACE $NETNS_IFACE]) $"portal: ($iface) is a tunnel, no foreign network"
+    assert ($PORTAL_DOMAINS_ENV =~ '^[A-Z_]+$') $"portal: systemd-run refuses the variable ($PORTAL_DOMAINS_ENV)"
+    assert ($SELF | path exists) $"portal: ($SELF) is not there to end the window"
+    assert ($PORTAL_S <= $PORTAL_S_MAX) "portal: the fallback is longer than the longest window"
     if $iface in (file-lines $TRUSTED_NETWORK) or (portal-open $iface) { return }
-    let seconds = portal-seconds
+    let seconds = file-lines $PORTAL_FILE | get --optional 0 | default "" | if $in =~ '^[1-9]\d*$' { $in | into int } else { $PORTAL_S }
+    if $seconds > $PORTAL_S_MAX { error make {msg: $"portal: ($PORTAL_FILE) opens the link for ($seconds) s, at most ($PORTAL_S_MAX)"} }
 
     # fw_egress is loaded only under lockdown-tor; strict dot still hides the portal's names without it
     let egress = ok nft list table inet fw_egress
@@ -190,6 +220,9 @@ def portal [iface: string]: nothing -> nothing {
 }
 
 def portal-end [policy: string, iface: string, domains: list<string>]: nothing -> nothing {
+    assert ($iface =~ $IFNAME) $"portal-end: ($iface) is no link name"
+    assert ($policy in $POLICIES) $"portal-end: no policy ($policy)"
+    assert ("" not-in $domains) "portal-end: a blank domain clears the saved ones"
     # gone by its own timeout unless toggle-portal ended the window early
     ok nft delete element inet fw_egress portal $"{ ($iface) }" | ignore
 
@@ -208,6 +241,11 @@ def portal-end [policy: string, iface: string, domains: list<string>]: nothing -
 }
 
 def link-event [policy: string, iface: string, action: string]: nothing -> nothing {
+    # any other policy than the three would stop fw-egress below
+    assert ($policy in $POLICIES) $"link-event: no policy ($policy)"
+    assert ($action in [up down]) $"link-event: ($action) decides nothing about a link"
+    assert ($iface =~ $IFNAME) $"link-event: ($iface) is no link name"
+    assert ($iface not-in [$VPN_IFACE $WG_IFACE]) $"link-event: the tunnel ($iface) judged as a network"
     let uuid = $env.CONNECTION_UUID? | default ""
 
     if $policy != lockdown-tor {
@@ -266,6 +304,7 @@ def link-event [policy: string, iface: string, action: string]: nothing -> nothi
 
 # Tor just became usable: redo only the tor decision; an open portal keeps it off until its end decides.
 def tor-arrived [policy: string]: nothing -> nothing {
+    assert ($PORTAL_UNIT =~ '^[a-z-]+$') $"tor-arrived: ($PORTAL_UNIT) is a pattern of its own, an open portal would go unseen"
     let portals = out systemctl list-units --type timer --state active --plain --no-legend $"($PORTAL_UNIT)-*.timer"
     if ($portals | str trim) != "" or not (foreign $policy) { return }
 
@@ -274,6 +313,8 @@ def tor-arrived [policy: string]: nothing -> nothing {
 }
 
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
+    assert ([$VPN_IFACE $WG_IFACE $NETNS_IFACE] | all { $in =~ $IFNAME }) "persona-dispatcher: a tunnel name no link can have"
+    assert ($TOR_ROUTER != $TOR) "persona-dispatcher: the router's script is tor itself"
     let policy = policy
 
     if $iface == $VPN_IFACE or $env.VPN_IP_IFACE? == $VPN_IFACE { return (vpn-event $policy $action) }

@@ -42,6 +42,8 @@ BarWidget {
   property real unmuteVolume: 1
 
   function setPlayerVolume(v) {
+    console.assert(isFinite(v), "setPlayerVolume: no volume", v)
+    console.assert(v >= 0, "setPlayerVolume: a volume below none", v)
     if (mprisVolume) {
       player.volume = v
       return
@@ -55,6 +57,8 @@ BarWidget {
   }
 
   function togglePlayerMute() {
+    console.assert(volumeAvailable, "togglePlayerMute: the player has no volume to mute", title)
+    console.assert(unmuteVolume > 0, "togglePlayerMute: an unmute would stay silent", unmuteVolume)
     if (mprisVolume) {
       if (player.volume > 0) {
         unmuteVolume = player.volume
@@ -165,6 +169,8 @@ BarWidget {
   function syncPosition() {
     if (!panel.visible) return
     position = player && player.positionSupported ? Math.max(0, player.position) : 0
+    console.assert(length >= 0, "syncPosition: a track of less than no length", length)
+    console.assert(!(position < 0), "syncPosition: a place before the track's start", position)
   }
 
   onPlayerChanged: syncPosition()
@@ -172,8 +178,17 @@ BarWidget {
 
   Connections {
     target: root.player
-    function onPositionChanged() { root.syncPosition() }
-    function onPostTrackChanged() { root.syncPosition() }
+    function onPositionChanged() {
+      console.assert(root.player !== undefined, "onPositionChanged: the player is unread")
+      root.syncPosition()
+      console.assert(!(root.position < 0), "onPositionChanged: a place before the track's start", root.position)
+    }
+    function onPostTrackChanged() {
+      console.assert(root.length >= 0, "onPostTrackChanged: a track of less than no length", root.length)
+      root.syncPosition()
+      console.assert(!panel.visible || root.player !== null || root.position === 0,
+        "onPostTrackChanged: a place in no track", root.position)
+    }
   }
 
   // a change that moves the track's text and art in, the panel's own opening has its boot-in
@@ -196,7 +211,13 @@ BarWidget {
 
       Connections {
         target: root
-        function onTrackKeyChanged() { if (panel.visible) trackIn.restart() }
+        function onTrackKeyChanged() {
+          console.assert(root.trackKey === "" || root.trackKey.split("\n").length >= 3,
+            "onTrackKeyChanged: a part of the key is missing", root.trackKey)
+          console.assert(root.trackKey === "" || root.player !== null,
+            "onTrackKeyChanged: a track without its player", root.trackKey)
+          if (panel.visible) trackIn.restart()
+        }
       }
 
       // a sample only when the bar moves half a pixel or the clock a second, so the fill glides, no rebind per frame
@@ -477,7 +498,11 @@ BarWidget {
     readonly property color headColor: Qt.tint(litColor, Util.alpha(Colors.foreground, headLift))
     readonly property color capColor: Colors.accent2
 
-    function heightFrac(level) { return Math.min(1, Math.pow(Math.max(0, Math.min(1, level / 100)), 0.5) * 1.4) }
+    function heightFrac(level) {
+      console.assert(level !== undefined, "heightFrac: a bar without its level")
+      console.assert(spec.rows > 0, "heightFrac: a spectrum without a row", spec.rows)
+      return Math.min(1, Math.pow(Math.max(0, Math.min(1, level / 100)), 0.5) * 1.4)
+    }
 
     spacing: Math.max(1, Style.spacing.xxs - 1)
     width: cellWidth * Cava.barCount + spacing * (Cava.barCount - 1)

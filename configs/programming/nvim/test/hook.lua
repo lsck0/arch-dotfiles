@@ -3,7 +3,9 @@
 _G.dot_test = { notes = {}, very_lazy = false, colorscheme = nil }
 
 local function notify_wrap(notify)
+    assert(notify, "hook: a plugin set vim.notify to nil")
     return function(msg, level, opts)
+        assert(msg ~= nil, "hook: a notification without a message")
         if (level or vim.log.levels.INFO) >= vim.log.levels.WARN then
             table.insert(_G.dot_test.notes, tostring(msg))
         end
@@ -15,6 +17,7 @@ end
 local notify = notify_wrap(vim.notify)
 rawset(vim, "notify", nil)
 local meta = getmetatable(vim)
+assert(meta, "hook: vim has no metatable to watch notify through")
 local index = meta.__index
 
 meta.__index = function(t, key)

@@ -10,6 +10,8 @@ Translate {
   readonly property int stepMs: Style.motion.slow / 5
 
   function play() {
+    console.assert(root.amplitude > 0, "play: a shake that does not move", root.amplitude)
+    console.assert(!Style.motion.enabled || root.stepMs > 0, "play: a shake of no length", root.stepMs)
     if (Style.motion.enabled) shake.restart()
   }
 

@@ -1,18 +1,26 @@
 local platform = require("platform")
 
+-- mod.nu writes both, so a missing one is a renamed one, which would only drop its keys
+assert(type(platform.apps) == "table", "keybindings: platform.lua names no default apps")
+assert(type(platform.mascots) == "boolean", "keybindings: platform.lua says nothing about the mascots")
+
 local mod = "SUPER"
 -- workspaces 1 to 10 on keys 1 to 0, the WORKSPACE_COUNT that mod.nu splits over the outputs
 local WORKSPACE_COUNT = 10
 
 local function shell_bin(name)
+    assert(name:match("^[%l-]+$"), "keybindings: no command of ~/.local/bin is named " .. name)
     return "~/.local/bin/" .. name
 end
 
 local function hypr_script(name)
+    assert(name:match("^[%l-]+%.nu$"), "keybindings: no script of desktop/hyprland is named " .. name)
     return "$DOTFILES/configs/desktop/hyprland/scripts/" .. name
 end
 
 local function quickshell_cmd(target, fn)
+    assert(target:match("^%l+$"), "keybindings: no ipc target is named " .. target)
+    assert(fn:match("^%a+"), "keybindings: " .. target .. " is called without a function")
     return "quickshell ipc -p ~/.config/quickshell call " .. target .. " " .. fn
 end
 
@@ -26,29 +34,37 @@ end
 
 -- An app gets its own scope in app.slice: out of the compositor's protected cgroup, an oomd candidate on its own.
 local function app(cmd)
+    assert(not cmd:match("^uwsm"), "keybindings: two scopes for " .. cmd)
     return hl.dsp.exec_cmd("uwsm-app -- " .. cmd)
 end
 
 -- base/xdg's first default app of a kind, by desktop entry; none set, false: no bind
 local function default_app(keys, entry, kind)
+    assert(keys:match("^ %+ %l$"), "keybindings: the " .. kind .. "'s key is written ' + <letter>', not " .. keys)
+    assert(entry == nil or entry.name ~= "", "keybindings: the " .. kind .. " shows no name in the keybind list")
     return entry and { mod .. keys, app(entry.desktop), kind .. " (" .. entry.name .. ")" } or false
 end
 
 local function helper(cmd)
+    assert(not cmd:match("^%-"), "keybindings: uwsm-app would take " .. cmd .. " as its own flag")
     return hl.dsp.exec_cmd("uwsm-app -s b -- " .. cmd)
 end
 
 local function media_key(action)
+    assert(action:match("^%l[%l-]*%l$"), "keybindings: no media action is named " .. action)
     return hl.dsp.exec_cmd(shell_bin("qs-media-key") .. " " .. action)
 end
 
 local function screenshot(keys, target, what)
+    local known = target == "region" or target == "output" or target == "window"
+    assert(known, "keybindings: screenshot.nu captures no " .. target)
     local command = hl.dsp.exec_cmd(hypr_script("screenshot.nu") .. " " .. target)
     return { keys, command, "screenshot " .. what .. " to ~/pictures/screenshots and the clipboard" }
 end
 
 -- Obs hotkeys only fire while obs is focused on wayland; timeout covers obs closed.
 local function obs_command(cmd)
+    assert(cmd:match("^%a+$"), "keybindings: " .. cmd .. " would break the json it is put into")
     return hl.dsp.exec_cmd(
         'echo \'{"cmd":"'
             .. cmd
@@ -61,6 +77,8 @@ end
 local LOCKED = { locked = true }
 local LOCKED_REPEATING = { locked = true, repeating = true }
 local NOTES_DIR = 'd="$HOME/sync/notes"; mkdir -p "$d"; '
+
+assert(not NOTES_DIR:find("'"), "keybindings: a single quote ends the sh -c '' the notes keys put NOTES_DIR in")
 
 -- { keys, dispatcher, description, options }, bound in this order, the order the keybind list shows them
 local BINDS = {
@@ -205,11 +223,18 @@ local BINDS = {
 
 -- false entries, a default app that is not installed or mascots while desktop/shimeji is off, bind nothing
 local function bind_all(binds)
-    for _, bind in ipairs(binds) do
+    local bound = {}
+    for i, bind in ipairs(binds) do
         if bind then
+            assert(type(bind[1]) == "string", "keybindings: entry " .. i .. " has no keys")
+            assert(bind[2] ~= nil, "keybindings: " .. bind[1] .. " does nothing")
+            assert(bind[3] and bind[3] ~= "", "keybindings: " .. bind[1] .. " is blank in the keybind list")
+            assert(not bound[bind[1]], "keybindings: " .. bind[1] .. " is bound twice, both would fire")
+            bound[bind[1]] = true
             local options = { description = bind[3] }
 
             for key, value in pairs(bind[4] or {}) do
+                assert(key ~= "description", "keybindings: " .. bind[1] .. " has two descriptions")
                 options[key] = value
             end
 
@@ -231,6 +256,7 @@ hl.config({ binds = { movefocus_cycles_groupfirst = true } })
 
 -- i3 tabs: left/right reorder within the group, then leave it at its edge
 local function move_through_tabs(direction)
+    assert(direction.move:match("^[lrud]$"), "keybindings: no window moves " .. direction.move)
     local window = hl.get_active_window()
     local group = window and window.group
 
@@ -246,6 +272,14 @@ local function move_through_tabs(direction)
 end
 
 for _, direction in ipairs(DIRECTIONS) do
+    assert(
+        direction.focus:sub(1, 1) == direction.move,
+        "keybindings: " .. direction.focus .. " moves " .. direction.move
+    )
+    assert(
+        math.abs(direction.x) + math.abs(direction.y) == 1,
+        "keybindings: " .. direction.focus .. " resizes two edges"
+    )
     for _, key in ipairs(direction.keys) do
         hl.bind(
             mod .. " + " .. key,
@@ -271,6 +305,7 @@ hl.bind(mod .. " + w", hl.dsp.group.toggle(), { description = "tab or untab the 
 hl.bind(mod .. " + c", hl.dsp.group.next(), { description = "next tab" })
 hl.bind(mod .. " + SHIFT + c", hl.dsp.group.prev(), { description = "previous tab" })
 
+assert(WORKSPACE_COUNT <= 10, "keybindings: " .. WORKSPACE_COUNT .. " workspaces on ten number keys")
 for workspace = 1, WORKSPACE_COUNT do
     local key = tostring(workspace % 10)
     hl.bind(
@@ -328,7 +363,12 @@ local PANELS = {
 
 hl.bind(mod .. " + b", hl.dsp.submap("panels"), { description = "bar panel: then a letter (a n s c ...)" })
 hl.define_submap("panels", "reset", function()
+    local taken = {}
     for _, entry in ipairs(PANELS) do
+        assert(entry.key:match("^%l$"), "keybindings: " .. entry.panel .. " opens on one letter, not " .. entry.key)
+        assert(entry.panel:match("^[%l-]+$"), "keybindings: no panel is named " .. entry.panel)
+        assert(not taken[entry.key], "keybindings: two panels on " .. entry.key)
+        taken[entry.key] = true
         for _, keys in ipairs({ entry.key, mod .. " + " .. entry.key }) do
             hl.bind(
                 keys,

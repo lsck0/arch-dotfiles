@@ -33,6 +33,7 @@ def pure-check [] {
         ["../../etc" etc]
         ["luca-notebook" luca-notebook]
         ["a'b;c" a-b-c]
+        ["a..b" a.b]
     ]
     for c in $names { assert equal (name-safe $c.name) $c.want $"name-safe ($c.name)" }
 

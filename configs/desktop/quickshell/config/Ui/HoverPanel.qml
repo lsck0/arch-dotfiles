@@ -157,6 +157,8 @@ PanelWindow {
 
   // reveal scrolls the body until the item clears the edge fades; the first focus on open leaves the body at its top
   function focusItem(item, reveal) {
+    console.assert(!!item, "focusItem: no item", root.moduleName)
+    console.assert(item.forceActiveFocus !== undefined, "focusItem: takes an item, not", item)
     item.forceActiveFocus()
     if (reveal === false || !itemInside(item) || !inner.interactive) return
     var top = item.mapToItem(inner.contentItem, 0, 0).y
@@ -166,7 +168,9 @@ PanelWindow {
   }
 
   function walkFocus(forward, reveal) {
+    console.assert(typeof forward === "boolean", "walkFocus: forward is no boolean but", forward)
     var from = keys.Window.activeFocusItem || keys
+    console.assert(from.nextItemInFocusChain !== undefined, "walkFocus: the focus lies on no item", from)
     var next = from.nextItemInFocusChain(forward)
     if (next && next !== from) focusItem(next, reveal)
   }
@@ -174,16 +178,24 @@ PanelWindow {
   readonly property real scrollStep: Style.space(48)
 
   function scrollBy(dy) {
+    console.assert(isFinite(dy), "scrollBy: no distance", dy)
     inner.contentY = Math.max(0, Math.min(inner.contentHeight - inner.height, inner.contentY + dy))
+    console.assert(inner.contentY <= Math.max(0, inner.contentHeight - inner.height),
+      "scrollBy: scrolled past the end", inner.contentY)
+    console.assert(inner.contentY >= 0, "scrollBy: scrolled above the top", inner.contentY)
   }
 
   function itemHidden(item, forward) {
+    console.assert(itemInside(item), "itemHidden: asked of an item outside the body", root.moduleName)
+    console.assert(typeof forward === "boolean", "itemHidden: forward is no boolean but", forward)
     var top = item.mapToItem(inner.contentItem, 0, 0).y
     return forward ? top + item.height > inner.contentY + inner.height : top < inner.contentY
   }
 
   // j/k past the view's edge, on a wrap or with nothing to focus scroll a step, so rows between controls stay readable
   function moveVertical(forward) {
+    console.assert(typeof forward === "boolean", "moveVertical: forward is no boolean but", forward)
+    console.assert(scrollStep > 0, "moveVertical: a step of nothing", scrollStep)
     var from = keys.Window.activeFocusItem || keys
     var next = from.nextItemInFocusChain(forward)
 
@@ -198,11 +210,17 @@ PanelWindow {
   readonly property int focusChainMax: 512
 
   function itemInside(item) {
+    console.assert(item !== undefined, "itemInside: no item")
     for (let walk = item; walk; walk = walk.parent) if (walk === keys) return item !== keys
     return false
   }
 
-  function itemY(item) { return item.mapToItem(keys, 0, 0).y }
+  function itemY(item) {
+    console.assert(!!item, "itemY: no item")
+    const y = item.mapToItem(keys, 0, 0).y
+    console.assert(isFinite(y), "itemY: an item without a place", y)
+    return y
+  }
 
   function focusChainItems() {
     let items = []
@@ -213,10 +231,14 @@ PanelWindow {
       item = item.nextItemInFocusChain(true)
     }
 
+    console.assert(items.length <= focusChainMax, "focusChainItems: past the walk's limit", items.length)
+    console.assert(!items.includes(keys), "focusChainItems: the key catcher counts as a control")
     return items
   }
 
   function sectionHeaderYs(item, ys) {
+    console.assert(Array.isArray(ys), "sectionHeaderYs: nowhere to collect to", ys)
+    console.assert(item.children !== undefined, "sectionHeaderYs: no item", item)
     for (let i = 0; i < item.children.length; i++) {
       const child = item.children[i]
       if (!child.visible) continue
@@ -228,6 +250,7 @@ PanelWindow {
   }
 
   function sectionJump(forward) {
+    console.assert(typeof forward === "boolean", "sectionJump: forward is no boolean but", forward)
     const headers = sectionHeaderYs(inner, []).sort(function(a, b) { return a - b })
     const items = focusChainItems()
 
@@ -235,8 +258,10 @@ PanelWindow {
     if (headers.length === 0) { walkFocus(forward); return }
 
     function sectionOf(y) {
+      console.assert(isFinite(y), "sectionOf: no place", y)
       let section = 0
       while (section < headers.length && headers[section] <= y) section++
+      console.assert(section <= headers.length, "sectionOf: a section past the last", section)
       return section
     }
 
@@ -245,6 +270,7 @@ PanelWindow {
 
     const sectionCount = headers.length + 1
     const from = sectionOf(itemY(current))
+    console.assert(from < sectionCount, "sectionJump: the focus lies in no section", from, sectionCount)
 
     for (let step = 1; step <= sectionCount; step++) {
       const target = (from + (forward ? step : sectionCount - step)) % sectionCount
@@ -254,6 +280,7 @@ PanelWindow {
         return
       }
     }
+    console.assert(false, "sectionJump: no section holds a control", root.moduleName, sectionCount)
   }
 
   BootIn {

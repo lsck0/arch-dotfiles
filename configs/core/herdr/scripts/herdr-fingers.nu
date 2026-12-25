@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 
 # most specific first: a later match inside an earlier one is dropped
 const PATTERNS = [
@@ -17,6 +18,8 @@ const FZF_ARGS = [
 
 # Pick a url, uuid, ip, path, hash or number from the visible herdr pane onto the clipboard, like tmux-fingers.
 def main []: nothing -> nothing {
+    # every token contains the empty one, so a pattern matching nothing would drop all that follow
+    assert not ($PATTERNS | any { "" =~ $in }) "herdr-fingers: a pattern matches the empty text"
     let pane = $env.HERDR_ACTIVE_PANE_ID? | default ""
     if $pane == "" { error make {msg: "HERDR_ACTIVE_PANE_ID unset: run from a herdr key command"} }
     let text = ^herdr pane read $pane --source visible

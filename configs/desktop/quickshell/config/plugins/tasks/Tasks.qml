@@ -57,9 +57,19 @@ Item {
       .concat(TaskState.lastAction ? [["CTRL+Z", "undo"]] : [])
       .concat([["+", "add"], ["TYPE", "filter"], ["TAB", "notes"], ["ESC", filterText ? "clear" : "close"]])
 
-  function open() { TaskState.panelOpen = true }
-  function close() { TaskState.panelOpen = false }
-  function toggle() { TaskState.panelOpen = !TaskState.panelOpen }
+  function open() {
+    TaskState.panelOpen = true
+    console.assert(root.opened, "open: the panel stays closed")
+  }
+  function close() {
+    TaskState.panelOpen = false
+    console.assert(!root.opened, "close: the panel stays open")
+  }
+  function toggle() {
+    const before = root.opened
+    TaskState.panelOpen = !TaskState.panelOpen
+    console.assert(root.opened !== before, "toggle: the key changed nothing", before)
+  }
 
   onOpenedChanged: {
     if (opened) {
@@ -76,6 +86,7 @@ Item {
   }
 
   function focusView() {
+    console.assert(root.views.includes(root.view), "focusView: no such view", root.view)
     Qt.callLater(function () {
       if (root.view === "notes") notesEdit.forceActiveFocus()
       else if (root.view === "inbox") inboxEdit.forceActiveFocus()
@@ -86,45 +97,67 @@ Item {
 
   // TAB walks the views forward, SHIFT+TAB back
   function cycleView(key) {
+    console.assert(key === Qt.Key_Tab || key === Qt.Key_Backtab, "cycleView: not a key that cycles", key)
+    const before = root.view
     var step = key === Qt.Key_Backtab ? root.views.length - 1 : 1
     root.setView(root.views[(root.views.indexOf(root.view) + step) % root.views.length])
+    console.assert(root.view !== before, "cycleView: the key changed nothing", before)
   }
 
   function setView(name) {
+    console.assert(root.views.includes(name), "setView: no such view", name)
     if (root.view === "notes") NotesState.save()
     root.view = name
     if (name === "inbox") inboxFlick.contentY = Math.max(0, inboxFlick.contentHeight - inboxFlick.height)
     root.focusView()
+    console.assert(name !== "inbox" || inboxFlick.contentY >= 0, "setView: the inbox opens above its first line", inboxFlick.contentY)
   }
 
   onFilteredChanged: {
     var kept = root.selectedUuid ? filtered.findIndex(function (t) { return t.uuid === root.selectedUuid }) : -1
     if (kept >= 0) { root.selectedIndex = kept; return }
     root.selectedIndex = Math.max(0, Math.min(root.selectedIndex, filtered.length - 1))
-    root.selectedUuid = root.selectedTask ? root.selectedTask.uuid : ""
+    // not selectedTask: its binding still holds the old list's task here
+    const task = filtered[root.selectedIndex]
+    root.selectedUuid = task ? task.uuid : ""
+    console.assert(root.selectedIndex < Math.max(1, filtered.length), "onFilteredChanged: past the last task", root.selectedIndex)
+    console.assert(!!task || filtered.length === 0, "onFilteredChanged: the cursor is on no task", root.selectedIndex)
   }
 
   function select(index) {
+    console.assert(Number.isInteger(index), "select: the index is no integer", index)
     if (filtered.length === 0) return
     root.selectedIndex = Math.max(0, Math.min(index, filtered.length - 1))
     root.selectedUuid = filtered[root.selectedIndex].uuid
     taskList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+    console.assert(root.selectedTask !== null, "select: the cursor is on no task", root.selectedIndex)
+    console.assert(root.selectedTask === null || root.selectedTask.uuid === root.selectedUuid,
+      "select: the cursor's task is not the remembered one", root.selectedIndex)
+    console.assert(!!root.selectedUuid, "select: a task without its uuid", root.selectedIndex)
   }
 
   function startInput(mode) {
+    console.assert(["add", "modify", "filter"].includes(mode), "startInput: no such input", mode)
+    console.assert(root.view === "tasks", "startInput: the line is typed into a hidden view", root.view)
+    console.assert(mode !== "modify" || root.selectedTask !== null, "startInput: no task to modify", root.selectedIndex)
     root.modifyTask = mode === "modify" ? root.selectedTask : null
     root.inputMode = mode
     input.text = mode === "filter" ? root.filterText : mode === "modify" ? TaskState.commandText(root.modifyTask) : ""
     input.forceActiveFocus()
+    console.assert(mode !== "modify" || input.text !== "", "startInput: the task's own words are missing", mode)
+    console.assert(mode !== "filter" || input.text === root.filterText, "startInput: the line and the filter differ", input.text.length)
   }
 
   function endInput() {
+    console.assert(root.inputMode !== "", "endInput: no input to end", root.view)
     root.inputMode = ""
     panel.focusKeys()
   }
 
   // typing filters, as in every overlay list; an action on the selected task takes CTRL, so a typed word never acts
   function listKey(event) {
+    console.assert(root.view === "tasks", "listKey: a hidden list takes the key", root.view)
+    console.assert(root.inputMode === "", "listKey: the list takes a key of the open input", root.inputMode)
     var key = event.key
     var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
 
@@ -145,6 +178,8 @@ Item {
   }
 
   function inputKey(key, modifiers) {
+    console.assert(root.inputMode !== "", "inputKey: a key for no input", key)
+    console.assert(root.inputMode !== "modify" || root.modifyTask !== null, "inputKey: no task to modify", key)
     if (Util.isWordDelete(key, modifiers)) {
       input.remove(Util.wordStart(input.text, input.cursorPosition), input.cursorPosition)
       if (root.inputMode === "filter") root.filterText = input.text
@@ -178,6 +213,7 @@ Item {
   }
 
   function known(field) {
+    console.assert(field === "tags" || field === "project", "known: no field to complete from", field)
     var values = []
     for (const task of TaskState.tasks || []) values = values.concat(field === "tags" ? task.tags : [task.project])
     return Array.from(new Set(values.filter(Boolean))).sort()
@@ -198,6 +234,7 @@ Item {
     var head = input.text.slice(0, input.cursorPosition)
     var start = head.search(/\S*$/)
     var word = head.slice(start)
+    console.assert(!/\s/.test(word), "completeInput: more than one word to complete", word.length)
     var value = word.match(/^([+-]|pro(?:ject)?:|due:|sch(?:eduled)?:|wait:|until:|recur:|prio(?:rity)?:)(.*)$/)
 
     if (value) return root.completeValue(start, value[1], value[2])
@@ -206,13 +243,18 @@ Item {
     var field = Util.completion(word, root.fieldKeywords)
     if (field === word) return false
 
+    console.assert(field.indexOf(word) === 0, "completeInput: the completion is of another word", field)
+    console.assert(start <= input.cursorPosition, "completeInput: the word starts behind the cursor", start)
     input.remove(start, input.cursorPosition)
     input.insert(start, field)
+    console.assert(input.text.slice(start, start + field.length) === field, "completeInput: the keyword is not where the word was", field)
     return true
   }
 
   // due/scheduled complete against named dates, recur: against periods; a relative value stays as typed
   function completeValue(start, keyword, partial) {
+    console.assert(/[-+:]$/.test(keyword), "completeValue: no keyword that takes a value", keyword)
+    console.assert(start >= 0, "completeValue: the word starts before the line", start)
     var pool = keyword.length === 1 ? root.known("tags")
       : keyword === "priority:" || keyword === "prio:" ? root.priorities
       : root.dateKeywords.indexOf(keyword) >= 0 ? root.namedDates
@@ -220,10 +262,13 @@ Item {
       : root.known("project")
 
     var done = Util.completion(partial, pool)
+    console.assert(done.indexOf(partial) === 0, "completeValue: the completion is of another value", done.length)
+    console.assert(pool.every(candidate => candidate !== ""), "completeValue: an empty value to complete to", keyword)
     var unique = pool.filter(function (c) { return c.indexOf(done) === 0 }).length === 1
 
     input.remove(start, input.cursorPosition)
     input.insert(start, keyword + done + (unique ? " " : ""))
+    console.assert(input.text.slice(start).indexOf(keyword + done) === 0, "completeValue: the value is not where the word was", keyword)
     return true
   }
 
@@ -231,6 +276,8 @@ Item {
   Connections {
     target: TaskState
     function onInputFailed(op, uuid, text) {
+      console.assert(op === "add" || op === "modify", "onInputFailed: no input line to give back to", op)
+      console.assert(op !== "modify" || !!uuid, "onInputFailed: a failed change of no task", op)
       if (!root.opened || root.view !== "tasks" || (root.inputMode !== "" && input.text !== "")) return
       if (op === "modify") {
         let i = root.filtered.findIndex(function (t) { return t.uuid === uuid })
@@ -239,6 +286,8 @@ Item {
       }
       root.startInput(op)
       input.text = text
+      console.assert(root.inputMode === op, "onInputFailed: the refused line comes back in another input", root.inputMode)
+      console.assert(input.text === text, "onInputFailed: the refused line comes back changed", input.text.length)
     }
   }
 
@@ -246,6 +295,8 @@ Item {
     ? TaskState.lastAction.op + " :: " + TaskState.lastAction.desc : ""
 
   function metaText(task) {
+    console.assert(Util.isList(task.tags), "metaText: a task without its tag list", task.uuid)
+    console.assert(!!task.uuid, "metaText: a task without its uuid")
     var parts = []
 
     if (task.project) parts.push(task.project)
@@ -265,8 +316,16 @@ Item {
   IpcHandler {
     target: "tasks"
     function toggle(): string { root.toggle(); return "ok" }
-    function open(): string { root.open(); return "ok" }
-    function close(): string { root.close(); return "ok" }
+    function open(): string {
+      root.open()
+      console.assert(root.opened, "open: the caller hears ok for a closed panel")
+      return "ok"
+    }
+    function close(): string {
+      root.close()
+      console.assert(!root.opened, "close: the caller hears ok for an open panel")
+      return "ok"
+    }
     // capture.nu and task-sync.service call it after an add from outside the shell
     function refresh(): string { TaskState.refresh(); return "ok" }
   }
@@ -636,6 +695,8 @@ Item {
           clip: true
 
           function ensureVisible(r) {
+            console.assert(r.height > 0, "ensureVisible: a cursor without a height", r.height)
+            console.assert(r.y >= 0, "ensureVisible: a cursor above the text", r.y)
             if (contentY >= r.y) contentY = r.y
             else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
           }
@@ -698,7 +759,11 @@ Item {
           boundsBehavior: Flickable.StopAtBounds
           clip: true
 
-          function scrollBy(dy) { contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy)) }
+          function scrollBy(dy) {
+            console.assert(isFinite(dy), "scrollBy: no distance to scroll", dy)
+            contentY = Math.max(0, Math.min(contentHeight - height, contentY + dy))
+            console.assert(contentY >= 0, "scrollBy: above the first line", contentY)
+          }
 
           TextPane {
             id: inboxEdit

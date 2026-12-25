@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [DOT status-record status-print notify notify-failed state-file state-check toggle-log-err]
 use ../../configs/core/wallust/scripts/wallpaper-list.nu [wallpaper-resolve]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get theme-get]
@@ -7,11 +8,15 @@ use ../../configs/core/wallust/scripts/palette.nu [hex-to-rgb is-light wal-color
 const THEMES = path self ../../themes
 const LAST_FLIP = "theme-mode.nuon"
 const MODES = [dark light]
+const HEX_COLOR = '^#[0-9a-fA-F]{6}$'
 
-def mode-of [hex: string]: nothing -> string { if ($hex | hex-to-rgb | is-light) { "light" } else { "dark" } }
+def mode-of [hex: string]: nothing -> string {
+    assert ($hex =~ $HEX_COLOR) $"mode-of: ($hex) is no colour"
+    if ($hex | hex-to-rgb | is-light) { "light" } else { "dark" }
+}
 
 def themes []: nothing -> table {
-    glob ($THEMES | path join "*.json") | each {|file|
+    let themes = glob ($THEMES | path join "*.json") | each {|file|
         let spec = open $file
         {
             name: ($file | path parse | get stem)
@@ -21,18 +26,34 @@ def themes []: nothing -> table {
             mode: (mode-of $spec.special.background)
         }
     }
+
+    let modes = $themes | select name mode | transpose --as-record --header-row
+    assert ($themes.name | all { "." not-in $in }) "themes: dot theme reads a name with an extension as a wallpaper"
+    assert ($themes | is-not-empty) $"themes: none in ($THEMES)"
+    assert ($themes | all { $in.pair in $themes.name }) $"themes: one pairs with a theme that is gone"
+    assert ($themes | all {|t| ($modes | get $t.pair) != $t.mode }) "themes: a pair of one mode, toggling would not change it"
+    assert ($themes | all { ($in.wallpaper | path basename) == $in.wallpaper }) "themes: a wallpaper is a name, resolved in every wallpaper dir"
+    assert (($modes | values | uniq | sort) == $MODES) "themes: one mode has no theme to go to"
+    $themes
 }
 
 def palette []: nothing -> record {
     let palette = palette-load
     if $palette == null { error make {msg: $"no palette in (wal-colors-file), run dot theme first"} }
+    assert ($palette.light in ["0" "1"]) $"palette: light is ($palette.light), read as dark"
+    assert ($palette.bg =~ $HEX_COLOR) $"palette: the background is ($palette.bg)"
     $palette
 }
 
 def current-mode []: nothing -> string { if (palette).light == "1" { "light" } else { "dark" } }
 
 def distance [a: string, b: string]: nothing -> float {
-    $a | hex-to-rgb | zip ($b | hex-to-rgb) | each { ($in.0 - $in.1) ** 2 } | math sum
+    let from = $a | hex-to-rgb
+    let to = $b | hex-to-rgb
+    assert (($from | length) == ($to | length)) $"distance: ($a) and ($b) are compared in part"
+    let sum = $from | zip $to | each { ($in.0 - $in.1) ** 2 } | math sum
+    assert ($sum <= ($from | length)) $"distance: ($a) to ($b) is ($sum), a channel is not in 0 to 1"
+    $sum
 }
 
 # The theme in effect, for a derived palette the theme of its mode with the nearest background.
@@ -41,12 +62,18 @@ def current-theme [themes: table, palette: string]: nothing -> record {
     if $named != null { return $named }
 
     let bg = (palette).bg
-    $themes | where mode == (mode-of $bg) | sort-by { distance $in.background $bg } | first
+    let candidates = $themes | where mode == (mode-of $bg)
+    assert ($candidates | is-not-empty) $"current-theme: no theme is as light as ($bg)"
+    let nearest = $candidates | sort-by { distance $in.background $bg } | first
+    assert ($nearest.background =~ $HEX_COLOR) $"current-theme: ($nearest.name) has the background ($nearest.background)"
+    $nearest
 }
 
 def target []: nothing -> record {
     let themes = themes
     let from = wallpaper-get
+    assert ($LAST_FLIP | str ends-with ".nuon") $"target: open would hand back ($LAST_FLIP) as text"
+    assert (($MODES | length) == 2) $"target: the other mode is one of ($MODES | str join ', ')"
     let mode = $MODES | where $it != (current-mode) | first
     let palette = theme-get
     let last = try { open (state-file $LAST_FLIP) }
@@ -61,16 +88,23 @@ def target []: nothing -> record {
     if $partner == null { error make {msg: $"($current.name) pairs with ($current.pair), which is no theme"} }
     let wallpaper = wallpaper-resolve $partner.wallpaper
     if $wallpaper == null { error make {msg: $"($partner.name): wallpaper ($partner.wallpaper) not found, secrets locked?"} }
+    assert ($partner.name != $current.name) $"target: ($current.name) is its own pair"
+    assert ($partner.mode != $current.mode) $"target: ($partner.name) is ($partner.mode) like ($current.name)"
+    assert ($wallpaper | str starts-with "/") $"target: ($wallpaper) is resolved against wherever the press came from"
     {mode: $partner.mode, theme: $partner.name, wallpaper: $wallpaper, from: $from, palette: $palette}
 }
 
 def flip []: nothing -> nothing {
+    assert ($DOT | path exists) $"flip: ($DOT) moved"
     try {
         let to = target
+        assert ($to.mode in $MODES) $"flip: to ($to.mode)"
+        assert ($to.wallpaper != "") $"flip: ($to.theme) without a wallpaper, dot theme would pick one"
         ^nu --no-config-file $DOT theme --sync (if $to.theme != "" { $to.theme } else { $to.wallpaper })
 
         if (wallpaper-get) != ($to.wallpaper | path expand) { error make {msg: "a newer switch replaced this one"} }
         {from: $to.from, palette: $to.palette, to: ($to.wallpaper | path expand)} | to nuon | save --force (state-file $LAST_FLIP)
+        assert ((open (state-file $LAST_FLIP)).to == ($to.wallpaper | path expand)) "flip: the way back would not know this flip"
 
         notify "Theme" $"($to.mode | str capitalize)(if $to.theme != '' { $': ($to.theme)' })"
     } catch {|err|
@@ -81,6 +115,7 @@ def flip []: nothing -> nothing {
 }
 
 def "main get" [--json] {
+    assert ($MODES.0 == dark) $"get: the bar shows ($MODES.0) as off"
     let status = try {
         let mode = current-mode
         status-record Theme $mode --text ($mode | str capitalize) --states $MODES
@@ -89,15 +124,26 @@ def "main get" [--json] {
 }
 
 # what toggle would switch to, without switching
-def "main target" [] { target | to json --raw }
+def "main target" [] {
+    let to = target
+    assert ($to.wallpaper != $to.from or $to.theme != "") "main target: a toggle would stay where it is"
+    $to | to json --raw
+}
 
 def "main set" [mode: string] {
     state-check "theme mode" $mode $MODES
     if $mode != (try { current-mode }) { flip }
 }
 
-def "main light" [] { main set light }
-def "main dark" [] { main set dark }
+def "main light" [] {
+    assert ("light" in $MODES) "main light: the mode is gone, its verb is not"
+    main set light
+}
+
+def "main dark" [] {
+    assert ("dark" in $MODES) "main dark: the mode is gone, its verb is not"
+    main set dark
+}
 def "main toggle" [] { flip }
 
 # Theme: get [--json] (dark or light), set <mode> or the mode alone, target (toggle's pick), toggle (bare call).

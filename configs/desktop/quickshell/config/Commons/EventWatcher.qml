@@ -15,6 +15,8 @@ QtObject {
 
   // asks for a fired() as a line would, for a change the monitor does not see
   function queue() {
+    console.assert(command.length > 0, "queue: no command to watch with")
+    console.assert(debounceMs > 0, "queue: every line fires at once, debounce is", debounceMs)
     if (!throttle || !debounceTimer.running) debounceTimer.restart()
   }
 

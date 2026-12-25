@@ -1,5 +1,10 @@
 local platform = require("platform")
 
+-- mod.nu writes every key, so a missing one is a renamed one, which would only turn its feature off
+assert(type(platform.autostart) == "table", "autostart: platform.lua lists no apps")
+assert(type(platform.mascots) == "boolean", "autostart: platform.lua says nothing about the mascots")
+assert(type(platform.cursor.shake) == "boolean", "autostart: platform.lua says nothing about the cursor plugin")
+
 -- through uwsm like every launch; only its own process's first window takes the workspace and float rules
 local function autostart_launch(entry)
     local rules = {}
@@ -32,6 +37,7 @@ local function pending_read()
     for line in f:lines() do
         local i = tonumber(line)
         if i and platform.autostart[i] then
+            assert(#out == 0 or out[#out] < i, "autostart: entry " .. i .. " waits twice, it would start twice")
             table.insert(out, i)
         end
     end
@@ -41,6 +47,11 @@ local function pending_read()
 end
 
 local function pending_write(indexes)
+    for n, i in ipairs(indexes) do
+        assert(i >= 1 and i <= #platform.autostart, "autostart: no entry " .. i .. " to wait")
+        assert(n == 1 or indexes[n - 1] < i, "autostart: entry " .. i .. " written twice or out of order")
+    end
+
     local path = pending_path()
     if not path then
         return
@@ -64,6 +75,7 @@ local function pending_watch()
     if #waiting == 0 then
         return
     end
+    assert(#waiting <= #platform.autostart, "autostart: more entries wait than there are")
 
     -- read again each time: should a reload keep the old state, a second subscription finds the entry gone
     local function release(class)
@@ -75,6 +87,7 @@ local function pending_watch()
                 table.insert(kept, i)
             end
         end
+        assert(#kept <= #waiting, "autostart: a window opening adds a waiting entry")
         waiting = kept
         pending_write(waiting)
     end
@@ -96,7 +109,12 @@ local function pending_watch()
     end)
 end
 
+local started = false
+
 local function autostart()
+    assert(not started, "autostart: a second start would open every app again")
+    started = true
+
     local waiting = {}
     for i, entry in ipairs(platform.autostart) do
         if entry.after then
@@ -152,7 +170,12 @@ hl.on("hyprland.start", function()
     autostart()
 
     -- in the monitors' own firmware: a monitor reset or a new one would undo it
+    -- both asserted last, after the apps are up
     if platform.monitor_speaker_volume then
+        local volume = platform.monitor_speaker_volume
+        assert(volume >= 0, "autostart: a speaker volume of " .. volume)
+        assert(volume <= 100, "autostart: a speaker volume of " .. volume .. ", VCP 0x62 ends at 100")
+        assert(volume % 1 == 0, "autostart: ddcutil sets whole levels, not " .. volume)
         -- the shared ddc lock: ddcutil's own i2c flock does not wait, and a bus lost to the bar drops the monitor
         hl.exec_cmd(
             [[flock "$XDG_RUNTIME_DIR/ddc-i2c.lock" sh -c 'for d in $(ddcutil detect --terse 2>/dev/null |]]
@@ -161,6 +184,11 @@ hl.on("hyprland.start", function()
         )
     end
     if platform.kbd_backlight then
+        assert(type(platform.kbd_backlight) == "string", "autostart: brightnessctl takes a led's name")
+        assert(
+            not platform.kbd_backlight:find("/"),
+            "autostart: " .. platform.kbd_backlight .. " is a path, not a led's name"
+        )
         -- boot only restores the last level (kbd-backlight.conf); the session sets off on battery, else lit
         hl.exec_cmd(
             "grep -qsx Discharging /sys/class/power_supply/BAT*/status && level=0 || level=2; brightnessctl --device="

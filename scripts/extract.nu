@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib usage.nu) [die]
 
@@ -11,6 +12,7 @@ const SEVENZIP_LINK_KEYS = ["Symbolic Link" "Hard Link" "Link"]
 const SEVENZIP_LINK_MODE = '(^|[\s_-])l[r-][w-][xsS-]'
 
 def entries-check [entries: table]: nothing -> nothing {
+    assert ($FILE_MAX <= $TOTAL_MAX) $"entries-check: one file may hold ($FILE_MAX), the whole archive only ($TOTAL_MAX)"
     if ($entries | is-empty) { error make {msg: "archive is empty"} }
 
     let unsafe = $entries | where {|e|
@@ -83,6 +85,7 @@ def main [archive: path, destination?: path]: nothing -> nothing {
     let dest = $root | path join $base
     if ($root | path type) != dir { die --misuse $"not a directory: ($root)" }
     if ($dest | path exists) { die $"destination already exists: ($dest)" }
+    assert (($dest | path dirname) == $root) $"extract: ($dest) is not directly in ($root)"
     let stage = mktemp --directory --tmpdir-path $root .extract.XXXXXX
     try { stage-fill $archive $stage } catch {|err|
         rm --recursive --force $stage

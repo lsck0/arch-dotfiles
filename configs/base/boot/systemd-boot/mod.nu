@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../scripts/boot.nu [ESP CMDLINE BOOT_WATCH MKINITCPIO PRESETS cmdline-words esp-supported hooks-sweep uki-path]
 export use ../scripts/boot.nu [boot-commit]
@@ -24,6 +25,7 @@ export const options = {
 }
 
 export def system [cfg: record] {
+    assert ([$CMDLINE $MKINITCPIO $PRESETS] | all { $in in $BOOT_WATCH }) "systemd-boot: a file it writes is not watched, no image would take it"
     if $env.FORM_FACTOR? == "wsl" or not (esp-supported) { return [] }
 
     [
@@ -38,6 +40,10 @@ export def system [cfg: record] {
 }
 
 export def install [menu_timeout_s: string]: nothing -> nothing {
+    assert ($menu_timeout_s =~ '^\d+$') $"systemd-boot: a menu timeout of ($menu_timeout_s)"
+    let loader = open --raw config/loader.conf | text-render {TIMEOUT: $menu_timeout_s}
+    assert ($loader !~ '@[A-Z_]+@') "systemd-boot: loader.conf keeps a placeholder"
+
     # every run, not only the barrier's: a pacman kernel upgrade rebuilds with the HOOKS line as it stands
     hooks-sweep
 
@@ -69,7 +75,6 @@ export def install [menu_timeout_s: string]: nothing -> nothing {
 
     # save, not install -m: a chmod on the fmask=0077 fat esp fails
     mkdir $"($ESP)/loader"
-    let loader = open --raw config/loader.conf | text-render {TIMEOUT: $menu_timeout_s}
 
     if $loader != (try { open --raw $"($ESP)/loader/loader.conf" } catch { "" }) {
         $loader | save --force $"($ESP)/loader/loader.conf"

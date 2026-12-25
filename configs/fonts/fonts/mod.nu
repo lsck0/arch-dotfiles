@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/font.nu [font-load]
 
 export const meta = {
@@ -43,17 +44,25 @@ const LICENSES = [Cinzel.OFL.txt KodeMono.OFL.txt Tektur.OFL.txt Vollkorn.OFL.tx
 
 export def link [cfg: record] {
     let fonts = xdg data fonts
-    [
+    let families = $FONTS | path parse | get stem | each { str replace --regex '-Italic$' '' } | uniq
+    assert equal ($LICENSES | sort) ($families | each { $"($in).OFL.txt" } | sort) "link: a vendored family without its license"
+    let decls = [
         ($FONTS | each {|f| file-copy $"config/($f)" ($fonts | path join $f) --then [fc-cache -f $fonts] })
         ($LICENSES | each {|f| file-copy $"config/($f)" ($fonts | path join $f) })
         # a drop-in, not fonts.conf: plasma's font settings rewrite that one
         (file-copy config/fonts.conf (xdg config fontconfig conf.d 50-dotfiles.conf))
     ]
+
+    let targets = $decls | decls-flatten | get target
+    assert equal ($targets | uniq --ignore-case) $targets "link: two fonts share one file name"
+    $decls
 }
 
 # The theme's monospace family ahead of 50-dotfiles.conf's list: alias prepends, so the earlier file's family wins.
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
+    assert ($font.mono | is-not-empty) "theme: an empty family would match every font"
+    assert ($font.family | is-not-empty) "theme: an empty family would match every font"
     let escape = {|family| $family | str replace --all "&" "&amp;" | str replace --all "<" "&lt;" }
 
     # strong: fontconfig scores a monospace ui font's genericfamily above a weak alias
@@ -69,10 +78,14 @@ export def theme [cfg: record, wallpaper: string] {
         '</fontconfig>'
     ] | to text
 
+    assert equal ($conf | from xml --allow-dtd | get tag) fontconfig "theme: fontconfig drops a file that is no xml"
     [(file-text (xdg config fontconfig conf.d 49-dotfiles-font.conf) $conf --generated)]
 }
 
 export def system [cfg: record] {
     # a scan rule edits the fonts themselves, so it must reach the cache root builds for /usr/share/fonts
-    [(file-copy config/sarasa-generic.conf /etc/fonts/conf.d/45-dotfiles-sarasa-generic.conf --then [fc-cache --system-only --force])]
+    let decls = [(file-copy config/sarasa-generic.conf /etc/fonts/conf.d/45-dotfiles-sarasa-generic.conf --then [fc-cache --system-only --force])]
+    # fontconfig reads conf.d by name, and the scan rule belongs before 50-user.conf loads the user's lists
+    assert (($decls.0.target | path basename) < "50-") $"system: ($decls.0.target) comes after 50-user.conf"
+    $decls
 }

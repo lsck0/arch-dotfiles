@@ -1,5 +1,6 @@
 # Option resolution: default < detected < platform < profile; root never sees the profile.
 
+use std/assert
 use state.nu [save-atomic]
 
 const SPEC_KEYS = [type default doc label group choices choice_labels ordered pattern min max step apply scope toggle editor]
@@ -31,19 +32,24 @@ const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
 # nan and inf too, so the check names them as no finite number
 const OPTION_FLOAT_TEXT = '^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|^[-+]?inf$|^(?i:nan)$'
 
+const LAYER_SOURCES = [detected platform profile]
 # The options file beside a platform or profile file.
 export def options-file-beside [file: path]: nothing -> path {
+    assert ($file | str ends-with ".nuon") $"options-file-beside: ($file) is no nuon file"
+    assert (not ($file | str ends-with $OPTIONS_SUFFIX)) $"options-file-beside: ($file) is an options file itself"
     let p = $file | path parse
     $p.parent | path join $"($p.stem)($OPTIONS_SUFFIX)"
 }
 
 # A dir's options files, sorted.
 export def options-files [dir: path]: nothing -> list<path> {
+    assert ($dir | str starts-with "/") $"options-files: glob would read ($dir) from the working directory"
     glob ($dir | path join $"*($OPTIONS_SUFFIX)") | sort
 }
 
 # An options file's values, {} for a missing one or one holding nothing but blanks and comments.
 export def options-read [file: path]: nothing -> record {
+    assert ($file | str ends-with "options.nuon") $"options-read: ($file) is no options file"
     if not ($file | path exists) or (open --raw $file | nuon-blank) { {} } else { open $file }
 }
 
@@ -54,11 +60,15 @@ def nuon-blank []: string -> bool {
 
 # The platform or profile file an options file sits beside.
 export def options-owner [file: path]: nothing -> path {
-    $"($file | str substring 0..<(($file | str length) - ($OPTIONS_SUFFIX | str length))).nuon"
+    assert ($file | str ends-with $OPTIONS_SUFFIX) $"options-owner: ($file) does not end in ($OPTIONS_SUFFIX)"
+    let owner = $"($file | str substring 0..<(($file | str length) - ($OPTIONS_SUFFIX | str length))).nuon"
+    assert equal (options-file-beside $owner) $file "options-owner: another file's options"
+    $owner
 }
 
 # A dir's *.nuon files, their options files left out, sorted.
 export def nuon-files-without-options [dir: path]: nothing -> list<path> {
+    assert ($dir | str starts-with "/") $"nuon-files-without-options: glob would read ($dir) from the working directory"
     glob ($dir | path join *.nuon) | where not ($it | str ends-with $OPTIONS_SUFFIX) | sort
 }
 
@@ -97,6 +107,8 @@ export def option-value-parse [spec: record, text: any]: nothing -> any {
 def option-type-ok [type: string, value: any]: nothing -> bool {
     let actual = $value | describe
     let wanted = $type | str trim --right --char "?"
+    assert (not ($wanted | str ends-with "?")) $"option-type-ok: ($type) takes null twice"
+    assert ($wanted != "") "option-type-ok: an option without a type"
     let base = $actual | split row "<" | first
 
     if $type == "any" or $actual == $wanted or $base == $wanted { return true }
@@ -110,6 +122,9 @@ def option-type-ok [type: string, value: any]: nothing -> bool {
 }
 
 def spec-errors [module: record, name: string, spec: record]: nothing -> list<string> {
+    # OPTION_TARGET's key, or dot set could not name it
+    assert ($name =~ '^[a-z][a-z0-9_]*$') $"spec-errors: ($module.id) has an option '($name)'"
+    assert ("type" in $spec) $"spec-errors: ($module.id).($name) has no type"
     let file = $"configs/($module.id)/mod.nu"
     let where = $"($file): option ($name)"
     let cols = $spec | columns
@@ -137,6 +152,9 @@ def spec-errors [module: record, name: string, spec: record]: nothing -> list<st
 
 # Why value is not valid for spec (type, choices, pattern, min, max), each line naming file and option; empty when fine.
 export def option-value-errors [id: string, name: string, spec: record, value: any, file: string]: nothing -> list<string> {
+    assert ($file != "") $"option-value-errors: ($id).($name) from no file"
+    let bounded = $spec.min? != null and $spec.max? != null
+    assert (not $bounded or $spec.min <= $spec.max) $"option-value-errors: ($id).($name) wants ($spec.min?) to ($spec.max?), no value fits"
     let where = $"($file): ($id).($name)"
 
     if not (option-type-ok $spec.type $value) {
@@ -180,6 +198,7 @@ export def option-value-errors [id: string, name: string, spec: record, value: a
 
 # A module's option specs with the implicit enable option and label, group, apply and scope filled in.
 export def options-schema [module: record]: nothing -> record {
+    assert ($OPTION_ENABLE not-in $module.options) $"options-schema: ($module.id) declares ($OPTION_ENABLE), which is dot's"
     let enable = {
         type: bool
         default: $module.selected
@@ -188,6 +207,8 @@ export def options-schema [module: record]: nothing -> record {
         apply: relink
         scope: user
     }
+
+    assert (($module.selected | describe) == "bool") $"options-schema: ($module.id) selected is ($module.selected | to nuon)"
 
     $module.options | insert $OPTION_ENABLE $enable | items {|name, spec|
         let filled = $spec | merge {
@@ -203,23 +224,30 @@ export def options-schema [module: record]: nothing -> record {
 
 # Lands value on option name with its source, or adds its errors; upsert: a module's update verb shadows nushell's.
 def option-land [acc: record, name: string, value: any, source: string, errors: list<string>]: nothing -> record {
+    assert ($source in $LAYER_SOURCES) $"option-land: no layer '($source)'"
     if ($errors | is-not-empty) { return ($acc | upsert errors { append $errors }) }
+    assert ($name in $acc.values) $"option-land: ($name) is no option, and nothing said so"
     $acc | upsert values { upsert $name $value } | upsert sources { upsert $name $source }
 }
 
 # Why a layer may not turn on a module the layer below leaves off: root never reads the profile.
 export def enable-raised [id: string, layer: record]: nothing -> string {
+    assert ($layer.name in $LAYER_SOURCES) $"enable-raised: no layer '($layer.name)'"
     let fix = if $layer.name == "profile" { "the profile only turns a module off" } else { "add its group to the platform's groups" }
     $"($layer.file): ($id).($OPTION_ENABLE) is true where the machine leaves it off; ($fix)"
 }
 
 # An option target as its module and key ({mod, key}), null for a target that names no option key.
 export def option-target-parse [target: string]: nothing -> any {
-    $target | parse --regex $OPTION_TARGET | get --optional 0
+    let parsed = $target | parse --regex $OPTION_TARGET | get --optional 0
+    assert ($parsed == null or $"($parsed.mod?).($parsed.key?)" == $target) $"option-target-parse: ($target) read as ($parsed | to nuon)"
+    $parsed
 }
 
 # The spec of m's option key, checked before value is stored in layer ({name, file}); below: the enable under layer.
 export def option-store-check [m: record, key: string, value: any, default: bool, below: bool, layer: record]: nothing -> record {
+    assert ($layer.name in [platform profile]) $"option-store-check: dot set stores in no layer '($layer.name)'"
+    assert ($layer.file != null) $"option-store-check: ($m.id).($key) goes to no file"
     let spec = options-schema $m | get --optional $key
     if $spec == null { error make {msg: $"($m.id) has no option ($key); dot set ($m.id) lists them"} }
     let bad = if $default { [] } else { option-value-errors $m.id $key $spec $value "dot set" }
@@ -231,14 +259,17 @@ export def option-store-check [m: record, key: string, value: any, default: bool
 
 # Stores value at cell in the options file (absent: an empty record), --remove drops it; written only on a change.
 export def options-file-set [file: path, cell: list<string>, value: any, --remove]: nothing -> nothing {
+    assert ($file | str starts-with "/") $"options-file-set: ($file) depends on the working directory"
     let text = if ($file | path exists) { open --raw $file } else { "{}\n" }
     let updated = $text | options-nuon-set $cell $value --remove=$remove
+    assert ($updated | str ends-with "\n") $"options-file-set: ($file) would end without a newline"
     if $updated != $text { $updated | save-atomic $file }
 }
 
 # Each module's option values and where each came from, plus every error across the layers.
 export def options-resolve [modules: table, platform: record, profile: any, detected: record = {}]: nothing -> record {
     let ids = $modules.id
+    assert (($ids | uniq | length) == ($ids | length)) "options-resolve: a module twice"
 
     let layers = [
         {name: platform, file: ($platform.options_file | default "platform options"), values: $platform.options}
@@ -252,6 +283,7 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
 
     let set_ids = $layers | each { $in.values | columns } | flatten | uniq
     let detected_ids = $detected | columns
+    assert ($detected_ids | all { $in in $ids }) $"options-resolve: detected values of no module in ($detected_ids | str join ' ')"
 
     let rows = $modules | par-each --keep-order {|module|
         if ($module.options | is-empty) and $module.id not-in $set_ids and $module.id not-in $detected_ids {
@@ -302,12 +334,14 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
         {id: $module.id, values: $resolved.values, sources: $resolved.sources, errors: ($spec_errors ++ $resolved.errors)}
     }
 
+    assert equal ($rows | each { $in.id }) $ids "options-resolve: rows of other modules"
     {rows: ($rows | reject errors), errors: ($unknown_modules ++ ($rows | get errors | flatten))}
 }
 
 # Nuon with records and lists one entry per line, never the table form, key order kept; --inline on one line.
 export def options-to-nuon [--indent: int = 0, --inline]: any -> string {
     let value = $in
+    assert ($indent >= 0) $"options-to-nuon: indent ($indent)"
     let pad = "" | fill --width ($indent * $NUON_INDENT)
     let inner = "" | fill --width (($indent + 1) * $NUON_INDENT)
 
@@ -348,6 +382,8 @@ export def options-nuon-set [cell: list<string>, value: any, --remove]: string -
     let text = $in
     let record = if ($text | nuon-blank) { {} } else { $text | from nuon | default {} }
     let wanted = $record | nuon-record-set $cell $value $remove
+    assert ($cell | is-not-empty) "options-nuon-set: no cell to set"
+    assert ($cell | all { $in != "" }) $"options-nuon-set: an empty key in ($cell | to nuon)"
     let chars = $text | split chars
     let spliced = try { nuon-splice $chars (nuon-skip $chars 0) $cell $value $remove | str join } catch { null }
 
@@ -356,11 +392,14 @@ export def options-nuon-set [cell: list<string>, value: any, --remove]: string -
         error make {msg: $"cannot set ($cell | str join '.') without losing the file's comments: edit it by hand"}
     }
 
-    $"($wanted | options-to-nuon)\n"
+    let whole = $"($wanted | options-to-nuon)\n"
+    assert (($whole | from nuon) == $wanted) $"options-nuon-set: the rewritten text reads back as ($whole | from nuon | to nuon)"
+    $whole
 }
 
 def nuon-record-set [cell: list<string>, value: any, remove: bool]: record -> record {
     let record = $in
+    assert ($cell | is-not-empty) "nuon-record-set: no key left"
     let key = $cell.0
 
     if ($cell | length) == 1 {
@@ -376,12 +415,17 @@ def nuon-record-set [cell: list<string>, value: any, remove: bool]: record -> re
 
 # The text of chars from start up to, not including, end.
 def nuon-text [chars: list<string>, start: int, end: int]: nothing -> string {
+    assert ($start >= 0) $"nuon-text: starts at ($start)"
+    assert ($start <= $end) $"nuon-text: ($start) to ($end)"
+    assert ($end <= ($chars | length)) $"nuon-text: to ($end) of ($chars | length)"
     $chars | skip $start | first ($end - $start) | str join
 }
 
 def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any, remove: bool]: nothing -> list<string> {
+    assert ($cell | is-not-empty) "nuon-splice: no key left"
     if ($chars | get $open) != "{" { error make {msg: "no record"} }
     let scan = nuon-entries $chars $open
+    assert ($scan.close > $open) $"nuon-splice: the record at ($open) closes at ($scan.close)"
     let entry = $scan.entries | where key == $cell.0 | get --optional 0
     let span = nuon-text $chars $open ($scan.close + 1)
 
@@ -427,11 +471,14 @@ def nuon-splice [chars: list<string>, open: int, cell: list<string>, value: any,
 }
 
 def nuon-replace [chars: list<string>, start: int, end: int, text: string]: nothing -> list<string> {
+    assert ($start <= $end) $"nuon-replace: ($start) to ($end)"
+    assert ($end <= ($chars | length)) $"nuon-replace: to ($end) of ($chars | length)"
     ($chars | first $start) ++ ($text | split chars) ++ ($chars | skip $end)
 }
 
 # An entry alone on its lines, with its trailing comma or comment; any other is left to the whole rewrite.
 def nuon-entry-remove [chars: list<string>, entry: record]: nothing -> list<string> {
+    assert ($entry.value_end > $entry.key_start) $"nuon-entry-remove: ($entry.key) from ($entry.key_start) to ($entry.value_end)"
     let start = nuon-line-start $chars $entry.key_start
     if ($start + (nuon-indent $chars $entry.key_start)) != $entry.key_start { error make {msg: "entry shares its line"} }
     let rest = $chars | skip $entry.value_end | take while { $in != "\n" } | str join
@@ -440,7 +487,11 @@ def nuon-entry-remove [chars: list<string>, entry: record]: nothing -> list<stri
 }
 
 def nuon-line-start [chars: list<string>, at: int]: nothing -> int {
-    $at - ($chars | first $at | reverse | take while { $in != "\n" } | length)
+    assert ($at >= 0) $"nuon-line-start: at ($at)"
+    assert ($at <= ($chars | length)) $"nuon-line-start: at ($at) of ($chars | length)"
+    let start = $at - ($chars | first $at | reverse | take while { $in != "\n" } | length)
+    assert ($start == 0 or ($chars | get ($start - 1)) == "\n") $"nuon-line-start: ($start) begins no line"
+    $start
 }
 
 def nuon-indent [chars: list<string>, at: int]: nothing -> int {
@@ -450,6 +501,8 @@ def nuon-indent [chars: list<string>, at: int]: nothing -> int {
 # The index of the next char that is no blank, comma or comment.
 def nuon-skip [chars: list<string>, from: int]: nothing -> int {
     let count = $chars | length
+    assert ($from >= 0) $"nuon-skip: from ($from)"
+    assert ($from <= $count) $"nuon-skip: from ($from) of ($count)"
     mut at = $from
 
     while $at < $count {
@@ -465,6 +518,7 @@ def nuon-skip [chars: list<string>, from: int]: nothing -> int {
 def nuon-string-end [chars: list<string>, open: int]: nothing -> int {
     let quote = $chars | get $open
     let count = $chars | length
+    assert ($quote in $NUON_QUOTES) $"nuon-string-end: ($quote) opens no string"
     mut at = $open + 1
     mut end = -1
 
@@ -475,12 +529,14 @@ def nuon-string-end [chars: list<string>, open: int]: nothing -> int {
 
     if $end < 0 { error make {msg: "unterminated string"} }
 
+    assert ($end <= $count) $"nuon-string-end: ends at ($end) of ($count)"
     $end
 }
 
 # The index after the value starting at from: a string, a record or list with its nested ones, or a bare word.
 def nuon-value-end [chars: list<string>, from: int]: nothing -> int {
     let count = $chars | length
+    assert ($from < $count) $"nuon-value-end: no value at ($from) of ($count)"
     let first = $chars | get $from
 
     if $first in $NUON_QUOTES { return (nuon-string-end $chars $from) }
@@ -511,11 +567,13 @@ def nuon-value-end [chars: list<string>, from: int]: nothing -> int {
 
     if $end < 0 { error make {msg: "unclosed record or list"} }
 
+    assert ($end > $from) $"nuon-value-end: the value at ($from) ends at ($end)"
     $end
 }
 
 # The record opening at open: each entry's key and where key and value start and end, and its closing brace.
 def nuon-entries [chars: list<string>, open: int]: nothing -> record {
+    assert (($chars | get $open) == "{") $"nuon-entries: no record opens at ($open)"
     mut at = $open + 1
     mut entries = []
 
@@ -528,6 +586,7 @@ def nuon-entries [chars: list<string>, open: int]: nothing -> record {
             $at + ($chars | skip $at | take while { $in != ":" and not ($in =~ '^\s$') } | length)
         }
 
+        assert ($key_end > $key_start) $"nuon-entries: an empty key at ($key_start)"
         let word = nuon-text $chars $key_start $key_end
         let key = if ($word | str substring 0..0) in $NUON_QUOTES { $word | from nuon } else { $word }
 
@@ -535,6 +594,7 @@ def nuon-entries [chars: list<string>, open: int]: nothing -> record {
         if ($chars | get $at) != ":" { error make {msg: $"no colon after ($word)"} }
         let value_start = nuon-skip $chars ($at + 1)
         let value_end = nuon-value-end $chars $value_start
+        assert ($value_end > $value_start) $"nuon-entries: an empty value at ($value_start)"
 
         $entries = $entries | append {key: $key, key_start: $key_start, value_start: $value_start, value_end: $value_end}
         $at = nuon-skip $chars $value_end

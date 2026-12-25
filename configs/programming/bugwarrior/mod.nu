@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../task/mod.nu [UDA]
 
@@ -15,6 +16,10 @@ const UDA_CACHE = "bugwarrior-uda"
 
 # `bugwarrior uda` starts python on every evaluation: its output kept by the config's hash and the installed version.
 def uda-render [config: path]: nothing -> string {
+    let settings = open $config
+    assert equal ($settings.general.taskrc | path expand) $TASKRC "bugwarrior: its config names another taskrc"
+    (assert ($settings.general.log_file | path expand | str contains $LOG_DIR)
+        $"bugwarrior: it logs to ($settings.general.log_file), not into ($LOG_DIR)")
     let key = $"(open --raw $config | hash sha256) (package-version bugwarrior-git)" | hash sha256
     let dir = xdg cache $UDA_CACHE
     let cached = $dir | path join $"($key).taskrc"
@@ -38,6 +43,8 @@ export def link [cfg: record] {
 
     let dir = $nu.home-dir | path join $CONFIG_DIR
     let log = $nu.home-dir | path join $LOG_DIR
+    assert equal ($UDA | path dirname) $dir "bugwarrior: taskrc includes the UDAs from another dir"
+    assert ($"~/($LOG_DIR)" in $meta.inputs) $"bugwarrior: ($LOG_DIR) appearing never re-plans the UDAs"
 
     [
         (file-copy config/bugwarrior.toml ($dir | path join bugwarrior.toml))

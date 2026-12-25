@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # Every toggle's status record (`get --json`, lib.nu's status-record) as one JSON list, sorted by name.
 
+use std/assert
+
 # not from lib.nu: this one constant would cost its whole parse at every refresh
 const TOGGLES_DIR = path self .
 const OPTIONS_VERB = 'def "main options"'
@@ -10,6 +12,7 @@ const CHILDREN = 4
 # {script, toggle} for each script from one nu that sources each in a scope of its own, toggle null where one raised. A
 # script that does not parse, exits or prints would take the others along: then each runs alone.
 def toggles-get [scripts: list<path>]: nothing -> list<record> {
+    assert ($scripts | is-not-empty) "toggles-get: a child started with nothing to source"
     let calls = $scripts | each {|script|
         let file = $script | to nuon
         $"\(try { with-env {PROCESS_PATH: ($file)} { do { source ($file); main get --json } } | from json } catch { null }\)"
@@ -34,9 +37,14 @@ def main [...names: string, --options] {
         $names | each {|name| $TOGGLES_DIR | path join $"toggle-($name).nu" }
     }
 
+    assert ($scripts | is-not-empty) $"status: no toggle-*.nu in ($TOGGLES_DIR)"
+    assert ($CHILDREN > 0) $"status: ($CHILDREN) children read nothing"
     let shares = $scripts | enumerate | group-by --to-table {|e| $e.index mod $CHILDREN } | each { $in.items.item }
 
-    $shares | par-each {|share| toggles-get $share } | flatten | par-each {|got|
+    let read = $shares | par-each {|share| toggles-get $share } | flatten
+    assert (($read | length) == ($scripts | length)) $"status: asked ($scripts | length) toggles, ($read | length) came back"
+
+    $read | par-each {|got|
         let script = $got.script
         let name = $script | path parse | get stem | str replace --regex '^toggle-' ''
 

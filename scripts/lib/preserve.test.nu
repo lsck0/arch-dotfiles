@@ -46,12 +46,12 @@ def copy-cases [dir: path]: nothing -> nothing {
 def failure-cases [dir: path]: nothing -> nothing {
     let unreadable = $dir | path join unreadable
     "secret" | save $unreadable
-    chmod 000 $unreadable
+    ^chmod 000 $unreadable
     let failed = try { preserve-aside $unreadable --copy; false } catch { true }
     assert $failed "copying an unreadable file counted as preserved"
     let left = preserved-files | where ($it | str contains "unreadable")
     assert equal $left [] "a failed copy left files under preserved/"
-    chmod 600 $unreadable
+    ^chmod 600 $unreadable
 }
 
 def main []: nothing -> nothing {

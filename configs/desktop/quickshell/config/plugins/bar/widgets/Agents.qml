@@ -72,10 +72,13 @@ BarWidget {
     id: sessionResetTimer
 
     function arm() {
+      console.assert(root.sessionResetGraceMs > 0,
+        "arm: would fetch before the window is over", root.sessionResetGraceMs)
       const at = Number(root.usage.u_reset_at) || 0
       stop()
       if (at <= 0) return
       const leftMs = at * 1000 + root.sessionResetGraceMs - Date.now()
+      console.assert(!running, "arm: the last window's timer still runs", leftMs)
 
       // a reset already past at the fetch: that window is over, and fetching again at once would loop on the answer
       if (leftMs <= 0) {

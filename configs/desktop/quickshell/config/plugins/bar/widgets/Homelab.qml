@@ -56,16 +56,28 @@ BarWidget {
   // web links only: the urls come over the network, and xdg-open would hand any other scheme to its handler
   function open(url) {
     if (!/^https?:\/\//.test(String(url))) return
+    console.assert(typeof url === "string", "open: takes a link's text, not", url)
+    console.assert(!url.startsWith("-"), "open: xdg-open reads an option", url)
     Quickshell.execDetached(["uwsm-app", "--", "xdg-open", url])
     root.closePanel()
   }
 
   // a reading the lab did not give is null or left out
-  function known(value) { return value !== null && value !== undefined }
+  function known(value) {
+    console.assert(typeof value !== "function", "known: takes a reading, not what reads it")
+    console.assert(!Array.isArray(value), "known: takes one reading, not", value)
+    return value !== null && value !== undefined
+  }
 
-  function num(value, suffix) { return known(value) ? value + (suffix || "") : "--" }
+  function num(value, suffix) {
+    console.assert(suffix === undefined || typeof suffix === "string", "num: a unit that is no text", suffix)
+    console.assert(typeof value !== "object" || value === null, "num: takes one reading, not", value)
+    return known(value) ? value + (suffix || "") : "--"
+  }
 
   function sizeOf(usedGib, totalGib) {
+    console.assert(typeof usedGib !== "string", "sizeOf: a used size that is text", usedGib)
+    console.assert(typeof totalGib !== "string", "sizeOf: a total size that is text", totalGib)
     return (Number(totalGib) || 0) > 0 ? Util.bytesOf((Number(usedGib) || 0) * Util.bytesPerGib, totalGib * Util.bytesPerGib) : "--"
   }
 
@@ -86,6 +98,9 @@ BarWidget {
   property double clientsMs: 0
 
   function restartStatus() {
+    console.assert(root.clientsMs >= 0, "restartStatus: the clients are older than time", root.clientsMs)
+    console.assert(root.hiddenIntervalS >= root.awayIntervalS,
+      "restartStatus: a closed panel polls too often", root.hiddenIntervalS)
     statusProc.running = false
     var clientsAgeS = Math.round((Date.now() - root.clientsMs) / 1000)
     statusProc.command = [Paths.barWidget("homelab-status.nu")].concat(panel.visible
@@ -129,8 +144,10 @@ BarWidget {
       root.alertsShowAll = false
       root.clientsShowAll = false
       if (root.absent) return
+      console.assert(!root.absent, "onVisibleChanged: polls for a widget that is away", root.error)
       root.restartStatus()
       if (!panel.visible) return
+      console.assert(panel.visible, "onVisibleChanged: reads the vpn for a closed panel")
       vpnProc.run()
       trustProc.run()
     }
@@ -163,6 +180,9 @@ BarWidget {
     target: ToggleEvents
 
     function onChanged(script) {
+      console.assert(typeof script === "string", "onChanged: takes a script's file name, not", script)
+      console.assert(vpnProc.command[0].endsWith("/toggle-vpn.nu"),
+        "onChanged: listens for another script than it reads", vpnProc.command)
       if (script !== "toggle-vpn.nu") return
       // wg0 came or went: the closed panel's next poll may be minutes off
       if (root.error !== "source") root.restartStatus()

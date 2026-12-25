@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # dot plan, apply, status and set apart from the whole CLI: closure calls cost per command parsed; help is in dot-cli.nu.
 
+use std/assert
 const REPO = path self ../..
 use log.nu *
 use cli.nu [build guarded flag rows-out argv-words]
@@ -28,20 +29,52 @@ def main []: nothing -> nothing { help main }
 
 # What a module waits for, a group it waits for whole as <group>/*: base alone is some thirty ids on every row.
 def after-short [after: list<string>, groups: table]: nothing -> list<string> {
+    assert ($groups | all { $in.ids | is-not-empty }) $"after-short: an empty group reads as waited for whole: ($groups | to nuon)"
     let whole = $groups | where {|g| $g.ids | all { $in in $after } }
-    ($whole | each { $"($in.group)/*" }) ++ ($after | where $it not-in ($whole.ids | flatten))
+    let short = ($whole | each { $"($in.group)/*" }) ++ ($after | where $it not-in ($whole.ids | flatten))
+    assert (($short | length) <= ($after | length)) $"after-short: ($short | length) entries for ($after | length) modules"
+    $short
 }
 
 # What dot plan reports of a layer's undeclared packages: pacman for system, flatpak and nix for user.
 def packages-report [ctx: record]: nothing -> record {
+    assert ($ctx.layer in [system user]) $"packages-report: no layer '($ctx.layer)'"
     let declared = with-env {DOT_LAYER: $ctx.layer} { modules-packages $ctx.modules $ctx.platform }
 
     if $ctx.layer == "system" {
-        {layer: system, remove: (packages-convergence $declared.pacman $ctx.platform.packages_keep).remove}
+        let remove = (packages-convergence $declared.pacman $ctx.platform.packages_keep).remove
+        assert ($remove | all { $in not-in $declared.pacman }) $"packages-report: a declared package would go: ($remove | str join ' ')"
+        {layer: system, remove: $remove}
     } else if ($declared.incomplete | is-not-empty) {
         {layer: user, incomplete: $declared.incomplete, undeclared: null}
     } else {
         {layer: user, incomplete: [], undeclared: (user-packages-undeclared $declared $ctx.platform)}
+    }
+}
+
+# The flatpak and nix apps no module declares, from packages-report's user half.
+def undeclared-print [user: record]: nothing -> nothing {
+    if ($user.incomplete | is-not-empty) {
+        print $"flatpak and nix: dot apply --packages removes none, these modules declare none: ($user.incomplete | str join ' ')"
+        return
+    }
+
+    let undeclared = $user.undeclared
+    assert ($undeclared != null) "undeclared-print: every module declared its packages, but nothing was compared"
+
+    for kind in [flatpak nix] {
+        let diff = $undeclared | get $kind
+        assert ($diff.dropped | all { $in not-in $diff.by_hand }) $"undeclared-print: ($kind) app both dropped and by hand"
+
+        if ($diff.dropped | is-not-empty) {
+            print $"($kind), declared by no module any more: ($diff.dropped | str join ' ')"
+            print "  dot apply --packages removes them after a yes"
+        }
+
+        if ($diff.by_hand | is-not-empty) {
+            print $"($kind), installed by hand, declared by no module \(($diff.by_hand | length)\): ($diff.by_hand | str join ' ')"
+            print $"  dot apply --packages removes them after a yes, ($kind)_keep in the platform spares them"
+        }
     }
 }
 
@@ -78,6 +111,8 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         let waiting = pending-read
         # once for both layers: after an edit it rereads every module
         let found = modules-discover $REPO (platform-load $REPO).groups
+        assert ($found | is-not-empty) $"dot plan: no module under ($REPO)"
+        assert ($PLAN_OTHER_TAG != $PLAN_OWN_TAG) "dot plan: one tag for both package reports, a job could answer for the other"
         # the package reports need nothing the plan decides, so both run in jobs beside it
         let other = if $system { "user" } else { "system" }
 
@@ -110,6 +145,7 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         }
 
         let extra = do $report (if $system { $PLAN_OWN_TAG } else { $PLAN_OTHER_TAG })
+        assert ($extra.layer == "system") $"dot plan: the ($extra.layer) layer's report read as pacman's"
 
         if ($extra.remove | is-not-empty) {
             print $"installed, declared by no module \(($extra.remove | length)\): ($extra.remove | str join ' ')"
@@ -117,26 +153,8 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         }
 
         let user = do $report (if $system { $PLAN_OTHER_TAG } else { $PLAN_OWN_TAG })
-
-        if ($user.incomplete | is-not-empty) {
-            print $"flatpak and nix: dot apply --packages removes none, these modules declare none: ($user.incomplete | str join ' ')"
-            return $failed
-        }
-
-        let undeclared = $user.undeclared
-
-        for kind in [flatpak nix] {
-            let diff = $undeclared | get $kind
-            if ($diff.dropped | is-not-empty) {
-                print $"($kind), declared by no module any more: ($diff.dropped | str join ' ')"
-                print "  dot apply --packages removes them after a yes"
-            }
-
-            if ($diff.by_hand | is-not-empty) {
-                print $"($kind), installed by hand, declared by no module \(($diff.by_hand | length)\): ($diff.by_hand | str join ' ')"
-                print $"  dot apply --packages removes them after a yes, ($kind)_keep in the platform spares them"
-            }
-        }
+        assert ($user.layer == "user") $"dot plan: the ($user.layer) layer's report read as flatpak's and nix's"
+        undeclared-print $user
 
         $failed
     }
@@ -152,6 +170,8 @@ def "main apply" [...mods: string, --user, --system, --packages, --force, --yes,
     if $no_system { $env.DOT_SYSTEM = "skip" }
     user-locked
     let one = if $user and $system { "" } else if $user or ($mods | is-not-empty) { "user" } else if $system { "system" } else { "" }
+    assert ($one in ["" user system]) $"dot apply: no layer '($one)'"
+    assert (($mods | is-empty) or $one == "user") $"dot apply: ($mods | str join ' ') would run layer '($one)'"
 
     if $packages {
         log-tee-pipeline install ([apply --packages] ++ (flag user ($one == "user")) ++ (flag yes $yes) ++ (flag force $force))
@@ -193,10 +213,12 @@ def status-head []: nothing -> record {
     let last = run-last-changed
     let records = if $last == null { [] } else { run-records $last }
 
+    let run = if $last == null { "none" } else { $last | path basename | str replace ".jsonl" "" }
+    assert ($run !~ '[/.]') $"status-head: ($run) is no run id"
     {
         generation: (^git -C $REPO log -1 --format=%s | str trim)
         build: (build)
-        last_run: (if $last == null { "none" } else { $last | path basename | str replace ".jsonl" "" })
+        last_run: $run
         errors: ($records | where level in [ERROR PANIC] | length)
         migrations_pending: (migrations-pending $REPO user | get id)
         system_pending: (pending-read)
@@ -210,6 +232,7 @@ def "main status" [--brief, --json]: nothing -> nothing {
         if $brief { return (doctor-run --brief) }
         let head = status-head
         let drift = managed-drift
+        assert ($drift | all { ($in.pending | describe) == "bool" }) "dot status: a drifted file neither pending nor changed"
 
         if $json {
             let checks = doctor-checks
@@ -252,6 +275,7 @@ def "main set" [
     if ($value | length) > 1 { die --misuse "dot set <module>.<option> <value>: one value, quote a list" }
     if $default and $given { die --misuse "dot set --default takes no value" }
     let cell = if $target == null { null } else { platform-target $target }
+    assert ($cell == null or $spec != null) $"dot set: ($target) reached a platform key without its spec"
     # option-target-check has no spec for a whole module or the platform
     let whole = $target != null and $spec == null
     if $whole and ($default or $given) { die --misuse $"dot set ($target).<key> <value>, or --default" }
@@ -280,6 +304,7 @@ def "main set" [
         }
 
         let t = option-target-parse $target
+        assert ($t != null) $"dot set: ($target) names no option and passed option-target-check"
         # --json lists, it never sets: an apply's progress would land in the json on stdout
         if $json and ($default or $given) { error make {msg: "dot set: --json lists options; set a value without it"} }
         if $json { return (options-list $t.mod true) }
@@ -288,6 +313,7 @@ def "main set" [
             return (options-list $t.mod false | where option == $t.key | first)
         }
 
+        assert ($spec != null) $"dot set: ($target) has no spec to read its value by"
         let parsed = if $default { null } else { option-value-parse $spec (value-text $value) }
         option-apply $target (option-write $t.mod $t.key $parsed $machine --default=$default)
     }

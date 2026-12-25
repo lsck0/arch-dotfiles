@@ -8,6 +8,9 @@ local AUTHORS_SHOWN_MAX = 2
 local SKIPPED_TYPES = { string = true, comment = true, preamble = true }
 local TEX_FILETYPES = { tex = true, plaintex = true }
 local MARKDOWN_FILETYPES = { markdown = true, quarto = true, rmd = true, pandoc = true }
+for filetype in pairs(TEX_FILETYPES) do
+    assert(not MARKDOWN_FILETYPES[filetype], "citation: " .. filetype .. " has two cite syntaxes")
+end
 
 ---@class citation.Entry
 ---@field key string
@@ -24,8 +27,10 @@ local buffer_bibs = {}
 ---@param text string
 ---@return string
 local function latex_strip(text)
-    text = text:gsub("\\[%a]+%s*{", "{"):gsub("\\(.)", "%1"):gsub("[{}]", ""):gsub("%s+", " ")
-    return vim.trim(text)
+    local plain = vim.trim((text:gsub("\\[%a]+%s*{", "{"):gsub("\\(.)", "%1"):gsub("[{}]", ""):gsub("%s+", " ")))
+    assert(#plain <= #text, "latex_strip: made the text longer")
+    assert(not plain:find("[{}]"), "latex_strip: a brace is left in " .. plain)
+    return plain
 end
 
 --- The value of FIELD in an entry body: a braced group, a quoted string or a bare word.
@@ -34,6 +39,9 @@ end
 ---@param field string
 ---@return string?
 local function field_get(body, body_lower, field)
+    assert(#body == #body_lower, "field_get: positions in the lowered body are read in the body")
+    assert(field == field:lower(), "field_get: the search is over the lowered body, for " .. field)
+    assert(field ~= "", "field_get: an empty name is found forever")
     local eq
     local init = 1
     while not eq do
@@ -56,6 +64,7 @@ end
 ---@param authors string
 ---@return string
 local function authors_short(authors)
+    assert(not authors:find("[{}\n]"), "authors_short: takes latex_strip's text")
     local names = vim.split(authors, "%s+and%s+")
     local lasts = {}
     for i = 1, math.min(#names, AUTHORS_SHOWN_MAX) do
@@ -63,6 +72,7 @@ local function authors_short(authors)
         lasts[i] = name:match("^([^,]+),") or name:match("(%S+)$") or name
     end
     local text = table.concat(lasts, ", ")
+    assert(text ~= "" or vim.trim(authors) == "", "authors_short: lost every name of " .. authors)
     return #names > AUTHORS_SHOWN_MAX and text .. " et al." or text
 end
 
@@ -82,6 +92,7 @@ local function bib_parse(file, text)
     end
     for i, start in ipairs(starts) do
         local body = text:sub(start.pos, (starts[i + 1] and starts[i + 1].pos or #text + 1) - 1)
+        assert(vim.startswith(body, "@"), "bib_parse: an entry starts with @, not " .. body:sub(1, 1))
         local lower = body:lower()
         local year = field_get(body, lower, "year") or (field_get(body, lower, "date") or ""):match("%d%d%d%d") or ""
         entries[#entries + 1] = {
@@ -92,6 +103,7 @@ local function bib_parse(file, text)
             file = file,
         }
     end
+    assert(#entries == #starts, ("bib_parse: %d entries for %d starts"):format(#entries, #starts))
     return entries
 end
 
@@ -114,6 +126,7 @@ local function bib_entries(file)
     local text = fd:read("*a")
     fd:close()
     local entries = bib_parse(file, text)
+    assert(#entries == 0 or entries[1].file == file, "bib_entries: the entries name another file")
     file_cache[file] = { mtime = stat.mtime.sec, size = stat.size, entries = entries }
     return entries
 end
@@ -121,6 +134,7 @@ end
 ---@param dir string
 ---@return string[]
 local function bib_glob(dir)
+    assert(dir ~= nil, "bib_glob: no dir")
     return vim.fn.globpath(dir, "*.bib", false, true)
 end
 
@@ -151,12 +165,15 @@ local function bibs_discover(buf)
             unique[#unique + 1] = path
         end
     end
+    assert(#unique <= #files, "bibs_discover: more files than were found")
     return unique
 end
 
 ---@param buf integer
 ---@return string[]
 local function bibs_get(buf)
+    assert(buf ~= 0, "bibs_get: the cache needs the buffer's own number")
+    assert(vim.api.nvim_buf_is_valid(buf), "bibs_get: no buffer " .. buf)
     if not buffer_bibs[buf] then
         buffer_bibs[buf] = bibs_discover(buf)
         vim.api.nvim_create_autocmd({ "BufWritePost", "BufDelete" }, {
@@ -176,6 +193,7 @@ end
 function M.entries(buf)
     local seen, result = {}, {}
     local files = vim.list_extend(vim.deepcopy(bibs_get(buf)), { M.ZOTERO_BIB })
+    assert(not vim.tbl_contains(bibs_get(buf), M.ZOTERO_BIB), "entries: Zotero's keys rank as the project's")
     for _, file in ipairs(files) do
         for _, entry in ipairs(bib_entries(file)) do
             if not seen[entry.key] then
@@ -196,9 +214,12 @@ local MARKDOWN_CITE_PATTERN = "()%[[^%[%]]-@[^%[%]]-%]()"
 ---@param markdown boolean
 ---@return integer? close the column of the closing brace or bracket
 local function cite_find(line, col, markdown)
+    assert(col >= 1, "cite_find: the column is 1-based, not " .. col)
     -- the markdown pattern captures (start, finish), the tex one (start, brace, finish)
     for start, second, third in line:gmatch(markdown and MARKDOWN_CITE_PATTERN or TEX_CITE_PATTERN) do
         local finish = third or second
+        assert(finish > start, ("cite_find: an empty cite at %d"):format(start))
+        assert(finish <= #line + 1, "cite_find: a cite past the end of the line")
         if col >= start and col < finish then
             return finish - 1
         end
@@ -208,6 +229,8 @@ end
 --- Insert KEY at the cursor: into the cite under the cursor, else as a new one.
 ---@param key string
 function M.insert(key)
+    assert(key ~= "", "insert: an empty key")
+    assert(not key:find("[,%s]"), "insert: " .. key .. " would read as several keys")
     local buf = vim.api.nvim_get_current_buf()
     local filetype = vim.bo[buf].filetype
     local markdown = MARKDOWN_FILETYPES[filetype] or false
@@ -217,8 +240,10 @@ function M.insert(key)
 
     local text, at
     if close then
+        assert(close > col0, ("insert: the cite closes at %d, before the cursor"):format(close))
         local before = line:sub(1, close - 1)
         local inside = markdown and before:match("%[([^%[]*)$") or before:match("{([^{]*)$")
+        assert(inside, "insert: the cite around the cursor has no opening")
         local separator = vim.trim(inside) == "" and "" or (markdown and "; " or ",")
         text = separator .. (markdown and "@" or "") .. key
         at = close - 1
@@ -233,6 +258,8 @@ function M.insert(key)
         at = line == "" and 0 or col0 + 1
     end
     vim.api.nvim_buf_set_text(buf, row - 1, at, row - 1, at, { text })
+    local written = vim.api.nvim_get_current_line():sub(at + 1, at + #text)
+    assert(written == text, "insert: wrote " .. written .. " for " .. text)
     vim.api.nvim_win_set_cursor(0, { row, at + #text - 1 })
 end
 
@@ -248,6 +275,7 @@ function M.pick()
     for _, entry in ipairs(entries) do
         key_width = math.max(key_width, #entry.key)
     end
+    assert(key_width > 0, "pick: every key is empty")
     local items = {}
     for i, entry in ipairs(entries) do
         local display =
@@ -266,6 +294,7 @@ end
 ---@param filetype string
 ---@return boolean
 function M.in_cite(before, filetype)
+    assert(not before:find("\n"), "in_cite: takes the cursor's line, not several")
     if TEX_FILETYPES[filetype] then
         return before:match("\\%a*cite%a*%*?[^{}\\\n]-{[^}]*$") ~= nil
     end

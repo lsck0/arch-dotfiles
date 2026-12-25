@@ -35,6 +35,9 @@ Singleton {
 
   function restart() {
     if (!cavaProc.running) return
+    console.assert(root.available, "restart: cava runs though it is not installed")
+    console.assert(root.releaseKeep < 1, "restart: a bar would never fall, it keeps", root.releaseKeep)
+    console.assert(root.framerate <= root.releaseRate, "restart: a bar falls faster than its rate at", root.framerate)
     cavaProc.running = false
     cavaProc.running = Qt.binding(function() { return root.available && root.refCount > 0 && !Power.saver })
   }
@@ -61,12 +64,17 @@ Singleton {
     "waves=0\n" +
     (source ? "\n[input]\nmethod=pipewire\nsource=" + source + "\n" : "")
 
-  function zeroed() { return new Array(barCount).fill(0) }
+  function zeroed() {
+    console.assert(barCount > 0, "zeroed: no bars", barCount)
+    return new Array(barCount).fill(0)
+  }
 
   function reset() {
     values = zeroed()
     peaks = zeroed()
     peakAge.fill(0)
+    console.assert(peakAge.length === values.length, "reset: a peak age without its bar", peakAge.length, values.length)
+    console.assert(values !== peaks, "reset: values and peaks share one array")
   }
 
   Process {

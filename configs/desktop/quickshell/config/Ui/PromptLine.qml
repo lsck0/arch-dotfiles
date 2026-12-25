@@ -33,15 +33,18 @@ Item {
       font.bold: true
     }
 
-    Label {
-      width: Math.min(implicitWidth, row.width - glyph.width - caret.width - row.spacing * 2)
-      text: root.text || root.placeholder
-      color: root.text ? root.textColor : root.placeholderColor
-      font.pixelSize: root.size
-      elide: root.text ? Text.ElideLeft : Text.ElideRight
-    }
+    // a row of its own without spacing: the caret sits where the next character goes
+    Row {
+      Label {
+        width: Math.min(implicitWidth, row.width - glyph.width - caret.width - row.spacing)
+        text: root.text || root.placeholder
+        color: root.text ? root.textColor : root.placeholderColor
+        font.pixelSize: root.size
+        elide: root.text ? Text.ElideLeft : Text.ElideRight
+      }
 
-    BlinkCaret { id: caret; size: root.size; prompt: true; running: root.running }
+      BlinkCaret { id: caret; size: root.size; prompt: true; running: root.running }
+    }
   }
 
   Rectangle {

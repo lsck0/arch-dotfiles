@@ -17,6 +17,9 @@ local JSON_SCHEMAS = {
         url = "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
     },
 }
+for _, schema in ipairs(JSON_SCHEMAS) do
+    assert(vim.startswith(schema.url, "https://"), "lsp: a schema over plain http, " .. schema.url)
+end
 
 -- taplo 0.10 cannot parse its default catalog (schemastore's): no catalog, only the files named here. Not pyproject:
 -- its relative $refs (hatch.json, maturin.json) send taplo's completion into a stack overflow that aborts the server
@@ -27,6 +30,10 @@ local TOML_SCHEMAS = {
     ["(^|/)\\.?taplo\\.toml$"] = "https://json.schemastore.org/taplo.json",
     ["(^|/)[._]?typos\\.toml$"] = "https://raw.githubusercontent.com/crate-ci/typos/master/config.schema.json",
 }
+for pattern, url in pairs(TOML_SCHEMAS) do
+    assert(vim.startswith(url, "https://"), "lsp: a schema over plain http, " .. url)
+    assert(vim.endswith(pattern, "\\.toml$"), "lsp: matches more than its toml file, " .. pattern)
+end
 
 -- a project's own prettier config, else the personal one is passed
 local PRETTIER_CONFIGS = {
@@ -59,17 +66,24 @@ local DOTFILES_PRETTIER_SKIP = {
     "^configs/creating/obs/config/profiles/",
     "^configs/desktop/plasma/config/kwinoutputconfig%.json$",
 }
+for _, pattern in ipairs(DOTFILES_PRETTIER_SKIP) do
+    assert(pattern:find("^%^") or pattern:find("%$$"), "lsp: skips that name anywhere in a path, " .. pattern)
+end
 -- scripts/lib/gate.nu's template check: a file with @KEY@ placeholders is not yet the format its extension names
 local TEMPLATE_PLACEHOLDER = "@[%a_]+@"
 -- lazy writes it one entry per line and rewrites it on every update
 local FORMAT_SKIP_NAMES = { ["lazy-lock.json"] = true }
 -- latexindent takes seconds on a long chapter: formatted after the write, so a save never waits or times out
 local FORMAT_AFTER_SAVE_FILETYPES = { plaintex = true, tex = true }
+for filetype in pairs(FORMAT_AFTER_SAVE_FILETYPES) do
+    assert(not PROJECT_FORMAT_FILETYPES[filetype], "lsp: prettier is quick enough before the write, " .. filetype)
+end
 local FORMAT_TIMEOUT_MS = 1000
 -- programming/coursier's launchers for metals and scalafmt, off PATH
 local COURSIER_BIN = vim.fs.dirname(vim.fn.stdpath("data")) .. "/coursier/bin/"
 
 local function cargo_toml_mentions(root, word)
+    assert(word ~= "", "cargo_toml_mentions: every Cargo.toml mentions nothing")
     local f = type(root) == "string" and io.open(root .. "/Cargo.toml")
     if not f then
         return false
@@ -80,10 +94,12 @@ local function cargo_toml_mentions(root, word)
 end
 
 local function project_config_find(names, dir)
+    assert(dir, "project_config_find: without a dir the search starts at the cwd")
     return vim.fs.find(names, { path = dir, upward = true })[1]
 end
 
 local function is_template(bufnr)
+    assert(vim.api.nvim_buf_is_loaded(bufnr), "is_template: an unloaded buffer shows no placeholder")
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n"):find(TEMPLATE_PLACEHOLDER) ~= nil
 end
 
@@ -93,6 +109,10 @@ local function dotfiles_gate_formats(bufnr, name)
     if not path then
         return false
     end
+    assert(
+        not vim.startswith(path, "/"),
+        "dotfiles_gate_formats: gate.nu's patterns take paths in the repo, not " .. path
+    )
     for _, pattern in ipairs(DOTFILES_PRETTIER_SKIP) do
         if path:find(pattern) then
             return false
@@ -157,6 +177,14 @@ return {
             -- uv setenv, scoped to installs: the events fire in a fast context and :terminal keeps the system luarocks
             local registry = require("mason-registry")
             local luarocks_config = vim.fn.stdpath("config") .. "/luarocks.lua"
+            assert(vim.uv.fs_stat(luarocks_config), "mason: no " .. luarocks_config .. " to build rocks with")
+            assert(mason_packages.registry, "mason: an unpinned registry installs what was released today")
+            for name in pairs(mason_packages.pins) do
+                assert(
+                    vim.tbl_contains(mason_packages, name),
+                    "mason: a version for " .. name .. ", which nothing installs"
+                )
+            end
             local installs = 0
             local saved_config = nil
             registry:on("package:install:handle", function()
@@ -240,6 +268,7 @@ return {
             end
 
             local rust_analyzer_before_init = vim.lsp.config.rust_analyzer.before_init
+            assert(rust_analyzer_before_init, "lsp: lspconfig's rust_analyzer sets no before_init to call on")
             vim.lsp.config("rust_analyzer", {
                 before_init = function(params, config)
                     local settings = config.settings["rust-analyzer"]
@@ -329,7 +358,11 @@ return {
             -- TypeScript 7 ships no tsserver.js, so ts_ls would fall back to its bundled 6; its native `tsc --lsp` (the
             -- tsc config, which attaches only to a 7 or newer) serves those workspaces, ts_ls the rest and every vue file
             local ts_ls_root = vim.lsp.config.ts_ls.root_dir
+            assert(ts_ls_root, "lsp: lspconfig's ts_ls finds no root to call on")
+            local ts_ls_on_attach = vim.lsp.config.ts_ls.on_attach
+            assert(ts_ls_on_attach, "lsp: a nil first entry would drop every on_attach of ts_ls")
             local function typescript_major(root)
+                assert(root ~= "", "typescript_major: no root")
                 local ok, pkg = pcall(function()
                     return vim.json.decode(
                         table.concat(vim.fn.readfile(root .. "/node_modules/typescript/package.json"), "\n")
@@ -351,7 +384,7 @@ return {
                     plugins = { { name = "@vue/typescript-plugin", location = vue_plugin, languages = { "vue" } } },
                 },
                 on_attach = {
-                    vim.lsp.config.ts_ls.on_attach,
+                    ts_ls_on_attach,
                     function(client, bufnr)
                         require("twoslash-queries").attach(client, bufnr)
                     end,
@@ -385,6 +418,8 @@ return {
 
             local publish = vim.lsp.handlers["textDocument/publishDiagnostics"]
             local pull = vim.lsp.handlers["textDocument/diagnostic"]
+            assert(publish, "lsp: nvim handles no published diagnostics")
+            assert(pull, "lsp: nvim handles no pulled diagnostics")
             vim.lsp.config("pyright", {
                 before_init = function(params, config)
                     local root = params.rootPath or (params.rootUri and vim.uri.to_fname(params.rootUri))
@@ -498,11 +533,17 @@ return {
             formatters.latexindent = { prepend_args = { "-m", "-g", "/dev/null" } }
 
             local function unless_project(names, args)
+                assert(#args > 0, "conform: no argument to pass where the project has no config")
                 return function(_, ctx)
                     return project_config_find(names, ctx.dirname) and {} or { unpack(args) }
                 end
             end
             local function personal(names, flag, file)
+                assert(flag:find("[=:]$"), "conform: the path would be glued to " .. flag)
+                assert(
+                    vim.uv.fs_stat(formatting .. "config/" .. file),
+                    "conform: no config " .. file .. " in " .. formatting
+                )
                 return unless_project(names, { flag .. formatting .. "config/" .. file })
             end
             formatters["clang-format"] = {
@@ -610,7 +651,11 @@ return {
                 "vue",
                 "yaml",
             }) do
+                assert(not formatters_by_ft[ft], "conform: " .. ft .. " has a formatter already")
                 formatters_by_ft[ft] = { "prettier" }
+            end
+            for ft in pairs(PROJECT_FORMAT_FILETYPES) do
+                assert(formatters_by_ft[ft], "conform: gated by a prettier config, yet nothing formats " .. ft)
             end
 
             ---@return "before"|"after"|nil

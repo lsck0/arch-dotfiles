@@ -23,7 +23,7 @@ def seen-none []: nothing -> record {
 }
 
 def plan-one [decls: list<record>, prev: list<record>, seen: record, recorded: record, force: bool]: nothing -> record {
-    plan-module $ID $decls $prev $seen $recorded $REPO $force | first
+    plan-module $ID $decls {prev: $prev, seen: $seen, recorded: $recorded, repo: $REPO, force: $force} | first
 }
 
 def file-cases []: nothing -> nothing {
@@ -61,44 +61,56 @@ def file-cases []: nothing -> nothing {
 def orphan-cases []: nothing -> nothing {
     let want = sha $CONTENT
     let prev = [{kind: file, target: $TARGET, hash: $want, source: null}]
-    let removed = plan-module $ID [] $prev (seen-file $want) {} $REPO false | first
+    let removed = plan-module $ID [] {prev: $prev, seen: (seen-file $want), repo: $REPO} | first
 
     assert equal $removed.kind "remove" $"orphan unchanged: planned ($removed.kind), wants remove"
-    let kept = plan-module $ID [] $prev (seen-file (sha $CONTENT_OTHER)) {} $REPO false | first
+    let kept = plan-module $ID [] {prev: $prev, seen: (seen-file (sha $CONTENT_OTHER)), repo: $REPO} | first
     assert equal $kept.kind "drift" $"orphan changed: planned ($kept.kind), wants drift"
-    let claimed = plan-module $ID [] $prev (seen-file $want) {} $REPO false [$TARGET] | first
+    let claimed = plan-module $ID [] {prev: $prev, seen: (seen-file $want), repo: $REPO, targets: [$TARGET]} | first
     assert equal $claimed.kind "forget" $"orphan claimed: planned ($claimed.kind), wants forget"
     # its removal put the original back from the aside, then the --then failed: only the --then is owed
     let restored = {target: $TARGET, then: [true], then_failed: true, aside: $"($TARGET).aside"}
     for o in [($restored | merge {kind: file, hash: $want, source: null}) ($restored | merge {kind: link, hash: null, source: $REPO})] {
-        let owed = plan-module $ID [] [$o] (seen-file (sha $CONTENT_OTHER)) {} $REPO false | first
+        let owed = plan-module $ID [] {prev: [$o], seen: (seen-file (sha $CONTENT_OTHER)), repo: $REPO} | first
         assert equal $owed.kind "remove" $"orphan ($o.kind) restored, --then failed: planned ($owed.kind), wants remove"
     }
     let merged = [{kind: json, target: $TARGET, hash: null, keys: [{path: [a], set: 1, before: {absent: true}}]}]
-    let unmerged = plan-module $ID [] $merged (seen-file $want) {} $REPO false | first
+    let unmerged = plan-module $ID [] {prev: $merged, seen: (seen-file $want), repo: $REPO} | first
 
     assert equal $unmerged.kind "unmerge" $"orphan merge: planned ($unmerged.kind), wants unmerge"
-    let gone = plan-module $ID [] $merged (seen-none) {} $REPO false | first
+    let gone = plan-module $ID [] {prev: $merged, seen: (seen-none), repo: $REPO} | first
     assert equal $gone.kind "forget" $"orphan merge, file gone: planned ($gone.kind), wants forget"
     # another module merging into the same file claims only its own keys: this one's still go back
-    let shared = [{kind: json, target: $TARGET, hash: null, keys: [{path: [a], set: 1, before: {absent: true}} {path: [b], set: 2, before: {absent: true}}]}]
+    let keys = [{path: [a], set: 1, before: {absent: true}} {path: [b], set: 2, before: {absent: true}}]
+    let shared = [{kind: json, target: $TARGET, hash: null, keys: $keys}]
     let other = [{id: other/module, target: $TARGET, path: [b]}]
-    let partial = plan-module $ID [] $shared (seen-file $want) {} $REPO false [$TARGET] $other | first
+    let partial = plan-module $ID [] {prev: $shared, seen: (seen-file $want), repo: $REPO, targets: [$TARGET], keys: $other} | first
 
-    assert equal [$partial.kind $partial.decl.keys.path] [unmerge [[a]]] $"orphan merge, file shared: planned ($partial.kind) ($partial.decl.keys.path | to nuon), wants unmerge of [a]"
-    let taken = plan-module $ID [] $merged (seen-file $want) {} $REPO false [$TARGET] [{id: other/module, target: $TARGET, path: [a]}] | first
+    assert equal [$partial.kind $partial.decl.keys.path] [unmerge [[a]]] (
+        $"orphan merge, file shared: planned ($partial.kind) ($partial.decl.keys.path | to nuon), wants unmerge of [a]"
+    )
+    let taken = plan-module $ID [] {
+        prev: $merged, seen: (seen-file $want), repo: $REPO, targets: [$TARGET], keys: [{id: other/module, target: $TARGET, path: [a]}]
+    } | first
     assert equal $taken.kind "forget" $"orphan merge, key taken: planned ($taken.kind), wants forget"
     let decl = {kind: json, target: $TARGET, edits: [{path: [b], value: 2}]}
     let claims = json-claims other/module [$decl ($merged.0 | update target other.json) {kind: file, target: $TARGET}]
 
-    assert equal $claims [{id: other/module, target: $TARGET, path: [b]} {id: other/module, target: other.json, path: [a]}] $"json-claims: ($claims | to nuon)"
-    let own = plan-module $ID [] $merged (seen-file $want) {} $REPO false [$TARGET] [{id: $ID, target: $TARGET, path: [a]}] | first
+    assert equal $claims [{id: other/module, target: $TARGET, path: [b]} {id: other/module, target: other.json, path: [a]}] (
+        $"json-claims: ($claims | to nuon)"
+    )
+    let own = plan-module $ID [] {
+        prev: $merged, seen: (seen-file $want), repo: $REPO, targets: [$TARGET], keys: [{id: $ID, target: $TARGET, path: [a]}]
+    } | first
     assert equal $own.kind "unmerge" $"orphan merge, its own claim: planned ($own.kind), wants unmerge"
     # a unit gone with its package has nothing to disable or unmask: systemctl fails on it every run
     let unit = {kind: unit, target: dot-test.service, hash: null, state: enabled}
 
-    for c in [[enabled enabled disable] [enabled not-found forget] [enabled disabled forget] [enabled unreadable unreadable] [masked masked unmask] [masked not-found forget] [masked unreadable unreadable]] {
-        let a = plan-module $ID [] [($unit | update state $c.0)] {paths: {}, units: {dot-test.service: $c.1}} {} $REPO false | first
+    for c in [
+        [enabled enabled disable] [enabled not-found forget] [enabled disabled forget] [enabled unreadable unreadable]
+        [masked masked unmask] [masked not-found forget] [masked unreadable unreadable]
+    ] {
+        let a = plan-module $ID [] {prev: [($unit | update state $c.0)], seen: {paths: {}, units: {dot-test.service: $c.1}}, repo: $REPO} | first
         assert equal $a.kind $c.2 $"orphan unit ($c.0), ($c.1) now: planned ($a.kind), wants ($c.2)"
     }
 }
@@ -109,12 +121,12 @@ def fold-cases [work: path]: nothing -> nothing {
     let a = json-merge $file [(json-set [a] 1)] --then ["true"]
     let b = json-merge $file [(json-set [b] 2)] --then ["true"]
     let c = json-merge $file [(json-set [c] 3)] --then ["false"]
-    let folded = plan-module $ID [$a $b] [] $seen {} $REPO false
+    let folded = plan-module $ID [$a $b] {seen: $seen, repo: $REPO}
 
     assert equal ($folded | length) 1 $"two merges with one --then: ($folded | length) actions, wants 1"
     assert equal $folded.0.decl.then ["true"] $"two merges with one --then: then ($folded.0.decl.then | to nuon), wants [true]"
     assert equal ($folded.0.decl.edits | length) 2 "two merges: the edits were not folded"
-    let refused = try { plan-module $ID [$a $c] [] $seen {} $REPO false | ignore; false } catch { true }
+    let refused = try { plan-module $ID [$a $c] {seen: $seen, repo: $REPO} | ignore; false } catch { true }
     assert $refused "two merges with different --then were folded into one command"
 }
 
@@ -123,11 +135,11 @@ def then-failed-cases [work: path]: nothing -> nothing {
     {a: 1} | to json | save --force $file
     let seen = {paths: {$file: {target: $file, type: file, hash: (open --raw $file | sha $in), link: null, mode: "644"}}, units: {}}
     let decl = json-merge $file [(json-set [a] 1)] --then ["true"]
-    let clean = plan-module $ID [$decl] [] $seen {} $REPO false | first
+    let clean = plan-module $ID [$decl] {seen: $seen, repo: $REPO} | first
 
     assert equal $clean.kind "skip" $"merge already applied: planned ($clean.kind), wants skip"
     let prev = [{kind: json, target: $file, hash: null, at: null, then_failed: true}]
-    let retried = plan-module $ID [$decl] $prev $seen {} $REPO false | first
+    let retried = plan-module $ID [$decl] {prev: $prev, seen: $seen, repo: $REPO} | first
 
     assert equal $retried.kind "merge" $"merge whose --then failed: planned ($retried.kind), wants merge"
 }
@@ -160,11 +172,12 @@ def state-write-cases [work: path]: nothing -> nothing {
     # unlocked it ran with an undo; locked it is declared --done only, and must not lose that undo
     let ran = exec login ["true"] --key k1 --undo [logout]
     let ran_action = {module: $ID, kind: exec, target: login, reason: "", decl: $ran, before: null, after: null}
-    state-write $ID login "input" [$ran_action] [($ran_action | merge {ok: true, error: null, aside: null, output: "", hash: null, at: null, ms: 0})] []
+    let outcome = {ok: true, error: null, aside: null, output: "", hash: null, at: null, ms: 0}
+    state-write $ID login "input" [$ran_action] [($ran_action | merge $outcome)] []
     let locked = exec login [login] --done
     let locked_action = {module: $ID, kind: skip, target: login, reason: "", decl: $locked, before: null, after: null}
     let prev = state-read $ID login | get outputs
-    state-write $ID login "input" [$locked_action] [($locked_action | merge {ok: true, error: null, aside: null, output: "", hash: null, at: null, ms: 0})] $prev
+    state-write $ID login "input" [$locked_action] [($locked_action | merge $outcome)] $prev
     let kept = state-read $ID login | get outputs | where target == login | first
     assert equal [$kept.key $kept.undo] [k1 [logout]] $"a --done skip recorded key and undo ([$kept.key $kept.undo] | to nuon), wants [k1 [logout]]"
 
@@ -200,16 +213,16 @@ def action-cases [work: path]: nothing -> nothing {
     ]
 
     for c in $cases {
-        let a = plan-module $ID [$c.decl] $c.prev {paths: {}, units: {}} {} $REPO false | first
+        let a = plan-module $ID [$c.decl] {prev: $c.prev, seen: {paths: {}, units: {}}, repo: $REPO} | first
         assert equal $a.kind $c.kind $"action ($c.name): planned ($a.kind), wants ($c.kind)"
     }
 
     let undo_marker = $work | path join undone
     let recorded = [{kind: exec, target: e, key: v1, source: null, undo: [touch $undo_marker]}]
-    let orphan = plan-module $ID [] $recorded {paths: {}, units: {}} {} $REPO false | first
+    let orphan = plan-module $ID [] {prev: $recorded, seen: {paths: {}, units: {}}, repo: $REPO} | first
 
     assert equal $orphan.kind "undo" $"orphan exec with --undo: planned ($orphan.kind), wants undo"
-    let forgotten = plan-module $ID [] [($recorded.0 | update undo [])] {paths: {}, units: {}} {} $REPO false | first
+    let forgotten = plan-module $ID [] {prev: [($recorded.0 | update undo [])], seen: {paths: {}, units: {}}, repo: $REPO} | first
     assert equal $forgotten.kind "forget" $"orphan exec without --undo: planned ($forgotten.kind), wants forget"
 
     let undone = apply-module [$orphan] ($work | path join gone-module) user | first
@@ -226,7 +239,7 @@ def action-cases [work: path]: nothing -> nothing {
     assert $skipped.ok $"an undo whose tool is gone failed: ($skipped.error)"
 
     let decl = exec e [echo] --key v3 --undo [rm x]
-    let planned = plan-module $ID [$decl] [] {paths: {}, units: {}} {} $REPO false | first
+    let planned = plan-module $ID [$decl] {seen: {paths: {}, units: {}}, repo: $REPO} | first
     let ok = $planned | merge {ok: true, pending: null, error: null, aside: null, output: "", hash: null, at: null, ms: 0}
 
     state-write $ID system "input" [$planned] [$ok] []
@@ -235,14 +248,17 @@ def action-cases [work: path]: nothing -> nothing {
     let waiting_dir = $work | path join pending-module
     mkdir $waiting_dir
     "export def wait [] { print \"the forge is not reachable\"; exit 3 }\n" | save --force ($waiting_dir | path join mod.nu)
-    let waiting = plan-module $ID [(step wait --key k1)] [] {paths: {}, units: {}} {} $REPO false
+    let waiting = plan-module $ID [(step wait --key k1)] {seen: {paths: {}, units: {}}, repo: $REPO}
     let outcome = apply-module $waiting $waiting_dir user | first
 
-    assert ($outcome.ok and $outcome.pending == "the forge is not reachable") $"a step exiting 3 is ($outcome | select ok pending error | to nuon), wants pending with its last line"
+    assert ($outcome.ok and $outcome.pending == "the forge is not reachable") (
+        $"a step exiting 3 is ($outcome | select ok pending error | to nuon), wants pending with its last line"
+    )
     state-write $ID system "input" $waiting [$outcome] []
     assert ((state-read $ID system).outputs | is-empty) "a pending step was recorded as done"
-    let unrecorded = plan-module $ID [(exec p [echo])] [] {paths: {}, units: {}} {} $REPO false | first
-    state-write $ID system "input" [$unrecorded] [($unrecorded | merge {ok: true, pending: null, error: null, aside: null, output: "", hash: null, at: null, ms: 0})] []
+    let unrecorded = plan-module $ID [(exec p [echo])] {seen: {paths: {}, units: {}}, repo: $REPO} | first
+    let ran = $unrecorded | merge {ok: true, pending: null, error: null, aside: null, output: "", hash: null, at: null, ms: 0}
+    state-write $ID system "input" [$unrecorded] [$ran] []
     assert ((state-read $ID system).outputs | is-empty) "a plain exec left a record"
 }
 
@@ -252,14 +268,18 @@ def then-once-cases [work: path]: nothing -> nothing {
     let then = [sh -c $"echo x >> ($count)"]
     let files = [a b c] | each {|n| file-text ($work | path join $"then-($n)") $n --then $then }
     let decls = $files ++ [(exec e ["true"] --then $then)]
-    let seen = {paths: ($files | reduce --fold {} {|f, acc| $acc | insert $f.target {target: $f.target, type: "", hash: null, link: null, mode: null} }), units: {}}
-    let actions = plan-module $ID $decls [] $seen {} $REPO false
+    let paths = $files | reduce --fold {} {|f, acc|
+        $acc | insert $f.target {target: $f.target, type: "", hash: null, link: null, mode: null}
+    }
+
+    let seen = {paths: $paths, units: {}}
+    let actions = plan-module $ID $decls {seen: $seen, repo: $REPO}
     let outcomes = apply-module $actions $work user
 
     assert ($outcomes | all { $in.ok }) $"a shared --then failed: ($outcomes | where not ok | get error | to nuon)"
     assert equal (open --raw $count | lines | length) 1 $"a --then shared by four actions ran (open --raw $count | lines | length) times, wants 1"
     let broken = $files | each { update then ["false"] | update content "changed" }
-    let again = plan-module $ID $broken [] (observe $broken.target [] user) {} $REPO true
+    let again = plan-module $ID $broken {seen: (observe $broken.target [] user), repo: $REPO, force: true}
     let failed = apply-module $again $work user
 
     assert ($failed | all { not $in.ok }) "a failed shared --then left some of its actions ok, so they would not retry"
@@ -269,13 +289,13 @@ def then-once-cases [work: path]: nothing -> nothing {
 def then-on-remove-cases [work: path]: nothing -> nothing {
     let count = $work | path join remove-then-count
     let decl = file-text ($work | path join removed-conf) "x" --then [sh -c $"echo x >> ($count)"]
-    let written = plan-module $ID [$decl] [] (observe [$decl.target] [] user) {} $REPO false
+    let written = plan-module $ID [$decl] {seen: (observe [$decl.target] [] user), repo: $REPO}
     let outcomes = apply-module $written $work user
 
     state-write $ID remove-then "input" $written $outcomes []
     rm --force $count
     let prev = state-read $ID remove-then | get outputs
-    let removal = plan-module $ID [] $prev (observe [$decl.target] [] user) {} $REPO false
+    let removal = plan-module $ID [] {prev: $prev, seen: (observe [$decl.target] [] user), repo: $REPO}
     assert equal ($removal | get kind) [remove] $"an undeclared file planned ($removal | get kind | to nuon), wants [remove]"
 
     let removed = apply-module $removal $work user
@@ -285,10 +305,10 @@ def then-on-remove-cases [work: path]: nothing -> nothing {
 
     # a --then that reads the file itself (systemd-sysusers <file>) would fail once it is gone
     let reader = file-text ($work | path join read-conf) "x" --then [cat ($work | path join read-conf)]
-    let read_written = plan-module $ID [$reader] [] (observe [$reader.target] [] user) {} $REPO false
+    let read_written = plan-module $ID [$reader] {seen: (observe [$reader.target] [] user), repo: $REPO}
     state-write $ID remove-reader "input" $read_written (apply-module $read_written $work user) []
     let read_prev = state-read $ID remove-reader | get outputs
-    let read_removed = apply-module (plan-module $ID [] $read_prev (observe [$reader.target] [] user) {} $REPO false) $work user
+    let read_removed = apply-module (plan-module $ID [] {prev: $read_prev, seen: (observe [$reader.target] [] user), repo: $REPO}) $work user
     assert ($read_removed | all { $in.ok }) $"a --then naming its removed file ran: ($read_removed | where not ok | get error | to nuon)"
 
     # a then-step loads its module's dir: once the module is deleted from the repo it can never run again
@@ -296,11 +316,11 @@ def then-on-remove-cases [work: path]: nothing -> nothing {
     let own = file-text ($work | path join gone-conf) "x" --then [(nu-bin) --no-config-file -c $"use ($gone_dir | to nuon) [reload]; reload"]
     mkdir $gone_dir
     "export def reload [] {}\n" | save --force ($gone_dir | path join mod.nu)
-    let own_written = plan-module $ID [$own] [] (observe [$own.target] [] user) {} $REPO false
+    let own_written = plan-module $ID [$own] {seen: (observe [$own.target] [] user), repo: $REPO}
     state-write $ID remove-gone "input" $own_written (apply-module $own_written $gone_dir user) []
     rm --recursive $gone_dir
     let own_prev = state-read $ID remove-gone | get outputs
-    let own_removal = plan-module $ID [] $own_prev (observe [$own.target] [] user) {} $REPO false
+    let own_removal = plan-module $ID [] {prev: $own_prev, seen: (observe [$own.target] [] user), repo: $REPO}
     let own_removed = apply-module $own_removal $gone_dir user
     assert ($own_removed | all { $in.ok }) $"a deleted module's then-step failed its removal: ($own_removed | where not ok | get error | to nuon)"
     state-write $ID remove-gone "input" $own_removal $own_removed $own_prev
@@ -314,7 +334,7 @@ def takeover-then-cases [work: path]: nothing -> nothing {
 
     let round = {|decls|
         let prev = state-read $ID takeover | get outputs
-        let actions = plan-module $ID $decls $prev (observe [$file] [] user) (recorded-hashes) $REPO false
+        let actions = plan-module $ID $decls {prev: $prev, seen: (observe [$file] [] user), recorded: (recorded-hashes), repo: $REPO}
         let outcomes = apply-module $actions $work user
         state-write $ID takeover "input" $actions $outcomes $prev
         {kinds: ($actions | get kind), ok: ($outcomes | all { $in.ok })}
@@ -336,7 +356,7 @@ def merge-keys-cases [work: path]: nothing -> nothing {
 
     let run = {|decls, prev|
         let seen = observe [$file] [] user
-        let actions = plan-module $ID $decls $prev $seen {} $REPO false
+        let actions = plan-module $ID $decls {prev: $prev, seen: $seen, repo: $REPO}
         let outcomes = apply-module $actions $work user
 
         state-write $ID link "input" $actions $outcomes $prev
@@ -350,7 +370,9 @@ def merge-keys-cases [work: path]: nothing -> nothing {
     let second = do $run [(json-merge $file [(json-set [b] 2)])] $first
     assert equal (open $file) {a: 1, c: 5, b: 2} $"a key no longer declared did not go back: (open $file | to nuon)"
     # a key moved to another module that merged it first stays: its record holds it, so it would not merge again
-    let moved = plan-module $ID [(json-merge $file [(json-set [d] 3)])] $second (observe [$file] [] user) {} $REPO false [] [{id: other/module, target: $file, path: [b]}] | first
+    let moved = plan-module $ID [(json-merge $file [(json-set [d] 3)])] {
+        prev: $second, seen: (observe [$file] [] user), repo: $REPO, keys: [{id: other/module, target: $file, path: [b]}]
+    } | first
     assert equal $moved.decl.drop [] $"a key another module sets now is dropped: ($moved.decl.drop | to nuon)"
     {a: 1, c: 5, b: 7} | to json | save --force $file
     let third = do $run [] $second
@@ -360,7 +382,7 @@ def merge-keys-cases [work: path]: nothing -> nothing {
     do $run [] [{kind: json, target: $file, hash: null, at: null, keys: [{path: [b], before: {absent: true}, set: {value: 2}}]}] | ignore
     assert equal (open $file) {a: 1} $"a retired merge left its key: (open $file | to nuon)"
     {a: 1, b: 2} | to json | save --force $file
-    let legacy = plan-module $ID [] [{kind: json, target: $file, hash: null, at: null}] (observe [$file] [] user) {} $REPO false | first
+    let legacy = plan-module $ID [] {prev: [{kind: json, target: $file, hash: null, at: null}], seen: (observe [$file] [] user), repo: $REPO} | first
     assert equal $legacy.kind "forget" $"a record from before keys were tracked planned ($legacy.kind), wants forget"
 }
 
@@ -444,13 +466,13 @@ def hidden-cases [work: path]: nothing -> nothing {
     let hidden = $closed | path join sub file
     let absent = $work | path join absent sub file
 
-    chmod 000 $closed
+    ^chmod 000 $closed
     let seen = observe [$hidden $absent] [] user
-    chmod 700 $closed
+    ^chmod 700 $closed
     assert equal ($seen.paths | values | select type hash) [[type hash]; [unreadable unreadable] ["" null]] $"observe hidden: ($seen.paths | to nuon)"
-    let planned = plan-module $ID [(file-text $hidden $CONTENT) (file-text $absent $CONTENT)] [] $seen {} $REPO false | get kind
+    let planned = plan-module $ID [(file-text $hidden $CONTENT) (file-text $absent $CONTENT)] {seen: $seen, repo: $REPO} | get kind
     assert equal $planned [unreadable create] $"plan of a hidden and an absent target: ($planned | to nuon)"
-    let orphan = plan-module $ID [] [{kind: file, target: $hidden, hash: (sha $CONTENT), source: null}] $seen {} $REPO false | first
+    let orphan = plan-module $ID [] {prev: [{kind: file, target: $hidden, hash: (sha $CONTENT), source: null}], seen: $seen, repo: $REPO} | first
     assert equal $orphan.kind unreadable $"orphan under a closed directory: ($orphan.kind) ($orphan.reason)"
 }
 
@@ -458,7 +480,7 @@ def hidden-cases [work: path]: nothing -> nothing {
 def write-failed-cases [work: path]: nothing -> nothing {
     let dir = $work | path join write-failed
     let target = $dir | path join file
-    let actions = plan-module $ID [(file-text $target $CONTENT --mode "no-mode")] [] (observe [$target] [] user) {} $REPO false
+    let actions = plan-module $ID [(file-text $target $CONTENT --mode "no-mode")] {seen: (observe [$target] [] user), repo: $REPO}
     let outcome = apply-module $actions $work user | first
 
     assert not $outcome.ok "a file with an invalid mode was written"
@@ -479,12 +501,16 @@ def unit-unanswered-cases [work: path]: nothing -> nothing {
 # Declarations root alone can read plan unreadable and keep the record, never a removal; as root it is an error.
 def root-decides-cases []: nothing -> nothing {
     let prev = [{kind: file, target: $TARGET, hash: (sha $CONTENT), source: null}]
-    let planned = plan-module $ID [(root-decides $REPO) (file-text $TARGET $CONTENT_OTHER)] $prev (seen-file (sha $CONTENT)) {} $REPO false
+    let planned = plan-module $ID [(root-decides $REPO) (file-text $TARGET $CONTENT_OTHER)] {
+        prev: $prev, seen: (seen-file (sha $CONTENT)), repo: $REPO
+    }
 
     assert equal ($planned | select kind target) [[kind target]; [unreadable $REPO]] $"root-decides: ($planned | select kind target | to nuon)"
 
     if (is-admin) {
-        assert ((try { plan-module $ID [(root-decides $REPO)] [] (seen-none) {} $REPO false; "" } catch {|e| $e.msg }) | str contains "as root") "root-decides as root planned"
+        assert ((try { plan-module $ID [(root-decides $REPO)] {seen: (seen-none), repo: $REPO}; "" } catch {|e| $e.msg }) | str contains "as root") (
+            "root-decides as root planned"
+        )
     }
 }
 
@@ -497,7 +523,7 @@ def unmask-cases [work: path]: nothing -> nothing {
     $"#!/bin/sh\necho \"$*\" >> ($calls)\n" | save --force ($bin | path join systemctl)
     ^chmod +x ($bin | path join systemctl)
     let seen = {paths: {}, units: {"dot-test.service": masked}}
-    let planned = plan-module $ID [(unit-enable dot-test.service)] [] $seen {} $REPO false | first
+    let planned = plan-module $ID [(unit-enable dot-test.service)] {seen: $seen, repo: $REPO} | first
 
     assert equal $planned.kind "enable" $"enable a masked unit: planned ($planned.kind), wants enable"
     let done = with-env {PATH: ([$bin] ++ $env.PATH)} { apply-module [$planned] ($work | path join unmask-module) user | first }
@@ -526,8 +552,12 @@ def reload-batch-cases [work: path]: nothing -> nothing {
             (exec e [sh -c $"echo exec >> ($calls)"])
             (file-text ($units | path join c.service) $CONTENT --then [sh -c $"echo then >> ($calls)"])
         ]
-        let seen = {paths: ($decls | where kind == file | each {|d| {$d.target: {target: $d.target, type: "", hash: null, link: null, mode: null}} } | into record), units: {}}
-        let apply = {|| apply-module (plan-module $ID $decls [] $seen {} $REPO false) $dir user }
+        let paths = $decls | where kind == file | each {|d|
+            {$d.target: {target: $d.target, type: "", hash: null, link: null, mode: null}}
+        } | into record
+
+        let seen = {paths: $paths, units: {}}
+        let apply = {|| apply-module (plan-module $ID $decls {seen: $seen, repo: $REPO}) $dir user }
 
         let done = do $apply
         assert ($done | all { $in.ok }) $"reload batch failed: ($done | where not ok | select target error | to nuon)"
@@ -546,10 +576,10 @@ def reload-batch-cases [work: path]: nothing -> nothing {
             (file-text ($units | path join d.service.d y.conf) $CONTENT --then [sh -c $"echo dropin >> ($calls)"])
             (file-text ($units | path join d.service) $CONTENT --then [sh -c $"echo unit >> ($calls)"])
         ]
-        let written = plan-module $ID $hooked [] (observe $hooked.target [] user) {} $REPO false
+        let written = plan-module $ID $hooked {seen: (observe $hooked.target [] user), repo: $REPO}
         state-write $ID reload-remove "input" $written (apply-module $written $dir user) []
         rm --force $calls
-        let removal = plan-module $ID [] (state-read $ID reload-remove | get outputs) (observe $hooked.target [] user) {} $REPO false
+        let removal = plan-module $ID [] {prev: (state-read $ID reload-remove | get outputs), seen: (observe $hooked.target [] user), repo: $REPO}
         let removed = apply-module $removal $dir user
         assert ($removed | all { $in.ok }) $"removing unit files failed: ($removed | where not ok | select target error | to nuon)"
         let got = open --raw $calls | lines

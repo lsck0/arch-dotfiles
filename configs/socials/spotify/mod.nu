@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ini.nu [ini-rows]
 use ../../core/wallust/scripts/palette.nu [
     RADIUS_PX SHADE_CHROME SHADE_CURRENT accent-app condition-bg dim-toward lift palette-rgb readable-on rgb-to-hex
@@ -41,9 +42,16 @@ const SETTINGS = [
     [Setting overwrite_assets "1"] [Preprocesses remove_rtl_rule "0"]
 ]
 
-def spicetify-dir []: nothing -> path { xdg config spicetify }
+def spicetify-dir []: nothing -> path {
+    let dir = xdg config spicetify
+    assert (($dir | path split | first) == "/") $"spicetify-dir: ($dir) is not absolute"
+    $dir
+}
 
 export def link [cfg: record] {
+    assert ($THEMES_COMMIT =~ '^[0-9a-f]{40}$') $"spotify link: the themes are not at a full commit: ($THEMES_COMMIT)"
+    assert ($cfg.cache_mb >= $options.cache_mb.min) $"spotify link: a cache of ($cfg.cache_mb) MB is under its minimum"
+    assert ("scripts/spotify-launch.nu" | path exists) "spotify link: the desktop entry would start a script the module does not have"
     let themes = spicetify-dir | path join Themes
 
     let base = [
@@ -55,6 +63,8 @@ export def link [cfg: record] {
     if (package-version spotify) == null { return $base }
     let prefs = xdg config spotify prefs
     let extensions = extensions-wanted $cfg
+    let files_missing = $extensions | where {|e| not ($"config/($e)" | path exists) }
+    assert equal $files_missing [] "spotify link: an extension has no file in config"
     let configured = configure-done $extensions
     # without the port spotify-reload skips
     let port = devtools-port-args $DEVTOOLS_NAME $DEVTOOLS_PORT
@@ -80,15 +90,21 @@ export def link [cfg: record] {
 
 # CDP on DEVTOOLS_PORT has no auth: fw-devtools (base/nftables) keeps every uid but the desktop owners' off it
 export def system [cfg: record] {
+    assert ($DEVTOOLS_PORT > 1023) $"spotify system: ($DEVTOOLS_PORT) is a privileged port, spotify runs as a user"
+    assert ($DEVTOOLS_PORT != 9222) $"spotify system: ($DEVTOOLS_PORT) is every chromium's own devtools port"
     devtools-guard $DEVTOOLS_NAME $DEVTOOLS_PORT
 }
 
 def extensions-wanted [cfg: record]: nothing -> list<string> {
+    let undeclared = $EXTENSIONS | columns | where $it not-in ($options | columns)
+    assert equal $undeclared [] "extensions-wanted: an extension has no option"
     $EXTENSIONS | items {|option, file| if ($cfg | get $option) { $file } } | compact
 }
 
 # Whether config-xpui.ini already holds what configure sets, read from the file instead of spicetify.
 def configure-done [wanted: list<string>]: nothing -> bool {
+    let unknown = $wanted | where $it not-in ($EXTENSIONS | values)
+    assert equal $unknown [] "configure-done: configure would never remove an extension EXTENSIONS lacks"
     let ini = spicetify-dir | path join config-xpui.ini
     if not ($ini | path exists) { return false }
     let rows = ini-rows (open --raw $ini) | where key != null | select section key value
@@ -100,6 +116,9 @@ def configure-done [wanted: list<string>]: nothing -> bool {
 }
 
 export def configure [...wanted: string]: nothing -> nothing {
+    let unknown = $wanted | where $it not-in ($EXTENSIONS | values)
+    assert equal $unknown [] "configure: an extension EXTENSIONS lacks is never enabled"
+    assert equal ($SETTINGS.key | uniq) $SETTINGS.key "configure: a setting is set twice"
     let settings = $SETTINGS | each {|s| [$s.key $s.value] } | flatten
     # remove_rtl_rule on also strips the [dir=ltr] rules spotify's spacing lives in
     ^spicetify config ...$settings o> /dev/null
@@ -124,7 +143,7 @@ export def spicetify-palette []: nothing -> any {
     let highlight = $bg | shade 0.075
     let highlight_elevated = $bg | shade $SHADE_CURRENT
 
-    {
+    let colors = {
         text: $fg, subtext: ($fg | dim-toward $bg --ratio 4.6), main: $bg, main-elevated: ($bg | shade $SHADE_CHROME)
         highlight: $highlight, highlight-elevated: $highlight_elevated, sidebar: $bg, player: $bg, card: $card
         shadow: [0.0 0.0 0.0], selected-row: $fg, button: $accent, button-active: ($accent | lift 0.08)
@@ -132,15 +151,25 @@ export def spicetify-palette []: nothing -> any {
         notification-error: ($accent | semantic error $bg --ratio 3.0), misc: $muted
         card-background: $highlight, card-hover: $highlight, gradienttop: $card, gradientbottom: $bg
     } | items {|key, rgb| {$key: ($rgb | rgb-to-hex)} } | into record
+
+    let bad = $colors | transpose key hex | where hex !~ '^[0-9A-Fa-f]{6}$'
+    assert equal $bad [] "spicetify-palette: color.ini takes six hex digits"
+    assert ($colors.text != $colors.main) $"spicetify-palette: the text has the background's color ($colors.main)"
+    $colors
 }
 
 # user.css with the radius and the font
 def user-css []: nothing -> string {
     let font = font-load
-    open --raw config/user.css
-    | str replace --regex --multiline '^(\s*--radius:) .*$' $"${1} ($RADIUS_PX)px;"
-    | str replace --regex --multiline '^(\s*--font-scale:) .*$' $"${1} ($font.scale);"
-    | str replace --regex 'font-family: "[^"]*", "Symbols Nerd Font"' $'font-family: "($font.family)", "Symbols Nerd Font"'
+    let css = open --raw config/user.css
+        | str replace --regex --multiline '^(\s*--radius:) .*$' $"${1} ($RADIUS_PX)px;"
+        | str replace --regex --multiline '^(\s*--font-scale:) .*$' $"${1} ($font.scale);"
+        | str replace --regex 'font-family: "[^"]*", "Symbols Nerd Font"' $'font-family: "($font.family)", "Symbols Nerd Font"'
+
+    assert ($css | str contains $"--radius: ($RADIUS_PX)px;") "user-css: config/user.css has no --radius line to fill"
+    assert ($css | str contains $"--font-scale: ($font.scale);") "user-css: config/user.css has no --font-scale line to fill"
+    assert ($css | str contains $'font-family: "($font.family)",') "user-css: config/user.css has no font-family line to fill"
+    $css
 }
 
 export def theme [cfg: record, wallpaper: string] {
@@ -151,6 +180,8 @@ export def theme [cfg: record, wallpaper: string] {
     if $colors == null or not ($ini | path dirname --num-levels 2 | path exists) { return [] }
     let width = $colors | columns | str length | math max
     let body = $colors | items {|key, hex| $"($key | fill --width $width) = ($hex)\n" } | str join
+    assert (($body | lines | length) == ($colors | columns | length)) $"spotify theme: a color breaks its line: ($body)"
+    assert ($ini != $css) $"spotify theme: the colors and the stylesheet share ($ini)"
 
     [
         (file-text $ini $"[pywal]\n($body)" --generated --then [./scripts/spotify-reload.nu])

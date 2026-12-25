@@ -282,7 +282,9 @@ def step-cases []: nothing -> nothing {
 
     rm --recursive --force $dir
     assert equal $crashed.code 1 "step: a crashed step's exit code"
-    assert (($crashed.lines | length) == 1 and ($crashed.lines.0 =~ "^system layer install: .*exited with code 4")) $"step: a crash's failures line: ($crashed.lines)"
+    assert (($crashed.lines | length) == 1 and ($crashed.lines.0 =~ "^system layer install: .*exited with code 4")) (
+        $"step: a crash's failures line: ($crashed.lines)"
+    )
     assert ($raised != null and $raised.command == "system install") $"step: a crash left no root crash.json: ($raised)"
     assert equal $made.lines ["system layer install: a raised error"] "step: an error make's failures line"
     assert (not $made_crash) "step: an error make left a crash.json, it is no crash"

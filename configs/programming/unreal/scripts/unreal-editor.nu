@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const REPO = path self | path expand | path dirname --num-levels 5
+use std/assert
 use ($REPO | path join scripts lib state.nu) [xdg]
 use ($REPO | path join configs programming unreal scripts mcp-port.nu) [MCP_PORT]
 
@@ -10,6 +11,8 @@ const ALL_TOOLSETS = "Engine/Plugins/Experimental/Toolsets/AllToolsets/AllToolse
 const TOOLSETS_SKIPPED = [GameFeaturesToolset ConversationToolset]
 
 def --wrapped main [...args]: nothing -> nothing {
+    assert ($MCP_PORT in 1024..65535) $"unreal-editor: the editor cannot listen on port ($MCP_PORT)"
+    assert ([$EDITOR $ALL_TOOLSETS] | all { not ($in | str starts-with "/") }) "unreal-editor: a path of the engine leads out of it"
     # 5.8's sdl3 wayland driver renders at 1x and the compositor stretches it (blurry)
     $env.SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY = "1"
 

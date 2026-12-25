@@ -2,6 +2,7 @@
 # a running spotify takes a new theme or patch over its devtools socket, which its desktop entry opens on loopback once
 # the port's guard is loaded
 
+use std/assert
 use hook/spicetify-apply.nu [applied]
 
 export const DEVTOOLS_PORT = 9233
@@ -15,13 +16,24 @@ def devtools-eval [expression: string]: nothing -> nothing {
     let page = $pages | where type == page and url =~ $PAGE | get --optional 0
 
     if $page == null { return }
-    {id: 1, method: Runtime.evaluate, params: {expression: $expression}} | to json --raw
-    | ^websocat --one-message --no-close $page.webSocketDebuggerUrl | complete
+    let url = $page.webSocketDebuggerUrl
+    let request = {id: 1, method: Runtime.evaluate, params: {expression: $expression}} | to json --raw
+    assert ($request | str contains $expression) $"spotify-reload: ($expression) does not survive json, the page runs another one"
+    assert (($request | lines | length) == 1) $"spotify-reload: websocat sends one line per message: ($request)"
+
+    # whoever holds the port names the url: only one on the port is followed
+    if not ($url | str starts-with $"ws://127.0.0.1:($DEVTOOLS_PORT)/") {
+        error make {msg: $"spotify-reload: the debugger url ($url) is not on 127.0.0.1:($DEVTOOLS_PORT)"}
+    }
+
+    $request
+    | ^websocat --one-message --no-close $url | complete
     | if $in.exit_code != 0 { print --stderr $"spotify-reload: devtools eval failed: ($in.stderr | str trim)" }
 }
 
 # Recolours a running spotify in place; --page reloads it, for a patch whose js only a reload runs.
 def main [--page]: nothing -> nothing {
+    assert ($CSS_RELOAD != $PAGE_RELOAD) "spotify-reload: a new theme would reload the page and stop the song"
     if $page {
         devtools-eval $PAGE_RELOAD
         return

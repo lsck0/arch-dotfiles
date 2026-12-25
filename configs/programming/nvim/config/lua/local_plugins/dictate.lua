@@ -45,15 +45,45 @@ local SERVER_PROBE_TIMEOUT_S = "1"
 local WHISPER_PROMPT = "LaTeX, Neovim, Lua, Rust, Python, Nushell, function, variable, integral, theorem, lemma, "
     .. "omega, epsilon, delta, dx wedge dy, d omega, partial, manifold, tensor, sum, product."
 
+local FRAME_MS = 1000 * FRAME_SAMPLES / SAMPLE_RATE
+local SAMPLE_MAX = 32768
+local WAV_HEADER_BYTES = 44
+assert(FRAME_MS % 1 == 0, "dictate: the frame counts are spans of whole ms, not of " .. FRAME_MS)
+assert(CALIBRATION_FRAMES % 2 == 1, "dictate: an even count of frames has no median frame")
+assert(PREROLL_FRAMES < CALIBRATION_FRAMES, "dictate: the pre-roll is not full once speech is first heard")
+assert(MIN_LEVEL * NOISE_FACTOR < SAMPLE_MAX, "dictate: a floor above full scale hears nothing")
+assert(PREROLL_FRAMES + MIN_SPEECH_FRAMES + END_SILENCE_FRAMES < MAX_PIECE_FRAMES, "dictate: a word would be cut")
+assert(REWRITE_IDLE_MS > END_SILENCE_FRAMES * FRAME_MS, "dictate: the pause that ends a piece would finalize it")
+assert(WINDOW >= 1, "dictate: no piece to append to the window")
+assert(SERVER_POLL_MS < SERVER_START_TIMEOUT_MS, "dictate: the server is given up at the first poll")
+assert(
+    tonumber(SERVER_PROBE_TIMEOUT_S) * 1000 < SERVER_START_TIMEOUT_MS,
+    "dictate: one probe outlasts the wait for the server"
+)
+assert(
+    tonumber(OLLAMA_CONNECT_TIMEOUT_S) < tonumber(OLLAMA_TIMEOUT_S),
+    "dictate: curl's whole time ends before the connect's"
+)
+assert(STOP_TIMEOUT_MS < tonumber(REQUEST_TIMEOUT_S) * 1000, "dictate: a stop would wait out a request that hangs")
+assert(
+    OLLAMA_URL:match("^http://127%.0%.0%.1:%d+$"),
+    "dictate: speech never leaves this machine, not to " .. OLLAMA_URL
+)
+
 local NS = vim.api.nvim_create_namespace("dictate")
 local session = nil
 
 local function model_path()
     local data = vim.env.XDG_DATA_HOME or (vim.env.HOME .. "/.local/share")
-    return data .. "/whisper-cpp/" .. vim.json.decode(table.concat(vim.fn.readfile(MODEL_PIN), "\n")).file
+    local pin = vim.json.decode(table.concat(vim.fn.readfile(MODEL_PIN), "\n"))
+    assert(pin.file, "model_path: whisper-model.json names no file")
+    assert(not pin.file:find("/", 1, true), "model_path: the pin is a file name, not " .. pin.file)
+    return data .. "/whisper-cpp/" .. pin.file
 end
 
 local function notify(msg, level)
+    assert(msg ~= "", "notify: nothing to say")
+    assert(not vim.startswith(msg, "Dictate"), "notify: adds the name itself")
     vim.notify("Dictate: " .. msg, level or vim.log.levels.INFO)
 end
 
@@ -66,14 +96,20 @@ local function transcript(stdout)
             table.insert(parts, t)
         end
     end
-    return table.concat(parts, " ")
+    local text = table.concat(parts, " ")
+    assert(not text:find("\n"), "transcript: more than one line")
+    assert(text == vim.trim(text), "transcript: a space at an edge doubles the one between two pieces")
+    return text
 end
 
 -- The text around the cursor, the current line split at it.
 local function context(buf, row, col)
+    assert(row >= 0, "context: the row is 0-based, not " .. row)
     local first = math.max(0, row - CONTEXT_LINES)
     local before = vim.api.nvim_buf_get_lines(buf, first, row + 1, false)
+    assert(#before <= CONTEXT_LINES + 1, ("context: %d lines before the cursor"):format(#before))
     local line = before[#before] or ""
+    assert(col <= #line, ("context: column %d in a line of %d"):format(col, #line))
     before[#before] = line:sub(1, col)
     local after = { line:sub(col + 1) }
     vim.list_extend(after, vim.api.nvim_buf_get_lines(buf, row + 1, row + 1 + CONTEXT_LINES, false))
@@ -114,14 +150,21 @@ local CODE_RULES = {
 
 local DISPLAY_ENVS = { "equation", "align", "gather", "multline", "eqnarray", "displaymath" }
 
+for _, env in ipairs(DISPLAY_ENVS) do
+    assert(not env:find("*", 1, true), "dictate: in_display_math looks for the starred form itself, " .. env)
+end
+
 -- The last occurrence of a control sequence, skipping escaped ones: the \[ in a line break \\[2pt] is no opener.
 local function last_at(text, plain)
+    assert(plain ~= "", "last_at: an empty sequence is everywhere")
     local at, from = nil, 1
     while true do
         local i = text:find(plain, from, true)
         if not i then
+            assert(not at or text:sub(at, at + #plain - 1) == plain, "last_at: no " .. plain .. " where it says")
             return at
         end
+        assert(i >= from, "last_at: the search went backwards")
         local slashes = #text:sub(1, i - 1):match("\\*$")
         if slashes % 2 == 0 then
             at = i
@@ -156,6 +199,7 @@ local function unwrap_display(text)
     if inner and not inner:find("$", 1, true) then
         t = inner
     end
+    assert(#t <= #text, "unwrap_display: made the text longer")
     return t
 end
 
@@ -163,7 +207,9 @@ end
 local LATEX_FILETYPES = { tex = true, plaintex = true, [""] = true, text = true, markdown = true }
 
 local function rewrite_prompt(ft, before, after, speech)
+    assert(speech ~= "", "rewrite_prompt: without speech the model invents some")
     local kind = LATEX_FILETYPES[ft] and "LaTeX" or ft
+    assert(kind ~= "", "rewrite_prompt: names no kind of buffer")
     local lines = { "Turn dictated speech into the exact text to insert at <<CURSOR>> in a " .. kind .. " buffer." }
     if kind == "LaTeX" then
         table.insert(
@@ -208,6 +254,7 @@ local function strip_env(text, before)
     local t = vim.trim(text)
     local b, e = "\\begin{" .. env .. "}", "\\end{" .. env .. "}"
     if t:sub(1, #b) == b and t:sub(-#e) == e then
+        assert(#t >= #b + #e, "strip_env: the \\begin and the \\end overlap")
         return vim.trim(t:sub(#b + 1, #t - #e))
     end
     return text
@@ -217,6 +264,9 @@ local GREEK = vim.split(
     "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega",
     " "
 )
+for _, name in ipairs(GREEK) do
+    assert(name:match("^%l+$"), "dictate: greek_lower capitalizes " .. name .. " itself")
+end
 
 -- Whisper capitalizes a sentence's first word, which the rewrite reads as \Omega; only "capital" keeps it upper.
 local function greek_lower(speech)
@@ -228,11 +278,14 @@ local function greek_lower(speech)
             return (prev and prev:lower() == "capital") and cap or name
         end)
     end
+    assert(out:lower() == speech:lower(), "greek_lower: changed more than the case")
+    assert(#out == #speech, "greek_lower: changed the length")
     return out
 end
 
 -- The rewrite, or nil and curl's exit code when ollama gave none.
 local function rewrite(ft, before, after, speech, done)
+    assert(done, "rewrite: nobody takes the text")
     local body = vim.json.encode({
         model = OLLAMA_MODEL,
         stream = false,
@@ -241,6 +294,8 @@ local function rewrite(ft, before, after, speech, done)
         options = OLLAMA_OPTIONS,
         messages = { { role = "user", content = rewrite_prompt(ft, before, after, greek_lower(speech)) } },
     })
+    -- curl's -d drops the newlines of what it reads
+    assert(not body:find("[\r\n]"), "rewrite: the json holds a raw newline")
     local curl = { "curl", "-sf", "--connect-timeout", OLLAMA_CONNECT_TIMEOUT_S, "-m", OLLAMA_TIMEOUT_S }
     vim.system(vim.list_extend(curl, { OLLAMA_URL .. "/api/chat", "-d", "@-" }), { stdin = body }, function(r)
         local ok, reply = pcall(vim.json.decode, r.stdout or "")
@@ -257,6 +312,7 @@ end
 
 -- Root mean square of a frame of s16le samples.
 local function frame_level(frame)
+    assert(#frame == FRAME_BYTES, ("frame_level: a frame of %d bytes"):format(#frame))
     local sum = 0
     for i = 1, #frame - 1, 2 do
         local lo, hi = frame:byte(i, i + 1)
@@ -266,15 +322,20 @@ local function frame_level(frame)
         end
         sum = sum + v * v
     end
-    return math.sqrt(sum / (#frame / 2))
+    local level = math.sqrt(sum / (#frame / 2))
+    assert(level <= SAMPLE_MAX, "frame_level: louder than a sample can be, " .. level)
+    return level
 end
 
 -- An energy detector fed raw audio; on_piece gets each piece of speech, from its pre-roll to its trailing pause.
 local function new_vad(on_piece)
+    assert(on_piece, "new_vad: nobody takes the pieces")
     local vad = { pending = "", calibration = {}, level = nil, preroll = {}, speech = nil, voiced = 0, silent = 0 }
 
     local function emit()
         if vad.speech and vad.voiced >= MIN_SPEECH_FRAMES then
+            assert(vad.voiced <= #vad.speech, ("emit: %d of %d frames voiced"):format(vad.voiced, #vad.speech))
+            assert(vad.silent < #vad.speech, "emit: a piece of silence alone")
             on_piece(table.concat(vad.speech))
         end
         vad.speech, vad.voiced, vad.silent = nil, 0, 0
@@ -285,14 +346,17 @@ local function new_vad(on_piece)
         if #vad.preroll > PREROLL_FRAMES then
             table.remove(vad.preroll, 1)
         end
+        assert(#vad.preroll <= PREROLL_FRAMES, "preroll_push: kept " .. #vad.preroll .. " frames")
     end
 
     local function frame_in(frame)
         local level = frame_level(frame)
         if not vad.level then
+            assert(not vad.speech, "frame_in: speech before there is a level to tell it by")
             table.insert(vad.calibration, level)
             preroll_push(frame)
             if #vad.calibration >= CALIBRATION_FRAMES then
+                assert(#vad.calibration == CALIBRATION_FRAMES, "frame_in: calibrated on " .. #vad.calibration)
                 table.sort(vad.calibration)
                 vad.level = math.max(MIN_LEVEL, vad.calibration[math.ceil(CALIBRATION_FRAMES / 2)] * NOISE_FACTOR)
             end
@@ -306,7 +370,9 @@ local function new_vad(on_piece)
             end
             return
         end
+        assert(#vad.preroll == 0, "frame_in: the pre-roll is part of the speech, not kept beside it")
         table.insert(vad.speech, frame)
+        assert(#vad.speech <= MAX_PIECE_FRAMES, "frame_in: a piece outgrew its cut")
         if loud then
             vad.voiced, vad.silent = vad.voiced + 1, 0
         else
@@ -325,6 +391,7 @@ local function new_vad(on_piece)
             at = at + FRAME_BYTES
         end
         vad.pending = vad.pending:sub(at)
+        assert(#vad.pending < FRAME_BYTES, "feed: a whole frame is left waiting")
     end
 
     vad.flush = emit
@@ -335,13 +402,18 @@ end
 -- A 16 kHz mono s16 WAV file around raw samples.
 local function wav_bytes(pcm)
     local function u16(x)
+        assert(x >= 0, "wav_bytes: a negative field " .. x)
+        assert(x < 65536, "wav_bytes: a field of 16 bits cannot hold " .. x)
         return string.char(x % 256, math.floor(x / 256) % 256)
     end
     local function u32(x)
+        assert(x < 2 ^ 32, "wav_bytes: a field of 32 bits cannot hold " .. x)
         return u16(x % 65536) .. u16(math.floor(x / 65536))
     end
     local n = #pcm
-    return "RIFF"
+    assert(n > 0, "wav_bytes: no samples")
+    assert(n % 2 == 0, "wav_bytes: half a sample in " .. n .. " bytes")
+    local wav = "RIFF"
         .. u32(36 + n)
         .. "WAVEfmt "
         .. u32(16)
@@ -354,10 +426,14 @@ local function wav_bytes(pcm)
         .. "data"
         .. u32(n)
         .. pcm
+    assert(#wav == WAV_HEADER_BYTES + n, "wav_bytes: whisper reads the samples from byte 44")
+    return wav
 end
 
 local function words(text)
-    return vim.split(vim.trim(text), "%s+", { trimempty = true })
+    local all = vim.split(vim.trim(text), "%s+", { trimempty = true })
+    assert(all[1] ~= "", "words: an empty word")
+    return all
 end
 
 local function word_key(w)
@@ -366,6 +442,7 @@ end
 
 -- Splits the window's new text where the older piece ended; whisper gives no per-piece timestamps here.
 local function split_words(text, old)
+    assert(old ~= "", "split_words: the older piece never said anything")
     local all, prior = words(text), words(old)
     local n = #prior
     local best, best_score = math.min(n, #all), -math.huge
@@ -381,7 +458,11 @@ local function split_words(text, old)
             best, best_score = k, score
         end
     end
-    return table.concat(vim.list_slice(all, 1, best), " "), table.concat(vim.list_slice(all, best + 1), " ")
+    assert(best >= 0, "split_words: split at " .. best)
+    assert(best <= #all, ("split_words: split at %d of %d words"):format(best, #all))
+    local older, fresh = table.concat(all, " ", 1, best), table.concat(all, " ", best + 1)
+    assert(vim.trim(older .. " " .. fresh) == table.concat(all, " "), "split_words: lost or doubled a word")
+    return older, fresh
 end
 
 local function free_port()
@@ -389,36 +470,44 @@ local function free_port()
     tcp:bind("127.0.0.1", 0)
     local port = tcp:getsockname().port
     tcp:close()
+    assert(port > 0, "free_port: the kernel gave no port")
     return port
 end
 
 local function mark_range(s, id)
     local m = vim.api.nvim_buf_get_extmark_by_id(s.buf, NS, id, { details = true })
+    assert(m[3], "mark_range: no mark " .. tostring(id))
     return m[1], m[2], m[3].end_row, m[3].end_col
 end
 
 -- A piece's extmark over its text; id moves an existing one. Neither edge grows with text typed at it.
 local function mark_set(s, row, col, end_row, end_col, id)
-    return vim.api.nvim_buf_set_extmark(s.buf, NS, row, col, {
+    local set = vim.api.nvim_buf_set_extmark(s.buf, NS, row, col, {
         id = id,
         end_row = end_row,
         end_col = end_col,
         right_gravity = false,
         end_right_gravity = false,
     })
+    assert(not id or set == id, "mark_set: made a second mark for the piece")
+    return set
 end
 
 local function tail_at(s)
     local tail = vim.api.nvim_buf_get_extmark_by_id(s.buf, NS, s.tail, {})
+    assert(tail[1], "tail_at: the session's tail has no mark")
     return tail[1], tail[2]
 end
 
 local function cursor_to_tail(s)
+    assert(vim.api.nvim_win_is_valid(s.win), "cursor_to_tail: no window " .. s.win)
+    assert(vim.api.nvim_win_get_buf(s.win) == s.buf, "cursor_to_tail: the window shows another buffer")
     local row, col = tail_at(s)
     vim.api.nvim_win_set_cursor(s.win, { row + 1, col })
 end
 
 local function cursor_at(s, row, col)
+    assert(col, "cursor_at: takes a row and a column")
     if not vim.api.nvim_win_is_valid(s.win) or vim.api.nvim_win_get_buf(s.win) ~= s.buf then
         return false
     end
@@ -428,11 +517,15 @@ end
 
 -- Puts text over a piece's range and stretches its extmark over the new text; the cursor follows a tail it sat at.
 local function set_piece(s, piece, text)
+    assert(piece.id, "set_piece: a piece without its mark")
     local row, col, end_row, end_col = mark_range(s, piece.id)
     local follow = cursor_at(s, tail_at(s))
     local lines = vim.split(text, "\n", { plain = true })
     vim.api.nvim_buf_set_text(s.buf, row, col, end_row, end_col, lines)
-    mark_set(s, row, col, row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines], piece.id)
+    local last_row, last_col = row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines]
+    mark_set(s, row, col, last_row, last_col, piece.id)
+    local written = vim.api.nvim_buf_get_text(s.buf, row, col, last_row, last_col, {})
+    assert(table.concat(written, "\n") == text, "set_piece: the mark does not span the text")
     piece.text = text
     if follow then
         cursor_to_tail(s)
@@ -441,6 +534,9 @@ end
 
 -- A new piece at the tail, a space apart from the text before it.
 local function append_piece(s, text, pcm)
+    assert(text ~= "", "append_piece: an empty piece holds a place in the window")
+    assert(#pcm > 0, "append_piece: no sound to transcribe it with again")
+    assert(vim.api.nvim_buf_is_loaded(s.buf), "append_piece: the buffer took its text along")
     local row, col = tail_at(s)
     local before = (vim.api.nvim_buf_get_lines(s.buf, row, row + 1, false)[1] or ""):sub(1, col)
     local prefix = (col > 0 and not before:match("%s$")) and " " or ""
@@ -457,6 +553,7 @@ end
 
 -- Rewrite mode holds final pieces: a formula spoken with a pause spans pieces, so flush_rewrite takes them all.
 local function finalize(s, piece)
+    assert(not vim.tbl_contains(s.held, piece), "finalize: the piece would be rewritten twice")
     s.final_tail = (s.final_tail .. " " .. piece.text):sub(-PROMPT_TAIL_CHARS)
     if not s.rewrite or piece.text == "" then
         vim.api.nvim_buf_del_extmark(s.buf, NS, piece.id)
@@ -472,6 +569,7 @@ local function flush_rewrite(s)
     if #pieces == 0 then
         return
     end
+    assert(s.rewrite, "flush_rewrite: plain dictation holds nothing back")
     local row, col = mark_range(s, pieces[1].id)
     local _, _, end_row, end_col = mark_range(s, pieces[#pieces].id)
     local texts = {}
@@ -493,6 +591,7 @@ local function flush_rewrite(s)
                 return
             end
             if text then
+                assert(text ~= "", "flush_rewrite: an empty rewrite would erase the transcript")
                 set_piece(s, span, text)
             end
             vim.api.nvim_buf_del_extmark(s.buf, NS, span.id)
@@ -501,17 +600,22 @@ local function flush_rewrite(s)
 end
 
 local function finalize_open(s)
+    assert(not s.busy, "finalize_open: the piece still being transcribed would come after the rewrite")
     for _, piece in ipairs(s.open) do
         finalize(s, piece)
     end
     s.open = {}
     flush_rewrite(s)
+    assert(#s.held == 0, "finalize_open: " .. #s.held .. " pieces are never rewritten")
 end
 
 local process_next
 
 -- The window re-transcribed with the new piece: the older piece is corrected in place, the new one appended.
 local function transcribe_piece(s, pcm, done)
+    assert(s.ready, "transcribe_piece: the server is still loading its model")
+    assert(s.busy, "transcribe_piece: a second request could answer first")
+    assert(#pcm <= MAX_PIECE_FRAMES * FRAME_BYTES, "transcribe_piece: a piece of " .. #pcm .. " bytes")
     while #s.open > WINDOW - 1 do
         finalize(s, table.remove(s.open, 1))
     end
@@ -549,6 +653,7 @@ local function transcribe_piece(s, pcm, done)
             end
             if fresh ~= "" then
                 table.insert(s.open, append_piece(s, fresh, pcm))
+                assert(#s.open <= WINDOW, "transcribe_piece: " .. #s.open .. " pieces open to correction")
             end
             done()
         end)
@@ -557,6 +662,8 @@ end
 
 -- Rewrite mode: once speech pauses, the pieces still in the window are final.
 local function arm_idle(s)
+    assert(s.rewrite, "arm_idle: only a rewrite waits for a pause")
+    assert(not s.stopping, "arm_idle: the stop finalizes by itself")
     s.idle_gen = s.idle_gen + 1
     local gen = s.idle_gen
     vim.defer_fn(function()
@@ -577,6 +684,8 @@ local function finish_stop(s)
     if s.finished then
         return
     end
+    assert(s.stopping, "finish_stop: nobody asked for the end")
+    assert(not s.busy, "finish_stop: a piece is still being transcribed")
     s.finished = true
     finalize_open(s)
     stop_server(s)
@@ -590,6 +699,7 @@ local function finish_stop(s)
 end
 
 process_next = function(s)
+    assert(not vim.in_fast_event(), "process_next: edits the buffer, so every callback schedules it")
     if s.busy then
         return
     end
@@ -614,6 +724,7 @@ process_next = function(s)
     s.busy = true
 
     transcribe_piece(s, table.remove(s.queue, 1), function()
+        assert(s.busy or s.finished, "process_next: a piece is answered twice")
         s.busy = false
 
         if s.rewrite and not s.stopping then
@@ -625,6 +736,8 @@ process_next = function(s)
 end
 
 local function wait_ready(s, started)
+    assert(not s.ready, "wait_ready: the server answered already")
+    assert(started <= vim.uv.now(), "wait_ready: started in the future")
     local url = ("http://127.0.0.1:%d/"):format(s.port)
     vim.system({ "curl", "-sf", "-o", "/dev/null", "-m", SERVER_PROBE_TIMEOUT_S, url }, {}, function(r)
         vim.schedule(function()
@@ -648,6 +761,7 @@ end
 
 -- The server or the recorder is gone: unless a stop asked for it, say why (its last stderr line) and stop.
 local function process_exited(s, name)
+    assert(name == "whisper-server" or name == "pw-record", "process_exited: no process of mine, " .. name)
     return function(r)
         s.server_exited = s.server_exited or name == "whisper-server"
         vim.schedule(function()
@@ -663,6 +777,7 @@ end
 
 -- Starts continuous dictation at the cursor; rewrite_speech rewrites each final piece for the buffer.
 function M.enable(rewrite_speech)
+    assert(rewrite_speech ~= nil, "enable: says whether to rewrite")
     if session then
         return
     end
@@ -691,6 +806,7 @@ function M.enable(rewrite_speech)
         -- past the whole character: one byte on would split a multibyte one
         col = col + 1 + vim.str_utf_end(line, col + 1)
     end
+    assert(col <= #line, ("enable: column %d in a line of %d"):format(col, #line))
     local s = {
         buf = buf,
         win = win,
@@ -752,6 +868,8 @@ function M.disable()
     if not s or s.stopping then
         return
     end
+    assert(s.recorder, "disable: no recorder to stop")
+    assert(s.vad, "disable: no detector to flush")
     s.stopping = true
     s.recorder:kill(SIGTERM)
     s.vad.flush()
@@ -773,11 +891,13 @@ function M.abort()
     if not s then
         return
     end
+    assert(s.recorder, "abort: no recorder to stop")
     s.stopping = true
     s.queue = {}
     s.busy = false
     s.recorder:kill(SIGTERM)
     finish_stop(s)
+    assert(session == nil, "abort: the session is still there")
 end
 
 function M.toggle(rewrite_speech)
@@ -792,6 +912,7 @@ function M.toggle(rewrite_speech)
 end
 
 function M.setup()
+    assert(session == nil, "setup: runs before any session")
     vim.keymap.set({ "n", "i" }, "<M-v>", function()
         M.toggle(false)
     end, { desc = "Dictate: continuous dictation on/off" })

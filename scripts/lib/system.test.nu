@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # What root's copy carries and acts on: secrets root-only and handed only from keys/, the digest derived alike.
-use system.nu [system-pack system-unpack system-files root-acts-on system-archive system-secrets system-secrets-digest entry-parses secrets-digest bootstrap-const SECRETS_PREFIX SECRETS_DIGEST ENTRY]
+use system.nu [
+    system-pack system-unpack system-files root-acts-on system-archive system-secrets system-secrets-digest
+    entry-parses secrets-digest bootstrap-const SECRETS_PREFIX SECRETS_DIGEST ENTRY
+]
 use std/assert
 
 const SIGNING_KEY_FILE = "configs/group/app/key.asc"
@@ -73,7 +76,8 @@ def check [work: path]: nothing -> nothing {
     # a backup writing a user-only module's state after the pack leaves the copy current, as dot status compares it
     "{changed: true}\n" | save --force ($checkout | path join configs group sensed state.json)
     let ours = system-files $checkout "--cached" | where not ($it | str starts-with $SECRETS_PREFIX) | sort
-    let theirs = cd $copy | ^find . -path $"./($SECRETS_PREFIX | str trim --right --char '/')" -prune -o -type f ! -name .source ! -name $SECRETS_DIGEST -printf '%P\n' | lines | sort
+    let skip = $"./($SECRETS_PREFIX | str trim --right --char '/')"
+    let theirs = cd $copy | ^find . -path $skip -prune -o -type f ! -name .source ! -name $SECRETS_DIGEST -printf '%P\n' | lines | sort
 
     assert equal $theirs $ours "the copy holds other files than the checkout packs"
     let differing = $ours | where {|f| (open --raw ($checkout | path join $f) | hash sha256) != (open --raw ($copy | path join $f) | hash sha256) }
@@ -100,7 +104,9 @@ def check [work: path]: nothing -> nothing {
     ^tar -x -C $extracted -f ($handed | path join secrets.tar)
     let held = ^find $extracted -type f -printf '%P\n' | lines
     assert equal ($held | sort) [token wg/lab.conf] $"the secrets tar holds ($held | to nuon)"
-    assert equal (secrets-digest $extracted $held) (system-secrets-digest $checkout "wg/lab.conf") "root's digest of the handed secrets differs from the checkout's"
+    assert equal (secrets-digest $extracted $held) (system-secrets-digest $checkout "wg/lab.conf") (
+        "root's digest of the handed secrets differs from the checkout's"
+    )
     "token-c\n" | save --force ($keys | path join token)
     assert ((secrets-digest $extracted $held) != (system-secrets-digest $checkout "wg/lab.conf")) "a changed secret keeps the digest"
 
@@ -114,7 +120,9 @@ def check [work: path]: nothing -> nothing {
     assert equal (open --raw ($copy | path join .source)) $source "the refused archive changed the copy"
     assert not ($"($copy).new" | path exists) "the refused archive was left beside the copy"
     "use absent-module.nu [x]\n" | save --force ($checkout | path join $ENTRY)
-    assert ((try { system-pack $checkout $copy | system-unpack $copy $head; "" } catch {|e| $e.msg }) | str contains "does not parse") "an entry with a missing import was unpacked"
+    assert ((try { system-pack $checkout $copy | system-unpack $copy $head; "" } catch {|e| $e.msg }) | str contains "does not parse") (
+        "an entry with a missing import was unpacked"
+    )
 }
 
 def secrets-cases [repo: path]: nothing -> nothing {
@@ -122,7 +130,8 @@ def secrets-cases [repo: path]: nothing -> nothing {
 
     let declare = {|id: string, secrets: list<string>|
         mkdir ($repo | path join configs $id)
-        $"export const meta = {secrets: ($secrets | to nuon)}\nexport def system [cfg: record] { [] }\n" | save --force ($repo | path join configs $id mod.nu)
+        $"export const meta = {secrets: ($secrets | to nuon)}\nexport def system [cfg: record] { [] }\n"
+            | save --force ($repo | path join configs $id mod.nu)
     }
 
     let refused = {|wireguard: any| try { system-secrets $repo $wireguard | ignore; "" } catch {|e| $e.msg } }
@@ -185,6 +194,9 @@ def main [] {
     # the user's git config (commit.gpgsign, a template dir) stays out of the scratch repos
     $env.GIT_CONFIG_GLOBAL = "/dev/null"
     $env.GIT_CONFIG_SYSTEM = "/dev/null"
-    try { check $work; secrets-cases ($work | path join declared); acts-on-cases ($work | path join acts) } catch {|e| rm --recursive --force $work; error make $e }
+    try { check $work; secrets-cases ($work | path join declared); acts-on-cases ($work | path join acts) } catch {|e|
+        rm --recursive --force $work
+        error make $e
+    }
     rm --recursive --force $work
 }

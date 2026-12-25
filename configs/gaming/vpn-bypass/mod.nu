@@ -1,6 +1,7 @@
 use module.nu *
+use std/assert
 use ../../base/networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
-use scripts/games-route.nu [links-physical]
+use scripts/games-route.nu [GAME_MARK links-physical]
 
 export const meta = {native_only: [system]}
 
@@ -12,6 +13,11 @@ export def system [cfg: record] {
     if not (command-exists nft) { return [] }
     let reload = unit-restart $UNIT --reload
 
+    let rules = open --raw config/games-bypass.nft
+    let marked = '(?m)^define game_mark = ' + $GAME_MARK + '$'
+    assert ($rules =~ $marked) $"system: games-route looks up ($GAME_MARK), the ruleset sets another mark"
+    assert (open --raw scripts/games-run.sh | str contains $"--regid=($GROUP) ") $"system: games-run does not run in ($GROUP)"
+    assert (($DISPATCHER | path basename) > "50-") $"system: ($DISPATCHER) runs before the home network is known"
     [
         (group-system $GROUP)
         # no members: newgrp would hand a member the bypass without asking; games-run asks for the key
@@ -29,5 +35,7 @@ export def system [cfg: record] {
 
 export def nudge []: nothing -> nothing {
     if not (unit-active NetworkManager.service) { return }
-    for link in (links-physical) { ^$DISPATCHER $link up }
+    let links = links-physical
+    assert ($VPN_IFACE not-in $links) $"nudge: ($VPN_IFACE) is no physical link"
+    for link in $links { ^$DISPATCHER $link up }
 }

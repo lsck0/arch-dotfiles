@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use proc.nu [wait-until]
 use ../../base/nftables/mod.nu [devtools-guard]
 
@@ -28,16 +29,25 @@ const READY_PROBE_TIMEOUT = 2sec
 
 # Better BibTeX's pref key for an auto-export to file: encodeURIComponent, then .!'()* as lowercase %xx.
 def autoexport-key [file: path]: nothing -> string {
-    $file | url encode --all
-    | str replace --all "%2D" "-" | str replace --all "%5F" "_" | str replace --all "%7E" "~"
-    | str replace --all "%2E" "%2e" | str replace --all "%2A" "%2a"
+    assert ($file | str starts-with "/") $"autoexport-key: Better BibTeX keys an export by its full path, not ($file)"
+    let key = $file | url encode --all
+        | str replace --all "%2D" "-" | str replace --all "%5F" "_" | str replace --all "%7E" "~"
+        | str replace --all "%2E" "%2e" | str replace --all "%2A" "%2a"
+
+    assert equal ($key | url decode) $file $"autoexport-key: ($key) names another file"
+    assert ($key !~ '[./*]') $"autoexport-key: ($key) would open a branch of zotero's prefs"
+    $key
 }
 
 def autoexport-job [file: path]: nothing -> string {
-    {
+    let job = {
         enabled: true, type: library, id: $ZOTERO_USER_LIBRARY_ID, path: $file, status: done, recursive: false,
         error: "", translatorID: $BBT_TRANSLATOR_BIBTEX, exportNotes: false, useJournalAbbreviation: false
     } | to json --raw | to json --raw
+
+    assert equal ($job | from json | from json | get path) $file "autoexport-job: the pref does not read back"
+    assert ($BBT_TRANSLATOR_BIBTEX =~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') $"autoexport-job: translator ($BBT_TRANSLATOR_BIBTEX)"
+    $job
 }
 
 export def link [cfg: record] {
@@ -55,7 +65,8 @@ export def link [cfg: record] {
     # base/xdg moves an old ~/Zotero there
     let prefs = {DATA_DIR: (xdg data zotero data), EXPORT_KEY: (autoexport-key $bib), EXPORT_JOB: (autoexport-job $bib)}
 
-    [
+    assert ($BBT_SHA256 =~ '^[0-9a-f]{64}$') $"link: ($BBT_SHA256) is no sha256"
+    let decls = [
         # the timeout ends the headless first run on purpose: the profile it creates is the result
         (exec zotero-profile [sh -c $"timeout ($PROFILE_TIMEOUT_S) zotero --headless > /dev/null 2>&1; true"] --creates $ini)
         ($profiles | each {|dir|
@@ -71,20 +82,28 @@ export def link [cfg: record] {
                 --gate {probe: $"127.0.0.1:($ZOTERO_PORT)", app: Zotero})
         })
     ]
+
+    let prefs_files = $decls | decls-flatten | where content != null and target =~ '/user\.js$'
+    assert ($prefs_files | all { $in.content !~ '@[A-Z_]+@' }) "link: user.js keeps a placeholder"
+    $decls
 }
 
 # the local API and Better BibTeX export the whole library unauthenticated: fw-devtools (base/nftables) keeps every
 # uid but the desktop owners' off it
 export def system [cfg: record] {
+    assert ($BBT_EXPORT | str starts-with $"http://127.0.0.1:($ZOTERO_PORT)/") $"system: port ($ZOTERO_PORT) is not where ($BBT_EXPORT) listens"
     devtools-guard zotero $ZOTERO_PORT
 }
 
 def bbt-ready []: nothing -> bool {
+    assert ($READY_PROBE_TIMEOUT < $READY_TIMEOUT) "bbt-ready: the first probe would use up the whole wait"
     (try { http get --max-time $READY_PROBE_TIMEOUT $BBT_READY } catch { "" }) == "ready"
 }
 
 # Exports the library to <bib> from a running zotero, else from a headless one started for it and stopped after.
 export def library-export [bib: path]: nothing -> nothing {
+    assert ($bib | str starts-with "/") $"library-export: ($bib) is relative"
+    assert ($READY_TIMEOUT < $EXPORT_TIMEOUT) "library-export: timeout would end zotero before its export starts"
     let started = if (bbt-ready) { null } else {
         let seconds = $EXPORT_TIMEOUT / 1sec | into int
         # timeout puts zotero in its own process group and passes a TERM on to all of it, the wrapper script included

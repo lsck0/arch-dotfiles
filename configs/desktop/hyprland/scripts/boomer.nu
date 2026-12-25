@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # One window over every monitor; no_warps while it maps, else focusing it yanks the cursor.
 
+use std/assert
 use ../../../../scripts/lib/platform.nu [monitors-live]
 use ../../../../scripts/lib/proc.nu [wait-until]
 use ../../quickshell/config/scripts/lib/shell.nu [action-notify]
@@ -25,9 +26,6 @@ def main [] {
         return
     }
 
-    let warps_off = ^hyprctl -j getoption cursor:no_warps | from json | get bool
-    warps-set true
-
     # every real monitor, not an agent's headless output: grim alone spans those too and renders at its higher scale
     let monitors = monitors-live
     let scale = $monitors | where focused | get --optional 0.scale | default ($monitors | get 0.scale)
@@ -36,6 +34,14 @@ def main [] {
     let w = $monitors | each { $in.x + $in.width / $in.scale } | math max | $in - $x | math round
     let h = $monitors | each { $in.y + $in.height / $in.scale } | math max | $in - $y | math round
     let geometry = $"($x),($y) ($w)x($h)"
+    # before the pointer option below changes, which only the end of this run sets back
+    assert ($scale > 0) $"boomer: a scale of ($scale)"
+    assert ($w > 0 and $h > 0) $"boomer: no pixels in ($geometry)"
+    assert ($geometry =~ '^-?\d+,-?\d+ \d+x\d+$') $"boomer: grim reads no geometry in ($geometry)"
+    assert ($MAP_POLL < $MAP_WAIT) $"boomer: one look at the windows in ($MAP_WAIT)"
+
+    let warps_off = ^hyprctl -j getoption cursor:no_warps | from json | get bool
+    warps-set true
 
     job spawn {
         try {

@@ -8,6 +8,8 @@ _wal_dir = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("
 
 
 def _json_load(path, default):
+    assert isinstance(default, dict), f"{path} is merged over a table of defaults, not {default!r}"
+    assert path.endswith(".json"), f"{path} is no json file"
     try:
         with open(path) as f:
             return default | json.load(f)
@@ -29,10 +31,12 @@ _chrome = _json_load(os.path.join(_wal_dir, "qutebrowser-colors.json"), {})
 
 
 def _c(section, key):
+    assert key in _fb.get(section, {}), f"{section}.{key} has no fallback, a palette without it stops this file"
     return _wal.get(section, {}).get(key) or _fb[section][key]
 
 
 def _role(name, section, key):
+    assert name == name.lower(), f"the theme verb writes its roles in lower case, not {name}"
     return _chrome.get(name) or _c(section, key)
 
 
@@ -48,10 +52,13 @@ def _luminance(hex_color):
     except ValueError, IndexError:
         return 0.0
     r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in channels)
+    assert abs(0.2126 + 0.7152 + 0.0722 - 1) < 1e-9, "white has a luminance of 1"
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
 def _is_light(hex_color):
+    assert _luminance(_fb["special"]["background"]) < 0.4, "the page before the first theme is a dark one"
+    assert _luminance("#ffffff") > 0.99, "white reads as dark"
     return _luminance(hex_color) >= _style["light_luminance"]
 
 
@@ -151,6 +158,10 @@ c.url.searchengines = {
     "w": "https://en.wikipedia.org/w/index.php?search={}",
     "yt": "https://youtube.com/results?search_query={}",
 }
+
+assert all("{}" in url for url in c.url.searchengines.values()), "a search engine that drops the query"
+assert "DEFAULT" in c.url.searchengines, "qutebrowser refuses engines without a DEFAULT"
+assert all(url.startswith("https://") for url in list(c.url.searchengines.values())[1:]), "a query sent in the clear"
 
 c.content.webrtc_ip_handling_policy = "default-public-interface-only"
 c.content.cookies.accept = "no-3rdparty"

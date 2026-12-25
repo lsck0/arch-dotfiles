@@ -1,5 +1,6 @@
 use module.nu *
 use ../../base/boot/scripts/boot.nu [KERNEL_HEADERS]
+use std/assert
 
 # out of tree and unsigned: loading it taints the kernel, so only machines with OBS's virtual camera carry it
 export const meta = {
@@ -19,7 +20,7 @@ export const options = {
     }
 }
 
-const LABEL = "OBS Virtual Camera"
+export const LABEL = "OBS Virtual Camera"
 const FIRST_FREE = 10
 
 export def detect [cfg: record]: nothing -> record {
@@ -28,10 +29,16 @@ export def detect [cfg: record]: nothing -> record {
         {nr: ($d | path basename | str replace video "" | into int), name: $name}
     }
     let loaded = $devices | where name == $LABEL | get --optional 0.nr
-    {video_nr: ($loaded | default ($FIRST_FREE.. | where $it not-in $devices.nr | first))}
+    let free = $loaded | default ($FIRST_FREE.. | where $it not-in $devices.nr | first)
+    assert ($free in $options.video_nr.min..$options.video_nr.max) $"v4l2loopback: detected ($free), outside the option's own range"
+    assert ($loaded != null or $free not-in $devices.nr) $"v4l2loopback: /dev/video($free) is another device"
+    {video_nr: $free}
 }
 
 export def system [cfg: record] {
+    assert ($cfg.video_nr != null) "v4l2loopback: no device number, detect answers one"
+    # modprobe.d ends the quoted label at a quote
+    assert ("\"" not-in $LABEL) $"v4l2loopback: the label ($LABEL) cannot be quoted"
     [
         (file-copy config/v4l2loopback.conf /etc/modules-load.d/v4l2loopback.conf)
         (file-render config/v4l2loopback-options.conf /etc/modprobe.d/v4l2loopback.conf
@@ -42,6 +49,8 @@ export def system [cfg: record] {
 export def link [cfg: record] {
     if not (command-exists pipewire) { return [] }
     let config = xdg config
+    assert ($cfg.video_nr != null) "v4l2loopback: no device number, detect answers one"
+    assert (open --raw config/virtcam-wireplumber.conf | str contains "@LABEL@") "v4l2loopback: wireplumber would show the camera a second time"
 
     [
         # read at pipewire and wireplumber start only; restarting either would drop live audio and video

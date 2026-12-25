@@ -58,6 +58,8 @@ BarWidget {
   function settleMenuLevel() {
     menuLevelSettling = true
     menuLevelSettleTimer.restart()
+    console.assert(menuLevelSettling, "settleMenuLevel: the click that opened the level acts in it")
+    console.assert(menuLevelSettleTimer.running, "settleMenuLevel: the menu never takes a click again")
   }
 
   function resetTrayMenu() {
@@ -66,10 +68,14 @@ BarWidget {
     trayMenuFlick.contentY = 0
     var openers = submenuStack
     submenuStack = []
+    console.assert(openers.every(level => !!level.opener), "resetTrayMenu: a level without its opener", openers.length)
+    console.assert(root.submenuDepth === 0, "resetTrayMenu: shows a level about to go", root.submenuDepth)
     for (let i = openers.length - 1; i >= 0; i--) openers[i].opener.destroy()
   }
 
   function enterSubmenu(entry, title) {
+    console.assert(!!entry, "enterSubmenu: no entry")
+    console.assert(entry.hasChildren, "enterSubmenu: an entry without a submenu", title)
     var opener = submenuOpenerComponent.createObject(root, { menu: entry })
     if (!opener) return
     var stack = submenuStack.slice()
@@ -83,6 +89,8 @@ BarWidget {
     var stack = submenuStack.slice()
     var top = stack.pop()
     submenuStack = stack
+    console.assert(!stack.includes(top), "leaveSubmenu: the level left is still open", top.title)
+    console.assert(root.submenuDepth === stack.length, "leaveSubmenu: shows a level about to go", root.submenuDepth)
     top.opener.destroy()
     settleMenuLevel()
   }
@@ -90,9 +98,12 @@ BarWidget {
   function close() {
     managePopupOpen = false
     trayMenuOpen = false
+    console.assert(!trayMenuOpen, "close: the menu stays open")
+    console.assert(!managePopupOpen, "close: the closing menu opened the manager")
   }
 
   function openTrayMenu(item, anchorItem, mouse) {
+    console.assert(!!mouse, "openTrayMenu: no place to open it at")
     if (!item) return
 
     if (!item.menu) {
@@ -102,6 +113,7 @@ BarWidget {
       return
     }
 
+    console.assert(!!anchorItem, "openTrayMenu: nothing to open it under", item.id)
     resetTrayMenu()
     activeTrayItem = item
     activeTrayAnchor = anchorItem
@@ -110,12 +122,16 @@ BarWidget {
 
   // the manage popup closes before the menu opens: the menu's focus grab would clear the popup's, closing both
   function menuFromManager(item) {
+    console.assert(!!item, "menuFromManager: no tray item")
+    console.assert(item.menu !== undefined, "menuFromManager: takes a tray item, not", item)
     managePopupOpen = false
     Qt.callLater(function() { root.openTrayMenu(item, root, { x: root.width / 2, y: root.height }) })
   }
 
   // activate only raises, which hyprland marks urgent elsewhere (focus_on_activate off): focus via the toplevel
   function focusApp(item) {
+    console.assert(!!item, "focusApp: no tray item")
+    console.assert(item.id !== undefined, "focusApp: takes a tray item, not", item)
     // Electron names its item <app>_status_icon_<n>; the window's app id may carry a reverse-dns prefix
     const keys = [String(item.id || "").replace(/_status_icon_\d+$/, ""), String(item.title || "")]
       .map(k => k.toLowerCase()).filter(k => k !== "")
@@ -129,6 +145,8 @@ BarWidget {
 
   // a hand-set place first, else the tray_default option's
   function placeOf(iid) {
+    console.assert(typeof iid === "string", "placeOf: takes a tray item's id, not", iid)
+    console.assert(["pinned", "hidden", "drawer"].includes(Prefs.trayDefault), "placeOf: no place", Prefs.trayDefault)
     if (hiddenIds.indexOf(iid) !== -1) return "hidden"
     if (pinnedIds.indexOf(iid) !== -1) return "pinned"
     if (drawerIds.indexOf(iid) !== -1) return "drawer"
@@ -137,25 +155,39 @@ BarWidget {
 
   // the repeaters take these through a ScriptModel, which keeps a delegate for an item present before and after
   function bucket(category) {
+    console.assert(["pinned", "drawer", "all"].includes(category), "bucket: no such bucket", category)
+    console.assert(SystemTray.items !== undefined, "bucket: no tray", category)
     return SystemTray.items.values // qmllint disable missing-property
       .filter(item => item.status !== Status.Passive && (category === "all" || placeOf(String(item.id || "")) === category))
   }
 
   // an id sits in at most one of the three lists: its hand-set place
   function placeSet(iid, place) {
+    console.assert(["pinned", "hidden", "drawer"].includes(place), "placeSet: no place", iid, place)
     const without = list => list.filter(id => id !== iid)
     const lists = { pinned: without(pinnedIds), hidden: without(hiddenIds), drawer: without(drawerIds) }
+    console.assert(!lists[place].includes(iid), "placeSet: the item is there twice", iid, place)
     lists[place] = lists[place].concat([iid])
     if (!root.bar || !root.bar.shellHost) return
     root.bar.shellHost.setWidgetSettings("Tray", lists)
   }
 
-  function togglePin(iid) { placeSet(iid, placeOf(iid) === "pinned" ? "drawer" : "pinned") }
+  function togglePin(iid) {
+    console.assert(typeof iid === "string", "togglePin: takes a tray item's id, not", iid)
+    console.assert(Array.isArray(pinnedIds), "togglePin: the pinned ones are no list", pinnedIds)
+    placeSet(iid, placeOf(iid) === "pinned" ? "drawer" : "pinned")
+  }
 
-  function toggleHide(iid) { placeSet(iid, placeOf(iid) === "hidden" ? "drawer" : "hidden") }
+  function toggleHide(iid) {
+    console.assert(typeof iid === "string", "toggleHide: takes a tray item's id, not", iid)
+    console.assert(Array.isArray(hiddenIds), "toggleHide: the hidden ones are no list", hiddenIds)
+    placeSet(iid, placeOf(iid) === "hidden" ? "drawer" : "hidden")
+  }
 
   // a tray icon's left click: its app (focused), or its menu where it has only that
   function activateItem(item, anchorItem, mouse) {
+    console.assert(!!item, "activateItem: no tray item")
+    console.assert(!!mouse, "activateItem: no click", item.id)
     if (item.onlyMenu) {
       root.openTrayMenu(item, anchorItem, mouse)
       return
@@ -178,6 +210,9 @@ BarWidget {
 
     containmentMask: QtObject {
       function contains(point: point): bool {
+        console.assert(trayContent.height >= 0, "contains: an area less than nothing high", trayContent.height)
+        console.assert(trayContent.implicitWidth >= 0,
+          "contains: an area less than nothing wide", trayContent.implicitWidth)
         if (point.y < 0 || point.y > trayContent.height) return false
         return point.x >= 0 && point.x <= trayContent.implicitWidth
       }
@@ -472,6 +507,8 @@ BarWidget {
               readonly property bool hiddenRow: rootTitleEntry || leadingSeparator
 
               function activate() {
+                console.assert(!menuRow.modelData.isSeparator, "activate: a separator was clicked")
+                console.assert(!menuRow.hiddenRow, "activate: a hidden row was clicked", menuRow.rowText)
                 if (root.menuLevelSettling) return
                 if (menuRow.modelData.hasChildren) {
                   trayMenuFlick.contentY = 0

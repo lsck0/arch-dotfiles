@@ -1,5 +1,6 @@
 # The syntax, diagnostic, diff and surface roles every editor theme shares (nvim, zed, emacs, delta).
 
+use std/assert
 use palette.nu [
     BLACK FOREGROUND_RATIO SHADE_CHROME SHADE_CURRENT SHADE_HOVER TEXT_RATIO WHITE contrast dim-toward is-light mix passes
     readable-on rgb-to-hex hue-apart semantic shade
@@ -25,6 +26,7 @@ const SYNTAX_APART_MIN_DEG = 18.0
 
 # color mixed into bg at most by t, less until fg stays readable on it.
 export def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: float]: nothing -> list<float> {
+    assert ($t >= $TINT_STEP) $"tint-under: ($t) is less than the step it is lowered by"
     mut out = mix $bg $color $t
     mut step = $t
 
@@ -39,11 +41,14 @@ export def tint-under [fg: list<float>, bg: list<float>, color: list<float>, t: 
 # bg itself as text on a filled color when it reads there, else black or white.
 def text-on [fill: list<float>, bg: list<float>]: nothing -> list<float> {
     if (passes $bg $fill $TEXT_RATIO) { return $bg }
-    if (contrast $BLACK $fill) > (contrast $WHITE $fill) { $BLACK } else { $WHITE }
+    let text = if (contrast $BLACK $fill) > (contrast $WHITE $fill) { $BLACK } else { $WHITE }
+    assert (passes $text $fill $TEXT_RATIO) $"text-on: neither black nor white reads on ($fill | to nuon)"
+    $text
 }
 
 # Each role's first candidate SYNTAX_APART_MIN_DEG from earlier roles, so near hues (rose-pine) still differ.
 def syntax-pick [candidates: record, bg: list<float>]: nothing -> record {
+    assert ($candidates | values | all { is-not-empty }) "syntax-pick: a role has no candidate"
     $candidates | items {|role, slots| {role: $role, slots: ($slots | each { readable-on $bg })} }
         | reduce --fold {} {|row, picked|
             let apart = $row.slots | where {|c| $picked | values | all { (hue-apart $c $in) >= $SYNTAX_APART_MIN_DEG } }
@@ -54,6 +59,11 @@ def syntax-pick [candidates: record, bg: list<float>]: nothing -> record {
 # The palette-rgb record as editor roles in #rrggbb, for an editor whose background is bg.
 export def editor-roles [bg: list<float>]: record -> record {
     let p = $in
+    # dimmed to the one and raised to the other: crossed, the raise would undo the dimming
+    assert ($COMMENT_RATIO <= $COMMENT_RATIO_MAX) "editor-roles: comments are raised past where they are dimmed to"
+    assert ($TEXT_RATIO <= $PUNCTUATION_RATIO_MAX) "editor-roles: punctuation is raised past where it is dimmed to"
+    assert ($GUTTER_RATIO <= $LINE_NUMBER_RATIO_MAX) "editor-roles: line numbers are raised past where they are dimmed to"
+    assert ($BORDER_RATIO <= $BORDER_RATIO_MAX) "editor-roles: borders are raised past where they are dimmed to"
     let text = {|c| $c | readable-on $bg }
     let gutter = {|c| $c | readable-on $bg --ratio $GUTTER_RATIO }
     let fg = $p.fg | readable-on $bg --ratio $FOREGROUND_RATIO
@@ -102,5 +112,13 @@ export def editor-roles [bg: list<float>]: record -> record {
         accent_text: (text-on (do $text $p.c4) $bg)
     }
 
+    assert not ($syntax | columns | any { $in in $roles }) "editor-roles: a syntax role would replace another one"
+    let tints = $roles | select selection search diff_add diff_delete diff_change diff_text diff_add_text diff_delete_text
+    # on a middling background fg starts below FOREGROUND_RATIO, and the thinnest tint may cost it the rest
+    if (passes $fg $bg $FOREGROUND_RATIO) {
+        for tint in ($tints | transpose name rgb) {
+            assert (passes $fg $tint.rgb $TEXT_RATIO) $"editor-roles: text misses ($TEXT_RATIO):1 on ($tint.name) ($tint.rgb | to nuon)"
+        }
+    }
     $roles | merge $syntax | update cells { rgb-to-hex --prefix "#" } | insert light ($bg | is-light)
 }

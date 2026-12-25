@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../base/nftables/mod.nu [devtools-guard]
 
 # rocminfo decides whether vllm is set up: an input, so ROCm arriving later re-plans it
@@ -110,7 +111,10 @@ export def detect [cfg: record]: nothing -> record {
     let gpu = gpu-list | where vendor == amd | get --optional 0
     if $gpu == null or $gpu.vram < $VRAM_MIN { return {gpu_memory_utilization: null} }
     let share = ($gpu.vram - $DESKTOP_VRAM) / $gpu.vram / $SHARE_STEP | math floor | $in * $SHARE_STEP
-    {gpu_memory_utilization: ([([$share 0.1] | math max) 0.95] | math min | math round --precision 2)}
+    let found = {gpu_memory_utilization: ([([$share 0.1] | math max) 0.95] | math min | math round --precision 2)}
+    assert ($found.gpu_memory_utilization >= $options.gpu_memory_utilization.min) $"detect: ($found.gpu_memory_utilization)"
+    assert ($found.gpu_memory_utilization <= $options.gpu_memory_utilization.max) $"detect: ($found.gpu_memory_utilization)"
+    $found
 }
 
 # Whether vllm listens on VLLM_PORT: system installs nothing without a ROCm GPU and a share.
@@ -119,24 +123,31 @@ export def served [cfg: any]: nothing -> bool {
 }
 
 def rocm-gpu []: nothing -> bool {
+    assert ($ROCM_BIN | path join rocminfo | $in in $meta.inputs) $"rocm-gpu: ROCm arriving in ($ROCM_BIN) would not re-plan vllm"
     let info = try { ^($ROCM_BIN | path join rocminfo) | complete } catch { return false }
     $info.exit_code == 0 and ($info.stdout =~ '(?m)^Agent \d+') and ($info.stdout =~ 'gfx[0-9a-f]{3,}')
 }
 
 # vllm's --hf-overrides for a context past MAX_POSITIONS; transformers 5's rope_parameters must carry rope_theta.
 def rope-args [cfg: record]: nothing -> string {
+    assert ($NATIVE_CONTEXT < $MAX_POSITIONS) "rope-args: a context the model takes unscaled would be scaled"
     if $cfg.context <= $MAX_POSITIONS { return "" }
     let rope = {
         rope_type: yarn, factor: ($cfg.context / $NATIVE_CONTEXT), original_max_position_embeddings: $NATIVE_CONTEXT
         rope_theta: 1000000
     }
+    assert ($rope.factor > 1) $"rope-args: a factor of ($rope.factor) shrinks the context"
     # max_position_embeddings too: vllm caps max_model_len by it and does not scale it by the factor
     $"--hf-overrides '({max_position_embeddings: $cfg.context, rope_parameters: $rope} | to json --raw)'"
 }
 
 export def system [cfg: record] {
     if not (rocm-gpu) or $cfg.gpu_memory_utilization == null { return [] }
+    assert ($BACKEND_PORT != $VLLM_PORT) $"system: the proxy would connect to itself on ($BACKEND_PORT)"
+    assert ($cfg.context >= $options.context.min) $"system: context ($cfg.context)"
     let share = $cfg.gpu_memory_utilization | into string --decimals 2
+    # vllm-vram-check and the unit read it as a fraction, 0.50
+    assert ($share =~ '^0\.\d\d$') $"system: a vram share of ($share)"
     let gpu = gpu-list | where vendor == amd | get --optional 0
 
     # address the card by its stable PCI id, not cardN, which depends on probe order across boots
@@ -156,7 +167,7 @@ export def system [cfg: record] {
     let stamp = venv-stamp
     let python = $PREFIX | path join venv bin python
 
-    [
+    let decls = [
         (step prefix-own --done=(prefix-root-owned $PREFIX))
         (file-text $BUILD_SYSUSERS $"($BUILD_SYSUSERS_LINE)\n")
         (step venv --network --timeout 60min --creates $python --key ($stamp | hash sha256))
@@ -175,17 +186,27 @@ export def system [cfg: record] {
         # the proxy's port only: it is a DynamicUser, so BACKEND_PORT cannot name it as --backend-user
         (devtools-guard vllm $VLLM_PORT)
     ]
+
+    let files = $decls | decls-flatten | where kind == file
+    assert ($files | all { $in.content == null or $in.content !~ '@[A-Z_]+@' }) "system: a unit keeps a placeholder"
+    assert equal ($files.target | uniq) $files.target "system: two declarations write one file"
+    $decls
 }
 
 # The ROCm wheels' library dirs in the venv, ahead of /opt/rocm for every process vllm starts.
 def rocm-libs []: nothing -> string {
     let platlib = $PREFIX | path join venv lib $"python($PYTHON_VERSION)" site-packages
-    [_rocm_sdk_core/lib _rocm_sdk_core/lib/host-math/lib _rocm_sdk_core/lib/rocm_sysdeps/lib _rocm_sdk_libraries/lib]
-    | each {|dir| $platlib | path join $dir } | str join ":"
+    let libs = [_rocm_sdk_core/lib _rocm_sdk_core/lib/host-math/lib _rocm_sdk_core/lib/rocm_sysdeps/lib _rocm_sdk_libraries/lib]
+        | each {|dir| $platlib | path join $dir } | str join ":"
+
+    assert equal ($libs | split row ":" | uniq | length) 4 $"rocm-libs: ($libs) is not one dir per entry"
+    assert ($libs | split row ":" | all { str starts-with "/" }) $"rocm-libs: ($libs) would load from the working dir"
+    $libs
 }
 
 # Downloads the pinned model into vllm.service's own cache, as its dynamic user, so the service owns the files.
 export def model-fetch [model: string, revision: string]: nothing -> nothing {
+    assert ($PREFIX | path join venv bin hf | path exists) $"model-fetch: ran before the venv in ($PREFIX)"
     (^systemd-run --wait --pipe --collect --quiet --unit vllm-model-fetch
         -p DynamicUser=yes -p User=vllm -p StateDirectory=vllm -p CacheDirectory=vllm
         -p Environment=HOME=/var/lib/vllm -p Environment=XDG_CACHE_HOME=/var/cache/vllm
@@ -194,6 +215,7 @@ export def model-fetch [model: string, revision: string]: nothing -> nothing {
 }
 
 export def prefix-root-owned [dir: path]: nothing -> bool {
+    assert ($dir | str starts-with "/") $"prefix-root-owned: ($dir) depends on the working dir"
     if not ($dir | path exists) { return false }
     let found = ^find $dir "(" ! -user root -o ! -group root ")" -print -quit | complete
     $found.exit_code == 0 and ($found.stdout | str trim | is-empty)
@@ -201,12 +223,15 @@ export def prefix-root-owned [dir: path]: nothing -> bool {
 
 # Hands the prefix back to root:root, so neither vllm.service's dynamic user nor anyone else rewrites the code it runs.
 export def prefix-own []: nothing -> nothing {
+    assert ($PREFIX =~ '^/opt/[^/]+$') $"prefix-own: ($PREFIX) is no dir of vllm's own to chown whole"
     mkdir $PREFIX
     ^chown -R root:root $PREFIX
+    assert (prefix-root-owned $PREFIX) $"prefix-own: ($PREFIX) still holds a file another uid may write"
 }
 
 # Everything the venv is built from.
 def venv-stamp []: nothing -> string {
+    assert ($EXCLUDE_NEWER =~ '^\d{4}-\d{2}-\d{2}$') $"venv-stamp: ($EXCLUDE_NEWER) is no date"
     [(venv-project) $EXCLUDE_NEWER (open --raw $STUB_SOURCE | hash sha256) (open --raw $UV_EXCLUDES | hash sha256)]
     | to text
 }
@@ -216,6 +241,9 @@ export def venv-project []: nothing -> string {
     let devices = [amd-torch-device amd-torchvision-device rocm-sdk-device]
     let rocm = $ROCM_PACKAGES | append ($devices | each {|d| $ROCM_TARGETS | each {|t| $"($d)-($t)" } } | flatten)
     let pins = [$"vllm==($VERSION)" $"vllm-omni==($OMNI_VERSION)"]
+    assert ($rocm | where $it == vllm | is-not-empty) "venv-project: vllm would come from pypi, built for cuda"
+    assert equal ($rocm | uniq) $rocm "venv-project: a package of the rocm index is listed twice"
+    assert ($WHEELS_URL | str ends-with $"/($RELEASE)/($ROCM_TAG)/") $"venv-project: ($WHEELS_URL) is another release's index"
 
     {
         project: {
@@ -232,6 +260,9 @@ export def venv-project []: nothing -> string {
 
 # Runs one build command as BUILD_USER, writing only STAGE, which it sees as PREFIX.
 def build-run [input: path, command: list<string>]: nothing -> nothing {
+    assert ($command | is-not-empty) "build-run: no command"
+    assert ($input | str starts-with "/run/") $"build-run: the build's private /tmp hides ($input)"
+    assert ($STAGE != $PREFIX) $"build-run: ($BUILD_USER) would write the installed ($PREFIX)"
     (^systemd-run --wait --pipe --collect --quiet --unit vllm-venv-build
         -p $"User=($BUILD_USER)" -p $"Group=($BUILD_USER)" -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes
         -p NoNewPrivileges=yes -p RemoveIPC=yes -p $"BindPaths=($STAGE):($PREFIX)"
@@ -242,6 +273,8 @@ def build-run [input: path, command: list<string>]: nothing -> nothing {
 
 # Builds the venv as BUILD_USER into STAGE, moves it into PREFIX and restarts a running server; root runs no build code.
 export def venv []: nothing -> nothing {
+    assert ($BUILD_SYSUSERS_LINE | str starts-with $"u ($BUILD_USER) ") $"venv: sysusers would make another user than ($BUILD_USER)"
+    assert ($STAGE =~ '^/var/lib/[^/]+$') $"venv: ($STAGE) is removed whole"
     let venv = $PREFIX | path join venv
     let platlib = $venv | path join lib $"python($PYTHON_VERSION)" site-packages
     # the step runs before the module's then-hooks, so it makes its user itself
@@ -271,6 +304,7 @@ export def venv []: nothing -> nothing {
         ]
     }
 
+    assert ([venv python] | all {|dir| $STAGE | path join $dir | path exists }) $"venv: ($STAGE) lacks a dir, the running one stays"
     # a failed build keeps STAGE, its download cache included, for the retry
     for dir in [venv python] {
         rm --recursive --force ($PREFIX | path join $dir)

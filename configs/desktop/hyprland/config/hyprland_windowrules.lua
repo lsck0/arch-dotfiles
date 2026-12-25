@@ -154,7 +154,8 @@ hl.layer_rule({ name = "quickshell-no-anim", match = { namespace = "^quickshell-
 hl.layer_rule({
     name = "quickshell-blur",
     match = {
-        namespace = "^quickshell-(bar|panel-.+|osd|notifications|alert|appsearch|clipboard|powermenu|overview|image-picker|reminders|wifiqr|speedtest|settings|tasks|desktop-widgets|polkit|scrim)$",
+        namespace = "^quickshell-(bar|panel-.+|osd|notifications|alert|appsearch|clipboard|powermenu|overview|image-picker"
+            .. "|reminders|wifiqr|speedtest|settings|tasks|desktop-widgets|polkit|scrim)$",
     },
     blur = true,
     blur_popups = true,

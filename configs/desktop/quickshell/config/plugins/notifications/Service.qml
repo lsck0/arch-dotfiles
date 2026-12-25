@@ -30,6 +30,8 @@ Item {
     path: service.settingsPath
     blockLoading: true
     atomicWrites: true
+    // a write still under way loads its older values back into the adapter and undoes the assignment that follows it
+    blockWrites: true
     printErrors: false
     onAdapterUpdated: writeAdapter()
 
@@ -68,25 +70,40 @@ Item {
 
   function historyMarkSeen() {
     settings.historySeenMs = Date.now() // qmllint disable unqualified
+    console.assert(service.historySeenMs > 0, "historyMarkSeen: the seen history stays news", service.historySeenMs)
   }
 
   function setDoNotDisturb(value) {
+    console.assert(typeof value === "boolean", "setDoNotDisturb: neither on nor off", value)
     settings.dndByObs = false // qmllint disable unqualified
     settings.dndByShare = false // qmllint disable unqualified
     settings.dndUntilMs = 0 // qmllint disable unqualified
     settings.dnd = !!value // qmllint disable unqualified
+    console.assert(service.dndSource === "", "setDoNotDisturb: a hold keeps the dnd I set", service.dndSource)
+    console.assert(service.dndUntilMs === 0, "setDoNotDisturb: the end of an earlier dnd ends this one", service.dndUntilMs)
+    console.assert(service.doNotDisturb === value, "setDoNotDisturb: the state asked for is not kept", value)
   }
 
   // dnd on until untilMs, as the panel's duration chips set it
   function setDoNotDisturbUntil(untilMs) {
+    console.assert(Number.isFinite(untilMs), "setDoNotDisturbUntil: no time to end at", untilMs)
+    console.assert(untilMs > Date.now(), "setDoNotDisturbUntil: an end that is over", untilMs)
     setDoNotDisturb(true)
     settings.dndUntilMs = untilMs // qmllint disable unqualified
+    console.assert(service.doNotDisturb, "setDoNotDisturbUntil: an end for a dnd that is off", untilMs)
+    console.assert(service.dndUntilMs === untilMs, "setDoNotDisturbUntil: the end is not kept", service.dndUntilMs)
   }
 
   // a timer's clock stops in suspend: checked each minute against the wall clock, a wake ends an overdue dnd
   readonly property int dndCheckMs: 60000
 
-  function dndCheckIn() { return Math.max(1000, Math.min(dndCheckMs, dndUntilMs - Date.now())) }
+  function dndCheckIn() {
+    console.assert(service.dndUntilMs > 0, "dndCheckIn: a check for an end that is not set", service.dndUntilMs)
+    console.assert(service.doNotDisturb, "dndCheckIn: a check for a dnd that is off")
+    const waitMs = Math.max(1000, Math.min(dndCheckMs, dndUntilMs - Date.now()))
+    console.assert(waitMs <= dndCheckMs, "dndCheckIn: a wake waits longer than a minute for its check", waitMs)
+    return waitMs
+  }
 
   Timer {
     running: service.doNotDisturb && service.dndUntilMs > 0
@@ -102,24 +119,34 @@ Item {
   function appMuted(app) { return settings.mutedApps.indexOf(app) >= 0 } // qmllint disable unqualified
 
   function setAppMuted(app, muted) {
+    console.assert(typeof muted === "boolean", "setAppMuted: neither muted nor heard", muted)
+    console.assert(typeof app === "string", "appMuted: the app's name is no text", typeof app)
     if (!app || appMuted(app) === muted) return
     var apps = settings.mutedApps.filter(a => a !== app) // qmllint disable unqualified
     settings.mutedApps = muted ? apps.concat([app]) : apps // qmllint disable unqualified
+    console.assert(appMuted(app) === muted, "setAppMuted: the app is as loud as before", app)
+    console.assert(service.mutedApps.indexOf(app) === service.mutedApps.lastIndexOf(app), "setAppMuted: the app is muted twice", app)
   }
 
   // OBS and a share hold dnd together: held by one already, the other joins the hold, so the first to end leaves it on;
   // a hold never takes over a dnd the user set
   function dndHold(holder, other, holding) {
+    console.assert(holder === "dndByObs" || holder === "dndByShare", "dndHold: no such holder", holder)
+    console.assert(other === "dndByObs" || other === "dndByShare", "dndHold: no such holder", other)
+    console.assert(holder !== other, "dndHold: a hold that joins itself", holder)
+    console.assert(typeof holding === "boolean", "dndHold: neither held nor let go", holding)
     if (holding) {
       if (!settings.dnd || settings[other]) { // qmllint disable unqualified
         settings[holder] = true // qmllint disable unqualified
         settings.dnd = true // qmllint disable unqualified
       }
+      console.assert(service.doNotDisturb, "dndHold: toasts show during a hold", holder)
       return
     }
 
     if (settings[holder] && !settings[other]) settings.dnd = false // qmllint disable unqualified
     settings[holder] = false // qmllint disable unqualified
+    console.assert(!settings[holder], "dndHold: the ended hold stays on file", holder) // qmllint disable unqualified
   }
 
   function obsSync() {
@@ -132,12 +159,15 @@ Item {
       service.dndHold("dndByObs", "dndByShare", false)
       persisted.obsSession = false
     }
+    console.assert(persisted.obsSession === ObsProcess.running, "obsSync: the session kept is not the one that runs", persisted.obsSession)
   }
 
   // screencast events name no session, only its type, so a count tells the last share's end
   function shareSync(sharing) {
+    console.assert(typeof sharing === "boolean", "shareSync: neither a start nor an end", sharing)
     persisted.shareCount = Math.max(0, persisted.shareCount + (sharing ? 1 : -1))
     if (sharing || persisted.shareCount === 0) service.dndHold("dndByShare", "dndByObs", sharing)
+    console.assert(persisted.shareCount > 0 || service.dndSource !== "screen share", "shareSync: an ended share still holds dnd")
   }
 
   Connections {
@@ -177,11 +207,17 @@ Item {
   // expireTimeout is the D-Bus value in ms (quickshell passes it through, its doc's seconds are wrong); -1 (server's
   // choice) and 0 (never) are stored as 0 and get the urgency's minimum
   function durationFor(urgency, expireTimeout) {
+    console.assert(typeof urgency === "number", "durationFor: the urgency is no number", urgency)
+    console.assert(popupMinMs[NotificationUrgency.Critical] === 0,
+      "durationFor: a critical toast closes on its own", popupMinMs[NotificationUrgency.Critical])
     var minMs = popupMinMs[urgency] ?? popupMinMs[NotificationUrgency.Normal]
-    return minMs && Math.min(popupMaxMs, Math.max(minMs, Number(expireTimeout) || 0))
+    const durationMs = minMs && Math.min(popupMaxMs, Math.max(minMs, Number(expireTimeout) || 0))
+    console.assert(durationMs <= popupMaxMs, "durationFor: a sender keeps its toast past the limit", durationMs)
+    return durationMs
   }
 
   function isEphemeral(notification) {
+    console.assert(!!notification, "isEphemeral: no notification")
     var transient = false
     try {
       transient = !!(notification.hints && notification.hints["transient"])
@@ -208,7 +244,10 @@ Item {
   }
 
   function snapshotOf(notification, originalId, timestamp) {
-    return NotificationLogic.replacementSnapshot(notification, originalId, timestamp, entryNameOf(notification), entryIconOf(notification))
+    const snapshot = NotificationLogic.replacementSnapshot(notification, originalId, timestamp, entryNameOf(notification), entryIconOf(notification))
+    console.assert(snapshot.originalId === originalId, "snapshotOf: the update goes to another toast", snapshot.originalId)
+    console.assert(snapshot.timestamp === timestamp, "snapshotOf: the update names another file", snapshot.timestamp)
+    return snapshot
   }
 
   // recent alerts: {id, source, phrases, at}; ntfy alerts held for a telegram twin: {notification, until}
@@ -217,9 +256,12 @@ Item {
 
   // telegram wins: it closes an ntfy twin; while telegram runs an ntfy alert waits up to ALERT_HOLD_MS for its twin
   function alertTwinDropped(notification) {
+    console.assert(notification.tracked, "alertTwinDropped: the server drops it when the handler returns", notification.id)
+    console.assert(heldAlerts.every(h => h.notification !== notification), "alertTwinDropped: it is held already", notification.id)
     const source = NotificationLogic.alertSource(notification.appName)
     if (!source) return false
     const now = Date.now()
+    console.assert(recentAlerts.every(r => Array.isArray(r.phrases)), "alertTwinDropped: an alert kept without its phrases", recentAlerts.length)
     const phrases = NotificationLogic.alertPhrases(notification.summary, notification.body)
     const recent = recentAlerts.filter(r => now - r.at < NotificationLogic.ALERT_TWIN_MS)
     const twin = recent.find(r => r.source !== source && NotificationLogic.alertTwins(r.phrases, phrases))
@@ -230,6 +272,7 @@ Item {
         const held = heldAlerts.find(h => h.notification.id === twin.id)
         if (held) {
           heldAlerts = heldAlerts.filter(h => h !== held)
+          console.assert(heldAlerts.every(h => h.notification.id !== twin.id), "alertTwinDropped: the twin is held twice", twin.id)
           held.notification.dismiss()
         } else if (liveRefs[twin.id]) {
           liveRefs[twin.id].dismiss()
@@ -249,6 +292,7 @@ Item {
       telegramProbe.waiting = telegramProbe.waiting.filter(n => n !== notification)
       service.heldAlerts = service.heldAlerts.filter(h => h.notification !== notification)
     })
+    console.assert(telegramProbe.waiting.filter(n => n === notification).length === 1, "alertTwinDropped: it would be shown twice", notification.id)
     telegramProbe.running = true
 
     return true
@@ -261,6 +305,7 @@ Item {
     onExited: function(code) {
       const batch = waiting
       waiting = []
+      console.assert(batch.every(n => n.tracked), "telegramProbe: a closed alert still waits", batch.length)
       if (code !== 0) {
         batch.forEach(n => service.showNotification(n))
         return
@@ -279,11 +324,13 @@ Item {
       const now = Date.now()
       const due = service.heldAlerts.filter(h => h.until <= now)
       service.heldAlerts = service.heldAlerts.filter(h => h.until > now)
+      console.assert(due.every(h => h.notification.tracked), "heldAlerts: a closed alert is shown", due.length)
       due.forEach(h => service.showNotification(h.notification))
     }
   }
 
   function handleNotification(notification) {
+    console.assert(notification.id > 0, "handleNotification: a notification without its id", notification.id)
     // tracked at once: an untracked notification is discarded when this handler returns, a held one included
     notification.tracked = true
     if (alertTwinDropped(notification)) return
@@ -291,9 +338,11 @@ Item {
   }
 
   function showNotification(notification) {
+    console.assert(service.heldAlerts.every(h => h.notification !== notification), "showNotification: shown while it is still held", notification.id)
     notification.tracked = true
     var snapshot = NotificationLogic.snapshotOf(notification, Date.now(), entryNameOf(notification), entryIconOf(notification))
     var originalId = snapshot.originalId
+    console.assert(originalId === notification.id, "showNotification: its close would miss the toast", originalId)
     liveRefs[originalId] = notification
     notification.closed.connect(function() {
       if (service.liveRefs[originalId] !== notification) return
@@ -307,6 +356,7 @@ Item {
       return
     }
 
+    console.assert(service.rowIndexOf(originalId, snapshot.timestamp) < 0, "showNotification: the toast is on screen already", originalId)
     persistPopupFile(snapshot)
     watchForUpdates(notification, snapshot)
     Qt.callLater(function() {
@@ -316,11 +366,18 @@ Item {
       }
       removePopupsByOriginalId(originalId, NotificationLogic.popupFileName(snapshot))
       popupModel.insert(0, snapshot)
+      console.assert(service.rowIndexOf(originalId, snapshot.timestamp) === 0, "showNotification: the new toast is not the first", originalId)
+      console.assert(!service.restoredPopups[NotificationLogic.popupFileName(snapshot)],
+        "showNotification: a new toast counts as restored, without its actions", originalId)
       service.refreshPopup(notification, originalId, snapshot.timestamp)
     })
   }
 
   function writeSilenced(notification, written) {
+    console.assert(service.rowIndexOf(written.originalId, written.timestamp) < 0, "writeSilenced: a silenced toast is on screen", written.originalId)
+    console.assert(!written.transient, "writeSilenced: a transient toast goes to disk", written.originalId)
+    console.assert(service.liveRefs[written.originalId] === notification,
+      "writeSilenced: the notification is not held until its file is written", written.originalId)
     service.materializeImage(written, function(resolved) {
       service.writeEntryFile(resolved, service.historyDir, function() {
         if (service.liveRefs[resolved.originalId] !== notification) return
@@ -339,7 +396,11 @@ Item {
   }
 
   function releaseSilenced(notification, originalId) {
+    console.assert(notification !== null, "releaseSilenced: nothing to let go", originalId)
+    console.assert(!service.liveRefs[originalId] || service.liveRefs[originalId].id === originalId,
+      "releaseSilenced: another toast's notification is held under this id", originalId)
     if (liveRefs[originalId] === notification) delete liveRefs[originalId]
+    console.assert(!service.liveRefs[originalId], "releaseSilenced: a second notification lives under this id", originalId)
     try {
       notification.tracked = false
     } catch (e) {
@@ -352,6 +413,10 @@ Item {
   ]
 
   function watchForUpdates(notification, snapshot) {
+    console.assert(service.liveRefs[snapshot.originalId] === notification,
+      "watchForUpdates: the updates of a closed notification", snapshot.originalId)
+    console.assert(updateSignals.every(name => notification[name] !== undefined),
+      "watchForUpdates: a signal Quickshell does not have", snapshot.originalId)
     function refresh() {
       service.refreshPopup(notification, snapshot.originalId, snapshot.timestamp)
     }
@@ -366,6 +431,8 @@ Item {
   }
 
   function rowIndexOf(originalId, timestamp) {
+    console.assert(typeof originalId === "number", "rowIndexOf: the id is no number", originalId)
+    console.assert(typeof timestamp === "number", "rowIndexOf: the time is no number", timestamp)
     for (let i = 0; i < popupModel.count; i++) {
       let row = popupModel.get(i)
       if (row && row.originalId === originalId && row.timestamp === timestamp) return i
@@ -386,8 +453,11 @@ Item {
     var index = rowIndexOf(originalId, timestamp)
     if (index < 0 || !NotificationLogic.popupRowChanged(popupModel.get(index), updated)) return
     NotificationLogic.POPUP_ROLES.forEach(function(role) { popupModel.setProperty(index, role, updated[role]) })
+    console.assert(!NotificationLogic.popupRowChanged(popupModel.get(index), updated), "refreshPopup: a role keeps its old value", originalId)
+    console.assert(popupModel.get(index).originalId === originalId, "refreshPopup: the row became another toast's", originalId)
     pendingPersists[NotificationLogic.popupFileName(updated)] = updated
     if (!persistTimer.running) persistTimer.start()
+    console.assert(persistTimer.running, "refreshPopup: the new state is never written", originalId)
   }
 
   // a progress toast updates many times a second: its file is written at most once a window, with the last state
@@ -400,6 +470,9 @@ Item {
     onTriggered: {
       const due = service.pendingPersists
       service.pendingPersists = ({})
+      console.assert(Object.keys(due).length > 0, "persistTimer: nothing to write")
+      console.assert(Object.keys(due).every(name => name === NotificationLogic.popupFileName(due[name])),
+        "persistTimer: a state goes to another toast's file", Object.keys(due))
       // a toast closed meanwhile has had its file retired: writing it now would bring it back after a restart
       Object.values(due).forEach(function(snapshot) {
         if (service.rowIndexOf(snapshot.originalId, snapshot.timestamp) >= 0) service.persistPopupFile(snapshot)
@@ -408,10 +481,12 @@ Item {
   }
 
   function isRestoredRow(row) {
+    console.assert(!row || typeof row.originalId === "number", "isRestoredRow: no row of the model")
     return !!row && !!restoredPopups[NotificationLogic.popupFileName(row)]
   }
 
   function removePopupsByOriginalId(originalId, keepFileName) {
+    console.assert(keepFileName.slice(-5) === ".json", "removePopupsByOriginalId: no file to keep", keepFileName)
     for (let i = popupModel.count - 1; i >= 0; i--) {
       let row = popupModel.get(i)
       if (!row || row.originalId !== originalId) continue
@@ -419,10 +494,14 @@ Item {
       if (NotificationLogic.popupFileName(row) !== keepFileName) deletePopupFileFor(row)
       popupModel.remove(i)
     }
+    const kept = Array.from({ length: popupModel.count }, (_, i) => popupModel.get(i))
+    console.assert(kept.every(row => row.originalId !== originalId || isRestoredRow(row)),
+      "removePopupsByOriginalId: an older toast of the notification stays", originalId)
   }
 
   function closePopupsByOriginalId(originalId) {
     if (service.liveRefs[originalId]) return
+    const before = popupModel.count
 
     for (let i = popupModel.count - 1; i >= 0; i--) {
       let row = popupModel.get(i)
@@ -430,16 +509,23 @@ Item {
       retirePopupFileFor(row)
       popupModel.remove(i)
     }
+    console.assert(before - popupModel.count <= 1, "closePopupsByOriginalId: one notification had two toasts", before - popupModel.count)
   }
 
   function removePopup(index, reason) {
+    console.assert(reason === undefined || reason === "expire", "removePopup: no such reason", reason)
     if (index < 0 || index >= popupModel.count) return
+    const before = popupModel.count
     var entry = popupModel.get(index)
+    const fileName = NotificationLogic.popupFileName(entry)
     var restored = isRestoredRow(entry)
     var ref = !restored && entry.originalId >= 0 ? liveRefs[entry.originalId] : null
+    console.assert(!ref || ref.id === entry.originalId, "removePopup: the notification is another toast's", index)
     retirePopupFileFor(entry)
-    if (restored) delete restoredPopups[NotificationLogic.popupFileName(entry)]
+    if (restored) delete restoredPopups[fileName]
     popupModel.remove(index)
+    console.assert(!service.restoredPopups[fileName], "removePopup: the mark outlives its restored toast", fileName)
+    console.assert(popupModel.count === before - 1, "removePopup: more than its own toast went", popupModel.count)
 
     try {
       if (ref && ref.tracked) {
@@ -452,11 +538,20 @@ Item {
 
   // a folded group goes with its head: the head stands for every row under it
   function removePopupGroup(index) {
-    for (let i = index + Math.max(1, groupSizeAt(index)) - 1; i >= index; i--) removePopup(i)
+    console.assert(Number.isInteger(index), "removePopupGroup: the index is no integer", index)
+    console.assert(index + groupSizeAt(index) <= popupModel.count, "removePopupGroup: the group reaches past the last toast", index)
+    console.assert(service.toastLayout.sizes.length === popupModel.count,
+      "removePopupGroup: the group sizes are those of an older column", service.toastLayout.sizes.length)
+    const size = Math.max(1, groupSizeAt(index))
+    const before = popupModel.count
+    for (let i = index + size - 1; i >= index; i--) removePopup(i)
+    console.assert(before - popupModel.count === size, "removePopupGroup: not the whole group went", before - popupModel.count)
   }
 
   function clearPopups() {
     while (popupModel.count > 0) removePopup(0)
+    console.assert(Object.keys(service.restoredPopups).length === 0,
+      "clearPopups: a mark outlives its restored toast", Object.keys(service.restoredPopups).length)
   }
 
   // the actions of the live notification behind the row, none for a restored row or a closed notification
@@ -471,6 +566,8 @@ Item {
 
   // true when the live notification behind the row has the action and it was invoked
   function invokeLiveAction(entry, identifier) {
+    console.assert(!!entry, "invokeLiveAction: no row to act on", identifier)
+    console.assert(identifier !== "", "invokeLiveAction: no action named")
     var action = liveActionsOf(entry).find(a => String(a.identifier) === identifier)
     try {
       if (action) action.invoke()
@@ -485,18 +582,24 @@ Item {
   function invokePopupDefault(index) {
     if (index < 0 || index >= popupModel.count) return
     openEntry(popupModel.get(index), [])
+    console.assert(index < popupModel.count, "invokePopupDefault: the opened toast went before its group", index)
     removePopupGroup(index)
   }
 
   // a popup's or history row's open: its own link, else the live notification's default action, else a running
   // window of its app, else launchArgv (the bar history's desktop entry; empty launches nothing)
   function openEntry(entry, launchArgv) {
+    console.assert(!!entry, "openEntry: nothing to open")
+    console.assert(Array.isArray(launchArgv), "openEntry: the launch is no argument list", typeof launchArgv)
     var argv = NotificationLogic.parseExecArgv(entry.execArgv)
+    console.assert(!argv || argv[0] === "xdg-open", "openEntry: a sender runs a program of its own", argv && argv[0])
     if (argv) Quickshell.execDetached(["uwsm-app", "--"].concat(argv))
     else if (!invokeLiveAction(entry, "default")) focusApp(String(entry.app || ""), launchArgv)
   }
 
   function focusApp(app, launchArgv) {
+    console.assert(launchArgv.every(word => typeof word === "string"), "focusApp: an argument that is no text", launchArgv.length)
+    console.assert(launchArgv[0] !== "", "focusApp: a launch of no program", launchArgv.length)
     if (!app && launchArgv.length === 0) return
     focusAppProc.command = ["bash", "-c",
       "app=$1; shift; addr=; " +
@@ -505,6 +608,8 @@ Item {
       "if [[ -n $addr ]]; then hyprctl dispatch \"hl.dsp.focus({ window = 'address:$addr' })\"; " +
       "elif (( $# > 0 )); then exec uwsm-app -- \"$@\"; fi",
       "--", app].concat(launchArgv)
+    console.assert(focusAppProc.command.length === 5 + launchArgv.length,
+      "focusApp: the script reads its arguments shifted", focusAppProc.command.length)
     focusAppProc.running = true
   }
 
@@ -513,6 +618,8 @@ Item {
   property var restoredPopups: ({})
   property ProcessQueue fileJobQueue: ProcessQueue {
     onRunItem: function (item) {
+      console.assert(service.fileJob === null, "fileJobQueue: a job starts over the one that runs", item.command[0])
+      console.assert(!item.historyRefresh || service.historyRefreshQueued, "fileJobQueue: a refresh nobody queued")
       if (item.historyRefresh) service.historyRefreshQueued = false
       service.fileJob = item
       fileJobProc.command = item.command
@@ -527,15 +634,39 @@ Item {
   property bool historyRefreshQueued: false
 
   function enqueueFileJob(command, done, quiet, historyRefresh) {
+    console.assert(command.every(word => typeof word === "string"), "enqueueFileJob: an argument that is no text", command[0])
+    console.assert(!done || typeof done === "function", "enqueueFileJob: the callback cannot be called", typeof done)
+    console.assert(!historyRefresh || quiet, "enqueueFileJob: a refresh that asks for the next one")
+    console.assert(!historyRefresh || done, "enqueueFileJob: the files are read again for nobody")
     fileJobQueue.enqueue({ command: command, done: done || null, quiet: !!quiet, historyRefresh: !!historyRefresh })
   }
 
   function refreshHistory() {
+    console.assert(service.historyDir !== service.popupStateDir, "refreshHistory: every entry would be read twice", service.historyDir)
     if (historyRefreshQueued) return
     historyRefreshQueued = true
     enqueueFileJob(["bash", "-c", "shopt -s nullglob; files=(\"$1\"/*.json \"$2\"/*.json); (( ${#files[@]} )) && awk 1 \"${files[@]}\"; true",
       "--", popupStateDir, historyDir],
-      function(raw) { service.history = NotificationLogic.historyList(raw) }, true, true)
+      function(raw) {
+        service.history = NotificationLogic.historyList(raw)
+        service.toastFilesCheck()
+      }, true, true)
+  }
+
+  // a file job failed since the shell started: a toast may lack its file, which is no bug of the queue
+  property bool fileJobFailed: false
+
+  // the toasts on screen against the files just read; a write still queued or waiting for its image is not in them yet
+  function toastFilesCheck() {
+    if (fileJobFailed || grabs.length > 0 || fileJobQueue.items.length > 0) return
+    const files = new Set(service.history.map(entry => NotificationLogic.popupFileName(entry)))
+    const rows = Array.from({ length: popupModel.count }, (_, i) => popupModel.get(i))
+    const names = rows.map(row => NotificationLogic.popupFileName(row))
+    const lost = names.filter((name, i) => !rows[i].transient && !files.has(name))
+    console.assert(lost.length === 0, "toastFilesCheck: a toast on screen has no file", lost)
+    console.assert(new Set(names).size === names.length, "toastFilesCheck: two toasts share a file", names)
+    console.assert(Object.keys(service.restoredPopups).every(name => names.includes(name)),
+      "toastFilesCheck: a restored toast's mark has no toast", Object.keys(service.restoredPopups))
   }
 
   Process {
@@ -544,7 +675,11 @@ Item {
     stderr: StdioCollector { id: fileJobErr; waitForEnd: true }
 
     onExited: function(exitCode) {
-      if (exitCode !== 0) console.warn("notifications: file job failed (exit " + exitCode + "):", fileJobErr.text.trim())
+      console.assert(service.fileJob !== null, "fileJobProc: the end of no job", exitCode)
+      if (exitCode !== 0) {
+        console.warn("notifications: file job failed (exit " + exitCode + "):", fileJobErr.text.trim())
+        service.fileJobFailed = true
+      }
 
       var done = service.fileJob.done
       var touchedFiles = !service.fileJob.quiet && service.fileJob.command.some(function(arg) {
@@ -552,6 +687,7 @@ Item {
       })
       service.fileJob = null
       if (touchedFiles) service.refreshHistory()
+      console.assert(!touchedFiles || service.historyRefreshQueued, "fileJobProc: the bar keeps the history of before the job", exitCode)
       try {
         if (done) done(fileJobOut.text)
       } catch (e) {
@@ -562,6 +698,8 @@ Item {
   }
 
   function readEntryFiles(dir, done) {
+    console.assert(dir === popupStateDir || dir === historyDir, "readEntryFiles: no dir of entries", dir)
+    console.assert(typeof done === "function", "readEntryFiles: the entries are read for nobody", typeof done)
     enqueueFileJob(["bash", "-c", "awk 1 \"$1\"/*.json 2>/dev/null || true", "--", dir], done)
   }
 
@@ -579,6 +717,11 @@ Item {
     "ls -1 \"$dir\" 2>/dev/null | sort -n | head -n \"-$keep\" | while IFS= read -r stale; do rm -f \"$dir/$stale\" \"$imgs/${stale%.json}\"-*; done"
 
   function writeEntryFile(entry, dir, done) {
+    console.assert(dir === popupStateDir || dir === historyDir, "writeEntryFile: no dir of entries", dir)
+    console.assert(!entry.transient, "writeEntryFile: a transient toast goes to disk", entry.originalId)
+    console.assert(historyLimit > 0, "writeEntryFile: the trim takes the entry just written", historyLimit)
+    console.assert(NotificationLogic.popupFileName(entry).indexOf("/") < 0,
+      "writeEntryFile: the file is not in its dir", NotificationLogic.popupFileName(entry))
     var persistable = NotificationLogic.persistablePopup(entry, imagesDir, imageSourceDirs)
     var command = ["bash", "-c",
       "dir=\"$1\" keep=\"$2\" name=\"$3\" json=\"$4\" imgs=\"$5\"\n" +
@@ -593,15 +736,18 @@ Item {
       NotificationLogic.serializePopup(persistable.entry),
       imagesDir]
     persistable.copies.forEach(function(copy) { command.push(copy.from, copy.to) })
+    console.assert(command.length === 9 + 2 * persistable.copies.length, "writeEntryFile: the script reads its arguments shifted", command.length)
     enqueueFileJob(command, done)
   }
 
   function persistPopupFile(snapshot) {
+    console.assert(snapshot.timestamp > 0, "persistPopupFile: a file without its time", snapshot.originalId)
     if (snapshot.transient) return
     service.materializeImage(snapshot, function(resolved) { service.writeEntryFile(resolved, service.popupStateDir) })
   }
 
   function materializeImage(snapshot, done) {
+    console.assert(typeof done === "function", "materializeImage: the image is saved for nobody", typeof done)
     var url = String((snapshot && snapshot.image) || "")
 
     // an image:// url lives only as long as its notification: once closed, its handle is gone
@@ -619,6 +765,7 @@ Item {
     }
 
     service.grabs = service.grabs.concat([{ snapshot: snapshot, done: done, saver: saver, started: false }])
+    console.assert(service.grabs.length <= service.grabsMax, "materializeImage: more grabs than allowed", service.grabs.length)
     service.grabsStart()
   }
 
@@ -633,15 +780,21 @@ Item {
       grab.saver.parent = imageGrabWindow.contentItem
       service.grabRun(grab)
     })
+    console.assert(service.grabs.every(g => g.started), "grabsStart: a grab waits for a window that is there", service.grabs.length)
   }
 
   function grabFinish(grab, resolved) {
+    console.assert(service.grabs.includes(grab), "grabFinish: a grab ends twice", grab.snapshot.originalId)
+    console.assert(resolved.originalId === grab.snapshot.originalId, "grabFinish: the image comes with another toast", resolved.originalId)
+    console.assert(resolved.timestamp === grab.snapshot.timestamp, "grabFinish: the image comes with another file", resolved.timestamp)
     grab.saver.destroy()
     service.grabs = service.grabs.filter(g => g !== grab)
     grab.done(resolved)
   }
 
   function grabRun(grab) {
+    console.assert(grab.started, "grabRun: a grab outside its turn", grab.snapshot.originalId)
+    console.assert(!!grab.saver.parent, "grabRun: the image is in no window", grab.snapshot.originalId)
     var outPath = service.imagesDir + NotificationLogic.imageStem(grab.snapshot) + "-materialized.png"
 
     function finish() {
@@ -694,12 +847,15 @@ Item {
   }
 
   function deletePopupFileFor(row) {
+    console.assert(/^\d+(\.\d+)?-\d+$/.test(NotificationLogic.imageStem(row)),
+      "deletePopupFileFor: the pattern takes other toasts' files", NotificationLogic.imageStem(row))
     enqueueFileJob(["bash", "-c",
       "rm -f \"$1/$2.json\" \"$3/$2\"-*", "--",
       popupStateDir, NotificationLogic.imageStem(row), imagesDir])
   }
 
   function archivePopupFileFor(row) {
+    console.assert(NotificationLogic.archivesOnClose(row), "archivePopupFileFor: a toast that is not kept goes to history", row.originalId)
     enqueueFileJob(["bash", "-c",
       "dir=\"$1\" keep=\"$2\" imgs=\"$5\"\n" +
       // no file: the entry was cleared or removed, or its image is still being grabbed
@@ -714,15 +870,19 @@ Item {
   }
 
   function retirePopupFileFor(row) {
+    console.assert(row.timestamp !== undefined, "retirePopupFileFor: a row without the time in its file's name", row.originalId)
     if (NotificationLogic.archivesOnClose(row)) archivePopupFileFor(row)
     else deletePopupFileFor(row)
   }
 
   function clearHistory() {
+    console.assert([popupStateDir, historyDir, imagesDir].every(dir => dir.charAt(0) === "/"),
+      "clearHistory: the dirs to empty are not absolute", popupStateDir)
     service.history = []
     clearPopups()
     // the history also reads popup files no shown popup owns, so they go too
     enqueueFileJob(["bash", "-c", "rm -f \"$1\"/*.json \"$2\"/*.json \"$3\"/*", "--", popupStateDir, historyDir, imagesDir])
+    console.assert(popupModel.count === 0, "clearHistory: a toast stays without its file", popupModel.count)
   }
 
   function removeEntry(originalId, timestamp) {
@@ -732,9 +892,12 @@ Item {
       "rm -f \"$1/$3.json\" \"$2/$3.json\" \"$4/$3\"-*", "--",
       popupStateDir, historyDir, NotificationLogic.imageStem(row), imagesDir])
     removePopup(rowIndexOf(originalId, timestamp))
+    console.assert(service.rowIndexOf(originalId, timestamp) < 0, "removeEntry: the removed entry is still on screen", originalId)
   }
 
   function sweepOrphanImages() {
+    console.assert(popupModel.count === 0, "sweepOrphanImages: the sweep takes the image of a toast being written", popupModel.count)
+    console.assert(service.grabs.length === 0, "sweepOrphanImages: the sweep takes an image being grabbed", service.grabs.length)
     enqueueFileJob(["bash", "-c",
       "for img in \"$3\"/*; do\n" +
       "  [[ -e $img ]] || continue\n" +
@@ -746,6 +909,8 @@ Item {
   }
 
   function restorePopups(raw) {
+    console.assert(typeof raw === "string", "restorePopups: the files are no text", typeof raw)
+    console.assert(Object.keys(restoredPopups).length === 0, "restorePopups: the toasts are restored twice", Object.keys(restoredPopups).length)
     var now = Date.now()
     var live = []
     NotificationLogic.parsePopupFiles(raw).forEach(function(entry) {
@@ -762,12 +927,17 @@ Item {
       live.push(entry)
     })
 
+    console.assert(live.every(entry => entry.deadline === undefined), "restorePopups: a toast carries an earlier session's deadline", live.length)
     Qt.callLater(function() {
       live.forEach(function(entry) {
         if (service.rowIndexOf(entry.originalId, entry.timestamp) >= 0) return
         service.restoredPopups[NotificationLogic.popupFileName(entry)] = true
         popupModel.append(entry)
       })
+      console.assert(live.every(entry => service.rowIndexOf(entry.originalId, entry.timestamp) >= 0),
+        "restorePopups: a restored toast is not on screen", live.length)
+      console.assert(Object.keys(service.restoredPopups).length <= popupModel.count,
+        "restorePopups: a mark without its toast", Object.keys(service.restoredPopups).length)
     })
   }
 
@@ -786,6 +956,7 @@ Item {
       var on = ["true", "1", "on", "yes"].indexOf(word) >= 0
       if (!on && ["false", "0", "off", "no"].indexOf(word) < 0) return "bad value " + JSON.stringify(value) + ", want on or off"
       service.setDoNotDisturb(on)
+      console.assert(service.doNotDisturb === on, "setDnd: the caller hears the old state", on)
       return isDnd()
     }
 
@@ -796,6 +967,7 @@ Item {
     // closes every toast on screen, a critical one included, into history
     function dismissAll(): string {
       service.clearPopups()
+      console.assert(popupModel.count === 0, "dismissAll: the caller hears ok with toasts on screen", popupModel.count)
       return "ok"
     }
   }
@@ -844,10 +1016,12 @@ Item {
       service.popupRevision++
       if (popupModel.count > 0) {
         releaseTimer.stop()
+        console.assert(!releaseTimer.running, "popupModel: the screen is taken from the toasts on it", popupModel.count)
         if (!service.popupScreen) service.popupScreen = service.focusedScreen
       } else {
         service.toastClocks = ({})
         releaseTimer.restart()
+        console.assert(releaseTimer.running, "popupModel: an empty column keeps its screen")
       }
     }
   }
@@ -871,11 +1045,13 @@ Item {
 
   function groupSizeAt(i) {
     var size = service.toastLayout.sizes[i]
+    console.assert(size === undefined || size >= 0, "groupSizeAt: a negative group", size)
     return size === undefined ? 1 : size
   }
 
   // the rows past the cap wait in the history panel
   function openHistory() {
+    console.assert(service.toastLayout.hidden > 0, "openHistory: the row is clicked with nothing hidden", service.toastLayout.hidden)
     if (service.popupBar) service.popupBar.panelClick("notifications")
   }
 
@@ -890,6 +1066,7 @@ Item {
   function invokeAction(index, identifier) {
     if (index < 0 || index >= popupModel.count) return
     invokeLiveAction(popupModel.get(index), identifier)
+    console.assert(index < popupModel.count, "invokeAction: the toast went before its group", index)
     removePopupGroup(index)
   }
 
@@ -995,6 +1172,7 @@ Item {
           readonly property string clockKey: cardSlot.originalId + ":" + cardSlot.timestamp
 
           function saveClock() {
+            console.assert(cardSlot.remainingMs >= 0, "saveClock: less than no time left", cardSlot.remainingMs)
             service.toastClocks[cardSlot.clockKey] = { remainingMs: cardSlot.remainingMs, resumedAtMs: cardSlot.ticking ? cardSlot.resumedAtMs : 0 }
           }
 
@@ -1004,11 +1182,15 @@ Item {
             cardSlot.saveClock()
             expiryTimer.interval = Math.max(1, cardSlot.quarterMs)
             if (cardSlot.ticking) expiryTimer.restart()
+            console.assert(!cardSlot.ticking || expiryTimer.running, "restartLifetime: the toast never expires", cardSlot.originalId)
           }
 
           function nextStepMs() {
+            console.assert(cardSlot.lifetime > 0, "nextStepMs: a countdown of a toast that stays", cardSlot.originalId)
             var below = (cardSlot.segmentsLeft - 1) * cardSlot.quarterMs
-            return Math.max(1, cardSlot.remainingMs - below)
+            const stepMs = Math.max(1, cardSlot.remainingMs - below)
+            console.assert(isFinite(stepMs), "nextStepMs: a timer without its interval", stepMs)
+            return stepMs
           }
 
           onTickingChanged: {
@@ -1016,6 +1198,7 @@ Item {
               cardSlot.resumedAtMs = Date.now()
               expiryTimer.interval = cardSlot.nextStepMs()
               expiryTimer.restart()
+              console.assert(expiryTimer.running, "onTickingChanged: a toast let go never expires", cardSlot.originalId)
             } else {
               expiryTimer.stop()
               cardSlot.remainingMs = Math.max(1, cardSlot.remainingMs - (Date.now() - cardSlot.resumedAtMs))
@@ -1031,7 +1214,10 @@ Item {
             id: expiryTimer
             interval: cardSlot.quarterMs
             onTriggered: {
-              cardSlot.remainingMs = Math.max(0, (cardSlot.segmentsLeft - 1) * cardSlot.quarterMs)
+              console.assert(cardSlot.ticking, "expiryTimer: a toast held by the pointer counts down", cardSlot.originalId)
+              const nextMs = Math.max(0, (cardSlot.segmentsLeft - 1) * cardSlot.quarterMs)
+              console.assert(nextMs < cardSlot.remainingMs, "expiryTimer: the countdown stands still", nextMs)
+              cardSlot.remainingMs = nextMs
               cardSlot.resumedAtMs = Date.now()
               if (cardSlot.remainingMs <= 0) {
                 if (cardSlot.index >= 0) service.removePopup(cardSlot.index, "expire")

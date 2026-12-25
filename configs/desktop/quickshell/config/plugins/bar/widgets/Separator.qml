@@ -17,12 +17,16 @@ BarWidget {
 
   // a visible, non-empty widget on both sides of this one in its section
   function contentBeside() {
+    console.assert(ownLoader !== undefined, "contentBeside: a separator outside the bar")
     if (!section) return false
     var siblings = Array.from(section.children)
     var index = siblings.indexOf(ownLoader)
     if (index < 0) return false
+    console.assert(index < siblings.length, "contentBeside: a place past the section's end", index)
     function solid(loader) {
+      console.assert(loader !== ownLoader, "solid: counts itself as its neighbour")
       var item = loader ? loader.item : null
+      console.assert(!item || item.visible !== undefined, "solid: takes a widget's loader, not", loader)
       return !!item && item.visible && !loader.dropped && item.moduleName !== "separator" && item.implicitWidth > 0
     }
 
@@ -38,7 +42,11 @@ BarWidget {
   Connections {
     target: root.bar
     enabled: root.bar !== null
-    function onLayoutRevisionChanged() { settle.restart() }
+    function onLayoutRevisionChanged() {
+      settle.restart()
+      console.assert(!settle.repeat, "onLayoutRevisionChanged: would read the layout for ever")
+      console.assert(settle.running, "onLayoutRevisionChanged: the new layout is never read")
+    }
   }
 
   Component.onCompleted: settle.restart()

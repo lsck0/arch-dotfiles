@@ -38,12 +38,16 @@ ROTATED_TRANSFORMS = (1, 3, 5, 7)
 
 def ioctl_name(fd):
     buf = bytearray(256)
+    assert EVIOCGNAME >> 16 & 0x3FFF == len(buf), "ioctl_name: the kernel writes the size the request names"
     fcntl.ioctl(fd, EVIOCGNAME, buf)
     return buf.split(b"\0")[0].decode()
 
 
 def abs_range(fd, axis):
     buf = bytearray(24)
+    assert axis in (ABS_X, ABS_Y), f"abs_range: {axis} is no position"
+    assert EVIOCGABS >> 16 & 0x3FFF == len(buf), "abs_range: the kernel writes the size the request names"
+    assert struct.calcsize("iiiiii") == len(buf), "abs_range: input_absinfo is six ints"
     fcntl.ioctl(fd, EVIOCGABS + axis, buf)
     _, mn, mx, _, _, res = struct.unpack("iiiiii", buf)
     return mn, mx, res
@@ -73,7 +77,9 @@ def find_pen():
         except OSError:
             pass
 
-    for path in driver + [c for c in candidates if c not in driver]:
+    order = driver + [c for c in candidates if c not in driver]
+    assert sorted(order) == sorted(candidates), f"find_pen: {order} are not the nodes of {candidates}"
+    for path in order:
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         except OSError:
@@ -113,6 +119,7 @@ def hypr_socket():
 
 
 def hypr(sock_path, command):
+    assert command in ("j/monitors", "cursorpos"), f"hypr: a check only reads, {command} may not"
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(sock_path)
     s.sendall(command.encode())
@@ -130,10 +137,15 @@ def hypr(sock_path, command):
 
 def summarise(axis, raw_lo, raw_hi, scr_lo, scr_hi, pairs):
     """Bin raw positions and report the screen position reached in each bin."""
+    assert raw_lo < raw_hi, f"summarise: the {axis} axis of the tablet is empty: {raw_lo}..{raw_hi}"
+    assert scr_lo < scr_hi, f"summarise: the {axis} axis of the monitor is empty: {scr_lo}..{scr_hi}"
+    assert BINS > 1, "summarise: one band has no neighbour to be clamped to"
     buckets = [[] for _ in range(BINS)]
     for raw, scr in pairs:
         idx = int((raw - raw_lo) / max(raw_hi - raw_lo, 1) * BINS)
         buckets[min(max(idx, 0), BINS - 1)].append(scr)
+
+    assert sum(map(len, buckets)) == len(pairs), f"summarise: {axis} samples lost between the bands"
 
     print(f"\n{axis}: tablet position -> screen position")
     print(f"  {'tablet':>12}   {'screen':>9}   {'expected':>9}   graph")
@@ -163,6 +175,7 @@ def summarise(axis, raw_lo, raw_hi, scr_lo, scr_hi, pairs):
         bar = " " * max(min(pos, 40), 0) + "#"
         print(f"  {label:>12}   {got:>9.0f}   {want:>9.0f}   {bar}")
 
+    assert flat <= filled, f"summarise: {flat} clamped of {filled} swept bands"
     if filled < BINS * 0.7:
         print(f"  -> only {filled}/{BINS} of the tablet was swept, inconclusive")
         return None
@@ -173,6 +186,7 @@ def summarise(axis, raw_lo, raw_hi, scr_lo, scr_hi, pairs):
 
 
 def main():
+    assert EV_SIZE == 24, f"main: input_event is 24 bytes on 64 bit, not {EV_SIZE}"
     seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 30.0
     want = sys.argv[2] if len(sys.argv) > 2 else None
 
@@ -235,6 +249,8 @@ def main():
                 offscreen += 1
 
     os.close(fd)
+    assert len(xs) == len(ys), f"main: {len(xs)} X for {len(ys)} Y samples"
+    assert offscreen <= len(xs), f"main: {offscreen} of {len(xs)} samples off the screen"
 
     if len(xs) < 50:
         sys.exit(f"\nonly {len(xs)} samples, was the pen moved on the tablet?")

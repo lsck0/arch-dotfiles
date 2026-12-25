@@ -1,6 +1,7 @@
 .pragma library
 
 function layoutBriefs(text) {
+  console.assert(typeof text !== "object" || text === null, "layoutBriefs: takes xkbcli's text, not", text)
   var briefs = {}
   var brief = ""
 
@@ -18,10 +19,14 @@ function layoutBriefs(text) {
     }
   })
 
+  console.assert(Object.keys(briefs).every(function (key) { return briefs[key] !== "" }),
+    "layoutBriefs: a layout with an empty brief")
   return briefs
 }
 
 function shortLabel(description, briefs) {
+  console.assert(!description || typeof description === "string", "shortLabel: takes a layout's name, not", description)
+  console.assert(!briefs || typeof briefs === "object", "shortLabel: the briefs are no map", briefs)
   if (!description) return ""
 
   var brief = (briefs || {})[description]
@@ -30,6 +35,7 @@ function shortLabel(description, briefs) {
 }
 
 function eventKeyboardName(event) {
+  console.assert(event !== undefined, "eventKeyboardName: no event")
   var parts
 
   try {
@@ -40,6 +46,7 @@ function eventKeyboardName(event) {
 
   if (!parts) parts = String(event && event.data ? event.data : "").split(",")
 
+  console.assert(typeof parts !== "string", "eventKeyboardName: the event's data is not split", parts)
   var name = String(parts[0] || "")
   return isTypedKeyboard(name) ? name : ""
 }
@@ -50,10 +57,16 @@ var UNTYPED_KEYBOARDS = new RegExp([
 ].join("|"))
 
 function isTypedKeyboard(name) {
+  console.assert(typeof name !== "object" || name === null,
+    "isTypedKeyboard: takes a keyboard's name, not the keyboard", name)
+  console.assert(!UNTYPED_KEYBOARDS.global, "isTypedKeyboard: a global pattern remembers its last hit", name)
   return !UNTYPED_KEYBOARDS.test(String(name || ""))
 }
 
 function selectKeyboard(typed, namedByEvent) {
+  console.assert(!typed || typeof typed !== "string", "selectKeyboard: takes the keyboards, not a name", typed)
+  console.assert(!namedByEvent || typeof namedByEvent === "string",
+    "selectKeyboard: takes a keyboard's name, not", namedByEvent)
   var keyboards = typed || []
 
   return keyboards.find(function (keyboard) {
@@ -64,5 +77,8 @@ function selectKeyboard(typed, namedByEvent) {
 }
 
 function layoutIndex(keyboard) {
+  console.assert(!keyboard || typeof keyboard === "object", "layoutIndex: takes the keyboard, not its name", keyboard)
+  console.assert(!keyboard || typeof keyboard.active_layout_index !== "string",
+    "layoutIndex: an index that sorts as text", keyboard && keyboard.name)
   return (keyboard && keyboard.active_layout_index) || 0
 }

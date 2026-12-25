@@ -1,5 +1,7 @@
 # The VM test: a libvirt guest from the lsck0 iso with an answer file, watched through beacons, per vm/scenarios.nuon.
 
+use std/assert
+use fetch.nu [fetch-file-large fetch-unpinned]
 use state.nu [xdg file-trim]
 use platform.nu [PLATFORM_NAME_FILE platform-options-read]
 use proc.nu [wait-until]
@@ -14,6 +16,12 @@ const SCENARIOS = path self vm/scenarios.nuon
 const CONNECT = "qemu:///session"
 const CACHE_NAME = "vm-test"
 const POOL_STALE_NAME = '^(vm-test|vmtest)-'
+# a vm's name lands in paths that get removed, in shell lines and in pkill patterns
+const VM_NAME = '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+const PROCESSES = [socat pasta passt]
+const GIT_OBJECT = '^[0-9a-f]{40}$'
+const SHA256 = '^[0-9a-f]{64}$'
+const CIDR = '^[0-9A-Fa-f.:]+/\d{1,3}$'
 # next to the lsck0 repo's $arch dirs on the lab's public mirror
 const ISO_URL = $homelab.HOMELAB.mirror.lsck0 | str replace '$arch' $"iso/($ISO_LATEST)"
 const ANSWERS_LABEL = "LSCK0"
@@ -43,6 +51,8 @@ const NETDEV_SLOT = "0x10"
 # libvirt session's qemu is not our child: its threads get the run's low priority by hand, everything else through this
 const NICENESS = 19
 const LOW_PRIORITY = $"nice -n ($NICENESS) ionice -c3"
+# sun_path's 108 bytes, its closing nul among them
+const SOCKET_PATH_BYTES_MAX = 107
 const SOCKET_WAIT = 10sec
 const SOCKET_POLL = 200ms
 # desktop/portmaster's launcher, unprompted via polkit: pasta and passt as group vmnet, whose DoT portmaster passes
@@ -83,6 +93,8 @@ const STATUS_FILE = "status.json"
 
 # virsh on the session connection, its stdout; a failure raises its stderr's last line.
 def --wrapped virsh [...args: string]: nothing -> string {
+    assert ($args | is-not-empty) "virsh: with no command it opens its shell and waits on stdin"
+    assert (not ($args.0 | str starts-with "-")) $"virsh: ($args.0) is no command, its options are set here"
     let run = ^virsh -q -c $CONNECT ...$args | complete
     let cause = $run.stderr | str trim | lines | last 1 | get 0? | default $"exited ($run.exit_code)"
     if $run.exit_code != 0 { error make {msg: $"virsh ($args | str join ' '): ($cause)"} }
@@ -90,11 +102,13 @@ def --wrapped virsh [...args: string]: nothing -> string {
 }
 
 def --wrapped low [...args: string]: any -> any {
+    assert ($args | is-not-empty) $"low: no command after ($LOW_PRIORITY)"
     $in | run-external ...($LOW_PRIORITY | split row " ") ...$args
 }
 
 # The vm's cache dir, not created: a plan and a teardown write nothing.
 def cache-path [name: string]: nothing -> path {
+    if $name !~ $VM_NAME { error make {msg: $"vm name ($name | to nuon): letters, digits, dots, dashes and underscores only"} }
     xdg cache $CACHE_NAME | path join $name
 }
 
@@ -106,12 +120,16 @@ def cache-dir [name: string]: nothing -> path {
 
 export def vm-scenario-names []: nothing -> list<string> {
     let all = open $SCENARIOS
-    ($all.scenarios | columns) ++ ($all.presets | columns) ++ [$SCENARIO_ALL]
+    let names = ($all.scenarios | columns) ++ ($all.presets | columns) ++ [$SCENARIO_ALL]
+    assert equal ($names | uniq) $names $"($SCENARIOS): a name for two things: ($names | uniq --repeated | str join ' ')"
+    assert ($names | all { $in !~ $"[($SCENARIO_SEPARATOR)\\s]" }) $"($SCENARIOS): --scenario splits a name in two: ($names | to nuon)"
+    $names
 }
 
 # Merges the next record's keys in, refusing a key two scenarios set to different values.
 def merge-strict [what: string, merged: record, next: record]: nothing -> record {
-    $next | transpose key value | reduce --fold $merged {|e, acc|
+    assert ($what != "") "merge-strict: a disagreement needs the field it is in"
+    let both = $next | transpose key value | reduce --fold $merged {|e, acc|
         let have = $acc | get --optional $e.key
 
         if $have != null and $have != $e.value {
@@ -120,9 +138,13 @@ def merge-strict [what: string, merged: record, next: record]: nothing -> record
 
         $acc | upsert $e.key $e.value
     }
+
+    assert ($next | columns | all { $in in $both }) $"merge-strict ($what): dropped a key of ($next | to nuon)"
+    $both
 }
 
 def one-of [what: string, values: list<any>]: nothing -> any {
+    assert ($what != "") "one-of: a disagreement needs the field it is in"
     let distinct = $values | uniq
     if ($distinct | length) > 1 { error make {msg: $"scenarios disagree on ($what): ($distinct | to nuon)"} }
     $distinct | get --optional 0
@@ -130,8 +152,10 @@ def one-of [what: string, values: list<any>]: nothing -> any {
 
 # One run's whole setup: the selected scenarios over the base one, and the platform and profile they need.
 def scenario-resolve [spec: record, platform: any, profile: any]: nothing -> record {
+    assert ($spec.names | is-not-empty) $"scenario-resolve ($spec.label): no scenario to run"
     let all = open $SCENARIOS
     let platform = $platform | default $spec.platform | default $PLATFORM
+    assert ($all.base in $all.scenarios) $"($SCENARIOS): the base ($all.base) is no scenario"
     let base = $all.scenarios | get $all.base
 
     let chosen = $spec.names | uniq | each {|n|
@@ -185,6 +209,7 @@ def scenario-resolve [spec: record, platform: any, profile: any]: nothing -> rec
 def home-expect [platform: string]: record -> record {
     let expect = $in
     if ($expect.home_network? | default "") != "yes" { return $expect }
+    assert (($expect | describe) starts-with record) $"home-expect ($platform): expect is no record: ($expect | to nuon)"
     let facts = open ($REPO | path join platforms $"($platform).nuon")
     let set = platform-options-read $REPO $platform | get --optional $NETWORK_MODULE | get --optional home_wired
     let wired_home = $set | default (($facts.form_factor? | default vm) in [desktop vm])
@@ -221,11 +246,14 @@ export def vm-scenario-plan [spec: string, platform: any, profile: any]: nothing
         }]
     }
 
+    assert ($specs | is-not-empty) $"vm-scenario-plan ($spec): no run at all, that would pass"
+    assert equal ($specs.label | uniq) $specs.label $"vm-scenario-plan ($spec): two runs of one label share their logs dir"
     $specs | each {|s| scenario-resolve $s $platform $profile }
 }
 
 # The snapshot files a run changes, read through `read` (the working tree for a plan, the snapshot index for a run).
 export def vm-snapshot-edits [run: record, read: closure]: nothing -> list<record> {
+    assert ($run.replace | all { not ($in.path | str starts-with "/") }) $"($run.label): replaces outside the checkout: ($run.replace | to nuon)"
     let platform_file = $"platforms/($run.platform).nuon"
 
     let extras = if ($run.extra_packages | is-empty) { [] } else {
@@ -242,14 +270,19 @@ export def vm-snapshot-edits [run: record, read: closure]: nothing -> list<recor
             error make {msg: $"($SCENARIOS): ($r.path) has no match for '($r.pattern)', the scenario no longer applies"}
         }
 
-        {path: $r.path, text: ($text | str replace --regex $r.pattern $r.to)}
+        let edited = $text | str replace --regex $r.pattern $r.to
+        if $edited == $text { error make {msg: $"($SCENARIOS): ($r.path): the replacement leaves the file as it is"} }
+        {path: $r.path, text: $edited}
     }
 
-    $extras ++ $replaced
+    let edits = $extras ++ $replaced
+    assert equal ($edits.path? | default [] | uniq | length) ($edits | length) $"($run.label): two edits of one file, the last would undo the first"
+    $edits
 }
 
 # The mirror host's IPv4 /32s, asked of the guest's resolver: the host's split dns answers with the lab address.
 def lsck0-addresses [dns: string]: nothing -> list<string> {
+    assert ($dns =~ '^[0-9A-Fa-f.:]+$') $"lsck0-addresses: dig needs a resolver's address, not ($dns | to nuon)"
     let host = $homelab.HOMELAB.mirror.lsck0 | url parse | get host
 
     let found = ^dig +short +time=3 +tries=2 A $host $"@($dns)" | complete | get stdout | lines
@@ -262,12 +295,16 @@ def lsck0-addresses [dns: string]: nothing -> list<string> {
 def host-lan-subnets []: nothing -> list<string> {
     let dev = ^ip -j -4 route show default | from json | get --optional 0.dev
     if $dev == null { error make {msg: $"($HOST_LAN): the host has no default route"} }
-    ^ip -j -4 route show dev $dev scope link proto kernel | from json | get dst
+    let subnets = ^ip -j -4 route show dev $dev scope link proto kernel | from json | get --optional dst
+    if ($subnets | is-empty) { error make {msg: $"($HOST_LAN): ($dev) has no subnet of its own to block"} }
+    $subnets
 }
 
 # The homelab's subnets and resolver from these platforms' networkmanager options; a lab platform's default to the lab.
 export def vm-homelab [platforms: list<string>]: nothing -> record {
+    assert ($platforms | is-not-empty) "vm-homelab: no platform, so a scenario would block no lab subnet"
     let lab = {homelab_subnets: $homelab.HOMELAB.subnets, homelab_dns: $homelab.HOMELAB.router}
+    assert ($lab.homelab_subnets | is-not-empty) "vm-homelab: lab.json names no subnet, a run blocking the lab would reach it"
 
     let options = $platforms | uniq | each {|p|
         let set = platform-options-read $REPO $p | get --optional $NETWORK_MODULE
@@ -281,15 +318,14 @@ export def vm-homelab [platforms: list<string>]: nothing -> record {
     }
 }
 
-def host-platforms []: nothing -> list<string> {
-    [(file-trim $PLATFORM_NAME_FILE)] | where $it != ""
-}
-
 # One run's blocked cidrs, guest resolver (forward: passt relays 10.0.2.3 to it) and IPv6, from the host's facts.
 export def vm-network [run: record, host: record]: nothing -> record {
+    assert ($LSCK0 not-in $run.network.block or ($host.lsck0? | is-not-empty)) $"vm-network ($run.label): ($LSCK0) is to be blocked, no address given"
     let block = $run.network.block | each {|b|
         if $b == $HOST_LAN { $host.lan } else if $b == $HOMELAB { $host.lab } else if $b == $LSCK0 { $host.lsck0? | default [] } else { [$b] }
     } | flatten | uniq
+
+    assert ($block | all { $in =~ $CIDR }) $"vm-network ($run.label): no cidr, its route would fail: ($block | to nuon)"
 
     {
         block: $block
@@ -302,13 +338,19 @@ export def vm-network [run: record, host: record]: nothing -> record {
 # The guest's network: passt in a pasta namespace of my own, where the blocked cidrs are unreachable routes.
 def run-network [name: string, run: record, host_port: int = $PORT]: nothing -> record {
     let dir = cache-path $name
-    let lab = vm-homelab ((host-platforms) ++ [$run.platform])
+    let socket = $dir | path join passt.sock
+
+    if ($socket | str length --utf-8-bytes) > $SOCKET_PATH_BYTES_MAX {
+        error make {msg: $"vm name ($name) is too long: ($socket) passes the ($SOCKET_PATH_BYTES_MAX) bytes a unix socket's path may have"}
+    }
+
+    let lab = vm-homelab ([(file-trim $PLATFORM_NAME_FILE) $run.platform] | where $it != "")
     let lsck0 = if $LSCK0 in $run.network.block { lsck0-addresses ($run.network.dns | default $lab.dns | default $DNS_FALLBACK) } else { [] }
     let host = {lan: (if $HOST_LAN in $run.network.block { host-lan-subnets } else { [] }), lab: $lab.subnets, home_dns: $lab.dns, lsck0: $lsck0}
 
     vm-network $run $host | merge {
         host_port: $host_port
-        socket: ($dir | path join passt.sock)
+        socket: $socket
         pidfile: (vm-processes $name | where what == pasta | get 0.pidfile)
         log: ($dir | path join network.log)
     }
@@ -316,6 +358,10 @@ def run-network [name: string, run: record, host_port: int = $PORT]: nothing -> 
 
 # passt runs as pid 1 of pasta's namespace, so only pasta writes a pidfile; passt goes by its socket.
 export def vm-network-command [net: record]: nothing -> list<string> {
+    assert ($net.block | all { $in =~ $CIDR }) $"vm-network-command: a block lands in sh -c: ($net.block | to nuon)"
+    assert ($net.dns !~ '[^0-9A-Fa-f.:]') $"vm-network-command: the resolver lands in sh -c: ($net.dns | to nuon)"
+    assert ($net.socket !~ '[\s;&|$`"''<>()]') $"vm-network-command: the socket lands in sh -c: ($net.socket | to nuon)"
+    assert ($net.host_port > 0) $"vm-network-command: no host port: ($net.host_port)"
     let dns = if $net.forward { [-D $GUEST_DNS --dns-forward $GUEST_DNS --dns-host $net.dns] } else { [-D $net.dns] }
     let family = if $net.ipv6 { [] } else { [-4] }
     let passt = [passt -f -s $net.socket ...$family -a $GUEST_ADDRESS -g $GUEST_GATEWAY ...$dns] | str join " "
@@ -343,7 +389,10 @@ def network-start [name: string, net: record]: nothing -> nothing {
     if $elevated.exit_code != 0 {
         let reason = $elevated.stderr | str trim
         log-warn $"dot test: vm-net failed \(($reason)\), plain network launch: portmaster may block the guest's DoT"
-        let argv = vm-network-command $net | each { $"'($in)'" } | str join " "
+        let words = vm-network-command $net
+        assert ($words | all { $in !~ "'" }) $"network-start: a quote in a word ends its quoting: ($words | to nuon)"
+        let argv = $words | each { $"'($in)'" } | str join " "
+
         let launch = cache-dir $name | path join network-launch.sh
 
         $"($argv) > '($net.log)' 2>&1 &\n" | save --force $launch
@@ -359,15 +408,21 @@ def network-start [name: string, net: record]: nothing -> nothing {
 export def vm-processes [name: string]: nothing -> table {
     let dir = cache-path $name
 
-    [
+    let processes = [
         [what pidfile pattern];
         [socat ($dir | path join socat.pid) $"serve.sh ($dir | path join host)"]
         [pasta ($dir | path join pasta.pid) $"pasta .*-P ($dir | path join pasta.pid)"]
         [passt null $"passt .*-s ($dir | path join passt.sock)"]
     ]
+
+    assert equal $processes.what $PROCESSES "vm-processes: a process no teardown stops"
+    # pkill takes the pattern from every process of this user
+    assert ($processes.pattern | all { str contains $dir }) $"vm-processes: a pattern that matches another vm's: ($processes | to nuon)"
+    $processes
 }
 
 def processes-stop [name: string, what: list<string>]: nothing -> nothing {
+    assert ($what | all { $in in $PROCESSES }) $"processes-stop: nothing here starts ($what | str join ' '), one of ($PROCESSES | str join ' ')"
     for p in (vm-processes $name | where what in $what) {
         if $p.pidfile != null and ($p.pidfile | path exists) {
             let pid = open --raw $p.pidfile | str trim
@@ -398,8 +453,10 @@ export def screenshot [name: string]: nothing -> path {
 
 # Starts this vm's host server on the first free port from $PORT, after stopping a stale one of its own.
 def host-start [name: string]: nothing -> record {
-    host-stop $name
+    assert ($VM_DIR | path join serve.sh | path exists) $"host-start: ($VM_DIR)/serve.sh is gone, every beacon would be lost"
+    processes-stop $name [socat]
     let dir = cache-dir $name | path join host
+    assert ($dir !~ "['\\s]") $"host-start: socat's EXEC splits its command at a space or quote: ($dir)"
     let taken = ^ss -Hltn | lines | parse --regex ':(?<port>\d+)\s' | get port | into int
     let port = $PORT..($PORT + $PORT_SPAN) | where $it not-in $taken | get --optional 0
 
@@ -414,11 +471,8 @@ def host-start [name: string]: nothing -> record {
     {dir: $dir, port: $port}
 }
 
-def host-stop [name: string]: nothing -> nothing {
-    processes-stop $name [socat]
-}
-
 def beacons [host: record]: nothing -> list<string> {
+    assert ($host.dir | str starts-with "/") $"beacons: ($host.dir) is not the dir host-start made"
     open --raw ($host.dir | path join beacons) | lines
 }
 
@@ -428,6 +482,7 @@ def channel-file [name: string]: nothing -> path {
 
 # The lines stage-report.nu wrote to the virtio channel under one tag, the tag cut off.
 def channel-lines [name: string, tag: string]: nothing -> list<string> {
+    assert ($tag =~ '^[a-z.]+$') $"channel-lines: stage-report.nu cuts its lines at the first space, not ($tag | to nuon)"
     let file = channel-file $name
     if not ($file | path exists) { return [] }
     open --raw $file | decode utf-8 | lines | where ($it | str starts-with $"($tag) ") | each { str substring (($tag | str length) + 1).. }
@@ -435,17 +490,17 @@ def channel-lines [name: string, tag: string]: nothing -> list<string> {
 
 # The published iso, cached and checked against its .sha256 and the lab's iso signer; --iso takes a local build.
 def iso-latest []: nothing -> path {
+    assert ($ISO_URL | str starts-with "https://") $"iso-latest: ($ISO_URL) is no https address"
+    assert ($ISO_URL | str ends-with ".iso") $"iso-latest: ($ISO_URL) names no iso"
     let iso = xdg cache $CACHE_NAME | path join ($ISO_URL | path basename)
-    mkdir ($iso | path dirname)
-    ^curl -fsSL -o $"($iso).sha256" $"($ISO_URL).sha256"
-    ^curl -fsSL -o $"($iso).sig" $"($ISO_URL).sig"
-    let want = open --raw $"($iso).sha256" | split row " " | first
-    let sum = {|| low sha256sum $iso | split row " " | first }
-
-    if not (($iso | path exists) and (do $sum) == $want) {
-        ^curl -fL -o $iso $ISO_URL
-        if (do $sum) != $want { error make {msg: $"($ISO_URL) does not match its .sha256"} }
+    for part in [sha256 sig] {
+        let got = fetch-unpinned $"($ISO_URL).($part)" $"($iso).($part)"
+        if $got.exit_code != 0 { error make {msg: $"download of ($ISO_URL).($part) failed: ($got.stderr | str trim)"} }
     }
+
+    let want = open --raw $"($iso).sha256" | split row " " | first
+    if $want !~ $SHA256 { error make {msg: $"($ISO_URL).sha256 holds no sha256: ($want)"} }
+    if not (($iso | path exists) and (low sha256sum $iso | split row " " | first) == $want) { fetch-file-large $ISO_URL $want $iso }
 
     iso-signer-verify $iso $"($iso).sig"
 
@@ -453,6 +508,8 @@ def iso-latest []: nothing -> path {
 }
 
 def answers-iso [name: string, bundle: any, run: record, user: string, report: string]: nothing -> path {
+    assert ($user != "") "answers-iso: the install would ask for the user name"
+    assert ($report starts-with "http://") $"answers-iso: the guest reports over http, not to ($report)"
     let dir = cache-dir $name | path join answers
     rm --recursive --force $dir
     mkdir $dir
@@ -467,6 +524,7 @@ def answers-iso [name: string, bundle: any, run: record, user: string, report: s
         [BOOTSTRAP_SSH_KEY ssh_key (do $given BOOTSTRAP_SSH_KEY)]
     ] | where {|r| (do $given $r.var) != "" } | each {|r| [$r.key $r.value] } | into record
 
+    if $bundle != null { assert ($bundle | path exists) $"answers-iso: no snapshot at ($bundle), the guest would install master" }
     let source = if $bundle == null { {} } else {
         cp $bundle ($dir | path join snapshot.bundle)
         let lfs = snapshot-lfs $name
@@ -504,18 +562,25 @@ def pools []: nothing -> table<name: string, path: string> {
 # The pools a vm's teardown removes: its own transient ones by name, and any on the dirs only vm-test writes, which
 # older runs' virt-install left persistent and autostarted.
 export def vm-pools-owned [pools: table<name: string, path: string>, name: string, dirs: list<path>]: nothing -> list<string> {
+    assert ("" not-in $dirs) "vm-pools-owned: every pool without a target dir would count as the vm's"
+    assert ($dirs | all { $in starts-with "/" }) $"vm-pools-owned: libvirt's paths are absolute: ($dirs | str join ' ')"
+    assert ($name =~ $VM_NAME) $"vm-pools-owned: ($name | to nuon) is no vm's name, its prefix would take another's pools"
     $pools | where {|p| ($p.name | str starts-with (pool-prefix $name)) or $p.path in $dirs } | get name
 }
 
 # The vm-test pools, this naming and the older `vmtest-`, whose target dir is gone: autostarted, each fails every
 # session libvirt start until undefined.
 export def vm-pools-stale [pools: table<name: string, path: string>]: nothing -> list<string> {
+    let relative = $pools | where {|p| $p.path != "" and not ($p.path | str starts-with "/") }
+    assert ($relative | is-empty) $"vm-pools-stale: a relative dir reads as gone: ($relative | to nuon)"
     $pools | where {|p| $p.name =~ $POOL_STALE_NAME and $p.path != "" and not ($p.path | path exists) } | get name
 }
 
 # virt-install makes every dir a disk sits in that no pool covers a pool of its own, persistent and autostarted, with
 # no flag against it; a transient pool per such dir, made first, keeps it from that. Returns the pools made.
 def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
+    assert ($dirs | all { $in starts-with "/" }) $"pools-create: libvirt takes absolute dirs alone: ($dirs | str join ' ')"
+    assert ($name =~ $VM_NAME) $"pools-create: no teardown finds the pools of ($name | to nuon)"
     let covered = pools | get path
 
     $dirs | uniq | where $it not-in $covered | enumerate | each {|d|
@@ -527,6 +592,7 @@ def pools-create [name: string, dirs: list<path>]: nothing -> list<string> {
 
 # Stops each pool, which ends a transient one, and undefines a persistent one; the files in its dir stay.
 def pools-remove [names: list<string>]: nothing -> nothing {
+    assert ($names | all { $in != "" }) $"pools-remove: a pool without a name: ($names | to nuon)"
     for p in $names {
         # a pool another teardown stopped meanwhile is fine
         if $p in (virsh pool-list --name | lines | str trim) { try { virsh pool-destroy $p | ignore } }
@@ -537,16 +603,18 @@ def pools-remove [names: list<string>]: nothing -> nothing {
 }
 
 export def vm-destroy [name: string]: nothing -> nothing {
+    # first of all: it refuses a name that is no vm's
+    let dir = cache-path $name
+    assert (($dir | path basename) == $name) $"vm-destroy: would remove the disk in ($dir), not ($name)'s"
     # a domain already down, or never defined, has nothing to stop or undefine
     try { virsh destroy $name | ignore }
     try { virsh undefine $name --nvram | ignore }
-    let dir = cache-path $name
     rm --force ($dir | path join disk.qcow2) ($dir | path join nvram.fd)
     # libvirt down: no pools to drop, and the network and host still stop
     let known = try { pools } catch { [] }
     pools-remove (vm-pools-owned $known $name [$dir (xdg cache $CACHE_NAME)] | append (vm-pools-stale $known) | uniq)
     network-stop $name
-    host-stop $name
+    processes-stop $name [socat]
 }
 
 # The working tree (untracked included) over HEAD as one commit, with the run's scenario edits on top.
@@ -562,6 +630,7 @@ def snapshot-bundle [name: string, run: record]: nothing -> path {
 
         for e in (vm-snapshot-edits $run $read) {
             let mode = ^git -C $REPO ls-files --stage -- $e.path | split row " " | first
+            assert ($mode in ["100644" "100755"]) $"snapshot-bundle: ($e.path) is no plain tracked file: mode '($mode)'"
             let blob = $e.text | ^git -C $REPO hash-object -w --stdin | str trim
             ^git -C $REPO update-index --cacheinfo $"($mode),($blob),($e.path)"
         }
@@ -569,7 +638,9 @@ def snapshot-bundle [name: string, run: record]: nothing -> path {
         ^git -C $REPO write-tree | str trim
     }
 
+    assert ($tree =~ $GIT_OBJECT) $"snapshot-bundle: git write-tree gave no tree: ($tree)"
     let commit = ^git -C $REPO commit-tree $tree -p HEAD -m "vm-test snapshot" | str trim
+    assert ($commit =~ $GIT_OBJECT) $"snapshot-bundle: git commit-tree gave no commit: ($commit)"
     ^git -C $REPO update-ref $SNAPSHOT_REF $commit
     let bundle = cache-dir $name | path join snapshot.bundle
     low git -C $REPO bundle create $bundle $SNAPSHOT_REF ^origin/master
@@ -581,7 +652,11 @@ def snapshot-lfs [name: string]: nothing -> any {
     let oids = {|ref| ^git -C $REPO lfs ls-files --long $ref | lines | each {|l| $l | split row " " | first } }
     let git_dir = ^git -C $REPO rev-parse --absolute-git-dir | str trim
 
-    let objects = do $oids $SNAPSHOT_REF | where $it not-in (do $oids origin/master) | uniq
+    assert ($git_dir | str starts-with "/") $"snapshot-lfs: ($git_dir) depends on the working directory"
+    let added = do $oids $SNAPSHOT_REF | where $it not-in (do $oids origin/master) | uniq
+    assert ($added | all { $in =~ $SHA256 }) $"snapshot-lfs: git lfs lists another first column: ($added | first 3 | to nuon)"
+
+    let objects = $added
         | each {|oid| ["lfs" "objects" ($oid | str substring 0..1) ($oid | str substring 2..3) $oid] | path join }
         | where {|p| $git_dir | path join $p | path exists }
 
@@ -594,7 +669,11 @@ def snapshot-lfs [name: string]: nothing -> any {
 }
 
 def virt-install-args [name: string, run: record, net: record]: nothing -> list<string> {
+    assert ($name =~ $VM_NAME) $"virt-install-args: a comma or space splits virt-install's options: ($name)"
     let dir = cache-path $name
+
+    assert ($dir !~ '[,\s]') $"virt-install-args: a comma or space splits virt-install's options: ($dir)"
+    assert ($net.socket !~ '[,\s]') $"virt-install-args: a comma or space splits qemu's options: ($net.socket)"
 
     let firmware = [
         $"loader=($FIRMWARE_DIR)/($FIRMWARE_CODE),loader.readonly=yes,loader.type=pflash,loader.secure=yes"
@@ -618,6 +697,7 @@ def virt-install-args [name: string, run: record, net: record]: nothing -> list<
 
 def vm-renice [name: string]: nothing -> nothing {
     let pid = open --raw (xdg runtime libvirt qemu run $"($name).pid") | str trim
+    assert ($pid =~ '^[0-9]+$') $"vm-renice: libvirt's pidfile for ($name) holds ($pid | to nuon)"
 
     for task in (ls $"/proc/($pid)/task" | get name | path basename) {
         ^renice -n $NICENESS -p $task | complete | ignore
@@ -630,12 +710,9 @@ def domain-state [name: string]: nothing -> string {
     try { virsh domstate $name | str trim } catch { "" }
 }
 
-def beacon-seen [name: string, host: record, tag: string]: nothing -> bool {
-    $tag in (beacons $host) or $tag in (channel-lines $name $CHANNEL_BEACON)
-}
-
 # The iso's install beacons bootstrap-ok and powers off, or beacons bootstrap-fail; a power-off with neither crashed.
 def bootstrap [name: string, iso: path, host: record, bundle: any, run: record, net: record, user: string]: nothing -> nothing {
+    assert ($iso | path exists) $"bootstrap: no iso at ($iso)"
     let answers = answers-iso $name $bundle $run $user $"http://($GUEST_GATEWAY):($PORT)"
     rm --force (channel-file $name)
     # the domain names its disks by path, so the pools go once virt-install has made the disk and defined it
@@ -658,7 +735,7 @@ def bootstrap [name: string, iso: path, host: record, bundle: any, run: record, 
         sleep $POLL
     }
 
-    if not (beacon-seen $name $host $BEACON_BOOTSTRAP_OK) {
+    if $BEACON_BOOTSTRAP_OK not-in ((beacons $host) ++ (channel-lines $name $CHANNEL_BEACON)) {
         let serial = cache-path $name | path join serial.log
         error make {msg: $"the iso's install went (domain-state $name) without ($BEACON_BOOTSTRAP_OK), see ($serial)"}
     }
@@ -717,12 +794,17 @@ def await-chain [name: string, host: record, logs: path]: nothing -> path {
 # Every problem in the reported logs, plus notes; a chain stopped before config passes only with its online banner, and
 # only with no mirror in reach or under a scenario whose install stage is to stop.
 export def vm-verify [logs: path, run: record]: nothing -> record {
+    assert ($logs | path join verify.log | path exists) $"vm-verify: no verify.log in ($logs), nothing to judge"
     let state = open --raw ($logs | path join verify.log) | lines | where ($it | str contains "=")
         | parse "{key}={value}" | each {|r| [$r.key $r.value] } | into record
     let stopped = $state.chain_stopped? == "yes"
     let stop_wanted = ($run.stages | get --optional install) == $STAGE_STOPPED
     let stop_accepted = $stopped and ($stop_wanted or $state.mirror_reachable? != "yes")
 
+    let known = invariants-load | get key
+    assert ($run.stopped | columns | all { $in in $known }) $"($SCENARIOS): stopped names no invariant: ($run.stopped | columns | str join ' ')"
+    let unprobed = $run.expect | columns | where $it not-in $known
+    assert ($unprobed | is-empty) $"vm-verify ($run.label): expects rows no probe reports: ($unprobed | str join ' ')"
     let wanted = invariants-load | where want != "any" | reduce --fold {backup_roundtrip: ok} {|i, acc| $acc | insert $i.key $i.want }
         | merge $run.expect | merge (if $stopped { $run.stopped } else { {} })
 
@@ -777,6 +859,7 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
 
 # A dry run's lines: the plan, the network, virt-install and the snapshot edits, with nothing written.
 export def vm-plan-lines [run: record, name: string]: nothing -> list<string> {
+    assert ($run.label != "") "vm-plan-lines: a plan of a run without a name"
     let net = run-network $name $run
     let read = {|p| let f = $REPO | path join $p; if ($f | path exists) { open --raw $f } else { null } }
 
@@ -796,6 +879,7 @@ def vm-failed-leave [name: string, keep: bool]: nothing -> nothing {
 
 # Installs a fresh vm through the whole chain under one run's scenarios and verifies it; a failure keeps it if keep.
 def vm-run [name: string, iso: path, run: record, user: string, master: bool, keep: bool]: nothing -> nothing {
+    assert ($run.label !~ '/') $"vm-run: the logs dir is named after the run: ($run.label)"
     print $"dot test: run ($run.label) on ($run.platform) as ($run.profile)"
     vm-destroy $name
 
@@ -809,7 +893,7 @@ def vm-run [name: string, iso: path, run: record, user: string, master: bool, ke
         {logs: (await-chain $name $host (cache-dir $name | path join logs $run.label))}
     } catch {|e| {error: $e} }
 
-    host-stop $name
+    processes-stop $name [socat]
     network-stop $name
 
     if $outcome.error? != null {
@@ -842,6 +926,8 @@ export def vm-test [
     master: bool
     dry: bool
 ]: nothing -> nothing {
+    assert ($user != "") "vm-test: the install needs a user name"
+    if $name !~ $VM_NAME { error make {msg: $"vm name ($name | to nuon): letters, digits, dots, dashes and underscores only"} }
     let runs = vm-scenario-plan $scenario $platform $profile
     let edited = $runs | where { ($in.extra_packages | is-not-empty) or ($in.replace | is-not-empty) } | get label
 

@@ -1,17 +1,23 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [switch-run root-run]
 use ../lib/profile.nu [profile-has]
 use ../lib/platform.nu [platform-load]
+use ../lib/network.nu [WG_IFACE]
 
 const REPO = path self ../..
+const LINKS = "/sys/class/net"
 
 # Homelab VPN: get [--json] prints the state, on, off or toggle switches it, a bare call toggles.
 def main [action: string = "toggle", --json] {
+    assert ($WG_IFACE != "") $"vpn: ($LINKS) is always there, the tunnel would always read as up"
+    assert ($REPO | path join platforms | path exists) $"vpn: no platform file under ($REPO), every machine would hide it"
+
     switch-run {
         label: "Homelab VPN"
         # the owner on a machine with a wg0 config; the platform file, since the facts' env vars exist only in a dot run
         available: {|| (profile-has secrets) and ((platform-load $REPO).facts.wireguard | is-not-empty) }
-        is-on: {|| "/sys/class/net/wg0" | path exists }
+        is-on: {|| $LINKS | path join $WG_IFACE | path exists }
         on: {|| root-run wg up }
         off: {|| root-run wg down }
     } $action --json=$json

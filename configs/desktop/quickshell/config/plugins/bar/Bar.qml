@@ -68,18 +68,25 @@ PanelWindow {
   property var panelNames: []
 
   function panelRegister(id) {
+    console.assert(id !== "", "panelRegister: a panel without a name")
+    console.assert(!id.includes(" "), "panelRegister: list joins the names by spaces", id)
     if (panelNames.indexOf(id) === -1) panelNames = panelNames.concat([id])
   }
 
   function panelUnregister(id) {
+    console.assert(id !== "", "panelUnregister: a panel without a name")
     panelNames = panelNames.filter(function(name) { return name !== id })
+    console.assert(panelNames.indexOf(id) === -1, "panelUnregister: the panel stays listed", id)
   }
 
   function panelShow(id, pinned, keyboard) {
+    console.assert(id !== "", "panelShow: a panel without a name")
+    console.assert(pinned || !keyboard, "panelShow: a panel shown by hover takes the keyboard", id)
     hoverCloseTimer.stop()
     switchIntent.stop()
     pinnedPanel = pinned ? id : ""
     keyboardPanel = keyboard
+    console.assert(!hoverCloseTimer.running, "panelShow: the panel closes under its reader", id)
     if (activePanel === id) return
     panelSwitching = activePanel !== ""
     activePanel = id
@@ -94,21 +101,29 @@ PanelWindow {
     pinnedPanel = ""
     keyboardPanel = false
     activePanel = ""
+    console.assert(!switchIntent.running, "panelHide: the next panel is still due")
+    console.assert(!hoverCloseTimer.running, "panelHide: a second close is due")
   }
 
   function togglePanel(id) {
+    console.assert(id !== "", "togglePanel: a panel without a name")
     if (activePanel === id) panelHide()
     else panelShow(id, true, true)
+    console.assert(activePanel === id || activePanel === "", "togglePanel: another panel is open", id, activePanel)
   }
 
   function closePanel(id) {
+    console.assert(id !== "", "closePanel: a panel without a name")
     if (activePanel === id) panelHide()
+    console.assert(activePanel !== id, "closePanel: the panel stays open", id)
   }
 
   function panelClick(id) {
+    console.assert(id !== "", "panelClick: a panel without a name")
     if (panelNames.indexOf(id) === -1) return
     if (activePanel === id && pinnedPanel === id) panelHide()
     else panelShow(id, true, false)
+    console.assert(activePanel === id || activePanel === "", "panelClick: another panel is open", id, activePanel)
   }
 
   property bool triggerHovered: false
@@ -144,6 +159,7 @@ PanelWindow {
   }
 
   function hoverOpen(id) {
+    console.assert(id !== "", "hoverOpen: a panel without a name")
     if (root.pinnedPanel === id) {
       root.triggerHovered = true
       return
@@ -160,16 +176,22 @@ PanelWindow {
 
     switchIntent.interval = root.activePanel === "" ? root.hoverOpenDelayMs : root.hoverSwitchDelayMs
     switchIntent.restart()
+    console.assert(root.pendingPanel === id, "hoverOpen: another panel waits to open", id, root.pendingPanel)
   }
 
   function applyHoverOpen(id) {
+    console.assert(id !== "", "applyHoverOpen: no panel is due")
     if (root.pendingPanel !== id || root.pinnedPanel === id) return
     if (root.activePanel !== id) root.panelShow(id, false, false)
     root.triggerHovered = true
+    console.assert(root.activePanel === id,
+      "applyHoverOpen: the hovered panel is not the open one", id, root.activePanel)
   }
 
   function hoverTriggerExit(id) {
+    console.assert(id !== "", "hoverTriggerExit: a panel without a name")
     if (root.pendingPanel === id) { switchIntent.stop(); root.pendingPanel = "" }
+    console.assert(root.pendingPanel !== id, "hoverTriggerExit: opens after the pointer left", id)
 
     if (root.activePanel !== id) {
       // a sweep across another trigger stopped the close timer and never opened that panel: the open one still closes
@@ -182,15 +204,19 @@ PanelWindow {
   }
 
   function hoverPanelEnter(id) {
+    console.assert(id !== "", "hoverPanelEnter: a panel without a name")
     if (root.activePanel !== id) return
     root.panelHovered = true
     hoverCloseTimer.stop()
+    console.assert(!hoverCloseTimer.running, "hoverPanelEnter: closes under the pointer", id)
   }
 
   function hoverPanelExit(id) {
+    console.assert(id !== "", "hoverPanelExit: a panel without a name")
     if (root.activePanel !== id) return
     root.panelHovered = false
     hoverCloseTimer.restart()
+    console.assert(hoverCloseTimer.running, "hoverPanelExit: stays open for ever", id)
   }
 
   readonly property string ipcScreenName: modelData ? String(modelData.name) : ""
@@ -205,6 +231,9 @@ PanelWindow {
   readonly property string ipcTarget: ownsGlobalIpcTarget ? "bar" : "bar-" + ipcScreenName
 
   function panelUnknown(panel) {
+    console.assert(!panelNames.includes(panel), "panelUnknown: the bar has this panel", panel)
+    console.assert(panelNames.every(name => name !== ""),
+      "panelUnknown: a panel without a name is registered", panelNames)
     return "unknown panel " + panel + ", panels: " + panelNames.join(" ")
   }
 
@@ -214,19 +243,41 @@ PanelWindow {
     function open(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.panelShow(panel, true, true)
+      console.assert(root.keyboardPanel, "open: the opened panel takes no keys", panel)
+      console.assert(root.activePanel === panel, "open: another panel is open", panel, root.activePanel)
       return "ok"
     }
 
-    function close(): string { root.panelHide(); return "ok" }
+    function close(): string {
+      root.panelHide()
+      console.assert(root.pinnedPanel === "", "close: a panel stays pinned", root.pinnedPanel)
+      console.assert(root.activePanel === "", "close: a panel stays open", root.activePanel)
+      return "ok"
+    }
 
     function toggle(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)
       root.togglePanel(panel)
+      console.assert(root.keyboardPanel === (root.activePanel !== ""),
+        "toggle: only an open panel takes the keyboard", panel)
+      console.assert(root.activePanel === panel || root.activePanel === "",
+        "toggle: another panel is open", panel, root.activePanel)
       return "ok"
     }
 
-    function state(): string { return root.activePanel }
-    function list(): string { return root.panelNames.join(" ") }
+    function state(): string {
+      console.assert(root.pinnedPanel === "" || root.pinnedPanel === root.activePanel,
+        "state: another panel is pinned", root.pinnedPanel)
+      console.assert(!root.keyboardPanel || root.pinnedPanel !== "",
+        "state: a panel with the keyboard is not pinned", root.activePanel)
+      return root.activePanel
+    }
+    function list(): string {
+      console.assert(root.panelNames.every(name => !name.includes(" ")), "list: a name reads as two", root.panelNames)
+      console.assert(new Set(root.panelNames).size === root.panelNames.length,
+        "list: a panel is listed twice", root.panelNames)
+      return root.panelNames.join(" ")
+    }
   }
 
   property int layoutRevision: 0
@@ -239,6 +290,8 @@ PanelWindow {
   property bool tooltipShown: false
 
   function placeTooltip() {
+    console.assert(tooltipItem !== null, "placeTooltip: no widget to show it under", tooltipNext)
+    console.assert(tooltipNext !== "", "placeTooltip: an empty tooltip")
     tooltipAnchor = tooltipItem
     tooltipText = tooltipNext
     tooltipShown = true
@@ -252,17 +305,21 @@ PanelWindow {
 
   function showTooltip(item, text) {
     if (!text) return
+    console.assert(!!item, "showTooltip: no widget to show it under", text)
     tooltipItem = item
     tooltipNext = text
+    console.assert(tooltipItem === item, "showTooltip: a tooltip under another widget", text)
     if (tooltipShown) placeTooltip()
     else tooltipDelay.restart()
   }
 
   function hideTooltip(item) {
+    console.assert(item !== undefined, "hideTooltip: no widget")
     if (tooltipItem === item) {
       tooltipDelay.stop()
       tooltipShown = false
       tooltipItem = null
+      console.assert(!tooltipDelay.running, "hideTooltip: shows after the pointer left")
     }
   }
 
@@ -327,8 +384,15 @@ PanelWindow {
 
       candidates.sort(function(a, b) { return a.priority - b.priority || a.section - b.section || a.order - b.order })
 
-      function rowWidth(s) { return counts[s] === 0 ? 0 : widths[s] + (counts[s] - 1) * Style.bar.itemGap }
+      function rowWidth(s) {
+        console.assert(s < sections.length, "rowWidth: no such section", s)
+        console.assert(counts[s] >= 0, "rowWidth: more widgets dropped than the section holds", s, counts[s])
+        return counts[s] === 0 ? 0 : widths[s] + (counts[s] - 1) * Style.bar.itemGap
+      }
       function needed() {
+        console.assert(rowArea.leftInset >= 0, "needed: the left section starts outside the bar", rowArea.leftInset)
+        console.assert(counts[0] + counts[1] + counts[2] <= candidates.length,
+          "needed: counts widgets that are not there", counts)
         return rowArea.leftInset + rowWidth(2) + rowArea.keepClear
           + (counts[0] > 0 ? rowWidth(0) + rowArea.keepClear : 0) + rowWidth(1)
       }

@@ -65,6 +65,8 @@ BorderSurface {
   readonly property bool _showFocusRing: (focusable || isAction) && activeFocus
 
   function press(event) {
+    console.assert(["plain", "icon", "action", "chip"].includes(root.variant), "press: no such variant", root.variant)
+    console.assert(root.enabled, "press: a disabled button was pressed", root.text)
     if (!root.confirm) root.clicked()
     else if (!event || !event.isAutoRepeat) arm.press(event !== null)
   }

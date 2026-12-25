@@ -216,7 +216,10 @@ TestCase {
 
   // five by Ann, two artists with one each, in the scan order list.nu prints
   readonly property var images: Model.loadRows(["ann-a", "ann-b", "ann-c", "ann-d", "ann-e", "bo-night-sea", "cy-x"]
-    .map(function(name) { return "/w/" + name + ".jpg\t/t/" + name + ".jpg\t\t" + { ann: "Ann Lee", bo: "Bo", cy: "Cy" }[name.split("-")[0]] }).join("\n"))
+    .map(function(name) {
+      var artist = { ann: "Ann Lee", bo: "Bo", cy: "Cy" }[name.split("-")[0]]
+      return "/w/" + name + ".jpg\t/t/" + name + ".jpg\t\t" + artist
+    }).join("\n"))
 
   function test_rows() {
     compare(images.length, 7)
@@ -312,10 +315,12 @@ TestCase {
     var own = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-7-image" }, "/s/images/", dirs)
     compare(own.copies.length, 0)
     compare(own.entry.image, "file:///s/images/5-7-image")
-    var grabbed = NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-7-materialized.png" }, "/s/images/", dirs)
+    var shot = { timestamp: 5, originalId: 7, image: "file:///s/images/5-7-materialized.png" }
+    var grabbed = NotificationLogic.persistablePopup(shot, "/s/images/", dirs)
     compare(grabbed.copies.length, 0)
     compare(grabbed.entry.image, "file:///s/images/5-7-materialized.png")
-    compare(NotificationLogic.persistablePopup({ timestamp: 5, originalId: 7, image: "file:///s/images/5-8-image" }, "/s/images/", dirs).entry.image, "")
+    var foreign = { timestamp: 5, originalId: 7, image: "file:///s/images/5-8-image" }
+    compare(NotificationLogic.persistablePopup(foreign, "/s/images/", dirs).entry.image, "")
     compare(NotificationLogic.persistablePopup({ appIcon: "dialog-info" }, "/s/images/", dirs).entry.appIcon, "dialog-info")
   }
 
@@ -784,12 +789,14 @@ TestCase {
     compare(Schema.setCommand("dot", "m.k", { option: held, value: 3, target: "platform" }).join(" "), "dot set --machine --no-system -- m.k 3")
     var moved = Schema.setCommand("dot", "m.k", { option: held, value: 3, target: "profile" })
     compare(moved.slice(0, 2).join(" "), "sh -c")
-    verify(moved[2].indexOf("'dot' 'set' '--' 'm.k' '3'") >= 0 && moved[2].indexOf("'dot' 'set' '--default' '--machine' '--no-system' '--' 'm.k'") >= 0)
+    verify(moved[2].indexOf("'dot' 'set' '--' 'm.k' '3'") >= 0)
+    verify(moved[2].indexOf("'dot' 'set' '--default' '--machine' '--no-system' '--' 'm.k'") >= 0)
     verify(Schema.setTouchesMachine("dot", "m.k", { option: held, value: 3, target: "profile" }))
     var fresh = { scope: "user", type: "int", layers: [], source: "default" }
     compare(Schema.setCommand("dot", "m.k", { option: fresh, value: 3 }).join(" "), "dot set -- m.k 3")
     verify(!Schema.setTouchesMachine("dot", "m.k", { option: fresh, value: 3 }))
-    compare(Schema.setCommand("dot", "m.k", { option: { scope: "machine", type: "int" }, value: 3 }).join(" "), "dot set --machine --no-system -- m.k 3")
+    var machine = { scope: "machine", type: "int" }
+    compare(Schema.setCommand("dot", "m.k", { option: machine, value: 3 }).join(" "), "dot set --machine --no-system -- m.k 3")
   }
 
   // hyprctl's outputs turn the monitors option into a field row each for mode, scale, position and vrr per output
@@ -821,7 +828,8 @@ TestCase {
     verify(Schema.resettable(monitors))
     var placed = Schema.monitorsWith(saved, field("DP-1", "vrr"), 2)
     compare(JSON.stringify(placed), JSON.stringify([{ output: "DP-1", mode: "3840x2160@59.997", position: "0x0", scale: 2, vrr: 2 }].concat(saved)))
-    compare(JSON.stringify(Schema.monitorsWith(saved, field("DP-2", "scale"), 2)[0]), JSON.stringify({ output: "DP-2", mode: "3840x2160@144", position: "2304x0", scale: 2 }))
+    var scaled = Schema.monitorsWith(saved, field("DP-2", "scale"), 2)[0]
+    compare(JSON.stringify(scaled), JSON.stringify({ output: "DP-2", mode: "3840x2160@144", position: "2304x0", scale: 2 }))
     compare(Schema.fromText(field("DP-1", "position"), "1920x-1080"), "1920x-1080")
     compare(Schema.fromText(field("DP-1", "position"), "left"), undefined)
     compare(Schema.toText(monitors, saved), "DP-2")
@@ -833,7 +841,10 @@ TestCase {
   function test_launchers() {
     compare(ids(Schema.rows([], [], ":toggles", "", null)), "#:toggles/open,:toggles.open.keybinds,:toggles.open.wallpaper,:toggles.open.theme")
     compare(Schema.sections([], [], "", null)[0].count, 3)
-    var first = function (q) { return Schema.rows([], [], "", q, null).filter(function (r) { return r.kind === "launch" }).map(function (r) { return r.name }).join(",") }
+    var first = function (q) {
+      var launches = Schema.rows([], [], "", q, null).filter(function (r) { return r.kind === "launch" })
+      return launches.map(function (r) { return r.name }).join(",")
+    }
     compare(first("keybinds"), "keybinds")
     compare(first("shortcut"), "keybinds")
     compare(first("hotkeys"), "keybinds")

@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 use ../../../../scripts/lib/state.nu [env-file-load xdg]
 use ../../../../scripts/lib/usage.nu [die]
 
@@ -59,8 +60,13 @@ const FAMILY_VERSION = '(?<family>fable|opus|sonnet|haiku)(?:-?(?<major>\d{1,2})
 
 # A day with any activity gets at least the lowest block, so only an idle day reads blank.
 def spark-index [value: number, max: number]: nothing -> int {
+    let top = ($SPARK_BLOCKS | length) - 1
+    assert ($max > 0) $"spark-index: a scale up to ($max)"
+    assert ($value <= $max) $"spark-index: ($value) is above the scale's ($max)"
     if $value <= 0 { return 0 }
-    [1 ([8 ($value / $max * 8 | math ceil)] | math min)] | math max
+    let index = [1 ([$top ($value / $max * $top | math ceil)] | math min)] | math max
+    assert ($index in 1..$top) $"spark-index: no block ($index)"
+    $index
 }
 
 def sum []: list<number> -> number { reduce --fold 0 {|x, acc| $acc + $x } }
@@ -78,6 +84,7 @@ def post-fails []: nothing -> path { xdg state trmnl-claude post-fails }
 def limits-cache []: nothing -> path { xdg state trmnl-claude limits.nuon }
 
 def tokens-format [n: int]: nothing -> string {
+    assert ($n >= 0) $"tokens-format: ($n) tokens"
     if $n >= 1_000_000_000 { $"($n / 1_000_000_000 | into string --decimals 1)B" } else if $n >= 1_000_000 {
         $"($n / 1_000_000 | into string --decimals 1)M"
     } else if $n >= 1_000 {
@@ -86,6 +93,7 @@ def tokens-format [n: int]: nothing -> string {
 }
 
 def cost-format [c: float]: nothing -> string {
+    assert ($c >= 0) $"cost-format: a cost of ($c)"
     if $c >= 100 {
         $"$($c | into string --decimals 0 | str replace --all --regex '\B(?=(\d{3})+$)' ',')"
     } else { $"$($c | into string --decimals (if $c >= 10 { 1 } else { 2 }))" }
@@ -106,10 +114,13 @@ def model-key [name: string]: nothing -> any {
 def model-price [key: any]: nothing -> record {
     let family = $key | default "" | parse --regex '^claude-(?<family>fable|opus|sonnet|haiku)' | get 0?.family
     let fallback = if $family == null { $PRICE_DEFAULT } else { $PRICING | get ($FAMILY_PRICE | get $family) }
-    $PRICING | get --optional ($key | default "") | default $fallback
+    let price = $PRICING | get --optional ($key | default "") | default $fallback
+    assert ($price.input > 0) $"model-price: ($key) counts as free"
+    $price
 }
 
 def model-display [key: string]: nothing -> string {
+    assert ($key | is-not-empty) "model-display: a model without a name, usage-rows drops those"
     let parts = $key | split row "-" | where $it not-in ["" claude]
     if ($parts | is-empty) { return ($key | str substring 0..9) }
     let name = $parts.0 | str capitalize
@@ -120,11 +131,13 @@ def model-display [key: string]: nothing -> string {
 }
 
 def is-anthropic [key: string]: nothing -> bool {
+    assert ($key | is-not-empty) "is-anthropic: no model to ask about"
     let n = $key | str lowercase
     ($n =~ $ANTHROPIC) or (not ($n =~ $FOREIGN) and ($n | str starts-with claude))
 }
 
 def project-name [encoded: string]: nothing -> string {
+    assert (not ($encoded | str contains "/")) $"project-name: ($encoded) is a path, not claude's encoded dir name"
     let trimmed = $encoded | split row "--claude-worktrees-" | first
     let segments = $trimmed | split row "--" | last | split row "-"
 
@@ -143,6 +156,8 @@ def usage-row [e: record, session: string, project: string, since: datetime]: no
     let output = $u.output_tokens? | default 0
     let read = $u.cache_read_input_tokens? | default 0
     let write = $u.cache_creation_input_tokens? | default 0
+    # a transcript is another program's file: a count below 0 would pull the totals down
+    if ([$input $output $read $write] | math min) < 0 { return null }
     let ttl = $u.cache_creation? | default {}
     let write_1h = $ttl.ephemeral_1h_input_tokens? | default 0
     let write_5m = $ttl.ephemeral_5m_input_tokens? | default (if ($ttl | is-empty) { $write } else { 0 })
@@ -162,8 +177,39 @@ def usage-row [e: record, session: string, project: string, since: datetime]: no
     }
 }
 
+# The price table against itself: a slip in it bills wrong without an error.
+def pricing-check []: nothing -> nothing {
+    let family_unlisted = $FAMILY_PRICE | columns | each { $"claude-($in)-99" }
+    let prices = $PRICING | values
+    let rates = $prices ++ ($prices | get --optional long | compact)
+    assert ($PRICING | columns | all {|key| (model-key $key) == $key }) "PRICING: a key model-key never gives, its row is dead"
+    assert ($FAMILY_PRICE | values | all { $in in $PRICING }) "FAMILY_PRICE: a family falls back to a model without a price"
+    assert ($FAMILY_PRICE | columns | all { is-anthropic $"claude-($in)" }) "FAMILY_PRICE: a family ANTHROPIC does not know"
+    assert ($rates | all { $in.cache_read < $in.input }) "PRICING: a cache read costs more than the input it saves"
+    assert ($rates | all { $in.input < $in.output }) "PRICING: input and output are swapped"
+    assert ($prices | get --optional long | compact | all { $in.above > 0 }) "PRICING: a long rate that always applies"
+    assert ($prices | where long? != null | all { $in.long.input > $in.input }) "PRICING: a long prompt bills less than a short one"
+    assert ($CACHE_WRITE_5M < $CACHE_WRITE_1H) "PRICING: the short cache write costs more than the long one"
+    assert ($family_unlisted | all { (model-key $in) == $in }) "FAMILY_VERSION: a family of FAMILY_PRICE loses its version"
+    assert equal (model-key opus-5-20260101) claude-opus-5 "FAMILY_VERSION: a date suffix reads as a minor version"
+    assert (is-anthropic claude-delphi) "FOREIGN: phi hits claude-delphi"
+    assert (not (is-anthropic "qwen3.8-max")) "FOREIGN: a version run into the name hides it"
+}
+
+# Tokens and cost per value of a column of the usage rows.
+def usage-by [column: string]: table -> table {
+    let rows = $in
+    let groups = $rows | group-by { get $column } --to-table | rename name rows
+        | each {|g| {name: $g.name, tokens: ($g.rows.total | sum), cost: ($g.rows.cost | sum)} }
+
+    assert equal ($groups.tokens | sum) ($rows.total | sum) $"usage-by: the tokens by ($column) do not add up to the usage"
+    $groups | sort-by tokens --reverse
+}
+
 # Rows deduped by message and request id: every content block repeats its reply's usage, resumed sessions copy history.
 def usage-rows [since: datetime]: nothing -> table {
+    pricing-check
+    assert ($since < (date now)) $"usage-rows: no usage since ($since) yet"
     let bases = [(claude-dir | path join projects) ($nu.home-dir | path join .config claude projects)] | uniq
         | where ($it | path exists)
 
@@ -171,7 +217,7 @@ def usage-rows [since: datetime]: nothing -> table {
 
     if ($files | is-empty) { return [] }
 
-    ls ...$files | where modified >= ($since - 1hr) | get name
+    let rows = ls ...$files | where modified >= ($since - 1hr) | get name
     | each {|file|
         let project = project-name ($file | path dirname | path basename)
         open --raw $file | lines | where ($it | str contains '"assistant"')
@@ -179,6 +225,10 @@ def usage-rows [since: datetime]: nothing -> table {
         | where {|e| $e.type? == assistant and $e.timestamp? != null and $e.message?.usage? != null }
         | each {|e| usage-row $e ($file | path parse | get stem) $project $since }
     } | flatten | uniq-by id | where model != null
+
+    let first_day = $since | date to-timezone local | format date "%Y-%m-%d"
+    assert ($rows | all { $in.day >= $first_day }) $"usage-rows: usage from before ($first_day)"
+    $rows
 }
 
 def credentials-read [claude: path]: nothing -> record {
@@ -212,6 +262,9 @@ def reset-format [epoch: any]: nothing -> any {
 }
 
 def usage-limits [claude: path]: nothing -> record {
+    assert ($MESSAGES_URL | str starts-with "https://api.anthropic.com/") $"usage-limits: the login would go to ($MESSAGES_URL)"
+    assert ($PROBE_MODELS | all { is-anthropic $in }) $"usage-limits: the api serves none of ($PROBE_MODELS | str join ' ')"
+    assert equal ($PROBE_MODELS | uniq) $PROBE_MODELS "usage-limits: a model is asked twice"
     let oauth = try { open ($claude | path join .credentials.json) | get claudeAiOauth } catch { null }
     let token = $oauth.accessToken?
 
@@ -267,6 +320,10 @@ def usage-limits [claude: path]: nothing -> record {
 # A probe that got no limits (expired token, offline, rate limited) keeps the last ones whose window has not reset yet.
 def limits-remember [limits: record]: nothing -> record {
     let cache = limits-cache
+    # open parses it by its extension
+    assert ($cache | str ends-with ".nuon") $"limits-remember: ($cache) is never read back as limits"
+    assert ($limits | columns | all { $in in [session week_all] }) $"limits-remember: no layout shows one of ($limits | columns | str join ' ')"
+    assert ($limits | values | all { $in.at? != null }) "limits-remember: a window without its reset never expires from the cache"
 
     if ($limits | is-not-empty) {
         mkdir ($cache | path dirname)
@@ -282,6 +339,9 @@ def limits-remember [limits: record]: nothing -> record {
 }
 
 def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: nothing -> record {
+    assert ($DAYS_SCANNED >= 7) $"payload-build: ($DAYS_SCANNED) days do not reach back to Monday"
+    assert ($TREND_DOWN_RATIO < 1) $"payload-build: a day like yesterday counts as down at ($TREND_DOWN_RATIO)"
+    assert ($TREND_UP_RATIO > 1) $"payload-build: a day like yesterday counts as up at ($TREND_UP_RATIO)"
     let claude = claude-dir
     let now = date now
     let today = $now | format date "%Y-%m-%d"
@@ -289,7 +349,9 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
     let rows = usage-rows ($today_start - ($DAYS_SCANNED * 1day))
     let counted = $rows | where { $include_other or $in.anthropic }
     let other = $rows | where { not $include_other and not $in.anthropic }
-    let day_key = {|offset| $now - ($offset * 1day) | format date "%Y-%m-%d" }
+    # from noon: a day the clock changes on has 23 or 25 hours, which from midnight repeats or skips a date
+    let noon = ($today | into datetime) + 12hr
+    let day_key = {|offset| $noon - ($offset * 1day) | format date "%Y-%m-%d" }
 
     let day_total = {|day, wide|
         let mine = $counted | where day == $day | get total | sum
@@ -307,21 +369,24 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
 
     let week_start = $today_start - (($now | format date "%u" | into int) - 1) * 1day | format date "%Y-%m-%d"
     let week_rows = $counted | where day >= $week_start
-    let spark_values = ($DAYS_SCANNED - 1)..0 | each {|i| do $day_total (do $day_key $i) $wide }
+    let spark_values = 0..<$DAYS_SCANNED | reverse | each {|i| do $day_total (do $day_key $i) $wide }
     let spark_max = if ($spark_values | any { $in > 0 }) { $spark_values | math max } else { 1 }
     let streak_from = if (do $day_total $today $wide) == 0 { 1 } else { 0 }
 
     let streak = $streak_from..$DAYS_SCANNED | each { $in }
         | take while {|i| (do $day_total (do $day_key $i) $wide) > 0 } | length
 
-    let models = $counted | where day >= (do $day_key ($DAYS_SCANNED - 1)) | group-by model --to-table
-        | each {|g| {key: $g.model, tokens: ($g.items.total | sum), cost: ($g.items.cost | sum)} }
-        | sort-by tokens --reverse
-
+    let models = $counted | where day >= (do $day_key ($DAYS_SCANNED - 1)) | usage-by model
     let model_tokens = $models.tokens | sum
+    let projects = $counted | usage-by project
 
-    let projects = $counted | group-by project --to-table
-        | each {|g| {name: $g.project, tokens: ($g.items.total | sum)} }
+    assert ((do $day_key 1) < $today) $"payload-build: yesterday is (do $day_key 1), today ($today)"
+    assert ($week_start >= (do $day_key ($DAYS_SCANNED - 1))) $"payload-build: the week from ($week_start) is not scanned whole"
+    assert equal ($spark_values | length) $DAYS_SCANNED "payload-build: the sparkline skips a day"
+    assert (($spark_values | last) >= $today_total) "payload-build: the sparkline does not end today"
+    assert ($week_start <= $today) $"payload-build: the week starts on ($week_start), after ($today)"
+    assert (($week_rows.total | sum) >= $today_total) "payload-build: today is not part of this week"
+
 
     let credentials = credentials-read $claude
     let limits = if $scrape { limits-remember (usage-limits $claude) } else { {} }
@@ -334,14 +399,17 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
 
         if $m == null { {$"m($n)_name": "", $"m($n)_tokens": "", $"m($n)_pct": 0, $"m($n)_cost": ""} } else {
             {
-                $"m($n)_name": (model-display $m.key), $"m($n)_tokens": (tokens-format $m.tokens)
+                $"m($n)_name": (model-display $m.name), $"m($n)_tokens": (tokens-format $m.tokens)
                 $"m($n)_pct": (if $model_tokens > 0 { $m.tokens / $model_tokens * 100 | into int } else { 0 })
                 $"m($n)_cost": (cost-format $m.cost)
             }
         }
     }
 
-    {
+    let shares = $slots | enumerate | each {|slot| $slot.item | get $"m($slot.index + 1)_pct" } | math sum
+    assert ($shares <= 100) $"payload-build: the models' shares add up to ($shares)%"
+
+    let payload = {
         sub: $credentials.sub, tier: $credentials.tier, active: (sessions-active $claude)
         t_input: (tokens-format ($today_rows.input | sum)), t_output: (tokens-format ($today_rows.output | sum))
         t_cache_r: (tokens-format ($today_rows.cache_read | sum))
@@ -352,19 +420,21 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
         w_sessions: ($week_rows.session | uniq | length), w_messages: ($week_rows | length)
         spark: ($spark_values | each {|v| $SPARK_BLOCKS | get (spark-index $v $spark_max) } | str join)
         streak: $streak
-        top_project: (if ($projects | is-empty) { $NONE } else {
-            $projects | sort-by tokens --reverse | first | get name
-        })
+        top_project: ($projects | get --optional 0.name | default $NONE)
         u_session: ($limits.session?.pct? | default $NONE), u_week: ($limits.week_all?.pct? | default $NONE)
         u_reset: ($reset.resets? | default "")
         # epoch seconds: the bar formats the reset in the shell's own clock format
         u_reset_at: ($reset.at? | default 0)
         updated: ($now | format date "%b %-d, %H:%M")
     } | merge ($slots | reduce --fold {} {|s, acc| $acc | merge $s })
+    assert equal ($payload.spark | str length --grapheme-clusters) $DAYS_SCANNED "payload-build: the sparkline is not one block a day"
+    # the layouts are drawn against the sample
+    assert (payload-sample | columns | all { $in in $payload }) "payload-build: a field the layouts show is missing"
+    $payload
 }
 
 def payload-sample []: nothing -> record {
-    {
+    let sample = {
         sub: Max, tier: 20x, active: 2, t_input: 1.2M, t_output: 245K, t_cache_r: 3.4M, t_cache_w: 890K
         t_total: 5.7M, t_cost: "$18.50", t_sessions: 4, t_messages: 142, trend: up, w_tokens: 28.3M, w_cost: "$67.89"
         w_sessions: 12, w_messages: 847, spark: ([1 3 5 7 4 6 8 5] | each {|i| $SPARK_BLOCKS | get $i } | str join)
@@ -373,6 +443,11 @@ def payload-sample []: nothing -> record {
         m2_pct: 29, m2_cost: "$24.30", m3_name: "Haiku 4.5", m3_tokens: 2.0M, m3_pct: 7, m3_cost: "$1.60"
         u_session: 42, u_week: 18, u_reset: "3:00pm"
     }
+    assert equal ($SPARK_BLOCKS | first) " " "SPARK_BLOCKS: an idle day does not read blank"
+    assert equal ($SPARK_BLOCKS | uniq) $SPARK_BLOCKS "SPARK_BLOCKS: two heights look the same"
+    assert ($"m($MODEL_SLOTS)_name" in $sample) $"payload-sample: no sample for model ($MODEL_SLOTS)"
+    assert ($"m($MODEL_SLOTS + 1)_name" not-in $sample) $"payload-sample: more models than the ($MODEL_SLOTS) that are posted"
+    $sample
 }
 
 # The uuid is the plugin's write credential: it stays in this process, never in an argv.
@@ -380,6 +455,12 @@ def plugin-post [payload: record]: nothing -> nothing {
     let uuid = $env.TRMNL_PLUGIN_UUID? | default (env-file-load $ENV_FILE | get --optional TRMNL_PLUGIN_UUID)
     if $uuid == null { error make {msg: $"missing ($ENV_FILE) \(TRMNL_PLUGIN_UUID=...\)"} }
     let body = {merge_variables: $payload} | to json --raw
+    assert ($PLUGIN_URL | str starts-with "https://") $"plugin-post: the uuid would go unencrypted to ($PLUGIN_URL)"
+
+    assert ($POST_TRIES > 0) "plugin-post: nothing would be posted"
+    assert (($POST_TIMEOUT + $POST_RETRY_DELAY) * $POST_TRIES < $PUSH_STALE) "plugin-post: a post is due again before its tries end"
+    assert ($POST_FAILS_TOLERATED > 1) "plugin-post: the first failure already fails the unit"
+    assert ((push-stamp) != (post-fails)) "plugin-post: a failure would count as a post"
     mut reply: any = null
 
     for attempt in 1..$POST_TRIES {
@@ -440,6 +521,7 @@ def main [
 
 # The timer's ExecCondition: 0 posts, 1 skips; a failure exits 255, as systemd reads 1-254 as a clean skip.
 def "main changed" []: nothing -> nothing {
+    assert ($PUSH_STALE < 1day) $"trmnl-claude changed: ($PUSH_STALE) leaves a day without a post"
     let code = try {
         let claude = claude-dir
         let pushed = push-stamp

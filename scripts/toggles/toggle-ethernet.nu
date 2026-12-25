@@ -1,10 +1,17 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [switch-run nmcli-read failure-raise]
+
+const FIELDS = "DEVICE,TYPE,STATE"
+const ROW = "{device}:{type}:{state}"
 
 # Ethernet: get [--json] prints the state, on, off or toggle switches it, a bare call toggles.
 def main [action: string = "toggle", --json] {
+    let columns = $FIELDS | split row "," | each { $"{($in | str lowercase)}" } | str join ":"
+    assert ($ROW == $columns) $"ethernet: nmcli prints ($columns), read as ($ROW)"
+    assert ([device type state] | all { $"{($in)}" in $ROW }) $"ethernet: a field the switch reads is not in ($ROW)"
     let link = {||
-        nmcli-read -t -f DEVICE,TYPE,STATE device | lines | parse "{device}:{type}:{state}"
+        nmcli-read -t -f $FIELDS device | lines | parse $ROW
         | where type == ethernet | get --optional 0
     }
     switch-run {

@@ -1,5 +1,7 @@
+use std/assert
 # before module.nu: a file imported after it parses its exec calls as module.nu's exec declaration
 use scripts/offload.nu [OFFLOAD_ROLES OFFLOAD_ROLE_CLIENT OFFLOAD_ROLE_TARGET OFFLOAD_WORKER]
+use scripts/worker.nu [ANSWER_DIR DEVICE GATE_DIR TRUST_DIR]
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use ../../llm/ollama/scripts/ollama-ensure-models.nu [OLLAMA_PORT]
@@ -31,6 +33,7 @@ export const options = {
 const UNLOCK_CONF = path self ../../base/boot/remote-unlock/services/tinysshd.conf
 const UNLOCK_PORT = '(?m)^Environment=SSHD_PORT=(?<port>\d+)\s*$'
 const TMPFILES = "/etc/tmpfiles.d/offload.conf"
+const PORT_MAX = 65535
 const USER_UNITS = "/etc/systemd/user"
 const ENFORCE = "offload-enforce.path"
 const LABWORKER = "labworker"
@@ -43,12 +46,20 @@ const LAB_SSHD = "/etc/ssh/sshd_config.d/20-offload.conf"
 const LAB_MANAGER_CONF = "services/labworker-user.conf"
 # under user@<uid>.service.d, a dir named by the uid sysusers picks, so a step resolves it once sysusers ran
 const LAB_MANAGER_DROPIN = "50-offload-lab.conf"
+# what one subuid range holds, a container's whole uid space
+const SUBID_COUNT = 65536
+# useradd's highest subuid, shadow's default
+const SUB_UID_MAX = 600100000
 # above SUB_UID_MAX, so useradd never hands this range to a login
 const LAB_SUBIDS = "600200000-600265535"
 
 # the loopback ports the llm sockets listen on, from the constants their units render with
 def forwards-read []: nothing -> record {
-    {ollama: $OLLAMA_PORT, vllm: $VLLM_PORT, comfyui: $COMFYUI_PORT}
+    let forwards = {ollama: $OLLAMA_PORT, vllm: $VLLM_PORT, comfyui: $COMFYUI_PORT}
+    let foreign = $forwards | values | where $it not-in 1..$PORT_MAX
+    assert ($foreign | is-empty) $"offload: no tcp port is ($foreign)"
+    assert equal ($forwards | values | uniq --repeated) [] $"offload: two services share a port in ($forwards | to nuon)"
+    $forwards
 }
 
 export def packages [cfg: record]: nothing -> record {
@@ -58,6 +69,7 @@ export def packages [cfg: record]: nothing -> record {
 # The target's login half of the worker: the idle gate, the consent questions, the enforcement in this manager.
 def target-session []: nothing -> list<any> {
     let values = {DOTFILES: $env.DOTFILES}
+    assert ($values.DOTFILES | str starts-with "/") $"target-session: the units would run ($values.DOTFILES)/... relative"
 
     [
         (unit-file services/offload-gate.service --values $values --enable --now)
@@ -84,6 +96,8 @@ export def link [cfg: record] {
 
     let homelab = platform-has homelab
 
+    let unlock = open --raw $UNLOCK_CONF | parse --regex $UNLOCK_PORT
+    assert equal ($unlock | length) 1 $"offload: ($UNLOCK_CONF) sets SSHD_PORT ($unlock | length) times"
     let config = {
         role: $role
         host: $ssh.wake_host
@@ -92,10 +106,11 @@ export def link [cfg: record] {
         router: (if $homelab { $ssh.wake_router })
         router_tunnel: (if $homelab { $ssh.wake_router_tunnel })
         forwards: (forwards-read)
-        unlock_port: (open --raw $UNLOCK_CONF | parse --regex $UNLOCK_PORT | get 0.port | into int)
+        unlock_port: ($unlock.0.port | into int)
     }
 
     let user = $env.USER? | default (^id -un | str trim)
+    assert ($user != "") "offload: linger for a user without a name"
 
     [
         (file-text (xdg config offload config.nuon) ($config | to nuon --indent 4) --generated)
@@ -113,6 +128,10 @@ export def link [cfg: record] {
 const GROUP_DIRS = [/run/offload/gate /run/offload/answers /var/lib/offload/trust]
 
 def group-acls []: nothing -> string {
+    let made = open --raw config/offload.tmpfiles | lines | parse --regex '^d (?<dir>\S+) ' | get dir
+    let missing = $GROUP_DIRS | where $it not-in $made
+    assert ($missing | is-empty) $"group-acls: offload.tmpfiles never makes ($missing)"
+    assert equal ($GROUP_DIRS | sort) ([$GATE_DIR $ANSWER_DIR $TRUST_DIR] | sort) "group-acls: not the dirs the worker's desktop half writes"
     group-members wheel | each {|user| $GROUP_DIRS | each {|dir| $"a+ ($dir) - - - - u:($user):rwx\n" } } | flatten
     | str join
 }
@@ -121,11 +140,16 @@ const KIB_PER_MIB = 1024
 
 # In MiB.
 def memory-half []: nothing -> int {
-    open /proc/meminfo | parse --regex '(?m)^MemTotal:\s+(?<kb>\d+) kB' | get 0.kb | into int | $in // $KIB_PER_MIB // 2
+    let half = open /proc/meminfo | parse --regex '(?m)^MemTotal:\s+(?<kb>\d+) kB' | get 0.kb | into int | $in // $KIB_PER_MIB // 2
+    assert ($half >= $options.memory_cap_mib.min) $"memory-half: ($half) MiB is under the option's own minimum"
+    $half
 }
 
 def subids-done []: nothing -> bool {
-    let start = $LAB_SUBIDS | split row "-" | first
+    let range = $LAB_SUBIDS | split row "-" | into int
+    let start = $range.0
+    assert ($start > $SUB_UID_MAX) $"subids-done: useradd may hand ($start) to a login"
+    assert equal ($range.1 - $start + 1) $SUBID_COUNT $"subids-done: ($LAB_SUBIDS) is not one whole range"
     ["/etc/subuid" "/etc/subgid"] | all {|f|
         ($f | path exists) and (open --raw $f | lines | any { $in | str starts-with $"($LABWORKER):($start):" })
     }
@@ -133,6 +157,10 @@ def subids-done []: nothing -> bool {
 
 # The lab's builder as its own locked-down device, labworker; declared only once the lab published its key.
 def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
+    assert ($LAB_DEVICE =~ $DEVICE) $"labworker: the worker refuses the device ($LAB_DEVICE)"
+    # both stand inside the authorized_keys line, where a quote or a newline would end the restrictions
+    assert ($builder.ip =~ '^[0-9a-fA-F.:/,]+$') $"labworker: lab.json's builder.ip is ($builder.ip)"
+    assert ($builder.key =~ '^[A-Za-z0-9@.-]+ [A-Za-z0-9+/=]+( [^\n]*)?$') $"labworker: lab.json's builder.key is ($builder.key)"
     let entry = $"/usr/bin/nu --no-config-file ($OFFLOAD_WORKER) serve ($LAB_DEVICE)"
     let key = $"restrict,from=\"($builder.ip)\",command=\"($entry)\" ($builder.key)\n"
     let linger = $"/var/lib/systemd/linger/($LABWORKER)"
@@ -171,10 +199,15 @@ export def system [cfg: record] {
     let builder = if (platform-has homelab) { $HOMELAB.builder? }
     let lab = $builder != null and $builder.key? != null
     let setup = [sh -c $"systemd-sysusers && systemd-tmpfiles --create ($TMPFILES)(if $lab { $' ($LAB_TMPFILES)' } else { '' })"]
+    let tmpfiles = open --raw config/offload.tmpfiles
+    assert ($tmpfiles | str ends-with "\n") "offload: the acls would join offload.tmpfiles' last line"
+    let enforce = open --raw services/offload-enforce.service
+    assert ($enforce | str contains $"($OFFLOAD_WORKER) enforce") $"offload: offload-enforce.service does not run ($OFFLOAD_WORKER)"
+    assert ($cpus >= 1) $"offload: a slice of ($cpus) CPUs runs nothing"
 
     [
         (group-admins offload)
-        (file-text $TMPFILES ((open --raw config/offload.tmpfiles) + (group-acls)) --then $setup)
+        (file-text $TMPFILES ($tmpfiles + (group-acls)) --then $setup)
         (file-text /etc/offload/limits.nuon ({memoryMiB: $memory, cpus: $cpus} | to nuon))
         (file-copy scripts/worker.nu $OFFLOAD_WORKER)
         (file-render services/offload.slice ($USER_UNITS | path join offload.slice) {MEMORY: $memory, CPU_QUOTA: ($cpus * 100)})
@@ -185,20 +218,27 @@ export def system [cfg: record] {
 
 # labworker's manager drop-in under its current uid; before the user exists a path that never does, so the step waits
 def labworker-dropin-path []: nothing -> path {
+    assert ($LAB_MANAGER_DROPIN | str ends-with ".conf") $"offload: systemd reads no drop-in named ($LAB_MANAGER_DROPIN)"
     let uid = try { ^id -u $LABWORKER | str trim } catch { "unknown" }
     $"/etc/systemd/system/user@($uid).service.d/($LAB_MANAGER_DROPIN)"
 }
 
 # Installs labworker's manager drop-in under its uid's user@ unit.
 export def labworker-manager-dropin []: nothing -> nothing {
-    open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin (labworker-dropin-path)
+    let dropin = labworker-dropin-path
+    assert ($dropin =~ '/user@\d+\.service\.d/') $"labworker-manager-dropin: ($dropin) is under no uid"
+    open --raw $LAB_MANAGER_CONF | ^install -Dm644 /dev/stdin $dropin
     ^systemctl daemon-reload
 }
 
 # Installs the labworker sshd drop-in beside base/ssh's, kept only when sshd accepts the whole config.
 export def sshd-dropin []: nothing -> nothing {
+    let config = open --raw config/labworker-sshd.conf
+    assert ($config | str contains $"Match User ($LABWORKER)\n") $"sshd-dropin: labworker-sshd.conf does not confine ($LABWORKER)"
+    assert ($config | str contains $"AuthorizedKeysFile ($LAB_AUTHORIZED)\n") $"sshd-dropin: sshd would not read ($LAB_AUTHORIZED)"
+    assert ($LAB_SSHD | str ends-with ".conf") $"sshd-dropin: sshd includes no ($LAB_SSHD)"
     let before = if ($LAB_SSHD | path exists) { open --raw $LAB_SSHD }
-    open --raw config/labworker-sshd.conf | ^install -Dm644 /dev/stdin $LAB_SSHD
+    $config | ^install -Dm644 /dev/stdin $LAB_SSHD
 
     if (^sshd -t | complete).exit_code != 0 {
         if $before == null { rm $LAB_SSHD } else { $before | save --force $LAB_SSHD }

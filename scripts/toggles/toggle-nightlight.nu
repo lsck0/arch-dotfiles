@@ -1,4 +1,5 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
 use lib.nu [switch-run failure-raise]
 use ../lib/state.nu [xdg file-trim]
 
@@ -14,6 +15,12 @@ const JULIAN_LEAP_FIX = 0.0008
 const SUN_HORIZON_DEG = -0.833
 const EARTH_TILT_DEG = 23.4397
 const DAY_S = 86400
+# how far a place's noon lies from the clock's: half a turn of the earth, a day's rounding and the equation of time
+const TRANSIT_SHIFT_DAYS_MAX = 1.6
+
+# the days the changes are computed for: yesterday's still holds this morning, tomorrow's is next after tonight; one
+# more each way, since a location far from the clock's own zone has its sun up to a day and a half off
+const DAY_OFFSETS = [-2 -1 0 1 2]
 
 def julian-from [moment: datetime]: nothing -> float { ($moment | into int) / 1e9 / $DAY_S + $JULIAN_UNIX_EPOCH }
 def julian-to [julian: float]: nothing -> datetime { ($julian - $JULIAN_UNIX_EPOCH) * $DAY_S * 1e9 | into int | into datetime }
@@ -28,6 +35,11 @@ def sun-times [noon: datetime, lat: float, lon: float]: nothing -> record {
     let transit = $JULIAN_J2000 + $mean + 0.0053 * ($anomaly | math sin --degrees) - 0.0069 * (2 * $longitude | math sin --degrees)
     let declination = ($longitude | math sin --degrees) * ($EARTH_TILT_DEG | math sin --degrees) | math arcsin --degrees
     let overhead = ($lat | math sin --degrees) * ($declination | math sin --degrees)
+    assert ($DAY_S * 1sec == 1day) $"sun-times: a day of ($DAY_S) s"
+    assert (((julian-to (julian-from $noon)) - $noon | math abs) < 1sec) $"sun-times: ($noon) comes back from its julian date as another time"
+    assert ($JULIAN_J2000 > $JULIAN_UNIX_EPOCH) "sun-times: 2000 is before 1970"
+    assert (($transit - (julian-from $noon) | math abs) < $TRANSIT_SHIFT_DAYS_MAX) $"sun-times: the noon of ($noon) is another day's"
+    assert (($declination | math abs) <= $EARTH_TILT_DEG + 0.001) $"sun-times: the sun stands at ($declination), past the tropic"
     let hour_cos = (($SUN_HORIZON_DEG | math sin --degrees) - $overhead) / (($lat | math cos --degrees) * ($declination | math cos --degrees))
 
     if $hour_cos > 1 { return {rise: null, set: null, up: false} }
@@ -36,10 +48,13 @@ def sun-times [noon: datetime, lat: float, lon: float]: nothing -> record {
     {rise: (julian-to ($transit - $hour / 360)), set: (julian-to ($transit + $hour / 360)), up: null}
 }
 
-# Night light's changes from the day before `now` to the day after, sorted: {at, on}. A polar day or night is one
+# Night light's changes around `now`, over DAY_OFFSETS, sorted: {at, on}. A polar day or night is one
 # change at its local midnight.
 def schedule-changes [schedule: string, now: datetime, coords: any]: nothing -> list<record> {
-    let days = [-1 0 1] | each {|offset| ($now | format date "%Y-%m-%d" | into datetime) + ($offset * 1day) }
+    let days = $DAY_OFFSETS | each {|offset| ($now | format date "%Y-%m-%d" | into datetime) + ($offset * 1day) }
+    assert (($DAY_OFFSETS | math min) < 0) "schedule-changes: this morning has no change behind it"
+    assert (($DAY_OFFSETS | math max) > 0) "schedule-changes: tonight has no change ahead of it"
+    assert (($SCHEDULE_FIXED | parse --regex '<(?<name>\w+)>' | get name) == [on off]) $"schedule-changes: ($SCHEDULE_FIXED) swaps the two times"
     let fixed = $schedule | parse --regex $SCHEDULE_FIXED | get 0?
 
     let changes = if $fixed != null {
@@ -55,13 +70,18 @@ def schedule-changes [schedule: string, now: datetime, coords: any]: nothing -> 
         }
     }
 
-    $changes | flatten | sort-by at
+    let sorted = $changes | flatten | sort-by at
+    assert (($sorted | first).at <= $now) $"schedule-changes: the first is at (($sorted | first).at), nothing says what holds at ($now)"
+    assert (($sorted | last).at > $now) $"schedule-changes: the last was at (($sorted | last).at), no timer would run again after ($now)"
+    $sorted
 }
 
 # What the schedule says now and when it next changes: {on, next}.
 def schedule-plan [schedule: string, now: datetime, coords: any]: nothing -> record {
     let changes = schedule-changes $schedule $now $coords
-    {on: ($changes | where at <= $now | last | get on? | default false), next: ($changes | where at > $now | first | get at?)}
+    let plan = {on: ($changes | where at <= $now | last | get on? | default false), next: ($changes | where at > $now | first | get at?)}
+    assert ($plan.next != null) $"schedule-plan: ($schedule) ends at ($now)"
+    $plan
 }
 
 def coords-parse [text: string]: nothing -> any {
@@ -73,6 +93,8 @@ def coords-parse [text: string]: nothing -> any {
 # The configured schedule's state for now, then a transient timer that runs this again at the next change. --now and
 # --coords stand in for the clock and the weather location, and --plan only prints what it would do.
 def "main schedule" [--now: string, --coords: string, --plan] {
+    assert ($LOCATION | path exists) $"schedule: ($LOCATION) moved, the sun needs a place"
+    assert ("." not-in $SCHEDULE_UNIT) $"schedule: ($SCHEDULE_UNIT) is a unit's stem, its timer and service hang on it"
     let schedule = file-trim (xdg state color-grading schedule) off
     let moment = if $now == null { date now } else { $now | into datetime }
 
@@ -88,6 +110,7 @@ def "main schedule" [--now: string, --coords: string, --plan] {
     let planned = schedule-plan $schedule $moment $located
     if $plan { return ($planned | update next { format date "%Y-%m-%dT%H:%M:%S%:z" } | to json --raw) }
 
+    assert ($planned.next > $moment) $"schedule: a timer for ($planned.next) is already past, it would never fire"
     # armed before the switch, whose failure ends the script: the next change still comes. The timer elapsed or is
     # replaced; RemainAfterElapse=no unloads the next one once it fired
     ^systemctl --user stop $"($SCHEDULE_UNIT).timer" | complete | ignore
@@ -103,6 +126,8 @@ def "main schedule" [--now: string, --coords: string, --plan] {
 # Night light: get [--json] prints the state, on, off or toggle switches it, a bare call toggles; schedule runs the
 # configured schedule (desktop/color-grading's nightlight_schedule).
 def main [action: string = "toggle", --json] {
+    assert ($GRADING | path exists) $"night light: ($GRADING) moved, this toggle still calls it there"
+
     switch-run {
         label: "Night light"
         is-on: {|| (^$GRADING get nightlight | str trim) == on }

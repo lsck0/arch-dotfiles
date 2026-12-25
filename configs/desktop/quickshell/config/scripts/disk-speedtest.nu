@@ -7,27 +7,38 @@ const CHUNK_MB = 4
 const FILE_MB = 256
 const SECTOR_BYTES = 512
 const BYTES_PER_MB = 1_000_000
+const UNIT_UNSAFE = '[''%$\\]'
 const STAT_FIELD = {read: 2, write: 6}
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join lib shell.nu) [dir-create jobs-stop json-emit json-fail xdg-path]
 
 def disk-root [dev: string]: nothing -> string {
+    assert ($dev =~ '^[^/]+$') $"disk-root: '($dev)' is no block device name"
     let slave = glob $"/sys/class/block/($dev)/slaves/*" | sort | get --optional 0
     if $slave != null { return (disk-root ($slave | path basename)) }
-    if ($"/sys/class/block/($dev)/partition" | path exists) { $"/sys/class/block/($dev)" | path expand | path dirname | path basename } else { $dev }
+    let node = $"/sys/class/block/($dev)"
+    let disk = if ($node | path join partition | path exists) { $node | path expand | path dirname | path basename } else { $dev }
+    assert ($disk != "block") $"disk-root: the partition ($dev) has no disk above it"
+    $disk
 }
 
 def sectors [stat: path, phase: string]: nothing -> int {
+    assert (($stat | path basename) == stat) $"sectors: ($stat) is no stat file"
+    assert ($phase in $STAT_FIELD) $"sectors: ($phase) has no field"
     open --raw $stat | str trim | split row --regex '\s+' | get ($STAT_FIELD | get $phase) | into int
 }
 
 def dd-pass [phase: string, chunk: path, file: path]: nothing -> bool {
+    assert ($file != $chunk) $"dd-pass: ($file) would be read and written at once"
     let args = if $phase == read { [$"if=($file)" of=/dev/null iflag=direct] } else { [$"if=($chunk)" $"of=($file)" oflag=direct conv=notrunc] }
     (^dd ...$args $"bs=($CHUNK_MB)M" status=none | complete).exit_code == 0
 }
 
 def phase-run [phase: string, chunk: path, files: list<path>, stat: path] {
+    assert (($files | uniq | length) == $PARALLEL) $"phase-run: ($files | length) files for ($PARALLEL) workers"
+    assert ($chunk not-in $files) $"phase-run: ($chunk) would be overwritten"
     let workers = $files | each {|file| job spawn { while (dd-pass $phase $chunk $file) {} } }
     let deadline = (date now) + ($PHASE_SECONDS * 1sec)
 
@@ -55,11 +66,15 @@ def phase-run [phase: string, chunk: path, files: list<path>, stat: path] {
         let rate = if $seconds <= 0 or $before < $baseline.sectors { 0.0 } else {
             ($before - $baseline.sectors) * $SECTOR_BYTES / $BYTES_PER_MB / $seconds
         }
+        assert ($rate >= 0) $"phase-run: ($phase) at ($rate) MB/s"
         json-emit {$phase: ($rate | math round --precision 1)}
     }
 }
 
 def "main measure" [run_dir: path, chunk: path] {
+    assert ($FILE_MB mod $CHUNK_MB == 0) $"measure: ($FILE_MB) MB is no whole number of ($CHUNK_MB) MB chunks"
+    assert (($run_dir | path type) == dir) $"measure: no dir ($run_dir)"
+    assert (not ($chunk | str starts-with $run_dir)) $"measure: the source ($chunk) is on the disk under test"
     let target_dir = $run_dir | path dirname
     # btrfs appends the subvolume as [/name]
     let source = ^findmnt -no SOURCE --target $target_dir | complete | get stdout | str trim | split row "[" | first
@@ -98,6 +113,8 @@ def main [target_dir?: path] {
     }
 
     let target = $target_dir | default (xdg-path cache quickshell) | path expand
+    # ExecStopPost quotes both paths for systemd, whose own escapes a path may not hold: its rm -rf would take another
+    if $target =~ $UNIT_UNSAFE { error make {msg: $"disk-speedtest: systemd cannot quote ($target)"} }
     dir-create $target
 
     let run_dir = mktemp --directory --tmpdir-path $target disk-speedtest-XXXXXX

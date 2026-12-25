@@ -1,5 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
+
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [notify notify-on-change]
 use ($REPO | path join scripts lib state.nu) [xdg file-lines save-atomic]
@@ -7,6 +9,7 @@ use ($REPO | path join scripts lib state.nu) [xdg file-lines save-atomic]
 const EXIT_NO_UPDATES = 2
 
 def main []: nothing -> nothing {
+    if (is-admin) { error make {msg: "update-check: a user unit, run as root it leaves root's files in the user's state"} }
     let state = xdg state update-check
     mkdir $state
 
@@ -29,6 +32,8 @@ def main []: nothing -> nothing {
     let advisories = if $audit.exit_code == 0 {
         let found = $audit.stdout | lines | where $it != ""
         $found | str join "\n" | save-atomic $audited
+        # the answer the next failed audit falls back to
+        assert equal (file-lines $audited) $found $"update-check: ($audited) does not hold this audit"
         $found
     } else {
         print --stderr "update-check: arch-audit failed, using its last answer"

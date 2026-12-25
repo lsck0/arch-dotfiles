@@ -1,5 +1,6 @@
 # Plan and apply for native modules; the per-verb records are the one record of what a module wrote.
 
+use std/assert
 use log.nu *
 use state.nu [
     dir-create state-dir state-locked path-kind file-replace-in-place nu-bin save-atomic clock-now bound-env recorded-hashes flag
@@ -23,9 +24,19 @@ const STEP_TIMEOUT_ENV = "DOT_STEP_TIMEOUT"
 const THEN_TIMEOUT = 5min
 # a sibling module's daemon-reload is over by then
 const SYSTEMCTL_RETRY_WAIT = 1sec
+const SCOPES = [user system]
+# plan-module makes these; apply-module leaves skip and drift alone
+const ACTION_KINDS = [
+    create update record skip drift unreadable merge unmerge enable disable mask unmask exec step undo remove forget
+]
+const SHA256_HEX_LENGTH = 64
+# a second run of each leaves the same state
+const SYSTEMCTL_VERBS = [enable disable mask unmask daemon-reload]
 
 # The record of what a module's verb owns: <state>/modules/<id>/<verb>.nuon.
 export def state-path [id: string, verb: string]: nothing -> path {
+    assert ($id !~ '^/|^$|\.\.') $"state-path: '($id)' is no module id"
+    assert ($verb =~ '^[a-z-]+$') $"state-path ($id): '($verb)' is no verb"
     state-dir | path join modules $id $"($verb).nuon"
 }
 
@@ -38,6 +49,7 @@ export def state-read [id: string, verb: string]: nothing -> record {
 
 # Rejects non-declarations before observing, so a bad one fails only its module.
 export def decls-check [id: string, decls: list]: nothing -> nothing {
+    assert ($id != "") "decls-check: declarations of no module"
     for decl in $decls {
         if ($decl | describe) !~ '^record' { error make {msg: $"($id) declares ($decl | to nuon), not one declaration"} }
 
@@ -54,6 +66,9 @@ export def decls-check [id: string, decls: list]: nothing -> nothing {
 
 # Each unit's is-enabled answer, not-found included; UNREADABLE when systemctl reaches no manager (no user bus).
 export def unit-states [scope: string, units: list<string>]: nothing -> list<string> {
+    assert ($scope in $SCOPES) $"unit-states: systemctl has no --($scope)"
+    # without a unit is-enabled only prints its usage
+    assert ($units | is-not-empty) "unit-states: no unit to ask about"
     # an error leaves a unit without a line, so a short batch falls back to asking each
     let batch = ^systemctl $"--($scope)" is-enabled ...$units | complete | get stdout | lines
     if ($batch | length) == ($units | length) { return $batch }
@@ -67,19 +82,26 @@ export def ask-batch [paths: list<string>, batch: closure, each_path: closure]: 
     let answers = $run.stdout | split row (char nul) | drop
     let got = if $run.exit_code == 0 and ($answers | length) == ($paths | length) { $answers } else { $paths | each {|p| do $each_path $p } }
 
-    $paths | zip $got | into record
+    let asked = $paths | zip $got | into record
+    assert (($asked | columns | length) == ($paths | uniq | length)) $"ask-batch: ($asked | columns | length) answers for ($paths | length) paths"
+    $asked
 }
 
 # Whether what is in dir cannot be looked up: its nearest existing ancestor is not searchable by this user.
 export def dir-hidden [dir: path]: nothing -> bool {
+    assert ($dir | str starts-with "/") $"dir-hidden: ($dir) depends on the working directory"
     mut nearest = $dir
 
     while (path-kind $nearest) == "" and ($nearest | path dirname) != $nearest { $nearest = $nearest | path dirname }
+    assert ((path-kind $nearest) != "") $"dir-hidden: no ancestor of ($dir) exists"
     succeeds test -e $nearest -a ! -x $nearest
 }
 
 # What is on disk now for each target (UNREADABLE when it cannot be looked at) and each unit's state; known: reused.
 export def observe [targets: list<string>, units: list<string>, scope: string, known: record = {paths: {}, units: {}}]: nothing -> record {
+    assert ($scope in $SCOPES) $"observe: systemctl has no --($scope)"
+    assert ($targets | all { $in starts-with "/" }) $"observe: a target depends on the working directory: ($targets | first 3 | str join ' ')"
+    assert (($known | columns | sort) == [paths units]) $"observe: known holds ($known | columns | str join ' '), not paths and units"
     let found = $targets | uniq | where $it not-in $known.paths | par-each --keep-order {|t| {target: $t, type: (path-kind $t)} }
     # root searches every directory; a user planning the system layer does not, and what it cannot see is not missing
     let hidden = if (is-admin) { [] } else { $found | where type == "" | each { $in.target | path dirname } | uniq | where { dir-hidden $in } }
@@ -105,11 +127,16 @@ export def observe [targets: list<string>, units: list<string>, scope: string, k
 
     let unit_names = $units | uniq | where $it not-in $known.units
     let states = if ($unit_names | is-empty) { [] } else { unit-states $scope $unit_names }
+    # zip drops what has no partner, and a unit would read as not-found
+    assert (($states | length) == ($unit_names | length)) $"observe: ($states | length) states for ($unit_names | length) units"
 
-    {
+    let seen = {
         paths: ($known.paths | merge ($paths | each {|p| [$p.target $p] } | into record))
         units: ($known.units | merge ($unit_names | zip $states | into record))
     }
+    let count = ($known.paths | columns | length) + ($found | length)
+    assert (($seen.paths | columns | length) == $count) $"observe: ($seen.paths | columns | length) targets seen, asked for ($count)"
+    $seen
 }
 
 # observe for declarations or recorded outputs: their files and links as paths, their units as units.
@@ -120,14 +147,22 @@ export def observe-outputs [items: list, scope: string, known: record = {paths: 
 
 # The previous apply's output of this kind on target, null without one.
 def prev-of [prev: list<record>, kind: string, target: string]: nothing -> any {
+    assert ($kind in $DECL_KINDS) $"prev-of ($target): nothing records a '($kind)'"
     $prev | where kind == $kind and target == $target | get --optional 0
 }
 
 def now-ns []: nothing -> int { date now | into int }
 
-def out-key [kind: string, target: string]: nothing -> string { $"($kind)\t($target)" }
+def out-key [kind: string, target: string]: nothing -> string {
+    assert ($kind !~ '\t') $"out-key: a tab in the kind of ($target)"
+    assert ($target != "") $"out-key: a ($kind) without a target"
+    $"($kind)\t($target)"
+}
 
 def action [module: string, kind: string, target: string, reason: string, decl: any, before: any, after: any]: nothing -> record {
+    assert ($kind in $ACTION_KINDS) $"action of ($module) on ($target): apply-module knows no '($kind)'"
+    assert ($module != "") $"action ($kind) on ($target): of no module"
+    assert ($kind != skip or $reason == "") $"action of ($module): skips ($target) for a reason: ($reason)"
     {module: $module, kind: $kind, target: $target, reason: $reason, decl: $decl, before: $before, after: $after}
 }
 
@@ -138,7 +173,7 @@ def fold-merges [decls: list<record>]: nothing -> list<record> {
     let first = $decls | enumerate | where item.kind in [json ini] and item.target in $dup
         | group-by {|r| $r.item.target } | items {|_, g| $g.0.index }
 
-    $decls | enumerate | each {|r|
+    let folded = $decls | enumerate | each {|r|
         let d = $r.item
         if $d.kind not-in [json ini] or $d.target not-in $dup { return $d }
         if $r.index not-in $first { return null }
@@ -149,18 +184,27 @@ def fold-merges [decls: list<record>]: nothing -> list<record> {
 
         $d | update edits ($g | each { $in.edits } | flatten) | update then ($thens | get --optional 0 | default [])
     } | compact
+    let edits_count = {|ds| $ds | where kind in [json ini] | each { $in.edits | length } | math sum }
+    assert ((do $edits_count $folded) == (do $edits_count $decls)) $"fold-merges: an edit lost among ($dup | str join ' ')"
+    let merged = $folded | where kind in [json ini] | get target
+    assert equal $merged ($merged | uniq) "fold-merges: a file still merged twice"
+    $folded
 }
 
 # Whether a unit's enablement state now satisfies want: disabled is any state but enabled.
 export def unit-state-holds [want: string, now: any]: nothing -> bool {
+    assert ($want in [enabled disabled masked]) $"unit-state-holds: no unit state '($want)' to want"
     if $want == "disabled" { $now != "enabled" } else { $now == $want }
 }
 
 export def mode-normal [mode: any]: nothing -> any {
+    assert ($mode == null or ($mode | into string) =~ '^[0-7]+$') $"mode-normal: ($mode) is not octal"
     if $mode == null { null } else { $mode | str trim --left --char "0" }
 }
 
 def link-stale [obs: record, target: string, repo: string]: nothing -> bool {
+    # without one every absolute link would start with it and read as dot's own
+    assert ($repo =~ '^/.') $"link-stale ($target): '($repo)' is no repo"
     $obs.type == symlink and (
         ([$repo $SYSTEM_STATE] | any {|dir| $obs.link | str starts-with $"($dir)/" }) or not ($target | path exists)
     )
@@ -168,6 +212,8 @@ def link-stale [obs: record, target: string, repo: string]: nothing -> bool {
 
 # What an apply does to a declared file: obs on disk, want the content's hash, recorded the hash it last wrote.
 def file-classify [obs: record, want: string, recorded: any, generated: bool, stale_link: bool, force: bool, mode: any = null]: nothing -> record {
+    assert (($want | str length) == $SHA256_HEX_LENGTH) $"file-classify: '($want)' is no sha256"
+    assert ($obs.type != $UNREADABLE) "file-classify: what cannot be read is neither drift nor missing"
     let c = {|kind, reason, preserve| {kind: $kind, reason: $reason, preserve: $preserve} }
 
     if $obs.type == "" {
@@ -192,6 +238,7 @@ def file-classify [obs: record, want: string, recorded: any, generated: bool, st
 
 # A recorded output's state without evaluating its module: changed, missing or null.
 export def output-file-state [output: record, obs: record, repo: string, written: any = null]: nothing -> any {
+    assert ($output.hash? != null) $"output-file-state: ($output.target) was recorded without a hash"
     if $written != null and $obs.hash? == $written { return null }
     if $obs.hash? == $UNREADABLE { return null }
     let c = file-classify $obs $output.hash $output.hash ($output.generated? | default false) (link-stale $obs $output.target $repo) false
@@ -209,6 +256,7 @@ export def action-recorded [d: record]: nothing -> bool {
 
 # A recorded exec or step is done once --done holds, or once each --creates and --key it gives holds.
 def action-done [d: record, last: any]: nothing -> bool {
+    assert ($d.kind in [exec step]) $"action-done: a ($d.kind) is held against the disk, not against evidence"
     if ($d.done? | default false) { return true }
 
     let evidence = [
@@ -221,16 +269,29 @@ def action-done [d: record, last: any]: nothing -> bool {
 
 # The json keys a module sets, {id target path}: from its declarations' edits or its recorded outputs' keys.
 export def json-claims [id: string, items: list<record>]: nothing -> list<record> {
-    $items | where kind? == json | each {|i|
+    assert ($id != "") "json-claims: keys of no module"
+    let claims = $items | where kind? == json | each {|i|
         $i.edits? | default ($i.keys? | default []) | each {|k| {id: $id, target: $i.target, path: $k.path} }
     } | flatten
+    assert ($claims | all { $in.path | is-not-empty }) $"json-claims ($id): claims a whole document"
+    $claims
 }
 
+# prev: the module's recorded outputs; seen: observe's; recorded: every hash dot wrote; targets, keys: what other modules
+# hold ({id target path} per json key), so an orphan of theirs is forgotten.
+const PLAN_DEFAULTS = {prev: [], seen: {paths: {}, units: {}}, recorded: {}, repo: "", force: false, targets: [], keys: []}
+
 # Undos of orphaned actions, declarations against disk, then the other orphans (disables and unmasks first).
-export def plan-module [
-    id: string, decls: list<record>, prev: list<record>, seen: record, recorded: record, repo: string, force: bool
-    all_targets: list<string> = [], claimed_keys: list<record> = []
-]: nothing -> list<record> {
+# options lies over PLAN_DEFAULTS.
+export def plan-module [id: string, decls: list<record>, options: record]: nothing -> list<record> {
+    let unknown = $options | columns | where $it not-in ($PLAN_DEFAULTS | columns)
+    assert ($unknown | is-empty) $"plan-module ($id): no option ($unknown | str join ', ')"
+    let options = $PLAN_DEFAULTS | merge $options
+    assert ($options.repo | is-not-empty) $"plan-module ($id): planned without a repo"
+    assert ($id != "") "plan-module: declarations of no module"
+    let prev = $options.prev
+    let seen = $options.seen
+
     let hidden = $decls | where kind == unreadable
 
     if ($hidden | is-not-empty) {
@@ -248,13 +309,13 @@ export def plan-module [
         match $d.kind {
             "file" => {
                 let want = if $d.content != null { $d.content | hash sha256 } else { open --raw $d.source | hash sha256 }
-                let written = $recorded | get --optional $d.target
+                let written = $options.recorded | get --optional $d.target
 
                 let rec = if $written != null and $obs.hash? == $written { $written } else {
                     (prev-of $prev file $d.target).hash? | default $written
                 }
 
-                let c = file-classify $obs $want $rec $d.generated (link-stale $obs $d.target $repo) $force $d.mode
+                let c = file-classify $obs $want $rec $d.generated (link-stale $obs $d.target $options.repo) $options.force $d.mode
                 let before = match $obs.type { "" => null, "symlink" => $obs.link, _ => $obs.hash }
 
                 let c = if $c.kind != "skip" or not $unfinished { $c } else { {kind: record, reason: $UNFINISHED_REASON, preserve: false} }
@@ -264,7 +325,7 @@ export def plan-module [
                 if $obs.type == symlink and $obs.link == $d.source {
                     let kind = if $unfinished { "record" } else { "skip" }
                     action $id $kind $d.target (if $unfinished { $UNFINISHED_REASON } else { "" }) $d $obs.link $d.source
-                } else if $obs.type == "" or (link-stale $obs $d.target $repo) {
+                } else if $obs.type == "" or (link-stale $obs $d.target $options.repo) {
                     action $id create $d.target "missing" $d $obs.link $d.source
                 } else if $obs.type == file and ($d.source | path exists) and $obs.hash == (open --raw $d.source | hash sha256) {
                     action $id update $d.target "a copy of the source" $d $obs.hash $d.source
@@ -274,7 +335,7 @@ export def plan-module [
                     action $id update $d.target "not the dotfiles' own yet: preserved aside" ($d | insert preserve true) $obs.hash $d.source
                 } else if $obs.type == symlink and (prev-of $prev link $d.target).source? == $obs.link {
                     action $id update $d.target "changed in the module" $d $obs.link $d.source
-                } else if $force {
+                } else if $options.force {
                     action $id update $d.target "drift, forced: preserved aside" ($d | insert preserve true) $obs.hash $d.source
                 } else {
                     action $id drift $d.target "not the dotfiles' own" $d $obs.hash $d.source
@@ -285,7 +346,7 @@ export def plan-module [
                 let last = prev-of $prev json $d.target
                 let known = $last.keys? | default []
                 # a key dropped here that another module sets now is its: restoring it would undo that module's merge
-                let held = $claimed_keys | where id != $id and target == $d.target | get path
+                let held = $options.keys | where id != $id and target == $d.target | get path
                 let drop = $known | where path not-in $d.edits.path and path not-in $held
                 let d = $d | insert known $known | insert drop $drop
                 let raw = merge-read $obs $d.target
@@ -320,14 +381,18 @@ export def plan-module [
             }
         }
     }
+    let unplanned = $decls | where kind != unreadable | where {|d| $d.target not-in ($wanted | compact | get target) } | get target
+    assert ($unplanned | is-empty) $"plan-module ($id): no action for ($unplanned | str join ' ')"
+    let refused = if $options.force { $wanted | where kind == drift | get target } else { [] }
+    assert ($refused | is-empty) $"plan-module ($id): forced, and still drifts on ($refused | str join ' ')"
 
     let targets = $decls.target
 
     let orphans = $prev | where target not-in $targets | each {|o|
         let obs = $seen.paths | get --optional $o.target | default {type: "", hash: null, link: null}
-        let claimed = $o.target in $all_targets
+        let claimed = $o.target in $options.targets
 
-        if $claimed and $o.kind in [file link unit] { return (action $id forget $o.target "now declared by another module" $o null null) }
+        if $claimed and $o.kind in [file link unit] { return (action $id forget $o.target "another module or verb holds it now" $o null null) }
         if $obs.hash? == $UNREADABLE { return (action $id unreadable $o.target $UNREADABLE_REASON $o null null) }
         # a removal whose --then failed or never ran is removed again, a no-op that reruns it
         let then_failed = ($o.then? | default [] | is-not-empty) and ($o.then_failed? | default false)
@@ -364,7 +429,7 @@ export def plan-module [
             }
             "json" => {
                 # a key another module sets on the same file is its now: per key, a shared file (mcp-servers) is no claim
-                let held = $claimed_keys | where id != $id and target == $o.target | get path
+                let held = $options.keys | where id != $id and target == $o.target | get path
                 let restorable = $o.keys? | default [] | where {|k| not ($k.before.unknown? | default false) and $k.path not-in $held }
 
                 # a file gone has no keys to give back: unmerging would write it again
@@ -387,6 +452,7 @@ export def plan-module [
 
 # Removes emptied parent dirs; stops at a non-empty dir, a link, home or a dir a package owns.
 def prune-parents [start: path]: nothing -> nothing {
+    assert ($start | str starts-with "/") $"prune-parents: ($start) depends on the working directory"
     mut dir = $start
 
     while $dir != $nu.home-dir and $dir != "/" and (path-kind $dir) == "dir" and (try { ls --all $dir | is-empty } catch { false }) {
@@ -398,6 +464,9 @@ def prune-parents [start: path]: nothing -> nothing {
 
 def write-file [a: record]: nothing -> nothing {
     let d = $a.decl
+    assert ($d.target | str starts-with "/") $"write-file: ($d.target) depends on the working directory"
+    assert (($d.content == null) != ($d.source == null)) $"write-file ($d.target): wants its content or a source, one of them"
+    assert ($d.source != $d.target) $"write-file ($d.target): its own source"
     dir-create ($d.target | path dirname)
     # the pid in the name: a second run writing the same target must not take over a half-written temp
     let tmp = $"($d.target).dot-new.($nu.pid)"
@@ -419,6 +488,7 @@ def write-file [a: record]: nothing -> nothing {
         rm --force $tmp
         $e.raw
     }
+    assert ((path-kind $d.target) == file) $"write-file: no file at ($d.target) after its write"
 }
 
 def home-short []: path -> string {
@@ -429,6 +499,8 @@ def home-short []: path -> string {
 
 # A command of an action, bounded by timeout, as {output, pending}; --pending: EXIT_PENDING waits, last line why.
 def action-command [a: record, dir: path, what: string, argv: list<string>, timeout: duration, --pending]: nothing -> record {
+    assert ($argv | is-not-empty) $"action-command ($what): no command"
+    assert ($timeout > 0sec) $"action-command ($what): a timeout of ($timeout)"
     let out = do { cd $dir; command-stream $"($a.module) ($a.target)" $argv $timeout }
     if $out.timed_out { error make {msg: $"`($what)` timed out after ($timeout)"} }
 
@@ -442,14 +514,20 @@ def action-command [a: record, dir: path, what: string, argv: list<string>, time
 
 # nu -c ends on a failed external with its exit code alone: the step prints the error, its call and line, itself.
 def run-step [a: record, dir: path]: nothing -> record {
+    # it goes into nu -c as code
+    assert ($a.target =~ '^[\w-]+$') $"run-step: '($a.target)' is no command's name"
     let step = $"($a.target) ($a.decl.argv | each { to nuon } | str join ' ')"
-    let call = $"use ($dir | to nuon) [($a.target)]; try { ($step) } catch {|e| print -e $e.rendered; exit \($e.exit_code? | default 1\) }"
+    let call = ($"use ($dir | to nuon) [($a.target)]; try { ($step) } catch {|e| "
+        + "print --stderr $e.rendered; exit ($e.exit_code? | default 1) }")
     let timeout = $a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)
     action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] $timeout --pending
 }
 
 # A unit verb retried once: a sibling module's daemon-reload running at the same moment fails it.
 def systemctl-retry [scope: string, ...args: string]: nothing -> nothing {
+    assert ($scope in $SCOPES) $"systemctl-retry: systemctl has no --($scope)"
+    let verb = $args | get --optional 0
+    assert ($verb in $SYSTEMCTL_VERBS) $"systemctl-retry: ($verb) is not safe to run twice"
     if not (succeeds systemctl $"--($scope)" ...$args) {
         sleep $SYSTEMCTL_RETRY_WAIT
         ^systemctl $"--($scope)" ...$args
@@ -478,7 +556,7 @@ def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
     let thens = $hooked | get decl.then | uniq
     let dir = if $gone { state-dir } else { $dir }
 
-    $thens | reduce --fold $outcomes {|then, acc|
+    let ran = $thens | reduce --fold $outcomes {|then, acc|
         let a = $hooked | where decl.then == $then | last
         let result = try {
             {output: (action-command $a $dir (argv-text $then) $then $THEN_TIMEOUT).output, error: null}
@@ -496,10 +574,15 @@ def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
             } else { $o }
         }
     }
+    assert (($ran | length) == ($outcomes | length)) $"then-run: ($outcomes | length) outcomes went in, ($ran | length) came out"
+    $ran
 }
 
 # locked.nu's <kind>-update under the merge lock, its output; verb names the action in the error.
 def locked-update [kind: string, verb: string, args: record]: nothing -> record {
+    assert ($kind in [json ini]) $"locked-update: no merge of a ($kind)"
+    assert ($verb in [merge unmerge]) $"locked-update: ($verb) is no merge"
+    assert ($verb == merge or ($args.drop? | default [] | is-not-empty)) $"locked-update: gives no key of ($args.file) back"
     let out = state-locked $"(state-dir)/json.lock" $"($kind)-update" $args | complete
     if $out.exit_code != 0 { error make {msg: $"($kind) ($verb) exited ($out.exit_code): (error-brief $out.stderr)"} }
     $out
@@ -507,11 +590,21 @@ def locked-update [kind: string, verb: string, args: record]: nothing -> record 
 
 # An action's result: a plain success with fields over it.
 def outcome [fields: record]: nothing -> record {
-    {ok: true, pending: null, error: null, aside: null, output: "", hash: null, at: null, keys: null} | merge $fields
+    let plain = {ok: true, pending: null, error: null, aside: null, output: "", hash: null, at: null, keys: null}
+    let unknown = $fields | columns | where $it not-in ($plain | columns)
+    assert ($unknown | is-empty) $"outcome: nothing reads ($unknown | str join ' ')"
+    let outcome = $plain | merge $fields
+    assert ($outcome.ok == ($outcome.error == null)) $"outcome: ok is ($outcome.ok) with the error '($outcome.error)'"
+    assert ($outcome.ok or $outcome.pending == null) $"outcome: failed and pending at once: ($outcome.pending)"
+    $outcome
 }
 
 # One outcome per action; a failure stays with its action.
 export def apply-module [actions: list<record>, dir: path, scope: string]: nothing -> list<record> {
+    assert ($scope in $SCOPES) $"apply-module: systemctl has no --($scope)"
+    assert ($dir | str starts-with "/") $"apply-module: ($dir) depends on the working directory"
+    let modules = $actions.module | uniq
+    assert (($modules | length) <= 1) $"apply-module: actions of several modules, their directory is one: ($modules | str join ' ')"
     let unreadable = $actions | where kind == unreadable | each {|a|
         log-record "ERROR" $"unreadable ($a.target)" {module: $a.module, kind: $a.kind, target: $a.target, ms: 0, outcome: $a.reason}
         $a | merge (outcome {ok: false, error: $a.reason}) | insert ms 0
@@ -530,6 +623,8 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
             }
         }
         | flatten
+    let due = $actions | where kind not-in [skip drift] | length
+    assert (($ordered | length) + ($unreadable | length) == $due) $"apply-module: ordering lost one of ($due) actions"
 
     # pipeline-apply's --timeout cancels a module through this marker: a killed job's try would otherwise go on
     let cancel = $env.DOT_CANCEL_FILE? | default ""
@@ -703,13 +798,20 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
         $outcomes | each {|o| if (do $unit_gone $o) { $o | merge {ok: false, error: $"daemon-reload failed: ($error)"} } else { $o } }
     }
 
-    $outcomes ++ $unreadable
+    let answered = $outcomes ++ $unreadable
+    assert (($answered | length) == $due) $"apply-module: ($answered | length) outcomes for ($due) actions"
+    $answered
 }
 
 # A failed action keeps its previous output and clears the input hash, so it is planned again; a pending one too.
 export def state-write [
     id: string, verb: string, input: string, actions: list<record>, outcomes: list<record>, prev: list<record>
 ]: nothing -> nothing {
+    let strays = $outcomes.target | where $it not-in $actions.target
+    assert ($strays | is-empty) $"state-write ($id): an outcome without its action: ($strays | str join ' ')"
+
+    let unknown = $actions.decl.kind | uniq | where $it not-in $DECL_KINDS
+    assert ($unknown | is-empty) $"state-write ($id): would forget every ($unknown | str join ' ')"
     let done = $outcomes | where {|o| $o.ok and $o.pending? == null } | each {|o| [(out-key $o.decl.kind $o.target) $o] } | into record
     let failed = $outcomes | where not ok | get target
     let removals_unhooked = $outcomes | where {|o| $o.kind == "remove" and ($o.then_failed? | default false) } | get target
@@ -788,11 +890,14 @@ export def state-write [
     dir-create ($file | path dirname)
     {input: $input, run: ($env.DOT_RUN_ID? | default ""), time: (clock-now | format date "%+"), outputs: $outputs}
     | to nuon | save-atomic $file
+    let kept = (state-read $id $verb).outputs | length
+    assert ($kept == ($outputs | length)) $"state-write ($id): ($kept) of ($outputs | length) outputs read back from ($file)"
 }
 
 # Removes dir and its parents up to the records root while they are empty.
 def record-dirs-prune [dir: path]: nothing -> nothing {
     let root = state-dir | path join modules
+    assert ($dir | str starts-with $root) $"record-dirs-prune: ($dir) is not under ($root)"
     mut dir = $dir
     while ($dir | str starts-with $"($root)/") and ($dir | path exists) and (ls --all $dir | is-empty) {
         rm $dir

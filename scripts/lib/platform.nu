@@ -1,5 +1,6 @@
 # Machine facts, exported to modules as uppercase env vars (platform-has).
 
+use std/assert
 use state.nu [file-trim]
 use options.nu [option-value-errors options-nuon-set ROOT_OPTIONS_DIR options-file-beside options-read nuon-files-without-options]
 
@@ -43,25 +44,34 @@ const PLATFORM_FACTS_GROUP = "facts"
 const PLATFORM_FACTS_APPLY = "apply"
 const PACKAGE_NAME = '^\S+$'
 const GPU_VENDORS = {"0x1002": amd, "0x8086": intel, "0x10de": nvidia}
+# a fact's name, as platform-env's env var and a cell path take it
+const FACT_NAME = '^[a-z][a-z0-9_]*$'
 
 # Every group under configs/ but secrets, which is on wherever the submodule is pulled.
 export def platform-groups-all [repo: path]: nothing -> list<string> {
+    assert ($repo | str starts-with "/") $"platform-groups-all: ($repo) depends on the working directory"
     ls ($repo | path join configs) | where type == dir | get name | path basename | where $it != secrets | sort
 }
 
 # Every named platform's file, the options files left out.
 export def platform-files [repo: path]: nothing -> list<path> {
-    nuon-files-without-options ($repo | path join platforms)
+    let files = nuon-files-without-options ($repo | path join platforms)
+    assert ($files | all {|f| (options-file-beside $f) != $f }) "platform-files: a platform that would hold its own options"
+    $files
 }
 
 # A named platform's options file, {} for one without (vm).
 export def platform-options-read [repo: path, name: string]: nothing -> record {
+    assert ($name != "") "platform-options-read: a platform without a name"
+    assert ($name !~ '/') $"platform-options-read: ($name) is a path, not a platform's name"
     options-read (options-file-beside ($repo | path join platforms $"($name).nuon"))
 }
 
 # The platform file in effect: root's local one, the checkout's local one, else the named one; null for none.
 # A name with no platform file is an error, never a fallback to every group.
 export def platform-file [repo: path]: nothing -> any {
+    assert equal (options-file-beside $PLATFORM_LOCAL_FILES.0) $PLATFORM_LOCAL_FILES.1 "platform-file: root's platform loses its options"
+    assert equal (options-file-beside $PLATFORM_REPO_LOCAL.0) $PLATFORM_REPO_LOCAL.1 "platform-file: the local platform loses its options"
     let name = file-trim $PLATFORM_NAME_FILE
     let named = if $name != "" { $repo | path join platforms $"($name).nuon" }
 
@@ -74,6 +84,7 @@ export def platform-file [repo: path]: nothing -> any {
             + $"fix it with: echo <platform> | sudo tee ($PLATFORM_NAME_FILE)")}
     }
 
+    assert ($found == null or ($found | str starts-with "/")) $"platform-file: ($found) depends on the working directory"
     $found
 }
 
@@ -81,11 +92,14 @@ def platform-probe-form-factor []: nothing -> string {
     let virt = try { ^systemd-detect-virt | str trim } catch { "none" }
     if $virt == "wsl" { return "wsl" }
     if $virt != "none" { return "vm" }
-    if (glob /sys/class/power_supply/BAT* | is-not-empty) { "laptop" } else { "desktop" }
+    let probed = if (glob /sys/class/power_supply/BAT* | is-not-empty) { "laptop" } else { "desktop" }
+    assert ($probed in $FORM_FACTORS) $"platform-probe-form-factor: no form factor '($probed)'"
+    $probed
 }
 
 # The spec of a platform key as a cell path below the file's record, null for none; label, group and apply filled.
 export def platform-spec [cell: list<string>]: nothing -> any {
+    assert ($cell | is-not-empty) "platform-spec: no key asked for"
     let spec = if ($cell | length) == 2 and $cell.0 == $PLATFORM_FACTS_KEY {
         $PLATFORM_FACTS | get --optional $cell.1 | if $in != null { merge {group: $PLATFORM_FACTS_GROUP, apply: $PLATFORM_FACTS_APPLY} }
     } else if ($cell | length) == 1 and $cell.0 != $PLATFORM_FACTS_KEY {
@@ -93,18 +107,25 @@ export def platform-spec [cell: list<string>]: nothing -> any {
     }
 
     if $spec == null { return null }
-    {group: "", fixed: false, apply: live} | merge $spec
+    let filled = {group: "", fixed: false, apply: live} | merge $spec
+    assert ($filled.type != "") $"platform-spec: ($cell | str join '.') has no type"
+    assert ("doc" in $filled) $"platform-spec: the settings window has no text for ($cell | str join '.')"
+    assert ($filled.apply in [live apply packages]) $"platform-spec: ($cell | str join '.') is applied by '($filled.apply)'"
+    $filled
 }
 
 # The cell path below the platform file a target names, null for a target that is no platform key.
 export def platform-target [target: string]: nothing -> any {
     let prefix = $"($PLATFORM_TARGET)."
     if not ($target | str starts-with $prefix) { return null }
-    $target | str substring ($prefix | str length).. | split row "."
+    let cell = $target | str substring ($prefix | str length).. | split row "."
+    assert equal ($cell | prepend $PLATFORM_TARGET | str join ".") $target "platform-target: the cell names another target"
+    $cell
 }
 
 # The platform file's text before and after value (null: unset) lands at cell, validated like the whole file.
 export def platform-update [repo: path, file: path, cell: list<string>, value: any]: nothing -> record {
+    assert ($file | str starts-with "/") $"platform-update: ($file) depends on the working directory"
     let target = $cell | prepend $PLATFORM_TARGET | str join "."
     let spec = platform-spec $cell
 
@@ -117,16 +138,23 @@ export def platform-update [repo: path, file: path, cell: list<string>, value: a
     let errors = platform-errors $repo ($updated | from nuon) $file
 
     if ($errors | is-not-empty) { error make {msg: ($errors | str join "\n")} }
+    let stored = $updated | from nuon | get --optional ($cell | into cell-path)
+    assert ($stored == $value) $"platform-update: ($target) reads back as ($stored | to nuon), not ($value | to nuon)"
+    assert ($updated | str ends-with "\n") $"platform-update: ($file) would end without a newline"
+
     {spec: $spec, text: $text, updated: $updated}
 }
 
 # Every platform key's cell path, the file's order, the facts last.
 export def platform-cells []: nothing -> list<list<string>> {
+    assert ($PLATFORM_FACTS_KEY not-in $PLATFORM_KEYS) $"platform-cells: ($PLATFORM_FACTS_KEY) is a key of its own too"
+    assert ($PLATFORM_FACTS | columns | all { $in =~ $FACT_NAME }) "platform-cells: a fact no env var can name"
     ($PLATFORM_KEYS | columns | each { [$in] }) ++ ($PLATFORM_FACTS | columns | each { [$PLATFORM_FACTS_KEY $in] })
 }
 
 # Why raw (a platform file's record) is no valid platform, each line naming file; empty when it is.
 export def platform-errors [repo: path, raw: record, file: string]: nothing -> list<string> {
+    assert ($file != "") "platform-errors: errors that name no file"
     let known = ($PLATFORM_KEYS | columns) ++ [$PLATFORM_FACTS_KEY]
     let unknown = $raw | columns | where $it not-in $known
 
@@ -148,11 +176,13 @@ export def platform-errors [repo: path, raw: record, file: string]: nothing -> l
 # Why value does not fit the platform key at cell: its type, choices and pattern, a list's entries, the groups' existence.
 export def platform-value-errors [repo: path, cell: list<string>, value: any, file: string]: nothing -> list<string> {
     let spec = platform-spec $cell
+    assert ($spec != null) $"platform-value-errors: no key ($cell | str join '.')"
     let id = $cell | drop | prepend $PLATFORM_TARGET | str join "."
     let name = $cell | last
     let typed = option-value-errors $id $name $spec $value $file
 
     if ($typed | is-not-empty) or not ($spec.type | str starts-with "list<") { return $typed }
+    assert (($value | describe) =~ '^(list|table)') $"platform-value-errors: ($cell | str join '.') is ($value | describe) and passed as a list"
     let where = $"($file): ($id).($name)"
     let malformed = $value | where {|v| ($v | describe) != "string" or not ($v =~ $PACKAGE_NAME) }
 
@@ -187,7 +217,11 @@ export def platform-load [repo: path]: nothing -> record {
         error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"}
     }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
+    assert ($facts | columns | all { $in in $PLATFORM_FACTS }) $"platform-load: platform-errors passed an unknown fact in ($facts | to nuon)"
     let options_file = if $file != null { options-file-beside $file }
+    assert ($groups | is-not-empty) $"platform-load: ($repo) has no group at all, every module would read as retired"
+    assert ("form_factor" not-in $PLATFORM_FACTS) "platform-load: a declared fact form_factor would be overwritten"
+    assert (($options_file == null) == ($file == null)) $"platform-load: ($file) with the options of ($options_file)"
 
     {
         file: $file
@@ -207,8 +241,9 @@ export def platform-load [repo: path]: nothing -> record {
 # Each platform key as the settings window shows it: spec, value in effect and source (platform or default).
 export def platform-rows [repo: path, platform: record]: nothing -> table {
     let raw = if $platform.file == null { {} } else { open $platform.file }
+    assert (($raw | describe) =~ '^record') $"platform-rows: ($platform.file) is no record, platform-load let it through"
 
-    platform-cells | each {|cell|
+    let rows = platform-cells | each {|cell|
         let spec = platform-spec $cell
         let set = $raw | get --optional ($cell | into cell-path)
 
@@ -228,11 +263,16 @@ export def platform-rows [repo: path, platform: record]: nothing -> table {
             source: (if $set == null { "default" } else { "platform" })
         } | merge (if $choices == null { {} } else { {choices: $choices} })
     }
+
+    assert (($rows.key | uniq | length) == ($rows | length)) $"platform-rows: a key twice in ($rows.key | str join ' ')"
+    $rows
 }
 
 # The facts as uppercase env vars: true is "1", false and null empty.
 export def platform-env [platform: record]: nothing -> record {
-    $platform.facts | items {|name, value|
+    let vars = $platform.facts | items {|name, value|
+        assert ($name =~ $FACT_NAME) $"platform-env: no env var for the fact '($name)'"
+
         let text = match ($value | describe) {
             "bool" => (if $value { "1" } else { "" })
             "nothing" => ""
@@ -241,15 +281,22 @@ export def platform-env [platform: record]: nothing -> record {
 
         {name: ($name | str uppercase), value: $text}
     } | transpose -r -d
+
+    assert (($vars | columns | length) == ($platform.facts | columns | length)) "platform-env: two facts of one env var"
+    $vars
 }
 
 # Whether the fact's env var from platform-env is set.
 export def platform-has [fact: string]: nothing -> bool {
+    assert ($fact =~ $FACT_NAME) $"platform-has: '($fact)' is no fact's name"
+    # a misspelt fact would read as unset for good
+    assert ($fact in $PLATFORM_FACTS or $fact == "form_factor") $"platform-has: no fact ($fact)"
     $env | get --optional ($fact | str uppercase) | default "" | is-not-empty
 }
 
 # GDK_SCALE for X11 apps under force_zero_scaling: 1 on a laptop, else 2.
 export def display-xwayland-scale [form_factor: string]: nothing -> int {
+    assert ($form_factor in $FORM_FACTORS) $"display-xwayland-scale: no form factor '($form_factor)'"
     if $form_factor == "laptop" { 1 } else { 2 }
 }
 
@@ -268,7 +315,9 @@ export def monitors-main [monitors: list<record>]: nothing -> any {
 
     if ($sized | is-empty) { return null }
 
-    $sized | where area == ($sized.area | math max) | first | get output
+    let main = $sized | where area == ($sized.area | math max) | first | get output
+    assert ($main !~ $INTERNAL_PANEL) $"monitors-main: ($main) is internal and was passed over"
+    $main
 }
 
 # GDK_SCALE a monitors list implies: the main output's scale rounded, at least 1, else the form factor's.
@@ -285,15 +334,18 @@ def nvidia-vram []: nothing -> record {
     if $run.exit_code != 0 { return {} }
 
     # its bus id carries an 8-digit domain where sysfs has 4
-    $run.stdout | lines | parse --regex '^0*(?<bus>[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9]), *(?<mib>\d+)'
+    let vram = $run.stdout | lines | parse --regex '^0*(?<bus>[0-9A-Fa-f]{4}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}\.[0-9]), *(?<mib>\d+)'
         | reduce --fold {} {|r, acc| $acc | insert ($r.bus | str lowercase) (($r.mib | into int) * 1MiB) }
+
+    assert ($vram | columns | all { $in == ($in | str lowercase) }) $"nvidia-vram: sysfs has no such address in ($vram | to nuon)"
+    $vram
 }
 
 # The DRM cards, best first: most vram, then the one the firmware booted on.
 export def gpu-list []: nothing -> table {
     let nvidia = nvidia-vram
 
-    glob /sys/class/drm/card[0-9]* | where ($it | path basename) =~ '^card\d+$' | each {|card|
+    let cards = glob /sys/class/drm/card[0-9]* | where ($it | path basename) =~ '^card\d+$' | each {|card|
         let dev = $card | path join device
         let read = {|f| file-trim ($dev | path join $f) }
         let pci = ^readlink -f $dev | path basename
@@ -308,6 +360,10 @@ export def gpu-list []: nothing -> table {
             by_path: $"/dev/dri/by-path/pci-($pci)-render"
         }
     } | sort-by vram boot_vga --reverse
+
+    let indexes = $cards | each { $in.index }
+    assert (($indexes | uniq | length) == ($cards | length)) $"gpu-list: a card twice in ($indexes | to nuon)"
+    $cards
 }
 
 # Hyprland's monitors without an agent's headless outputs; --all keeps disabled ones. Empty outside Hyprland.

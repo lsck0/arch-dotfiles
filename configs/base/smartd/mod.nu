@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {native: [smartmontools]}, volatile: true}
@@ -14,6 +15,10 @@ export const options = {
 export def system [cfg: record] {
     if not (command-exists smartd) { return [] }
     if (^smartctl --scan | str trim | is-empty) { return (unit-disable smartd.service --now) }
+
+    assert (open --raw config/smartd.conf | str contains "-s (@TEST_SCHEDULE@)") "smartd: smartd.conf runs no self-test"
+    # smartd splits its directives at a space, and then refuses the file
+    if $cfg.test_schedule !~ '^\S+$' { error make {msg: $"smartd: test_schedule ($cfg.test_schedule | to nuon) is not one word"} }
 
     [
         (unit-enable smartd.service --now)

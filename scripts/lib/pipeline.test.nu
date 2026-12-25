@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan pipeline-apply]
+use pipeline.nu [
+    packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only
+    secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan pipeline-apply
+]
 use modules.nu [modules-eval imports-map]
 use converge.nu [plan-module]
 use module.nu [exec]
@@ -117,7 +120,10 @@ def pending-lines-cases []: nothing -> nothing {
         "c/five: packages missing: z; dot apply --packages"
     ]
 
-    let partial = [{id: b/fixed, ok: true, pending: null} {id: b/broken, ok: false, pending: null} {id: b/held, ok: true, pending: "packages missing: q"}]
+    let partial = [
+        {id: b/fixed, ok: true, pending: null} {id: b/broken, ok: false, pending: null}
+        {id: b/held, ok: true, pending: "packages missing: q"}
+    ]
 
     let cases = [
         [name earlier results full planned wants];
@@ -125,7 +131,8 @@ def pending-lines-cases []: nothing -> nothing {
         ["partial keeps the rest" $earlier $results false [a/old a/new] ["a/other: packages missing: y" "a/new: waits on a/old (failed)"]]
         [
             "partial drops holds on modules now ok" $holds $partial false [b/fixed b/broken b/held]
-            ["c/two: waits on b/fixed (failed), b/broken (failed)" "c/three: waits on b/elsewhere (pending)" "c/four: waits on b/held (pending)" "c/five: packages missing: z; dot apply --packages" "b/held: packages missing: q"]
+            ["c/two: waits on b/fixed (failed), b/broken (failed)" "c/three: waits on b/elsewhere (pending)" "c/four: waits on b/held (pending)"
+                "c/five: packages missing: z; dot apply --packages" "b/held: packages missing: q"]
         ]
     ]
 
@@ -169,16 +176,21 @@ def absent-cases [work: path]: nothing -> nothing {
         nix: 'printf "{\"elements\": {\"devenv\": {}}}\n"'
     }
 
-    let failing = {pacman: $PACMAN_FAKE, flatpak: 'echo "flatpak: no session bus" >&2; exit 1', nix: 'echo "cannot connect to socket at /nix/var/nix/daemon-socket/socket" >&2; exit 1'}
+    let failing = {
+        pacman: $PACMAN_FAKE, flatpak: 'echo "flatpak: no session bus" >&2; exit 1'
+        nix: 'echo "cannot connect to socket at /nix/var/nix/daemon-socket/socket" >&2; exit 1'
+    }
 
     let cases = [
         [name tools wants];
         ["a group counts when any member is installed" $listing {pacman: [sbctl gnome], flatpak: [org.example.Gone], nix: [ripgrep]}]
-        ["a failing listing misses every name of its kind" $failing {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
+        ["a failing listing misses every name of its kind" $failing
+            {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
         ["a failing pacman misses every declared name" ($listing | update pacman $PACMAN_BROKEN) {
             pacman: [bash sbctl xorg gnome base-devel], flatpak: [org.example.Gone], nix: [ripgrep]
         }]
-        ["a missing tool misses every name of its kind" {pacman: $PACMAN_FAKE} {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
+        ["a missing tool misses every name of its kind" {pacman: $PACMAN_FAKE}
+            {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
     ]
 
     for c in ($cases | enumerate) {
@@ -188,7 +200,9 @@ def absent-cases [work: path]: nothing -> nothing {
         assert equal $got $c.item.wants $"absent \(($c.item.name)\): got ($got | to nuon), wants ($c.item.wants | to nuon)"
     }
 
-    assert equal (packages-absent ($declared | update pacman [] | update flatpak [] | update nix [])) {pacman: [], flatpak: [], nix: []} "absent: nothing declared misses a name"
+    assert equal (packages-absent ($declared | update pacman [] | update flatpak [] | update nix [])) {pacman: [], flatpak: [], nix: []} (
+        "absent: nothing declared misses a name"
+    )
 }
 
 def alive-cases [work: path]: nothing -> nothing {
@@ -225,9 +239,13 @@ def remote-pending-cases []: nothing -> nothing {
         ["wget" "ERROR 504: Gateway Time-out." "the remote answered 504, retried on the next apply"]
         ["dns" "fatal: unable to access 'https://x/': Could not resolve host: x" "the remote did not resolve, retried on the next apply"]
         ["docker timeout" "Get \"https://registry.example/v2/\": context deadline exceeded" "the remote timed out, retried on the next apply"]
-        ["docker client timeout" "Get \"https://registry.example/v2/\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)" "the remote timed out, retried on the next apply"]
-        ["uv timeout" "error sending request for url (https://pypi.org/simple/jiter/) / cause: operation timed out" "the remote timed out, retried on the next apply"]
-        ["git stalled" "fatal: unable to access 'https://x/': Operation too slow. Less than 1024 bytes/sec transferred the last 60 seconds" "the remote timed out, retried on the next apply"]
+        ["docker client timeout"
+            ("Get \"https://registry.example/v2/\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while "
+                + "awaiting headers)") "the remote timed out, retried on the next apply"]
+        ["uv timeout" "error sending request for url (https://pypi.org/simple/jiter/) / cause: operation timed out"
+            "the remote timed out, retried on the next apply"]
+        ["git stalled" "fatal: unable to access 'https://x/': Operation too slow. Less than 1024 bytes/sec transferred the last 60 seconds"
+            "the remote timed out, retried on the next apply"]
         ["gone" "Caused by: http status: 404" null]
         ["forbidden" "The requested URL returned error: 403" null]
         ["own failure" "blender -c extension build exited 1" null]
@@ -388,7 +406,7 @@ def timeout-cases [work: path]: nothing -> nothing {
     let seen = {paths: {}, units: {}}
 
     let row = {|id: string, seconds: string, deps: list<string>|
-        let actions = plan-module $id [(exec sleep [sleep $seconds])] [] $seen {} $work false
+        let actions = plan-module $id [(exec sleep [sleep $seconds])] {seen: $seen, repo: $work}
 
         {
             id: $id, dir: $work, meta: {}, after: $deps, deps: $deps, serial: false, lock: null, force: false, pending: null
@@ -425,29 +443,41 @@ def orphan-claim-cases [work: path]: nothing -> nothing {
     let ctx = {repo: $work, layer: user, platform: {facts: {dot_test: true}}}
     let mods = [{id: o/old, dir: $dir, meta: {}, cfg: {enable: true}}]
     let state = $work | path join orphan-state
-    let kind_of = {|| eval-plan $ctx $mods link [] {o/old: [$old]} false {} | first | get actions | where target == $moved | get kind }
+    let kind_of = {|| eval-plan $ctx $mods {verb: link, prev: {o/old: [$old]}} | first | get actions | where target == $moved | get kind }
 
     with-env {XDG_STATE_HOME: $state} {
         assert equal (do $kind_of) [remove] "an orphan no other module records was not removed"
         # a replan: another module planned this run declares it, its record does not hold it yet
         let alongside = [{id: o/new, targets: [$moved], keys: []}]
-        let replanned = eval-plan $ctx $mods link [] {o/old: [$old]} false {} --claims $alongside | first | get actions | where target == $moved | get kind
+        let replanned = eval-plan $ctx $mods {verb: link, prev: {o/old: [$old]}, claims: $alongside}
+            | first | get actions | where target == $moved | get kind
         assert equal $replanned [forget] "a replan removed an orphan another planned module declares"
         mkdir ($state | path join dotfiles modules o new)
         {input: "", outputs: [$old]} | to nuon | save --force ($state | path join dotfiles modules o new link.nuon)
         assert equal (do $kind_of) [forget] "an orphan another module's record holds was removed"
     }
 
+    # the file went from the module's link verb to its theme verb, which holds it now
+    with-env {XDG_STATE_HOME: ($work | path join orphan-verb-state)} {
+        let own = $env.XDG_STATE_HOME | path join dotfiles modules o old
+        mkdir $own
+        {input: "", outputs: [$old]} | to nuon | save --force ($own | path join apply.nuon)
+        assert equal (do $kind_of) [remove] "apply repeats link's files, its record kept an orphan of link's"
+        {input: "", outputs: [$old]} | to nuon | save --force ($own | path join theme.nuon)
+        assert equal (do $kind_of) [forget] "an orphan of link that the module's theme verb holds was removed"
+    }
+
     let shared = $work | path join orphan-shared.json
     '{"x": 1}' | save --force $shared
     let merged = {kind: json, target: $shared, hash: null, keys: [{path: [x], set: {value: 1}, before: {absent: true}}]}
     let json_state = $work | path join orphan-json-state
-    let json_kind_of = {|| eval-plan $ctx $mods link [] {o/old: [$merged]} false {} | first | get actions | where target == $shared | get kind }
+    let json_kind_of = {|| eval-plan $ctx $mods {verb: link, prev: {o/old: [$merged]}} | first | get actions | where target == $shared | get kind }
 
     with-env {XDG_STATE_HOME: $json_state} {
         assert equal (do $json_kind_of) [unmerge] "an orphan key no other module records was not unmerged"
         let alongside = [{id: o/new, targets: [], keys: [{id: o/new, target: $shared, path: [x]}]}]
-        let replanned = eval-plan $ctx $mods link [] {o/old: [$merged]} false {} --claims $alongside | first | get actions | where target == $shared | get kind
+        let replanned = eval-plan $ctx $mods {verb: link, prev: {o/old: [$merged]}, claims: $alongside}
+            | first | get actions | where target == $shared | get kind
         assert equal $replanned [forget] "a replan unmerged an orphan key another planned module declares"
         mkdir ($json_state | path join dotfiles modules o new)
         {input: "", outputs: [$merged]} | to nuon | save --force ($json_state | path join dotfiles modules o new link.nuon)
@@ -491,7 +521,8 @@ def progress-cases [work: path]: nothing -> nothing {
     for c in $cases {
         rm --force $run_file
         let env_vars = {LOG_TAG: dot, DOT_RUN_FILE: $run_file, DOT_RUN_ID: test, DOT_LOG: $c.level}
-        let run = with-env $env_vars { ^$nu.current-exe --no-config-file -I $env.FILE_PWD -c "use pipeline.nu [pipeline-progress]; pipeline-progress 'system layer: reading modules'" | complete }
+        let code = "use pipeline.nu [pipeline-progress]; pipeline-progress 'system layer: reading modules'"
+        let run = with-env $env_vars { ^$nu.current-exe --no-config-file -I $env.FILE_PWD -c $code | complete }
 
         assert equal $run.exit_code 0 $"progress ($c.name): ($run.stderr)"
         assert equal ($run.stderr | str trim) $c.wants $"progress ($c.name): stderr"

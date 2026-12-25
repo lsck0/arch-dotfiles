@@ -1,7 +1,8 @@
 use module.nu *
+use std/assert
 use ../../base/nftables/mod.nu [devtools-guard]
 use ../vllm/mod.nu [WAIT_READY_SCRIPT]
-use scripts/comfy-gen.nu [COMFYUI_PORT]
+use scripts/comfy-gen.nu [COMFYUI_PORT FLUX HUNYUAN output-dir]
 
 export const meta = {deps: [base/essentials], packages: {pacman: [uv]}, native_only: [link]}
 
@@ -53,7 +54,11 @@ export def link [cfg: record] {
         IDLE_MIN: $cfg.idle_min, IDLE_DOWN: $PROXY_IDLE_DOWN, PORT: $COMFYUI_PORT, BACKEND_PORT: $BACKEND_PORT
     }
 
-    [
+    assert ($COMFYUI_COMMIT =~ '^[0-9a-f]{40}$') $"link: ($COMFYUI_COMMIT) is no full commit, a branch or tag moves"
+    assert equal $values.OUTPUT (output-dir) "link: comfy-gen looks for its results where ComfyUI saves none"
+    assert ($COMFYUI_PORT != $BACKEND_PORT) $"link: the proxy would connect to itself on ($BACKEND_PORT)"
+    assert ([$FLUX $HUNYUAN] | all { $in in $MODELS.file }) "link: comfy-gen asks for a checkpoint that is not pinned"
+    let decls = [
         (fetch-git $COMFYUI_URL $COMFYUI_COMMIT $src)
         (step venv --network --timeout 60min --requires ($src | path join main.py) --creates $values.PYTHON
             --key (venv-key))
@@ -69,46 +74,47 @@ export def link [cfg: record] {
         (unit-file services/comfyui.socket --values $values --enable --now)
         (link-commands scripts/comfy-gen.nu)
     ]
+
+    let units = $decls | decls-flatten | where kind == file and content != null
+    assert ($units | all { $in.content !~ '@[A-Z_]+@' }) "link: a unit keeps a placeholder"
+    $decls
 }
 
 export def system [cfg: record] {
     if not (gpu-fits) { return [] }
+    assert ($BACKEND_PORT > 1023) $"system: a user service cannot listen on ($BACKEND_PORT)"
     devtools-guard comfyui $COMFYUI_PORT --backend $BACKEND_PORT
 }
 
 # Everything the venv is built from.
 def venv-key []: nothing -> string {
-    [$COMFYUI_COMMIT (open --raw scripts/pyproject.toml | hash sha256) (open --raw scripts/uv.lock | hash sha256)] | str join " "
+    let key = [$COMFYUI_COMMIT (open --raw scripts/pyproject.toml | hash sha256) (open --raw scripts/uv.lock | hash sha256)] | str join " "
+    assert equal ($key | split row " " | uniq | length) 3 $"venv-key: ($key) misses a part, a change of it would build nothing"
+    $key
 }
 
 # The venv from uv.lock, exactly: --locked refuses a lock out of date with pyproject.toml, --exact drops strays.
 export def venv []: nothing -> nothing {
+    assert ("scripts/uv.lock" | path exists) $"venv: ran outside the module, in ($env.PWD)"
     let root = root
+    assert (not ($root | str starts-with $"($env.PWD)/")) $"venv: ($root) would be built into the checkout"
     with-env {UV_PROJECT_ENVIRONMENT: ($root | path join venv), UV_PYTHON_INSTALL_DIR: ($root | path join python)} {
         ^uv sync --locked --exact --no-install-project --project ($env.PWD | path join scripts)
     }
 }
 
-# Each pinned model once: curl resumes a .part, which takes the real name only once its sha256 matches.
+# Each pinned model once.
 export def models []: nothing -> nothing {
     let dir = root | path join models
+    assert ($MODELS | all { $in.sha256 =~ '^[0-9a-f]{64}$' }) "models: a pin is no sha256"
+    assert ($MODELS | all { $in.commit =~ '^[0-9a-f]{40}$' }) "models: a pinned commit is a branch or tag"
+    assert ($MODELS | all { ($in.dir | path basename) == $in.dir }) $"models: a model leaves ($dir)"
+    let files = $MODELS | each { $in.dir | path join $in.file }
+    assert equal ($files | uniq) $files "models: one model would replace the other at every run"
     for m in $MODELS {
         let dest = $dir | path join $m.dir $m.file
         if ($dest | path exists) and (^sha256sum $dest | split row " " | first) == $m.sha256 { continue }
-        mkdir ($dest | path dirname)
-        # named by the pin, so a partial download of an earlier pin is never resumed into this one
-        let part = $"($dest).($m.sha256).part"
-        let url = $"($HF)/($m.repo)/resolve/($m.commit)/($m.file)"
-
-        # not fetch-file: its cache would hold a second copy of each multi-GB checkpoint; --speed-limit fails a stall, which curl alone would wait out
-        ^curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --speed-limit 1024 --speed-time 60 -C - -o $part $url
-        let got = ^sha256sum $part | split row " " | first
-
-        if $got != $m.sha256 {
-            rm --force $part
-            error make {msg: $"comfyui: ($url) is ($got), pinned ($m.sha256); removed"}
-        }
-
-        mv --force $part $dest
+        fetch-file-large $"($HF)/($m.repo)/resolve/($m.commit)/($m.file)" $m.sha256 $dest
+        assert ($dest | path exists) $"models: ($dest) did not arrive"
     }
 }

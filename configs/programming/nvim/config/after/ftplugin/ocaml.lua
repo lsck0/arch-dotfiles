@@ -6,6 +6,11 @@ if not root or vim.fn.executable("dune") == 0 then
 end
 
 local function dune_test(args)
+    assert(#args <= 1, "dune_test: one dir or flag, not " .. table.concat(args, " "))
+    assert(
+        not vim.startswith(args[1] or "", "/"),
+        "dune_test: dune takes a dir below --root, not " .. tostring(args[1])
+    )
     return function()
         vim.cmd("botright split")
         vim.cmd.terminal({ args = vim.list_extend({ "dune", "test", "--root", root }, args) })

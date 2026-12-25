@@ -1,4 +1,8 @@
 local platform = require("platform")
+assert(type(platform.workspaces) == "table", "layout: platform.lua binds no workspaces, not even none")
+assert(type(platform.app_workspaces) == "table", "layout: platform.lua lists no app homes, not even none")
+
+local TABS_TAG = "^tabs%-"
 
 for workspace, monitor in pairs(platform.workspaces) do
     hl.workspace_rule({ workspace = workspace, monitor = monitor })
@@ -6,7 +10,9 @@ end
 
 -- the tag the tabbed homes of one workspace share
 local function tabs_tag(workspace)
-    return "tabs-" .. tostring(workspace)
+    local tag = "tabs-" .. tostring(workspace)
+    assert(tag:match(TABS_TAG), "layout: " .. tag .. " is no tag the window handler finds again")
+    return tag
 end
 
 for _, home in ipairs(platform.app_workspaces) do
@@ -22,7 +28,8 @@ local function tabs_tag_of(window)
     for _, tag in ipairs(window.tags or {}) do
         -- a tag a rule set carries a trailing *
         local name = tag:gsub("%*$", "")
-        if name:match("^tabs%-") then
+        if name:match(TABS_TAG) then
+            assert(name:sub(-1) ~= "*", "layout: " .. name .. " never equals the tag of another window")
             return name
         end
     end
@@ -32,6 +39,8 @@ end
 
 -- the direction from one window's centre toward another's, along the axis they lie further apart on
 local function direction_toward(from, to)
+    assert(from.address ~= to.address, "layout: a window lies in no direction from itself")
+    assert(from.workspace.id == to.workspace.id, "layout: windows of two workspaces share no tab group")
     local dx = (to.at.x + to.size.x / 2) - (from.at.x + from.size.x / 2)
     local dy = (to.at.y + to.size.y / 2) - (from.at.y + from.size.y / 2)
 

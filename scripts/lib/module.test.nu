@@ -1,6 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each declaration helper's output by table: rendered text, argv per layer and flags, and what it leaves alone.
-use module.nu [ac-power-rules dir-private env-path-append user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link sync-link group-members group-members-remove]
+use module.nu [
+    ac-power-rules dir-private env-path-append user-hook desktop-set decls-flatten polkit-rules udev-reload udev-rules
+    unit-dir unit-restart unit-timer mcp-uvx mcp-compat mcp-servers xwayland-scale-for skill-dirs skills-link
+    sync-link group-members group-members-remove
+]
 use std/assert
 use checks.nu [stubs-save]
 
@@ -72,8 +76,10 @@ def main [] {
     let reloads = [
         [name got wants];
         ["bare" (udev-reload) $reload]
-        ["trigger" (udev-reload --action=add --subsystem-match=net) [sh -c "udevadm control --reload && udevadm trigger --action=add --subsystem-match=net"]]
-        ["trigger and" (udev-reload --subsystem-match=input --and "systemctl restart x.service") [sh -c "udevadm control --reload && udevadm trigger --subsystem-match=input && systemctl restart x.service"]]
+        ["trigger" (udev-reload --action=add --subsystem-match=net)
+            [sh -c "udevadm control --reload && udevadm trigger --action=add --subsystem-match=net"]]
+        ["trigger and" (udev-reload --subsystem-match=input --and "systemctl restart x.service")
+            [sh -c "udevadm control --reload && udevadm trigger --subsystem-match=input && systemctl restart x.service"]]
         ["null and" (udev-reload --subsystem-match=input --and $none) [sh -c "udevadm control --reload && udevadm trigger --subsystem-match=input"]]
         ["and alone" (udev-reload --and "true") [sh -c "udevadm control --reload && true"]]
     ]
@@ -111,7 +117,8 @@ def main [] {
         ''
     ] | str join "\n"
 
-    assert equal ($mains | select kind target) [[kind target]; [file /etc/systemd/system/x.timer] [file /etc/udev/rules.d/99-x-ac.rules] [unit x.timer]] $"unit-timer --ac-power: ($mains | to nuon)"
+    let wants = [[kind target]; [file /etc/systemd/system/x.timer] [file /etc/udev/rules.d/99-x-ac.rules] [unit x.timer]]
+    assert equal ($mains | select kind target) $wants $"unit-timer --ac-power: ($mains | to nuon)"
     assert equal ($mains.1 | select content then) {content: $mains_rule, then: $reload} $"unit-timer --ac-power rule: ($mains.1 | to nuon)"
     let units = with-env {DOT_LAYER: system} { ac-power-rules y a.service b.timer }
     assert equal $units.target /etc/udev/rules.d/99-y-ac.rules $"ac-power-rules target: ($units.target)"
@@ -119,7 +126,9 @@ def main [] {
     let user = try { with-env {DOT_LAYER: user} { unit-timer x.timer "X" --calendar monthly --ac-power }; false } catch { true }
     assert $user "unit-timer --ac-power refuses the user layer: udev rules are root's"
     let enabled = with-env {DOT_LAYER: system} { unit-timer x.timer "X" --calendar daily --enable --now }
-    assert equal ($enabled | select kind target) [[kind target]; [file /etc/systemd/system/x.timer] [unit x.timer]] $"unit-timer enabled: ($enabled | to nuon)"
+    assert equal ($enabled | select kind target) [[kind target]; [file /etc/systemd/system/x.timer] [unit x.timer]] (
+        $"unit-timer enabled: ($enabled | to nuon)"
+    )
     assert equal ($enabled.1 | select state now) {state: enabled, now: true} $"unit-timer enabled: ($enabled.1 | to nuon)"
     let dir = mktemp --directory
     cd $dir
@@ -145,22 +154,34 @@ def main [] {
 
     if (which uv | is-not-empty) {
         let venv = $dir | path join data mcp tool
-        let decls = with-env {XDG_DATA_HOME: ($dir | path join data), PATH: (agents-path $dir [claude])} { mcp-uvx tool "tool-mcp==1.2" "2026-01-01" [tool-mcp serve] tool_mcp --python "3.12" --env-vars {A: b} }
+        let decls = with-env {XDG_DATA_HOME: ($dir | path join data), PATH: (agents-path $dir [claude])} {
+            mcp-uvx tool "tool-mcp==1.2" "2026-01-01" [tool-mcp serve] tool_mcp --python "3.12" --env-vars {A: b}
+        }
+
         let build = $decls | first
 
-        assert equal ($build | select kind creates key network undo) {kind: exec, creates: ($venv | path join bin python), key: "tool-mcp==1.2@2026-01-01-py3.12", network: true, undo: [rm -rf $venv]} $"mcp-uvx build: ($build | to nuon)"
-        assert equal ($build.argv | skip 3) [$venv "2026-01-01" "" "3.12" tool_mcp "" tool-mcp "tool-mcp==1.2"] $"mcp-uvx build argv: ($build.argv | to nuon)"
+        let wants = {
+            kind: exec, creates: ($venv | path join bin python), key: "tool-mcp==1.2@2026-01-01-py3.12", network: true, undo: [rm -rf $venv]
+        }
+
+        assert equal ($build | select kind creates key network undo) $wants $"mcp-uvx build: ($build | to nuon)"
+        assert equal ($build.argv | skip 3) [$venv "2026-01-01" "" "3.12" tool_mcp "" tool-mcp "tool-mcp==1.2"] (
+            $"mcp-uvx build argv: ($build.argv | to nuon)"
+        )
         # a build that fails leaves the live venv, and so the registered command, as it was
         mkdir ($venv | path join bin)
         "live\n" | save ($venv | path join bin tool-mcp)
-        let failed = with-env {UV_OFFLINE: 1, UV_CACHE_DIR: ($dir | path join uv-cache)} { ^$build.argv.0 ...($build.argv | skip 1 | each { if $in == "tool-mcp==1.2" { "mcp-uvx-test-absent==0" } else { $in } }) | complete }
+        let absent = $build.argv | skip 1 | each { if $in == "tool-mcp==1.2" { "mcp-uvx-test-absent==0" } else { $in } }
+        let failed = with-env {UV_OFFLINE: 1, UV_CACHE_DIR: ($dir | path join uv-cache)} { ^$build.argv.0 ...$absent | complete }
         assert ($failed.exit_code != 0) "mcp-uvx build: installing a package no index has went through"
         assert equal (open --raw ($venv | path join bin tool-mcp)) "live\n" "mcp-uvx build: a failed build replaced the live venv"
         # the done check follows bin/python, so a venv whose interpreter is gone counts as not built
         ^ln -s ($dir | path join gone-python) ($venv | path join bin python)
         assert not ($build.creates | path exists) "mcp-uvx build: a venv with a dead python counts as built"
         let claude = $decls | skip 1 | first | get edits.0.value
-        assert equal $claude {type: stdio, command: ($venv | path join bin tool-mcp), args: [serve], env: {A: b}} $"mcp-uvx registration: ($claude | to nuon)"
+        assert equal $claude {type: stdio, command: ($venv | path join bin tool-mcp), args: [serve], env: {A: b}} (
+            $"mcp-uvx registration: ($claude | to nuon)"
+        )
     }
 
     if (which uv | is-not-empty) { mcp-compat-cases $dir }
@@ -221,7 +242,9 @@ def mcp-compat-cases [dir: path] {
     mkdir ($venv | path join bin)
     "live\n" | save ($venv | path join bin tool)
     let failed = with-env {UV_OFFLINE: 1, UV_CACHE_DIR: ($dir | path join uv-cache)} { ^$argv.0 ...($argv | skip 1) | complete }
-    assert ($failed.exit_code != 0 and ($failed.stderr | str contains mcp-compat-test-absent)) $"mcp-compat build: not refused for the absent package: ($failed.stderr)"
+    assert ($failed.exit_code != 0 and ($failed.stderr | str contains mcp-compat-test-absent)) (
+        $"mcp-compat build: not refused for the absent package: ($failed.stderr)"
+    )
     assert equal (open --raw ($venv | path join bin tool)) "live\n" "mcp-compat build: a failed build replaced the live venv"
 }
 
@@ -233,7 +256,9 @@ def skills-cases [] {
     let dirs = skill-dirs $dir
     assert equal $dirs [($dir | path join l-a) ($dir | path join l-b)] $"skill-dirs: ($dirs | to nuon)"
     let links = skills-link $dir
-    assert ($links | all {|d| $d.kind == link and $d.source in $dirs and ($d.target | path basename) == ($d.source | path basename) }) $"skills-link: ($links | to nuon)"
+    assert ($links | all {|d| $d.kind == link and $d.source in $dirs and ($d.target | path basename) == ($d.source | path basename) }) (
+        $"skills-link: ($links | to nuon)"
+    )
     assert equal (($links | length) mod 2) 0 $"skills-link: not both dirs per harness: ($links | to nuon)"
     rm --recursive $dir
 }

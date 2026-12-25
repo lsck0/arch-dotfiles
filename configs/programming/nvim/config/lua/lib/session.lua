@@ -4,6 +4,9 @@ local M = {}
 
 function M.load()
     local persistence = require("persistence")
+    -- an option without them saves sessions that restore nothing, and load() has no way to tell
+    assert(vim.o.sessionoptions:find("buffers", 1, true), "session: sessionoptions saves no buffers")
+    assert(vim.o.sessionoptions:find("curdir", 1, true), "session: sessionoptions saves no cwd")
     local file = vim.iter({ persistence.current(), persistence.current({ branch = false }) }):find(function(path)
         return vim.fn.filereadable(path) == 1
     end)

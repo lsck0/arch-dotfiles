@@ -13,6 +13,7 @@ const SET_COMMAND = "set"
 const FLAG_WORD = '^(--[a-z][a-z0-9-]*|-[a-zA-Z])(=.*)?$'
 const FLAGS_END = "--"
 
+use std/assert
 use ($LIB | path join reexec.nu) [user-locked]
 
 # the rest untyped: typed string, it refuses a bare true, false or null in argv before main runs (`dot set x false`);
@@ -20,6 +21,8 @@ use ($LIB | path join reexec.nu) [user-locked]
 def --wrapped main [...args]: nothing -> nothing {
     let pipeline = ($args | get --optional 0) in $PIPELINE_COMMANDS and not ($args | any { $in in $HELP_WORDS })
     let words = if $pipeline and $args.0 == $SET_COMMAND { set-words $args } else { $args }
+    assert (($words | length) >= ($args | length) - 1) $"dot: ($args | length) words went in, ($words | length) came out"
+    assert ($words.0? == $args.0?) $"dot: the command ($args.0?) became ($words.0?)"
     let argv = [$nu.current-exe --no-config-file (if $pipeline { $PIPELINE_CLI } else { $CLI }) ...$words]
 
     if $pipeline and $args.0 == $LOCKED_COMMAND { user-locked --argv $argv }
@@ -32,6 +35,8 @@ def --wrapped main [...args]: nothing -> nothing {
 # character (a url's ?) comes through --wrapped as a glob, so each is made text first.
 def set-words [typed: list]: nothing -> list<string> {
     let args = $typed | each { into string }
+    assert ($args.0? == $SET_COMMAND) $"set-words: called for ($args.0?), only a set value is made json"
+    assert ($FLAGS_END !~ $FLAG_WORD) $"set-words: ($FLAGS_END) counts as a flag and would move to the front"
     let end = $args | enumerate | where item == $FLAGS_END | get --optional 0.index
     let before = if $end == null { $args | skip 1 } else { $args | first $end | skip 1 }
     let after = if $end == null { [] } else { $args | skip ($end + 1) }

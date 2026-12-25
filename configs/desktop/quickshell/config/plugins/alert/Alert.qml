@@ -33,6 +33,11 @@ Item {
       uid: root.nextUid++
     })
     if (stale > 0) root.removeCards(0, stale)
+    console.assert(alerts.count > 0, "open: the new card is gone with the stale ones", alerts.count)
+    console.assert(alerts.get(alerts.count - 1).uid === root.nextUid - 1, "open: the newest card is not the last", root.nextUid)
+    console.assert(stale === 0 || alerts.count === 1, "open: a closing card outlives the new one", alerts.count)
+    console.assert(alerts.count <= root.nextUid, "open: more cards than numbers given", alerts.count)
+    console.assert(!closeTimer.running, "open: a pending close takes the new card")
   }
 
   // the window keeps its height until removed cards have slid out and the rest moved up
@@ -40,9 +45,16 @@ Item {
   Timer { id: release; interval: Style.motion.base; onTriggered: root.heldHeight = 0 }
 
   function removeCards(index, count) {
+    console.assert(index >= 0, "removeCards: a card before the first", index)
+    console.assert(count > 0, "removeCards: no card to remove", count)
+    console.assert(index + count <= alerts.count, "removeCards: cards past the last", index + count)
+    const kept = alerts.count - count
     root.heldHeight = Math.max(root.heldHeight, stack.contentHeight)
     release.restart()
     alerts.remove(index, count)
+    console.assert(alerts.count === kept, "removeCards: other cards went too", alerts.count)
+    console.assert(root.heldHeight > 0, "removeCards: the window shrinks before the cards slide out", root.heldHeight)
+    console.assert(release.running, "removeCards: the window keeps the removed cards' height")
   }
 
   // the last card fades out with the stack, so the window stays until the fade ends
@@ -50,6 +62,7 @@ Item {
     if (root.closing || index < 0 || index >= alerts.count) return
     if (alerts.count === 1) root.close()
     else root.removeCards(index, 1)
+    console.assert(!root.closing || alerts.count === 1, "dismissAt: the stack closes with alerts still unread", alerts.count)
   }
 
   // the card a snooze dismisses, by uid: cards dismissed meanwhile shift the indexes
@@ -60,9 +73,12 @@ Item {
   function snoozeAt(index, minutes) {
     if (snoozeProc.running || !(minutes > 0) || index < 0 || index >= alerts.count) return false
     var alert = alerts.get(index)
+    console.assert(alert.uid < root.nextUid, "snoozeAt: a card open() never numbered", alert.uid)
     var argv = [Paths.script("reminder.nu"), String(Math.floor(minutes))]
     // end of flags: a message such as "--call mom" stays the message
     if (alert.message) argv.push("--", alert.message)
+    console.assert(argv.length === 2 || argv[2] === "--", "snoozeAt: the message can read as a flag", argv.length)
+    console.assert(Number(argv[1]) > 0, "snoozeAt: a snooze of no time", minutes)
     root.snoozingUid = alert.uid
     snoozeProc.command = argv
     snoozeProc.running = true
@@ -87,6 +103,7 @@ Item {
 
   // the keys and IPC act on the newest card, so one Esc after a burst drops one alert, not all of them
   function snoozeNewest(minutes) {
+    console.assert(root.snoozeShortMin < root.snoozeLongMin, "snoozeNewest: the long snooze is the shorter one", root.snoozeLongMin)
     var last = alerts.count - 1
     if (last < 0 || alerts.get(last).kind !== "reminder") return false
     return root.snoozeAt(last, minutes)
@@ -94,7 +111,10 @@ Item {
 
   function dismissNewest() {
     if (alerts.count === 0 || root.closing) return false
+    console.assert(alerts.get(alerts.count - 1).uid >= alerts.get(0).uid, "dismissNewest: the last card is not the newest", alerts.count)
+    const before = alerts.count
     root.dismissAt(alerts.count - 1)
+    console.assert(before - alerts.count <= 1, "dismissNewest: one key dropped more than one alert", alerts.count)
     return true
   }
 
@@ -111,6 +131,7 @@ Item {
   function close() {
     root.closing = true
     closeTimer.restart()
+    console.assert(closeTimer.running, "close: the cards fade out and never go", closeTimer.interval)
   }
 
   Timer {

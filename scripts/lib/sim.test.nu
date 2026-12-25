@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # dot as the user runs it, offline in a scratch checkout with a fixture tree, one per scenario, all at once.
 
+use std/assert
 use online.nu [OFFLINE_PENDING]
 use checks.nu [check checks-exit]
 
@@ -32,6 +33,9 @@ const POLL = 50ms
 const TEST_TIME_MAX = 60sec
 const EXIT_OK = 0
 const EXIT_FAILED = 1
+# timeout's own code at the bound, and the one after its KILL
+const EXIT_KILLED = [124 137]
+const COMMIT_SHA = '^[0-9a-f]{40}$'
 const LOCK_BUSY = "another dot run holds the user layer, waiting for it"
 # bash: argv in a session of its own (its pid the session's), stdout, stderr and exit code into $1, $2 and $0
 const SPAWN = r#'setsid sh -c '"$@"; echo $? > "$0"' "$0" "${@:3}" > "$1" 2> "$2" < /dev/null & echo $!'#
@@ -56,9 +60,15 @@ def template-build [root: path]: nothing -> path {
     (^rsync -a --prune-empty-dirs --exclude=/secrets/ --exclude=mod.nu --exclude=*.test.nu --include=*/ --include=*.nu
         --exclude=* $"($REPO)/configs/" $"($repo)/configs/")
 
+    assert not ($repo | path join scripts mod.nu | path exists) "template: scripts/mod.nu would link the real commands into the scratch HOME"
+    assert not ($repo | path join configs secrets | path exists) "template: the private submodule was copied"
+    assert (glob ($repo | path join configs ** mod.nu) | is-empty) "template: a module beside the fixtures"
+    assert ($repo | path join scripts lib pipeline-cli.nu | path exists) "template: no pipeline-cli.nu, every dot would fail to start"
+
     ^git -C $repo init --quiet
     ^git -C $repo add --all
     ^git -C $repo ...$GIT commit --quiet --message sim
+    assert (($repo | path join .git | path exists) and (^git -C $repo status --porcelain | is-empty)) "template: its commit left files out"
 
     $repo
 }
@@ -67,13 +77,23 @@ def template-build [root: path]: nothing -> path {
 def sandbox-create [root: path, template: path, name: string, groups: list<string>]: nothing -> record {
     let base = $root | path join $name
     let repo = $base | path join repo
+    assert not ($base | path exists) $"sandbox ($name): two scenarios share it"
+    assert ($template | path join .git | path exists) $"sandbox ($name): the template is no checkout"
+    assert ($groups | all { $in =~ '^[a-z]+$' }) $"sandbox ($name): no group's name among ($groups | to nuon)"
 
     mkdir $base
     ^cp -a $template $repo
     # no groups: every group under configs/
-    {hostname: sim, form_factor: desktop} | if ($groups | is-empty) { $in } else { insert groups $groups } | to nuon | save ($repo | path join platforms local.nuon)
+    {hostname: sim, form_factor: desktop} | if ($groups | is-empty) { $in } else { insert groups $groups }
+        | to nuon | save ($repo | path join platforms local.nuon)
     let home = $base | path join home
-    let dirs = {HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_STATE_HOME: ($home | path join .local state), XDG_CACHE_HOME: ($home | path join .cache), XDG_DATA_HOME: ($home | path join .local share), XDG_RUNTIME_DIR: ($base | path join runtime), TMPDIR: ($base | path join tmp), DOT_SIM_DIR: ($base | path join sim)}
+    let dirs = {
+        HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_STATE_HOME: ($home | path join .local state)
+        XDG_CACHE_HOME: ($home | path join .cache), XDG_DATA_HOME: ($home | path join .local share)
+        XDG_RUNTIME_DIR: ($base | path join runtime), TMPDIR: ($base | path join tmp), DOT_SIM_DIR: ($base | path join sim)
+    }
+
+    assert ($home != $nu.home-dir) $"sandbox ($name): it would apply into the real home"
 
     $dirs | values | each { mkdir $in }
     mkdir ($home | path join .local bin) ($home | path join out)
@@ -91,31 +111,62 @@ def sandbox-create [root: path, template: path, name: string, groups: list<strin
 }
 
 def module-write [sb: record, id: string, body: string]: nothing -> nothing {
+    assert ($id =~ '^[a-z]+/[a-z-]+$') $"module-write: ($id) is no <group>/<module>"
+    assert ($body | str contains "export def ") $"module-write ($id): no verb, the module does nothing"
     let dir = $sb.repo | path join configs $id
     mkdir $dir
     $"use module.nu *\n($body)\n" | save --force ($dir | path join mod.nu)
 }
 
 def dot-argv [sb: record, words: list<string>, vars: record]: nothing -> list<string> {
-    let env_vars = $sb.env | merge $vars | items {|k, v| $"($k)=($v)" }
-    [timeout --kill-after $"($RUN_GRACE / 1sec)" $"($RUN_MAX / 1sec)" env -i ...$env_vars unshare --user --map-current-user --net $nu.current-exe --no-config-file ($sb.repo | path join scripts lib pipeline-cli.nu) ...$words]
+    let merged = $sb.env | merge $vars
+    assert equal $merged.DOT_SYSTEM skip "dot-argv: a scenario would ask for root"
+    assert ($RUN_MAX > $BOUNDS_WAIT_MAX and $RUN_MAX > $WAIT_MAX) $"dot-argv: ($RUN_MAX) kills a run the scenarios still wait for"
+    assert ($merged.HOME | str starts-with ($sb.repo | path dirname)) $"dot-argv: HOME is outside the scenario: ($merged.HOME)"
+    let env_vars = $merged | items {|k, v| $"($k)=($v)" }
+
+    [
+        timeout --kill-after $"($RUN_GRACE / 1sec)" $"($RUN_MAX / 1sec)" env -i ...$env_vars unshare --user --map-current-user --net
+        $nu.current-exe --no-config-file ($sb.repo | path join scripts lib pipeline-cli.nu) ...$words
+    ]
 }
 
 # dot <words> in the checkout, offline, the scenario's env with vars over it.
 def dot [sb: record, words: list<string>, vars: record = {}]: nothing -> record {
+    assert ($words | is-not-empty) "dot: no command, only its usage"
     let argv = dot-argv $sb $words $vars
-    do { cd $sb.repo; ^$argv.0 ...($argv | skip 1) | complete }
+    let run = do { cd $sb.repo; ^$argv.0 ...($argv | skip 1) | complete }
+    assert ($run.exit_code not-in $EXIT_KILLED) $"dot ($words | str join ' '): hung, killed after ($RUN_MAX):\n($run.stderr)"
+    $run
+}
+
+# system-due-now's reasons in the checkout: dot sync's question before it enters root, asked as the user.
+def due-reasons [sb: record]: nothing -> list<string> {
+    let argv = dot-argv $sb [] {}
+    let entry = $argv | enumerate | where { $in.item | str ends-with pipeline-cli.nu } | get index.0
+    let call = [-I ($sb.repo | path join scripts lib) -c $"source ($sb.repo | path join scripts lib run.nu); system-due-now | get due | to json"]
+    let run = do { cd $sb.repo; ^$argv.0 ...($argv | slice 1..<$entry) ...$call | complete }
+    assert equal $run.exit_code $EXIT_OK $"due-reasons: the question itself failed:\n($run.stderr)"
+    let due = $run.stdout | from json
+    assert ($due | describe | str starts-with "list") $"due-reasons: no list of reasons: ($run.stdout)"
+    $due
 }
 
 # dot <words> in a session of its own, its output and exit code into files named name: {pid, out, err, code}.
 def dot-spawn [sb: record, name: string, words: list<string>]: nothing -> record {
-    let files = {out: ($sb.sim | path join $"($name).out"), err: ($sb.sim | path join $"($name).err"), code: ($sb.sim | path join $"($name).code")}
+    let files = {
+        out: ($sb.sim | path join $"($name).out"), err: ($sb.sim | path join $"($name).err"), code: ($sb.sim | path join $"($name).code")
+    }
+
+    assert not ($files.code | path exists) $"dot-spawn: ($name) ran before, its old exit code would count"
     let argv = dot-argv $sb $words {}
     let pid = do { cd $sb.repo; ^bash -c $SPAWN $files.code $files.out $files.err ...$argv } | str trim
+    assert ($pid =~ '^[1-9][0-9]*$') $"dot-spawn ($name): no pid: ($pid | to nuon)"
     $files | insert pid $pid
 }
 
 def wait-for [cond: closure]: nothing -> bool {
+    assert ($POLL < $WAIT_MAX) $"wait-for: asks once, then sleeps ($POLL) past its ($WAIT_MAX)"
     let deadline = (date now) + $WAIT_MAX
     mut met = do $cond
 
@@ -130,46 +181,71 @@ def wait-for [cond: closure]: nothing -> bool {
 def spawned-code [run: record]: nothing -> any {
     if not (wait-for { $run.code | path exists }) { return null }
     wait-for { (open --raw $run.code | str trim) != "" } | ignore
-    open --raw $run.code | str trim | into int
+    let code = open --raw $run.code | str trim
+    assert ($code =~ '^[0-9]+$') $"spawned-code: the run left ($code | to nuon) as its exit code:\n(open --raw $run.err)"
+    $code | into int
 }
 
-def text-of [file: path]: nothing -> any { if ($file | path exists) { open --raw $file } }
+def text-of [file: path]: nothing -> any {
+    assert ($file | str starts-with "/") $"text-of: ($file) depends on the working directory"
+    if ($file | path exists) { open --raw $file }
+}
 
 def failures-of [sb: record]: nothing -> list<string> {
+    assert ($sb.repo | path join scripts lib | path exists) $"failures-of: ($sb.repo) is no checkout, a run there never failed"
     let file = $sb.repo | path join FAILURES.config
     if ($file | path exists) { open --raw $file | lines | where $it != "" } else { [] }
 }
 
 def pending-of [sb: record]: nothing -> list<string> {
     let file = $sb.state | path join modules-pending
-    if ($file | path exists) { open --raw $file | lines | where $it != "" | sort } else { [] }
+    let lines = if ($file | path exists) { open --raw $file | lines | where $it != "" | sort } else { [] }
+    assert ($lines | all { $in =~ '^[a-z]+/[a-z-]+: .' }) $"pending-of: a line without its module or reason: ($lines | to nuon)"
+    $lines
 }
 
 def record-of [sb: record, id: string]: nothing -> any {
+    assert ($sb.repo | path join configs $id mod.nu | path exists) $"record-of: ($id) is no module of the scenario, it never had a record"
     try { open ($sb.state | path join modules $id link.nuon) } catch { null }
 }
 
 def status-json [sb: record]: nothing -> record {
     let run = dot $sb [status --json]
-    try { $run.stdout | from json } catch { {error: ($run.stderr | str trim)} }
+    let status = try { $run.stdout | from json } catch { null }
+    assert ($status != null) $"status-json: dot status --json printed no json:\n($run.stderr)"
+    assert ($status.checks? | is-not-empty) $"status-json: a status without its checks: ($status | columns | str join ' ')"
+    $status
 }
 
 def status-check [status: record, check: string]: nothing -> any {
-    $status.checks? | default [] | where check == $check | get --optional 0.level
+    let rows = $status.checks | where check == $check
+    assert ($rows | is-not-empty) $"status-check: dot status has no check ($check): ($status.checks.check | uniq | str join ' ')"
+    $rows.0.level
 }
 
 def preserved-of [sb: record, target: path]: nothing -> list<string> {
+    assert ($target | str starts-with "/") $"preserved-of: the copies mirror absolute paths: ($target)"
     glob $"($sb.state)/preserved($target).*" | sort | each { open --raw $in }
 }
 
 const BASE_FULL = 'export def link [cfg: record] {
     let out = $env.HOME | path join out
-    [(file-text ($out | path join base.txt) "base\n") (file-text ($out | path join taken taken.txt) "managed\n") (file-text ($out | path join lone nested file.txt) "lone\n")]
+    [
+        (file-text ($out | path join base.txt) "base\n") (file-text ($out | path join taken taken.txt) "managed\n")
+        (file-text ($out | path join lone nested file.txt) "lone\n")
+    ]
 }'
 const BASE_RETIRED = 'export def link [cfg: record] { [(file-text ($env.HOME | path join out base.txt) "base\n")] }'
 const EXTRA = 'export def link [cfg: record] { [(file-text ($env.HOME | path join out extra.txt) "extra\n")] }'
 const DEP = 'export const meta = {deps: [sim/base]}
 export def link [cfg: record] { [(file-text ($env.HOME | path join out dep.txt) "dep\n")] }'
+
+def due [sb: record]: nothing -> list<record> {
+    module-write $sb sim/base $BASE_FULL
+    let reasons = due-reasons $sb
+    assert ($reasons | is-not-empty) "due: a machine root never entered has nothing due, the reasons say nothing"
+    [(check "due: the system layer's state reads as the user" [] ($reasons | where $it =~ "could not be read"))]
+}
 
 def converge [sb: record]: nothing -> list<record> {
     module-write $sb sim/base $BASE_FULL
@@ -181,6 +257,8 @@ def converge [sb: record]: nothing -> list<record> {
     mkdir ($taken | path dirname)
     "original\n" | save $taken
     let first = dot $sb [apply]
+    assert equal $first.exit_code $EXIT_OK $"converge: the first apply failed, nothing after it means anything:\n($first.stderr)"
+    assert ($sb.out | path join lone nested | path exists) "converge: no emptied dir to prune later"
     let wrote = [base.txt taken/taken.txt lone/nested/file.txt dep.txt extra.txt] | each {|f| text-of ($sb.out | path join $f) }
     let recorded = record-of $sb sim/base
     let ledger = text-of ($sb.state | path join ledger) | default "" | lines
@@ -188,6 +266,7 @@ def converge [sb: record]: nothing -> list<record> {
     let again = dot $sb [plan]
 
     "hand\n" | save --force $base
+    assert ((text-of $base) != "base\n") "converge: the hand edit changed nothing, so it tests no drift"
     let drift_plan = dot $sb [plan]
     let drift_apply = dot $sb [apply]
     let drift_kept = text-of $base
@@ -196,18 +275,22 @@ def converge [sb: record]: nothing -> list<record> {
     let forced_text = text-of $base
 
     "{input: \"abc" | save --force ($sb.state | path join modules sim dep link.nuon)
+    assert (record-of $sb sim/dep | is-empty) "converge: the cut record still reads, so it tests no truncation"
     let truncated_plan = dot $sb [plan]
     let truncated_apply = dot $sb [apply]
     let rerecorded = record-of $sb sim/dep | get --optional outputs.target
 
     module-write $sb sim/base $BASE_RETIRED
     let retired = dot $sb [apply]
+    assert ([dep.txt extra.txt] | all {|f| $sb.out | path join $f | path exists }) "converge: the deleted modules left no file to remove or keep"
     rm --recursive ($sb.repo | path join configs sim dep) ($sb.repo | path join configs extra)
     let gone = dot $sb [apply]
     let status = status-json $sb
 
     [
-        (check "converge: first apply" {exit: $EXIT_OK, stderr_crash: false} {exit: $first.exit_code, stderr_crash: ($first.stderr | str contains panic)})
+        (check "converge: first apply" {exit: $EXIT_OK, stderr_crash: false} {
+            exit: $first.exit_code, stderr_crash: ($first.stderr | str contains panic)
+        })
         (check "converge: every file written" ["base\n" "managed\n" "lone\n" "dep\n" "extra\n"] $wrote)
         (check "converge: a file dot never wrote is preserved aside" ["original\n"] $taken_aside)
         (check "converge: a login's first apply ends its fresh state for migrations" true ("initialised user" in $ledger))
@@ -215,13 +298,21 @@ def converge [sb: record]: nothing -> list<record> {
         (check "converge: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "drift: plan names it" true ($drift_plan.stdout =~ $'drift\s+($base)'))
         (check "drift: apply keeps a hand edit" {exit: $EXIT_OK, text: "hand\n"} {exit: $drift_apply.exit_code, text: $drift_kept})
-        (check "drift: status lists it changed since its apply" [[module target]; [sim/base $base]] ($drift_status.drift? | default [] | select --optional module target))
-        (check "drift: apply --force puts it back, the edit preserved" {exit: $EXIT_OK, text: "base\n", aside: ["hand\n"]} {exit: $forced.exit_code, text: $forced_text, aside: (preserved-of $sb $base)})
+        (check "drift: status lists it changed since its apply" [[module target]; [sim/base $base]] (
+            $drift_status.drift? | default [] | select --optional module target
+        ))
+        (check "drift: apply --force puts it back, the edit preserved" {exit: $EXIT_OK, text: "base\n", aside: ["hand\n"]} {
+            exit: $forced.exit_code, text: $forced_text, aside: (preserved-of $sb $base)
+        })
         (check "truncated record: plan and apply go through" [$EXIT_OK $EXIT_OK] [$truncated_plan.exit_code $truncated_apply.exit_code])
         (check "truncated record: recorded again" [($sb.out | path join dep.txt)] $rerecorded)
-        (check "retired: the original comes back into its emptied dir" {exit: $EXIT_OK, text: "original\n"} {exit: $retired.exit_code, text: (text-of $taken)})
+        (check "retired: the original comes back into its emptied dir" {exit: $EXIT_OK, text: "original\n"} {
+            exit: $retired.exit_code, text: (text-of $taken)
+        })
         (check "retired: an emptied dir is pruned" false ($sb.out | path join lone | path exists))
-        (check "deleted module: its file removed" {exit: $EXIT_OK, there: false} {exit: $gone.exit_code, there: ($sb.out | path join dep.txt | path exists)})
+        (check "deleted module: its file removed" {exit: $EXIT_OK, there: false} {
+            exit: $gone.exit_code, there: ($sb.out | path join dep.txt | path exists)
+        })
         (check "deleted group: a whole group dir gone undoes nothing, as an unpulled submodule" "extra\n" (text-of ($sb.out | path join extra.txt)))
         (check "status: the last run is the clock's" true ($status.last_run? | default "" | str starts-with $NOW_RUN))
         (check "status: preserved, oldest the clock's day" true ($status.preserved? | default "" | str contains $"oldest ($NOW_DAY)"))
@@ -233,7 +324,8 @@ def scheduler [sb: record]: nothing -> list<record> {
     let file = {|name| $"export def link [cfg: record] { [\(file-text \($env.HOME | path join out ($name).txt\) \"($name)\\n\"\)] }" }
     module-write $sb sim/fine (do $file fine)
     module-write $sb sim/uses-fine $"export const meta = {deps: [sim/fine]}\n(do $file uses-fine)"
-    module-write $sb sim/broken-nopkg $"export const meta = {packages: {pacman: [($ABSENT_PACKAGE)]}}\nexport def link [cfg: record] { error make {msg: \"sim broke too\"} }"
+    module-write $sb sim/broken-nopkg ($"export const meta = {packages: {pacman: [($ABSENT_PACKAGE)]}}\n"
+        + "export def link [cfg: record] { error make {msg: \"sim broke too\"} }")
     module-write $sb sim/nopkg $"export const meta = {packages: {pacman: [($ABSENT_PACKAGE)]}}\n(do $file nopkg)"
     module-write $sb sim/uses-nopkg $"export const meta = {deps: [sim/nopkg]}\n(do $file uses-nopkg)"
     module-write $sb sim/chain $"export const meta = {deps: [sim/uses-nopkg]}\n(do $file chain)"
@@ -243,19 +335,28 @@ def scheduler [sb: record]: nothing -> list<record> {
     module-write $sb sim/uses-fail $"export const meta = {deps: [sim/fail]}\n(do $file uses-fail)"
     module-write $sb late/ordered (do $file ordered)
     "sim\n" | save ($sb.repo | path join configs late dependencies.txt)
+    assert (which $ABSENT_TOOL | is-empty) $"scheduler: ($ABSENT_TOOL) is installed, the missing tool is none"
+    assert (glob ($sb.out | path join "*.txt") | is-empty) "scheduler: a file is there before any module wrote it"
     let run = dot $sb [apply]
     let failures = failures-of $sb
     let pending = pending-of $sb
-    let written = [fine uses-fine nopkg uses-nopkg chain uses-broken uses-fail ordered] | each {|n| {$n: ($sb.out | path join $"($n).txt" | path exists)} } | into record
+    let written = [fine uses-fine nopkg uses-nopkg chain uses-broken uses-fail ordered]
+        | each {|n| {$n: ($sb.out | path join $"($n).txt" | path exists)} } | into record
 
+    assert ($failures | any { str starts-with "sim/fail " }) $"partial: no FAILURES line to clear: ($failures | to nuon)"
+    assert ($pending | any { str starts-with "sim/uses-fail:" }) $"partial: no hold to lift: ($pending | to nuon)"
     module-write $sb sim/fail 'export def link [cfg: record] { [(exec tool ["true"])] }'
     let fixed = dot $sb [apply sim/fail]
 
     [
         (check "scheduler: a failure wins over pending" $EXIT_FAILED $run.exit_code)
-        (check "scheduler: one FAILURES line per failed module" [sim/broken sim/broken-nopkg sim/fail] ($failures | each { split row " " | first } | sort))
+        (check "scheduler: one FAILURES line per failed module" [sim/broken sim/broken-nopkg sim/fail] (
+            $failures | each { split row " " | first } | sort
+        ))
         (check "scheduler: the eval error is its line" true ($failures | any { str starts-with "sim/broken link/eval: " }))
-        (check "scheduler: the missing tool is named" true ($failures | any {|l| ($l | str starts-with "sim/fail link/exec tool: ") and ($l | str contains $"($ABSENT_TOOL) not installed") }))
+        (check "scheduler: the missing tool is named" true ($failures | any {|l|
+            ($l | str starts-with "sim/fail link/exec tool: ") and ($l | str contains $"($ABSENT_TOOL) not installed")
+        }))
         (check "scheduler: pending lines" [
             $"sim/broken-nopkg: packages missing: ($ABSENT_PACKAGE); dot apply --packages"
             $"sim/chain: waits on sim/uses-nopkg \(pending\)"
@@ -264,20 +365,29 @@ def scheduler [sb: record]: nothing -> list<record> {
             "sim/uses-fail: waits on sim/fail (failed)"
             "sim/uses-nopkg: waits on sim/nopkg (pending)"
         ] $pending)
-        (check "scheduler: only the free modules wrote" {fine: true, uses-fine: true, nopkg: false, uses-nopkg: false, chain: false, uses-broken: false, uses-fail: false, ordered: true} $written)
+        (check "scheduler: only the free modules wrote" {
+            fine: true, uses-fine: true, nopkg: false, uses-nopkg: false, chain: false, uses-broken: false, uses-fail: false, ordered: true
+        } $written)
         (check "partial: the fixed module goes through" true ($fixed.exit_code != $EXIT_FAILED))
-        (check "partial: its FAILURES line goes, the others stay" [sim/broken sim/broken-nopkg] (failures-of $sb | each { split row " " | first } | sort))
+        (check "partial: its FAILURES line goes, the others stay" [sim/broken sim/broken-nopkg] (
+            failures-of $sb | each { split row " " | first } | sort
+        ))
         (check "partial: holds on it go, the rest stay" false (pending-of $sb | any { str starts-with "sim/uses-fail:" }))
         (check "partial: other pending lines kept" true (pending-of $sb | any { str starts-with "sim/nopkg:" }))
     ]
 }
 
 const STEPS = 'export def mark [file: string] { touch $file }
-export def refuse [code: string] { error make {msg: $"git fetch of https://example.invalid failed: fatal: unable to access: The requested URL returned error: ($code)"} }'
+export def refuse [code: string] {
+    let cause = "git fetch of https://example.invalid failed: fatal: unable to access"
+    error make {msg: $"($cause): The requested URL returned error: ($code)"}
+}'
 
 def network [sb: record]: nothing -> list<record> {
     let out = $sb.out
-    let step_module = {|id, decl, deps| module-write $sb $id $"($STEPS)\nexport const meta = {deps: ($deps | to nuon)}\nexport def link [cfg: record] { [\(($decl)\)] }" }
+    let step_module = {|id, decl, deps|
+        module-write $sb $id $"($STEPS)\nexport const meta = {deps: ($deps | to nuon)}\nexport def link [cfg: record] { [\(($decl)\)] }"
+    }
 
     do $step_module sim/fetch $"step mark ($out | path join fetched | to nuon) --network" []
     do $step_module sim/uses-fetch $"step mark ($out | path join used | to nuon)" [sim/fetch]
@@ -286,6 +396,10 @@ def network [sb: record]: nothing -> list<record> {
     do $step_module sim/local "step refuse '503'" []
     let source = $out | path join source
     do $step_module sim/requires $"step mark ($out | path join built | to nuon) --requires ($source | to nuon)" []
+    assert not ($source | path exists) "network: the required source is there from the start"
+    assert not ($sb.sim | path join unreachable | path exists) "network: the probe that must fail finds its file"
+    assert ($sb.env.DOT_NETWORK_PROBE_URL | str replace "file://" "" | path exists) "network: the probe that must answer finds no file"
+    assert ($OFFLINE_PENDING != "") "network: any pending line would read as offline"
     let offline = dot $sb [apply] {DOT_NETWORK_PROBE_URL: $"file://($sb.sim)/unreachable"}
     let offline_pending = pending-of $sb
     let offline_failures = failures-of $sb | each { split row " " | first }
@@ -295,6 +409,7 @@ def network [sb: record]: nothing -> list<record> {
     let online_failures = failures-of $sb | each { split row " " | first } | sort
     let online_ran = [fetched used built] | each {|f| $out | path join $f | path exists }
 
+    assert not ($out | path join built | path exists) "requires: it ran before its source was there"
     touch $source
     let present = dot $sb [apply]
 
@@ -310,7 +425,9 @@ def network [sb: record]: nothing -> list<record> {
         (check "offline: only the step without --network failed" [sim/local] $offline_failures)
         (check "offline: nothing downloaded, the dependent waited" [false false] $offline_ran)
         (check "online: a 404 and a local 503 fail" [sim/gone sim/local] $online_failures)
-        (check "online: a remote's 503 waits" ["sim/outage: the remote answered 503, retried on the next apply" $"sim/requires: waits on ~/out/source, not there yet"] $online_pending)
+        (check "online: a remote's 503 waits" [
+            "sim/outage: the remote answered 503, retried on the next apply" "sim/requires: waits on ~/out/source, not there yet"
+        ] $online_pending)
         (check "online: the download and its dependent ran, --requires still waits" [true true false] $online_ran)
         (check "requires: runs once its source is there" true ($out | path join built | path exists))
         (check "requires: no longer pending" false (pending-of $sb | any { str starts-with "sim/requires:" }))
@@ -325,22 +442,32 @@ def archive-make [sb: record, name: string, text: string]: nothing -> record {
     $text | save --force ($src | path join tree file.txt)
     let tarball = $sb.sim | path join $"($name).tar.gz"
     ^tar -czf $tarball -C $src tree
-    {url: $"file://($tarball)", sha256: (open --raw $tarball | hash sha256)}
+    let members = ^tar -tzf $tarball | lines
+    assert ("tree/file.txt" in $members) $"archive-make ($name): packed ($members | to nuon)"
+    let archive = {url: $"file://($tarball)", sha256: (open --raw $tarball | hash sha256)}
+    assert ($archive.sha256 =~ '^[0-9a-f]{64}$') $"archive-make ($name): no sha256: ($archive.sha256)"
+    $archive
 }
 
 def fetch-module [sb: record, archive: record, member: string = "tree"]: nothing -> nothing {
     let dest = $sb.out | path join tree
-    module-write $sb sim/fetched $"export def link [cfg: record] { [\(fetch-file ($archive.url | to nuon) ($archive.sha256 | to nuon) ($dest | to nuon) --extract ($member | to nuon)\)] }"
+    assert ($archive.url | str starts-with $"file://($sb.sim)/") $"fetch-module: ($archive.url) is out of an offline scenario's reach"
+    let decl = $"fetch-file ($archive.url | to nuon) ($archive.sha256 | to nuon) ($dest | to nuon) --extract ($member | to nuon)"
+    module-write $sb sim/fetched $"export def link [cfg: record] { [\(($decl)\)] }"
 }
 
 def fetch [sb: record]: nothing -> list<record> {
     let file = $sb.out | path join tree file.txt
-    fetch-module $sb (archive-make $sb v1 "one\n")
+    let one = archive-make $sb v1 "one\n"
+    let two = archive-make $sb v2 "two\n"
+    assert ($one.sha256 != $two.sha256) "fetch: both pins name one archive, so it tests no bump"
+    fetch-module $sb $one
     let first = dot $sb [apply]
     let fetched = text-of $file
     let again = dot $sb [plan]
 
     rm --recursive ($sb.out | path join tree)
+    assert ((text-of $file) == null) "fetch: the dest is still there, so it tests no restore"
     # what a run killed mid-extract leaves beside dest
     let stale = $sb.out | path join tree.dot-extract
     mkdir ($stale | path join tree)
@@ -349,7 +476,7 @@ def fetch [sb: record]: nothing -> list<record> {
     let restored = text-of $file
     let leftover = $sb.out | path join tree stale.txt | path exists
 
-    fetch-module $sb (archive-make $sb v2 "two\n")
+    fetch-module $sb $two
     let bumped = dot $sb [apply]
     let bumped_text = text-of $file
 
@@ -362,7 +489,9 @@ def fetch [sb: record]: nothing -> list<record> {
         (check "fetch: apply restores a deleted dest" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
         (check "fetch: a killed run's extract dir is not merged into dest" false $leftover)
         (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: $bumped_text})
-        (check "fetch: a missing member fails its module, the old dest kept" {exit: $EXIT_FAILED, text: "two\n"} {exit: $missing.exit_code, text: (text-of $file)})
+        (check "fetch: a missing member fails its module, the old dest kept" {exit: $EXIT_FAILED, text: "two\n"} {
+            exit: $missing.exit_code, text: (text-of $file)
+        })
         (check "fetch: the failure names its module" true (failures-of $sb | any { str starts-with "sim/fetched" }))
         (check "fetch: no extract dir left, failed or not" [] (glob $"($sb.out)/*.dot-*"))
     ]
@@ -375,17 +504,24 @@ def repo-make [sb: record]: nothing -> list<string> {
     # a pin that is not the tip is fetched by its hash
     ^git -C $src config uploadpack.allowAnySHA1InWant true
 
-    ["one\n" "two\n"] | each {|text|
+    let commits = ["one\n" "two\n"] | each {|text|
         $text | save --force ($src | path join file.txt)
         ^git -C $src add file.txt
         ^git -C $src ...$GIT commit --quiet --message $text
         ^git -C $src rev-parse HEAD | str trim
     }
+
+    assert equal ($commits | uniq | length) 2 $"repo-make: the second commit moved nothing: ($commits | to nuon)"
+    assert ($commits | all { $in =~ $COMMIT_SHA }) $"repo-make: git gave no hash: ($commits | to nuon)"
+    $commits
 }
 
 def fetch-git-module [sb: record, commit: string]: nothing -> nothing {
     let url = $"file://($sb.sim | path join src)"
-    module-write $sb sim/cloned $"export def link [cfg: record] { [\(fetch-git ($url | to nuon) ($commit | to nuon) ($sb.out | path join checkout | to nuon)\)] }"
+    assert ($commit =~ $COMMIT_SHA) $"fetch-git-module: ($commit) is no pin"
+    assert ($sb.sim | path join src .git | path exists) $"fetch-git-module: no repo behind ($url)"
+    let decl = $"fetch-git ($url | to nuon) ($commit | to nuon) ($sb.out | path join checkout | to nuon)"
+    module-write $sb sim/cloned $"export def link [cfg: record] { [\(($decl)\)] }"
 }
 
 def fetch-git [sb: record]: nothing -> list<record> {
@@ -399,6 +535,7 @@ def fetch-git [sb: record]: nothing -> list<record> {
     let again = dot $sb [plan]
 
     rm --recursive $checkout
+    assert ((text-of $file) == null) "fetch-git: the checkout is still there, so it tests no restore"
     let deleted_apply = dot $sb [apply]
     let restored = text-of $file
 
@@ -406,6 +543,7 @@ def fetch-git [sb: record]: nothing -> list<record> {
     # changes beside the pin, as any edit of a module does
     "moved\n" | save --force $file
     ^git -C $checkout ...$GIT commit --quiet --all --message moved
+    assert ((^git -C $checkout rev-parse HEAD | str trim) not-in $commits) "fetch-git: the checkout is still at a pin, so it tests no return"
     "# edited\n" | save --append ($sb.repo | path join configs sim cloned mod.nu)
     let moved_apply = dot $sb [apply]
     let moved_back = text-of $file
@@ -417,7 +555,9 @@ def fetch-git [sb: record]: nothing -> list<record> {
         (check "fetch-git: first apply checks out the pin" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
         (check "fetch-git: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "fetch-git: apply restores a deleted checkout" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
-        (check "fetch-git: an evaluated module returns a checkout moved off its pin" {exit: $EXIT_OK, text: "one\n"} {exit: $moved_apply.exit_code, text: $moved_back})
+        (check "fetch-git: an evaluated module returns a checkout moved off its pin" {exit: $EXIT_OK, text: "one\n"} {
+            exit: $moved_apply.exit_code, text: $moved_back
+        })
         (check "fetch-git: a new pin checks out its commit" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
     ]
 }
@@ -442,6 +582,7 @@ def replan [sb: record]: nothing -> list<record> {
     let reader = $sb.out | path join reader.txt
     let evals = {|| text-of ($sb.sim | path join reader.evals) | default "" | lines | length }
 
+    assert ($MAKER | str contains VERSION) "replan: both makers would write the same, so it tests no change"
     module-write $sb sim/maker ($MAKER | str replace --all VERSION v1)
     module-write $sb sim/reader $READER
     module-write $sb sim/bystander $BYSTANDER
@@ -449,19 +590,27 @@ def replan [sb: record]: nothing -> list<record> {
     let read = text-of $reader
     let again = dot $sb [plan]
     let before_idle = do $evals
+    assert ($before_idle > 0) "replan: the reader counts no evaluation, an idle apply would always show none"
     let idle = dot $sb [apply]
     let idle_evals = (do $evals) - $before_idle
+    assert ((text-of $reader) == $read) "replan: the reader moved before its dependency did"
 
     # only the dependency changes: its dependent is fresh, so replanned or left stale
     module-write $sb sim/maker ($MAKER | str replace --all VERSION v2)
     let bumped = dot $sb [apply]
 
     [
-        (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "v1\n"} {exit: $first.exit_code, text: $read})
+        (check "replan: one apply converges a dependent on what its dependency made" {exit: $EXIT_OK, text: "v1\n"} {
+            exit: $first.exit_code, text: $read
+        })
         (check "replan: a second plan has nothing to apply" "nothing to apply" ($again.stdout | str trim))
         (check "replan: a dependent unaffected by it is still written" "by\n" (text-of ($sb.out | path join bystander.txt)))
-        (check "replan: an apply that changes nothing evaluates no dependent" {exit: $EXIT_OK, evals: 0} {exit: $idle.exit_code, evals: $idle_evals})
-        (check "replan: a dependency's change reaches its fresh dependent in one apply" {exit: $EXIT_OK, text: "v2\n"} {exit: $bumped.exit_code, text: (text-of $reader)})
+        (check "replan: an apply that changes nothing evaluates no dependent" {exit: $EXIT_OK, evals: 0} {
+            exit: $idle.exit_code, evals: $idle_evals
+        })
+        (check "replan: a dependency's change reaches its fresh dependent in one apply" {exit: $EXIT_OK, text: "v2\n"} {
+            exit: $bumped.exit_code, text: (text-of $reader)
+        })
     ]
 }
 
@@ -472,10 +621,13 @@ def bounds [sb: record]: nothing -> list<record> {
     let pidfile = $sb.sim | path join grandchild.pid
     module-write $sb sim/ordinary 'export def link [cfg: record] { [(file-text ($env.HOME | path join out ordinary.txt) "ordinary\n")] }'
     let ordinary = timeit { dot $sb [apply] }
+    assert (($sb.out | path join ordinary.txt | path exists)) "bounds: the ordinary apply wrote nothing, it times no work"
     module-write $sb sim/hung $HANG
     module-write $sb sim/after-hang "export const meta = {deps: [sim/hung]}\nexport def link [cfg: record] { [] }"
     module-write $sb sim/eval-hang 'export def link [cfg: record] { ^sleep 300; [] }'
     module-write $sb sim/eval-fine 'export def link [cfg: record] { [(file-text ($env.HOME | path join out fine.txt) "fine\n")] }'
+    assert ($STEP_BOUND != $EVAL_BOUND) "bounds: a failure naming one bound would pass for the other"
+    assert not ($pidfile | path exists) "bounds: a grandchild's pid from before the hung step"
     let start = date now
     let run = dot $sb [apply] {DOT_STEP_TIMEOUT: ($STEP_BOUND | to nuon), DOT_EVAL_TIMEOUT: ($EVAL_BOUND | to nuon)}
     let took = (date now) - $start
@@ -488,8 +640,13 @@ def bounds [sb: record]: nothing -> list<record> {
     [
         (check "bounds: a failed run" $EXIT_FAILED $run.exit_code)
         (check $"bounds: took ($took), an ordinary apply ($ordinary)" true ($took < $BOUNDS_WAIT_MAX + $BOUNDS_WORK_MAX * $ordinary))
-        (check "bounds: the hung step timed out at its bound" true ($failures | any {|l| ($l | str starts-with "sim/hung link/step hang: ") and ($l | str contains $"timed out after ($STEP_BOUND)") and ($l | str contains $TIMEOUT_HINT) }))
-        (check "bounds: the hung evaluation timed out at its bound" true ($failures | any {|l| ($l | str starts-with "sim/eval-hang link/eval: ") and ($l | str contains $"timed out after ($EVAL_BOUND)") }))
+        (check "bounds: the hung step timed out at its bound" true ($failures | any {|l|
+            (($l | str starts-with "sim/hung link/step hang: ") and ($l | str contains $"timed out after ($STEP_BOUND)")
+                and ($l | str contains $TIMEOUT_HINT))
+        }))
+        (check "bounds: the hung evaluation timed out at its bound" true ($failures | any {|l|
+            ($l | str starts-with "sim/eval-hang link/eval: ") and ($l | str contains $"timed out after ($EVAL_BOUND)")
+        }))
         (check "bounds: a module beside the hung evaluation evaluates" "fine\n" (text-of ($sb.out | path join fine.txt)))
         (check "bounds: the step's setsid'd grandchild is gone" {started: true, alive: false} {started: ($pid != ""), alive: $alive})
         (check "bounds: the dependent waits" ["sim/after-hang: waits on sim/hung (failed)"] (pending-of $sb))
@@ -510,10 +667,16 @@ def lock [sb: record]: nothing -> list<record> {
     }
 
     let run = dot $sb [apply]
-    let span = {|n| let f = $sb.sim | path join $n; {start: (text-of $"($f).start" | default 0 | into int), end: (text-of $"($f).end" | default 0 | into int)} }
+    let span = {|n|
+        let file = $sb.sim | path join $n
+        {start: (text-of $"($file).start" | default 0 | into int), end: (text-of $"($file).end" | default 0 | into int)}
+    }
     let a = do $span a
     let b = do $span b
     let c = do $span c
+    # a holder that never ran has the times 0 and 0, which overlap nothing
+    assert ([$a $b $c] | all { $in.start > 0 }) $"lock: a holder never ran:\n($run.stderr)"
+    assert ([$a $b $c] | all { $in.end - $in.start >= ($HOLD | into int) }) $"lock: a holder let go before ($HOLD), too short to overlap"
 
     [
         (check "lock: apply" $EXIT_OK $run.exit_code)
@@ -533,9 +696,11 @@ export def link [cfg: record] { [(step gate)] }'
 
 def crash [sb: record]: nothing -> list<record> {
     module-write $sb sim/slow $GATE
-    module-write $sb sim/after "export const meta = {deps: [sim/slow]}\nexport def link [cfg: record] { [(file-text ($env.HOME | path join out after.txt) \"after\\n\")] }"
+    module-write $sb sim/after ("export const meta = {deps: [sim/slow]}\n"
+        + 'export def link [cfg: record] { [(file-text ($env.HOME | path join out after.txt) "after\n")] }')
     let started = $sb.sim | path join started
     let release = $sb.sim | path join release
+    assert not ($release | path exists) "crash: released from the start, no run would hold the lock"
     let first = dot-spawn $sb first [apply]
     let first_started = wait-for { $started | path exists }
     let second = dot-spawn $sb second [apply]
@@ -549,8 +714,10 @@ def crash [sb: record]: nothing -> list<record> {
 
     rm $started $release
     rm ($sb.out | path join after.txt)
+    assert not ($started | path exists) "crash: the killed run would read as started before it was"
     module-write $sb sim/slow $"($GATE)\n# changed, evaluated again"
     let killed = dot-spawn $sb killed [apply]
+    assert ($killed.pid not-in [$first.pid $second.pid]) $"crash: session ($killed.pid) is an earlier run's"
     let killed_started = wait-for { $started | path exists }
 
     # the session, not the group: timeout moves dot into a group of its own
@@ -569,10 +736,14 @@ def crash [sb: record]: nothing -> list<record> {
         (check "concurrent: the steps never interleaved" true ($alternating and ($steps | is-not-empty)))
         (check "crash: the killed run had started" true ($killed_started and $killed_gone))
         (check "crash: the killed run never finished" false ($killed.code | path exists))
-        (check "crash: the next apply converges" {exit: $EXIT_OK, after: "after\n"} {exit: $after_crash.exit_code, after: (text-of ($sb.out | path join after.txt))})
+        (check "crash: the next apply converges" {exit: $EXIT_OK, after: "after\n"} {
+            exit: $after_crash.exit_code, after: (text-of ($sb.out | path join after.txt))
+        })
         (check "crash: the step ran again" true (text-of ($sb.sim | path join steps) | default "" | lines | last | $in == "end"))
         (check "crash: no half-written temp left" [] $temps)
-        (check "crash: status sees no failure, crash record or wait" [ok ok ok] [(status-check $status failures) (status-check $status crash) (status-check $status pending)])
+        (check "crash: status sees no failure, crash record or wait" [ok ok ok] (
+            [failures crash pending] | each {|name| status-check $status $name }
+        ))
     ]
 }
 
@@ -592,6 +763,7 @@ def main [...only: string, --keep] {
         let template = template-build $root
 
         let scenarios = [
+            {name: due, groups: [sim], run: {|sb| due $sb }}
             {name: converge, groups: [], run: {|sb| converge $sb }}
             {name: scheduler, groups: [sim late], run: {|sb| scheduler $sb }}
             {name: network, groups: [sim], run: {|sb| network $sb }}
@@ -603,6 +775,10 @@ def main [...only: string, --keep] {
             {name: crash, groups: [sim], run: {|sb| crash $sb }}
         ]
 
+        let unknown = $only | where $it not-in $scenarios.name
+        assert ($unknown | is-empty) $"no scenario ($unknown | str join ' '), one of ($scenarios.name | str join ' ')"
+        assert equal ($scenarios.name | uniq) $scenarios.name "two scenarios of one name share their checkout"
+
         $scenarios | where { ($only | is-empty) or $in.name in $only } | par-each {|s|
             let sb = sandbox-create $root $template $s.name $s.groups
             do $s.run $sb
@@ -612,6 +788,7 @@ def main [...only: string, --keep] {
         error make {msg: $"sim.test: ($e.rendered)"}
     }
 
+    assert ($rows | is-not-empty) "sim.test: no scenario checked anything"
     let took = (date now) - $start
     if $keep { print --stderr $"sim.test: kept ($root)" } else { rm --recursive --force $root }
     checks-exit sim.test $rows --took $took --budget $TEST_TIME_MAX

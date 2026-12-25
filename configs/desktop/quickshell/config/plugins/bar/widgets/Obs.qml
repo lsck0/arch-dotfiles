@@ -47,16 +47,27 @@ BarWidget {
 
   // the timers keep a padded minute (05:03), so the pill does not widen at 10:00
   function clock(seconds) {
+    console.assert(typeof seconds === "number", "clock: takes seconds, not", seconds)
     var c = Util.clock(seconds)
+    console.assert(c.includes(":"), "clock: a time without its minutes", c)
     return c.length === 4 ? "0" + c : c
   }
 
-  function mibText(mib) { return Util.bytes((Number(mib) || 0) * Util.bytesPerMib) }
+  function mibText(mib) {
+    console.assert(typeof mib !== "object" || mib === null, "mibText: takes one size, not", mib)
+    console.assert(Util.bytesPerMib < Util.bytesPerGib, "mibText: the units are swapped", Util.bytesPerMib)
+    return Util.bytes((Number(mib) || 0) * Util.bytesPerMib)
+  }
 
-  function skippedColor(skipped, total) { return total > 0 && skipped / total >= 0.01 ? Colors.warnText : Colors.menu.text }
+  function skippedColor(skipped, total) {
+    console.assert(typeof skipped === "number", "skippedColor: takes a count of frames, not", skipped)
+    console.assert(typeof total === "number", "skippedColor: takes a count of frames, not", total)
+    return total > 0 && skipped / total >= 0.01 ? Colors.warnText : Colors.menu.text
+  }
 
   // the session as ObsProcess read it; the rates and histories are this widget's own
   function apply(payload) {
+    console.assert(Util.isPlainObject(payload), "apply: takes a status, not", payload)
     if (payload.connected !== true) {
       session = sessionEmpty
       sampleMs = 0
@@ -79,10 +90,13 @@ BarWidget {
 
     // a counter that restarted, or a sample right after the last, keeps the rate shown
     function rate(key, shown) {
+      console.assert(typeof next[key] === "number", "rate: no counter", key)
+      console.assert(shown >= 0, "rate: a rate below none", key, shown)
       const grown = next[key] - previous[key]
       return grown >= 0 && deltaS > 0.2 ? grown * 8 / 1000 / deltaS : shown
     }
 
+    console.assert(Object.keys(next).length === Object.keys(sessionEmpty).length, "apply: a field is left out")
     session = next
     sampleMs = nowMs
     bitrateKbps = next.streaming ? rate("streamBytes", bitrateKbps) : 0
@@ -94,6 +108,8 @@ BarWidget {
 
   // OBS volume is an amplitude multiplier, so its dB is 20 log10, not the 60 log10 of a pipewire cubic volume
   function mulText(mul) {
+    console.assert(typeof mul === "number", "mulText: takes a multiplier, not", mul)
+    console.assert(!isNaN(mul), "mulText: no multiplier")
     return Math.round(mul * 100) + "% " + (mul > 0 ? (20 * Math.log(mul) / Math.LN10).toFixed(1) : "-inf") + " dB"
   }
 
@@ -110,7 +126,13 @@ BarWidget {
 
   Connections {
     target: ObsProcess
-    function onStatusRead(payload) { root.apply(payload) }
+    function onStatusRead(payload) {
+      console.assert(typeof payload.connected === "boolean",
+        "onStatusRead: a status that does not say whether it is connected")
+      root.apply(payload)
+      console.assert(payload.connected || root.sampleMs === 0,
+        "onStatusRead: the last session's numbers stay", root.sampleMs)
+    }
   }
 
   Row {

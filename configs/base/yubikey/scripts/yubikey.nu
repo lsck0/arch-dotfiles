@@ -1,5 +1,6 @@
 # `dot secrets unlock|lock|seal` and yubikey enrollment.
 
+use std/assert
 use ../../../../scripts/lib/profile.nu [profile-load]
 use ../../../../scripts/lib/secrets.nu [secret-is-plaintext secrets-wanted secrets-keys-chmod]
 use ../../../../scripts/lib/state.nu [SECRETS_ISSUE tmp-dir-run]
@@ -27,6 +28,7 @@ const SECRETS_PULL = [submodule update --init configs/secrets]
 
 # Clears the install chain's "still locked" login banner, best effort; else the next system apply does.
 def secrets-issue-try-clear []: nothing -> nothing {
+    assert ($SECRETS_ISSUE | str starts-with "/etc/issue.d/") $"secrets-issue-try-clear: root would remove ($SECRETS_ISSUE)"
     if ($SECRETS_ISSUE | path exists) { do { ^sudo -n rm -f $SECRETS_ISSUE } | complete | ignore }
 }
 
@@ -40,12 +42,16 @@ def heading [text: string]: nothing -> nothing { print $"\n== ($text)" }
 
 # The origin base/pam writes into every pam_u2f line, so a key enrolled here matches whatever this machine sets.
 def pam-origin []: nothing -> string {
-    ^nu --no-config-file $DOT set $PAM_ORIGIN_OPTION --json --no-system
+    assert ($PAM_ORIGIN_OPTION =~ '^[^.]+[.][^.]+$') $"pam-origin: ($PAM_ORIGIN_OPTION) is not <module>.<option>"
+    let origin = ^nu --no-config-file $DOT set $PAM_ORIGIN_OPTION --json --no-system
     | from json
     | get modules.0.options
     | where key == ($PAM_ORIGIN_OPTION | split row "." | last)
     | first
     | get value
+    # pam compares it literally, and a login with a mapping for another origin falls back to the password
+    if $origin !~ '^\S+$' { error make {msg: $"yubikey: ($PAM_ORIGIN_OPTION) is ($origin | to nuon)"} }
+    $origin
 }
 
 # ykman reads the serial over FIDO HID; pcscd refuses a seatless session (ssh, install chain), so ccid can be false.
@@ -56,6 +62,9 @@ def card []: nothing -> record<present: bool, serial: string, ccid: bool> {
     let sn = $info.stdout? | default "" | lines | parse "Serial number: {sn}" | get --optional 0.sn | default "" | str trim
     if $info.exit_code != 0 or $sn == "" { return {present: false, serial: "", ccid: false} }
 
+    # it names the key's files
+    if $sn !~ '^\d+$' { error make {msg: $"yubikey: ykman gives the serial number ($sn)"} }
+
     {
         present: true
         serial: $sn
@@ -64,11 +73,16 @@ def card []: nothing -> record<present: bool, serial: string, ccid: bool> {
 }
 
 def recipient [identity: path]: nothing -> string {
-    open --raw $identity | lines | parse --regex '^#\s*Recipient: (?<r>.*)$' | get 0.r
+    let key = open --raw $identity | lines | parse --regex '^#\s*Recipient: (?<r>.*)$' | get --optional 0.r
+    if $key == null or $key !~ '^age1' { error make {msg: $"yubikey: ($identity) names no age recipient"} }
+    $key
 }
 
 # --foreground: a background group stops on the tty read; the cap only guards a stalled network.
 def with-touch [argv: list<string>]: nothing -> bool {
+    assert ($argv | is-not-empty) "with-touch: nothing to run"
+    assert ($"($TOUCH_ATTEMPT_S)sec" | into duration | $in < $TOUCH_WAIT) "with-touch: one attempt outlasts the whole wait"
+    assert ($TOUCH_FAST_MAX > 1) "with-touch: one quick failure would end the wait"
     let deadline = (date now) + $TOUCH_WAIT
     mut fast = 0
 
@@ -88,6 +102,9 @@ def with-touch [argv: list<string>]: nothing -> bool {
 
 # Decrypt the passphrase-protected ssh stub once before the touch loop, or ssh asks every attempt.
 def stub-decrypt [key_file: path]: nothing -> bool {
+    # the passphrase comes off in place, and the committed stub must keep its own
+    assert (($key_file | path dirname) != $KEY_DIR) $"stub-decrypt: ($key_file) is the committed stub"
+    assert ($key_file | path exists) $"stub-decrypt: no ($key_file)"
     let probe = do { ^ssh-keygen -y -P "" -f $key_file } | complete
     if $probe.exit_code == 0 { return true }
 
@@ -107,42 +124,57 @@ def stub-decrypt [key_file: path]: nothing -> bool {
 # a run is cut off, else /tmp.
 def with-key-file [body: closure]: nothing -> nothing {
     let key = mktemp --tmpdir-path ($env.XDG_RUNTIME_DIR? | default --empty /tmp)
+    assert ((ls --long $key | get 0.mode) == "rw-------") $"with-key-file: others could read ($key)"
     let failed = try { do $body $key; null } catch {|e| $e.msg }
 
     if ($key | path exists) { ^shred -u $key }
+    assert (not ($key | path exists)) $"with-key-file: the raw key is still in ($key)"
     if $failed != null { error make {msg: $failed} }
 }
 
 # Without a key, git-crypt unlocks with gpg.
 def crypt-unlock [key?: path]: nothing -> bool {
+    # git would climb from the empty submodule dir into this repo
+    assert (secrets-pulled) "crypt-unlock: configs/secrets is not checked out"
+    assert ($key == null or ($key | path exists)) $"crypt-unlock: no key file ($key)"
     let ok = (do { ^git -C $SECRETS crypt unlock ...([$key] | compact) } | complete).exit_code == 0
     if $ok { secrets-keys-chmod $SECRETS; secrets-issue-try-clear }
     $ok
 }
 
 def secrets-pulled []: nothing -> bool {
+    assert ($WITNESS | str starts-with $"($SECRETS)/") $"secrets-pulled: ($WITNESS) says nothing about ($SECRETS)"
     $SECRETS | path join .git | path exists
 }
 
 def fingerprint []: nothing -> string {
     let profile = profile-load
     if ($profile.gpg_fingerprint | is-empty) { error make {msg: $"yubikey: no gpg_fingerprint in ($profile.file)"} }
+    # gpg takes anything shorter as a search
+    if $profile.gpg_fingerprint !~ '^[0-9A-F]{40}$' {
+        error make {msg: $"yubikey: gpg_fingerprint ($profile.gpg_fingerprint) in ($profile.file) is not a full fingerprint"}
+    }
     $profile.gpg_fingerprint
 }
 
 # Reseals the git-crypt key to every enrolled key's age recipient plus recipients.txt.
 export def yubikey-seal []: nothing -> nothing {
+    if not (secrets-pulled) { error make {msg: "yubikey: configs/secrets is not pulled, there is no key to seal"} }
     let identities = glob ($KEY_DIR | path join "age-*.identity") | each { [-r (recipient $in)] } | flatten
     let file = $OWNER_DIR | path join recipients.txt
     let listed = ($file | path exists) and (open --raw $file | lines | any { $in !~ '^\s*(#|$)' })
     let recipients = $identities ++ (if $listed { [-R $file] } else { [] })
 
+    # age reads a secret key there as an error, after git-crypt's key is already on disk
+    if $listed and (open --raw $file | str contains "AGE-SECRET-KEY-") { error make {msg: $"yubikey: ($file) holds a secret key"} }
     if ($recipients | is-empty) {
         error make {msg: $"yubikey: no age identity in ($KEY_DIR) or recipients.txt entry in ($OWNER_DIR) to seal for"}
     }
 
     with-key-file {|key|
         ^git -C $SECRETS crypt export-key $key
+        # the sealed copy is the only one left once the last clone is gone
+        if (ls $key | get 0.size) == 0B { error make {msg: "yubikey: git-crypt exported an empty key, the sealed one stays"} }
         ^age -e ...$recipients -o $SEALED_KEY $key
     }
 }
@@ -152,6 +184,7 @@ def card-has-pgp []: nothing -> bool {
 }
 
 def pgp-to-card []: nothing -> nothing {
+    if not (secret-is-plaintext $WITNESS) { error make {msg: "yubikey: the pgp key is locked, nothing to move onto the card"} }
     tmp-dir-run {|home|
         "disable-ccid\npcsc-shared\n" | save ($home | path join scdaemon.conf)
 
@@ -167,6 +200,7 @@ def pgp-to-card []: nothing -> nothing {
 }
 
 def init-step [step: string, sn: string]: nothing -> nothing {
+    assert ($sn =~ '^\d+$') $"init-step: ($sn | to nuon) is no serial number"
     match $step {
         pins => {
             if (^ykman fido info | lines | any { $in =~ '^PIN:.*Not set' }) {
@@ -215,6 +249,7 @@ def init-step [step: string, sn: string]: nothing -> nothing {
             let user = $env.USER
             let origin = pam-origin
             let line = ^pamu2fcfg -o $origin -i $origin -u $user | str trim
+            if not ($line | str starts-with $"($user):") { error make {msg: $"yubikey: pamu2fcfg gave no mapping for ($user)"} }
             let file = $OWNER_DIR | path join u2f_keys
 
             if ($file | path exists) {
@@ -255,6 +290,9 @@ export def yubikey-init [...steps: string]: nothing -> nothing {
     if not $card.ccid { error make {msg: "yubikey: pcscd refuses this session, enroll from a local login"} }
     if not (secret-is-plaintext $WITNESS) { error make {msg: "yubikey: secrets are locked, unlock them first"} }
 
+    let unknown = $steps | where $it not-in $INIT_STEPS
+    if ($unknown | is-not-empty) { error make {msg: $"yubikey: no init step ($unknown | str join ' '), only ($INIT_STEPS | str join ' ')"} }
+
     let sn = $card.serial
     for step in (if ($steps | is-empty) { $INIT_STEPS } else { $steps }) { init-step $step $sn }
 
@@ -266,6 +304,7 @@ export def yubikey-init [...steps: string]: nothing -> nothing {
 
 # Without a YubiKey (WSL): gh credentials, else the account's ssh key; never an https prompt.
 def secrets-pull-with-account []: nothing -> nothing {
+    assert equal ($REPO | path join ($SECRETS_PULL | last)) $SECRETS "secrets-pull-with-account: pulls another submodule"
     let pull = {|config: list<string>|
         (do { with-env {GIT_TERMINAL_PROMPT: "0"} { ^git -C $REPO ...$config ...$SECRETS_PULL } }
             | complete).exit_code == 0
@@ -285,6 +324,7 @@ def unlock-identity [identity: path]: nothing -> nothing {
     if not ($identity | path exists) { error make {msg: $"yubikey: no identity file '($identity)'"} }
     if not ($SEALED_KEY | path exists) { error make {msg: $"yubikey: no sealed key ($SEALED_KEY)"} }
     if not (secrets-pulled) { secrets-pull-with-account }
+    if not (secrets-pulled) { error make {msg: "yubikey: the pull left configs/secrets empty"} }
 
     if (secret-is-plaintext $WITNESS) {
         print "yubikey: secrets already unlocked"
@@ -298,6 +338,7 @@ def unlock-identity [identity: path]: nothing -> nothing {
 
         if not (crypt-unlock $key) { error make {msg: "yubikey: git-crypt unlock failed"} }
     }
+    if not (secret-is-plaintext $WITNESS) { error make {msg: "yubikey: unlocked, yet the secrets still read as locked"} }
 }
 
 # Unlocks configs/secrets/ with a yubikey touch (gpg when no key is present), or with the age identity --identity.
@@ -324,6 +365,7 @@ export def yubikey-unlock [--identity: path]: nothing -> nothing {
         return
     }
 
+    assert ($card.serial != "") "yubikey-unlock: a present key without a serial number"
     let sn = $card.serial
     let stub = $KEY_DIR | path join $"ssh-($sn)"
     let identity = $KEY_DIR | path join $"age-($sn).identity"
@@ -376,5 +418,8 @@ export def yubikey-unlock [--identity: path]: nothing -> nothing {
 
 export def yubikey-lock []: nothing -> nothing {
     if (unwanted) { return }
+    # git would climb from the empty submodule dir into this repo
+    if not (secrets-pulled) { error make {msg: "yubikey: configs/secrets is not pulled, there is nothing to lock"} }
     ^git -C $SECRETS crypt lock
+    if (secret-is-plaintext $WITNESS) { error make {msg: "yubikey: git-crypt left the secrets in plaintext"} }
 }

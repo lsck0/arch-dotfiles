@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {
@@ -47,6 +48,9 @@ const NIETZSCHIAN_COMMIT = "b71b3c7f00652159d689fdcaa2ebc06bb6aeca55" # v0.5.2, 
 const NIETZSCHIAN_FROZEN = "2026-10-28"
 
 export def system [cfg: record] {
+    let hook = open --raw config/rr-unit-mode.hook
+    assert ($hook | str contains $"chmod 644 ($RR_UNIT)") $"debugging: the pacman hook fixes another unit than ($RR_UNIT)"
+    assert equal ($RR_UNIT | path parse | get stem) zen_workaround "debugging: the unit made plain is not the one enabled"
     let cpu = open /proc/cpuinfo | lines | where $it =~ '^(vendor_id|cpu family)' | first 2 | parse "{key}\t: {value}"
         | transpose --header-row --as-record
     let zen = $cpu.vendor_id? == "AuthenticAMD" and ($cpu."cpu family"? | default "0" | into int) >= $ZEN_FAMILY_MIN
@@ -64,6 +68,8 @@ export def link [cfg: record] {
     let user = xdg config raddbg default.raddbg_user
     let scale = xwayland-scale-for $cfg
     let font = $cfg.raddbg_font_px * $scale | math round | into string
+    assert ($scale >= 1) $"debugging: an X11 scale of ($scale) shrinks raddbg and renderdoc"
+    assert ($NIETZSCHIAN_COMMIT =~ '^[0-9a-f]{40}$') $"debugging: ($NIETZSCHIAN_COMMIT) pins no commit"
 
     [
         (file-copy config/gdbinit (xdg config gdb gdbinit))
@@ -90,6 +96,11 @@ export def link [cfg: record] {
 
 # Sets every window's font size in the user file raddbg keeps.
 export def raddbg-font [size: string]: nothing -> nothing {
+    # raddbg drops a user file it cannot parse, with every setting in it
+    assert ($size =~ '^\d+$') $"debugging: raddbg takes whole font sizes, not ($size)"
     let user = xdg config raddbg default.raddbg_user
-    open --raw $user | str replace --all --regex '(?m)^(\s*font_size:)\s*\d+' $"${1} ($size)" | save --force $user
+    let before = open --raw $user
+    let after = $before | str replace --all --regex '(?m)^(\s*font_size:)\s*\d+' $"${1} ($size)"
+    assert equal ($after | lines | length) ($before | lines | length) "debugging: setting the font size changed raddbg's other lines"
+    $after | save --force $user
 }

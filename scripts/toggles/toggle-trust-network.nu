@@ -1,18 +1,21 @@
 #!/usr/bin/env -S nu --no-config-file
 # Trusts the default route's gateway mac (no lockdown, no homelab wiring); a secret: a mac is all a rogue AP needs.
 
+use std/assert
 use lib.nu [DOT switch-run trusted-links option-value failure-raise]
 use ../lib/secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use ../lib/profile.nu [profile-has]
 use ../lib/state.nu [EXIT_PENDING file-lines save-atomic]
 # the links 70-home-network decided home; trusted too, but by home_gateways, which this switch does not change
-use ../lib/network.nu [HOME_NETWORK]
+use ../lib/network.nu [HOME_NETWORK TRUSTED_NETWORK]
 
 const WITNESS = path self ../.. | path join $OWNER_WITNESS
 const SECRET = path self ../../configs/secrets/keys/trusted-gateways
 const MODULE = "base/networkmanager"
 const KEY = "trusted_gateways"
 const OPTION = $"($MODULE).($KEY)"
+const MAC = '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+const SECRET_MODE = "600"
 
 # The physical link of the default route and its gateway's mac, null without one.
 def uplink []: nothing -> any {
@@ -27,21 +30,34 @@ def uplink []: nothing -> any {
     {dev: $route.dev, mac: ($mac | str lowercase)}
 }
 
-def secrets-unlocked []: nothing -> bool { secret-is-plaintext $WITNESS }
+def secrets-unlocked []: nothing -> bool {
+    assert ($WITNESS | str contains "/configs/secrets/") $"secrets-unlocked: ($WITNESS) is readable on every checkout"
+    assert ($WITNESS != $SECRET) "secrets-unlocked: a list not written yet would read as locked"
+    secret-is-plaintext $WITNESS
+}
 
 def option-listed []: nothing -> list<string> { option-value $MODULE $KEY | str lowercase }
 
 # Locked, the file is git-crypt's blob: nothing readable.
 def secret-listed []: nothing -> list<string> {
+    assert ($SECRET | str contains "/configs/secrets/keys/") $"secret-listed: git-crypt does not lock ($SECRET)"
     if not (secret-is-plaintext $SECRET) { return [] }
-    open --raw $SECRET | lines | where $it =~ '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' | str lowercase
+    open --raw $SECRET | lines | str lowercase | where $it =~ $MAC
 }
 
 # option: option-listed, read once per flip (each read is a whole dot set)
-def listed [option: list<string>]: nothing -> list<string> { (secret-listed) ++ $option | uniq }
+def listed [option: list<string>]: nothing -> list<string> {
+    let secret = secret-listed
+    let gateways = $secret ++ $option | uniq
+    assert ($secret | all { $in in $gateways }) "listed: a secret gateway would be dropped by the next store"
+    assert ($option | all { $in in $gateways }) "listed: a gateway of the option would be dropped by the next store"
+    $gateways
+}
 
 # A pending system part is no failure: the network follows on the next system apply, as the toast ({said}) says.
 def settled [run: record]: nothing -> any {
+    assert ($EXIT_PENDING != 0) "settled: every run would read as pending"
+    assert ("exit_code" in $run) "settled: dot was not run through complete"
     if $run.exit_code == $EXIT_PENDING {
         {said: "Saved; the network changes with the next dot apply --system"}
     } else {
@@ -51,12 +67,17 @@ def settled [run: record]: nothing -> any {
 
 # Unlocked, the secret takes the whole list and the option is emptied of what it held; locked, the option does.
 def store [gateways: list<string>, option: list<string>]: nothing -> any {
+    # a gateway that is no mac would be stored and never read back
+    if not ($gateways | all { $in =~ $MAC }) { error make {msg: $"no mac among the gateways: ($gateways | str join ', ')"} }
+    assert (($gateways | uniq | length) == ($gateways | length)) "store: a gateway twice, taking it back would leave one"
+    assert ($OPTION =~ '^[^/]+/[^/.]+\.[^.]+$') $"store: dot set takes no ($OPTION)"
     if not (secrets-unlocked) {
         return (settled (^nu --no-config-file $DOT set --machine $OPTION ($gateways | to nuon) | complete))
     }
 
     # emptied, never deleted (root keeps a secret it is not sent); renamed in, so a concurrent apply never packs half
-    $gateways | each { $"($in)\n" } | str join | save-atomic $SECRET --mode 600
+    $gateways | each { $"($in)\n" } | str join | save-atomic $SECRET --mode $SECRET_MODE
+    assert ((secret-listed) == $gateways) "store: the secret does not hold the list, the option keeps its copy"
 
     if ($option | is-not-empty) {
         settled (^nu --no-config-file $DOT set --machine $OPTION "[]" | complete)
@@ -74,6 +95,9 @@ def link []: nothing -> record {
 
 # Trusted network: get [--json] prints the state, on, off or toggle switches it, a bare call toggles.
 def main [action: string = "toggle", --json] {
+    assert ($HOME_NETWORK != $TRUSTED_NETWORK) $"trust: every trusted link in ($HOME_NETWORK) would read as home"
+    assert ($HOME_NETWORK | str starts-with "/run/") $"trust: ($HOME_NETWORK) would name last boot's links"
+
     switch-run {
         label: "Trusted network"
         # home is not this switch's to take back: hidden there, not on with an off that fails
@@ -87,7 +111,8 @@ def main [action: string = "toggle", --json] {
                 error make {msg: "configs/secrets is locked: unlock it to trust this network"}
             }
             let option = option-listed
-            store (listed $option | append $link.mac | uniq) $option | default {said: $"Trusted ($link.dev), gateway ($link.mac)"}
+            let gateways = listed $option | append $link.mac | uniq
+            store $gateways $option | default {said: $"Trusted ($link.dev), gateway ($link.mac)"}
         }
         off: {||
             let option = option-listed
@@ -100,7 +125,9 @@ def main [action: string = "toggle", --json] {
                     "configs/secrets is locked: unlock it to change the trusted list"
                 })}
             }
-            store ($gateways | where $it != $mac) $option
+            let kept = $gateways | where $it != $mac
+            assert (($kept | length) == ($gateways | length) - 1) $"trust: forgetting ($mac) drops ($gateways | length) to ($kept | length)"
+            store $kept $option
         }
     } $action --json=$json
 }

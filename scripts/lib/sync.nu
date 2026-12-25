@@ -1,5 +1,6 @@
 # The git half of dot sync: verified pull, regenerated files, signed generation commit, push with retry.
 
+use std/assert
 use log.nu *
 use secrets.nu [secret-is-plaintext secret-bytes-locked secrets-keys-chmod secrets-wanted OWNER_WITNESS]
 use state.nu [dir-create state-dir]
@@ -15,9 +16,13 @@ const PUSH_REJECTED = "! [rejected]"
 const PUSH_BACKOFF = 2sec
 const SECRETS_GITLINK = "configs/secrets"
 const LUKS_HEADER_MAX_AGE_DAYS = 90
+const FINGERPRINT = '^[0-9A-F]{40}$'
+const COMMIT_SHA = '^[0-9a-f]{40}$'
+const GENERATION_SUBJECT = '^Generation: \d+$'
 
 # Fails unless HEAD is on master: a detached HEAD would commit off it and the push would fail.
 export def sync-branch-check [repo: path]: nothing -> nothing {
+    assert ($repo | path join .git | path exists) $"sync-branch-check: ($repo) is no checkout, git would answer for one around it"
     if (try { ^git -C $repo symbolic-ref -q --short HEAD | str trim } catch { "" }) != $BRANCH {
         error make {msg: $"HEAD is not on ($BRANCH), go back with: git switch ($BRANCH)"}
     }
@@ -27,6 +32,7 @@ export def sync-branch-check [repo: path]: nothing -> nothing {
 def origin-verified [repo: path]: nothing -> nothing {
     let rev = $"origin/($BRANCH)"
     let key = $repo | path join (bootstrap-const $repo SIGNING_KEY_FILE)
+    assert ($key | path exists) $"origin-verified: no ($key), every commit would count as unsigned"
 
     if (signature-signer $key [git -C $repo verify-commit --raw $rev]) != (fingerprint $repo) {
         error make {msg: $"($rev) is not signed by (fingerprint $repo), nothing merged: check git -C ($repo) log ($rev)"}
@@ -43,7 +49,10 @@ export def sync-pull [repo: path]: nothing -> nothing {
 
 # The secrets revision rev's tree records, null without one.
 def secrets-recorded [repo: path, rev: string]: nothing -> any {
-    ^git -C $repo ls-tree $rev $SECRETS_GITLINK | parse --regex '^\S+ commit (?<sha>[0-9a-f]+)' | get --optional 0.sha
+    assert not ($rev | str starts-with "-") $"secrets-recorded: ($rev) is an option to git, no revision"
+    let named = ^git -C $repo ls-tree $rev $SECRETS_GITLINK | parse --regex '^\S+ commit (?<sha>[0-9a-f]+)' | get --optional 0.sha
+    assert ($named == null or $named =~ $COMMIT_SHA) $"secrets-recorded: ($rev) names ($named), no commit"
+    $named
 }
 
 def secrets-follow [repo: path]: nothing -> nothing {
@@ -85,16 +94,23 @@ def secrets-follow-recorded [repo: path, secrets: path]: nothing -> nothing {
             error make {msg: $"secrets: ($current) and the pulled ($recorded) changed the same file, merge them in ($secrets)"}
         }
 
+        assert (succeeds git -C $secrets merge-base --is-ancestor $recorded HEAD) $"secrets: rebased, yet ($recorded) is not below HEAD"
         return
     }
 
     try { ^git -C $secrets checkout --quiet $recorded } catch {
         error make {msg: $"secrets: local edits conflict with the pulled revision ($recorded), commit or move them in ($secrets)"}
+
+        let landed = ^git -C $secrets rev-parse HEAD | str trim
+        assert equal $landed $recorded $"secrets: checked out ($landed), the pulled generation names ($recorded)"
     }
 }
 
 def fingerprint [repo: path]: nothing -> string {
-    bootstrap-const $repo SIGNING_KEY_FINGERPRINT $FINGERPRINT_VALUE
+    let pinned = bootstrap-const $repo SIGNING_KEY_FINGERPRINT $FINGERPRINT_VALUE
+    # signature-signer answers "" for a commit it cannot verify
+    assert ($pinned =~ $FINGERPRINT) $"fingerprint: ($pinned) is no full fingerprint, an unsigned commit could match it"
+    $pinned
 }
 
 # Whether gpg holds the secret key bootstrap.sh's SIGNING_KEY_FINGERPRINT names.
@@ -104,6 +120,8 @@ export def sync-can-sign [repo: path]: nothing -> bool {
 
 # The changed secrets files a commit would store unencrypted: all but keys/, state/, git-crypt's own and module files.
 export def secrets-stray [changed: list<string>, modules: list<string>]: nothing -> list<string> {
+    assert ($changed | all { not ($in | str starts-with "/") }) "secrets-stray: an absolute path, its first part is no dir of the secrets"
+    assert ($modules | all { not ($in | str contains "/") }) $"secrets-stray: a module of ($modules | str join ' ') is no top dir"
     $changed | where {|f|
         let parts = $f | path split
         let module = ($parts | length) > 1 and $parts.0 in $modules
@@ -113,15 +131,20 @@ export def secrets-stray [changed: list<string>, modules: list<string>]: nothing
 
 # The files a commit of the secrets checkout would add or change: staged, unstaged and untracked, deletions left out.
 export def secrets-changed [secrets: path]: nothing -> list<string> {
-    ^git -C $secrets status --porcelain -z --untracked-files=all --no-renames | split row (char nul)
-    | where ($it | str length) > 3 | each { str substring 3.. }
+    let entries = ^git -C $secrets status --porcelain -z --untracked-files=all --no-renames | split row (char nul)
+    | where ($it | str length) > 3
+    # cut at the wrong column, a file's name would not exist and pass as unchanged
+    assert ($entries | all {|e| ($e | str substring 2..2) == " " }) "secrets-changed: git status answers in another shape"
+    $entries | each { str substring 3.. }
     | where {|f| $secrets | path join $f | path exists }
 }
 
 # The staged files under keys/ git-crypt did not encrypt, as when .gitattributes lost its filter line.
 export def secrets-staged-clear [secrets: path]: nothing -> list<string> {
-    ^git -C $secrets diff --cached --name-only -z --no-renames --diff-filter=d -- keys | split row (char nul)
-    | where {|f| $f != "" and not (^git -C $secrets cat-file blob $":($f)" | into binary | secret-bytes-locked) }
+    let staged = ^git -C $secrets diff --cached --name-only -z --no-renames --diff-filter=d -- keys | split row (char nul)
+    | where $it != ""
+    assert ($staged | all { str starts-with "keys/" }) "secrets-staged-clear: a file outside keys/, which git-crypt leaves alone"
+    $staged | where {|f| not (^git -C $secrets cat-file blob $":($f)" | into binary | secret-bytes-locked) }
 }
 
 def secrets-plaintext-guard [secrets: path]: nothing -> nothing {
@@ -137,6 +160,9 @@ def secrets-plaintext-guard [secrets: path]: nothing -> nothing {
 
 # Commits the submodule's changes; gitleaks reads its plaintext with the repo's config, which skips keys/.
 def secrets-commit [secrets: path, gitleaks_config: path, --no-verify]: nothing -> nothing {
+    # without its own .git, git -C would add and commit in this repo around it
+    assert ($secrets | path join .git | path exists) $"secrets-commit: ($secrets) is no checkout of its own"
+    assert ($gitleaks_config | path exists) $"secrets-commit: no ($gitleaks_config), gitleaks would go by its defaults"
     if (^git -C $secrets status --porcelain | str trim | is-empty) { return }
     secrets-plaintext-guard $secrets
     ^git -C $secrets add -A
@@ -157,10 +183,12 @@ def secrets-commit [secrets: path, gitleaks_config: path, --no-verify]: nothing 
     }
 
     ^git -C $secrets commit -m "chore(sync): back up live app state"
+    assert (succeeds git -C $secrets diff --cached --quiet) "secrets-commit: something is still staged, the generation would name a backup without it"
 }
 
 # The secrets revision a signed generation names, fetched; never origin's head, whose unsigned commits would reach root.
 def secrets-named [repo: path, secrets: path]: nothing -> string {
+    assert ($secrets | path join .git | path exists) $"secrets-named: ($secrets) is no checkout, git would answer for the repo around it"
     origin-verified $repo
     let named = secrets-recorded $repo $"origin/($BRANCH)"
     if $named == null { error make {msg: $"secrets: origin/($BRANCH) records no ($SECRETS_GITLINK)"} }
@@ -181,6 +209,8 @@ def push-error [stderr: string]: nothing -> string {
 
 # Whether origin took the push, or with --dry-run would; a rejected one is false, any other failure raises as what.
 def --wrapped push-accepted [what: string, dir: path, ...args: string]: nothing -> bool {
+    let forced = $args | where {|a| $a in [--force -f --mirror --delete] or ($a | str starts-with "+") or ($a | str starts-with "--force") }
+    assert ($forced | is-empty) $"($what): ($forced | str join ' ') would rewrite what other machines pulled"
     let push = ^git -C $dir push ...$args | complete
     if $push.exit_code == 0 { return true }
     if not ($push.stderr | str contains $PUSH_REJECTED) { error make {msg: $"($what): (push-error $push.stderr)"} }
@@ -189,6 +219,7 @@ def --wrapped push-accepted [what: string, dir: path, ...args: string]: nothing 
 
 # push-accepted for the generation, a failure other than a reject tried again before it raises.
 def generation-push [repo: path]: nothing -> bool {
+    assert ($PUSH_TRIES >= 1) "generation-push: no tries, it would never push"
     for attempt in 1..$PUSH_TRIES {
         let accepted = try { push-accepted "push failed, nothing rewound" $repo --no-recurse-submodules } catch {|e|
             if $attempt == $PUSH_TRIES { error make {msg: $e.msg} }
@@ -205,7 +236,11 @@ def generation-push [repo: path]: nothing -> bool {
 # Pushes the secrets checkout: false when origin's signed generation names commits it lacks (secrets-catch-up adopts
 # them), an error when origin holds commits no signed generation names.
 export def secrets-push [repo: path, secrets: path]: nothing -> bool {
-    if (push-accepted "secrets: push failed" $secrets origin $"HEAD:($BRANCH)") { return true }
+    if (push-accepted "secrets: push failed" $secrets origin $"HEAD:($BRANCH)") {
+        assert (succeeds git -C $secrets merge-base --is-ancestor HEAD $"origin/($BRANCH)") "secrets-push: accepted, yet origin lacks the commit"
+        return true
+    }
+
     origin-fetch $repo
     let named = secrets-named $repo $secrets
     # nothing of its own to push
@@ -226,7 +261,11 @@ export def secrets-catch-up [repo: path, secrets: path]: nothing -> nothing {
     if (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) { return }
 
     if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) {
-        if (succeeds git -C $secrets merge --ff-only --quiet $named) { return }
+        if (succeeds git -C $secrets merge --ff-only --quiet $named) {
+            assert (succeeds git -C $secrets diff --quiet $named HEAD) $"secrets-catch-up: fast-forwarded to something else than ($named)"
+            return
+        }
+
         error make {msg: ($"secrets: local edits in ($secrets) conflict with origin's ($named), nothing committed; "
             + "reconcile them, then dot sync again")}
     }
@@ -235,6 +274,8 @@ export def secrets-catch-up [repo: path, secrets: path]: nothing -> nothing {
         ^git -C $secrets rebase --abort | complete | ignore
         error make {msg: $"secrets: this machine's backup and origin's ($named) changed the same file, resolve it in ($secrets)"}
     }
+
+    assert (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) $"secrets-catch-up: rebased, yet ($named) is not below HEAD"
 }
 
 # Commits secrets and the signed generation and publishes both; --no-verify skips dot test check and both gitleaks runs.
@@ -269,6 +310,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
         if ($broken | is-not-empty) { error make {msg: $"does not parse, nothing committed: ($broken | str join ' ')"} }
 
         if not $no_verify {
+        assert ($repo | path join .gitleaks.toml | path exists) $"sync-commit: ($repo) has no .gitleaks.toml, gitleaks would go by its defaults"
             try {
                 ^nu --no-config-file ($repo | path join scripts dot.nu) test check
             } catch {
@@ -289,6 +331,7 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
 # anew. The secrets go out only under a signature and once origin would take the generation: another machine cannot
 # adopt a secrets commit no signed generation names, so an unanswered YubiKey here would stop its sync.
 export def generation-publish [repo: path, fpr: string, --changed, --secrets-backed-up]: nothing -> nothing {
+    assert ($fpr =~ $FINGERPRINT) $"generation-publish: ($fpr) is no full fingerprint"
     let secrets = $repo | path join $SECRETS_GITLINK
     if not $changed { head-signed-check $repo $fpr }
     mut tries = 0
@@ -298,15 +341,23 @@ export def generation-publish [repo: path, fpr: string, --changed, --secrets-bac
 
         let ready = try {
             let accepted = push-accepted "push failed, nothing committed" $repo --dry-run --no-recurse-submodules
-            $accepted and (not $secrets_backed_up or (secrets-push $repo $secrets))
+            let published = $accepted and (not $secrets_backed_up or (secrets-push $repo $secrets))
+
+            if $published and $secrets_backed_up {
+                let named = secrets-recorded $repo HEAD
+                let held = ^git -C $secrets rev-parse HEAD | str trim
+                assert equal $named $held $"generation-publish: the generation names the secrets at ($named), pushed are ($held)"
+            }
+
+            $published
         } catch {|e|
             # left committed, it would name a secrets revision origin lacks
-            if $changed { ^git -C $repo reset --soft HEAD~1 }
+            if $changed { generation-rewind $repo }
             error make {msg: $e.msg}
         }
 
         if $ready and (generation-push $repo) { return }
-        if $changed { ^git -C $repo reset --soft HEAD~1 }
+        if $changed { generation-rewind $repo }
         $tries += 1
         if $tries > $PUSH_TRIES { error make {msg: $"push still rejected after ($PUSH_TRIES) retries"} }
         origin-fetch $repo
@@ -325,11 +376,27 @@ export def generation-publish [repo: path, fpr: string, --changed, --secrets-bac
         if $stashed and not (succeeds git -C $repo stash pop --quiet) {
             error make {msg: ("the stashed changes conflict with origin's generation; "
                 + $"they stay in `git -C ($repo) stash list`, resolve them, then dot sync again")}
+
+                assert equal (stash-top $repo) $stash_before "generation-publish: the stash popped is not the one this run pushed"
         }
 
         generated-refresh $repo
         tree-stage $repo --secrets-backed-up=$secrets_backed_up
+        if $changed and (succeeds git -C $repo diff --cached --quiet) {
+            log-info "sync: origin's generation already holds these changes, no new one"
+            return
+        }
     }
+}
+
+# Takes back the generation this run committed, its changes staged again.
+def generation-rewind [repo: path]: nothing -> nothing {
+    let subject = ^git -C $repo log -1 --format=%s | str trim
+    let ahead = ^git -C $repo rev-list --count $"origin/($BRANCH)..HEAD" | into int
+    assert ($subject =~ $GENERATION_SUBJECT) $"generation-rewind: HEAD is '($subject)', no generation of dot sync"
+    assert ($ahead > 0) "generation-rewind: origin has this commit, taking it back would fork from it"
+    ^git -C $repo reset --soft HEAD~1
+    assert not (succeeds git -C $repo diff --cached --quiet) "generation-rewind: the changes of the generation are not staged again"
 }
 
 # Stages the whole tree. Only a run that backs the secrets up pushes them: any other leaves the gitlink where HEAD has
@@ -338,16 +405,20 @@ export def tree-stage [repo: path, --secrets-backed-up]: nothing -> nothing {
     ^git -C $repo add .
     if $secrets_backed_up or (succeeds git -C $repo diff --cached --quiet -- $SECRETS_GITLINK) { return }
     ^git -C $repo reset --quiet -- $SECRETS_GITLINK
+    assert (succeeds git -C $repo diff --cached --quiet -- $SECRETS_GITLINK) "tree-stage: the generation would name secrets that stay on this machine"
     log-warn "sync: the secrets are locked, so their new commits stay on this machine until a dot sync with them unlocked"
 }
 
 def stash-top [repo: path]: nothing -> string {
-    ^git -C $repo rev-parse --quiet --verify refs/stash | complete | get stdout | str trim
+    let top = ^git -C $repo rev-parse --quiet --verify refs/stash | complete | get stdout | str trim
+    assert ($top == "" or $top =~ $COMMIT_SHA) $"stash-top: ($top) is no commit"
+    $top
 }
 
 # dot internal gen on the tree about to be staged, after any catch-up merge, so no generation carries a stale file.
 def generated-refresh [repo: path]: nothing -> nothing {
     let internal = $repo | path join scripts lib internal.nu
+    assert ($internal | path exists) $"generated-refresh: no ($internal) in the merged tree"
     let run = ^nu --no-config-file $internal gen | complete
 
     if $run.exit_code != 0 { error make {msg: $"dot internal gen failed, nothing committed: ($run.stdout + $run.stderr | str trim)"} }
@@ -358,11 +429,18 @@ def generated-refresh [repo: path]: nothing -> nothing {
 
 # Signs and commits the next generation; false when no signature was given, the person's choice to push later.
 export def generation-commit [repo: path, fpr: string]: nothing -> bool {
+    assert not (succeeds git -C $repo diff --cached --quiet) "generation-commit: nothing is staged, the refusal would read as a missing signature"
+    assert ($fpr =~ $FINGERPRINT) $"generation-commit: '($fpr)' is no full fingerprint, gpg could pick another key by it"
     let last = ^git -C $repo log --format=%s | parse --regex '(?m)^Generation: (?<n>\d+)' | get --optional 0.n | default "0" | into int
     let run = ^git -C $repo -c gpg.format=openpgp commit $"-S($fpr)" -m $"Generation: ($last + 1)" | complete
 
     print --raw $run.stdout
-    if $run.exit_code == 0 { return true }
+    if $run.exit_code == 0 {
+        let subject = ^git -C $repo log -1 --format=%s | str trim
+        assert equal $subject $"Generation: ($last + 1)" $"generation-commit: HEAD is '($subject)', the next run would count on from it"
+        return true
+    }
+
     let why = $run.stderr | lines | where $it =~ '^gpg: ' | uniq | str join " / "
         | default --empty ($run.stderr | str trim | lines | last 2 | str join " / ")
     log-warn ($"sync: Generation ($last + 1) not signed \(($why)\): applied, but nothing committed or pushed; "
@@ -371,7 +449,9 @@ export def generation-commit [repo: path, fpr: string]: nothing -> bool {
 }
 
 def luks-header-path [repo: path]: nothing -> path {
-    $repo | path join configs secrets keys (luks-header-name)
+    let keys = $repo | path join configs secrets keys
+    assert ($keys | path exists) $"luks-header-path: no ($keys), the header would be stored where nothing encrypts it"
+    $keys | path join (luks-header-name)
 }
 
 def luks-header-checked-stamp []: nothing -> path {
@@ -392,10 +472,12 @@ export def luks-header-sync [repo: path]: nothing -> nothing {
     if (luks-root-partition) == null { return }
     if $env.DOT_SYSTEM? == "skip" { return }
     if not (secret-is-plaintext ($repo | path join $OWNER_WITNESS)) { return }
+    let backup = $repo | path join configs base boot luks scripts header-backup.nu
+    assert ($backup | path exists) $"luks-header-sync: no ($backup), a lost header would have no copy"
 
     try {
         if not (luks-header-due (luks-header-path $repo)) { return }
-        ^nu --no-config-file ($repo | path join configs base boot luks scripts header-backup.nu)
+        ^nu --no-config-file $backup
         let stamp = luks-header-checked-stamp
         dir-create ($stamp | path dirname)
         (date now | format date "%s") | save --force $stamp
@@ -413,6 +495,7 @@ def sync-diverged [repo: path]: nothing -> string {
 
 # The way out of a diverged branch; a rebase signs nothing by itself, and an unsigned head stops every machine's sync.
 def rebase-command [repo: path]: nothing -> string {
+    assert ($repo | str starts-with "/") $"rebase-command: ($repo) is not absolute, the command is typed in another dir"
     $"git -C ($repo) pull --rebase --autostash --gpg-sign=(fingerprint $repo)"
 }
 
@@ -430,10 +513,12 @@ def head-signed-check [repo: path, fpr: string]: nothing -> nothing {
 }
 
 def origin-merge [repo: path, diverged: string]: nothing -> nothing {
+    assert ($diverged | is-not-empty) "origin-merge: a refusal without its reason"
     # a refused run leaves the gitlink staged, and an autostash of it conflicts with the one origin's generation moved;
     # secrets-follow reads the checkout, and tree-stage stages it anew
     ^git -C $repo reset --quiet -- $SECRETS_GITLINK
     try { ^git -C $repo merge --ff-only --autostash $"origin/($BRANCH)" } catch { error make {msg: $diverged} }
+    assert (succeeds git -C $repo merge-base --is-ancestor $"origin/($BRANCH)" HEAD) "origin-merge: merged, yet origin's head is not in HEAD"
 
     # a conflicting autostash pop still exits 0 and leaves markers that `git add .` would commit
     let conflicted = ^git -C $repo diff --name-only --diff-filter=U | lines

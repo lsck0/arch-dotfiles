@@ -2,6 +2,7 @@ use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use scripts/pairing.nu [pairing-read]
 use proc.nu [succeeds wait-until]
+use std/assert
 
 export const meta = {
     backup: {secrets: true}
@@ -42,24 +43,34 @@ const GUI_LOGIN_OK = 200..299
 const GUI_LOGIN_TIMEOUT = 5sec
 
 def secret-dir []: nothing -> path {
-    secret-path keys syncthing (sys host | get hostname)
+    let dir = secret-path keys syncthing (sys host | get hostname)
+    assert ($dir | str contains /configs/secrets/keys/) $"syncthing: ($dir) is not encrypted, key.pem would be public"
+    # two machines on one identity knock each other off the network
+    assert (($dir | path basename) != syncthing) "syncthing: every machine would share one identity"
+    $dir
 }
 
 def gui-secret []: nothing -> path {
-    secret-path keys syncthing gui-password
+    let file = secret-path keys syncthing gui-password
+    assert (($file | path basename) not-in $IDENTITY.file) $"syncthing: ($file) is part of the identity"
+    $file
 }
 
 def --wrapped st [...args]: nothing -> string {
+    # argv is any local user's to read: gui-login sends the password on stdin
+    assert ("password" not-in $args) "st: a password on the command line"
     ^syncthing cli ...$args | str trim
 }
 
 def api-wait []: nothing -> nothing {
+    assert ($API_POLL < $API_WAIT) "syncthing: the api would be asked once"
     if not (wait-until $API_WAIT $API_POLL { succeeds syncthing cli show system }) {
         error make {msg: $"syncthing: the api did not answer in ($API_WAIT), settings not applied"}
     }
 }
 
 def stignore-file []: nothing -> path {
+    assert ($STIGNORE_LINES | all { ($in | str trim) == $in }) "syncthing: a line that never equals the one read back"
     $nu.home-dir | path join sync .stignore
 }
 
@@ -69,26 +80,40 @@ def stignore-lines []: nothing -> list<string> {
 
 # The lab names a device by its hostname's last word: luca-pc is pc.
 def lab-device []: nothing -> string {
-    sys host | get hostname | split row "-" | last
+    let device = sys host | get hostname | split row "-" | last
+    assert ($device != "") "syncthing: a hostname ending in a dash names no device of the lab"
+    $device
 }
 
 # This machine's backup folders on the NAS, each the home dir its path ends in: devices/pc/documents is ~/documents.
 def backup-folders []: nothing -> list<record> {
-    $HOMELAB.nas.syncthing_folders | where device == (lab-device) | each {|f|
+    let folders = $HOMELAB.nas.syncthing_folders | where device == (lab-device) | each {|f|
         {id: $f.id, path: ($nu.home-dir | path join ($f.path | path basename))}
     }
+    assert equal ($folders.path? | default [] | uniq --repeated) [] "syncthing: one directory in two backup folders"
+    assert ($folders | all { $in.path != $nu.home-dir }) "syncthing: a backup folder over the whole home"
+    # its versions would be backed up beside the folder syncthing already carries
+    assert ($folders | all { ($in.path | path basename) != sync }) "syncthing: ~/sync is a folder of its own"
+    $folders
 }
 
 # Adds the lines to ~/sync/.stignore, keeping edits: the one file in ~/sync the dotfiles touch (it never syncs).
 export def stignore []: nothing -> nothing {
     let lines = stignore-lines
     let missing = $STIGNORE_LINES | where $it not-in $lines
-    if ($missing | is-not-empty) { $lines | append $missing | to text | save --force (stignore-file) }
+    if ($missing | is-empty) { return }
+    let wanted = $lines | append $missing
+    assert ($STIGNORE_LINES | all { $in in $wanted }) "stignore: a line is still missing"
+    assert equal ($wanted | first ($lines | length)) $lines "stignore: an edit of the live file got lost"
+    $wanted | to text | save --force (stignore-file)
 }
 
 # Installs the device identity before the daemon starts, so it comes up paired.
 export def identity-install []: nothing -> nothing {
     let state = xdg state syncthing
+    # before the daemon stops: a locked blob in place of the key would make it start as a new device
+    assert ($IDENTITY.file | all {|f| secret-is-plaintext (secret-dir | path join $f) }) $"syncthing: (secret-dir) is locked or incomplete"
+    assert (($IDENTITY | where file == key.pem | get 0.mode) == 600) "syncthing: every local user could read key.pem"
     ^systemctl --user stop syncthing.service
     for f in $IDENTITY { ^install -D -m $f.mode (secret-dir | path join $f.file) ($state | path join $f.file) }
 
@@ -116,6 +141,8 @@ def gui-password []: nothing -> string {
 
     if $file != (gui-secret) and (not ($file | path exists) or (open --raw $file | str trim | is-empty)) {
         ^bash -c 'umask 077 && head -c 24 /dev/urandom | base64 > "$1"' gui $file
+        assert ((ls --long $file | get 0.mode) == "rw-------") $"syncthing: every local user could read ($file)"
+        assert ((open --raw $file | str trim) =~ $PASSWORD_SHAPE) $"syncthing: the password generated into ($file) would be refused"
         log-warn $"syncthing: no (gui-secret), generated the gui password into ($file)"
     }
 
@@ -124,6 +151,7 @@ def gui-password []: nothing -> string {
 
 # Logs in through the gui: a stored hash alone does not show that a rotated password reached it.
 def gui-login-accepted [user: string, password: string]: nothing -> bool {
+    assert (403 not-in $GUI_LOGIN_OK) "syncthing: a refused login would count as one"
     let url = $"http://(st config gui raw-address get)/($GUI_LOGIN_PATH)"
     let login = {username: $user, password: $password}
 
@@ -136,6 +164,11 @@ def gui-login-accepted [user: string, password: string]: nothing -> bool {
 
 # Locks the gui, from which any local login could read the api key; the password goes over stdin.
 def gui-login [user: string, password: string]: nothing -> nothing {
+    assert ($user != "") "syncthing: a gui without a user has no login"
+    assert ($GUI_TRIES > 0) "syncthing: the login would never be set"
+    # base64's alphabet is what gui-password generates
+    assert ("aZ09+/=" =~ $PASSWORD_SHAPE) "syncthing: a password generated here would be refused"
+    assert not ("a b" =~ $PASSWORD_SHAPE) "syncthing: a blank would end the password in the cli's line"
     if $password !~ $PASSWORD_SHAPE { error make {msg: "syncthing: the gui password may only hold base64 characters"} }
     # one call per setting, read back: a gui change restarts the listener and `cli -` silently loses the next line
     let set = seq 1 $GUI_TRIES | any {|_|
@@ -151,6 +184,12 @@ def gui-login [user: string, password: string]: nothing -> nothing {
 }
 
 export def api-config [paired: string, versions_max_age_s: string, nas: string = "", backups: string = "[]"]: nothing -> nothing {
+    assert ($paired in ["true" "false"]) $"api-config: paired is ($paired)"
+    assert ($versions_max_age_s =~ '^[1-9]\d*$') $"api-config: maxAge ($versions_max_age_s) would keep no version, or every one"
+    assert ($RECONNECT_INTERVAL_S > 0) "api-config: syncthing would never look for the NAS again"
+    let wanted = $backups | from nuon
+    assert ("sync" not-in $wanted.id?) "api-config: a send-only backup in place of the sync folder"
+    assert equal ($wanted.id? | default [] | uniq --repeated) [] "api-config: two backup folders share an id"
     api-wait
 
     if $nas != "" {
@@ -178,7 +217,7 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
     # send-only: the NAS keeps them receive-only, so nothing there ever writes back into this home
     let nas_id = st config devices list | lines | where {|id| (st config devices $id name get) =~ $NAS_NAME } | get 0?
     let folders = st config folders list | lines
-    for f in ($backups | from nuon) {
+    for f in $wanted {
         if $nas_id == null { error make {msg: $"syncthing: no NAS device paired, backup folder ($f.id) not added"} }
         if $f.id in $folders { continue }
         let folder = {
@@ -200,6 +239,11 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
 
 export def link [cfg: record] {
     if not (owner-unlocked) or not (platform-has homelab) { return [] }
+    # discovery and relays are off: a bare host name or udp address leaves the NAS unfound
+    assert ($HOMELAB.nas.syncthing | str starts-with "tcp://") $"syncthing: ($HOMELAB.nas.syncthing) is no address syncthing dials"
+    assert ("**/.identity" in $STIGNORE_LINES) "syncthing: a repo's credentials would reach every device"
+    assert ("homelab-nas" =~ $NAS_NAME) "syncthing: the NAS is not recognised by its name"
+    assert not ("nas-client" =~ $NAS_NAME) "syncthing: a client of the NAS would get its address"
     let state = xdg state syncthing
     let secrets = secret-dir
     let paired = $IDENTITY.file | all {|f| secret-is-plaintext ($secrets | path join $f) }
@@ -227,6 +271,7 @@ export def link [cfg: record] {
 # Carries a gui pairing back: config.xml only on a pairing change (syncthing rewrites it itself), a new identity only.
 export def backup [cfg: record]: nothing -> nothing {
     if not (owner-unlocked) or not (platform-has homelab) { return }
+    assert $meta.backup.secrets "syncthing: the backup would compare with, and write over, locked secrets"
     let state = xdg state syncthing
     let secrets = secret-dir
     let live = $IDENTITY.file | each {|f| $state | path join $f }

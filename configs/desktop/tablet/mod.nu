@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {
     doc: "Userspace driver for the SZ PENG YI T1161 graphics tablet"
@@ -11,6 +12,11 @@ const PRODUCT_ID = "6811"
 
 export def system [cfg: record] {
     if (which udevadm | is-empty) { return [] }
+    # the rules start the unit on a plug, the driver opens the hidraw node of the same ids
+    let rules = open --raw config/71-graphics-tablet.rules
+    assert ($rules | str contains $'ATTRS{idVendor}=="($VENDOR_ID)"') $"tablet: the rules wait for another vendor than ($VENDOR_ID)"
+    let driver = open --raw scripts/tablet-driver.py | str lowercase
+    assert ($driver | str contains $"product = 0x($PRODUCT_ID)") $"tablet: the driver opens another tablet than ($PRODUCT_ID)"
 
     let plugged = glob /sys/bus/usb/devices/*/idProduct | any {|product_file|
         let dir = $product_file | path dirname

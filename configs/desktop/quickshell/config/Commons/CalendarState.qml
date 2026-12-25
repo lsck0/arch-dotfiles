@@ -36,7 +36,10 @@ Singleton {
 
   // the local date as the fetch's date-only all-day bounds spell it
   function dateKey(date) {
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
+    console.assert(typeof date.getFullYear === "function", "dateKey: takes a date, not", date)
+    const key = date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0")
+    console.assert(isNaN(date) || /^\d{4,}-\d\d-\d\d$/.test(key), "dateKey: no date's key", key)
+    return key
   }
 
   // past a rollover the fetch's `today` flags name the old day: all-day events retire at their exclusive end
@@ -66,10 +69,18 @@ Singleton {
 
   // the source label's initial (University, Work, Private), so the row says where it comes from without a legend
   function sourceMarker(e) {
-    return String(e.source_label || e.source || ">").charAt(0).toUpperCase()
+    console.assert(!!e, "sourceMarker: no event")
+    const marker = String(e.source_label || e.source || ">").charAt(0).toUpperCase()
+    console.assert(marker.length === 1, "sourceMarker: wants one letter, not", marker)
+    console.assert(marker === marker.toUpperCase(), "sourceMarker: a lowercase marker", marker)
+    return marker
   }
 
   function whenText(e, today) {
+    console.assert(!!e, "whenText: no event")
+    console.assert(typeof today === "boolean", "whenText: today is no boolean but", today)
+    console.assert(e.all_day === undefined || typeof e.all_day === "boolean",
+      "whenText: all_day is no boolean but", e.all_day)
     var day = today ? "" : String(e.day || "").slice(0, 3) + " "
     return day + (e.all_day ? "all day" : String(e.time || ""))
   }

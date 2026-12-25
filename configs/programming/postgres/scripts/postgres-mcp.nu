@@ -2,6 +2,7 @@
 # the server takes no socket path for a host: scram over 127.0.0.1 with a per-machine password in PGPASSFILE
 
 const REPO = path self | path expand | path dirname --num-levels 5
+use std/assert
 use ($REPO | path join scripts lib state.nu) [xdg]
 
 const HOST = "127.0.0.1"
@@ -10,12 +11,16 @@ const SOCKET = "/run/postgresql"
 const PASSWORD_BYTES = 24
 
 def login-works [host: string]: nothing -> bool {
+    assert ($host in [$HOST $SOCKET]) $"postgres-mcp: the login is tried on another machine, ($host)"
     (with-env {PGHOST: $host} { ^psql -XqtAw -c 'SELECT 1' | complete }).exit_code == 0
 }
 
 def main []: nothing -> nothing {
     let pgpass = $env.PGPASSFILE? | default (xdg data pgpass)
     let prefix = $"($HOST):($PORT):*:($env.USER):"
+    assert ($HOST | str starts-with "127.") $"postgres-mcp: PGSSLMODE is off, ($HOST) would see the password"
+    assert equal ($prefix | split row ":" | length) 5 $"postgres-mcp: libpq reads ($prefix) as other fields"
+    assert ($PASSWORD_BYTES >= 16) $"postgres-mcp: ($PASSWORD_BYTES) bytes of password can be guessed"
 
     load-env {
         PGHOST: $HOST, PGPORT: ($PORT | into string), PGUSER: $env.USER, PGDATABASE: $env.USER, PGSSLMODE: disable

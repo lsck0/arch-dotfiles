@@ -5,10 +5,14 @@ def main []: nothing -> nothing {
     let reload = do { ^herdr server reload-config } | complete
     # the result on stdout, an error on stderr
     let out = try { $reload.stdout + $reload.stderr | from json } catch { null }
+    let refused = $out | get --optional error.code
+    let status = $out | get --optional result.status
+    if $refused != null and $status != null { error make {msg: $"herdr-reload: herdr answered ($refused) and ($status) at once"} }
+    if ($out | is-empty) and $reload.exit_code == 0 { error make {msg: "herdr-reload: herdr exited 0 without an answer"} }
 
-    if ($out | get --optional error.code) == server_not_running { return }
+    if $refused == server_not_running { return }
 
-    if $reload.exit_code != 0 or ($out | get --optional result.status) != applied {
+    if $reload.exit_code != 0 or $status != applied {
         print --stderr $"herdr-reload: ($reload.stdout + $reload.stderr | str trim)"
         exit 1
     }

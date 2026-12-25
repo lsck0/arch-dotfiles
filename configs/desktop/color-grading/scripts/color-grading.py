@@ -145,10 +145,15 @@ PRESETS: dict[str, Preset] = {
     )
 }
 PRESET_DEFAULT = PRESETS["warm-contrast"]
-assert all(v >= 0 and math.isfinite(v) for p in PRESETS.values() for v in p.matrix)
-assert all(0 <= p.curve.floor < p.curve.ceiling <= 1 and p.curve.contrast > 0 for p in PRESETS.values())
+assert all(math.isfinite(v) for p in PRESETS.values() for v in p.matrix), "a preset's matrix has an infinite entry"
+assert all(v >= 0 for p in PRESETS.values() for v in p.matrix), "hyprland-ctm-control-v1 rejects a negative entry"
+assert all(0 <= p.curve.floor < p.curve.ceiling <= 1 for p in PRESETS.values()), "a preset's output range is empty"
+assert all(p.curve.contrast > 0 for p in PRESETS.values()), "a preset's contrast inverts the picture"
+assert all(0 <= p.curve.blackpoint < 1 for p in PRESETS.values()), "a preset's black point swallows every level"
+assert PRESETS["off"].matrix == IDENTITY, "off changes colors"
 
 KELVIN_MIN, KELVIN_MAX = 1000, 20000
+assert all(p.kelvin is None or KELVIN_MIN <= p.kelvin <= KELVIN_MAX for p in PRESETS.values()), "a preset past the fit"
 # night light's warmth: the slider's range, warm enough to matter and never below the blackbody fit's red-only end
 NIGHT_KELVIN_DEFAULT = 4000
 NIGHT_KELVIN_MIN, NIGHT_KELVIN_MAX = 2500, 5500
@@ -156,6 +161,7 @@ assert KELVIN_MIN <= NIGHT_KELVIN_MIN <= NIGHT_KELVIN_DEFAULT <= NIGHT_KELVIN_MA
 BRIGHTNESS_PERCENT_MIN = 10
 BRIGHTNESS_PERCENT_DEFAULT = 100
 BRIGHTNESS_PERCENT_MAX = 150
+assert 0 < BRIGHTNESS_PERCENT_MIN <= BRIGHTNESS_PERCENT_DEFAULT <= BRIGHTNESS_PERCENT_MAX
 
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "color-grading")
 RUNTIME_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "color-grading")
@@ -172,6 +178,7 @@ SETTING_PATHS = {
     "kelvin": KELVIN_PATH,
     "brightness": BRIGHTNESS_PATH,
 }
+assert len(set(SETTING_PATHS.values())) == len(SETTING_PATHS), "two settings share a state file"
 # held across a set's read and write: a held key runs several at once, and one that read an older level lost the others
 SET_LOCK_PATH = os.path.join(RUNTIME_DIR, "set.lock")
 UNIT = "color-grading.service"
@@ -179,6 +186,7 @@ UNIT = "color-grading.service"
 RAMP_VALUE_MAX = 0xFFFF
 GAMMA_SIZE_MAX = 1 << 16
 FIXED_ONE = 256
+WIRE_FIXED_MAX = 0x7FFFFFFF // FIXED_ONE
 
 WL_DISPLAY_ID = 1
 CLIENT_ID_MAX = 0xFEFFFFFF
@@ -222,16 +230,21 @@ def wire_uint(value: int) -> bytes:
 
 
 def wire_fixed(value: float) -> bytes:
-    assert math.isfinite(value) and value >= 0
+    assert math.isfinite(value), f"no fixed form for {value}"
+    assert 0 <= value <= WIRE_FIXED_MAX, f"{value} overflows wl_fixed or is a CTM entry the protocol rejects"
     return struct.pack("=i", round(value * FIXED_ONE))
 
 
 def wire_string(text: str) -> bytes:
+    assert "\0" not in text, f"{text!r} ends early on the wire"
     data = text.encode() + b"\0"
-    return wire_uint(len(data)) + data + b"\0" * (-len(data) % 4)
+    encoded = wire_uint(len(data)) + data + b"\0" * (-len(data) % 4)
+    assert len(encoded) % 4 == 0, f"{text!r} leaves the next argument unaligned"
+    return encoded
 
 
 def wire_string_decode(payload: bytes, offset: int) -> tuple[str, int]:
+    assert offset % 4 == 0, f"a wire argument never starts at {offset}"
     if offset + 4 > len(payload):
         raise ProtocolError("string length past end of message")
 
@@ -253,6 +266,8 @@ def file_read(path: str) -> str | None:
 
 
 def file_write(path: str, text: str) -> None:
+    assert path in SETTING_PATHS.values(), f"{path} is no setting's state file"
+    assert "\n" not in text, f"{path} holds one line, got {text!r}"
     dirname = os.path.dirname(path)
     os.makedirs(dirname, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dirname)
@@ -267,25 +282,31 @@ def file_write(path: str, text: str) -> None:
 
 
 def matrix_multiply(a: Matrix, b: Matrix) -> Matrix:
+    assert len(a) == len(b) == 9, f"a 3x3 matrix times one of {len(a)} and {len(b)} entries"
     product = tuple(sum(a[row * 3 + k] * b[k * 3 + col] for k in range(3)) for row in range(3) for col in range(3))
     assert len(product) == 9
     return product  # type: ignore[return-value]
 
 
 def matrix_scale(s: float) -> Matrix:
+    assert s > 0, f"a scale of {s} is a black screen"
     return (s, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, s)
 
 
 def client_id_allocate(client: Client) -> int:
     object_id = client.id_next
     assert object_id < CLIENT_ID_MAX
+    assert object_id not in client.objects, f"object {object_id} is still in use"
     client.id_next += 1
     return object_id
 
 
 def client_request(client: Client, object_id: int, opcode: int, payload: bytes = b"", fd: int | None = None) -> None:
     size = HEADER_SIZE_BYTES + len(payload)
-    assert size % 4 == 0 and size <= 0xFFFF
+    assert size % 4 == 0, f"a request of {size} bytes desyncs the stream"
+    assert size <= 0xFFFF, f"a request of {size} bytes overflows its size field"
+    assert 0 <= opcode <= 0xFFFF, f"opcode {opcode} runs into the size field"
+    assert object_id != 0, "a request to the null object"
     message = wire_uint(object_id) + wire_uint(size << 16 | opcode) + payload
 
     if fd is None:
@@ -296,6 +317,8 @@ def client_request(client: Client, object_id: int, opcode: int, payload: bytes =
 
 
 def client_bind(client: Client, global_name: int, interface: str, version: int) -> int:
+    assert interface in (WL_OUTPUT, GAMMA_MANAGER, CTM_MANAGER), f"no events handled for {interface}"
+    assert version >= 1, f"{interface} bound at version {version}"
     object_id = client_id_allocate(client)
     payload = wire_uint(global_name) + wire_string(interface) + wire_uint(version) + wire_uint(object_id)
     client_request(client, client.registry_id, WL_REGISTRY_BIND, payload)
@@ -318,7 +341,8 @@ def ramp_create(size: int, curve: Curve) -> bytes:
     """Red, green and blue ramps back to back as native-endian uint16, the layout set_gamma expects."""
     assert 2 <= size <= GAMMA_SIZE_MAX
     ramp = [round(curve_apply(i / (size - 1), curve) * RAMP_VALUE_MAX) for i in range(size)]
-    assert all(a <= b for a, b in itertools.pairwise(ramp))
+    assert all(a <= b for a, b in itertools.pairwise(ramp)), "a ramp that falls inverts a band of levels"
+    assert ramp[0] < ramp[-1], f"a flat ramp at {ramp[0]} shows one grey"
     table = struct.pack(f"={size}H", *ramp) * 3
     assert len(table) == size * 3 * 2
     return table
@@ -338,10 +362,12 @@ def matrix_for_kelvin(kelvin: int) -> Matrix:
         g = min(max(288.1221695283 * (t - 60) ** -0.0755148492, 0.0), 255.0)
         b = 255.0
 
+    assert max(r, g, b) == 255.0, f"{kelvin}K dims every channel: {r}, {g}, {b}"
     return (r / 255, 0.0, 0.0, 0.0, g / 255, 0.0, 0.0, 0.0, b / 255)
 
 
 def ctm_compose(settings: Settings) -> Matrix:
+    assert BRIGHTNESS_PERCENT_MIN <= settings.brightness_percent <= BRIGHTNESS_PERCENT_MAX, settings.brightness_percent
     night_kelvin = settings.night_kelvin if settings.nightlight else None
     kelvins = [k for k in (settings.preset.kelvin, night_kelvin) if k is not None]
     whitepoint = matrix_for_kelvin(min(kelvins)) if kelvins else IDENTITY
@@ -350,7 +376,8 @@ def ctm_compose(settings: Settings) -> Matrix:
         matrix_scale(settings.brightness_percent / 100), matrix_multiply(whitepoint, settings.preset.matrix)
     )
 
-    assert all(v >= 0 and math.isfinite(v) for v in ctm)
+    assert all(math.isfinite(v) for v in ctm), ctm
+    assert all(v >= 0 for v in ctm), ctm
     return ctm
 
 
@@ -403,16 +430,20 @@ def settings_load() -> Settings:
 
 def settings_texts(settings: Settings) -> dict[str, str]:
     """Each setting as its state file and `get` hold it, keyed like SETTING_PATHS."""
-    return {
+    texts = {
         "preset": settings.preset.name,
         "nightlight": "on" if settings.nightlight else "off",
         "kelvin": str(settings.night_kelvin),
         "brightness": str(settings.brightness_percent),
     }
+    assert texts.keys() == SETTING_PATHS.keys(), f"a setting without its file: {texts.keys() ^ SETTING_PATHS.keys()}"
+    assert PRESETS.get(texts["preset"]) is settings.preset, f"{texts['preset']} reads back as another preset"
+    return texts
 
 
 def output_attach(client: Client, global_name: int, version: int) -> None:
-    assert client.synced and global_name not in client.outputs
+    assert client.synced, f"output {global_name} bound before the managers are known"
+    assert global_name not in client.outputs, f"output {global_name} bound twice"
 
     bound = min(version, WL_OUTPUT_VERSION_NAME)
     output = Output(
@@ -436,6 +467,9 @@ def output_attach(client: Client, global_name: int, version: int) -> None:
 def output_control_destroy(client: Client, output: Output) -> None:
     if output.control_id is None:
         return
+    assert client.objects.get(output.control_id) is output, (
+        f"{output.name}: its gamma control belongs to another output"
+    )
     client_request(client, output.control_id, GAMMA_CONTROL_DESTROY)
     client.objects.pop(output.control_id, None)
     output.control_id = None
@@ -446,6 +480,7 @@ def output_detach(client: Client, global_name: int) -> None:
     output = client.outputs.pop(global_name)
     output_control_destroy(client, output)
     client.objects.pop(output.output_id, None)
+    assert all(kept is not output for kept in client.objects.values()), f"{output.name}: gone, yet still gets events"
 
     if output.version >= WL_OUTPUT_VERSION_RELEASE:
         client_request(client, output.output_id, WL_OUTPUT_RELEASE)
@@ -455,13 +490,15 @@ def output_detach(client: Client, global_name: int) -> None:
 
 def output_lut_upload(client: Client, output: Output) -> None:
     """Hand the ramp over in a memfd; Hyprland read()s it from the shared file offset, hence the rewind."""
-    assert output.control_id is not None and output.gamma_size is not None
+    assert output.control_id is not None, f"{output.name}: no gamma control to upload to"
+    assert output.gamma_size is not None, f"{output.name}: its LUT size is not known yet"
 
     fd = os.memfd_create("color-grading", os.MFD_CLOEXEC)
 
     try:
         table = ramp_create(output.gamma_size, client.settings.preset.curve)
-        assert os.write(fd, table) == len(table)
+        written = os.write(fd, table)
+        assert written == len(table), f"{output.name}: {written} of {len(table)} ramp bytes in the memfd"
         os.lseek(fd, 0, os.SEEK_SET)
         client_request(client, output.control_id, GAMMA_CONTROL_SET_GAMMA, fd=fd)
     finally:
@@ -495,7 +532,8 @@ def client_apply(client: Client) -> None:
 
 def client_synced(client: Client) -> None:
     """The initial registry burst is complete: every global the compositor had is known."""
-    assert not client.synced
+    assert not client.synced, "a second end of the registry burst"
+    assert not client.outputs, "an output bound before the managers were known"
     client.synced = True
 
     if client.gamma_manager_id is None:
@@ -618,6 +656,8 @@ def client_receive(client: Client) -> None:
         payload = bytes(client.inbox[HEADER_SIZE_BYTES:size])
         del client.inbox[:size]
         event_dispatch(client, object_id, opcode, payload)
+
+    assert len(client.inbox) < 0xFFFF, f"{len(client.inbox)} bytes kept, more than one whole message"
 
 
 def daemon_run(client: Client, wake: socket.socket) -> None:

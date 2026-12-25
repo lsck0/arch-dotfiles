@@ -23,6 +23,8 @@ QtObject {
   signal failed(string error)
 
   function run() {
+    console.assert(command.length > 0, "run: no command")
+    console.assert(!streaming || intervalMs === 0, "run: a stream that is also polled", command[0])
     if (proc.running) {
       again = true
       return
@@ -35,26 +37,38 @@ QtObject {
     if (!again || proc.running) return
     again = false
     run()
+    console.assert(!again, "runAgain: the queued run queued itself again", command[0])
   }
 
   function refresh() {
+    console.assert(minAgeMs >= 0, "refresh: a negative age", minAgeMs)
+    console.assert(intervalMs === 0 || minAgeMs <= intervalMs,
+      "refresh: every other poll would be dropped", minAgeMs, intervalMs)
     if (minAgeMs > 0 && Date.now() - lastRunMs < minAgeMs) return
     run()
   }
 
   // run again after the next backoff delay; output that is no JSON retries on its own
   function retryStart() {
+    console.assert(retryCount >= 0, "retryStart: a negative number of retries", retryCount)
     if (retryDelaysMs.length === 0) return
+    console.assert(retryDelaysMs[0] > 0, "retryStart: retries without a pause", retryDelaysMs)
+    console.assert(retryDelaysMs[retryDelaysMs.length - 1] >= retryDelaysMs[0],
+      "retryStart: the backoff grows shorter", retryDelaysMs)
     retryTimer.interval = retryDelaysMs[Math.min(retryCount, retryDelaysMs.length - 1)]
     retryTimer.restart()
   }
 
   function retryStop() {
+    console.assert(retryDelaysMs.length > 0, "retryStop: no retries were asked for", command[0])
     retryCount = 0
     retryTimer.stop()
+    console.assert(!retryTimer.running, "retryStop: a retry is still due", command[0])
   }
 
   function decode(text) {
+    console.assert(typeof text === "string", "decode: takes a run's text, not", text)
+    console.assert(streaming || !decoded, "decode: one run's output decoded twice", command[0])
     root.decoded = true
     var data
     try { data = JSON.parse(text) } catch (e) { root.failed(String(e)); root.retryStart(); return }

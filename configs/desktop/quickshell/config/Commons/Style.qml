@@ -10,8 +10,17 @@ QtObject {
   readonly property int baseSize: Theme.fontSize
   readonly property real scale: baseSize / 12.0
 
-  function space(px) { return Math.max(0, Math.round(px * scale)) }
-  function spaceReal(px) { return Math.max(0, px * scale) }
+  function space(px) {
+    console.assert(isFinite(px), "space: no distance", px)
+    console.assert(scale > 0, "space: the scale is", scale)
+    return Math.max(0, Math.round(px * scale))
+  }
+  function spaceReal(px) {
+    console.assert(isFinite(px), "spaceReal: no distance", px)
+    const length = Math.max(0, px * scale)
+    console.assert(!(px > 0) || length > 0, "spaceReal: a distance fell to nothing", px)
+    return length
+  }
 
   property int gapsOut: 5
 
@@ -54,20 +63,61 @@ QtObject {
 
   // resting and hover take the foreground; selection, press and focus the accent. Selected text stays the foreground:
   // the accent fill and the 2px accent border or bar mark the selection
-  function stateForeground(foreground) { return foreground || Colors.foreground }
-  function stateAccent(accent) { return accent || Colors.accent }
+  function stateForeground(foreground) {
+    console.assert(typeof foreground !== "number", "stateForeground: takes a colour, not", foreground)
+    return foreground || Colors.foreground
+  }
+  function stateAccent(accent) {
+    console.assert(typeof accent !== "number", "stateAccent: takes a colour, not", accent)
+    return accent || Colors.accent
+  }
 
-  function normalFillFor(foreground, accent) { return Util.alpha(stateForeground(foreground), normalFillAlpha) }
-  function hoverFillFor(foreground, accent) { return Util.alpha(stateForeground(foreground), hoverFillAlpha) }
-  function selectedFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), selectedFillAlpha) }
-  function pressedFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), pressedFillAlpha) }
-  function focusFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), focusFillAlpha) }
-  function selectionFillFor(foreground, accent) { return Util.alpha(stateAccent(accent), selectionFillAlpha) }
+  function normalFillFor(foreground, accent) {
+    console.assert(normalFillAlpha > 0, "normalFillFor: a control at rest shows no fill")
+    console.assert(normalFillAlpha < hoverFillAlpha,
+      "normalFillFor: a hover shows no more than at rest", normalFillAlpha)
+    return Util.alpha(stateForeground(foreground), normalFillAlpha)
+  }
+  function hoverFillFor(foreground, accent) {
+    console.assert(hoverFillAlpha < focusFillAlpha, "hoverFillFor: a hover shows more than the focus", hoverFillAlpha)
+    return Util.alpha(stateForeground(foreground), hoverFillAlpha)
+  }
+  function selectedFillFor(foreground, accent) {
+    console.assert(selectedFillAlpha > focusFillAlpha,
+      "selectedFillFor: a selection shows less than the focus", selectedFillAlpha)
+    console.assert(selectedFillAlpha > hoverFillAlpha,
+      "selectedFillFor: a selection shows less than a hover", selectedFillAlpha)
+    return Util.alpha(stateAccent(accent), selectedFillAlpha)
+  }
+  function pressedFillFor(foreground, accent) {
+    console.assert(pressedFillAlpha > selectedFillAlpha,
+      "pressedFillFor: a press on a selection shows nothing", pressedFillAlpha)
+    console.assert(pressedFillAlpha > hoverFillAlpha,
+      "pressedFillFor: a press shows less than a hover", pressedFillAlpha)
+    return Util.alpha(stateAccent(accent), pressedFillAlpha)
+  }
+  function focusFillFor(foreground, accent) {
+    console.assert(focusFillAlpha > normalFillAlpha,
+      "focusFillFor: the focus shows no more than at rest", focusFillAlpha)
+    return Util.alpha(stateAccent(accent), focusFillAlpha)
+  }
+  function selectionFillFor(foreground, accent) {
+    console.assert(selectionFillAlpha > focusFillAlpha,
+      "selectionFillFor: selected text shows less than its field", selectionFillAlpha)
+    console.assert(selectionFillAlpha < 1, "selectionFillFor: selected text hides its field")
+    return Util.alpha(stateAccent(accent), selectionFillAlpha)
+  }
   // selected text in a field: the selection lies over the focus fill, so the text is conditioned for both stacked
   readonly property real selectionOverFocusAlpha: 1 - (1 - focusFillAlpha) * (1 - selectionFillAlpha)
 
   function selectionTextFor(foreground, accent) {
-    return Colors.textOnFill(stateForeground(foreground), Util.alpha(stateAccent(accent), selectionOverFocusAlpha))
+    console.assert(selectionOverFocusAlpha > selectionFillAlpha,
+      "selectionTextFor: two fills cover less than one", selectionOverFocusAlpha)
+    console.assert(selectionOverFocusAlpha < 1,
+      "selectionTextFor: two translucent fills cover all", selectionOverFocusAlpha)
+    const text = Colors.textOnFill(stateForeground(foreground), Util.alpha(stateAccent(accent), selectionOverFocusAlpha))
+    console.assert(text.a === 1, "selectionTextFor: translucent text", text)
+    return text
   }
 
   readonly property color normalFill: normalFillFor(Colors.foreground, Colors.accent)
@@ -79,6 +129,8 @@ QtObject {
   readonly property color hoverBorderColor: Util.alpha(Colors.foreground, hoverBorderAlpha)
 
   function controlFill(focused, hot, foreground, accent) {
+    console.assert(typeof focused === "boolean", "controlFill: focused is no boolean but", focused)
+    console.assert(typeof hot === "boolean", "controlFill: hot is no boolean but", hot)
     return focused ? focusFillFor(foreground, accent) : hot ? hoverFillFor(foreground, accent) : normalFillFor(foreground, accent)
   }
 
@@ -179,8 +231,21 @@ QtObject {
     readonly property var leave: [0.38, 0.04, 1, 0.07, 1, 1]
 
     // a fade's duration and curve by its direction: base on enter, exit on the way out
-    function fadeMs(entering) { return entering ? base : exit }
-    function curve(entering) { return entering ? enter : leave }
+    function fadeMs(entering) {
+      console.assert(typeof entering === "boolean", "fadeMs: entering is no boolean but", entering)
+      console.assert(exit <= base, "fadeMs: an exit takes longer than its enter", exit, base)
+      console.assert((exit > 0) === (base > 0), "fadeMs: motion is off one way only", exit, base)
+      const ms = entering ? base : exit
+      console.assert(ms >= 0, "fadeMs: a negative fade", ms)
+      return ms
+    }
+    function curve(entering) {
+      const points = entering ? enter : leave
+      console.assert(points.length === 6, "curve: one bezier segment takes six numbers, not", points)
+      console.assert(points[4] === 1, "curve: the curve ends before its time does", points)
+      console.assert(points[5] === 1, "curve: the curve ends short of its goal", points)
+      return points
+    }
   }
   readonly property MotionTokens motion: MotionTokens {}
 
@@ -277,8 +342,11 @@ QtObject {
   }
 
   function resolveUiFont() {
+    console.assert(root.fontFamily !== "", "resolveUiFont: no font family")
     fcMatchUiProc.running = false
     fcMatchUiProc.command = ["fc-match", "-f", "%{family[0]}", root.fontFamily]
+    console.assert(fcMatchUiProc.command[3] === root.fontFamily,
+      "resolveUiFont: asks for another font", fcMatchUiProc.command[3])
     fcMatchUiProc.running = true
   }
 

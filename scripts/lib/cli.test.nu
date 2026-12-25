@@ -3,6 +3,7 @@
 use std/assert
 
 def guarded-run [state: path, name: string, read_only: bool, body: string]: nothing -> nothing {
+    assert ($name =~ '^[a-z]+$') $"guarded-run: ($name) lands in nu code"
     let call = $"use cli.nu [guarded]; guarded ($name) --read-only=($read_only) { ($body) }"
     # stdin no terminal: a writing run does not re-exec under the supervisor
     with-env {XDG_STATE_HOME: $state, DOT_NO_JOURNAL: 1} { "" | ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $call | complete } | ignore
@@ -20,6 +21,7 @@ def read-only-cases [dir: path]: nothing -> nothing {
     let fail = "^sh -c 'exit 4'"
 
     guarded-run $state probe false $fail
+    assert equal (open $record | get cause.exit_code) 4 "the probe crashed on something else than its own exit"
     assert equal (crashes $record | get command) [probe] "a writing run's crash left no record"
     guarded-run $state probe true "null"
     assert equal (crashes $record | get command) [probe] "a read-only run of the same name retired a writer's crash"

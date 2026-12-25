@@ -1,6 +1,7 @@
 use module.nu *
 use ../wallust/scripts/editor.nu [editor-roles]
 use ../wallust/scripts/palette.nu [palette-rgb]
+use std/assert
 
 export const meta = {
     deps: [core/cli core/tmux core/wallust]
@@ -56,15 +57,24 @@ const GH_HOSTS = [github.com gist.github.com]
 
 # Renders [section, record] pairs as git ini; a list value repeats its key, one line per item.
 def ini [sections: list<list>]: nothing -> string {
-    $sections | each {|section|
+    let text = $sections | each {|section|
         $section.1 | items {|key, value| [$value] | flatten | each {|one| $"\t($key) = ($one)" } } | flatten
         | prepend $"[($section.0)]" | str join "\n"
     } | to text
+    let keys = $sections | each { $in.1 | values | flatten | length } | math sum
+    assert equal ($text | lines | length) (($sections | length) + $keys) "git: a line break in a value of the config"
+    assert equal ($sections | each { first } | uniq --repeated) [] "git: a section written twice"
+    $text
 }
 
 def jj-config [identity: oneof<record, nothing>]: nothing -> string {
+    for value in ($identity | default {} | values) {
+        assert not ($value =~ '["\\\n]') $"git: ($value | to nuon) would end jj's toml string"
+    }
     let user = if $identity == null { "" } else { $"[user]\nname = \"($identity.name)\"\nemail = \"($identity.email)\"\n\n" }
-    $"#:schema https://docs.jj-vcs.dev/latest/config-schema.json\n\n($user)[ui]\ndefault-command = \"log\"\n"
+    let text = $"#:schema https://docs.jj-vcs.dev/latest/config-schema.json\n\n($user)[ui]\ndefault-command = \"log\"\n"
+    assert equal ($text | from toml | get --optional user.email) $identity.email? "git: jj would commit under another address"
+    $text
 }
 
 export def link [cfg: record] {
@@ -74,6 +84,8 @@ export def link [cfg: record] {
     let fallback = if (profile-has secrets) { {name: "", email: ""} } else { $profile }
     let own = {name: ($cfg.user_name | default $fallback.name), email: ($cfg.user_email | default $fallback.email)}
     let identity = if (owner-unlocked) { $profile } else if $own.name != "" and $own.email != "" { $own } else { null }
+    assert ($identity == null or $identity.name != "") "git: an identity without a name"
+    assert ($identity == null or $identity.email != "") "git: an identity without an address"
     let template = $dir | path join template
 
     let sections = [
@@ -133,6 +145,8 @@ export def theme [cfg: record, wallpaper: string] {
         merge-conflict-theirs-diff-header-style: $"($roles.changed) bold"
     }
 
+    assert ($roles.light in [true false]) $"git: delta reads light as a bool, not ($roles.light)"
+    assert ($roles.diff_add != $roles.diff_delete) "git: added and removed lines share one background"
     let body = $keys | items {|key, value| $"    ($key) = ($value | to json)" } | str join "\n"
 
     file-text (xdg cache $DELTA_THEME) $"[delta]\n($body)\n" --generated

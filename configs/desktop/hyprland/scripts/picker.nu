@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 use ../../../core/wallust/scripts/font.nu [font-load]
 use ../../../core/wallust/scripts/palette.nu [condition-bg hex-to-rgb palette-rgb readable-on rgb-to-hex]
 
@@ -16,6 +17,10 @@ def --wrapped main [...args]: nothing -> nothing {
     let fg = $p.fg | readable-on $surface | rgb-to-hex --prefix "#"
     let accent = $accent_rgb | rgb-to-hex --prefix "#"
     let highlight_fg = $surface | readable-on $accent_rgb | rgb-to-hex --prefix "#"
+
+    let colors = [$bg $fg $accent $highlight_fg]
+    assert ($colors | all { $in =~ '^#[0-9a-fA-F]{6}$' }) $"picker: bemenu refuses one of ($colors)"
+    assert ($font.size > 0) $"picker: a list in ($font.size)pt"
 
     (exec bemenu --ignorecase --list $LIST_LINES
         --fn $"($font.mono) ($font.size)"

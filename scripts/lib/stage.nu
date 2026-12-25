@@ -14,6 +14,7 @@ use online.nu [network-offline offline-escape]
 use pipeline.nu [pending-recorded pending-network]
 use usage.nu [counted]
 
+use std/assert
 const REPO = path self ../..
 const WITNESS = $REPO | path join $OWNER_WITNESS
 export const STAGE_STATE_DIR = "/var/lib/dotfiles-stage"
@@ -73,19 +74,30 @@ const STOP_MARK = $"echo ($STAGE_ESP_STOPPED) > ($STAGE_ESP_MARKER); "
 const STAGE_REARM = ('set -e; printf "%s" "$1" > "$2.new"; chmod 440 "$2.new"; visudo -cqf "$2.new"; mv -f "$2.new" "$2"; '
     + 'echo install > "$3"; rm -f "$4" "$5"; echo "$7" > "$6"; systemctl enable dotfiles-stage.service')
 
+const STAGES = [install config]
+# what report-beacon tells the watcher
+const BEACONS = [install-ok install-failed config-ok config-failed chain-fail]
+# a duration as GNU timeout reads it
+const GNU_DURATION = '^\d+[smhd]$'
+
 def note [message: string]: nothing -> nothing {
+    assert ($message != "") "note: nothing to log"
     log-info $message
     $"(date now | format date '%+') ($message)\n" | ^sudo tee -a ($STAGE_STATE_DIR | path join log) | ignore
 }
 
 # A login banner (/etc/issue.d), root's.
 def banner-write [file: path, text: string]: nothing -> nothing {
+    assert ($file | str starts-with "/etc/issue.d/") $"banner-write: agetty shows no ($file)"
+    assert (($text | str trim) != "") $"banner-write: an empty banner in ($file)"
     ^sudo mkdir -p ($file | path dirname)
     $"\n($text)\n\n" | ^sudo tee $file out> /dev/null
 }
 
 # A beacon to the watcher at url, and over the vm's channel when there is one; --sudo when the channel is root's.
 export def report-beacon-send [url: string, tag: string, --sudo]: nothing -> nothing {
+    assert ($tag =~ '^[a-z-]+$') $"report-beacon-send: ($tag) is no word of a url"
+    assert ($REPORT_CHANNEL | str starts-with "/dev/") $"report-beacon-send: ($REPORT_CHANNEL) is no device, tee would make a file"
     ^curl -s -m $REPORT_BEACON_TIMEOUT_S $"($url)/beacon/($tag)" | complete | ignore
     if not ($REPORT_CHANNEL | path exists) { return }
     let line = $"beacon ($tag)\n"
@@ -93,6 +105,7 @@ export def report-beacon-send [url: string, tag: string, --sudo]: nothing -> not
 }
 
 def report-beacon [tag: string]: nothing -> nothing {
+    assert ($tag in $BEACONS) $"report-beacon: the watcher knows no ($tag)"
     if not ($STAGE_REPORT | path exists) { return }
     # portmaster blocks the watcher; only a test install has a report url
     do { ^sudo systemctl stop portmaster.service } | complete | ignore
@@ -100,6 +113,7 @@ def report-beacon [tag: string]: nothing -> nothing {
 }
 
 def disarm []: nothing -> bool {
+    assert ($STAGE_KEY_FILE | str starts-with "/") $"disarm: the disk key ($STAGE_KEY_FILE) is looked up in the working directory"
     let device = file-trim $STAGE_LUKS_DEVICE
     let armed = succeeds sudo test -f $STAGE_KEY_FILE
 
@@ -115,6 +129,8 @@ def disarm []: nothing -> bool {
         }
 
         ^sudo rm -f $STAGE_KEY_FILE
+        # config runs only once this holds; fired, the stage file still says config and the next boot tries again
+        assert (not (succeeds sudo test -e $STAGE_KEY_FILE)) $"disarm: ($STAGE_KEY_FILE) is there after its removal"
     }
 
     ^sudo rm -f $STAGE_MKINITCPIO_DROPIN
@@ -123,30 +139,47 @@ def disarm []: nothing -> bool {
 
 # The stage chain's passwordless sudo for its user, as bootstrap arms it.
 export def stage-sudoers [user: string]: nothing -> string {
-    $"($user) ALL=\(ALL:ALL\) NOPASSWD: ALL\nDefaults:($user) verifypw=any\n"
+    # a login of these characters is a group, an alias, a list or a comment to sudoers
+    assert ($user =~ '^[^\s%#+!,:=()"\\]+$') $"stage-sudoers: '($user)' is no plain login"
+    assert ($user != "ALL") "stage-sudoers: ALL is everyone"
+    let rule = $"($user) ALL=\(ALL:ALL\) NOPASSWD: ALL\nDefaults:($user) verifypw=any\n"
+    assert (($rule | lines | length) == 2) $"stage-sudoers: ($rule | lines | length) lines for ($user)"
+    $rule
 }
 
 # disarm, retried: a device busy for a moment is no reason to keep the key
 def disarm-retried []: nothing -> bool {
+    assert ($DISARM_TRIES > 0) "disarm-retried: the key would stay without one try"
     retry $DISARM_TRIES $DISARM_BACKOFF { disarm }
 }
 
 # What follows a stage: config once any install pass went through, else install again, or the stop past the max.
 export def stage-next [stage: string, status: int, passed: bool, attempts: int]: nothing -> record {
+    assert ($stage in $STAGES) $"stage-next: no stage '($stage)'"
+    assert ($attempts >= 0) $"stage-next: ($attempts) attempts"
     let ok = $status in [0 $EXIT_PENDING]
     if $stage == "config" { return {ok: $ok, next: ""} }
     if $passed { return {ok: $ok, next: "config"} }
-    {ok: $ok, next: (if $attempts >= $INSTALL_ATTEMPTS_MAX { $STAGE_STOP } else { "install" })}
+    let next = if $attempts >= $INSTALL_ATTEMPTS_MAX { $STAGE_STOP } else { "install" }
+    # config after no pass would disarm a bare system
+    assert ($next != "config") $"stage-next: config without an install pass after ($attempts) attempts"
+    assert ($next == "install" or $attempts >= $INSTALL_ATTEMPTS_MAX) $"stage-next: stops after ($attempts) of ($INSTALL_ATTEMPTS_MAX) attempts"
+    {ok: $ok, next: $next}
 }
 
 # A stage's command: only config is bounded, a hung one keeps the passwordless sudo; install's downloads may take hours.
 export def stage-argv [stage: string, dot: list<string>]: nothing -> list<string> {
+    assert ($stage in $STAGES) $"stage-argv: no stage '($stage)'"
+    assert ($dot | is-not-empty) $"stage-argv: no dot to run ($stage) with"
     if $stage == "install" { return [...$dot apply --packages] }
+    assert ($CONFIG_TIMEOUT =~ $GNU_DURATION) $"stage-argv: timeout refuses ($CONFIG_TIMEOUT)"
+    assert ($CONFIG_KILL_AFTER =~ $GNU_DURATION) $"stage-argv: timeout refuses --kill-after=($CONFIG_KILL_AFTER)"
     [timeout $"--kill-after=($CONFIG_KILL_AFTER)" $CONFIG_TIMEOUT ...$dot apply]
 }
 
 # How the banner gets a fail-closed machine online: ONLINE_ESCAPE where dot set may write the options, else a root edit.
 def online-escape [options_file: any]: nothing -> record {
+    assert ($options_file == null or ($options_file | str starts-with "/")) $"online-escape: ($options_file) means nothing at a login"
     if $options_file == null or not ($options_file | str starts-with $ROOT_OPTIONS_DIR) {
         return {how: "Log in and get online with:", command: $ONLINE_ESCAPE}
     }
@@ -162,7 +195,9 @@ def online-lines [options_file: any, offline: list<string>, --portal]: nothing -
     }
 
     let escape = online-escape $options_file
-    [$"Offline or on an untrusted network? ($escape.how)" $"  ($escape.command)"]
+    let lines = [$"Offline or on an untrusted network? ($escape.how)" $"  ($escape.command)"]
+    assert ($lines | all { $in !~ '\n' }) $"online-lines: a banner line of two: ($lines | to nuon)"
+    $lines
 }
 
 def failures-shown [failures: list<string>]: nothing -> list<string> {
@@ -171,6 +206,7 @@ def failures-shown [failures: list<string>]: nothing -> list<string> {
 
 # The login banner of a chain stopped before config: what failed, that it is disarmed, how to get online and resume.
 export def install-banner [attempts: int, failures: list<string>, --key-kept, --options-file: string, --offline: string = ""]: nothing -> string {
+    assert ($attempts >= 1) $"install-banner: stopped after ($attempts) attempts"
     let shown = failures-shown $failures
 
     let disarmed = if $key_kept {
@@ -192,6 +228,7 @@ export def install-banner [attempts: int, failures: list<string>, --key-kept, --
 
 # The login banner of a finished chain whose config failed: disarmed like a clean one, only this says so.
 export def config-banner [failures: list<string>, status: int]: nothing -> string {
+    assert ($status not-in [0 $EXIT_PENDING]) $"config-banner: config went through, exit ($status)"
     let shown = failures-shown $failures
 
     [
@@ -206,8 +243,10 @@ export def config-banner [failures: list<string>, status: int]: nothing -> strin
 
 # The login banner of a chain whose modules wait on the network: pending is no failure, so nothing else says it.
 export def pending-banner [network: record, --options-file: string]: nothing -> string {
+    assert ($network.offline | is-not-empty) "pending-banner: nothing waits on the network"
     let shown = $network.offline | first $INSTALL_FAILURES_SHOWN | each { $"  ($in)" }
     let more = ($network.offline | length) - ($shown | length)
+    assert ($more >= 0) $"pending-banner: ($shown | length) of ($network.offline | length) offline modules shown"
 
     [
         "dotfiles install chain finished, but these modules wait on the network it could not reach:"
@@ -222,6 +261,8 @@ export def pending-banner [network: record, --options-file: string]: nothing -> 
 
 # Disarms what leaves a stopped chain open (disk key, passwordless sudo, unit); only STAGE_RESUME retries it.
 def install-stop [repo: path, attempts: int]: nothing -> nothing {
+    assert ($attempts >= 1) $"install-stop: stops after ($attempts) attempts"
+    assert (($env.USER? | default "") != "") "install-stop: the report would run for no user"
     let failures = file-lines ($repo | path join $FAILURES_INSTALL)
     let key_kept = not (disarm-retried)
 
@@ -264,11 +305,14 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
 # A stopped chain resumed at the console: drop-in, unit and install stage back, but no disk key, so each boot asks.
 def stage-rearm []: nothing -> nothing {
     if not (is-terminal --stdin) { error make {msg: $"the install chain stopped and is disarmed; resume it at the console: ($STAGE_RESUME)"} }
+    assert (($env.USER? | default "") != "") "stage-rearm: a sudo rule for no user"
+    assert ($STAGE_ESP_RUNNING != $STAGE_ESP_STOPPED) $"stage-rearm: the iso reads '($STAGE_ESP_RUNNING)' as a stopped chain"
     ^sudo sh -c $STAGE_REARM sh (stage-sudoers $env.USER) $STAGE_SUDOERS_DROPIN $STAGE_NEXT $STAGE_STOPPED $ISSUE $STAGE_ESP_MARKER $STAGE_ESP_RUNNING
     note "install: resumed at the console, the chain armed again without its disk key"
 }
 
 def boot-next-here []: nothing -> nothing {
+    assert (($EFI_ATTRS_NV_BS_RT | bytes length) == 4) $"boot-next-here: efivarfs takes 4 bytes of attributes, not ($EFI_ATTRS_NV_BS_RT)"
     let current = $EFIVARS | path join $"BootCurrent-($EFI_GLOBAL)"
     if not ($current | path exists) { return }
     let entry = open --raw $current | into binary | bytes at 4..5
@@ -282,6 +326,11 @@ def boot-next-here []: nothing -> nothing {
 
 # Runs the stage named in the state dir's `next`, then arms the following one or disarms the chain.
 export def stage-run [repo: path]: nothing -> nothing {
+    # all before the first effect: fired, the stage file stays as it is and the next boot runs the same stage again
+    assert ($repo | path join scripts dot.nu | path exists) $"stage-run: ($repo) is no checkout"
+    assert ($STAGE_NEXT != $STAGE_STOPPED) $"stage-run: ($STAGE_NEXT) says both next and stopped"
+    assert ($ATTEMPTS_INSTALL != $ATTEMPTS_CONFIG) $"stage-run: both stages count in ($ATTEMPTS_CONFIG)"
+    assert ($INSTALL_ATTEMPTS_MAX >= 1) $"stage-run: the chain stops before its first of ($INSTALL_ATTEMPTS_MAX) install passes"
     # a system unit's PATH lacks the login's ~/.local/bin, where modules link the commands later modules run (fence)
     $env.PATH = $env.PATH | prepend ($nu.home-dir | path join .local bin) | uniq
     if not ($STAGE_NEXT | path exists) and ($STAGE_STOPPED | path exists) { stage-rearm }
@@ -320,6 +369,8 @@ export def stage-run [repo: path]: nothing -> nothing {
     }
 
     $"($attempts)\n" | ^sudo tee $attempts_file out> /dev/null
+    # an unread counter would install forever; fired, the stage file is unchanged and the next boot counts on
+    assert equal (open --raw $attempts_file | str trim) $"($attempts)" $"stage-run: ($attempts_file) does not hold ($attempts)"
     if $stage == "install" { ^sudo rm -f $INSTALL_PASS_FILE }
 
     let status = if $stage == "config" and $attempts > $CONFIG_ATTEMPTS_MAX {

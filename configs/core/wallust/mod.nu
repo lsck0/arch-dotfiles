@@ -1,5 +1,6 @@
 use module.nu *
 use scripts/palette.nu [style-json wal-colors-file]
+use std/assert
 
 export const meta = {
     deps: [base/essentials core/cli]
@@ -27,6 +28,10 @@ const FZF_ENV = "FZF_DEFAULT_OPTS_FILE=${XDG_CACHE_HOME:-${HOME}/.cache}/wal/col
 export def link [cfg: record] {
     let dir = xdg config wallust
     let templates = glob config/templates/**/* --no-dir | each { path relative-to ($env.PWD | path join config) }
+    assert ($templates | is-not-empty) "wallust: no template found, a theme switch would recolor nothing"
+    assert ($"../../../themes/($STAND_IN).json" | path exists) $"wallust: no theme ($STAND_IN) for a fresh home"
+    let watched = open --raw services/dot-theme.path | str contains "=%t/theme.request\n"
+    assert $watched "wallust: dot-theme.path waits for another file than wallpaper.nu writes"
 
     [
         (shell-aliases wallust)

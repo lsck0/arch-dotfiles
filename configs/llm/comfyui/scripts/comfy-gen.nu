@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # Textures, images and meshes through the local ComfyUI's API, no editor; results under ~/pictures/comfyui.
 
+use std/assert
+
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [xdg]
 
@@ -14,8 +16,8 @@ const SEED_MAX = 2147483647
 const STAMP_FORMAT = "%Y%m%d-%H%M%S"
 # the first request socket-starts ComfyUI and loads the checkpoint; a 3D run then takes minutes on a 16 GB card
 const TIMEOUT = 20min
-const FLUX = "flux1-schnell-fp8.safetensors"
-const HUNYUAN = "hunyuan_3d_v2.1.safetensors"
+export const FLUX = "flux1-schnell-fp8.safetensors"
+export const HUNYUAN = "hunyuan_3d_v2.1.safetensors"
 const TEXTURE_STYLE = "seamless tileable texture, flat top-down view, even diffuse lighting, no shadows, no perspective, highly detailed surface"
 # Hunyuan3D reads shadow and floor as geometry; chroma green, as on white or grey a light object is keyed out too
 const OBJECT_STYLE = ("single isolated object, centered, whole object in frame, on a solid flat pure chroma key green screen "
@@ -23,15 +25,22 @@ const OBJECT_STYLE = ("single isolated object, centered, whole object in frame, 
 
 def python []: nothing -> path { xdg data comfyui venv bin python }
 
-def output-dir []: nothing -> path { $nu.home-dir | path join pictures comfyui }
+export def output-dir []: nothing -> path { $nu.home-dir | path join pictures comfyui }
 
 def slug [text: string]: nothing -> string {
-    $text | str lowercase | str replace --all --regex '[^a-z0-9]+' "-" | str trim --char "-" | str substring 0..<40
+    let name = $text | str lowercase | str replace --all --regex '[^a-z0-9]+' "-" | str trim --char "-" | str substring 0..<40
+    assert ($name =~ '^[a-z0-9-]*$') $"slug: ($name) is no plain file name"
+    assert (($name | str length) <= 40) $"slug: ($name) is too long"
+    $name
 }
 
-def seed []: nothing -> int { random int 0..$SEED_MAX }
+def seed []: nothing -> int {
+    assert ($SEED_MAX < 2 ** 32) $"seed: ($SEED_MAX) is past what every sampler takes"
+    random int 0..$SEED_MAX
+}
 
 def flux-graph [prompt: string, width: int, height: int, prefix: string]: nothing -> record {
+    assert ($prefix !~ '^/|\.\.') $"flux-graph: ($prefix) leaves the output dir"
     {
         "1": {class_type: CheckpointLoaderSimple, inputs: {ckpt_name: $FLUX}}
         "2": {class_type: CLIPTextEncode, inputs: {text: $prompt, clip: ["1" 1]}}
@@ -49,6 +58,9 @@ def flux-graph [prompt: string, width: int, height: int, prefix: string]: nothin
 
 # the "Hunyuan3D 2.1" template's subgraph, flattened: shape only (core ComfyUI has no texture stage)
 def hunyuan-graph [image: string, prefix: string]: nothing -> record {
+    assert ($prefix !~ '^/|\.\.') $"hunyuan-graph: ($prefix) leaves the output dir"
+    assert equal ($image | path basename) $image "hunyuan-graph: LoadImage takes a name in the input dir"
+    assert ($HUNYUAN != $FLUX) "hunyuan-graph: the mesh would come from the image model"
     {
         "1": {class_type: LoadImage, inputs: {image: $image}}
         "2": {class_type: ImageOnlyCheckpointLoader, inputs: {ckpt_name: $HUNYUAN}}
@@ -70,6 +82,11 @@ def status [msg: string]: nothing -> nothing { print --stderr $"comfy-gen: ($msg
 
 # Queues a graph and waits for it; the paths of every file it saved.
 def run-graph [graph: record]: nothing -> list<string> {
+    let inputs = $graph | values | each { $in.inputs | values } | flatten
+    let links = $inputs | where ($it | describe) =~ '^list' | each { first }
+    assert ($links | all { $in in $graph }) $"run-graph: a node reads one that is not there, of ($links | uniq)"
+    assert equal ($graph | values | where class_type =~ '^Save' | length) 1 "run-graph: a graph saves once, its caller takes the first file"
+    assert ($POLL < $TIMEOUT) $"run-graph: ($POLL) between two looks, ($TIMEOUT) in all"
     let queued = try {
         http post --content-type application/json $"($URL)/prompt" {prompt: $graph, client_id: "comfy-gen"}
     } catch {|e|
@@ -92,12 +109,17 @@ def run-graph [graph: record]: nothing -> list<string> {
         error make {msg: $"comfy-gen: ComfyUI failed: ($why | default 'see journalctl --user -u comfyui')"}
     }
 
-    $entry.outputs | values | each {|o| $o | values | flatten } | flatten
-    | where {|f| ($f | describe | str starts-with record) and $f.filename? != null }
-    | each {|f| output-dir | path join $f.subfolder $f.filename }
+    let files = $entry.outputs | values | each {|o| $o | values | flatten } | flatten
+        | where {|f| ($f | describe | str starts-with record) and $f.filename? != null }
+        | each {|f| output-dir | path join $f.subfolder $f.filename }
+
+    assert equal ($files | uniq) $files "run-graph: a file is listed twice"
+    $files
 }
 
 def emit [result: record, json: bool]: nothing -> nothing {
+    assert ($result | columns | is-not-empty) "emit: nothing to print"
+    assert ($result | values | all { ($in | describe) == string }) $"emit: a script reads paths, not ($result | to nuon)"
     if $json { print ($result | to json --raw) } else { $result | transpose key value | each { print $"($in.key): ($in.value)" } | ignore }
 }
 
@@ -110,6 +132,7 @@ def "main image" [
     let text = $prompt | str join " "
     status $"image: ($text)"
     let files = run-graph (flux-graph $text $size $size $"images/(slug $text)")
+    assert equal ($files | length) 1 $"comfy-gen: one image asked for, ($files) saved"
     emit {image: ($files | first)} $json
 }
 
@@ -119,14 +142,20 @@ def "main texture" [
     --size: int = $SIZE_DEFAULT_PX  # square edge in pixels, a multiple of 16
     --json                          # print the result as json
 ]: nothing -> nothing {
+    # found out now, not after minutes of rendering
+    assert ($HERE | path join pbr-maps.py | path exists) $"comfy-gen: no pbr-maps.py in ($HERE)"
     let text = $prompt | str join " "
     status $"texture: ($text)"
     let name = $"(slug $text)-(date now | format date $STAMP_FORMAT)"
     let raw = run-graph (flux-graph $"($text), ($TEXTURE_STYLE)" $size $size $"textures/($name)/raw") | first
     let dir = $raw | path dirname
+    # albedo.png and the others have one name each: beside another set they would replace it
+    assert equal ($dir | path basename) $name $"comfy-gen: ($raw) is not in the set's own folder"
 
     ^(python) ($HERE | path join pbr-maps.py) $raw $dir
     rm $raw
+    let maps = [albedo normal roughness height] | each {|map| $dir | path join $"($map).png" }
+    assert ($maps | all { path exists }) $"comfy-gen: pbr-maps.py left a map out in ($dir)"
     emit {
         dir: $dir, albedo: ($dir | path join albedo.png), normal: ($dir | path join normal.png)
         roughness: ($dir | path join roughness.png), height: ($dir | path join height.png)
@@ -139,6 +168,7 @@ def "main 3d" [
     --open  # open the mesh in Blender when done
     --json  # print the result as json
 ]: nothing -> nothing {
+    assert ($HERE | path join object-prep.py | path exists) $"comfy-gen: no object-prep.py in ($HERE)"
     let text = $source | str join " "
     let given = ($source | length) == 1 and ($text | path expand | path exists)
 
@@ -153,10 +183,12 @@ def "main 3d" [
     }
     # LoadImage reads ComfyUI's input dir; the recentred copy there needs no upload
     let input = xdg data comfyui input
+    assert ($input != (output-dir)) $"comfy-gen: the staged copy would stay among the results in ($input)"
 
     mkdir $input
     let staged = $"comfy-gen-(date now | format date $STAMP_FORMAT)-($image | path parse | get stem).png"
     ^(python) ($HERE | path join object-prep.py) $image ($input | path join $staged)
+    assert ($input | path join $staged | path exists) $"comfy-gen: object-prep.py wrote no ($staged)"
     status "mesh: Hunyuan3D 2.1"
     let label = if $given { $image | path parse | get stem | slug $in } else { slug $text }
 
@@ -166,6 +198,8 @@ def "main 3d" [
 
     rm --force ($input | path join $staged)
 
+    assert (not ($input | path join $staged | path exists)) $"comfy-gen: ($staged) stays in ($input)"
+    assert ("'" not-in $mesh) $"comfy-gen: ($mesh) would end blender's string"
     if $open {
         ^uwsm-app -- blender --python-expr ("import bpy; bpy.ops.wm.read_homefile(use_empty=True);"
             + $" bpy.ops.import_scene.gltf\(filepath=r'($mesh)'\)")

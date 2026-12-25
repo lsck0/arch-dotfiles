@@ -2,20 +2,24 @@
 # NM dispatcher: on a home link the homelab subnets route via the lab's router from their own table, ahead of a
 # full-tunnel vpn
 
+use std/assert
 use lib/dispatch.nu [HOME_NETWORK WG_IFACE attempt file-lines lab-env lab-nets link-domains link-physical out route-gateway]
 
 const NM_CONF = "/etc/NetworkManager/NetworkManager.conf"
 const NM = "org.freedesktop.NetworkManager"
 const NM_PATH = "/org/freedesktop/NetworkManager"
 const TABLE = "178"
-# below wg-quick's suppress_prefixlength 0 rule (32764) and NM wireguard's
+# below wg-quick's suppress_prefixlength 0 rule and NM wireguard's
 const PRIORITY = "30000"
+const PRIORITY_WG_QUICK = 32764
 const MIRROR_UPDATE = "/usr/local/bin/mirrorlist-update"
 const MIRROR_LINE = "/etc/pacman.d/homelab-mirror"
 
 # Queued, not waited on: a running sort holds the mirrorlist lock longer than NM's dispatcher timeout.
 def mirror-place [line: string]: nothing -> nothing {
     if not ($MIRROR_UPDATE | path exists) or not ($MIRROR_LINE | path exists) { return }
+    # nu evaluates a "--flag=(expr)" in the updater's argv, as root
+    if $line !~ '^(Server=\S+)?$' { error make {msg: $"homelab-routes: ($MIRROR_LINE) holds no Server=<url> line"} }
     attempt systemd-run --no-block --quiet --collect $MIRROR_UPDATE homelab $line
 }
 
@@ -26,6 +30,9 @@ def probe-host []: nothing -> string {
 
 # The lab router when the link reaches it directly, else the link's gateway: that path needs the gateway's own route.
 def lab-next-hop [router: string, iface: string, gateway: string]: nothing -> string {
+    assert ($iface != "") "lab-next-hop: no link to look on"
+    assert ($gateway != "") $"lab-next-hop: ($iface) has no gateway to fall back to"
+    assert ($router !~ '/') $"lab-next-hop: ($router) is a subnet, no next hop"
     let path = out ip -4 route get $router oif $iface | lines | get --optional 0 | default ""
     if $router != "" and ($path | str contains $" dev ($iface) ") and not ($path | str contains " via ") {
         return $router
@@ -46,6 +53,15 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     let nets = lab-nets $lab
     if ($lab.HOMELAB_DNS? | default "") == "" or ($nets | is-empty) { return }
     let metric = $lab.HOMELAB_UNREACHABLE_METRIC? | default ""
+
+    assert ($WG_IFACE != "") "homelab-routes: an event without a link would count as the tunnel's"
+    # a down flushes the table
+    assert ($TABLE =~ '^\d+$') $"homelab-routes: ($TABLE) is a table by name"
+    assert ($TABLE not-in ["0" "253" "254" "255"]) $"homelab-routes: table ($TABLE) is the machine's own"
+    assert (($PRIORITY | into int) > 0) "homelab-routes: a rule ahead of the local table"
+    assert (($PRIORITY | into int) < $PRIORITY_WG_QUICK) $"homelab-routes: a rule at ($PRIORITY) comes after the full tunnel's"
+    # it would send every name to the lab's resolver
+    if ($lab.HOMELAB_DOMAIN? | default "") =~ '^\.+$' { error make {msg: "homelab-routes: the lab's domain is the root zone"} }
 
     if $action == down {
         # wg0 gone while away: the lab mirror is out of reach and would stall pacman while it stays first

@@ -1,6 +1,7 @@
 # The phone link: KDE Connect's daemon runs only in a graphical session; `phone` sends to it.
 use module.nu *
 use ini.nu [ini-rows]
+use std/assert
 
 export const meta = {
     packages: {pacman: [kdeconnect libnotify wl-clipboard]}
@@ -52,6 +53,10 @@ def device-plugins-reload [id: string]: nothing -> list<string> {
 }
 
 export def link [cfg: record] {
+    # a governed clipboard plugin would be off, and clipboard_auto then does nothing
+    assert ($CLIPBOARD_PLUGIN not-in $PLUGINS_GOVERNED) "kdeconnect: plugins_off can turn off what clipboard_auto needs"
+    let service = open --raw $"config/($DBUS_SERVICE)"
+    assert ($service | str contains "\nSystemdService=kdeconnectd.service") "kdeconnect: D-Bus starts the daemon past its unit"
     let config = xdg config kdeconnect
     let trusted = $config | path join trusted_devices
 
@@ -61,6 +66,9 @@ export def link [cfg: record] {
 
     let clipboard = {General: {autoShare: ($cfg.clipboard_auto | into string), sendPassword: "false"}}
     let plugins = {Plugins: ($PLUGINS_GOVERNED | each {|p| {$"($p)Enabled": ($p not-in $cfg.plugins_off | into string)} } | into record)}
+    assert equal ($plugins.Plugins | columns | length) ($PLUGINS_GOVERNED | length) "kdeconnect: a plugin is governed twice"
+    let off = $plugins.Plugins | values | where $it == "false" | length
+    assert equal $off ($cfg.plugins_off | uniq | length) "kdeconnect: plugins_off names one no key turns off"
 
     [
         (link-commands scripts/phone.nu)

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {inputs: [/usr/bin/notify-send]}
@@ -25,18 +26,28 @@ export const options = {
 
 def systemd-size [value: any]: nothing -> string {
     let size = $value | into filesize
-    if ($size mod 1GiB) == 0B { $"($size // 1GiB)G" } else { $"($size // 1MiB)M" }
+    assert ($size >= 1MiB) $"systemd-size: ($size) rounds down to nothing"
+    let text = if ($size mod 1GiB) == 0B { $"($size // 1GiB)G" } else { $"($size // 1MiB)M" }
+    assert ($text =~ '^[1-9]\d*[GM]$') $"systemd-size: systemd reads no size from ($text)"
+    $text
 }
 
 export def detect [cfg: record]: nothing -> record {
-    {session_memory_low: ([$SESSION_LOW_MAX ((sys mem).total * $SESSION_LOW_PERCENT / 100)] | math min)}
+    let low = [$SESSION_LOW_MAX ((sys mem).total * $SESSION_LOW_PERCENT / 100)] | math min
+    assert ($low > 0B) "oomd: no memory total, the desktop would keep nothing"
+    assert ($low <= $SESSION_LOW_MAX) $"oomd: the desktop would hold back ($low) from every build"
+    {session_memory_low: $low}
 }
 
 export def system [cfg: record] {
     if not ($OOMD | path exists) { return [] }
+    let limit = $cfg.pressure_limit_percent
+    # 0 kills at the first stall, 100 never
+    assert ($limit > 0) $"oomd: a pressure limit of ($limit)%"
+    assert ($limit < 100) $"oomd: a pressure limit of ($limit)%"
     [
         (unit-enable systemd-oomd.service --now)
-        (file-render config/oomd.conf /etc/systemd/oomd.conf.d/10-oomd.conf {LIMIT: $cfg.pressure_limit_percent}
+        (file-render config/oomd.conf /etc/systemd/oomd.conf.d/10-oomd.conf {LIMIT: $limit}
             --then (unit-restart systemd-oomd.service --if-running))
         # protection reaches session.slice only through every ancestor slice
         (dropin user.slice services/user-protect.slice.conf --name 10-protect.conf)
@@ -47,6 +58,8 @@ export def system [cfg: record] {
 
 export def link [cfg: record] {
     if not ($OOMD | path exists) { return [] }
+    assert ($cfg.session_memory_low != null) "oomd: detect gave no memory reserve"
+    assert (open --raw services/session-protect.slice.conf | str contains "@MEMORY_LOW@") "oomd: the session slice ignores the reserve"
     [
         (dropin app.slice services/oomd-app.slice.conf --name 10-oomd.conf)
         (dropin session.slice services/session-protect.slice.conf --name 10-protect.conf

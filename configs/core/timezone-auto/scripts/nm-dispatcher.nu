@@ -1,4 +1,5 @@
 #!/usr/bin/nu --no-config-file
+use std/assert
 
 const TRUSTED_NETWORK = "/run/trusted-network"
 # core/timezone-auto's any_network: present, every connected link starts the lookup, not only a trusted one
@@ -11,6 +12,8 @@ const USER_STATES_STARTABLE = [active online lingering]
 const EXIT_UNIT_NOT_FOUND = 5
 
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
+    assert ("LIMITED" not-in $CONNECTED) "timezone-auto: a captive portal would answer the lookup"
+    assert ("closing" not-in $USER_STATES_STARTABLE) "timezone-auto: a start would hold up a logout"
     if $action not-in [up connectivity-change] { return }
     if $action == connectivity-change and $env.CONNECTIVITY_STATE? not-in $CONNECTED { return }
     # the lookup names our ip to a third party: from a trusted link only (70-home-network)
@@ -21,7 +24,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     let listed = ^loginctl list-users --no-legend | complete
 
     if $listed.exit_code != 0 {
-        print -e $"timezone-auto: loginctl list-users: ($listed.stderr | str trim)"
+        print --stderr $"timezone-auto: loginctl list-users: ($listed.stderr | str trim)"
         exit 1
     }
 
@@ -31,7 +34,7 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     let failed = $users | each {|user|
         let start = ^systemctl --user -M $"($user)@" start --no-block timezone-auto.service | complete
         if $start.exit_code not-in [0 $EXIT_UNIT_NOT_FOUND] {
-            print -e $"timezone-auto: starting it for ($user): ($start.stderr | str trim)"
+            print --stderr $"timezone-auto: starting it for ($user): ($start.stderr | str trim)"
             $user
         }
     }

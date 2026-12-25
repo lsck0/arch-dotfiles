@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 use mod.nu [HOOKS OVERRIDES TUNABLES hook-text modes-wrong override-text profile-built tunables]
 use scripts/profile-flags.nu [ETC MARKER OWN_SUFFIX SOURCE upstream-files]
 use ../xdg/mod.nu [options]
@@ -36,10 +37,13 @@ const CORE = path self ../../core
 const REPO_PATH = "projects/arch-dotfiles"
 
 def basenames [dir: string]: nothing -> list<string> {
-    ls $dir | get name | path basename
+    let names = ls $dir | get name | path basename
+    assert ($names | is-not-empty) $"($dir) is empty, every check over it would pass"
+    $names
 }
 
 def rows-check [rows: table]: nothing -> list<string> {
+    assert equal ($ENFORCED | uniq | length) ($ENFORCED | length) "ENFORCED names a profile twice"
     let own = basenames config/profiles
 
     let malformed = $rows | each {|r|
@@ -63,6 +67,7 @@ def rows-check [rows: table]: nothing -> list<string> {
 }
 
 def own-check [rows: table]: nothing -> list<string> {
+    assert ($PACKAGE_PROFILES | all { $in not-in $rows.name }) "a package's own profile is in profiles.conf, whose mode apparmor.d sets"
     let unlisted = basenames config/profiles | append ($OVERRIDES | columns) | where $it not-in $rows.name
         | each { $"($in) is an own profile but not in profiles.conf" }
 
@@ -80,11 +85,14 @@ def own-check [rows: table]: nothing -> list<string> {
 
     let locals = basenames config/local | where $it not-in ($rows.name ++ $PACKAGE_PROFILES)
         | each { $"local/($in) extends no profile of profiles.conf" }
+    assert equal ($profiles | length) (basenames config/profiles | length) "a profile file went unchecked"
 
     $unlisted ++ ($profiles | flatten | compact) ++ $locals
 }
 
 def parse-ok [file: path, work: path, etc: path]: nothing -> bool {
+    assert ($work | path join $TUNABLES | path exists) $"($work) has no tunables of ours, the installed ones would answer"
+    assert ($file | path exists) $"no ($file) to parse"
     # no parser.conf: its write-cache outranks --skip-cache and warns on every profile without root
     let run = do {
         (^apparmor_parser --config-file /dev/null --skip-kernel-load --skip-cache --base $etc -I $work -I $etc
@@ -99,6 +107,7 @@ def parse-ok [file: path, work: path, etc: path]: nothing -> bool {
 
 def compile-check [rows: table, source: path, etc: path]: nothing -> list<string> {
     let upstream = upstream-files $source | path basename
+    assert ($upstream | is-not-empty) $"($source) holds no profile"
     let own = basenames config/profiles
 
     let names = $rows | get name | each {|n|
@@ -122,6 +131,7 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
         hook-text $name | save $file
     } | ignore
 
+    assert equal (basenames ($work | path join local)) (basenames config/local) "a local drop-in did not reach the scratch tree"
     let overrides = $OVERRIDES | columns
     # installed names, as the bare one has a disable/ link beside a stock stub; all written before any parse, or mangled
     let upstream = upstream-files $source
@@ -133,6 +143,8 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
 
         {name: $n, file: $file}
     }
+    assert equal ($files.file | uniq | length) (($own | length) + ($overrides | length)) "two profiles share a scratch file"
+    assert ($files | all {|f| open --raw $f.file | str contains $"profile ($f.name) " }) "a scratch file holds another profile"
 
     let profiles = $files | par-each --keep-order --threads $PARSE_THREADS {|f|
         if not (parse-ok $f.file $work $etc) { $"profile ($f.name) does not compile" }
@@ -156,6 +168,8 @@ def compile-check [rows: table, source: path, etc: path]: nothing -> list<string
 
 def required-check []: nothing -> list<string> {
     $REQUIRED_RULES | items {|file, rules|
+        assert ($rules | is-not-empty) $"($file) requires nothing"
+        assert ($rules | all { str ends-with "," }) $"($file): a required rule is no whole rule"
         let have = open --raw ("config" | path join $file) | lines | str trim
         $rules | where $it not-in $have | each {|r| $"($file) lacks '($r)'" }
     } | flatten
@@ -165,9 +179,11 @@ def required-check []: nothing -> list<string> {
 # tunable's names; any broader exec rule (@{bin}/**) would run unprofiled binaries
 def opener-check [source: path, etc: path]: nothing -> list<string> {
     let upstream = upstream-files $source | where ($it | path basename) == $STRICT_OPENER
+    assert equal ($upstream | length) 1 $"apparmor.d ships ($upstream | length) ($STRICT_OPENER)"
     let rules = $upstream ++ [$"config/local/($STRICT_OPENER)" config/abstractions/xdg-open]
         | each { open --raw $in | lines } | flatten | str trim
         | where { $in =~ '^@\{' and $in =~ '\s[pP]u?x,$' }
+    assert ($rules | is-not-empty) $"no exec rule read for ($STRICT_OPENER)"
     let desktop = $etc | path join tunables multiarch.d path desktop
     let names = if ($desktop | path exists) {
         open --raw $desktop | parse --regex '(?m)^@\{(?<var>\w+)_names\} = (?<names>.+)$'
@@ -206,6 +222,9 @@ def sourced-check []: nothing -> list<string> {
         user_share_dirs: ($zshrc | parse --regex '\{XDG_DATA_HOME:-[^}]+\}/(?<dir>[^\s")]+)' | get dir)
         HOME: ($zshrc | parse --regex 'source ~/(?<dir>\S+)/[^/\s]+' | get dir)
     }
+    # a pattern the rc files outgrew finds nothing and passes
+    assert ($dirs.user_cache_dirs | is-not-empty) "no cache dir found in core's rc files"
+    assert ($dirs.user_config_dirs | is-not-empty) "no config dir found in core's rc files"
 
     let rules = [config/abstractions/deny-exec-later config/abstractions/file-tool] | each { open --raw $in | lines } | flatten | str trim
 
@@ -219,7 +238,9 @@ def sourced-check []: nothing -> list<string> {
 }
 
 def repo-path-check []: nothing -> list<string> {
-    glob "config/{abstractions,local,profiles}/*" | each {|f|
+    let files = glob "config/{abstractions,local,profiles}/*"
+    assert ($files | is-not-empty) "no profile text to search"
+    $files | each {|f|
         if (open --raw $f | str contains $REPO_PATH) {
             $"($f | path relative-to $HERE) spells ($REPO_PATH), use @{DOTFILES}"
         }
@@ -229,6 +250,8 @@ def repo-path-check []: nothing -> list<string> {
 # load's check: a stock stub aa-install left (program absent) is not a wrong mode, a built profile in the wrong one is
 def built-check []: nothing -> list<string> {
     let etc = mktemp --directory
+    assert (which chromium-absent-x | is-empty) "chromium-absent-x is installed, so its stub counts"
+    assert (which nu | is-not-empty) "nu is not on PATH, so its stub would not count"
 
     # skipped: a stub whose program is absent; still counted: a built .apparmor.d, own-x's stub, an installed program's
     'profile chromium-absent-x /x flags=(unconfined) {}' | save $"($etc)/chromium-absent-x"
@@ -239,6 +262,7 @@ def built-check []: nothing -> list<string> {
     'profile nu /usr/bin/nu flags=(unconfined) {}' | save $"($etc)/nu"
 
     let names = [chromium-absent-x signal-desktop feh own-x nu]
+    assert ($names | all {|n| $etc | path join $n | path exists }) "a stub was not written, an absent one counts as built"
     let built = $names | where {|n| profile-built $n $etc --own [own-x] }
 
     rm --recursive --force $etc
@@ -260,6 +284,8 @@ def main []: nothing -> nothing {
 
     let rows = open --raw config/profiles.conf | lines | where { $in =~ '^[^#]' and ($in | str trim) != "" }
         | parse --regex '^(?<name>\S+)\s*(?<mode>\S*)\s*(?<extra>.*)$'
+    assert ($rows | is-not-empty) "profiles.conf lists no profile"
+    assert ($HERE | path join mod.nu | path exists) $"($HERE) is not the module"
 
     let compilable = (
         ($source | path exists) and ($etc | path join abstractions base-strict | path exists)
@@ -273,7 +299,9 @@ def main []: nothing -> nothing {
         []
     }
 
-    let failures = (rows-check $rows) ++ (own-check $rows) ++ (required-check) ++ (sourced-check) ++ (repo-path-check) ++ (built-check) ++ $compiled
+    let failures = [
+        (rows-check $rows) (own-check $rows) (required-check) (sourced-check) (repo-path-check) (built-check) $compiled
+    ] | flatten
 
     for f in $failures { print --stderr $"apparmor.test: ($f)" }
     if ($failures | is-not-empty) { exit 1 }

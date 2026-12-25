@@ -34,6 +34,8 @@ BarWidget {
 
   // the entry named so, by its name, its id or the last part of a reverse-dns id
   function findEntry(name) {
+    console.assert(typeof name === "string", "findEntry: takes an app's name, not", name)
+    console.assert(name !== "", "findEntry: every app without a name would match")
     const want = name.toLowerCase()
 
     return DesktopEntries.applications.values.find(entry => {
@@ -56,11 +58,18 @@ BarWidget {
       break
     }
 
+    console.assert(Array.isArray(launch), "openEntry: the launch is no command", launch)
+    console.assert(launch.length === 0 || launch[1].endsWith(".desktop"),
+      "openEntry: gtk-launch takes a desktop file", launch)
     root.service.openEntry(entry, launch)
     root.closePanel()
   }
 
   function toggleDnd() {
+    console.assert(!root.service || typeof root.service.doNotDisturb === "boolean",
+      "toggleDnd: the service does not say what is on")
+    console.assert(!root.service || root.service.history !== undefined,
+      "toggleDnd: no notification service", root.service)
     if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
@@ -68,12 +77,22 @@ BarWidget {
     var now = new Date()
     var at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), root.dndMorningHour)
     if (at <= now) at.setDate(at.getDate() + 1)
+    console.assert(at > now, "nextMorning: a morning that is over", at)
+    console.assert(at - now <= 25 * 60 * 60 * 1000, "nextMorning: skips a morning", at)
     return at
   }
 
-  function dndUntil(at) { if (root.service) root.service.setDoNotDisturbUntil(at.getTime()) }
+  function dndUntil(at) {
+    console.assert(typeof at.getTime === "function", "dndUntil: takes a date, not", at)
+    console.assert(at.getTime() > Date.now(), "dndUntil: ends before it starts", at)
+    if (root.service) root.service.setDoNotDisturbUntil(at.getTime())
+  }
 
-  function timeText(ms) { return Qt.formatTime(new Date(ms), Util.timeFormat) }
+  function timeText(ms) {
+    console.assert(typeof ms === "number", "timeText: takes milliseconds, not", ms)
+    console.assert(Util.timeFormat !== "", "timeText: an empty format shows the locale's", ms)
+    return Qt.formatTime(new Date(ms), Util.timeFormat)
+  }
 
   BarIconButton {
     id: button
@@ -221,7 +240,11 @@ BarWidget {
           // an opened card no longer cuts its body, and still needs its LESS
           readonly property bool bodyLong: card.truncated || expanded
 
-          function toggleExpanded() { root.expandedKey = expanded ? "" : key }
+          function toggleExpanded() {
+            console.assert(key.includes(":"), "toggleExpanded: a key without its time", key)
+            console.assert(expanded === (root.expandedKey === key), "toggleExpanded: shows the other state", key)
+            root.expandedKey = expanded ? "" : key
+          }
 
           width: content.width
 

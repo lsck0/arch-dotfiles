@@ -99,6 +99,10 @@ def --wrapped sudo-at-terminal [...rest] {
     if $agent_session or not (is-terminal --stdin) or not (is-terminal --stderr) {
         error make --unspanned {msg: $"($rest | get --optional 0 | default sudo): needs root, run it at your own terminal"}
     }
+    # one set in this shell after its start
+    if ($AGENT_MARKERS | any {|name| $env | get --optional $name | is-not-empty }) {
+        error make --unspanned {msg: "sudo: needs root, run it at your own terminal, this one belongs to an agent now"}
+    }
     ^sudo ...$rest
 }
 

@@ -2,6 +2,7 @@
 # close the editor on the project first: it rewrites project.godot on save
 
 const REPO = path self | path expand | path dirname --num-levels 5
+use std/assert
 use ($REPO | path join scripts lib state.nu) [xdg]
 
 const PLUGIN = "res://addons/godot_mcp/plugin.cfg"
@@ -9,6 +10,8 @@ const RUNTIME = 'MCPRuntime="*res://addons/godot_mcp/runtime/mcp_runtime.gd"'
 const ENABLED = "enabled=PackedStringArray("
 
 def ini-add [lines: list<string>, section: string, line: string]: nothing -> list<string> {
+    assert ($section !~ '[\[\]]') $"godot-mcp-addon: the section ($section) brings its own brackets"
+    assert ($line not-in $lines) $"godot-mcp-addon: ($line) is in the project already"
     let header = $"[($section)]"
     let at = $lines | enumerate | where item == $header | get --optional 0.index
 
@@ -32,6 +35,8 @@ def main [project: path = "."]: nothing -> nothing {
         exit 1
     }
 
+    # rsync --delete empties the target of all the source lacks
+    assert ($addon != ($project | path join addons godot_mcp)) $"godot-mcp-addon: ($addon) would be copied onto itself"
     mkdir ($project | path join addons)
     ^rsync -a --delete $"($addon)/" ($project | path join addons godot_mcp/)
     mut lines = open --raw $conf | lines
@@ -49,6 +54,7 @@ def main [project: path = "."]: nothing -> nothing {
     }
 
     if not ($lines | any { str starts-with "MCPRuntime=" }) { $lines = ini-add $lines autoload $RUNTIME }
+    assert ($lines | any { str contains $'"($PLUGIN)"' }) "godot-mcp-addon: the plugin did not reach project.godot"
     $lines | to text | save --force $conf
 
     print $"godot-mcp-addon: enabled in ($project)"

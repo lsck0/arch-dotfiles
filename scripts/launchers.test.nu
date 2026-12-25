@@ -18,6 +18,7 @@ const COMMAND_FORMAT = '%s\n'
 
 # Arguments nothing may evaluate or requote, shared with the root helpers' tests; each creates marker if evaluated.
 export def hostile [marker: path]: nothing -> list<string> {
+    assert ($marker !~ '\s') $"hostile: touch would create other files than ($marker)"
     [
         $"--x=\(touch ($marker)\)" $"--x=$\(touch ($marker)\)" $"--x=a\(touch ($marker)\)" $"--x \(touch ($marker)\)"
         $"--help=\(touch ($marker)\)" $"--help \(touch ($marker)\)" $"-x=\(touch ($marker)\)" $"\(touch ($marker)\)"
@@ -30,19 +31,21 @@ export def hostile [marker: path]: nothing -> list<string> {
 def launcher [file: path, swap: list<string>, work: path]: nothing -> path {
     let source = $REPO | path join $file
     if ($swap | is-empty) { return $source }
+    assert ($swap | all { $in | str starts-with "/" }) $"launcher: ($file): a target found through PATH is stubbed there: ($swap | str join ' ')"
     let copy = $work | path join ($file | path basename)
 
     $swap | reduce --fold (open --raw $source) {|target, text|
         assert str contains $text $target $"($file) no longer names ($target)"
         $text | str replace --all $target ($work | path join bin target)
     } | save --force $copy
-    chmod +x $copy
+    ^chmod +x $copy
 
     $copy
 }
 
 # The output must end with tail: what a launcher puts before the command (a cpu pin, a unit name) varies by machine.
 def passed-check [what: string, run: record, tail: list<string>, marker: path]: nothing -> nothing {
+    assert ($tail | is-not-empty) $"($what): an empty tail matches any output"
     assert (not ($marker | path exists)) $"($what) evaluated an argument"
     assert equal $run.exit_code 0 $"($what) exited ($run.exit_code): ($run.stderr | str trim)"
     assert equal ($run.stdout | lines | last ($tail | length)) $tail $"($what) passed the wrong argv tail"
@@ -81,6 +84,8 @@ def main [] {
 
     mkdir ($work | path join .ZAP)
     touch ($work | path join .ZAP mcp.properties)
+
+    assert ($cases | all {|case| $REPO | path join $case.file | path exists }) "a case names a launcher that is gone"
 
     try {
         for case in $cases {

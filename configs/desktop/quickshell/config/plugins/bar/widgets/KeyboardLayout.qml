@@ -23,8 +23,11 @@ BarWidget {
 
   function cycleLayout() {
     if (!root.keyboardName) return
+    console.assert(KeyboardLayoutModel.isTypedKeyboard(root.keyboardName),
+      "cycleLayout: nobody types on", root.keyboardName)
     Quickshell.execDetached(["hyprctl", "switchxkblayout", root.keyboardName, "next"])
     refreshTimer.restart()
+    console.assert(refreshTimer.running, "cycleLayout: the new layout is never read", root.keyboardName)
   }
 
   Component.onCompleted: queryProc.run()
@@ -35,6 +38,8 @@ BarWidget {
     function onRawEvent(event) {
       if (!event || !event.name) return
       var name = String(event.name)
+      console.assert(!name.includes(">>"), "onRawEvent: the event's data is still on its name", name)
+      console.assert(name !== "", "onRawEvent: an event without a name")
 
       if (name === "activelayout") {
         const named = KeyboardLayoutModel.eventKeyboardName(event)

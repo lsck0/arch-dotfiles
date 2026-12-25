@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # direct, proton, tor or offline; wg0 and the SOCKS pool are not routes. Offline also cycles wg0.
+use std/assert
 use lib.nu [
     notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file
     root-run unit-active exclusive-run state-check failure-raise
@@ -13,32 +14,57 @@ const NM_ONLINE_TIMEOUT_S = 30
 # the persona dispatcher's mark on a tor it started (lockdown-tor on a foreign network); vpn-up stops that one itself
 const DISPATCHER_TOR = "/run/persona-tor"
 const PORTMASTER_UNIT = "portmaster.service"
+# all toggle-root's guard-stop takes
+const GUARDS = [$TOR_UNIT $PORTMASTER_UNIT]
+const PROTON_LINK = "/sys/class/net/proton0"
+const RFKILL_FIELDS = "TYPE,SOFT"
+const RFKILL_ROW = "{type} {soft}"
+# what offline cut, for the way back
+const RECORD_RADIOS = "offline-rfkill"
+const RECORD_VPN = "offline-vpn"
 # with the persona dispatcher as a pre-up hook, root stops portmaster before proton0 activates and nothing asks here
 const DISPATCHER_PRE_UP = "/etc/NetworkManager/dispatcher.d/pre-up.d/90-anonymous-persona"
 
-def radios []: nothing -> table { ^rfkill -rno TYPE,SOFT | lines | parse "{type} {soft}" }
+def radios []: nothing -> table {
+    let columns = $RFKILL_FIELDS | split row "," | each { $"{($in | str lowercase)}" } | str join " "
+    assert ($RFKILL_ROW == $columns) $"radios: rfkill prints ($columns), read as ($RFKILL_ROW)"
+    ^rfkill -rno $RFKILL_FIELDS | lines | parse $RFKILL_ROW
+}
 
 # networking off alone: a radio unblocked meanwhile (bluetooth for headphones) leaves the machine offline
 def offline []: nothing -> bool { (^nmcli networking | complete).stdout == "disabled\n" }
 
-def proton-up []: nothing -> bool { "/sys/class/net/proton0" | path exists }
+def proton-up []: nothing -> bool {
+    assert ($PROTON_LINK =~ '^/sys/class/net/[^/]+$') $"proton-up: ($PROTON_LINK) is no link, it would always or never be up"
+    $PROTON_LINK | path exists
+}
 
 def current []: nothing -> string {
-    if (offline) { "offline" } else if (proton-up) { "proton" } else if (unit-active $TOR_UNIT) { "tor" } else { "direct" }
+    let route = if (offline) { "offline" } else if (proton-up) { "proton" } else if (unit-active $TOR_UNIT) { "tor" } else { "direct" }
+    assert ($route in $ROUTES) $"current: ($route) is none of ($ROUTES | columns | str join ', ')"
+    $route
 }
 
 # Stopping a guard lowers, so it is one helper call for all of them: one prompt at most (49-toggles.rules).
 def guards-stop [...units: string]: nothing -> nothing {
+    assert ($units | is-not-empty) "guards-stop: no guard named"
+    assert ($units | all { $in | str ends-with ".service" }) $"guards-stop: a unit without its type in ($units | str join ', ')"
+    assert (($GUARDS | uniq | length) == ($GUARDS | length)) $"guards-stop: a guard twice in ($GUARDS | str join ', ')"
+    assert ($units | all { $in in $GUARDS }) $"guards-stop: toggle-root refuses all of ($units | str join ', ') for one it does not know"
     let active = $units | where { unit-active $in }
     if ($active | is-not-empty) { root-run guard-stop ...$active }
 }
 
 # The persona dispatcher's own portmaster decision, through the helper; proton0 going down gets it from the dispatcher.
 def portmaster-restore []: nothing -> nothing {
-    try { root-run portmaster-restore } catch {|err| print -e $"portmaster left as it is: ($err.msg)" }
+    try { root-run portmaster-restore } catch {|err| print --stderr $"portmaster left as it is: ($err.msg)" }
 }
 
 def proton-connect []: nothing -> nothing {
+    assert ($COUNTRY =~ '^[A-Z]{2}$') $"proton-connect: ($COUNTRY) is no country code"
+    assert ($DISPATCHER_PRE_UP | str starts-with "/etc/NetworkManager/") $"proton-connect: NetworkManager never runs ($DISPATCHER_PRE_UP)"
+    assert ($PORTMASTER_UNIT in $GUARDS) $"proton-connect: toggle-root never stops ($PORTMASTER_UNIT)"
+    assert ($DISPATCHER_PRE_UP | str contains "/pre-up.d/") $"proton-connect: ($DISPATCHER_PRE_UP) runs after proton0 is up, too late for portmaster"
     let settings = xdg config Proton VPN settings.json
 
     # the app writes every default into settings.json, killswitch 0 included: the value counts, not the key
@@ -70,50 +96,68 @@ def proton-disconnect []: nothing -> nothing {
     portmaster-restore
 }
 
-def tor-stop []: nothing -> nothing { guards-stop $TOR_UNIT }
+def tor-stop []: nothing -> nothing {
+    assert ($TOR_UNIT != $PORTMASTER_UNIT) "tor-stop: it would stop portmaster"
+    guards-stop $TOR_UNIT
+}
 
 # radio types and wg0, persistent: NM's networking off and the rfkill blocks outlast a reboot, rfkill ids may not
 def offline-enter []: nothing -> nothing {
+    assert ($RECORD_RADIOS != $RECORD_VPN) "offline: the vpn's record would overwrite the radios'"
+    assert ($ROUTES.offline? != null) "offline: the route has no name for its toast"
     let vpn = (try { toggle-run vpn get | str trim }) == on
 
     # quiet: the route's own toast says offline; a failure still toasts
     if $vpn {
-        try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn off } } catch { print -e "offline: failed to take wg0 down, continuing" }
+        try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn off } } catch { print --stderr "offline: failed to take wg0 down, continuing" }
     }
 
     proton-disconnect
 
     # offline cuts every link below tor anyway: a declined password prompt must not leave the switch half done
-    try { tor-stop } catch { print -e "offline: tor keeps running, its links go down anyway" }
+    try { tor-stop } catch { print --stderr "offline: tor keeps running, its links go down anyway" }
 
-    radios | where soft == unblocked | get type | uniq | str join "\n" | save --force (state-file offline-rfkill)
-    state-set offline-vpn (if $vpn { "on" } else { "off" })
+    radios | where soft == unblocked | get type | uniq | str join "\n" | save --force (state-file $RECORD_RADIOS)
+    state-set $RECORD_VPN (if $vpn { "on" } else { "off" })
     ^nmcli networking off | complete | failure-raise nmcli
     ^rfkill block all | complete | failure-raise rfkill
+    assert (state-file $RECORD_RADIOS | path exists) "offline: the way back does not know what was cut"
+    assert ((state-get $RECORD_VPN) == (if $vpn { "on" } else { "off" })) "offline: the way back forgets the vpn"
 }
 
 def offline-leave []: nothing -> nothing {
-    let saved = state-file offline-rfkill
+    let saved = state-file $RECORD_RADIOS
+    let radios_cut = file-lines $saved
+    let vpn = state-get $RECORD_VPN
+    assert ($radios_cut | all { $in !~ '\s' }) $"offline-leave: a radio type is one word: ($radios_cut | str join ', ')"
+    assert (($radios_cut | uniq | length) == ($radios_cut | length)) $"offline-leave: a radio cut twice: ($radios_cut | str join ', ')"
+    assert ($vpn in [on off]) $"offline-leave: the vpn was ($vpn) before"
 
     # no record: leave every radio as it is, rather than lifting a block set outside this switch
-    for type in (file-lines $saved) { ^rfkill unblock $type | complete | failure-raise rfkill }
+    for type in $radios_cut { ^rfkill unblock $type | complete | failure-raise rfkill }
 
     ^nmcli networking on | complete | failure-raise nmcli
     let vpn_back = {|| try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn on o> /dev/null }; true } catch { false } }
 
-    if (state-get offline-vpn) == on and not (do $vpn_back) {
+    if $vpn == on and not (do $vpn_back) {
         notify Route "Back online, but the homelab vpn did not come back" --critical
     }
 
-    rm --force $saved (state-file offline-vpn)
+    rm --force $saved (state-file $RECORD_VPN)
+    assert (not ($saved | path exists)) "offline-leave: a kept record reads as a machine still cut off"
+    assert ((state-get $RECORD_VPN) == off) "offline-leave: the next way back would raise the vpn again"
 }
 
 # only a user-chosen tor stops, after proton0 is up; the dispatcher stops its own
 def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
+    assert ($route in $ROUTES) $"route: ($route) is none of ($ROUTES | columns | str join ', ')"
+    assert ($env.TOGGLE_LOCK_HELD? != null) "route: two applies at once could leave the bare link open"
+    assert ($NM_ONLINE_TIMEOUT_S > 0) "route: proton would dial before the link is back"
+    assert ($DISPATCHER_TOR | str starts-with "/run/") $"route: ($DISPATCHER_TOR) would mark a tor of the last boot"
     let from = current
 
     # a record outlives networking turned on outside this switch: its radios are still blocked
-    let blocked = $from == offline or (state-file offline-rfkill | path exists)
+    let blocked = $from == offline or (state-file $RECORD_RADIOS | path exists)
 
     # still a reply: the bar marks the route busy until the script reports back
     if $route == $from and not ($blocked and $route != offline) {
@@ -136,11 +180,12 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
             }
             tor => { root-run tor-start; proton-disconnect }
             offline => { offline-enter }
+            _ => { error make {msg: $"no way to ($route)"} }
         }
     } catch {|err|
         let cause = $err.msg | str trim | lines | first
         notify-failed Route $cause --to ($ROUTES | get $route) --now ($ROUTES | get (current))
-        print -e $err.msg
+        print --stderr $err.msg
         exit 1
     }
 
@@ -151,22 +196,52 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
 def "main get" [--json] {
     let available = which nmcli | is-not-empty
     let route = if $available { current } else { "direct" }
+    let labels = $ROUTES | values
+    assert (($ROUTES | columns | first) == direct) "get: the bar shows the first route as off, that is the bare link"
+    assert ($labels | all { $in != "" }) "get: a route without a label"
+    assert (($labels | uniq | length) == ($labels | length)) $"get: two routes read the same: ($labels | str join ', ')"
 
     status-print (status-record Route $route --text ($ROUTES | get $route) --states ($ROUTES | columns) --available=$available) $json
 }
 
 def "main set" [route: string, --keep-tor] {
     state-check route $route ($ROUTES | columns)
-    exclusive-run Route _apply $route ...(flag keep-tor $keep_tor)
+    let kept = flag keep-tor $keep_tor
+    assert ($kept in [[] ["--keep-tor"]]) $"set: _apply knows no ($kept | str join ' ')"
+    exclusive-run Route _apply $route ...$kept
 }
 
-def "main direct" [] { main set direct }
-def "main proton" [--keep-tor] { main set proton --keep-tor=$keep_tor }
-def "main tor" [] { main set tor }
-def "main offline" [] { main set offline }
+def "main direct" [] {
+    assert ("direct" in $ROUTES) "main direct: the route is gone, its verb is not"
+    main set direct
+}
+
+def "main proton" [--keep-tor] {
+    assert ("proton" in $ROUTES) "main proton: the route is gone, its verb is not"
+    main set proton --keep-tor=$keep_tor
+}
+
+def "main tor" [] {
+    assert ("tor" in $ROUTES) "main tor: the route is gone, its verb is not"
+    main set tor
+}
+
+def "main offline" [] {
+    assert ("offline" in $ROUTES) "main offline: the route is gone, its verb is not"
+    main set offline
+}
 
 # offline is no stop of the cycle: a press too many must not cut the machine off
-def "main toggle" [] { main set ($ROUTES | columns | where $it != offline | cycle-next (current)) }
+def "main toggle" [] {
+    let from = current
+    let routes = $ROUTES | columns | where $it != offline
+    assert (($routes | length) >= 2) "toggle: a press has nowhere to go"
+    let next = $routes | cycle-next $from
+    assert ($from != offline or $next == direct) $"toggle: the way back from offline leads to ($next)"
+    assert ($next != offline) $"toggle: a press on ($from) cuts the machine off"
+    assert ($next in $ROUTES) $"toggle: ($next) is no route"
+    main set $next
+}
 
 # Route: get [--json], set <route> or direct|proton|tor|offline, toggle (next of direct, proton, tor; bare call).
 def main [] { main toggle }

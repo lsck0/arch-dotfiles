@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const options = {
@@ -33,10 +34,17 @@ const POETRY_CACHE_AGE = "30d"
 # perf's build-id cache (PERF_BUILDID_DIR, base/xdg) copies every binary perf record saw, /tmp builds included
 const PERF_CACHE_AGE = "30d"
 
-def fetch-cache-rule [dir: string]: nothing -> string { $"e ($dir) - - - ($FETCH_CACHE_AGE)\n" }
+# tmpfiles deletes whatever is older than the age under dir
+def fetch-cache-rule [dir: string]: nothing -> string {
+    assert ($dir | str starts-with "/") $"cleanup: ($dir) is relative"
+    assert equal ($dir | path basename) fetch $"cleanup: ($dir) is not the fetch cache"
+    $"e ($dir) - - - ($FETCH_CACHE_AGE)\n"
+}
 
 export def system [cfg: record] {
     let journal = {MAX_USE: $cfg.journal_max_use, RETENTION: $cfg.journal_retention}
+    let conf = open --raw config/journald-size.conf
+    assert ($journal | columns | all {|key| $conf | str contains $"@($key)@" }) "cleanup: journald-size.conf leaves an option out"
 
     [
         (file-render config/journald-size.conf /etc/systemd/journald.conf.d/00-size.conf $journal
@@ -48,6 +56,11 @@ export def system [cfg: record] {
 }
 
 export def link [cfg: record] {
+    let ages = [$FETCH_CACHE_AGE $POETRY_CACHE_AGE $PERF_CACHE_AGE]
+    # an age of 0 empties the cache at every tmpfiles run
+    assert ($ages | all { $in =~ '^[1-9]\d*d$' }) $"cleanup: an age that is no number of days: ($ages | str join ' ')"
+    assert ($cfg.nix_gc_days >= 1) $"cleanup: nix-gc after ($cfg.nix_gc_days) days deletes the current generation's rollbacks"
+    assert ((xdg cache debug) != (xdg cache)) "cleanup: perf's rule would age the whole cache dir"
     [
         (link-commands scripts/home-sweep.nu)
         (file-text (xdg config user-tmpfiles.d dotfiles-fetch.conf) (fetch-cache-rule (cache-dir fetch)))

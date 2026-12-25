@@ -5,6 +5,7 @@ const REPO = path self | path expand | path dirname --num-levels 6
 const TOGGLE = $REPO | path join scripts toggles toggle-route.nu
 # trusted, not only home: a trusted network needs no vpn either
 use ($REPO | path join scripts toggles lib.nu) [trusted-links]
+use std/assert
 const LAST_TRUSTED = "trusted"
 const LINK_TYPES = [ethernet wifi gsm bt]
 const MOBILE_TYPES = [gsm bt]
@@ -27,6 +28,7 @@ def vpn-on [route: string]: nothing -> bool { $route == "proton" }
 def user-tor [route: string]: nothing -> bool { $route == "tor" and not ($DISPATCHER_TOR | path exists) }
 
 def decide [state: record]: nothing -> record {
+    assert ($state.attempts <= $RETRY_ATTEMPTS) $"auto-vpn: ($state.attempts) attempts on ($state.last)"
     # DEVICE last: a bluetooth one is an address, its escaped colons stay in the remainder
     let links = do { ^nmcli -t -f TYPE,STATE,CON-PATH,DEVICE device } | complete | get stdout | lines
         | parse --regex '^(?<type>[^:]*):(?<state>[^:]*):(?<path>[^:]*):(?<dev>.*)$'
@@ -46,10 +48,15 @@ def decide [state: record]: nothing -> record {
     }
 
     let net = $links.path | str join " "
+    # NetworkManager's paths start with a slash, so no network is ever taken for the trusted mark
+    assert ($net != $LAST_TRUSTED) "auto-vpn: this network would count as trusted"
     let state = if $state.last != $net { {last: $net, attempts: 0, retry_at: ((date now) + $TRUST_WAIT)} } else { $state }
+    assert ($state.last == $net) "auto-vpn: the attempts of another network would count"
     let due = $state.retry_at == null or (date now) >= $state.retry_at
 
-    if $state.attempts >= $RETRY_ATTEMPTS or not $due { return $state }
+    # a time left by a trusted network's failed switch would wake this every second
+    if $state.attempts >= $RETRY_ATTEMPTS { return ($state | update retry_at null) }
+    if not $due { return $state }
 
     if (vpn-on $route) or (try { ^$TOGGLE proton --keep-tor; true } catch { false }) {
         return ($state | merge {attempts: $RETRY_ATTEMPTS, retry_at: null})
@@ -57,12 +64,18 @@ def decide [state: record]: nothing -> record {
 
     let attempts = $state.attempts + 1
     let delay = [($RETRY_FIRST * (2 ** ($attempts - 1))) $RETRY_MAX] | math min
+    assert ($delay >= $RETRY_FIRST) $"auto-vpn: a wait of ($delay) before the next try"
 
     $state | merge {attempts: $attempts, retry_at: (if $attempts < $RETRY_ATTEMPTS { (date now) + $delay })}
 }
 
 # nmcli's end ends this, the unit restarts it
 def main []: nothing -> nothing {
+    assert ($MOBILE_TYPES | all { $in in $LINK_TYPES }) "auto-vpn: a mobile link nmcli is not asked for"
+    assert ($MONITOR_END != $CONNECTIVITY_FULL) "auto-vpn: the monitor's end would count as a passed portal"
+    assert ($RETRY_FIRST < $RETRY_MAX) "auto-vpn: the wait never grows"
+    # 70-home-network's arping
+    assert ($TRUST_WAIT > 1sec) "auto-vpn: a connect before the link's trust is known"
     job spawn {
         # CONNECTIVITY_FULL is matched in nmcli's untranslated wording
         for line in (with-env {LC_ALL: C} { ^nmcli monitor err> /dev/null } | lines) { $line | job send 0 }
@@ -75,11 +88,14 @@ def main []: nothing -> nothing {
     loop {
         let message = if $state.retry_at == null { job recv } else {
             let wait = [($state.retry_at - (date now)) 1sec] | math max
+            assert ($wait > 0sec) "auto-vpn: job recv would return at once, again and again"
             try { job recv --timeout $wait } catch { null }
         }
 
         if $message == $MONITOR_END { return }
         if $message == $CONNECTIVITY_FULL { $state = $state | merge {attempts: 0, retry_at: (date now)} }
         $state = decide $state
+        let wait_max = (date now) + $RETRY_MAX
+        assert ($state.retry_at == null or $state.retry_at <= $wait_max) $"auto-vpn: nothing is tried before ($state.retry_at)"
     }
 }

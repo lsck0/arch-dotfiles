@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const LIB = path self | path expand | path dirname --num-levels 5 | path join scripts lib
+use std/assert
 use ($LIB | path join state.nu) [xdg command-exists]
 
 const HUMAN_TASKRC = [task taskrc]
@@ -33,6 +34,9 @@ const COLUMN_RATIO = 0.5
 const COLUMN_PAD = 3
 const MIN_HEIGHT = 10
 const MIN_WIDTH = 50
+# the width of a plain tty: every tab and key has to show there
+const TTY_WIDTH = 80
+const TTY_HEIGHT = 24
 const BAR_PROJECT_W = 6
 const BAR_TIME_W = 8
 const STYLES = {normal: "", dim: "\e[38;5;245m", bold: "\e[1m", reverse: "\e[7m"}
@@ -41,19 +45,71 @@ const FOOTER_KEYS = "Tab h l: tabs  j k: scroll  r: refresh  q: quit"
 const SCREEN_ENTER = "\e[?1049h\e[?25l"
 const SCREEN_LEAVE = "\e[?25h\e[?1049l"
 
+# The constants against each other: a slip in them draws a broken screen without an error.
+def constants-check []: nothing -> nothing {
+    let human = $HUMAN_TABS | values
+    let words = $human | get words | flatten
+    let left_w = ($MIN_WIDTH * $COLUMN_RATIO | into int) - $COLUMN_PAD
+    let right_w = $MIN_WIDTH - $left_w - 2 * $COLUMN_PAD - 1
+    let tab_bar = $TABS | enumerate | each { $" ($in.index + 1):($in.item) " } | str join
+
+    assert equal ($TABS | uniq) $TABS "TABS: two tabs with one name show the same lines"
+    assert equal $TABS.0 Dashboard "TABS: frame draws the first tab as the dashboard, whatever its name"
+    assert (($TABS | length) <= 9) $"TABS: a digit key reaches 9 of the ($TABS | length) tabs"
+    assert (($tab_bar | str length) < $TTY_WIDTH) $"TABS: the bar cuts tabs off at ($TTY_WIDTH) columns: ($tab_bar)"
+    assert (($" 1-9 ($FOOTER_KEYS)" | str length) < $TTY_WIDTH) $"FOOTER_KEYS: cut off at ($TTY_WIDTH) columns"
+
+    assert ($HUMAN_TABS | columns | all { $in in $TABS }) "HUMAN_TABS: work waiting on me has no tab"
+    assert equal ($human.kind | uniq) $human.kind "HUMAN_TABS: two tabs list the same agent tickets"
+    assert equal ($words | uniq) $words "HUMAN_TABS: a tag word puts one task into two tabs"
+    assert equal ($words | str lowercase) $words "HUMAN_TABS: human-items lowercases the tags, this word never matches"
+    assert ("human-answered" not-in $HUMAN_INPUT_TAGS) "HUMAN_INPUT_TAGS: an answered ticket would wait on me again"
+
+    assert ($left_w >= $BAR_TIME_W + 7) $"COLUMN_RATIO: ($left_w) columns on the left hold no task"
+    assert ($right_w >= $BAR_TIME_W + 8) $"BAR_TIME_W: no room for a name in ($right_w) columns"
+    assert ($right_w >= $BAR_PROJECT_W + 7) $"BAR_PROJECT_W: no room for a name in ($right_w) columns"
+    assert ($MIN_HEIGHT > 4) $"MIN_HEIGHT: tab bar, rule and footer leave no line of ($MIN_HEIGHT)"
+    assert ($AGENT_DESC_MAX > 3) "AGENT_DESC_MAX: truncate has no room for its dots"
+
+    assert ($MIN_WIDTH <= $TTY_WIDTH) $"MIN_WIDTH: a tty of ($TTY_WIDTH) columns counts as too small"
+    assert ($MIN_HEIGHT <= $TTY_HEIGHT) $"MIN_HEIGHT: a tty of ($TTY_HEIGHT) lines counts as too small"
+    assert ($AGING_LIMIT > 0) "AGING_LIMIT: the oldest tasks are never listed"
+    assert ($GITHUB_LIMIT > 0) "GITHUB_LIMIT: the page counts the issues and shows none"
+    assert ($BUGWARRIOR_UDA | str starts-with $BUGWARRIOR_TAG) "BUGWARRIOR_UDA: another service's field than the tag's"
+
+    assert ($REDRAW_INTERVAL <= $FAST_REFRESH) "FAST_REFRESH: refreshed more often than drawn"
+    assert ($FAST_REFRESH < $SLOW_REFRESH) "SLOW_REFRESH: the slow half runs as often as the fast one"
+    assert equal $SECONDS_PER_DAY (24 * $SECONDS_PER_HOUR) "SECONDS_PER_DAY: not 24 hours"
+    assert equal $SECONDS_PER_HOUR (60 * $SECONDS_PER_MINUTE) "SECONDS_PER_HOUR: not 60 minutes"
+
+    assert equal $STYLES.normal "" "STYLES: normal text is styled"
+    assert ($STYLES | reject normal | values | all { $in =~ '^\e\[[0-9;]+m$' }) "STYLES: not a colour sequence, it moves the cursor"
+    assert ([(priority-style {priority: H}) (priority-style {priority: L})] | uniq | length | $in == 2) "priority-style: H and L look the same"
+    assert equal (one-line "a\n  b ") "a b" "one-line: a line break in a description would overwrite the next row"
+    assert ($SCREEN_ENTER | str contains "\e[?1049h") "SCREEN_ENTER: draws over the shell's own screen"
+    assert ($SCREEN_LEAVE | str contains "\e[?1049l") "SCREEN_LEAVE: the terminal stays on the alternate screen"
+    assert ($SCREEN_LEAVE | str contains "\e[?25h") "SCREEN_LEAVE: the terminal's cursor stays hidden"
+    assert (not ($AGENT_DB_GLOB | str starts-with "/")) "AGENT_DB_GLOB: path join drops the home dir before it"
+}
+
 def --wrapped capture [...argv: string]: nothing -> string {
+    assert ($argv | is-not-empty) "capture: no command"
     do { ^$argv.0 ...($argv | skip 1) } | complete | get stdout | str trim --right --char "\n"
 }
 
 def run-json [...argv: string]: nothing -> list {
+    assert ("export" in $argv) $"run-json: ($argv | str join ' ') prints a report, not json"
     try { capture ...$argv | from json | default [] } catch { [] }
 }
 
 def tasks-fetch [...filters: string]: nothing -> list {
+    assert ("export" not-in $filters) "tasks-fetch: taskwarrior takes the first export as the command, the second as a filter"
     if (command-exists task) { run-json task rc.verbose=nothing ...$filters export } else { [] }
 }
 
 def report [...args: string, --plain]: nothing -> string {
+    assert ($args | is-not-empty) "report: taskwarrior would run its default command"
+    assert ("export" not-in $args) "report: export prints json, tasks-fetch reads that"
     capture task rc.verbose=nothing $"rc._forcecolor=(if $plain { 'off' } else { 'on' })" ...$args
 }
 
@@ -67,13 +123,19 @@ def local-date [stamp: any]: nothing -> any {
     if $stamp == null { null } else { $stamp | into datetime | date to-timezone local | format date "%F" }
 }
 
-def today []: nothing -> string { date now | format date "%F" }
+def today []: nothing -> string {
+    let day = date now | format date "%F"
+    assert ($day =~ '^\d{4}-\d\d-\d\d$') $"today: ($day) does not sort as a date"
+    $day
+}
 
 def is-ready [task: record]: nothing -> bool {
     $task.status? == pending and ($task.wait? == null or ($task.wait | into datetime) <= (date now))
 }
 
 def agent-db [taskrc: path]: nothing -> record {
+    assert equal ($taskrc | path basename) .taskrc $"agent-db: ($taskrc) is no taskrc"
+    assert equal ($taskrc | path dirname | path basename) tasks $"agent-db: ($taskrc) names the wrong project"
     let root = $taskrc | path dirname --num-levels 2
     let name = $root | path basename
 
@@ -95,7 +157,7 @@ def agent-db [taskrc: path]: nothing -> record {
     let short = {|t| truncate (one-line $t.description) $AGENT_DESC_MAX }
     let annotations = {|t| $t.annotations? | default [] | get description }
 
-    {
+    let project = {
         name: $name
         note: ""
         open: ($open | length)
@@ -121,10 +183,17 @@ def agent-db [taskrc: path]: nothing -> record {
         })
         answered: ($gated | where { "human-answered" in (tags-of $in) } | length)
     }
+
+    assert equal ($project.answered + ($waiting | length)) ($gated | length) $"agent-db: a gated ticket of ($name) is lost"
+    (assert (($project.clarify | length) + ($project.review | length) >= ($waiting | length))
+        $"agent-db: a tag of HUMAN_INPUT_TAGS has no list, tickets of ($name) wait unseen")
+    $project
 }
 
 def agent-dbs []: nothing -> list<record> {
-    glob ($nu.home-dir | path join $AGENT_DB_GLOB) | sort | each { agent-db $in }
+    let projects = glob ($nu.home-dir | path join $AGENT_DB_GLOB) | sort | each { agent-db $in }
+    assert ($projects | all { ($in.note == "") == ("open" in $in) }) "agent-dbs: a project has either tickets or a note why not"
+    $projects
 }
 
 def github-issues [tasks: list]: nothing -> list {
@@ -149,7 +218,7 @@ def next-up [state: record]: nothing -> list {
 }
 
 def project-stats [tasks: list]: nothing -> list {
-    $tasks | where { $in.project? | is-not-empty } | group-by project | items {|name, rows|
+    let stats = $tasks | where { $in.project? | is-not-empty } | group-by project | items {|name, rows|
         let pending = $rows | where status == pending
 
         {
@@ -159,6 +228,10 @@ def project-stats [tasks: list]: nothing -> list {
             top: ($pending | sort-by --reverse { $in.urgency? | default 0 } | first $PROJECT_TOP_TASKS)
         }
     } | where { $in.pending + $in.completed > 0 } | sort-by { -1 * $in.pending } name
+
+    let counted = $stats | each { $in.pending + $in.completed } | append 0 | math sum
+    assert ($counted <= ($tasks | length)) $"project-stats: ($counted) tasks counted of ($tasks | length)"
+    $stats
 }
 
 def time-totals [entries: list]: nothing -> list {
@@ -171,7 +244,7 @@ def time-totals [entries: list]: nothing -> list {
 }
 
 def refresh-slow [state: record]: nothing -> record {
-    $state | merge {
+    let fresh = {
         tasks: (tasks-fetch)
         week: (if (command-exists timew) { run-json timew export :week } else { [] })
         burndown: (if (command-exists task) { report burndown.daily --plain } else { "" })
@@ -179,35 +252,50 @@ def refresh-slow [state: record]: nothing -> record {
         slow_at: (date now)
         updated: (date now | format date "%H:%M:%S")
     }
+
+    assert ($fresh | columns | all { $in in $state }) "refresh-slow: a field tui does not start with"
+    assert ($fresh.slow_at > $state.slow_at) "refresh-slow: the next loop would refresh again"
+    $state | merge $fresh
 }
 
 def refresh-fast [state: record]: nothing -> record {
     let latest = if (command-exists timew) { run-json timew export @1 } else { [] }
 
-    $state | merge {
+    let fresh = {
         active: (tasks-fetch +ACTIVE)
         timer: ($latest | get --optional 0 | if $in != null and $in.end? == null { $in })
         fast_at: (date now)
     }
+
+    assert ($fresh.fast_at > $state.fast_at) "refresh-fast: the next loop would refresh again"
+    assert ($fresh | columns | all { $in in $state }) "refresh-fast: a field tui does not start with"
+    $state | merge $fresh
 }
 
-def line [text: string, style: string = normal]: nothing -> record { {s: $text, style: $style} }
+def line [text: string, style: string = normal]: nothing -> record {
+    assert ($style in $STYLES) $"line: no style ($style)"
+    {s: $text, style: $style}
+}
 
 def or-none [rows: list]: nothing -> list { if ($rows | is-empty) { [(line "  (none)" dim)] } else { $rows } }
 
 def lines-github [issues: list, limit: int]: nothing -> list {
-    $issues | first $limit | each {|t|
+    let lines = $issues | first $limit | each {|t|
         let repo = [$t.githubrepo? $t.project? "-"] | where { is-not-empty } | first
         let ref = if ($t.githubnumber? | is-empty) { $repo } else { $"($repo)#($t.githubnumber | into int)" }
         let title = [$t.githubtitle? $t.description? ""] | where { is-not-empty } | first | str trim
 
         line $"  #($t.id | fill -w 4) ($ref | fill -w 28) ($title)"
     } | append (if ($issues | length) > $limit { line $"  ... and (($issues | length) - $limit) more" dim })
+
+    assert (($lines | length) <= $limit + 1) $"lines-github: ($lines | length) lines at a limit of ($limit)"
+    assert (($lines | is-empty) == ($issues | is-empty)) $"lines-github: nothing says that ($issues | length) issues are left out"
+    $lines
 }
 
 def lines-agent-flow [projects: list]: nothing -> list {
     if ($projects | is-empty) { return [(line "  (no agent task dbs under ~/projects)" dim)] }
-    $projects | each {|p|
+    let lines = $projects | each {|p|
         if $p.note != "" { return [(line $"  ($p.name): ($p.note)" dim)] }
         [(line $"  ($p.name): ($p.open) open  [($p.stages)]")]
         | append ($p.clarify | each {|c|
@@ -222,9 +310,14 @@ def lines-agent-flow [projects: list]: nothing -> list {
         } | flatten)
         | append (if $p.answered > 0 { line $"      \(($p.answered) answered, awaiting agent\)" dim })
     } | flatten
+
+    assert (($lines | length) >= ($projects | length)) "lines-agent-flow: a project has no line"
+    $lines
 }
 
 def heading [text: string]: nothing -> string {
+    assert ($text | is-not-empty) "heading: no text"
+    assert ($text !~ '\n') $"heading: more than one line: ($text)"
     let line = $">> ($text)"
     if (command-exists gum) { capture gum style --bold --foreground 6 $line } else { $line }
 }
@@ -267,17 +360,27 @@ def page []: nothing -> string {
 }
 
 def put [y: int, x: int, text: string, style: string = normal]: nothing -> record {
+    assert ($y >= 0) $"put: ($text) goes above the screen, to line ($y)"
+    assert ($x >= 0) $"put: ($text) starts left of the screen, at ($x)"
+    assert ($style in $STYLES) $"put: no style ($style)"
     {y: $y, x: $x, s: $text, style: $style}
 }
 
 def truncate [text: string, width: int]: nothing -> string {
-    if ($text | str length -g) <= $width { $text } else if $width > 3 {
+    let cut = if ($text | str length -g) <= $width { $text } else if $width > 3 {
         $"($text | str substring -g 0..<($width - 3))..."
     } else { $text | str substring -g 0..<([$width 0] | math max) }
+
+    assert (($cut | str length -g) <= ([$width 0] | math max)) $"truncate: ($cut) is wider than ($width)"
+    $cut
 }
 
 def bar [filled: int, total: int]: nothing -> string {
-    ("" | fill -c "=" -w $filled) + ("" | fill -c "." -w ($total - $filled))
+    assert ($filled >= 0) $"bar: ($filled) of ($total) filled"
+    assert ($filled <= $total) $"bar: ($filled) of ($total) filled, it runs into the next column"
+    let cells = ("" | fill -c "=" -w $filled) + ("" | fill -c "." -w ($total - $filled))
+    assert equal ($cells | str length) $total $"bar: ($cells) is not ($total) wide"
+    $cells
 }
 
 def elapsed [start: any]: nothing -> string {
@@ -288,21 +391,32 @@ def elapsed [start: any]: nothing -> string {
     let pad = {|n| $n | fill -a r -c 0 -w 2 }
     let hours = $secs mod $SECONDS_PER_DAY // $SECONDS_PER_HOUR
     let minutes = $secs mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE
-    let clock = $"($hours):(do $pad $minutes):(do $pad ($secs mod $SECONDS_PER_MINUTE))"
+    # a start in the future gives negative seconds: `//` and `mod` round down, so the clock still holds
+    assert ($hours in 0..23) $"elapsed: ($hours) hours beside ($days) days"
+    assert ($minutes in 0..59) $"elapsed: ($minutes) minutes beside ($hours) hours"
+    let seconds = $secs mod $SECONDS_PER_MINUTE
+    (assert equal ($days * $SECONDS_PER_DAY + $hours * $SECONDS_PER_HOUR + $minutes * $SECONDS_PER_MINUTE + $seconds) $secs
+        $"elapsed: the parts are not ($secs) seconds")
+    let clock = $"($hours):(do $pad $minutes):(do $pad $seconds)"
 
     match $days { 0 => $clock, 1 => $"1 day, ($clock)", _ => $"($days) days, ($clock)" }
 }
 
 def hours [secs: number]: nothing -> string {
     let s = $secs | into int
-    $"($s // $SECONDS_PER_HOUR):($s mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE | fill -a r -c 0 -w 2)"
+    let minutes = $s mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE
+    assert ($minutes in 0..59) $"hours: ($minutes) minutes in ($secs) seconds"
+    $"($s // $SECONDS_PER_HOUR):($minutes | fill -a r -c 0 -w 2)"
 }
 
 def due-relative [task: record]: nothing -> string {
     if $task.due? == null { return "" }
 
     # round, not truncate: across a DST boundary the gap between local midnights is 23h or 25h
-    let days = ((local-date $task.due | into datetime) - (today | into datetime)) / 1day | math round | into int
+    let due = local-date $task.due
+    let day = today
+    let days = (($due | into datetime) - ($day | into datetime)) / 1day | math round | into int
+    assert (($days < 0) == ($due < $day)) $"due-relative: ($days) days to ($due), the Due tab sorts it the other way"
 
     match $days {
         -1 => "yesterday"
@@ -326,10 +440,12 @@ def urgency [task: record]: nothing -> string { $task.urgency? | default 0 | int
 # A bold row: text on the left, cut to leave room for `right`, flush against the right edge.
 def put-row [y: int, x: int, w: int, text: string, right: string]: nothing -> list<record> {
     let right_w = $right | str length
+    assert ($w > 0) $"put-row: a row ($w) wide"
     [(put $y $x (truncate $text ($w - $right_w - 2)) bold) (put $y ($x + $w - $right_w) $right bold)]
 }
 
 def render-active [y0: int, x: int, w: int, rows: int, timer: any, tasks: list]: nothing -> record {
+    assert ($y0 > 1) $"render-active: line ($y0) is the tab bar's"
     mut ops = [(put $y0 $x ACTIVE dim)]
     mut y = $y0 + 1
 
@@ -351,6 +467,8 @@ def render-active [y0: int, x: int, w: int, rows: int, timer: any, tasks: list]:
         $y += 3
     }
 
+    let end = $y
+    assert ($ops | all { $in.y < $end }) $"render-active: what follows on line ($end) is drawn over the active tasks"
     {y: $y, ops: $ops}
 }
 
@@ -358,8 +476,9 @@ def render-next [y0: int, x: int, w: int, rows: int, tasks: list]: nothing -> li
     if ($tasks | is-empty) { return [(put $y0 $x NEXT dim) (put ($y0 + 1) $x "  -" dim)] }
     let id_w = 5
     let due_w = 10
+    assert ($w > $id_w + $due_w + 1) $"render-next: no room for a task in ($w) columns"
 
-    $tasks | first ([($rows - 1 - $y0 - 1) 0] | math max) | enumerate | each {|row|
+    let rows_drawn = $tasks | first ([($rows - 1 - $y0 - 1) 0] | math max) | enumerate | each {|row|
         let t = $row.item
         let y = $y0 + 1 + $row.index
         let due = due-relative $t
@@ -369,19 +488,26 @@ def render-next [y0: int, x: int, w: int, rows: int, tasks: list]: nothing -> li
             (put $y ($x + $id_w) (truncate (desc-of $t) ($w - $id_w - $due_w - 1)) (priority-style $t))
             (put $y ($x + $w - $due_w) ($due | fill -a r -w $due_w) dim)
         ]
-    } | flatten | prepend (put $y0 $x NEXT dim)
+    } | flatten
+
+    assert ($rows_drawn | all { $in.y < $rows - 1 }) $"render-next: a task is drawn over the footer on line ($rows - 1)"
+    $rows_drawn | prepend (put $y0 $x NEXT dim)
 }
 
 def render-projects [y0: int, x: int, w: int, max_y: int, stats: list]: nothing -> record {
+    assert ($y0 > 1) $"render-projects: line ($y0) is the tab bar's"
+    assert ($max_y > $y0 + 1) $"render-projects: no line between ($y0) and ($max_y)"
     mut ops = [(put $y0 $x PROJECTS dim)]
     mut y = $y0 + 1
 
     if ($stats | is-empty) { return {y: ($y + 2), ops: ($ops | append (put $y $x "  -" dim))} }
     let pct_w = 4
     let name_w = [1 ($w - $BAR_PROJECT_W - $pct_w - 2)] | math max
+    assert ($name_w + $BAR_PROJECT_W + 1 + $pct_w <= $w) $"render-projects: the percentages do not fit ($w) columns"
 
     for p in $stats {
         if $y >= $max_y - 1 { break }
+        assert ($p.pending + $p.completed > 0) $"render-projects: ($p.name) has no task, project-stats drops those"
 
         let percent = $p.completed / ($p.pending + $p.completed) * 100 | math round | into int
         let filled = $BAR_PROJECT_W * $percent / 100 | math round | into int
@@ -401,6 +527,7 @@ def render-projects [y0: int, x: int, w: int, max_y: int, stats: list]: nothing 
         }
     }
 
+    assert ($y < $max_y) $"render-projects: ends on line ($y), the times start at ($max_y)"
     {y: ($y + 1), ops: $ops}
 }
 
@@ -410,6 +537,8 @@ def render-time [y0: int, x: int, w: int, rows: int, label: string, totals: list
 
     let max_secs = $totals.0.secs
     let label_w = [1 ($w - $BAR_TIME_W - 7)] | math max
+    assert equal $max_secs ($totals.secs | math max) "render-time: the totals are not sorted, a bar would be longer than its column"
+    assert ($label_w + $BAR_TIME_W + 7 <= $w) $"render-time: the hours do not fit ($w) columns"
     let shown = $totals | first ([($rows - 1 - $y0 - 1) 0] | math max)
     let y = $y0 + 1 + ($shown | length)
 
@@ -423,6 +552,7 @@ def render-time [y0: int, x: int, w: int, rows: int, label: string, totals: list
             (put $ty ($x + $label_w + $BAR_TIME_W + 1) (hours $row.item.secs) bold)]
     } | flatten
 
+    assert ($ops | all { $in.y < $y }) $"render-time: the sum on line ($y) is drawn over an entry"
     {y: ($y + 2), ops: ([$head] ++ $ops ++ [(put $y ($x + $w - 6) (hours ($totals.secs | math sum)))])}
 }
 
@@ -432,6 +562,10 @@ def render-dashboard [state: record, cols: int, rows: int]: nothing -> list {
     let right_w = $cols - $col_x - $COLUMN_PAD - 1
     let rx = $col_x + $COLUMN_PAD
     let day = today
+    assert ($cols >= $MIN_WIDTH) $"render-dashboard: ($cols) columns, frame draws from ($MIN_WIDTH)"
+    assert ($rows >= $MIN_HEIGHT) $"render-dashboard: ($rows) lines, frame draws from ($MIN_HEIGHT)"
+    assert ($rx > $col_x) $"render-dashboard: the right column starts at ($rx), on the divider at ($col_x)"
+    assert ($rx + $right_w < $cols) $"render-dashboard: the right column ends at ($rx + $right_w) of ($cols)"
 
     let active = render-active 2 1 $left_w $rows $state.timer $state.active
     let projects = render-projects 2 $rx $right_w ($rows // 2 + 1) (project-stats $state.tasks)
@@ -441,31 +575,39 @@ def render-dashboard [state: record, cols: int, rows: int]: nothing -> list {
     let next = render-next ($active.y + 1) 1 $left_w $rows (next-up $state)
     let divider = 2..<($rows - 1) | each { put $in $col_x "|" dim }
 
+    assert ($today_time.y > $projects.y) "render-dashboard: today's times are drawn over the projects"
+    assert ($week_time.y > $today_time.y) "render-dashboard: the week's times are drawn over today's"
+    (assert ($active.ops ++ $next | all { $in.x + ($in.s | str length -g) <= $col_x })
+        $"render-dashboard: the left column crosses the divider at ($col_x)")
+
     $divider ++ $active.ops ++ $next ++ $projects.ops ++ $today_time.ops ++ $week_time.ops
 }
 
 def lines-task-table [tasks: list]: nothing -> list {
     if ($tasks | is-empty) { return [(line "  No tasks in this category." dim)] }
+    let project_w = 15
 
     let row = {|id, pri, urg, project|
-        $" ($id | fill -a r -w 3)  ($pri | fill -a r -w 3)  ($urg | fill -a r -w 4)  ($project | fill -w 15) "
+        $" ($id | fill -a r -w 3)  ($pri | fill -a r -w 3)  ($urg | fill -a r -w 4)  ($project | fill -w $project_w) "
     }
 
     [(line $"(do $row ID PRI URG PROJECT)DESCRIPTION" dim)] ++ ($tasks | each {|t|
         let tags = if (tags-of $t | is-empty) { "" } else { $" [(tags-of $t | str join ',')]" }
-        let project = truncate ($t.project? | default "-" | if $in == "" { "-" } else { $in }) 14
+        let project = truncate ($t.project? | default "-" | if $in == "" { "-" } else { $in }) ($project_w - 1)
         let text = do $row ($t.id? | default 0) ($t.priority? | default "-") (urgency $t) $project
         line $"($text)(desc-of $t)($tags)" (priority-style $t)
     })
 }
 
 def lines-agent-items [items: list]: nothing -> list {
+    assert ($items | all { "project" in $in }) "lines-agent-items: a ticket does not say whose it is, its id counts per project"
     or-none ($items | each {|i|
         [(line $"  ($i.project) #($i.id) ($i.desc)" bold) (line $"      -> ($i.link | default '(none annotated)')" dim)]
     } | flatten)
 }
 
 def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
+    assert ($label | is-not-empty) "lines-due: a list without a heading"
     let rows = $tasks | each {|t|
         let when = do $describe $t | fill -a r -w 10
         line $"  #($t.id? | default 0 | fill -w 4) ($when)  (desc-of $t)" (priority-style $t)
@@ -476,17 +618,22 @@ def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
 
 # Own pending tasks with a tag containing one of the tab's words, and the agent tickets of its kind.
 def human-items [state: record, tab: string]: nothing -> record {
+    assert ($tab in $HUMAN_TABS) $"human-items: nothing on ($tab) waits on me"
     let spec = $HUMAN_TABS | get $tab
+    let projects = $state.agents | where note == ""
+    assert ($projects | all { $spec.kind in $in }) $"human-items: agent-db lists no ($spec.kind) tickets"
     let tagged = {|task| tags-of $task | any {|tag| $spec.words | any {|word| $tag | str lowercase | str contains $word } } }
 
     {
         spec: $spec
         tasks: ($state.tasks | where {|task| $task.status? == pending and (do $tagged $task) })
-        agents: ($state.agents | where note == "" | each {|project| $project | get $spec.kind | insert project $project.name } | flatten)
+        agents: ($projects | each {|project| $project | get $spec.kind | insert project $project.name } | flatten)
     }
 }
 
 def tab-lines [state: record, tab: string]: nothing -> list {
+    assert ($tab in $TABS) $"tab-lines: no tab ($tab), it would show the burndown"
+    assert ($tab != $TABS.0) $"tab-lines: ($tab) is drawn by render-dashboard, it would show the burndown"
     match $tab {
         Review | Clarify => {
             let items = human-items $state $tab
@@ -508,6 +655,7 @@ def tab-lines [state: record, tab: string]: nothing -> list {
 }
 
 def tab-count [state: record, tab: string]: nothing -> any {
+    assert ($tab in $TABS) $"tab-count: no tab ($tab), it would show without a count"
     match $tab {
         Review | Clarify => { let items = human-items $state $tab; ($items.tasks | length) + ($items.agents | length) }
         Due => (by-due-day $state.tasks {|due, day| $due <= $day } | length)
@@ -518,6 +666,7 @@ def tab-count [state: record, tab: string]: nothing -> any {
 }
 
 def paint [ops: list, cols: int, rows: int]: nothing -> nothing {
+    assert ($ops | is-not-empty) "paint: the screen is cleared and stays empty"
     $ops | where { $in.y >= 0 and $in.y < $rows and $in.x >= 0 and $in.x < $cols - 1 }
     | each {|op|
         $"\e[($op.y + 1);($op.x + 1)H($STYLES | get $op.style)($op.s | str substring -g 0..<($cols - $op.x - 1))\e[0m"
@@ -526,6 +675,9 @@ def paint [ops: list, cols: int, rows: int]: nothing -> nothing {
 }
 
 def frame [state: record, tab: int, scroll: int, cols: int, rows: int]: nothing -> record {
+    assert ($tab in 0..<($TABS | length)) $"frame: no tab ($tab) of ($TABS | length)"
+    assert ($scroll >= 0) $"frame: scrolled to line ($scroll)"
+
     if $rows < $MIN_HEIGHT or $cols < $MIN_WIDTH {
         paint [(put 0 0 "terminal too small" bold)] $cols $rows
         return {scroll: $scroll}
@@ -540,16 +692,19 @@ def frame [state: record, tab: int, scroll: int, cols: int, rows: int]: nothing 
     # drop the counts and the per-tab gap when the full bar would overflow, so every tab fits a narrow tty
     let fits = ($labels.full | each { ($in | str length) + 1 } | math sum) + 1 <= $cols - 1
 
-    let tab_ops = $labels | reduce --fold {x: 1, ops: []} {|l, acc|
+    let tab_bar = $labels | reduce --fold {x: 1, ops: []} {|l, acc|
         let text = if $fits { $l.full } else { $l.bare }
         {x: ($acc.x + ($text | str length) + 1), ops: ($acc.ops | append (put 0 $acc.x $text $l.style))}
-    } | get ops
+    }
+    if $fits { assert ($tab_bar.x <= $cols) $"frame: the tabs end at ($tab_bar.x) of ($cols), counts and gaps were to fit" }
 
     let body = if $tab == 0 { {ops: (render-dashboard $state $cols $rows), scroll: $scroll} } else {
         let all = tab-lines $state ($TABS | get $tab)
         let visible = $rows - 3
         let top = [0 ([$scroll (($all | length) - $visible)] | math min)] | math max
         let shown = $all | skip $top | first $visible | enumerate
+        assert ($top <= $scroll) $"frame: scrolled on by itself, from ($scroll) to ($top)"
+        assert ($shown | is-not-empty) $"frame: scrolled past the ($all | length) lines of ($TABS | get $tab)"
         {ops: ($shown | each { put (2 + $in.index) 1 $in.item.s $in.item.style }), scroll: $top}
     }
 
@@ -558,14 +713,20 @@ def frame [state: record, tab: int, scroll: int, cols: int, rows: int]: nothing 
     let room = $cols - 1 - ($keys | str length)
     let footer = $keys + (if $room >= ($updated | str length) { $updated | fill -a r -w $room } else { "" })
 
+    let footer_w = [($cols - 1) ($keys | str length)] | math max
+    assert (($footer | str length) <= $footer_w) $"frame: the update time ends past the last column, ($cols)"
+
     let body_ops = $body.ops | where y < $rows - 1
+    assert ($body_ops | all { $in.y > 1 }) $"frame: ($TABS | get $tab) is drawn over the tab bar"
+    assert equal ($tab_bar.ops | where style == reverse | length) 1 "frame: the tab bar does not show which tab is open"
     let rule = put 1 0 ("" | fill -c "-" -w ($cols - 1)) dim
-    paint ($tab_ops ++ [$rule] ++ $body_ops ++ [(put ($rows - 1) 0 $footer dim)]) $cols $rows
+    paint ($tab_bar.ops ++ [$rule] ++ $body_ops ++ [(put ($rows - 1) 0 $footer dim)]) $cols $rows
 
     {scroll: $body.scroll}
 }
 
 def tui []: nothing -> nothing {
+    assert (is-terminal --stdout) "tui: no terminal to draw on, main prints the page there"
     let never = 0 | into datetime
 
     mut state: record = {
@@ -602,6 +763,8 @@ def tui []: nothing -> nothing {
             up | k => { $scroll = [0 ($scroll - 1)] | math max }
             _ => {}
         }
+
+        assert ($tab in 0..<($TABS | length)) $"tui: ($key) leads to tab ($tab) of ($TABS | length)"
     }
 }
 
@@ -610,8 +773,12 @@ def main [
     --print # print one page instead of the TUI (default off a tty)
     --page (-p) # print one page through less
 ]: nothing -> nothing {
+    constants-check
     $env.TASKRC = xdg config ...$HUMAN_TASKRC
     hide-env --ignore-errors TASKDATA TIMEWARRIORDB
+    # an agent's shell points these at its project's own db
+    assert ("TASKDATA" not-in $env) $"task-dashboard: TASKDATA beats my taskrc: ($env.TASKDATA?)"
+    assert ("TIMEWARRIORDB" not-in $env) $"task-dashboard: the times would come from ($env.TIMEWARRIORDB?)"
     let tty = (is-terminal --stdout)
 
     if $print or $page or not $tty {

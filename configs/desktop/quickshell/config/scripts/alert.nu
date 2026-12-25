@@ -2,6 +2,7 @@
 # hand-dismissed alert card, a notification when the shell cannot show it; kind: reminder (snooze)
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join lib shell.nu) [SHELL_CONFIG action-notify shell-call sounds-on]
 
 const SOUND_DIR = "sounds"
@@ -14,12 +15,14 @@ const FALLBACK_APP = "alert"
 # payload: {title, body, glyph, kind, message} as one json argv word; a free-text word could start with '-', a flag
 def main [payload?: string] {
     let fields = if $payload == null { {} } else { $payload | from json }
+    assert (($fields | describe -d).type == record) $"alert: the payload is no record: ($payload)"
     let text = {|key, fallback| $fields | get -o $key | default $fallback | into string }
 
     let title = do $text title "Reminder"
     let body = do $text body ""
     let glyph = do $text glyph $GLYPH_BELL
     let kind = do $text kind ""
+    assert ($kind !~ '[/.]') $"alert: kind '($kind)' names a sound file, not a path"
     let snooze_message = do $text message ""
 
     let payload = {title: $title, body: $body, glyph: $glyph, kind: $kind, message: $snooze_message} | to json -r
@@ -34,7 +37,7 @@ def main [payload?: string] {
 
     # neither card nor notification: the caller keeps what it would have shown (reminder.nu rearms it)
     if not $shown {
-        print -e $"alert not shown, no shell card and no notification: ($title)"
+        print --stderr $"alert not shown, no shell card and no notification: ($title)"
         exit 1
     }
 }

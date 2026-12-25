@@ -1,5 +1,6 @@
 # Static gates behind dot test lint, check and fmt.
 
+use std/assert
 use ../../configs/core/wallust/scripts/palette.nu
 use platform.nu [platform-errors platform-files]
 use modules.nu [VERBS HOOKS DEPENDENCY_UNORDERED dependency-lines names-read modules-graph modules-discover ROOT_MODULES SECRETS_DATA SECRETS_GROUP]
@@ -8,6 +9,7 @@ use pipeline.nu [pipeline-load]
 use cli.nu [jobs]
 use state.nu [dir-create tmp-dir-run]
 use proc.nu [succeeds]
+use style.nu [style-lint]
 
 const REPO = path self ../..
 const SUDO = '\bsudo\b'
@@ -46,35 +48,53 @@ const FAIL_CLOSED_OFF = '\bunit-(disable|mask)\b|\bsystemctl\b.*\b(stop|disable|
 const FAIL_CLOSED_LIST = '(?m)^\s*(?:export )?const (?<name>[A-Z][A-Z0-9_]*) = \[(?<values>[^\]\n]*)\]\s*$'
 const FAIL_CLOSED_LET = '(?m)^\s*(?:let|mut) (?<name>[a-z_][a-z0-9_-]*)\s*=\s*(?<value>.*)$'
 
-def rel [path: path]: nothing -> string { $path | path relative-to $REPO }
+def rel [path: path]: nothing -> string {
+    assert ($path | str starts-with $"($REPO)/") $"rel: ($path) is outside ($REPO)"
+    $path | path relative-to $REPO
+}
 
 def code-lines [file: path]: nothing -> table<n: int, line: string> {
+    assert ($file | str starts-with "/") $"code-lines: ($file) depends on the working directory"
+    assert (($file | path type) == file) $"code-lines: ($file) is no file, its rules would check nothing"
     open --raw $file | lines | enumerate
         | where not ($it.item | str trim --left | str starts-with "#") | each {|l| {n: ($l.index + 1), line: $l.item} }
 }
 
 def unquote [line: string, keep: closure]: nothing -> string {
-    $line | parse --regex $"\(?<q>($QUOTED)\)" | get q | reduce --fold $line {|q, acc| if (do $keep $q) { $acc } else { $acc | str replace $q "''" } }
+    let bare = $line | parse --regex $"\(?<q>($QUOTED)\)" | get q
+        | reduce --fold $line {|q, acc| if (do $keep $q) { $acc } else { $acc | str replace $q "''" } }
+    assert (($bare | str length) <= ($line | str length)) $"unquote: text without its strings grew: ($bare)"
+    $bare
 }
 
 # root's files git tracks, relative; --untracked adds the untracked ones it does not ignore.
 def tracked-files [root: path, --untracked]: nothing -> list<string> {
+    assert ($root | str starts-with "/") $"tracked-files: ($root) depends on the working directory"
     let flags = if $untracked { [--cached --others --exclude-standard] } else { [] }
-    ^git -C $root ls-files -z ...$flags | split row (char nul) | where $it != ""
+    let files = ^git -C $root ls-files -z ...$flags | split row (char nul) | where $it != ""
+    assert ($files | is-not-empty) $"tracked-files: git tracks nothing in ($root), every rule would pass"
+    $files
 }
 
 def walk []: nothing -> list<path> {
-    tracked-files $REPO --untracked | where not ($it | str starts-with $WALK_EXCLUDE)
-    | each {|f| $REPO | path join $f } | where {|p| ($p | path type) == "file" }
+    let tracked = tracked-files $REPO --untracked
+    assert ($tracked | any { str starts-with $WALK_EXCLUDE }) $"walk: spares nothing under ($WALK_EXCLUDE), did the templates move?"
+    let files = $tracked | where not ($it | str starts-with $WALK_EXCLUDE) | each {|f| $REPO | path join $f }
+        | where {|p| ($p | path type) == "file" }
+    assert ($files | is-not-empty) $"walk: no file in ($REPO), every tool would pass"
+    $files
 }
 
 # The secrets submodule's plaintext (skills, owner modules), never its keys/ or state/; empty where it is not checked out.
 def walk-secrets []: nothing -> list<path> {
     let root = $REPO | path join $SUBMODULE
     if not ($root | path join .git | path exists) { return [] }
-    tracked-files $root --untracked
-    | where {|f| not ($f | str starts-with "keys/") and not ($f | str starts-with "state/") }
-    | each {|f| $root | path join $f } | where {|p| ($p | path type) == "file" }
+    let plain = tracked-files $root --untracked
+        | where {|f| not ($f | str starts-with "keys/") and not ($f | str starts-with "state/") }
+        | each {|f| $root | path join $f } | where {|p| ($p | path type) == "file" }
+    assert ($plain | all {|p| $"($SUBMODULE)/keys/" not-in $p }) "walk-secrets: hands a key file to the linters"
+    assert ($plain | all {|p| $"($SUBMODULE)/state/" not-in $p }) "walk-secrets: hands app state to the linters"
+    $plain
 }
 
 # What a module dir (or a dir of sibling modules) holds at its top; tms and herdr read their create files from it.
@@ -96,10 +116,17 @@ def lint-layout []: nothing -> list<string> {
 
     # every dir with a mod.nu, and every dir between a group and a nested module
     let modules = $tracked | where ($it | path basename) == "mod.nu" | each { path dirname }
+    assert ($modules | is-not-empty) $"lint-layout: no module under ($configs)"
     let homes = $modules | each {|m|
         $m | path split | drop | skip 1 | enumerate | each {|p| $m | path split | first ($p.index + 2) | path join }
     } | flatten
     let dirs = $modules ++ $homes | uniq
+    let above = $dirs | where { ($in | path split | length) < 2 }
+    assert ($above | is-empty) $"lint-layout: a group taken for a module, its modules would be strays: ($above | str join ' ')"
+
+    assert ($LAYOUT_SKILLS.module in $dirs or ($tracked | where $it =~ $"^($SECRETS_GROUP)/" | is-empty)) (
+        $"lint-layout: ($LAYOUT_SKILLS.module) is no module, its exception excuses nothing"
+    )
 
     $tracked | each {|f|
         let home = $dirs | where {|d| $f | str starts-with $"($d)/" } | sort-by { str length } | last
@@ -125,6 +152,7 @@ def lint-layout []: nothing -> list<string> {
 def lint-modules []: nothing -> list<string> {
     let configs = $REPO | path join configs
     let groups = ls $configs | where type == dir | get name | path basename
+    assert ($SECRETS_GROUP in $groups or not ($REPO | path join $SUBMODULE | path exists)) $"lint-modules: ($SECRETS_GROUP) is no group"
     let deps = $groups | where {|g| $configs | path join $g dependencies.txt | path exists }
         | each {|g| [$g (names-read ($configs | path join $g dependencies.txt))] } | into record
     let bad_deps = $deps | items {|g, ds|
@@ -165,16 +193,23 @@ def lint-modules []: nothing -> list<string> {
         | each {|h| $"(rel $f): reaches configs/($h), which configs/($grp)/dependencies.txt does not name" }
     } | flatten
 
+    assert ($deps | is-not-empty) "lint-modules: no group declares what it reaches"
     $bad_deps ++ $bad_marks ++ $siblings ++ $undeclared
 }
 
 # Every module's mod.nu, the root modules' included.
 def mod-files []: nothing -> list<path> {
-    glob $"($REPO)/configs/**/mod.nu" --exclude $SECRETS_DATA
-    | append ($ROOT_MODULES | each {|r| $REPO | path join $r mod.nu } | where ($it | path exists))
+    let modules = glob $"($REPO)/configs/**/mod.nu" --exclude $SECRETS_DATA
+    assert ($modules | is-not-empty) $"mod-files: no module under ($REPO)/configs"
+    let roots = $ROOT_MODULES | each {|r| $REPO | path join $r mod.nu } | where ($it | path exists)
+    assert ($roots | is-not-empty) $"mod-files: none of the root modules exists: ($ROOT_MODULES | str join ' ')"
+    $modules ++ $roots
 }
 
 def lint-layers []: nothing -> list<string> {
+    # both rules read the same list: an unmatched word lets a root verb read a user's home
+    assert ("$nu.home-dir" =~ $NU_USER_FACT and "profile-has x" =~ $NU_USER_FACT) $"lint-layers: ($NU_USER_FACT) misses a user fact"
+    assert ("system" in $VERBS) $"lint-layers: no system verb among ($VERBS | str join ' '), its rules would match nothing"
     let mods = mod-files
     let verb_body = $"\(?ms\)^export def \(?:--\\S+ \)*\(?<verb>($VERBS | str join '|')\) \\[.*?^\\}"
 
@@ -195,7 +230,10 @@ def lint-layers []: nothing -> list<string> {
         } | flatten
     } | flatten
 
+    assert ($verbs | all { $in =~ ':[1-9][0-9]*: ' }) $"lint-layers: a finding without its line: ($verbs | str join ' | ')"
     let marker = ["is_" "personal"] | str join
+    let own = open --raw ($REPO | path join scripts lib gate.nu)
+    assert not ($own | str contains $marker) $"lint-layers: ($marker) written out here would be its own finding"
 
     # git grep over the walk's files (tracked and untracked, not ignored), binaries skipped: the wallpapers are 250 MB
     let personal = ^git -C $REPO grep --untracked -l -I -F $marker -- . $":!($SUBMODULE)" $":!($WALK_EXCLUDE)"
@@ -211,6 +249,9 @@ const ENGINE_INTERNAL = [
 ]
 
 def lint-engine-imports []: nothing -> list<string> {
+    let gone = $ENGINE_INTERNAL | where {|f| not ($REPO | path join scripts lib $f | path exists) }
+    assert ($gone | is-empty) $"lint-engine-imports: guards files the engine no longer has: ($gone | str join ' ')"
+    assert equal ($ENGINE_INTERNAL | uniq) $ENGINE_INTERNAL "lint-engine-imports: a file guarded twice"
     mod-files | each {|f|
         open --raw $f | lines | enumerate | each {|l|
             let used = $l.item | parse --regex '^\s*(?:export )?use (?<file>[a-z0-9-]+\.nu)\b' | get --optional 0.file
@@ -229,8 +270,11 @@ def lint-exports []: nothing -> list<string> {
     let mods = mod-files
 
     let imported = glob $"($REPO)/{configs,scripts}/**/*.nu" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | each {|f|
-        open --raw $f | parse --regex 'use \S*mod\.nu \[(?<names>[^\]]*)\]' | get names | split row " " | where $it != ""
+        open --raw $f | parse --regex 'use \S*mod\.nu \[(?<names>[^\]]*)\]' | get names | split row --regex '\s+' | where $it != ""
     } | flatten | uniq
+    assert ($imported | is-not-empty) "lint-exports: no file imports from a mod.nu, every shared name would be a finding"
+    let shadowed = $VERBS | where $it in ($HOOKS ++ $MODULE_CONSTS)
+    assert ($shadowed | is-empty) $"lint-exports: a verb is also a hook or const: ($shadowed | str join ' ')"
 
     $mods | each {|f|
         let text = open --raw $f
@@ -255,6 +299,9 @@ def lint-exports []: nothing -> list<string> {
 def lint-sync []: nothing -> list<string> {
     let files = glob $"($REPO)/configs/**/*.{sh,nu,py}" --exclude $SECRETS_DATA | append (glob $"($REPO)/scripts/**/*.{sh,nu}")
         | append [($REPO | path join bootstrap.sh)]
+    assert ($files | any { str ends-with ".sh" }) "lint-sync: no shell script to check"
+    let copy = $"cp a (['$HOME' sync b] | path join)"
+    assert ($copy =~ $SYNC_PATH and $copy =~ $SYNC_WRITE) $"lint-sync: its patterns miss ($copy)"
 
     $files | where ($it | path exists) | each {|f|
         code-lines $f | where ($it.line | str contains "/sync") | each {|l|
@@ -276,6 +323,10 @@ const RC_GUARD = '^(def --wrapped )?sudo-at-terminal\b'
 
 def lint-rc-escalation []: nothing -> list<string> {
     let dropins = glob ($REPO | path join $RC_DROPINS) --exclude $SECRETS_DATA
+    assert ($dropins | is-not-empty) $"lint-rc-escalation: nothing matches ($RC_DROPINS)"
+    let gone = $RC_FILES | where {|f| not ($REPO | path join $f | path exists) }
+    assert ($gone | is-empty) $"lint-rc-escalation: rc files moved, unchecked now: ($gone | str join ' ')"
+    assert ([sudo pkexec run0 doas su] | all {|tool| $"  ($tool) id" =~ $RC_ESCALATE }) "lint-rc-escalation: its pattern misses a way to root"
 
     $RC_FILES | each {|f| $REPO | path join $f } | append $dropins | uniq | where ($it | path exists) | each {|f|
         let raw = open --raw $f | lines
@@ -299,6 +350,10 @@ const GROUP_FILES = [AGENTS.md dependencies.txt]
 
 # dot sync commits with `git add .`: a file some tool dropped in the checkout must stop it, not ride along.
 export def lint-stray [repo: path = $REPO]: nothing -> list<string> {
+    let both = $ROOT_FILES | where $it in $ROOT_DIRS
+    assert ($both | is-empty) $"lint-stray: a file and a dir at once: ($both | str join ' ')"
+    let nested = $ROOT_FILES ++ $ROOT_DIRS | where { str contains "/" }
+    assert ($nested | is-empty) $"lint-stray: a name at the root holds no slash: ($nested | str join ' ')"
     let files = tracked-files $repo --untracked | where {|f| $repo | path join $f | path exists }
 
     $files | each {|f|
@@ -318,7 +373,11 @@ export def lint-stray [repo: path = $REPO]: nothing -> list<string> {
 
 # Every platform file as platform-load validates it: keys, groups, typed facts (a new fact goes in PLATFORM_FACTS).
 def lint-platforms []: nothing -> list<string> {
-    platform-files $REPO | each {|f| platform-errors $REPO (open $f) (rel $f) } | flatten
+    let files = platform-files $REPO
+    assert ($files | is-not-empty) $"lint-platforms: no platform in ($REPO)"
+    let options = $files | where { str ends-with ".options.nuon" }
+    assert ($options | is-empty) $"lint-platforms: options read as a platform: ($options | str join ' ')"
+    $files | each {|f| platform-errors $REPO (open $f) (rel $f) } | flatten
 }
 
 export const NU_PITFALLS = [
@@ -351,7 +410,9 @@ export def interpolation-words-find [text: string, known: list<string>]: nothing
         $previous = $token.content
     }
 
+    assert ($depth == 0) $"interpolation-words-find: ends ($depth) strings deep, words outside one would count"
     if ($words | is-empty) { return [] }
+    assert ($words | all { $in.name not-in $known }) "interpolation-words-find: reports a name the repo defines"
     let bytes = $text | into binary
 
     $words | each {|w| {n: ($bytes | first $w.start | decode utf-8 | split row "\n" | length), name: $w.name} }
@@ -370,11 +431,19 @@ const UMASK_RACE_THREADED = [
 # The lines of nu's own mkdir and cp calls, which set the umask to 0 and back (see dir-create in state.nu).
 export def umask-racers-find [text: string]: nothing -> list<int> {
     let bytes = $text | into binary
-    ast --flatten $text | where shape == shape_internalcall and content in [mkdir cp]
-    | each {|token| $bytes | first $token.span.start | decode utf-8 | split row "\n" | length }
+    let tokens = ast --flatten $text
+    assert (($tokens | is-not-empty) or ($text | str trim | is-empty)) "umask-racers-find: nu gave no token of the text, it would pass unread"
+    let found = $tokens | where shape == shape_internalcall and content in [mkdir cp]
+        | each {|token| $bytes | first $token.span.start | decode utf-8 | split row "\n" | length }
+    assert ($found | all { $in <= ($text | lines | length) }) $"umask-racers-find: a line past the text's end: ($found | to nuon)"
+    $found
 }
 
 def lint-umask-race []: nothing -> list<string> {
+    let gone = $UMASK_RACE_EXEMPT | where {|f| not ($REPO | path join scripts lib $f | path exists) }
+    assert ($gone | is-empty) $"lint-umask-race: exempts files that are gone: ($gone | str join ' ')"
+    let moved = $UMASK_RACE_THREADED | where {|f| not ($REPO | path join $f | path exists) }
+    assert ($moved | is-empty) $"lint-umask-race: threaded files moved: ($moved | str join ' ')"
     glob $"($REPO)/scripts/lib/*.nu" | where {|f| not ($f | str ends-with ".test.nu") and ($f | path basename) not-in $UMASK_RACE_EXEMPT }
     | append ($UMASK_RACE_THREADED | each {|f| $REPO | path join $f })
     | par-each {|f|
@@ -385,8 +454,11 @@ def lint-umask-race []: nothing -> list<string> {
 }
 
 def lint-interpolation [scripts: list<path>]: nothing -> list<string> {
+    assert ($scripts | is-not-empty) "lint-interpolation: no script to check"
     let files = $scripts | each {|f| {file: $f, text: (open --raw $f)} }
     let defined = $files | each { $in.text | parse --regex $NU_DEFINED | get name } | flatten | uniq
+    assert ("lint-interpolation" in $defined) "lint-interpolation: misses the repo's own defs, each call of one would be a finding"
+    assert ("" not-in $defined) "lint-interpolation: a definition without a name"
 
     $files | par-each {|f|
         interpolation-words-find $f.text $defined | each {|w|
@@ -400,23 +472,23 @@ const SHEBANG_BYTES_MAX = 256
 
 # A file's first #! line, else empty; only that line is decoded, so a multi-byte char cut later cannot hide it.
 export def shebang [head: binary]: nothing -> string {
+    assert (($head | bytes length) <= $SHEBANG_BYTES_MAX) $"shebang: handed ($head | bytes length) bytes, a whole file"
     if ($head | bytes at 0..1) != 0x[2321] { return "" }
     let end = $head | bytes index-of 0x[0a]
     try { $head | bytes at 0..<(if $end < 0 { $head | bytes length } else { $end }) | decode utf-8 } catch { "" }
 }
 
 def file-shebang [path: path]: nothing -> string {
-    shebang (open --raw $path | into binary | first $SHEBANG_BYTES_MAX)
-}
-
-# A nushell script: a .nu file, or one without extension whose shebang runs nu (the iso stub, git hooks).
-def nu-script [path: path]: nothing -> bool {
-    let ext = $path | path parse | get extension
-    $ext == "nu" or ($ext == "" and (file-shebang $path) =~ '^#!.*\bnu\b')
+    assert (($path | path type) == file) $"file-shebang: ($path) is no file"
+    let line = shebang (open --raw $path | into binary | first $SHEBANG_BYTES_MAX)
+    assert ($line == "" or ($line | str starts-with "#!")) $"file-shebang: ($path) starts with ($line | to nuon)"
+    $line
 }
 
 # The code lines of text matching a pattern row; the whole text is matched first, so a clean file costs one match.
 export def patterns-find [text: string, patterns: table<pattern: string, why: string>]: nothing -> table<n: int, why: string> {
+    assert ($patterns | is-not-empty) "patterns-find: no pattern, everything passes"
+    assert ($patterns | all { $in.why != "" }) "patterns-find: a finding would not say why"
     let hits = $patterns | where {|p| $text =~ $"\(?m\)($p.pattern)" }
     if ($hits | is-empty) { return [] }
 
@@ -426,6 +498,8 @@ export def patterns-find [text: string, patterns: table<pattern: string, why: st
 }
 
 def lint-patterns [files: list<path>, patterns: table]: nothing -> list<string> {
+    assert ($files | is-not-empty) "lint-patterns: no file to check"
+    assert ($patterns.why | all { $in != "" }) "lint-patterns: a finding that names no way out"
     $files | each {|f| patterns-find (open --raw $f) $patterns | each {|h| $"(rel $f):($h.n): ($h.why)" } } | flatten
 }
 
@@ -434,6 +508,8 @@ def lint-exec-bits []: nothing -> list<string> {
     let scripts = tracked-files $REPO --untracked | uniq | each {|f| $REPO | path join $f }
         | where {|p| ($p | path type) == file and (open --raw $p | into binary | bytes at 0..1) == 0x[2321] }
 
+    assert ($scripts | is-not-empty) "lint-exec-bits: no shebang script, find would list the working directory"
+    assert (($REPO | path join scripts dot.nu) in $scripts) "lint-exec-bits: misses scripts/dot.nu, which every machine runs"
     ^find ...$scripts -not -executable | lines | each { $"(rel $in): has a shebang but is not executable, chmod +x it" }
 }
 
@@ -443,7 +519,12 @@ const SIM_KNOB_ALLOWED = [':!*.test.nu' ':!*.test.sh' ':!*.md']
 
 # A simulation knob only in tests and docs, so the code a simulation drives is the code that ships.
 export def lint-sim-knobs [repo: path = $REPO]: nothing -> list<string> {
-    ^git -C $repo grep --untracked -I -n -P $SIM_KNOB -- . ...$SIM_KNOB_ALLOWED $":!($SUBMODULE)" | complete | get stdout | lines
+    assert ($repo | path join .git | path exists) $"lint-sim-knobs: ($repo) is no checkout, git grep would find nothing"
+    let found = ^git -C $repo grep --untracked -I -n -P $SIM_KNOB -- . ...$SIM_KNOB_ALLOWED $":!($SUBMODULE)" | complete
+    # 1 is no match; more is a search that never ran
+    if $found.exit_code > 1 { error make {msg: $"lint-sim-knobs: git grep: ($found.stderr | str trim)"} }
+
+    $found.stdout | lines
     | each { $"($in | split row ':' | first 2 | str join ':'): a simulation knob outside a test, the engine must not branch on it" }
 }
 
@@ -453,9 +534,10 @@ const WRAPPED_MAIN = '^\s*(?:export )?def (?:--[\w-]+ )*--wrapped (?:--[\w-]+ )*
 # The lines of wrapped mains whose signature types a positional or the rest as anything but any: nu parses a script's
 # argv, so such a parameter refuses a bare true, false or null before main runs (`dot set x false`).
 export def wrapped-typed-find [text: string]: nothing -> list<int> {
+    assert ('def --wrapped "main x" [...a: any] {' =~ $WRAPPED_MAIN) "wrapped-typed-find: its pattern misses a wrapped subcommand"
     let lines = $text | lines
 
-    $lines | enumerate | where {|l| $l.item =~ $WRAPPED_MAIN } | each {|l|
+    let found = $lines | enumerate | where {|l| $l.item =~ $WRAPPED_MAIN } | each {|l|
         let after = $lines | skip $l.index | each { str replace --regex '\s#.*$' '' } | str join "\n"
         let signature = $after | parse --regex '(?s)\[(?<s>[^\]]*)\]' | get --optional 0.s | default ""
         # a flag's name follows -- and is skipped; a positional's or the rest's follows a blank, a comma or the bracket
@@ -463,11 +545,17 @@ export def wrapped-typed-find [text: string]: nothing -> list<int> {
 
         if ($typed | is-not-empty) { $l.index + 1 }
     } | compact
+
+    assert equal ($found | uniq) $found $"wrapped-typed-find: one main found twice: ($found | to nuon)"
+    $found
 }
 
 # Every wrapped main of the repo's nu scripts takes its argv untyped; a test's fixtures are text, not a main.
 def lint-wrapped-rest [scripts: list<path>]: nothing -> list<string> {
-    $scripts | where not ($it | str ends-with ".test.nu") | each {|f|
+    assert ($scripts | is-not-empty) "lint-wrapped-rest: no script to check"
+    let shipped = $scripts | where not ($it | str ends-with ".test.nu")
+    assert ($shipped | any {|f| (open --raw $f) =~ $"\(?m\)($WRAPPED_MAIN)" }) "lint-wrapped-rest: no script wraps its main, the rule checks nothing"
+    $shipped | each {|f|
         wrapped-typed-find (open --raw $f) | each {|n|
             $"(rel $f):($n): a wrapped main's typed parameter refuses true, false and null in argv; leave it untyped"
         }
@@ -476,6 +564,8 @@ def lint-wrapped-rest [scripts: list<path>]: nothing -> list<string> {
 
 # `path self | path expand | path dirname --num-levels <n>` must climb exactly to the repo root (or an existing join).
 def lint-self-depth [scripts: list<path>]: nothing -> list<string> {
+    assert ($scripts | is-not-empty) "lint-self-depth: no script to check"
+    assert ($scripts | all { str starts-with $"($REPO)/" }) "lint-self-depth: a script of another checkout climbs to another root"
     $scripts | where ($it | path basename) != "gate.test.nu" | each {|f|
         code-lines $f | each {|l|
             let hit = $l.line | parse --regex 'path self \| path expand \| path dirname --num-levels (?<n>\d+)(?<rest>.*)' | get --optional 0
@@ -498,22 +588,34 @@ export const LINKED_RELATIVE = [
     ['\bpath self *\| *path dirname\b' "`path self | path dirname` is the ~/.local/bin link's dir; put `path expand` before it"]
 ]
 
-# Every file a mod.nu passes to link-commands, globs of the lets it spreads included; never mod.nu or a test.
+# Every file a mod.nu passes to link-commands, the const lists and the lets' globs it spreads included; never mod.nu or a test.
 export def linked-scripts []: nothing -> list<path> {
-    mod-files | each {|f|
+    let linked = mod-files | each {|f|
         let dir = $f | path dirname
         let text = open --raw $f
 
         code-lines $f | where ($it.line =~ '\blink-commands\b') | each {|l|
             let args = $l.line | split row "link-commands" | last
-            let literals = $args | parse --regex '(?:^|[\s(])(?<f>[\w./-]+\.(?:nu|sh))\b' | get f | each {|n| $dir | path join $n }
-            let vars = $args | parse --regex '\$(?<v>[a-z_][a-z0-9_]*)' | get v
+            let spread = $args | parse --regex '\$(?<v>[A-Za-z_][A-Za-z0-9_]*)' | get v
+            let consts = $spread | each {|v|
+                $text | parse --regex $"\(?ms\)^\(?:export \)?const ($v) = \\[\(?<files>[^\\]]*\)\\]" | get files
+            } | flatten
+            let literals = [$args] ++ $consts | each { parse --regex '(?:^|[\s(])(?<f>[\w./-]+\.(?:nu|sh))\b' | get f } | flatten
+                | each {|n| $dir | path join $n }
+            # a let joining other lets, one step deep
+            let joined = $spread | each {|v|
+                $text | parse --regex $"\(?m\)^\\s*let ($v) = \(?<joined>.*)$" | get joined | parse --regex '\$(?<v>[a-z_][a-z0-9_]*)' | get v
+            } | flatten
+            let vars = $spread ++ $joined | uniq
             let lets = $vars | each {|v| $text | parse --regex $"\(?m\)^\\s*let ($v) = glob '?\(?<g>[^'\\s\)]+\)" | get g } | flatten
             let globs = $args | parse --regex "glob '?(?<g>[^'\\s)]+)" | get g | append $lets | each {|g| glob ($dir | path join $g) } | flatten
 
             $literals ++ $globs
         } | flatten
     } | flatten | where {|p| ($p | path exists) and ($p | path basename) != "mod.nu" and not ($p =~ '\.test\.(nu|sh)$') } | uniq | sort
+    assert ($linked | is-not-empty) "linked-scripts: no mod.nu links a command"
+    assert (($REPO | path join scripts dot.nu) in $linked) "linked-scripts: misses scripts/dot.nu, which every machine links"
+    $linked
 }
 
 # ASCII only, except where the bytes are content: keyboard legend, prompt glyphs, KDE rc text, accents, names.
@@ -525,12 +627,20 @@ const ASCII_ALLOW = [
 ]
 
 def lint-ascii []: nothing -> list<string> {
-    ^git -C $REPO grep --untracked -I -l -P '[^\x00-\x7F]' -- . $":!($SUBMODULE)" | complete | get stdout | lines
+    let tracked = tracked-files $REPO
+    let dead = $ASCII_ALLOW | where {|re| not ($tracked | any {|f| $f =~ $re }) }
+    assert ($dead | is-empty) $"lint-ascii: allows files that are gone: ($dead | str join ' ')"
+    let found = ^git -C $REPO grep --untracked -I -l -P '[^\x00-\x7F]' -- . $":!($SUBMODULE)" | complete
+    if $found.exit_code > 1 { error make {msg: $"lint-ascii: git grep: ($found.stderr | str trim)"} }
+
+    $found.stdout | lines
     | where {|f| not ($ASCII_ALLOW | any {|re| $f =~ $re }) }
     | each { $"($in): non-ASCII bytes; use ASCII or an escape like \\u{2502}" }
 }
 
 def order-check [ctx: record, verb: string, flags: string]: nothing -> list<string> {
+    assert ($verb in $VERBS) $"order-check: no verb ($verb)"
+    assert ($ctx.modules | is-not-empty) $"order-check ($verb): no module to order"
     try { modules-graph $ctx.repo ($ctx.modules | where {|m| $verb in $m.verbs and $m.cfg.enable }) | ignore; [] } catch {|e|
         [$"run order \(dot plan --order($flags)\): ($e.msg)"]
     }
@@ -538,19 +648,25 @@ def order-check [ctx: record, verb: string, flags: string]: nothing -> list<stri
 
 # Why an options file's values do not resolve over its platform's modules; their own spec errors are left to load.
 export def platform-options-errors [modules: table, file: string, options: record]: nothing -> list<string> {
+    assert ($file != "") "platform-options-errors: the errors of a nameless file would match every line"
+    assert ($modules | is-not-empty) $"platform-options-errors: no module to resolve ($file) over"
     options-resolve $modules {options_file: $file, options: $options} null | get errors | where ($it | str starts-with $"($file): ")
 }
 
 # A changed or dropped option breaks only the machines and logins whose options file still sets it, at their next run.
 def platform-options-check [repo: path]: nothing -> list<string> {
-    let platforms = options-files ($repo | path join platforms) | each {|f|
+    let machine_files = options-files ($repo | path join platforms)
+    assert ($machine_files | is-not-empty) $"platform-options-check: no options file in ($repo)/platforms"
+    let platforms = $machine_files | each {|f|
         let platform = options-owner $f
         let groups = if ($platform | path exists) { open $platform | get --optional groups | default [] } else { [] }
         platform-options-errors (modules-discover $repo $groups) (rel $f) (open $f)
     } | flatten
 
     # a profile's login may sit on any machine: its options resolve over every module, as the profile layer
-    let profiles = options-files ($repo | path join profiles) | each {|f|
+    let login_files = options-files ($repo | path join profiles)
+    assert ($login_files | is-not-empty) $"platform-options-check: no options file in ($repo)/profiles"
+    let profiles = $login_files | each {|f|
         let file = rel $f
         options-resolve (modules-discover $repo []) {options_file: null, options: {}} {options_file: $file, options: (open $f)}
         | get errors | where ($it | str starts-with $"($file): ")
@@ -561,12 +677,15 @@ def platform-options-check [repo: path]: nothing -> list<string> {
 
 # A nushell line without its comment: a whole-line one leaves nothing, a trailing one is cut outside quotes.
 def fail-closed-code [line: string]: nothing -> string {
+    assert ('"a # b"' =~ $NU_QUOTED) "fail-closed-code: a # inside quotes would cut the line"
+    assert ("\n" not-in $line) "fail-closed-code: the comment of the first line would take the next ones along"
     if ($line | str trim --left | str starts-with "#") { return "" }
     $line | str replace --regex (r#'^((?:'# + $NU_QUOTED + r#'|[^"'`#])*)\s#.*$'#) '$1'
 }
 
 # The line and the headers of every block around it, found by indentation; an else brings its if along.
 def fail-closed-scope [lines: list<string>, index: int]: nothing -> list<string> {
+    assert ($index in 0..<($lines | length)) $"fail-closed-scope: no line ($index) of ($lines | length)"
     let indent = {|l| ($l | str length) - ($l | str trim --left | str length) }
     mut limit = do $indent ($lines | get $index)
     mut scope = [($lines | get $index)]
@@ -581,11 +700,14 @@ def fail-closed-scope [lines: list<string>, index: int]: nothing -> list<string>
         $limit = if ($line | str trim --left | str starts-with "}") { $at + 1 } else { $at }
     }
 
+    assert ($limit >= 0) $"fail-closed-scope: left of column 0 at line ($index)"
     $scope
 }
 
 # Lines switching the unit off under a condition on the gate binary, with the lets and consts it reads resolved.
 def fail-closed-gated [file: record, unit: string, gate: string]: nothing -> list<string> {
+    assert ($unit =~ $UNIT_EXT) $"fail-closed-gated: ($unit) is no unit"
+    assert ($gate =~ '^[a-z0-9-]+$') $"fail-closed-gated: ($gate) is no bare command name"
     let lines = $file.text | lines | each { fail-closed-code $in }
     let code = $lines | str join "\n"
     let scalars = $code | parse --regex $FAIL_CLOSED_CONST | each {|c| {name: $c.name, values: [$c.value]} }
@@ -616,6 +738,8 @@ def fail-closed-gated [file: record, unit: string, gate: string]: nothing -> lis
 
 # Each fail-closed unit keeps its escape route, and no nushell file switches it off for lacking its gate binary.
 export def fail-closed-find [repo: path, files: table<file: string, text: string>]: nothing -> list<string> {
+    assert ($FAIL_CLOSED | all { $in.escape !~ '^\s*$' }) "fail-closed-find: an empty escape route is found in any file"
+    assert equal ($files.file? | default [] | uniq | length) ($files | length) "fail-closed-find: a file twice reports its lines twice"
     let lost = $FAIL_CLOSED | each {|e|
         let path = $repo | path join $e.file
         let text = if ($path | path exists) { open --raw $path } else { "" }
@@ -633,24 +757,36 @@ export def fail-closed-find [repo: path, files: table<file: string, text: string
 
 def lint-fail-closed []: nothing -> list<string> {
     let files = glob $"($REPO)/configs/*/**/*.nu" --exclude [$"($SECRETS_GROUP)/**" "**/*.test.nu"]
-    fail-closed-find $REPO ($files | each {|f| {file: (rel $f), text: (open --raw $f)} })
+    assert ($files | is-not-empty) "lint-fail-closed: no nushell file to check"
+    let texts = $files | each {|f| {file: (rel $f), text: (open --raw $f)} }
+    let unnamed = $FAIL_CLOSED.unit | uniq | where {|unit| not ($texts.text | any { str contains $unit }) }
+    assert ($unnamed | is-empty) $"lint-fail-closed: no module names ($unnamed | str join ' '), so nothing guards it"
+    fail-closed-find $REPO $texts
 }
 
 # The system layer loads first and in its own scope, so the user layer's app dirs stay out of it.
 export def gate-loaded [repo: path]: nothing -> list<string> {
+    assert ($repo | path join configs | path exists) $"gate-loaded: ($repo) holds no modules"
     let system = do { order-check (pipeline-load $repo system) system " --system" }
+    assert (($env.DOT_LAYER? | default user) == user) "gate-loaded: the system layer's scope leaked into the user's"
     let user = pipeline-load $repo user
     (order-check $user link "") ++ $system ++ (platform-options-check $repo)
 }
 
 def lint-loaded []: nothing -> list<string> {
     let script = "use gate.nu [gate-loaded]; gate-loaded $env.DOT_REPO | to nuon"
+    assert ($REPO | path join scripts lib gate.nu | path exists) $"lint-loaded: ($REPO) has no gate.nu to load the modules with"
     let run = with-env {DOT_REPO: $REPO} { ^nu --no-config-file -I ($REPO | path join scripts lib) -c $script | complete }
-    if $run.exit_code == 0 { $run.stdout | from nuon } else { [$"modules lint: ($run.stderr | str trim)"] }
+    if $run.exit_code != 0 { return [$"modules lint: ($run.stderr | str trim)"] }
+    let found = $run.stdout | from nuon
+    assert (($found | describe) =~ '^list') $"lint-loaded: gate-loaded printed ($found | describe), no list of findings"
+    $found
 }
 
 def lint-generated []: nothing -> list<string> {
-    let run = ^nu --no-config-file ($REPO | path join scripts lib internal.nu) gen --check | complete
+    let internal = $REPO | path join scripts lib internal.nu
+    assert ($internal | path exists) $"lint-generated: no ($internal) to regenerate with"
+    let run = ^nu --no-config-file $internal gen --check | complete
     if $run.exit_code == 0 { [] } else { [$"dot internal gen --check: ($run.stdout + $run.stderr | str trim)"] }
 }
 
@@ -665,8 +801,10 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
     # the tests' own temp files: a child a test kills on purpose (a timeout case) never removes its mktemp
     let tmp = mktemp --directory --tmpdir dot-test-tmp-XXXXXX
 
-    let runs = glob $"($REPO)/{configs,themes,scripts}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
-    | par-each --keep-order --threads (jobs) {|t|
+    let tests = glob $"($REPO)/{configs,themes,scripts}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
+    assert ($tests | is-not-empty) $"unit-tests: no test in ($REPO)"
+    assert ($tests | all { ($in | path type) == file }) "unit-tests: a dir named like a test never runs"
+    let runs = $tests | par-each --keep-order --threads (jobs) {|t|
         # null in: an external in each would otherwise read the test's own path as stdin
         let run = with-env {DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_NO_JOURNAL: 1, XDG_CACHE_HOME: $cache, TMPDIR: $tmp} {
             if ($t | str ends-with ".nu") {
@@ -684,26 +822,37 @@ def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>
     }
 
     rm --recursive --force $cache $tmp
+    assert (($runs | length) == ($tests | length)) $"unit-tests: ($runs | length) answers for ($tests | length) tests"
     {findings: ($runs | get --optional finding | compact), notes: ($runs | get --optional notes | compact | flatten)}
 }
 
 # Every lint finding, one line each, empty when the repo passes; notes are the warnings of passing tests.
 export def gate-lint []: nothing -> record<findings: list<string>, notes: list<string>> {
-    let scripts = walk | where { nu-script $in }
+    # a .nu file, or one without extension whose shebang runs nu (the iso stub, git hooks)
+    let scripts = walk | where {|path|
+        let extension = $path | path parse | get extension
+        $extension == "nu" or ($extension == "" and (file-shebang $path) =~ '^#!.*\bnu\b')
+    }
 
     let lints = [
         {|| lint-modules } {|| lint-layout } {|| lint-layers } {|| lint-exports } {|| lint-sync } {|| lint-stray } {|| lint-platforms }
         {|| lint-patterns $scripts $NU_PITFALLS } {|| lint-exec-bits } {|| lint-self-depth $scripts } {|| lint-ascii } {|| lint-loaded }
         {|| lint-generated } {|| lint-fail-closed } {|| lint-rc-escalation } {|| lint-engine-imports } {|| lint-sim-knobs }
         {|| lint-wrapped-rest $scripts } {|| lint-interpolation $scripts } {|| lint-umask-race }
+        {|| style-lint }
         {|| lint-patterns (linked-scripts | where ($it | str ends-with ".nu")) $LINKED_RELATIVE }
     ]
 
+    assert ($scripts | is-not-empty) "gate-lint: no nushell script in the walk"
+    assert ($scripts | any { str ends-with "/scripts/lib/gate.nu" }) "gate-lint: the walk misses the gate itself"
     let tests = unit-tests
-    {findings: (($lints | par-each --keep-order {|lint| do $lint } | flatten) ++ $tests.findings), notes: $tests.notes}
+    let findings = ($lints | par-each --keep-order {|lint| do $lint } | flatten) ++ $tests.findings
+    assert ($findings | all { $in != "" }) "gate-lint: a finding without a word fails the gate and names nothing"
+    {findings: $findings, notes: $tests.notes}
 }
 
 def pkgbuild [path: path]: nothing -> bool {
+    assert ($path | str starts-with "/") $"pkgbuild: ($path) is told by its place in the checkout"
     ($path | path basename) == "PKGBUILD" or (($path | str starts-with ($REPO | path join mirror pkgbuilds)) and ($path | str ends-with ".install"))
 }
 
@@ -714,12 +863,17 @@ def shell-script [path: path]: nothing -> bool {
 }
 
 def nonzero [label: string, run: record, --stdout]: nothing -> list<string> {
+    assert ($label != "") "nonzero: a finding without its tool"
+    assert ("\n" not-in $label) $"nonzero: a label of several lines hides its finding: ($label)"
     if $run.exit_code == 0 { return [] }
     let out = (if $stdout { $run.stdout } else { $run.stderr }) | str trim | default --empty ($run.stderr | str trim)
     [(if ($out | is-empty) { $label } else { $"($label):\n($out)" })]
 }
 
 def nu-check [files: list<string>]: nothing -> list<string> {
+    let absent = $files | where {|f| not ($REPO | path join $f | path exists) }
+    assert ($absent | is-empty) $"nu-check: relative to ($REPO) there is no ($absent | str join ' ')"
+    assert ($files | all { str ends-with ".nu" }) $"nu-check: more than nushell among ($files | length) files"
     $files | par-each {|f|
         let run = do { cd $REPO; ^nu --no-config-file -I ($REPO | path join scripts lib) --ide-check 50 $f } | complete
         let bytes = open --raw ($REPO | path join $f) | into binary
@@ -727,6 +881,7 @@ def nu-check [files: list<string>]: nothing -> list<string> {
         $run.stdout + $run.stderr | lines | each {|l| try { $l | from json } catch { null } } | compact
         | where {|d| $d.severity? == "Error" }
         | each {|d|
+            assert ($d.span.start <= ($bytes | bytes length)) $"nu-check: ($f) changed while it was checked"
             let prefix = $bytes | first $d.span.start | decode utf-8
             $"($f):($prefix | split row "\n" | length): ($d.message | lines | first)"
         }
@@ -735,6 +890,8 @@ def nu-check [files: list<string>]: nothing -> list<string> {
 
 # qmllint 6.12 fails a module that only re-exports submodules: the overlay gives it its first submodule's types.
 def qml-reexport-overlay [root: path]: nothing -> nothing {
+    assert (not ($root | path exists)) $"qml-reexport-overlay: ($root) holds an earlier overlay"
+    assert (not ($root | str starts-with $QML_DIR)) $"qml-reexport-overlay: ($root) lies in Qt's own modules"
     glob ($QML_DIR | path join Quickshell * qmldir) | each {|qmldir|
         let dir = $qmldir | path dirname
         let lines = open --raw $qmldir | lines
@@ -756,6 +913,8 @@ def qml-reexport-overlay [root: path]: nothing -> nothing {
 }
 
 def qml-lint [files: list<string>]: nothing -> list<string> {
+    assert ($files | all { str ends-with ".qml" }) $"qml-lint: more than qml among ($files | length) files"
+    assert ($REPO | path join configs desktop quickshell config | path exists) "qml-lint: the shell moved, its qs imports would not resolve"
     tmp-dir-run {|root|
         ^ln -s ($REPO | path join configs desktop quickshell config) ($root | path join qs)
         let overlay = $root | path join overlay
@@ -776,11 +935,15 @@ def qml-lint [files: list<string>]: nothing -> list<string> {
 }
 
 def --wrapped tool [...cmd: string]: nothing -> record {
+    assert ($cmd | is-not-empty) "tool: no command"
+    # with only flags left prettier and stylua wait on stdin, ruff takes the whole checkout
+    assert (($cmd | last) !~ '^-') $"tool: no file for ($cmd | str join ' ')"
     do { cd $REPO; ^($cmd | first) ...($cmd | skip 1) } | complete
 }
 
 # A rendered template: a formatter would split its @key@ placeholders (prettier: @bg@ to @bg @), so formatters skip it.
 def template [file: string]: nothing -> bool {
+    assert (not ($file | str starts-with "/")) $"template: ($file) is not relative to the repo"
     (open --raw ($REPO | path join $file)) =~ '@[A-Za-z_]+@'
 }
 
@@ -795,6 +958,7 @@ const PRETTIER_SKIP = [
 ]
 
 def prettier-owned [file: string]: nothing -> bool {
+    assert ($PRETTIER_SKIP | all { $in != "" }) "prettier-owned: an empty pattern skips every file"
     not (template $file) and ($PRETTIER_SKIP | all {|pattern| $file !~ $pattern })
 }
 
@@ -803,10 +967,12 @@ export def gate-tools [apply: bool]: nothing -> record {
     let paths = (walk) ++ (walk-secrets)
     let pick = {|exts| $paths | where { ($in | path parse | get extension) in $exts } | each { rel $in } | sort }
     let sh = $paths | where { shell-script $in } | each { rel $in } | sort
+    assert ($sh | is-not-empty) "gate-tools: no shell script in the walk"
     let recipes = $paths | where { pkgbuild $in } | each { rel $in } | sort
     let ruff_cfg = [--config ($REPO | path join .ruff.toml)]
     let stylua_cfg = [--config-path ($FMT_DIR | path join stylua.toml)]
     let prettier_cfg = [--config ($FMT_DIR | path join prettierrc.json)]
+    assert ([stylua.toml prettierrc.json] | all {|f| $FMT_DIR | path join $f | path exists }) $"gate-tools: a formatter's config left ($FMT_DIR)"
     let output_lines = {|run| $run.stdout | lines | where ($it | str trim | is-not-empty) }
 
     # each tool's files, its fix (null: it only checks) and its check, both run only where it is installed; shfmt takes no
@@ -849,6 +1015,8 @@ export def gate-tools [apply: bool]: nothing -> record {
         [nu (do $pick [nu]) null {|files| nu-check $files }]
     ] | where ($it.files | is-not-empty) | insert installed {|t| which $t.tool | is-not-empty }
 
+    assert equal ($tools.tool | uniq) $tools.tool "gate-tools: a tool listed twice would rewrite the same files"
+    assert ($recipes | all { $in in $sh }) "gate-tools: a PKGBUILD that is no shell script reaches no check"
     let notes = $tools | where not installed | each { $"($in.tool): not installed, ($in.files | length) file\(s\) left untouched" }
     let installed = $tools | where installed
 
@@ -866,6 +1034,7 @@ def palette-expect [theme: path]: nothing -> list {
     let raw = $c.special.background | palette hex-to-rgb
     let bg = $raw | palette condition-bg
     let fg = $c.special.foreground | palette hex-to-rgb
+    assert equal ($c.colors | columns | length) 16 $"palette-expect: ($theme) has not 16 slots"
     let slots = [$c.special.foreground] ++ (0..15 | each {|i| $c.colors | get $"color($i)" })
 
     let accent = $c.colors.color4 | palette hex-to-rgb
@@ -883,6 +1052,7 @@ def palette-expect [theme: path]: nothing -> list {
         ($bg | palette shade 0.045 | palette rgb-to-hex) (palette mix $bg $fg 0.12 | palette rgb-to-hex)
     ]
 
+    assert equal ($slots | length) 17 $"palette-expect: ($theme) has not the foreground and 16 slots, as the probe sends"
     $base ++ $semantic ++ ($slots | each {|s|
         let rgb = $s | palette hex-to-rgb
         let hsv = $rgb | palette rgb-to-hsv
@@ -929,6 +1099,9 @@ QtObject {
 # Compares palette.nu with Palette.js run in qml6, the engine quickshell uses, so rounding differences show.
 export def gate-palette []: nothing -> record {
     let themes = $PALETTE_THEMES | each {|t| $REPO | path join themes $"($t).json" }
+    let gone = $themes | where {|t| not ($t | path exists) }
+    assert ($gone | is-empty) $"gate-palette: no theme ($gone | str join ' ')"
+    assert (["@JS@" "@INPUTS@"] | all {|key| $PALETTE_PROBE_QML | str contains $key }) "gate-palette: the probe lost a placeholder"
     let nu_side = {synced: (palette palette-js-sync), expected: ($themes | each { palette-expect $in })}
     let sync = if $nu_side.synced { [] } else { [$"($PALETTE_JS): constants block is stale, run ($PALETTE_NU) js --write"] }
     let qml = which qml6 | get --optional 0.path | default "/usr/lib/qt6/bin/qml"
@@ -945,6 +1118,7 @@ export def gate-palette []: nothing -> record {
     let line = $run.stderr | lines | where ($it | str contains "qml: probe ") | get --optional 0
     if $line == null { return {findings: ($sync ++ [$"palette: Palette.js probe failed:\n($run.stderr | str trim)"]), notes: []} }
     let got = $line | split row "qml: probe " | last | from json
+    assert (($got | length) == ($themes | length)) $"gate-palette: the probe answered ($got | length) of ($themes | length) themes"
 
     let diffs = $PALETTE_THEMES | enumerate | each {|t|
         let want = $nu_side.expected | get $t.index

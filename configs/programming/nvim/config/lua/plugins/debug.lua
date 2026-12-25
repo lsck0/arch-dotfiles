@@ -9,6 +9,9 @@ local DAP_SIGNS = {
     DapLogPoint = "L",
     DapStopped = "\u{2192}",
 }
+for name, text in pairs(DAP_SIGNS) do
+    assert(vim.fn.strdisplaywidth(text) <= 2, "dap: a sign has two cells, " .. name .. " needs more")
+end
 
 return {
     {
@@ -64,6 +67,7 @@ return {
             end, { nargs = "+", desc = "SSH port forward for remote debugging" })
             vim.api.nvim_create_user_command("DapTunnelStop", function()
                 for _, job in pairs(tunnels) do
+                    assert(job > 0, "DapTunnelStop: 0 names no job, yet it is kept as a tunnel")
                     vim.fn.jobstop(job)
                 end
             end, { desc = "Stop all DapTunnel forwards" })
@@ -132,12 +136,14 @@ return {
             end
 
             local function input_port(default)
+                assert(tonumber(default), "dap: the default port is no number, " .. default)
                 return function()
                     return tonumber(vim.fn.input("Port: ", default))
                 end
             end
             -- the cwd at launch, not at load: a project switch tcds
             local function input_path(prompt)
+                assert(prompt:find(": $"), "dap: the path would run into the prompt " .. prompt)
                 return function()
                     return vim.fn.input(prompt, vim.fn.getcwd() .. "/", "file")
                 end
@@ -183,12 +189,14 @@ return {
                 },
             }, native_attach)
             for _, ft in ipairs({ "cpp", "asm", "nim", "odin", "zig" }) do
+                assert(not dap.configurations[ft], "dap: " .. ft .. " has configurations this would drop")
                 dap.configurations[ft] = dap.configurations.c
             end
 
             -- runs in dap's coroutine; the binary comes from cargo's artifact list (workspace members, target-dir)
             local function cargo_build_binary()
                 local co = coroutine.running()
+                assert(co, "cargo_build_binary: waits by yielding, so it runs in dap's coroutine")
                 local progress = { id = "dap_cargo_build", title = "dap" }
                 vim.notify("cargo build", vim.log.levels.INFO, progress)
                 vim.system(
@@ -201,6 +209,7 @@ return {
                     end
                 )
                 local build = coroutine.yield()
+                assert(build, "cargo_build_binary: resumed by something other than cargo's exit")
                 if build.code ~= 0 then
                     vim.notify("cargo build failed:\n" .. build.stderr, vim.log.levels.ERROR, progress)
                     return dap.ABORT
@@ -290,6 +299,7 @@ return {
             }
 
             local function jdtls_command(command, arguments)
+                assert(vim.startswith(command, "vscode.java."), "jdtls_command: java-debug has no " .. command)
                 local client = vim.lsp.get_clients({ name = "jdtls" })[1]
                 assert(client, "jdtls not running, open a .java file first")
                 local request = { command = command, arguments = arguments }
@@ -416,7 +426,17 @@ return {
                 },
             }
             for _, ft in ipairs({ "typescript", "javascriptreact", "typescriptreact" }) do
+                assert(not dap.configurations[ft], "dap: " .. ft .. " has configurations this would drop")
                 dap.configurations[ft] = dap.configurations.javascript
+            end
+            for _, ft in ipairs({ "c", "rust", "python", "java", "elixir", "javascript" }) do
+                for _, config in ipairs(dap.configurations[ft]) do
+                    assert(dap.adapters[config.type], ("dap: %s has no adapter %s"):format(ft, config.type))
+                    assert(
+                        config.request == "launch" or config.request == "attach",
+                        ("dap: '%s' neither launches nor attaches"):format(config.name)
+                    )
+                end
             end
         end,
     },

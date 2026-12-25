@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib usage.nu) [die]
 use ($SCRIPTS | path join lib state.nu) [xdg]
@@ -21,8 +22,10 @@ def server-running []: nothing -> bool {
 
 # a bare repo's .bare dir is the store of its worktrees, which are listed themselves
 def repos-in [root: string, depth: int]: nothing -> list<record> {
-    repository-find-under $root $depth | where not ($it.kind == bare and ($it.dir | path basename) == .bare)
-    | each { {display: ($in.dir | path relative-to $root), full: $in.dir} }
+    let repos = repository-find-under $root $depth | where not ($it.kind == bare and ($it.dir | path basename) == .bare)
+        | each { {display: ($in.dir | path relative-to $root), full: $in.dir} }
+    assert (($repos.full | uniq | length) == ($repos | length)) $"repos-in: a repo under ($root) is listed twice"
+    $repos
 }
 
 # Pick a project from tms's search dirs and bookmarks and open it as a herdr session.
@@ -45,6 +48,10 @@ def main []: nothing -> nothing {
         | each {|e| if $e.display in $clashing { $e | update display $e.full } else { $e } }
         | sort-by display
 
+    assert (($entries.display | uniq | length) == ($entries | length)) "hms: two projects show as the same row"
+    assert ("\t" in $FZF_ARGS) "hms: fzf does not split the rows on the tab that hides their path"
+    assert ("--multi" not-in $FZF_ARGS) "hms: fzf returns several rows, one is opened"
+
     if ($entries | is-empty) { die "no git repos or bookmarks found in tms's config" }
     let rows = $entries | each { $"($in.display)\t($in.full)" } | str join "\n"
 
@@ -52,6 +59,7 @@ def main []: nothing -> nothing {
     if $picked == "" { return }
     let selected = $picked | str trim --right | split row "\t" | get 1
 
+    assert ($SERVER_POLL_INTERVAL < $SERVER_START_TIMEOUT) $"hms: one poll of ($SERVER_POLL_INTERVAL) takes the whole ($SERVER_START_TIMEOUT)"
     if not (server-running) {
         ^setsid -f herdr server out+err> /dev/null
         if not (wait-until $SERVER_START_TIMEOUT $SERVER_POLL_INTERVAL { server-running }) {

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../fprintd/mod.nu [validity-sensor-ids]
 
@@ -67,6 +68,8 @@ const UPOWER_DROPIN = "/etc/UPower/UPower.conf.d/50-dotfiles.conf"
 const UPOWER_ACTION = "PowerOff"
 
 def upower-conf []: nothing -> string {
+    assert ($UPOWER_LEVELS.critical < $UPOWER_LEVELS.low) "upower-conf: critical comes before low"
+    assert ($UPOWER_LEVELS.action < $UPOWER_LEVELS.critical) "upower-conf: the machine powers off before it warns"
     [
         "[UPower]" "UsePercentageForPolicy=true" $"PercentageLow=($UPOWER_LEVELS.low)"
         $"PercentageCritical=($UPOWER_LEVELS.critical)" $"PercentageAction=($UPOWER_LEVELS.action)"
@@ -77,6 +80,8 @@ def upower-conf []: nothing -> string {
 export def system [cfg: record] {
     if $cfg.charge_start >= $cfg.charge_stop { error make {msg: "tlp: charge_start must be below charge_stop"} }
 
+    # the loop below leaves BAT0 to it
+    assert (open --raw config/bat.tlp.conf | str contains "STOP_CHARGE_THRESH_BAT0=@STOP@") "tlp: bat.tlp.conf caps no BAT0"
     let restart = unit-restart tlp.service
 
     let conf = if $env.FORM_FACTOR? == "laptop" {

@@ -43,7 +43,9 @@ server.serve_forever()
 '
 
 def request [id: int, method: string]: nothing -> string {
-    {jsonrpc: "2.0", id: $id, method: $method} | to json --raw
+    let line = {jsonrpc: "2.0", id: $id, method: $method} | to json --raw
+    assert (($line | lines | length) == 1) $"request: one message is one line: ($line)"
+    $line
 }
 
 def main [] {
@@ -59,6 +61,7 @@ def main [] {
             sleep 50ms
         }
 
+        assert ((open --raw $port_file | into int) > 0) "the test server wrote the port it asked for, not the one it got"
         let address = $"127.0.0.1:(open --raw $port_file)"
 
         let lines = [

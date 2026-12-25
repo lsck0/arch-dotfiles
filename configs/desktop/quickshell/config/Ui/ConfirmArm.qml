@@ -19,27 +19,35 @@ QtObject {
     root.target = target
     root.armed = true
     root.armedAtMs = Date.now()
+    console.assert(root.armed, "arm: the arming itself disarmed", target)
+    console.assert(root.target === target, "arm: the arming itself changed the target", target)
   }
 
   function disarm() {
     root.armed = false
     root.target = undefined
+    console.assert(root.target === undefined, "disarm: a target without an arm", root.target)
+    console.assert(!root.armed, "disarm: the disarming itself armed", root.target)
   }
 
   function press(byKey, target) {
+    console.assert(typeof byKey === "boolean", "press: byKey is no boolean but", byKey)
     if (!root.armed || root.target !== target) {
       root.arm(target)
     } else if (byKey || Date.now() - root.armedAtMs >= root.clickDelayMs) {
       root.disarm()
+      console.assert(!root.armed, "press: confirms and stays armed for the next press", target)
       root.confirmed(target)
     }
   }
 
   function answer(event) {
+    console.assert(event.key !== undefined, "answer: no key event")
     if (!root.armed || root.modifierKeys.includes(event.key)) return
     if (event.isAutoRepeat) event.accepted = true
     else if ([Qt.Key_Y, Qt.Key_Return, Qt.Key_Enter].includes(event.key)) { root.press(true, root.target); event.accepted = true }
     else if (event.key === Qt.Key_N || event.key === Qt.Key_Escape) { root.disarm(); event.accepted = true }
     else root.disarm()
+    console.assert(!event.isAutoRepeat || event.accepted, "answer: a held key passes on", event.key)
   }
 }

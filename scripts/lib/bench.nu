@@ -1,5 +1,6 @@
 # dot test bench: warm runs against felt budgets; each dot it starts skips the system and leaves no run log behind.
 
+use std/assert
 use state.nu [xdg tmp-dir-run]
 use log.nu [runs-dir RUNS_KEEP]
 use cli.nu [build]
@@ -28,6 +29,8 @@ const QALC_SCRIPT = [
 # a unit conversion, so qalc loads its unit definitions as a typical query does
 const QALC_QUERY = "5 km/h to m/s"
 const RESULTS_PARTS = [dotfiles bench]
+# how log.nu names a run's files
+const RUN_ID = '^\d{8}T\d{6}-[a-z0-9]+$'
 const RUNS_DEFAULT = 20
 # commands of a second and more: fewer runs keep the suite to a few minutes
 const RUNS_SLOW = 10
@@ -55,20 +58,28 @@ const COLUMNS = [
     [p95_delta 10]
 ]
 
-def ms-from [duration: duration]: nothing -> float { ($duration | into int) / 1_000_000 }
+def ms-from [duration: duration]: nothing -> float {
+    assert ($duration >= 0sec) $"ms-from: ($duration), the clock was set back during a sample"
+    ($duration | into int) / 1_000_000
+}
 
 def ms-text [ms: float]: nothing -> string { $ms | math round --precision 1 | into string }
 
 # Removes the run log a dot started under DOT_RUN_POINTER and its side files, so benches never prune a real run's.
 def run-forget [pointer: path]: nothing -> nothing {
+    assert ($pointer | path exists) $"run-forget: no pointer ($pointer), a run log would stay behind"
     let run = open --raw $pointer | str trim
     if $run == "" { return }
     let id = $run | path parse | get stem
+    # the glob below removes: an empty id would take every dot file beside it
+    assert ($id =~ $RUN_ID) $"run-forget: ($run) is no run log"
     glob ($run | path dirname | path join $"($id).*") | each { rm --force $in } | ignore
 }
 
 # argv once under the bench environment: its reply and its wall time.
 def process-run [argv: list<string>, scratch: path]: nothing -> record {
+    assert ($argv | is-not-empty) "process-run: nothing to run, every bench would time an empty call"
+    assert ($scratch | path exists) $"process-run: no scratch dir ($scratch)"
     let pointer = mktemp --tmpdir-path $scratch
     let start = date now
     let reply = with-env {DOT_SYSTEM: skip, DOT_RUN_POINTER: $pointer} { run-external ...$argv | complete }
@@ -82,6 +93,7 @@ def process-run [argv: list<string>, scratch: path]: nothing -> record {
 
 # One timed run of argv; an exit outside ok fails the bench with the command's own last lines.
 def process-time-ms [argv: list<string>, ok: list<int>, scratch: path]: nothing -> float {
+    assert ($ok | is-not-empty) $"process-time-ms: no exit code passes for ($argv | str join ' ')"
     let reply = process-run $argv $scratch
 
     if $reply.exit_code not-in $ok {
@@ -100,6 +112,7 @@ def settings-data-js [scratch: path]: nothing -> string {
         $reply.stdout | from json | to json --raw
     }
 
+    assert ($TOGGLE_STATUS | path exists) $"settings-data-js: no ($TOGGLE_STATUS)"
     [
         ".pragma library"
         $"var options = (do $capture [$DOT set --json])"
@@ -163,10 +176,14 @@ def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<floa
     mkdir $root
     shell-offscreen-build $SHELL_TREE $shell
     settings-data-js $scratch | save --force ($shell | path join settings-data.js)
+    assert ($runs > 0) $"search-samples: ($runs) runs"
     let warmup = [1 ($warmup // $SETTINGS_PASS_DIVISOR)] | math max
     let passes = $warmup + ([1 ($runs // $SETTINGS_PASS_DIVISOR)] | math max)
-    $SETTINGS_DRIVER | str replace "@QUERIES@" ($SEARCH_QUERIES | to json --raw) | str replace "@PASSES@" ($passes | into string)
-    | str replace "@WARMUP@" ($warmup | into string) | save --force ($shell | path join settings-bench.qml)
+    assert ($passes > $warmup) $"search-samples: all ($passes) passes are warmup, none is timed"
+    let driver = $SETTINGS_DRIVER | str replace "@QUERIES@" ($SEARCH_QUERIES | to json --raw)
+        | str replace "@PASSES@" ($passes | into string) | str replace "@WARMUP@" ($warmup | into string)
+    assert ($driver !~ '@[A-Z]+@') "search-samples: a placeholder of the driver is left"
+    $driver | save --force ($shell | path join settings-bench.qml)
 
     let run = session-run $root $SETTINGS_WAIT_MAX [quickshell --no-color -p ($shell | path join settings-bench.qml)]
     let log = $run.stdout + $run.stderr
@@ -174,12 +191,21 @@ def search-samples [runs: int, warmup: int, scratch: path]: nothing -> list<floa
         error make {msg: $"the settings window bench never finished, exit ($run.exit_code)\n($log | lines | last 15 | str join "\n")"}
     }
 
-    $log | lines | parse --regex 'SAMPLE (?<ms>\d+) ' | get ms | into float
+    let samples = $log | lines | parse --regex 'SAMPLE (?<ms>\d+) ' | get ms | into float
+    let keys = $SEARCH_QUERIES | each { str length } | math sum
+    assert (($samples | length) >= $keys * ($passes - $warmup)) (
+        $"search-samples: ($samples | length) samples of ($keys) keys a pass, some went untimed"
+    )
+    $samples
 }
 
 # Warmup runs, then the timed ones: step takes the run's index, so a bench can take states in turn, and returns its ms.
 def samples-take [runs: int, warmup: int, step: closure]: nothing -> list<float> {
-    0..<($warmup + $runs) | each {|index| do $step $index } | skip $warmup
+    assert ($runs > 0) $"samples-take: ($runs) runs leave nothing to sum up"
+    assert ($warmup >= 0) $"samples-take: ($warmup) warmup runs"
+    let samples = 0..<($warmup + $runs) | each {|index| do $step $index } | skip $warmup
+    assert equal ($samples | length) $runs "samples-take: a step returned no time"
+    $samples
 }
 
 # A bench timing argv; prepare, when given, builds argv once in the bench's scratch dir (a scratch config, a world).
@@ -192,6 +218,8 @@ def process-bench [
     group: string = $GROUP_DEFAULT
     --prepare: closure
 ]: nothing -> record {
+    assert ($budget_ms > 0) $"process-bench ($name): a budget of ($budget_ms) ms is always missed"
+    assert (($argv | is-empty) == ($prepare != null)) $"process-bench ($name): argv comes from the list or from prepare, never both"
     {
         name: $name, group: $group, budget_ms: $budget_ms, runs: $runs
         measure: {|runs, warmup, scratch|
@@ -214,6 +242,7 @@ def shell-offscreen-quitting [shell: path]: nothing -> nothing {
 # One test shell from its start to the loaded line, in desktop.test.nu's sandbox: offscreen, offline, a private bus and
 # home, so neither my session nor my bar sees it.
 def shell-start-ms [root: path, shell: path]: nothing -> float {
+    assert ($shell | path exists) $"shell-start-ms: no test shell in ($shell)"
     let start = date now
     let run = session-run $root $SHELL_WAIT_MAX [quickshell --no-color --log-times -p $shell]
     let log = $run.stdout + $run.stderr
@@ -231,22 +260,31 @@ def shell-start-ms [root: path, shell: path]: nothing -> float {
 def theme-scratch-env [scratch: path]: nothing -> list<string> {
     let config = $scratch | path join theme config
     let cache = $scratch | path join theme cache
+    assert ($cache != (xdg cache)) "theme-scratch-env: the render would write what live programs read"
     mkdir $config $cache
     ^cp --recursive (xdg config wallust) $config
 
     let toml = $config | path join wallust wallust.toml
     open --raw $toml | str replace --all (xdg cache) $cache | save --force $toml
-    let live = open $toml | get templates | values | get target | where not ($it starts-with $cache)
+    let targets = open $toml | get templates | values | get target
+    assert ($targets | is-not-empty) $"theme-scratch-env: ($toml) renders no template, nothing to time"
+    let live = $targets | where not ($it starts-with $cache)
     if ($live | is-not-empty) { error make {msg: $"($toml): targets outside the scratch cache: ($live | str join ' ')"} }
 
     [$"XDG_CONFIG_HOME=($config)" $"XDG_CACHE_HOME=($cache)"]
 }
 
-def theme-wallpaper []: nothing -> path { $WALLPAPERS_DIR | path join (open ($THEMES_DIR | path join $"($THEME_BENCH).json")).wallpaper }
+def theme-wallpaper []: nothing -> path {
+    let wallpaper = $WALLPAPERS_DIR | path join (open ($THEMES_DIR | path join $"($THEME_BENCH).json")).wallpaper
+    assert ($wallpaper | path exists) $"theme-wallpaper: ($THEME_BENCH) names no wallpaper of the repo: ($wallpaper)"
+    $wallpaper
+}
 
 # A toggle's set path in toggles-world's sandbox, its states taken in turn: every system command there is a stub over
 # a fake world, so nothing on the machine flips. The bwrap start is in each sample, the live click has none.
 def toggle-set-bench [name: string, budget_ms: int, toggle: string, states: list<string>]: nothing -> record {
+    assert (($states | uniq | length) > 1) $"toggle-set-bench ($name): setting ($states | str join ' ') again and again flips nothing"
+    assert ($TOGGLES_DIR | path join $"toggle-($toggle).nu" | path exists) $"toggle-set-bench ($name): no toggle ($toggle)"
     {
         name: $name, group: $GROUP_DEFAULT, budget_ms: $budget_ms, runs: $RUNS_DEFAULT
         measure: {|runs, warmup, scratch|
@@ -272,6 +310,10 @@ def benches []: nothing -> list<record> {
     let toggles = glob ($TOGGLES_DIR | path join toggle-*.nu) | sort | each {|script|
         process-bench ($script | path parse | get stem) 200 [$script get --json] $EXITS_OK $RUNS_DEFAULT
     }
+
+    assert ($toggles | is-not-empty) $"benches: no toggle in ($TOGGLES_DIR)"
+    assert ($WALLPAPER_SCRIPT | path exists) $"benches: no ($WALLPAPER_SCRIPT), the derived theme bench would time its failure"
+    assert ($METRICS | path exists) $"benches: no ($METRICS)"
 
     [
         # the no-op user layer, 5 s; first, so its warmup records new inputs and plan below times the steady state
@@ -334,13 +376,20 @@ def benches []: nothing -> list<record> {
 # Nearest rank: the smallest sample at or above the fraction of all.
 export def percentile [fraction: float]: list<float> -> float {
     let sorted = $in | sort
+    assert ($sorted | is-not-empty) "percentile: of no sample"
+    assert ($fraction > 0) $"percentile: ($fraction) is a fraction of all, above 0"
+    assert ($fraction <= 1) $"percentile: ($fraction) is a fraction of all, 1 at most"
     let rank = [($fraction * ($sorted | length) | math ceil) 1] | math max
     $sorted | get ($rank - 1)
 }
 
 export def samples-summary [budget_ms: int]: list<float> -> record {
+    assert ($budget_ms > 0) $"samples-summary: a budget of ($budget_ms) ms"
     let samples = $in
+    assert ($samples | is-not-empty) "samples-summary: no sample to sum up"
     let p95 = $samples | percentile $PERCENTILE_TAIL
+    assert ($p95 in $samples) $"samples-summary: a p95 of ($p95) ms that was never measured"
+    assert ($samples | all { $in >= 0 }) "samples-summary: a run that ended before it began"
 
     {
         runs: ($samples | length)
@@ -356,7 +405,9 @@ export def samples-summary [budget_ms: int]: list<float> -> record {
 
 # Each bench's median and p95 against its newest earlier run, as fractions; null where it never ran before.
 export def results-delta [earlier: list<record>]: list<record> -> list<record> {
-    $in | each {|now|
+    let results = $in
+    assert ($results | all { $in.median_ms >= 0 and $in.p95_ms >= 0 }) $"results-delta: a bench that ended before it began: ($results | to nuon)"
+    $results | each {|now|
         let before = $earlier | where name == $now.name | get --optional 0
 
         if $before == null or $before.median_ms == 0 or $before.p95_ms == 0 {
@@ -370,6 +421,7 @@ export def results-delta [earlier: list<record>]: list<record> -> list<record> {
 def percent [fraction: any]: nothing -> string {
     if $fraction == null { return "" }
     let shown = $fraction * 100 | math round --precision 1
+    assert ($shown >= -100) $"percent: ($shown)% is less than no time at all"
     $"(if $shown >= 0 { '+' } else { '' })($shown)%"
 }
 
@@ -382,6 +434,7 @@ def results-earlier []: nothing -> list<record> {
 
 # Fixed-width columns: nushell's table cuts columns at the terminal's width, or at 80 with none.
 def results-print [results: list<record>, deltas: list<record>]: nothing -> nothing {
+    assert equal $deltas.name $results.name "results-print: a bench without its delta, or one of another bench"
     let line = {|row| $COLUMNS | each {|c| $row | get $c.key | into string | fill --width $c.width } | str join "" | str trim --right }
     print (do $line ($COLUMNS | reduce --fold {} {|c, acc| $acc | insert $c.key ($c.key | str replace "_" " ") }))
 
@@ -408,14 +461,18 @@ def results-print [results: list<record>, deltas: list<record>]: nothing -> noth
 
 # The runs dir as it was, so a log a bench's dot pruned comes back; the logs the benches wrote are gone already.
 def runs-restore [snapshot: path]: nothing -> nothing {
+    assert ($snapshot | path exists) $"runs-restore: no snapshot ($snapshot), the pruned logs are lost"
     glob ($snapshot | path join "*") | each {|f|
         let dest = runs-dir | path join ($f | path basename)
         if not ($dest | path exists) { cp $f $dest }
     } | ignore
+    let logs = glob ($snapshot | path join "*") | path basename
+    assert ($logs | all {|f| runs-dir | path join $f | path exists }) "runs-restore: a run log is still missing"
 }
 
 # Runs the group's benches (or those whose name starts with only), prints and saves results; true when every p95 fits.
 export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
+    assert ($runs == null or $runs > 0) $"bench-run: ($runs) timed runs, dot-cli refuses those"
     # its applies land in this home's files and links: from a second checkout (a worktree) they relink the machine to it
     let linked = $nu.home-dir | path join .local bin dot | path expand
 
@@ -426,6 +483,7 @@ export def bench-run [only: any, runs: any, slow: bool]: nothing -> bool {
     let group = if $slow { $GROUP_SLOW } else { $GROUP_DEFAULT }
     let chosen = benches | where {|b| if $only != null { $b.name | str starts-with $only } else { $b.group == $group } }
 
+    assert equal ($chosen.name? | default [] | uniq | length) ($chosen | length) $"bench-run: two benches of one name: ($chosen.name | str join ' ')"
     if ($chosen | is-empty) { error make {msg: $"no bench named ($only)*; one of: (benches | get name | str join ' ')"} }
     let outcome = tmp-dir-run {|scratch|
         let snapshot = $scratch | path join runs

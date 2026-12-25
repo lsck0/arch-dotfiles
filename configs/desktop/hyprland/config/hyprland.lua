@@ -29,11 +29,15 @@ local function dropins()
     return names
 end
 
-for _, name in ipairs(dropins()) do
+local names = dropins()
+for i, name in ipairs(names) do
+    assert(i == 1 or names[i - 1] < name, "hyprland.lua: " .. name .. " loads twice or out of order")
     table.insert(MODULES, #MODULES, name)
 end
+assert(MODULES[#MODULES] == "hyprland_powersave", "hyprland.lua: a dropin loads after the power-save overrides")
 
 local function optional(module)
+    assert(module:match("^[%w_.]+$"), "hyprland.lua: no module is named " .. module)
     local ok, err = pcall(require, module)
     if not ok then
         io.stderr:write("hyprland config: skipping " .. module .. ": " .. tostring(err) .. "\n")
@@ -42,6 +46,10 @@ end
 
 -- package.loaded survives a config reload, so drop everything before requiring
 for _, module in ipairs({ "platform", "wal_colors", "style" }) do
+    assert(
+        not module:match("^hyprland_"),
+        "hyprland.lua: " .. module .. " is a value the modules read, not one of them"
+    )
     package.loaded[module] = nil
 end
 

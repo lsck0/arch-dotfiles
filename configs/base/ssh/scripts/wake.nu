@@ -1,15 +1,19 @@
 # Wake through the router's wol-pc and wait for sshd behind the knock; ipv4 only: the knock sets hold ipv4 only.
+use std/assert
 use ../../../../scripts/lib/state.nu [file-lines]
 use ../../../../scripts/lib/usage.nu [die]
 use ../../../../scripts/lib/network.nu [HOME_NETWORK WG_IFACE]
 
 const PROBE_TIMEOUT_S = 2
 const ROUTER_TIMEOUT_S = 5
+const PORT_MAX = 65535
 const WAKE_TRIES = 45
 const WAKE_INTERVAL = 2sec
 
 # Why the host is out of reach from here, or null when home or the tunnel routes its lan address.
 export def reach-blocker [at_home: bool, wg_up: bool, route_dev: string]: nothing -> any {
+    assert ($WG_IFACE != "") "reach-blocker: an unroutable host would count as the tunnel's"
+    assert ($route_dev !~ '\s') $"reach-blocker: ($route_dev | to nuon) is no interface"
     if $at_home { return null }
     if not $wg_up { return $"away from home and ($WG_IFACE) is down; bring the home vpn up first \(bar: network, Home VPN\)" }
 
@@ -20,6 +24,9 @@ export def reach-blocker [at_home: bool, wg_up: bool, route_dev: string]: nothin
 
 # The router address that sends the wake packet: lan at home, tunnel away (a foreign fritzbox shares the subnet).
 export def router-address [config: record, at_home: bool, route_dev: string]: nothing -> any {
+    # ssh takes root@ for a host of that name
+    assert ($config.router != "") "router-address: the router is an empty string, not null"
+    assert ($config.router_tunnel != "") "router-address: the tunnel address is an empty string, not null"
     if $config.router == null { return null }
     if $at_home { return $config.router }
     if $config.router_tunnel != null { return $config.router_tunnel }
@@ -29,10 +36,14 @@ export def router-address [config: record, at_home: bool, route_dev: string]: no
 
 def at-home []: nothing -> bool { file-lines $HOME_NETWORK | is-not-empty }
 
-def wg-up []: nothing -> bool { $"/sys/class/net/($WG_IFACE)" | path exists }
+def wg-up []: nothing -> bool {
+    assert ($WG_IFACE =~ '^[\w.-]+$') $"wg-up: ($WG_IFACE | to nuon) is no interface, the dir itself always exists"
+    $"/sys/class/net/($WG_IFACE)" | path exists
+}
 
 # The interface the kernel would send to address through.
 def route-dev [address: string]: nothing -> string {
+    assert ($address != "") "route-dev: no address to route"
     do { ^ip -o route get $address } | complete | get stdout | parse --regex 'dev (?<dev>\S+)' | get --optional 0.dev
     | default ""
 }
@@ -41,23 +52,29 @@ def route-dev [address: string]: nothing -> string {
 export def host-reach [host: string]: nothing -> record<network: string, blocker: any> {
     let home = at-home
     let wg = wg-up
+    let blocker = reach-blocker $home $wg (route-dev $host)
+    assert (not $home or $blocker == null) $"host-reach: at home, yet ($blocker)"
+    assert ($home or $wg or $blocker != null) $"host-reach: ($host) counts as in reach with neither home nor tunnel"
 
-    {
-        network: (if $home { "home" } else if $wg { $WG_IFACE } else { "away" })
-        blocker: (reach-blocker $home $wg (route-dev $host))
-    }
+    {network: (if $home { "home" } else if $wg { $WG_IFACE } else { "away" }), blocker: $blocker}
 }
 
 def port-open [host: string, port: int]: nothing -> bool {
+    assert ($port in 1..$PORT_MAX) $"port-open: ($port) is no port, ($host) would read as closed"
     (do { ^nc -4 -z -w $PROBE_TIMEOUT_S $host ($port | into string) } | complete).exit_code == 0
 }
 
 # The knock sequence (base/nftables) that lets this address through to the hidden sshd port.
-export def knock [config: record]: nothing -> nothing { ^knock -4 $config.host ...($config.knock | each { into string }) }
+export def knock [config: record]: nothing -> nothing {
+    assert ($config.knock | is-not-empty) $"knock: no sequence for ($config.host)"
+    assert ($config.knock | all { $in in 1..$PORT_MAX }) $"knock: no ports: ($config.knock | to nuon)"
+    ^knock -4 $config.host ...($config.knock | each { into string })
+}
 
 # Knocks, then probes the hidden sshd port; the knock only opens it once the host's firewall is up. sshd logs each
 # probe as a preauth close, so a caller that connects anyway knocks and lets ssh retry instead.
 export def knock-open [config: record, tries: int]: nothing -> bool {
+    assert ($tries >= 1) $"knock-open: ($tries) tries, the host would never be knocked on"
     for _ in 1..$tries {
         knock $config
         if (port-open $config.host $config.port) { return true }
@@ -71,6 +88,10 @@ export def host-wake [
     config: record
     --unlock-interactive # at the initramfs LUKS prompt (unlock_port) ask once and wait, else die naming the command
 ]: nothing -> nothing {
+    assert ($config.router != $config.host) $"host-wake: ($config.host) cannot wake itself"
+    assert ($config.unlock_port? != $config.port) $"host-wake: the disk prompt would pass for sshd on ($config.port)"
+    assert ($config.host != "") "host-wake: no host to wake"
+    assert ($WAKE_INTERVAL >= 1sec) $"host-wake: a knock every ($WAKE_INTERVAL)"
     let home = at-home
     let wg = wg-up
 
@@ -84,6 +105,7 @@ export def host-wake [
         die $"($config.router) routes out ($router_dev), not ($WG_IFACE), and no tunnel address is set \(base/ssh.wake_router_tunnel\)"
     }
 
+    assert ($router != $config.host) $"host-wake: ($router) is the sleeping host, not the router"
     # the tunnel address checks against the router's lan host key, in the homelab's known_hosts (base/ssh hosts block)
     let key = [-o $"HostKeyAlias=($config.router)" -o $"UserKnownHostsFile=($nu.home-dir)/.ssh/known_hosts.homelab"]
     let sent = do { ^ssh -o $"ConnectTimeout=($ROUTER_TIMEOUT_S)" ...$key $"root@($router)" wol-pc } | complete

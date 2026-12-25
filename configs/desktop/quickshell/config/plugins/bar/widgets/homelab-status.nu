@@ -1,6 +1,7 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join ../../../scripts/lib/shell.nu) [epoch-now xdg-path]
 
 const LAB_RELATIVE = "src/generated/lab.json"
@@ -47,6 +48,7 @@ const AGENT_FAMILY = (
 
 # A lab.json key the widget needs (schema 1): absent or empty is a lab fault, null with a warning naming it.
 def lab-value [value: any, key: string]: nothing -> record {
+    assert ($key != "") "lab-value: the warning would name no key"
     if ($value | describe) == string and $value != "" { return {value: $value, warning: null} }
     {value: null, warning: $"lab.json ($key) is ($value | to nuon), not a name"}
 }
@@ -54,11 +56,15 @@ def lab-value [value: any, key: string]: nothing -> record {
 # The basic-auth header of a host:password login file for a base url: none while the file is absent (no secrets, or
 # not applied yet), and none over plain http, where the login would cross the LAN readable
 export def auth-headers [login_file: path, base: string]: nothing -> record {
+    assert ($login_file | str starts-with "/") $"auth-headers: ($login_file) is not absolute, it would read as no login"
     if not ($base | str starts-with "https://") or not ($login_file | path exists) { return {} }
     {Authorization: $"Basic (open --raw $login_file | decode utf-8 | str trim | encode base64)"}
 }
 
 def fetch [base: string, path: string, expr: string]: nothing -> record {
+    assert ($path | str starts-with "/") $"fetch: ($path) would run into the host's name"
+    assert ($path !~ '[?#]') $"fetch: ($path) brings a query of its own"
+    assert ($expr != "") $"fetch: nothing to ask at ($path)"
     # core/alloy's copy of this host's read login for the lab's prometheus and loki
     let login = xdg-path state homelab read-login
     http get --max-time $FETCH_TIMEOUT --headers (auth-headers $login $base) $"($base)($path)?({query: $expr} | url build-query)"
@@ -66,6 +72,8 @@ def fetch [base: string, path: string, expr: string]: nothing -> record {
 
 # The panel's sources from one lab.json: guests by address, zone prefixes, query apis and links.
 export def source-load [lab: record]: nothing -> record {
+    let link_roles = $LINK_ROLES | values | get role
+    assert ($COLLECTOR_ROLE not-in $link_roles) $"source-load: the guest of ($COLLECTOR_ROLE) links to the dashboard, never to its route"
     let guests = $lab.guests | transpose key guest | each {|g|
         {
             id: ($g.key | into int)
@@ -160,6 +168,7 @@ def vm-for [instance: string, src: record]: nothing -> record {
 
 def count-human []: number -> string {
     let n = $in
+    assert ($n >= 0) $"count-human: ($n) of something counted"
 
     if $n < 1000 { $n | into int | into string } else if $n < 10000 {
         $"($n / 1000 | into string --decimals 1)k"
@@ -171,13 +180,21 @@ def count-human []: number -> string {
 def bars [scale?: number]: list<any> -> list<any> {
     let rows = $in
     let top = $scale | default ($rows.count | append 0 | math max)
-    $rows | each {|r|
+    let bars = $rows | each {|r|
         let pct = if $top > 0 { 100 * $r.count / $top | math round | into int } else { 0 }
         {name: $r.name, count: ($r.count | count-human), pct: $pct}
     }
+    assert ($scale != null or ($bars | all { $in.pct <= 100 })) $"bars: longer than the longest: ($bars | to nuon)"
+    $bars
 }
 
 def clients [src: record]: nothing -> record {
+    assert ($CLIENT_ROWS > 0) "clients: no room for a row"
+    assert ($AGENT_FAMILY | str ends-with '{{ end }}') "clients: AGENT_FAMILY leaves its if open"
+    let unread = $STATUS_CLASSES | where $it !~ '^[1-5]xx$'
+    assert ($unread | is-empty) $"clients: by_status has no key like ($unread | to nuon), the bar stays 0"
+    assert ($CLIENT_WINDOW =~ '^\d+[smhd]$') $"clients: ($CLIENT_WINDOW) is no range loki reads"
+    assert (not ($AGENT_FAMILY | str contains "`")) "clients: AGENT_FAMILY ends the backticks it is quoted in"
     if ($src.loki | is-empty) or ($src.ingress | is-empty) { return {} }
     let stream = $'{job="traefik-access", host="($src.ingress)"}'
     let instant = {|expr|
@@ -209,6 +226,8 @@ def clients [src: record]: nothing -> record {
     let traffic = [[name count]; [requests $total] [visitors $visitors]]
     | append ($STATUS_CLASSES | each {|c| {name: $c, count: ($by_status | get -o $c | default 0.0)} })
     | bars $total
+    let unscaled = $traffic | first 2 | get name
+    assert ($unscaled == [requests visitors]) $"clients: the bars of ($unscaled | to nuon) are dropped, not the totals'"
     let traffic = $traffic | first 2 | update pct 0 | append ($traffic | skip 2)
 
     {window: $CLIENT_WINDOW, countries: $countries, agents: $agents, hosts: $hosts, traffic: $traffic}
@@ -220,6 +239,7 @@ def by-server []: list<record> -> record {
 
 # One row per server, running first; worst TPS from the slowest dimension, else the mean tick (vanilla).
 export def minecraft-from [series: record]: nothing -> list<record> {
+    assert ("phase" in $series) $"minecraft-from: no phases among ($series | columns | to nuon)"
     let phases = $series.phase | reduce --fold {} {|row, acc|
         let server = $row.metric.server? | default ""
         if $server == "" { return $acc }
@@ -230,7 +250,7 @@ export def minecraft-from [series: record]: nothing -> list<record> {
     }
     # every other series as server -> value
     let by = $series | reject phase | items {|name, rows| {$name: ($rows | by-server)} } | into record
-    $phases | items {|server, phase|
+    let servers = $phases | items {|server, phase|
         let running = $phase == running
         let measured = $running and ($by.metricsUp | get -o $server) == 1
         let tick_ms = $by.tickMean | get -o $server
@@ -247,18 +267,27 @@ export def minecraft-from [series: record]: nothing -> list<record> {
             startFailures: ($by.startFailures | get -o $server | default 0 | math ceil | into int)
         }
     } | sort-by {|s| if $s.phase == running { 0 } else { 1 } } name
+    assert (($servers | length) == ($phases | columns | length)) $"minecraft-from: ($servers | length) rows for ($phases | to nuon)"
+    assert ($servers | all { $in.phase == running or $in.tps == null }) $"minecraft-from: a sleeping server ticks: ($servers | to nuon)"
+    $servers
 }
 
 # Each expression's series under its name, asked side by side; one failed fetch fails them all.
 export def query-all [base: string, expressions: record]: nothing -> record {
-    $expressions | transpose name expr | par-each --threads $QUERIES_PARALLEL {|query|
+    assert ($expressions | is-not-empty) "query-all: nothing to ask"
+    let series = $expressions | transpose name expr | par-each --threads $QUERIES_PARALLEL {|query|
         let rows = fetch $base /api/v1/query $query.expr | get -o data.result | default []
         [$query.name ($rows | each {|row| {metric: $row.metric, value: ($row.value.1 | into float)} })]
     } | into record
+    let lost = $expressions | columns | where $it not-in $series
+    assert ($lost | is-empty) $"query-all: no series for ($lost | to nuon)"
+    $series
 }
 
 def sample [src: record]: nothing -> record {
     if $src.error? != null { return {ok: false, error: $src.error} }
+    assert ("by_ip" in $src) $"sample: neither an error nor a source: ($src | columns | to nuon)"
+    assert (($src.infra? | default [] | length) < $ORDER_UNLISTED) $"sample: infra past ($ORDER_UNLISTED) sorts behind the rest"
     # without the node job (a lab fault, warned in source-load) no guest's up can be asked
     if ($src.by_ip | is-empty) or ($src.prometheus | is-empty) or $src.node_job == null { return {ok: false, error: source} }
     # away without the tunnel every fetch would only run into its timeout
@@ -284,7 +313,7 @@ def sample [src: record]: nothing -> record {
             startFailures: $"sum by \(server) \(increase\(homelab_mc_start_failures_total($src.mc_selector)[($MC_FAILURE_WINDOW)]))"
         }
     }
-    let series = query-all $src.prometheus ({
+    let lab_queries = {
         services: $seen
         firing: homelab_alert_firing
         cpu: $"100 * \(1 - avg\(rate\(node_cpu_seconds_total{mode=\"idle\",($host)}[5m])))"
@@ -301,7 +330,10 @@ def sample [src: record]: nothing -> record {
         internal: (do $requests internal)
         external: (do $requests external)
         errors: 'sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))'
-    } | merge $mc_queries)
+    }
+    let taken = $mc_queries | columns | where $it in $lab_queries
+    assert ($taken | is-empty) $"sample: a minecraft query replaces the lab's ($taken | to nuon)"
+    let series = query-all $src.prometheus ($lab_queries | merge $mc_queries)
     let services = $series.services | reduce --fold {} {|row, acc|
         let vm = vm-for ($row.metric.instance? | default "") $src
         if $vm.powered? == false or ($row.value != 1 and $vm.id == $UNKNOWN_VM_ID) { return $acc }
@@ -326,6 +358,8 @@ def sample [src: record]: nothing -> record {
         $acc | upsert $key ($known | upsert name ($infra.name | str lowercase) | upsert group infra | upsert order $item.index
             | upsert url ($infra.href | default -e $known.url))
     }
+    let gone = $services | values | where { $in.id == $UNKNOWN_VM_ID and not $in.up }
+    assert ($gone | is-empty) $"sample: shows guests lab.json no longer has: ($gone | get name | to nuon)"
     let target_name = {|target|
         let vmid = $target | parse -r '^vm-(?<id>\d+)$' | get 0?.id
         let vm = if $vmid != null {
@@ -380,6 +414,7 @@ def sample [src: record]: nothing -> record {
 
 # A missing lab.json is the quiet `source`; one the widget cannot read is a fault, its error starting with lab.json.
 def source-open [lab_path: path]: nothing -> record {
+    assert (($lab_path | path parse).extension == json) $"source-open: open would read ($lab_path) as text"
     if not ($lab_path | path exists) { return {error: source} }
     let opened = try { {lab: (open $lab_path)} } catch {|error| {error: $"lab.json: ($error.msg)"} }
     if $opened.error? != null { return $opened }
@@ -393,6 +428,9 @@ def source-open [lab_path: path]: nothing -> record {
 # --clients adds the access-log breakdown, which only the open panel shows; --clients-age-s is the age of the one the
 # caller holds, which a line leaves out until it is due
 def main [interval_s: int = 30, --clients, --clients-age-s: int] {
+    assert ($interval_s > 0) $"homelab-status: an interval of ($interval_s)s never sleeps"
+    assert (($clients_age_s | default 0) >= 0) $"homelab-status: a breakdown from the future, ($clients_age_s)s old"
+    assert ($CLIENT_REFRESH > $FETCH_TIMEOUT) $"homelab-status: the breakdown is due again before loki gave up, ($CLIENT_REFRESH)"
     let lab_path = $env.HOMELAB_DIR? | default ($nu.home-dir | path join projects homelab) | path join $LAB_RELATIVE
     mut modified: any = null
     mut src: record = {error: source}
@@ -410,6 +448,7 @@ def main [interval_s: int = 30, --clients, --clients-age-s: int] {
         }
 
         let line = try { sample $src } catch {|error| {ok: false, error: $error.msg} }
+        assert ($line.ok or $line.error? != null) $"homelab-status: a failure without its reason: ($line | to nuon)"
         let line = if $clients and $line.ok {
             if $breakdown_at == null or (date now) - $breakdown_at >= $CLIENT_REFRESH {
                 let fresh = try { clients $src } catch {|error|

@@ -10,6 +10,7 @@ import secretstorage
 
 
 def items_load(attributes: dict) -> list:
+    assert attributes, "items_load: a search without attributes would export the whole keyring"
     connection = secretstorage.dbus_init()
     collection = secretstorage.get_default_collection(connection)
     items = [
@@ -23,10 +24,16 @@ def items_load(attributes: dict) -> list:
     ]
 
     # the search order varies between runs; a stable one keeps an unchanged backup byte-identical
+    assert all(attributes.items() <= item["attributes"].items() for item in items), "items_load: an item of another app"
     return sorted(items, key=lambda item: json.dumps(item["attributes"], sort_keys=True))
 
 
 def items_save(items: list) -> None:
+    # all of it before the first item is created: a half restored session cannot sign in
+    for item in items:
+        assert item["attributes"], f"items_save: {item['label']} could never be found again"
+        secret = base64.b64decode(item["secret"])
+        assert base64.b64encode(secret).decode("ascii") == item["secret"], "items_save: a damaged secret"
     connection = secretstorage.dbus_init()
     collection = secretstorage.get_default_collection(connection)
     for item in items:
@@ -36,6 +43,10 @@ def items_save(items: list) -> None:
 
 def main() -> None:
     verb = sys.argv[1]
+    if verb == "load" and len(sys.argv) != 3:
+        raise SystemExit("keyring-items: load takes the attributes as one json argument")
+    if verb == "save" and len(sys.argv) != 2:
+        raise SystemExit("keyring-items: save reads the items on stdin, never from argv")
     if verb == "load":
         json.dump(items_load(json.loads(sys.argv[2])), sys.stdout)
     elif verb == "save":

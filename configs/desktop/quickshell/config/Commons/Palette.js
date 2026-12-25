@@ -31,11 +31,23 @@ var URGENT_HUE_MIN_DEG = 330;
 var URGENT_HUE_MAX_DEG = 45;
 var DIM_STEP = 0.04;
 var DIM_COUNT_MAX = 25;
+var CONTRAST_MAX = 21;
+// against a light or a dark background, no mid tone, a ratio from here on is reached on one side of it only
+var ONE_SIDE_RATIO = 3;
+var ROLES_FALLBACK = ["background", "foreground", "accent", "urgent", "muted"];
+// what float noise may move a channel, and a hue, before an assertion calls it a change
+var ROUNDING = 1e-9;
+var HUE_ROUNDING_DEG = 0.01;
+
+// A colour that is no hex reaches these functions as NaN and ends in Colors.applyColors' catch, so an assertion here
+// names what is wrong, !(x > 1), and stays quiet on NaN.
 
 function pyMod(a, b) {
+    console.assert(b !== 0, "pyMod: a zero modulus, taken of", a);
     var m = a % b;
     if (m !== 0 && (m < 0) !== (b < 0))
         m += b;
+    console.assert(!(m * b < 0), "pyMod: the result left the sign of the modulus", m, b);
     return m;
 }
 
@@ -43,10 +55,12 @@ function pyRound(x) {
     var r = Math.round(x);
     if (Math.abs(x % 1) === 0.5)
         r = 2 * Math.round(x / 2);
+    console.assert(!(Math.abs(r - x) > 0.5), "pyRound: rounded past the nearest integer", x, r);
     return r;
 }
 
 function hexToRgb(value) {
+    console.assert(value !== undefined, "hexToRgb: no colour given");
     var v = String(value).replace(/^#+/, "");
     return [0, 2, 4].map(function(i) {
         return parseInt(v.slice(i, i + 2), 16) / 255;
@@ -54,6 +68,9 @@ function hexToRgb(value) {
 }
 
 function rgbToHex(rgb, prefix) {
+    console.assert(rgb.length === 3, "rgbToHex: channels, wants 3", rgb.length);
+    console.assert(prefix === undefined || prefix === "#",
+        "rgbToHex: a hex colour takes # or nothing in front, not", prefix);
     return (prefix || "") + rgb.map(function(c) {
         var n = Math.max(0, Math.min(255, pyRound(c * 255)));
         return (n < 16 ? "0" : "") + n.toString(16).toUpperCase();
@@ -63,6 +80,8 @@ function rgbToHex(rgb, prefix) {
 function rgbToHsv(rgb) {
     var r = rgb[0], g = rgb[1], b = rgb[2];
     var hi = Math.max(r, g, b), lo = Math.min(r, g, b);
+    console.assert(!(lo < 0), "rgbToHsv: a channel below 0", lo);
+    console.assert(!(hi > 1 + ROUNDING), "rgbToHsv: a channel above 1", hi);
     var d = hi - lo;
     var h;
     if (d === 0)
@@ -73,10 +92,17 @@ function rgbToHsv(rgb) {
         h = (b - r) / d + 2;
     else
         h = (r - g) / d + 4;
+    console.assert(!(h < 0), "rgbToHsv: a hue sextant below 0", h);
+    console.assert(!(h > 6), "rgbToHsv: a hue sextant above 6", h);
     return [h / 6, hi === 0 ? 0 : d / hi, hi];
 }
 
 function hsvToRgb(h, s, v) {
+    console.assert(!(h < 0), "hsvToRgb: a hue below 0", h);
+    console.assert(!(s < 0), "hsvToRgb: a saturation below 0", s);
+    console.assert(!(s > 1), "hsvToRgb: a saturation above 1", s);
+    console.assert(!(v < 0), "hsvToRgb: a value below 0", v);
+    console.assert(!(v > 1 + ROUNDING), "hsvToRgb: a value above 1", v);
     var i = pyMod(Math.trunc(h * 6), 6);
     var f = h * 6 - Math.trunc(h * 6);
     var p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
@@ -87,60 +113,91 @@ function luminance(rgb) {
     function ch(c) {
         return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }
-    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+    var light = 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+    console.assert(!(light < 0), "luminance: below black", light);
+    console.assert(!(light > 1 + ROUNDING), "luminance: above white", light);
+    return light;
 }
 
 function contrast(a, b) {
     var la = luminance(a), lb = luminance(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    var ratio = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    console.assert(!(ratio < 1), "contrast: a ratio below 1", ratio);
+    console.assert(!(ratio > CONTRAST_MAX + ROUNDING), "contrast: a ratio above black on white", ratio);
+    return ratio;
 }
 
 function quantize(rgb) {
-    return hexToRgb(rgbToHex(rgb));
+    var out = hexToRgb(rgbToHex(rgb));
+    console.assert(!(Math.abs(out[0] - rgb[0]) > 0.5 / 255 + ROUNDING),
+        "quantize: red moved more than half a step", rgb[0], out[0]);
+    return out;
 }
 
 function passes(fg, bg, ratio) {
+    console.assert(ratio >= 1, "passes: a ratio every pair reaches", ratio);
+    console.assert(ratio <= CONTRAST_MAX, "passes: a ratio no pair reaches", ratio);
     return contrast(quantize(fg), quantize(bg)) >= ratio;
 }
 
 function toneMap(rgb, lo, hi) {
+    console.assert(!(lo > hi), "toneMap: the lowest value lies above the highest", lo, hi);
     var hsv = rgbToHsv(rgb);
     return hsvToRgb(hsv[0], hsv[1], Math.max(lo === undefined ? BG_VALUE_MIN : lo,
         Math.min(hi === undefined ? BG_VALUE_MAX : hi, hsv[2])));
 }
 
 function isLight(rgb, lightLuminance) {
+    console.assert(!(lightLuminance < 0), "isLight: a luminance threshold below 0", lightLuminance);
+    console.assert(!(lightLuminance > 1), "isLight: a luminance threshold above 1", lightLuminance);
     return luminance(rgb) >= (lightLuminance === undefined ? LIGHT_LUMINANCE : lightLuminance);
 }
 
 function conditionBg(rgb, lo, hi, lightLuminance) {
-    return isLight(rgb, lightLuminance) ? rgb : toneMap(rgb, lo, hi);
+    var out = isLight(rgb, lightLuminance) ? rgb : toneMap(rgb, lo, hi);
+    console.assert(isLight(rgb, lightLuminance) || !(rgbToHsv(out)[2] > hi + ROUNDING),
+        "conditionBg: a dark background stays above its highest value", hi);
+    console.assert(isLight(rgb, lightLuminance) || !(rgbToHsv(out)[2] < lo - ROUNDING),
+        "conditionBg: a dark background stays below its lowest value", lo);
+    return out;
 }
 
 function vivify(rgb, minS, minV) {
+    console.assert(!(minS > 1), "vivify: a saturation floor above 1", minS);
+    console.assert(!(minV > 1), "vivify: a value floor above 1", minV);
     var hsv = rgbToHsv(rgb);
-    return hsvToRgb(hsv[0], Math.max(minS, hsv[1]), Math.max(minV, hsv[2]));
+    var vivid = hsvToRgb(hsv[0], Math.max(minS, hsv[1]), Math.max(minV, hsv[2]));
+    console.assert(!(rgbToHsv(vivid)[2] < hsv[2] - ROUNDING), "vivify: the colour lost value, had", hsv[2]);
+    return vivid;
 }
 
 // vivify unless it drops a color that reached ratio on bg below it
 function vivifyOn(bg, rgb, minS, minV, ratio) {
     var out = vivify(rgb, minS, minV);
-    return passes(rgb, bg, ratio) && !passes(out, bg, ratio) ? rgb : out;
+    var kept = passes(rgb, bg, ratio) && !passes(out, bg, ratio) ? rgb : out;
+    console.assert(!passes(rgb, bg, ratio) || passes(kept, bg, ratio),
+        "vivifyOn: a colour that reached the ratio lost it", ratio);
+    return kept;
 }
 
 function shade(bg, amount, lightLuminance) {
+    console.assert(!(amount < 0), "shade: a negative lift", amount);
+    console.assert(!(amount > 1), "shade: a lift past the whole value range", amount);
     var hsv = rgbToHsv(bg);
     var v = isLight(bg, lightLuminance) ? hsv[2] - amount : hsv[2] + amount;
     return hsvToRgb(hsv[0], hsv[1] * SURFACE_SATURATION, Math.max(0, Math.min(1, v)));
 }
 
 function mix(a, b, t) {
+    console.assert(!(t < 0), "mix: a share below 0", t);
+    console.assert(!(t > 1), "mix: a share above 1", t);
     return [0, 1, 2].map(function(i) {
         return a[i] * (1 - t) + b[i] * t;
     });
 }
 
 function readableOn(bg, preferred, ratio) {
+    console.assert(preferred.length === 3, "readableOn: channels, wants 3", preferred.length);
     var want = ratio === undefined ? TEXT_RATIO : ratio;
     var target = luminance(bg) < WHITE_TEXT_LUMINANCE_MAX ? [1, 1, 1] : [0, 0, 0];
     var out = preferred.slice();
@@ -149,11 +206,17 @@ function readableOn(bg, preferred, ratio) {
             return out;
         out = mix(out, target, WALK_STEP);
     }
-    return contrast(target, bg) >= contrast(out, bg) ? target : out;
+    var best = contrast(target, bg) >= contrast(out, bg) ? target : out;
+    console.assert(passes(best, bg, want) || !passes(target, bg, want),
+        "readableOn: a reachable ratio was missed", want);
+    return best;
 }
 
 function hueDeg(rgb) {
-    return rgbToHsv(rgb)[0] * 360;
+    var deg = rgbToHsv(rgb)[0] * 360;
+    console.assert(!(deg < 0), "hueDeg: a negative hue", deg);
+    console.assert(!(deg > 360), "hueDeg: a hue past the full circle", deg);
+    return deg;
 }
 
 function isRed(rgb) {
@@ -163,6 +226,7 @@ function isRed(rgb) {
 
 // rgb readable at ratio on every background in bgs
 function readableOnAll(bgs, rgb, ratio) {
+    console.assert(bgs.length > 0, "readableOnAll: no background to read on");
     var out = rgb;
     for (var i = 0; i < bgs.length; i++)
         out = readableOn(bgs[i], out, ratio);
@@ -171,6 +235,7 @@ function readableOnAll(bgs, rgb, ratio) {
 
 // fg mixed toward bg as far as it stays readable at ratio on every background in bgs
 function dimOnAll(bgs, fg, bg, ratio) {
+    console.assert(bgs.length > 0, "dimOnAll: no background to read on");
     var out = fg;
     for (var i = 1; i <= DIM_COUNT_MAX; i++) {
         var next = mix(fg, bg, i * DIM_STEP);
@@ -184,15 +249,24 @@ function dimOnAll(bgs, fg, bg, ratio) {
 }
 
 function turn(a, b) {
-    return pyMod(pyMod(b - a, 360) + 540, 360) - 180;
+    var deg = pyMod(pyMod(b - a, 360) + 540, 360) - 180;
+    console.assert(!(Math.abs(deg) > 180), "turn: longer than half the circle", deg);
+    return deg;
 }
 
 function withHue(rgb, deg) {
     var hsv = rgbToHsv(rgb);
-    return hsvToRgb(pyMod(deg, 360) / 360, hsv[1], hsv[2]);
+    var out = hsvToRgb(pyMod(deg, 360) / 360, hsv[1], hsv[2]);
+    console.assert(!(Math.abs(rgbToHsv(out)[2] - hsv[2]) > ROUNDING),
+        "withHue: the value moved with the hue, had", hsv[2]);
+    console.assert(!(Math.abs(rgbToHsv(out)[1] - hsv[1]) > ROUNDING),
+        "withHue: the saturation moved with the hue, had", hsv[1]);
+    return out;
 }
 
 function separateUrgent(urgent, accent, minApart, maxTurn) {
+    console.assert(!(minApart > 180), "separateUrgent: no two hues lie this far apart", minApart);
+    console.assert(!(maxTurn < 0), "separateUrgent: a negative turn", maxTurn);
     var uh = hueDeg(urgent), ah = hueDeg(accent);
     if (Math.abs(turn(ah, uh)) >= minApart)
         return urgent;
@@ -201,10 +275,13 @@ function separateUrgent(urgent, accent, minApart, maxTurn) {
     var apart = turn(ah, uh);
     if (Math.abs(apart) < minApart)
         uh = ah + (apart < 0 ? -minApart : minApart);
+    console.assert(!(Math.abs(turn(ah, uh)) < minApart - HUE_ROUNDING_DEG),
+        "separateUrgent: still too close to the accent", uh, ah);
     return withHue(urgent, uh);
 }
 
 function pickAccent2(candidates, accent, bg, ratio) {
+    console.assert(candidates.length > 0, "pickAccent2: no candidates");
     var best = null, bestDist = -1, passing = null, passDist = -1;
     for (var i = 0; i < candidates.length; i++) {
         var c = candidates[i];
@@ -218,6 +295,8 @@ function pickAccent2(candidates, accent, bg, ratio) {
             passDist = d;
         }
     }
+    console.assert(passDist <= bestDist,
+        "pickAccent2: a readable candidate lies farther than the farthest", passDist, bestDist);
     if (passing)
         return passing;
     return readableOn(bg, best || withHue(accent, hueDeg(accent) + 180), ratio);
@@ -225,11 +304,14 @@ function pickAccent2(candidates, accent, bg, ratio) {
 
 // palette.nu semantic: the role's hue at rgb's saturation and value, walked in value until readable at ratio on bg
 function semantic(role, rgb, bg, ratio) {
+    console.assert(SEMANTIC_HUES[role] !== undefined, "semantic: no semantic role", role);
     var hsv = rgbToHsv(rgb), h = SEMANTIC_HUES[role], light = isLight(bg);
     var out = hsvToRgb(h, Math.max(0.45, Math.min(0.85, hsv[1])), Math.max(0.55, hsv[2]));
     for (var i = 0; i < WALK_COUNT_MAX; i++) {
         if (passes(out, bg, ratio))
             return out;
+        console.assert(!(Math.abs(turn(hueDeg(out), h * 360)) > HUE_ROUNDING_DEG),
+            "semantic: the walk left the role's hue", role);
         var o = rgbToHsv(out);
         out = hsvToRgb(h, Math.max(0.35, o[1] * 0.96), light ? o[2] / 1.07 : Math.min(1, o[2] * 1.07));
     }
@@ -238,6 +320,7 @@ function semantic(role, rgb, bg, ratio) {
 
 // palette.nu lightness-apart: rgb walked away from bg in lightness until it keeps ratio to every one of others
 function lightnessApart(rgb, others, bg, ratio) {
+    console.assert(others.length > 0, "lightnessApart: nothing to keep apart from");
     var want = ratio === undefined ? SEMANTIC_APART_RATIO : ratio;
     var target = luminance(bg) < WHITE_TEXT_LUMINANCE_MAX ? [1, 1, 1] : [0, 0, 0];
     var out = rgb;
@@ -248,13 +331,21 @@ function lightnessApart(rgb, others, bg, ratio) {
             return out;
         out = mix(out, target, WALK_STEP);
     }
-    return out;
+    var walked = out;
+    console.assert(!((luminance(walked) - luminance(rgb)) * (target[0] - 0.5) < -ROUNDING),
+        "lightnessApart: walked toward the background", target[0]);
+    return walked;
 }
 
 // palette.nu complement: rgb at the opposite hue
 function complement(rgb) {
     var hsv = rgbToHsv(rgb);
-    return hsvToRgb(pyMod(hsv[0] * 360 + 180, 360) / 360, hsv[1], hsv[2]);
+    var opposite = hsvToRgb(pyMod(hsv[0] * 360 + 180, 360) / 360, hsv[1], hsv[2]);
+    console.assert(!(Math.abs(rgbToHsv(opposite)[2] - hsv[2]) > ROUNDING),
+        "complement: the value moved with the hue, had", hsv[2]);
+    console.assert(hsv[1] < ROUNDING || !(Math.abs(turn(hsv[0] * 360, hueDeg(opposite))) < 180 - HUE_ROUNDING_DEG),
+        "complement: not across the hue circle from", hsv[0]);
+    return opposite;
 }
 
 // palette.nu semantic-clear: rgb's hue keeps ACCENT2_APART_DEG from the warn and ok hues
@@ -267,6 +358,8 @@ function semanticClear(rgb) {
 // palette.nu accent2-fallback: accent's complement, else the hue nearest it, either way, that keeps apartDeg from
 // urgent and clear of the warn and ok hues; the complement when none does, as for a grey accent
 function accent2Fallback(accent, urgent, apartDeg) {
+    console.assert(!(apartDeg > 180), "accent2Fallback: no two hues lie this far apart", apartDeg);
+    console.assert(!(apartDeg < 0), "accent2Fallback: a negative distance", apartDeg);
     var from = hueDeg(accent) + 180;
     for (var i = 0; i <= 180 / ACCENT2_FALLBACK_STEP_DEG; i++) {
         for (var sign = -1; sign <= 1; sign += 2) {
@@ -278,7 +371,67 @@ function accent2Fallback(accent, urgent, apartDeg) {
     return complement(accent);
 }
 
+// whether fg has ratio on bg, or bg is a mid tone on which not even black or white has it
+function reached(fg, bg, ratio) {
+    var pole = luminance(bg) < WHITE_TEXT_LUMINANCE_MAX ? [1, 1, 1] : [0, 0, 0];
+    return !(contrast(quantize(fg), quantize(bg)) < ratio) || !passes(pole, bg, ratio);
+}
+
+// the scale ok, warn, severe, urgent plus live, at semanticContrast for strokes and fills, their text forms at
+// textContrast; warn and ok keep SEMANTIC_APART_RATIO to urgent in lightness, the side nearer bg walking away from
+// it: warn and ok on a dark background, urgent on a light one
+function semanticScale(bg, surface, accent, urgent, k) {
+    var role = function(name, from) {
+        return semantic(name, from, bg, k.semanticContrast);
+    };
+    var text = function(c) {
+        return readableOnAll([bg, surface], c, k.textContrast);
+    };
+    var scale = {
+        urgent: urgent,
+        urgentText: text(urgent),
+        warn: role("warn", accent),
+        ok: role("ok", accent),
+        severe: role("severe", accent),
+        live: role("error", hexToRgb(k.urgentRed))
+    };
+    scale.warnText = text(scale.warn);
+    scale.okText = text(scale.ok);
+    if (luminance(bg) < WHITE_TEXT_LUMINANCE_MAX) {
+        scale.warn = lightnessApart(scale.warn, [urgent], bg);
+        scale.ok = lightnessApart(scale.ok, [urgent], bg);
+        scale.warnText = lightnessApart(scale.warnText, [scale.urgentText], bg);
+        scale.okText = lightnessApart(scale.okText, [scale.urgentText], bg);
+    } else {
+        scale.urgent = lightnessApart(urgent, [scale.warn, scale.ok], bg);
+        scale.urgentText = lightnessApart(scale.urgentText, [scale.warnText, scale.okText], bg);
+    }
+    // a knob may leave bg a mid tone, where a walk that keeps its hue or its side ends before the ratio
+    var settled = isLight(bg) || rgbToHsv(bg)[2] <= BG_VALUE_MAX;
+    var strokesReach = settled && k.semanticContrast <= TEXT_RATIO;
+    var textsReach = settled && k.textContrast >= ONE_SIDE_RATIO;
+    console.assert(!strokesReach || reached(scale.warn, bg, k.semanticContrast),
+        "semanticScale: warn on background is below", k.semanticContrast);
+    console.assert(!strokesReach || reached(scale.ok, bg, k.semanticContrast),
+        "semanticScale: ok on background is below", k.semanticContrast);
+    console.assert(!strokesReach || reached(scale.severe, bg, k.semanticContrast),
+        "semanticScale: severe on background is below", k.semanticContrast);
+    console.assert(!strokesReach || reached(scale.live, bg, k.semanticContrast),
+        "semanticScale: live on background is below", k.semanticContrast);
+    console.assert(!textsReach || reached(scale.urgentText, surface, k.textContrast),
+        "semanticScale: urgentText on surface is below", k.textContrast);
+    console.assert(!textsReach || reached(scale.warnText, surface, k.textContrast),
+        "semanticScale: warnText on surface is below", k.textContrast);
+    console.assert(!textsReach || reached(scale.okText, surface, k.textContrast),
+        "semanticScale: okText on surface is below", k.textContrast);
+    return scale;
+}
+
 function conditionPalette(parsed, fallback, knobs) {
+    console.assert(!(knobs.backgroundValueMin > knobs.backgroundValueMax),
+        "conditionPalette: the background's value range is empty from", knobs.backgroundValueMin);
+    console.assert(ROLES_FALLBACK.every(function(name) { return fallback[name] !== undefined; }),
+        "conditionPalette: a role has no fallback, given", Object.keys(fallback));
     var special = parsed.special || {};
     var colors = parsed.colors || {};
     var k = knobs;
@@ -295,6 +448,8 @@ function conditionPalette(parsed, fallback, knobs) {
     var urgent = urgentBase ? readableOn(bg, vivifyOn(bg, urgentBase, k.urgentMinSaturation, k.urgentMinValue,
         k.textContrast), k.urgentContrast) : hexToRgb(fallback.urgent);
     urgent = readableOn(bg, separateUrgent(urgent, accent, k.urgentMinApart, k.urgentMaxTurn), k.urgentContrast);
+    console.assert(reached(urgent, bg, k.urgentContrast),
+        "conditionPalette: urgent on background is below", k.urgentContrast);
     var muted = colors.color8 ? readableOn(bg, hexToRgb(colors.color8), k.mutedContrast) : hexToRgb(fallback.muted);
     var pool = [];
     for (var i = 2; i <= 6; i++) {
@@ -308,27 +463,21 @@ function conditionPalette(parsed, fallback, knobs) {
         : readableOn(bg, accent2Fallback(accent, urgent, k.urgentMinApart), k.accent2Contrast);
     var accentText = readableOnAll([bg, surface], accent, k.textContrast);
     var textDim = dimOnAll([bg, surface], fg, bg, k.textContrast);
-    // the scale ok, warn, severe, urgent plus live, at semanticContrast for strokes and fills, their text forms at
-    // textContrast; warn and ok keep SEMANTIC_APART_RATIO to urgent in lightness, the side nearer bg walking away from
-    // it: warn and ok on a dark background, urgent on a light one
-    var role = function(name, from) {
-        return semantic(name, from, bg, k.semanticContrast);
-    };
-    var text = function(c) {
-        return readableOnAll([bg, surface], c, k.textContrast);
-    };
-    var warn = role("warn", accent), good = role("ok", accent);
-    var urgentText = text(urgent), warnText = text(warn), okText = text(good);
-    if (luminance(bg) < WHITE_TEXT_LUMINANCE_MAX) {
-        warn = lightnessApart(warn, [urgent], bg);
-        good = lightnessApart(good, [urgent], bg);
-        warnText = lightnessApart(warnText, [urgentText], bg);
-        okText = lightnessApart(okText, [urgentText], bg);
-    } else {
-        urgent = lightnessApart(urgent, [warn, good], bg);
-        urgentText = lightnessApart(urgentText, [warnText, okText], bg);
-    }
+    var scale = semanticScale(bg, surface, accent, urgent, k);
     var ok = passes(fg, bg, k.foregroundContrast) && passes(accent, bg, k.accentContrast);
+    // the ratios after conditioning: a role that fell back keeps what its own conditioning gave it
+    console.assert(!special.foreground || reached(fg, bg, k.foregroundContrast),
+        "conditionPalette: foreground on background is below", k.foregroundContrast);
+    console.assert(!colors.color4 || reached(accent, bg, k.accentContrast),
+        "conditionPalette: accent on background is below", k.accentContrast);
+    console.assert(!colors.color8 || reached(muted, bg, k.mutedContrast),
+        "conditionPalette: muted on background is below", k.mutedContrast);
+    console.assert(reached(accent2, bg, k.accent2Contrast),
+        "conditionPalette: accent2 on background is below", k.accent2Contrast);
+    console.assert(reached(accentText, surface, k.textContrast),
+        "conditionPalette: accentText on surface is below", k.textContrast);
+    console.assert(!passes(fg, surface, k.textContrast) || reached(textDim, surface, k.textContrast),
+        "conditionPalette: textDim on surface is below", k.textContrast);
     return {
         background: rgbToHex(bg, "#"),
         foreground: rgbToHex(fg, "#"),
@@ -336,14 +485,14 @@ function conditionPalette(parsed, fallback, knobs) {
         accentText: rgbToHex(accentText, "#"),
         textDim: rgbToHex(textDim, "#"),
         accent2: rgbToHex(accent2, "#"),
-        urgent: rgbToHex(urgent, "#"),
-        urgentText: rgbToHex(urgentText, "#"),
-        warn: rgbToHex(warn, "#"),
-        warnText: rgbToHex(warnText, "#"),
-        ok: rgbToHex(good, "#"),
-        okText: rgbToHex(okText, "#"),
-        severe: rgbToHex(role("severe", accent), "#"),
-        live: rgbToHex(role("error", hexToRgb(k.urgentRed)), "#"),
+        urgent: rgbToHex(scale.urgent, "#"),
+        urgentText: rgbToHex(scale.urgentText, "#"),
+        warn: rgbToHex(scale.warn, "#"),
+        warnText: rgbToHex(scale.warnText, "#"),
+        ok: rgbToHex(scale.ok, "#"),
+        okText: rgbToHex(scale.okText, "#"),
+        severe: rgbToHex(scale.severe, "#"),
+        live: rgbToHex(scale.live, "#"),
         muted: rgbToHex(muted, "#"),
         surface: rgbToHex(surface, "#"),
         verdict: ok ? "OK" : "LOW"

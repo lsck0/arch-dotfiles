@@ -1,5 +1,6 @@
 # preserved/, the ~/sync write guard and the one tty question.
 
+use std/assert
 use log.nu *
 use state.nu [dir-create state-dir path-kind clock-now]
 
@@ -8,13 +9,19 @@ const STAMP_FORMAT = "%Y%m%d%H%M%S"
 const SYNC_ANY = '^/home/[^/]+/sync(/|$)'
 
 export def preserve-dir []: nothing -> path {
-    state-dir | path join preserved
+    let dir = state-dir | path join preserved
+    assert ($dir | str starts-with "/") $"preserve-dir: ($dir) depends on the working directory"
+    $dir
 }
 
 # Refuses a write under ~/sync: it would collide with syncthing's copy; --link: replacing a link into it is no write.
 export def sync-guard [path: path, --link]: nothing -> nothing {
+    # realpath reads an empty path as an error and a home of / as every sync dir
+    assert ($path != "") "sync-guard: no path to guard"
     let sync_dir = (^realpath -m ($nu.home-dir | path join sync))
     let target = if $link { ^realpath -m ($path | path dirname) | path join ($path | path basename) } else { ^realpath -m $path }
+    assert ($sync_dir | str starts-with "/") $"sync-guard: ($sync_dir) guards nothing"
+    assert ($target | str starts-with "/") $"sync-guard: ($path) resolved to ($target)"
 
     if $target == $sync_dir or ($target | str starts-with $"($sync_dir)/") or $target =~ $SYNC_ANY {
         error make {msg: $"refusing to write ($path), ~/sync belongs to syncthing"}
@@ -25,6 +32,8 @@ export def sync-guard [path: path, --link]: nothing -> nothing {
 export def preserve-aside [path: path, --copy]: nothing -> any {
     if (path-kind $path) == "" { return null }
     let base = $"(preserve-dir)(^realpath -ms $path).(clock-now | format date $STAMP_FORMAT)"
+    assert ($base | str starts-with $"(preserve-dir)/") $"preserve-aside: ($base) is not under (preserve-dir)"
+    assert ($base =~ $STAMP) $"preserve-aside: ($base) carries no stamp, preserve-copies would not find it"
     mut dest = $base
     mut n = 0
 
@@ -52,6 +61,8 @@ export def preserve-aside [path: path, --copy]: nothing -> any {
         # `mv -n` exits 0 and moves nothing when dest raced into existence: only a gone source proves the move
         if (path-kind $path) != "" { error make {msg: $"($path): preserve raced, ($dest) already existed"} }
     }
+    assert ((path-kind $dest) != "") $"preserve-aside: ($path) is not at ($dest)"
+    assert (((path-kind $path) != "") == $copy) $"preserve-aside: copy ($copy), ($path) is now '(path-kind $path)'"
 
     log-info $"($path): the earlier copy kept as ($dest)"
 
@@ -72,7 +83,9 @@ export def preserve-copies [path: path]: nothing -> list<string> {
 
 # The original of a file dot edits in place, copied under preserved/ the first time only.
 export def preserve-once [path: path]: nothing -> nothing {
-    if (path-kind $path) != "" and (preserve-copies $path | is-empty) { preserve-aside --copy $path | ignore }
+    if (path-kind $path) == "" or (preserve-copies $path | is-not-empty) { return }
+    preserve-aside --copy $path | ignore
+    assert (preserve-copies $path | is-not-empty) $"preserve-once: ($path) would be preserved again on the next edit"
 }
 
 # Every preserved copy with its stamp, read from the name since mv keeps the original mtime.
@@ -88,6 +101,7 @@ export def preserve-report []: nothing -> string {
     let oldest = $entries | first
     let day = $oldest.stamp | str substring 0..7 | into datetime --format "%Y%m%d" | format date "%Y-%m-%d"
     let original = $oldest.path | str replace (preserve-dir) "" | str replace --regex $STAMP ""
+    assert ($original | str starts-with "/") $"preserve-report: ($oldest.path) was preserved from ($original)"
 
     $"preserved: ($entries | length) in (preserve-dir), (du (preserve-dir) | get 0.physical), oldest ($day) ($original)"
 }
@@ -97,14 +111,18 @@ export def preserve-prune [days: int]: nothing -> nothing {
     let old = preserve-entries | where stamp < $cutoff
 
     if ($old | is-empty) { log-info $"nothing in (preserve-dir) is older than ($days) days"; return }
+    let outside = $old.path | where not ($it | str starts-with $"(preserve-dir)/")
+    assert ($outside | is-empty) $"preserve-prune: would delete ($outside | str join ' ')"
     log-warn $"preserved more than ($days) days ago, to delete:\n  ($old.path | str join "\n  ")"
     if not (tty-confirm $"preserve: delete these ($old | length)?") { return }
     $old.path | each { rm --recursive --force $in } | ignore
+    assert ($old.path | all { (path-kind $in) == "" }) $"preserve-prune: a copy of ($old | length) is still there"
     ^find (preserve-dir) -mindepth 1 -type d -empty -delete
 }
 
 # Asks via /dev/tty: stdin may carry the secrets tar and stderr is captured under sync.
 export def tty-confirm [question: string]: nothing -> bool {
+    assert ($question != "") "tty-confirm: nothing to ask"
     if ($env.DOTFILES_UNATTENDED? | is-not-empty) {
         log-warn "unattended, nothing done"
         return false

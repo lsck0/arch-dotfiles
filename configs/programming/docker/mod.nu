@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [ctop docker docker-buildx docker-compose lazydocker trivy]}}
@@ -18,6 +19,11 @@ export def link [cfg: record] {
 export def system [cfg: record] {
     let days = $cfg.prune_age_days
     let age = {AGE_DAYS: $days, AGE_HOURS: ($days * $HOURS_PER_DAY)}
+    let daemon = open config/daemon.json
+    assert ($days > 0) $"docker: a prune age of ($days) days drops the cache of the build just done"
+    assert ("hosts" not-in $daemon) "docker: hosts in daemon.json clashes with docker.socket's -H, the daemon does not start"
+    assert ($daemon.ip-forward-no-drop? == true) "docker: its own FORWARD drop would cut the libvirt and lxc bridges"
+    assert ($daemon.no-new-privileges? == true) "docker: a container's setuid binaries would gain root"
 
     [
         # forwarding policy lives in inet fw: docker's own FORWARD drop would also cut libvirt and lxc bridges

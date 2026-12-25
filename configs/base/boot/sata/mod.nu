@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 export use ../scripts/boot.nu [cmdline-set cmdline-unset]
 
@@ -20,5 +21,8 @@ const BLACKLIST_KEY = "initcall_blacklist"
 const AHCI_INITCALL = "ahci_pci_driver_init"
 
 export def system [cfg: record] {
+    # one key holds a comma list: a second name would need merging with the first
+    assert ($AHCI_INITCALL !~ '[\s,=]') $"sata: ($AHCI_INITCALL) is not one initcall"
+    assert ($BLACKLIST_KEY !~ '[\s=]') $"sata: ($BLACKLIST_KEY) is no cmdline key, unset would never find it"
     if $cfg.probe { step cmdline-unset $BLACKLIST_KEY } else { step cmdline-set $"($BLACKLIST_KEY)=($AHCI_INITCALL)" }
 }

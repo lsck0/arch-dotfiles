@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # discord's web client deletes the host's openh264 build as unused on every start: restore it from cisco's pinned binary
 
+use std/assert
 use ../../../../../scripts/lib/state.nu [xdg]
 use core.nu [desktop-core]
 
@@ -29,9 +30,12 @@ def main []: nothing -> nothing {
         exit 1
     }
 
+    assert ($sha =~ '^[0-9a-f]{64}$') $"openh264-restore: ($name) has no sha256: ($sha)"
     let bz2 = $cache | path join $"($name).bz2"
     ^nu --no-config-file ($REPO | path join scripts dot.nu) internal fetch file $"($URL)/($name).bz2" $sha $bz2
     mkdir ($dest | path dirname)
     ^bunzip2 --stdout $bz2 | save --force --raw $"($dest).new"
+    let magic = open --raw $"($dest).new" | first 4
+    assert ($magic == 0x[7f 45 4c 46]) $"openh264-restore: ($bz2) unpacks to no ELF library: ($magic | encode hex)"
     mv --force $"($dest).new" $dest
 }

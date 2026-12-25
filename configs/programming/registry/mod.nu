@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [podman]}}
@@ -14,6 +15,9 @@ export def link [cfg: record] {
     let r = if $unlocked { env-file-load $secret } else { {} }
 
     let json = if $unlocked {
+        # basic auth splits at the first colon, and docker and podman look a login up by the bare host
+        assert (not ($r.REGISTRY_USER | str contains ":")) "registry: a colon in the user moves part of it into the password"
+        assert (not ($r.REGISTRY_URL | str contains "://")) $"registry: no client finds a login filed under ($r.REGISTRY_URL)"
         let auth = $"($r.REGISTRY_USER):($r.REGISTRY_PASSWORD)" | encode base64
         {auths: {$r.REGISTRY_URL: {auth: $auth}}} | to json
     } else { file-trim $target null }

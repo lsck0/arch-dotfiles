@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [elan-lean lean-tui]}}
@@ -7,6 +8,9 @@ const CHANNEL = "nightly"
 
 export def link [cfg: record] {
     if not ($ELAN | path exists) { return [] }
+    # elan spells : and / differently in a toolchain's dir name, which the glob below would miss
+    assert ($CHANNEL =~ '^[a-z0-9.-]+$') $"elan: the channel ($CHANNEL) never matches its own dir"
+    assert (open --raw services/elan-gc.service | str contains $"ExecStart=($ELAN) ") $"elan: the cleanup runs another elan than ($ELAN)"
     let home = $env.ELAN_HOME? | default ($nu.home-dir | path join .elan)
     let installed = glob ($home | path join toolchains $"leanprover--lean4-($CHANNEL)---*") | is-not-empty
     let current = try { open ($home | path join settings.toml) | get default_toolchain } catch { null }

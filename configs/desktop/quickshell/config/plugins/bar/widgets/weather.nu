@@ -2,7 +2,10 @@
 # location privacy: replies pass LEAK_KEYS before caching; a geocode keeps only country_code and ADDRESS_KEYS
 
 const HERE = path self | path expand | path dirname
-use ($HERE | path join ../../../scripts/lib/shell.nu) [dir-create dotfiles-repo epoch-now file-save-atomic prefs-load xdg-path]
+use std/assert
+use ($HERE | path join ../../../scripts/lib/shell.nu) [
+    EPOCH_S_MAX dir-create dotfiles-repo epoch-now file-save-atomic prefs-load xdg-path
+]
 
 const LOCATION_TOGGLE = "scripts/toggles/toggle-weather-location.nu"
 const LEAK_KEYS = [
@@ -36,6 +39,7 @@ const FORECAST_DAILY = {
 }
 # Beaufort 6, a strong breeze, in each wind unit the reply can carry (open-meteo writes mph as "mp/h")
 const WINDY = {"km/h": 39.0, "mp/h": 24.2}
+const MILES_PER_KM = 0.621371
 const IMPERIAL_QUERY = "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
 
 const RADAR_ZOOM = 7
@@ -134,18 +138,28 @@ const ALERT_LEVEL_MIN = 2
 const ALERTS_COUNT_MAX = 6
 const ALERT_EVENT_LENGTH_MAX = 80
 const REASON_LENGTH_MAX = 120
+const PLACE_KEY = '^[0-9a-f]{64}$'
+const COORDS_BBOX = '^-?[0-9.]+(,-?[0-9.]+){3}$'
+# the generations radar-get and base-for prune, everything else in the radar dir stays
+const RADAR_STAGE = '/f-\d+$'
+const BASE_FILE = '/base-[0-9a-f]+-[0-9a-f]+\.png$'
 
 def failure [error: string]: nothing -> record { {ok: false, error: $error} }
 
 def cache-path [name: string]: nothing -> path {
+    assert ($name =~ '^[a-z0-9/.-]+$') $"cache-path: ($name) carries more than a fixed name"
     xdg-path cache quickshell $name
 }
 
 def http-fetch [url: string, timeout: duration, headers: list = []]: nothing -> any {
+    assert ($timeout > 0sec) $"http-fetch: no time to answer: ($timeout)"
+    assert (($headers | length) mod 2 == 0) $"http-fetch: a header without its value, ($headers | length) words"
     try { http get --raw --allow-errors --max-time $timeout --headers $headers $url } catch { null }
 }
 
 def cache-load [path: path, max_age: duration]: nothing -> any {
+    assert ($path | str starts-with "/") $"cache-load: ($path) is not absolute"
+    assert ($max_age > 0sec) $"cache-load: nothing is ever fresh within ($max_age)"
     if not ($path | path exists) { return null }
     let entry = ls -l $path | first
     if $entry.size > 0b and (date now) - $entry.modified < $max_age {
@@ -158,6 +172,7 @@ def location-resolve []: nothing -> any {
         ^(dotfiles-repo | path join $LOCATION_TOGGLE) resolve | complete | get stdout | str trim | split row -r '\s+'
     } catch { return null }
     if ($words | length) < 2 or $words.0 == "none" { return null }
+    assert ($words.0 =~ '^[a-z]+$') "location-resolve: the source is published, it may only name where the place came from"
     let coords = $words.1 | split row ","
     if ([$coords.0 ($coords | last)] | any {|c| try { $c | into float; false } catch { true } }) { return null }
 
@@ -181,13 +196,19 @@ def location-leak-find [node: any, path: string = ""]: nothing -> any {
 }
 
 def reply-publish [reply: record, cache: path]: nothing -> record {
+    assert ($reply.ok? == true) $"reply-publish: a failure would replace the cached reply: ($reply | to nuon)"
+    assert ($LEAK_KEYS == ($LEAK_KEYS | str lowercase)) "reply-publish: LEAK_KEYS is compared in lower case"
     let leak = location-leak-find $reply
     if $leak != null { return (failure $"location field leaked: ($leak)") }
     $reply | to json -r | file-save-atomic $cache
+    assert (($cache | path type) == file) $"reply-publish: ($cache) was not written"
     $reply
 }
 
 def series-pick [source: record, variables: record, index: int]: nothing -> record {
+    assert ($index >= 0) $"series-pick: hour or day ($index)"
+    let read = $variables | values
+    assert (($read | uniq) == $read) $"series-pick: two fields of one variable: ($variables | to nuon)"
     $variables | items {|key, variable| {$key: ($source | get -o $variable | get -o $index | default 0)} } | into record
 }
 
@@ -197,6 +218,8 @@ def iso-to-epoch [value: any]: nothing -> any {
 }
 
 def png-fetch [url: string, file: path, timeout: duration]: nothing -> bool {
+    assert ($file | str ends-with .png) $"png-fetch: magick reads the format off the name of ($file)"
+    assert (($PNG_MAGIC | bytes length) < 8) "png-fetch: PNG_MAGIC does not fit the signature it is searched in"
     let body = http-fetch $url $timeout
     if ($body | describe) != binary or ($body | bytes at 0..7 | bytes index-of $PNG_MAGIC) < 0 { return false }
     $body | file-save-atomic $file
@@ -204,6 +227,7 @@ def png-fetch [url: string, file: path, timeout: duration]: nothing -> bool {
 }
 
 def radar-span-km [lat: float]: nothing -> int {
+    assert ($RADAR_ZOOM in 0..7) $"radar-span-km: rainviewer has no zoom ($RADAR_ZOOM)"
     $RADAR_SIZE_PX * $MERCATOR_Z0_M_PER_PX * ($lat | math cos -d) / (2 ** $RADAR_ZOOM) / 1000 | math round
 }
 
@@ -211,20 +235,32 @@ def forecast-fallback [error: string]: nothing -> record {
     let cache = cache-path weather.json
     let stale = try { open --raw $cache | from json } catch { null }
     if $stale == null { return (failure $error) }
+    assert ($stale.ok? == true) $"forecast-fallback: ($cache) holds a failure, reply-publish writes none"
     let age_min = (date now) - (ls -l $cache | first | get modified) | $in / 1min | math floor
     $stale | upsert stale true | upsert ageMin $age_min | upsert error $error
 }
 
 export def windy-threshold [unit?: string]: nothing -> float {
-    $WINDY | get --optional ($unit | default "km/h") | default ($WINDY | get "km/h")
+    assert ("km/h" in $WINDY) "windy-threshold: the fallback unit has no threshold"
+    let ratio = ($WINDY | get "mp/h") / ($WINDY | get "km/h")
+    assert (($ratio - $MILES_PER_KM | math abs) < 0.001) $"windy-threshold: two strengths of wind, ($WINDY | to nuon)"
+    let threshold = $WINDY | get --optional ($unit | default "km/h") | default ($WINDY | get "km/h")
+    assert ($threshold > 0) $"windy-threshold: every day is windy from ($threshold)"
+    $threshold
 }
 
 def forecast-get []: nothing -> record {
+    let unasked = [$FORECAST_CURRENT $FORECAST_HOURLY $FORECAST_DAILY] | each { values } | flatten
+        | where not ($FORECAST_URL | str contains $it)
+    assert ($unasked | is-empty) $"forecast-get: read as 0 forever, never asked for: ($unasked | to nuon)"
+    assert ($FORECAST_URL starts-with "https://") "forecast-get: the coordinates would travel in the clear"
+    assert ($IMPERIAL_QUERY starts-with "&") "forecast-get: IMPERIAL_QUERY would run into the last parameter"
     let location = location-resolve
     if $location == null { return (forecast-fallback "no location") }
     # weather_units in mod.nu, through prefs.json; metric is open-meteo's default and adds nothing
     let imperial = (prefs-load | get --optional weatherUnits) == "imperial"
     let url = ({lat: $location.lat, lon: $location.lon} | format pattern $FORECAST_URL) + (if $imperial { $IMPERIAL_QUERY } else { "" })
+    assert ($url !~ '[{}]') "forecast-get: a field of FORECAST_URL left unfilled"
     let raw = http-fetch $url $FORECAST_TIMEOUT
     if ($raw | is-empty) { return (forecast-fallback "offline") }
     let d = try { $raw | from json } catch { return (forecast-fallback "bad response") }
@@ -251,6 +287,7 @@ def forecast-get []: nothing -> record {
     }
     let current = $FORECAST_CURRENT | items {|key, variable| {$key: ($d.current | get -o $variable | default 0)} }
     | into record
+    assert (($current | columns) == ($FORECAST_CURRENT | columns)) $"forecast-get: current holds ($current | columns | to nuon)"
     reply-publish {
         ok: true
         source: $location.source
@@ -269,20 +306,33 @@ def forecast-get []: nothing -> record {
 
 # The radar's EPSG:3857 extent around the place; every layer shares it so they align pixel for pixel.
 export def radar-bbox [lat: float, lon: float]: nothing -> string {
+    let world_m = 2 * 180 * $RADIANS_PER_DEGREE * $EARTH_RADIUS_M
+    assert (($world_m - 256 * $MERCATOR_Z0_M_PER_PX | math abs) < 1) $"radar-bbox: the tile and the globe differ, ($world_m) m around"
     let x = $lon * $RADIANS_PER_DEGREE * $EARTH_RADIUS_M
     let y = ($lat / 2 + 45 | math tan -d | math ln) * $EARTH_RADIUS_M
     let half = $RADAR_SIZE_PX * $MERCATOR_Z0_M_PER_PX / (2 ** $RADAR_ZOOM) / 2
+    assert ($half > 0) $"radar-bbox: an extent of ($half) m"
     [($x - $half) ($y - $half) ($x + $half) ($y + $half)] | each { into string --decimals 6 } | str join ","
 }
 
 # The extent hashed, so the radar and its topography can be matched on disk without coordinates.
-export def radar-extent [lat: float, lon: float]: nothing -> string { radar-bbox $lat $lon | hash sha256 }
+export def radar-extent [lat: float, lon: float]: nothing -> string {
+    let bbox = radar-bbox $lat $lon
+    assert ($bbox =~ $COORDS_BBOX) "radar-extent: the bbox is not four numbers, every place would hash alike"
+    $bbox | hash sha256
+}
 
 export def dwd-covers [lat: float, lon: float]: nothing -> bool {
+    assert ($DWD_LAT_RANGE.0 < $DWD_LAT_RANGE.1) $"dwd-covers: no latitude is in ($DWD_LAT_RANGE | to nuon)"
+    assert ($DWD_LON_RANGE.0 < $DWD_LON_RANGE.1) $"dwd-covers: no longitude is in ($DWD_LON_RANGE | to nuon)"
     ($lat >= $DWD_LAT_RANGE.0 and $lat <= $DWD_LAT_RANGE.1 and $lon >= $DWD_LON_RANGE.0 and $lon <= $DWD_LON_RANGE.1)
 }
 
 def wms-url [layers: table, bbox: string, transparent: bool, time?: string]: nothing -> string {
+    assert ($layers | is-not-empty) "wms-url: a map without a layer"
+    assert ($DWD_URL ends-with "?") $"wms-url: the query would run into the path of ($DWD_URL)"
+    assert ($bbox =~ $COORDS_BBOX) $"wms-url: a bbox of ($bbox | split row ',' | length) parts"
+    assert ($time == null or $time ends-with "Z") $"wms-url: ($time) is not utc"
     let query = {
         service: WMS version: "1.1.1" request: GetMap layers: ($layers.layer | str join ",")
         styles: ($layers.style | str join ",") srs: "EPSG:3857" bbox: $bbox width: $RADAR_SIZE_PX height: $RADAR_SIZE_PX
@@ -294,15 +344,22 @@ def wms-url [layers: table, bbox: string, transparent: bool, time?: string]: not
 export def radar-plan-dwd [lat: float, lon: float]: nothing -> table {
     let step_s = $RADAR_STEP_MIN * 60
     let latest = ((epoch-now) - $DWD_LATENCY_S) // $step_s * $step_s
+    assert ($DWD_LATENCY_S < $step_s) $"radar-plan-dwd: ($DWD_LATENCY_S)s late, a whole step of ($step_s)s is given away"
+    assert ($RADAR_HISTORY_MIN mod $RADAR_STEP_MIN == 0) $"radar-plan-dwd: ($RADAR_HISTORY_MIN) min end between two steps"
     let bbox = radar-bbox $lat $lon
-    seq ($latest - $RADAR_HISTORY_MIN * 60) $step_s $latest | each {|unix_s|
+    let plan = seq ($latest - $RADAR_HISTORY_MIN * 60) $step_s $latest | each {|unix_s|
         let time = $unix_s * 1_000_000_000 | into datetime | format date "%Y-%m-%dT%H:%M:00.000Z"
         let layers = [{layer: $DWD_LAYER, style: ""}]
         {unix_s: $unix_s, url: (wms-url $layers $bbox true $time), forecast: false}
     }
+    let newest = $plan | last | get unix_s
+    assert ($newest == $latest) $"radar-plan-dwd: the newest frame is ($latest - $newest)s behind"
+    $plan
 }
 
 def radar-plan-rainviewer [lat: float, lon: float]: nothing -> any {
+    assert ($RADAR_SIZE_PX in [256 512]) $"radar-plan-rainviewer: no tiles of ($RADAR_SIZE_PX) px"
+    assert ($RAINVIEWER_HOST starts-with "https://") "radar-plan-rainviewer: the coordinates would travel in the clear"
     let body = http-fetch $RAINVIEWER_INDEX_URL $RADAR_INDEX_TIMEOUT
     if ($body | is-empty) { return "offline" }
 
@@ -323,6 +380,10 @@ def radar-plan-rainviewer [lat: float, lon: float]: nothing -> any {
 
 # Snaps pixels to the scale's nearest colour, writes white at level times source alpha; the panel tints it.
 def radar-mask [file: path, scale: record]: nothing -> bool {
+    assert ($file | path exists) $"radar-mask: no frame ($file)"
+    let rain = $scale.levels | get colours | flatten
+    assert (($rain | uniq) == $rain) "radar-mask: a colour under two levels, the later one wins"
+    assert ($rain | all { $in not-in $scale.shade }) "radar-mask: a rain colour is cleared as shade"
     let opaque = {|colours| $colours | each {|c| [-opaque $c] } | flatten }
     let palette = $scale.shade ++ ($scale.levels | get colours | flatten) | each { $"xc:($in)" }
     let levels = $scale.levels | each {|row| [-fill $"gray\(($row.level)\)"] ++ (do $opaque $row.colours) } | flatten
@@ -340,6 +401,8 @@ def radar-mask [file: path, scale: record]: nothing -> bool {
 }
 
 def radar-get [lat: float, lon: float]: nothing -> record {
+    assert ($RADAR_MAX_AGE < $RADAR_STEP_MIN * 1min) $"radar-get: cached for ($RADAR_MAX_AGE), a new frame comes every ($RADAR_STEP_MIN) min"
+    assert ($RADAR_FRAME_TIMEOUT < $RADAR_MAX_AGE) $"radar-get: a frame may take ($RADAR_FRAME_TIMEOUT), the reply holds ($RADAR_MAX_AGE)"
     let key = place-key $lat $lon
     let manifest = cache-path radar/frames.json
     let cached = cache-load $manifest $RADAR_MAX_AGE | reply-current $key
@@ -353,6 +416,7 @@ def radar-get [lat: float, lon: float]: nothing -> record {
     let now_s = epoch-now
     let radar_dir = cache-path radar
     let stage = $radar_dir | path join $"f-($now_s)"
+    assert ($stage =~ $RADAR_STAGE) $"radar-get: ($stage) is never pruned"
     rm -rf $stage
     try { dir-create $stage } catch { return (failure "cache unavailable") }
     let frames = $plan | enumerate | par-each --keep-order --threads $RADAR_DOWNLOADS_PARALLEL {|it|
@@ -361,6 +425,7 @@ def radar-get [lat: float, lon: float]: nothing -> record {
             {file: $file, minutes: (($it.item.unix_s - $now_s) / 60 | math round), forecast: $it.item.forecast}
         }
     } | compact
+    assert (($frames | length) <= ($plan | length)) $"radar-get: ($frames | length) frames of ($plan | length)"
     let reply = if ($frames | is-empty) { failure "no frames" } else {
         # licence condition, the attribution must be displayed
         let attribution = if $in_dwd { "Deutscher Wetterdienst" } else { "RainViewer" }
@@ -370,9 +435,11 @@ def radar-get [lat: float, lon: float]: nothing -> record {
         } $manifest
     }
     # prune only after publishing, a failed run keeps the live generation
-    let doomed = if $reply.ok { ls $radar_dir | where name =~ '/f-\d+$' and name != $stage | get name } else {
+    let doomed = if $reply.ok { ls $radar_dir | where name =~ $RADAR_STAGE and name != $stage | get name } else {
         [$stage]
     }
+    assert ($doomed | all { $in starts-with $"($radar_dir)/" }) $"radar-get: would delete outside ($radar_dir): ($doomed | to nuon)"
+    assert (not $reply.ok or $stage not-in $doomed) "radar-get: would delete the frames just published"
     $doomed | each { rm -rf $in }
 
     $reply
@@ -383,18 +450,22 @@ export def base-plan [lat: float, lon: float]: nothing -> record {
     let bbox = radar-bbox $lat $lon
     let in_dwd = dwd-covers $lat $lon
     let lines = if $in_dwd { $BASE_LINES_DWD } else { $BASE_LINES_WORLD }
-    {
+    let plan = {
         extent: (radar-extent $lat $lon)
         recipe: ({relief: $BASE_RELIEF, lines: $lines, ink: $BASE_INK} | to nuon | hash sha256)
         relief: (wms-url $BASE_RELIEF $bbox false)
         lines: (wms-url $lines $bbox true)
         attribution: (if $in_dwd { $BASE_ATTRIBUTION_DWD } else { $BASE_ATTRIBUTION_WORLD })
     }
+    assert ($plan.attribution | is-not-empty) "base-plan: the licence wants a name shown"
+    assert ($plan.relief != $plan.lines) "base-plan: one request for both parts, the ink would be all lines"
+    $plan
 }
 
 # A cached topography holds for its extent and recipe while its mask is on disk; anything else is a miss.
 export def base-current [plan: record]: any -> any {
     let base = $in
+    assert ($plan.extent != $plan.recipe) "base-current: the plan gives one hash for place and recipe"
     if ($base | describe -d).type != record or $base.ok? != true { return null }
     if $base.extent? == $plan.extent and $base.recipe? == $plan.recipe and ($base.file? | default "" | path exists) {
         $base
@@ -403,6 +474,11 @@ export def base-current [plan: record]: any -> any {
 
 # Folds relief and lines into one white mask whose alpha is the ink, each at its BASE_INK level.
 export def base-ink [relief: path, lines: path, out: path]: nothing -> bool {
+    assert ($relief | path exists) $"base-ink: no relief ($relief)"
+    assert ($lines | path exists) $"base-ink: no lines ($lines)"
+    assert ($out not-in [$relief $lines]) $"base-ink: ($out) is one of its own sources"
+    let inks = [$BASE_INK.relief $BASE_INK.water $BASE_INK.lines]
+    assert ($inks | all { $in > 0 and $in <= 1 }) $"base-ink: an alpha outside 0 to 1: ($inks | to nuon)"
     let args = [
         $relief -alpha off -write mpr:relief +delete
         "(" mpr:relief -colorspace gray -negate -level $BASE_INK.relief_level -evaluate multiply $BASE_INK.relief ")"
@@ -431,20 +507,25 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     let relief = $stage | path join relief.png
     let lines = $stage | path join lines.png
     let file = $radar_dir | path join $"base-($plan.extent | str substring 0..<16)-($plan.recipe | str substring 0..<8).png"
+    assert ($file =~ $BASE_FILE) $"base-for: ($file) is never pruned"
     let fetched = [[url file]; [$plan.relief $relief] [$plan.lines $lines]] | par-each {|part| png-fetch $part.url $part.file $BASE_TIMEOUT }
     let made = ($fetched | all { $in }) and (base-ink $relief $lines $file)
     rm -rf $stage
     if not $made { return (failure "no topography") }
+    assert ($file | path exists) $"base-for: magick reported ($file) made, it is not there"
     let reply = reply-publish {
         ok: true, file: $file, extent: $plan.extent, recipe: $plan.recipe, attribution: $plan.attribution
     } $manifest
     # prune only after publishing, a failed run keeps the live mask
-    if $reply.ok { ls $radar_dir | where name =~ '/base-[0-9a-f]+-[0-9a-f]+\.png$' and name != $file | each { rm -f $in.name } }
+    if $reply.ok { ls $radar_dir | where name =~ $BASE_FILE and name != $file | each { rm -f $in.name } }
 
     $reply
 }
 
 def field-get [lat0: float, lon0: float]: nothing -> record {
+    assert ($FIELD_GRID > 1) $"field-get: a grid of ($FIELD_GRID) has no spacing"
+    assert ($FIELD_COS_MIN > 0) $"field-get: ($FIELD_COS_MIN) lets the longitude step grow without bound at the poles"
+    assert ($FIELD_MAX_AGE == $RADAR_MAX_AGE) $"field-get: ($FIELD_MAX_AGE) old wind over ($RADAR_MAX_AGE) old rain"
     let key = place-key $lat0 $lon0
     let cache = cache-path weather-field.json
     let cached = cache-load $cache $FIELD_MAX_AGE | reply-current $key
@@ -454,9 +535,11 @@ def field-get [lat0: float, lon0: float]: nothing -> record {
     let dlat = $half_m / $METRES_PER_DEGREE_LAT
     let dlon = $half_m / ($METRES_PER_DEGREE_LAT * ([$FIELD_COS_MIN ($lat0 | math cos -d)] | math max))
     let steps = 0..<$FIELD_GRID | each { $in / ($FIELD_GRID - 1.0) }
+    assert (($steps | last) == 1.0) $"field-get: the grid ends at ($steps | last) of the map"
     let points = $steps | each {|v| $steps | each {|u|
         {u: $u, v: $v, lat: ($lat0 + $dlat * (1 - 2 * $v)), lon: ($lon0 + $dlon * (2 * $u - 1))}
     } } | flatten
+    assert (($points | length) == $FIELD_GRID * $FIELD_GRID) $"field-get: ($points | length) points in a grid of ($FIELD_GRID)"
     let query = {
         latitude: ($points.lat | each { into string --decimals 4 } | str join ",")
         longitude: ($points.lon | each { into string --decimals 4 } | str join ",")
@@ -485,6 +568,7 @@ def field-get [lat0: float, lon0: float]: nothing -> record {
         }
     } | compact
     if ($cells | is-empty) { return (failure "no data") }
+    assert (($cells | length) <= ($points | length)) $"field-get: ($cells | length) cells for ($points | length) points"
 
     let units = $payload.0.current_units? | default {}
     let pressures = $cells | get -o hpa | compact
@@ -505,8 +589,10 @@ def field-get [lat0: float, lon0: float]: nothing -> record {
 
 # "" is folded apart: `lines` drops a trailing empty line, which would shift every later text off its tokens.
 export def area-tokens-map [texts: list<string>]: nothing -> record {
+    assert ($AREA_WORDS_GENERIC == ($AREA_WORDS_GENERIC | str lowercase)) "area-tokens-map: a generic word in capitals never matches"
     let texts = $texts | uniq | where $it != ""
     let folded = $texts | str replace -ar '[\r\n]' " " | str join "\n" | ^uconv -x $AREA_FOLD_RULES | lines
+    assert (($folded | length) == ($texts | length)) $"area-tokens-map: ($folded | length) folded of ($texts | length), tokens would shift"
     $texts | zip $folded | reduce -f {"": []} {|pair, map|
         let tokens = $pair.1 | str lowercase | str replace -ar '[^a-z0-9 ]+' " " | split row " "
             | where { ($in | str length) >= $AREA_TOKEN_LENGTH_MIN and $in not-in $AREA_WORDS_GENERIC } | uniq
@@ -558,6 +644,8 @@ def alert-info-pick [alert: record]: nothing -> any {
 
 # A cached reply without the warnings that ended since it was written.
 export def alerts-current [now: int]: any -> any {
+    assert ($now > 0) $"alerts-current: ($now) keeps every warning"
+    assert ($now <= $EPOCH_S_MAX) $"alerts-current: ($now) is no epoch in seconds, every warning would have ended"
     $in | upsert alerts { $in | where {|alert| $alert.endsAt == null or $alert.endsAt > $now } }
 }
 
@@ -568,6 +656,7 @@ export def place-key [lat: float, lon: float]: nothing -> string {
 
 # A cached place is the filtered {address} with the key of the cell it was geocoded in; anything else is a miss.
 export def place-current [key: string]: any -> any {
+    assert ($key =~ $PLACE_KEY) "place-current: the key is no hash, it could give the place away"
     let place = $in
     if ($place | describe -d).type == record and ($place | columns | sort) == [address key] and $place.key == $key {
         $place
@@ -576,11 +665,57 @@ export def place-current [key: string]: any -> any {
 
 # A cached radar, field or alerts reply holds only for the cell it was made in; a keyless one is a miss.
 export def reply-current [key: string]: any -> any {
+    assert ($key =~ $PLACE_KEY) "reply-current: the key is no hash, a keyless reply could match"
     let reply = $in
     if ($reply | describe -d).type == record and $reply.key? == $key { $reply }
 }
 
+# The place's country and region names, empty until a geocode came through; a stale one stands in while offline.
+def address-load [location: record, key: string]: nothing -> record {
+    assert ($key =~ $PLACE_KEY) "address-load: the key is no hash and goes to disk"
+    assert ($NOMINATIM_URL starts-with "https://") "address-load: the coordinates would travel in the clear"
+    let kept = [country_code] ++ $ADDRESS_KEYS
+    assert ($kept | all { $in !~ '^(road|house|postcode|suburb|neighbourhood|quarter)' }) $"address-load: keeps the street: ($kept | to nuon)"
+    let place_cache = cache-path weather-place.json
+
+    # a place from another cell, or a full reverse geocode cached before the filter, is a miss
+    if (cache-load $place_cache $PLACE_MAX_AGE | place-current $key) == null {
+        let url = {lat: $location.lat, lon: $location.lon} | format pattern $NOMINATIM_URL
+        assert ($url !~ '[{}]') "address-load: a field of NOMINATIM_URL left unfilled"
+        let body = http-fetch $url $PLACE_TIMEOUT [User-Agent $NOMINATIM_USER_AGENT]
+        let parsed = if ($body | is-empty) { null } else { try { $body | from json } catch { null } }
+        let addr = if ($parsed | describe -d | get type) == record { $parsed.address? | default {} } else { {} }
+        let region = $kept | reduce --fold {} {|k, acc|
+            let v = $addr | get -o $k
+            if $v == null { $acc } else { $acc | insert $k $v }
+        }
+        if ($region | is-not-empty) { {address: $region, key: $key} | to json | file-save-atomic $place_cache }
+    }
+
+    let place = try { open --raw $place_cache | from json | place-current $key } catch { null }
+    if ($place | describe -d | get type) == record { $place.address? | default {} } else { {} }
+}
+
+# The country's warnings as last fetched: a failed fetch leaves the cached ones in place, null when there are none.
+def feed-load [slug: string]: nothing -> any {
+    assert ($slug in ($FEED_SLUGS | values)) $"feed-load: meteoalarm has no feed ($slug)"
+    assert ($FEED_TIMEOUT < $FEED_MAX_AGE) $"feed-load: a fetch of ($FEED_TIMEOUT) outlives its cache"
+    let feed_cache = cache-path $"weather-alerts-feed-($slug).json"
+
+    if (cache-load $feed_cache $FEED_MAX_AGE) == null {
+        let body = http-fetch ({slug: $slug} | format pattern $FEED_URL) $FEED_TIMEOUT
+        # http-fetch hands on an error's body too: only a warnings list, empty when all is calm, counts as the feed
+        let warnings = try { $body | from json | get warnings } catch { null }
+        if ($warnings | describe -d | get type) == list { $body | file-save-atomic $feed_cache }
+    }
+
+    try { open --raw $feed_cache | from json } catch { null }
+}
+
 def alerts-get []: nothing -> record {
+    assert ($ALERT_LEVEL_MIN > 0) $"alerts-get: ($ALERT_LEVEL_MIN) lets in warnings that name no level"
+    assert ($ALERTS_COUNT_MAX > 0) "alerts-get: every warning is cut off"
+    assert ($FEED_SLUGS | columns | all { $in =~ '^[a-z]{2}$' }) "alerts-get: nominatim gives two lower case letters"
     let location = location-resolve
     if $location == null { return (failure "no location") }
     let lat = $location.lat | into float
@@ -591,37 +726,12 @@ def alerts-get []: nothing -> record {
     let current = if $cached != null { $cached | alerts-current (epoch-now) }
     if $current != null { return $current }
 
-    let place_cache = cache-path weather-place.json
-
-    # a place from another cell, or a full reverse geocode cached before the filter, is a miss
-    if (cache-load $place_cache $PLACE_MAX_AGE | place-current $key) == null {
-        let url = {lat: $location.lat, lon: $location.lon} | format pattern $NOMINATIM_URL
-        let body = http-fetch $url $PLACE_TIMEOUT [User-Agent $NOMINATIM_USER_AGENT]
-        let parsed = if ($body | is-empty) { null } else { try { $body | from json } catch { null } }
-        let addr = if ($parsed | describe -d | get type) == record { $parsed.address? | default {} } else { {} }
-        let region = ([country_code] ++ $ADDRESS_KEYS) | reduce --fold {} {|k, acc|
-            let v = $addr | get -o $k
-            if $v == null { $acc } else { $acc | insert $k $v }
-        }
-        if ($region | is-not-empty) { {address: $region, key: $key} | to json | file-save-atomic $place_cache }
-    }
-
-    let place = try { open --raw $place_cache | from json | place-current $key } catch { null }
-    let address = if ($place | describe -d | get type) == record { $place.address? | default {} } else { {} }
+    let address = address-load $location $key
     if ($address.country_code? | is-empty) { return (failure "no region") }
     let slug = $FEED_SLUGS | get -o $address.country_code
     if $slug == null { return {ok: true, supported: false, alerts: [], countryOthers: 0} }
 
-    let feed_cache = cache-path $"weather-alerts-feed-($slug).json"
-
-    if (cache-load $feed_cache $FEED_MAX_AGE) == null {
-        let body = http-fetch ({slug: $slug} | format pattern $FEED_URL) $FEED_TIMEOUT
-        # http-fetch hands on an error's body too: only a warnings list, empty when all is calm, counts as the feed
-        let warnings = try { $body | from json | get warnings } catch { null }
-        if ($warnings | describe -d | get type) == list { $body | file-save-atomic $feed_cache }
-    }
-
-    let feed = try { open --raw $feed_cache | from json } catch { null }
+    let feed = feed-load $slug
     if ($feed | describe -d | get type) != record { return (failure "offline") }
 
     let infos = $feed.warnings? | default [] | each { alert-info-pick ($in.alert? | default {}) } | compact
@@ -662,6 +772,10 @@ def alerts-get []: nothing -> record {
     } | sort-by -c {|a, b|
         if $a.level != $b.level { $a.level > $b.level } else { $a.scope == "here" and $b.scope != "here" }
     }
+    let levels = $alerts | each { $in.level }
+    assert ($levels == ($levels | sort --reverse)) "alerts-get: the gravest warning is not first, it could be cut off"
+    let scopes = $alerts | each { $in.scope } | uniq
+    assert ($scopes | all { $in in [here region] }) $"alerts-get: a scope the panel has no word for: ($scopes | to nuon)"
     reply-publish {
         ok: true
         supported: true
@@ -677,11 +791,13 @@ def radar-all []: nothing -> record {
     if $location == null { return {radar: (failure "no location"), field: (failure "no location"), base: (failure "no location")} }
     let lat = $location.lat | into float
     let lon = $location.lon | into float
-    [
+    let parts = [
         {|| {radar: (radar-get $lat $lon)} }
         {|| {field: (field-get $lat $lon)} }
         {|| {base: (base-for $lat $lon)} }
     ] | par-each {|part| do $part } | into record
+    assert (($parts | columns | sort) == [base field radar]) $"radar-all: ($parts | columns | to nuon)"
+    $parts
 }
 
 def main [command?: string] {
@@ -690,7 +806,7 @@ def main [command?: string] {
         radar => (radar-all)
         alerts => { alerts-get | default [] alerts }
         _ => {
-            print -e "usage: weather.nu forecast|radar|alerts"
+            print --stderr "usage: weather.nu forecast|radar|alerts"
             exit 2
         }
     }

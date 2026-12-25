@@ -49,6 +49,8 @@ def main() -> None:
     else:
         mask = np.abs(a - background).max(axis=2) > THRESHOLD
 
+    assert mask.shape == a.shape[:2], f"mask {mask.shape} for an image of {a.shape}"
+
     # drop specks and fill pinholes so the bbox and the cutout follow the object, not noise
     m = Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MedianFilter(5))
     m = m.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
@@ -75,6 +77,8 @@ def main() -> None:
     cut = Image.composite(img, white, m.filter(ImageFilter.GaussianBlur(1))).crop(box)
     scale = SIZE * FILL / max(cut.size)
     cut = cut.resize((max(1, round(cut.width * scale)), max(1, round(cut.height * scale))), Image.LANCZOS)
+
+    assert max(cut.size) <= SIZE, f"the object fills {cut.size} of a {SIZE} px square"
 
     canvas = Image.new("RGB", (SIZE, SIZE), (255, 255, 255))
     canvas.paste(cut, ((SIZE - cut.width) // 2, (SIZE - cut.height) // 2))

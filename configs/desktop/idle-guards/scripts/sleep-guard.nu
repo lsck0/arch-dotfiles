@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # a sleep inhibitor while media plays, a microphone records or an ssh login session is open; dim and lock still happen
 
+use std/assert
+
 # logind signals no session going to closing (its login gone, a process left behind), so an open one is re-read
 const SSH_RECHECK = 60sec
 # a session coming or going, and gdbus's line once it listens, which starts the first check
@@ -33,6 +35,11 @@ export def mic-recording []: list<record> -> bool {
 
 # Holds the inhibitor while `wanted` says so, asked on each `events` line and, only while held, every `recheck`.
 def guard [who: string, why: string, events: closure, wanted: closure, --recheck: duration] {
+    assert ($who =~ '^\S+$') $"sleep-guard: ($who) is no name for systemd-inhibit's list"
+    assert ($why | is-not-empty) $"sleep-guard: ($who) gives no reason for holding sleep"
+    assert ($recheck == null or $recheck > 0sec) $"sleep-guard: ($who) would re-read without a pause: ($recheck)"
+    assert ($TIMEOUT != $ENDED) "sleep-guard: a recheck would read as the end of the events"
+
     job spawn {
         do $events | each { job send 0 } | ignore
         $ENDED | job send 0
@@ -40,15 +47,24 @@ def guard [who: string, why: string, events: closure, wanted: closure, --recheck
 
     mut holder: any = null
 
-    while (if $holder == null or $recheck == null { job recv } else { try { job recv --timeout $recheck } catch { $TIMEOUT } }) != $ENDED {
-        if (do $wanted) {
+    loop {
+        let message = if $holder == null or $recheck == null { job recv } else { try { job recv --timeout $recheck } catch { $TIMEOUT } }
+        assert equal ($message | describe) string $"sleep-guard: ($who) reads events line by line"
+        if $message == $ENDED { break }
+
+        let hold = do $wanted
+        assert equal ($hold | describe) bool $"sleep-guard: ($who) answers no yes or no"
+
+        if $hold {
             if $holder == null {
                 $holder = job spawn { ^systemd-inhibit --what=sleep --mode=block $"--who=($who)" $"--why=($why)" sleep infinity }
             }
         } else if $holder != null {
             job kill $holder
+            assert ($holder not-in (job list).id) $"sleep-guard: ($who) released, its inhibitor ($holder) runs on"
             $holder = null
         }
+        assert equal ($holder != null) $hold $"sleep-guard: ($who) holds the wrong way round"
     }
 
     # a failure, so Restart=on-failure brings the guard back
@@ -63,11 +79,17 @@ def "main media" [] {
 
 # the capture stands for a call (Chromium asks PowerManagement, unserved here); pactl is silent on connect: prepend
 def "main mic" [] {
+    assert ("Audio/Source/Virtual" | str starts-with $MIC_CLASS) "sleep-guard: a filter's virtual microphone counts too"
+    # a source output is a recording client, its source changes state with it
+    assert ("Event 'new' on source-output #7" !~ $SOURCE_EVENT) "sleep-guard: every client event re-reads the sources"
+    assert ("Event 'change' on source #7" =~ $SOURCE_EVENT) "sleep-guard: no source event re-reads the sources"
     (guard mic "microphone recording" { ^pactl subscribe | lines | where {|line| $line | str contains $SOURCE_EVENT } | prepend "" }
-        { ^pactl -f json list sources | complete | get stdout | try { from json } catch { [] } | mic-recording })
+        { ^pactl -f json list sources | complete | get stdout | try { from json } catch { null } | default [] | mic-recording })
 }
 
 def "main ssh" [] {
+    assert ("The name org.freedesktop.login1 is owned by :1.4" =~ $SESSION_EVENT) "sleep-guard: nothing starts the first check"
+    assert ("org.freedesktop.login1.Manager.SessionRemoved ('4'," =~ $SESSION_EVENT) "sleep-guard: a logout re-reads nothing"
     (guard sshd "ssh session" { ^gdbus monitor --system --dest org.freedesktop.login1 | lines | where $it =~ $SESSION_EVENT }
         { ssh-session-open } --recheck $SSH_RECHECK)
 }

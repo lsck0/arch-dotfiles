@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # offload idle gate, login half: written on change only, since each write triggers offload-enforce.path in every manager
 
+use std/assert
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join configs desktop quickshell config plugins bar widgets obs-status.nu) [obs-connect request socket-close]
 use ($REPO | path join configs programming offload scripts worker.nu) [GATE_DIR state-at save-atomic]
@@ -13,11 +14,13 @@ const OBS_RETRY_MAX = 60sec
 const RESYNC = 5min
 
 def gamemode-active []: nothing -> bool {
+    assert equal ($GAMEMODE | length) 3 $"gate: busctl takes a service, an object and an interface, not ($GAMEMODE)"
     let got = do { ^busctl --user get-property ...$GAMEMODE ClientCount } | complete
     ($got.exit_code == 0) and (($got.stdout | str trim | split row " " | get --optional 1 | default "0") != "0")
 }
 
 def obs-active [socket: int]: nothing -> bool {
+    assert ($socket > 0) "obs-active: job 0 is this script, not obs's socket"
     let stream = request $socket GetStreamStatus
     let record = request $socket GetRecordStatus
     if $stream == null or $record == null { error make {msg: "obs left a status unanswered"} }
@@ -25,10 +28,19 @@ def obs-active [socket: int]: nothing -> bool {
 }
 
 def state-write [state: record]: nothing -> nothing {
-    $state | to json --raw | save-atomic (state-at $GATE_DIR | path join $"(^id -u | str trim).json")
+    for field in [gamemode obs] {
+        assert equal ($state | get $field | describe) bool $"gate: the worker reads a ($field) that is no bool as busy"
+    }
+    let uid = ^id -u | str trim
+    assert ($uid =~ '^\d+$') $"gate: the worker looks for a file named by the uid, not ($uid)"
+
+    $state | to json --raw | save-atomic (state-at $GATE_DIR | path join $"($uid).json")
 }
 
 def main []: nothing -> nothing {
+    assert ($OBS_RETRY_MIN > 0sec) "gate: the obs retry would spin"
+    assert ($OBS_RETRY_MIN < $OBS_RETRY_MAX) $"gate: the obs retry starts at ($OBS_RETRY_MIN), past its max"
+    assert ($OBS_RETRY_MAX <= $RESYNC) $"gate: an obs retry of ($OBS_RETRY_MAX) would delay the gamemode resync"
     job spawn {
         ^gdbus monitor --session --dest ($GAMEMODE | first) | lines | each { {gamemode: true} | job send --tag $TAG_GAMEMODE 0 }
         | ignore

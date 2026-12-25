@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 # cairo and pango draw, ffmpeg encodes, latex/latex's texlive typesets MathTex; python-cairo answers pycairo from the
 # system site-packages, so nothing compiles in the venv
@@ -12,6 +13,8 @@ const IMPORT_WARNINGS = "ignore::SyntaxWarning"
 export def link [cfg: record] {
     if not (command-exists uv) { return [] }
     let venv = xdg data manim
+    assert (($MANIM_FROZEN | into datetime) < (date now)) $"manim: deps cut off at ($MANIM_FROZEN) are not cut off yet"
+    assert ($MANIM_VERSION =~ '^\d+(\.\d+)+$') $"manim: ($MANIM_VERSION) pins no single release"
 
     [
         # the system site-packages make the venv's python a superset of the system's, so nvim's pyright takes it for a

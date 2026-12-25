@@ -1,5 +1,6 @@
 use module.nu *
 use ../../core/wallust/scripts/palette.nu [palette-rgb condition-bg app-selection shade readable-on is-light rgb-to-hex RADIUS_PX SHADE_CHROME]
+use std/assert
 
 export const meta = {packages: {pacman: [themix-gui-git themix-plugin-base16-git xorg-server-xvfb]}}
 
@@ -33,6 +34,7 @@ export def theme [cfg: record, wallpaper: string] {
     let hex = {|c| $c | rgb-to-hex }
     let on = {|c| $fg | readable-on $c | rgb-to-hex }
 
+    assert ($SHADE_HDR_BTN < $SHADE_BTN) "oomox: a header button stands out more than a button"
     let menu = $bg | shade $SHADE_CHROME
     let txt = $bg | shade $SHADE_TXT
     let btn = $bg | shade $SHADE_BTN
@@ -46,6 +48,13 @@ export def theme [cfg: record, wallpaper: string] {
         CARET1_FG: $caret, CARET2_FG: $caret, CARET_SIZE: $CARET_SIZE
         GTK3_GENERATE_DARK: (if ($bg | is-light) { "False" } else { "True" }), ROUNDNESS: $RADIUS_PX, SPACING: $SPACING_PX, GRADIENT: "0.0"
     }
+
+    let colors = $values | items {|k, v| {key: $k, value: $v} } | where key =~ '_?(BG|FG)$'
+    let odd = $colors | where value !~ '^[0-9a-fA-F]{6}$'
+    assert ($odd | is-empty) $"oomox: themix takes six hex digits without a #: ($odd)"
+    assert equal ($colors | length) 14 "oomox: a colour themix reads is missing"
+    let unreadable = [BG MENU_BG SEL_BG TXT_BG BTN_BG HDR_BTN_BG] | where {|k| ($values | get $k) == ($values | get ($k | str replace BG FG)) }
+    assert ($unreadable | is-empty) $"oomox: text in its own background's colour: ($unreadable)"
 
     let text = $values | items {|k, v| $"($k)=($v)" } | str join "\n"
 

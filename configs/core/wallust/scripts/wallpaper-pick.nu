@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
 
 use ../../../../scripts/lib/state.nu [xdg]
+use std/assert
 
 const THUMB_DIR = "wal/wallpaper-thumbs"
 const THUMB_SIZE_PX = "480"
@@ -14,6 +15,8 @@ def thumb-of [file: path]: nothing -> path {
     let stat = ls --long $file | first
     let mtime = $stat.modified | into int | $in // 1_000_000_000
     let thumb = $dir | path join $"($name).($mtime)-($stat.size | into int).jpg"
+    assert ($THUMB_SIZE_PX =~ '^\d+$') $"thumb-of: vipsthumbnail knows no size ($THUMB_SIZE_PX)"
+    assert (($thumb | path dirname) == $dir) $"thumb-of: ($thumb) lies outside ($dir), where old ones are removed"
 
     if not ($thumb | path exists) {
         mkdir $dir
@@ -34,6 +37,8 @@ def main []: string -> nothing {
     let wallpapers = $in | lines | where $it != ""
     if ($wallpapers | is-empty) { exit 1 }
     let self = $env.CURRENT_FILE | path expand
+    assert ($RANDOM not-in ($wallpapers | path basename)) $"a wallpaper named ($RANDOM) could not be picked"
+    assert ("'" not-in $self) $"the preview command cannot quote ($self)"
 
     let picked = try {
         $wallpapers | append $RANDOM | str join "\n"
@@ -43,15 +48,17 @@ def main []: string -> nothing {
     } catch {|e|
         # 1 no match, 130 esc: a cancel; 2 fzf itself failed, as without a terminal
         if $e.exit_code? != $FZF_ERROR { return }
-        print -e "wallpaper: fzf failed, it needs a terminal"
+        print --stderr "wallpaper: fzf failed, it needs a terminal"
         exit $FZF_ERROR
     }
 
+    assert ($picked in $wallpapers or $picked == $RANDOM) $"fzf returned ($picked), which was not in the list"
     print (if $picked == $RANDOM { $wallpapers | shuffle | first } else { $picked })
 }
 
 # The fzf preview pane: a thumbnail of the wallpaper.
 def "main preview" [wallpaper: string]: nothing -> nothing {
+    if "FZF_PREVIEW_COLUMNS" not-in $env { error make {msg: "wallpaper-pick preview: only fzf runs it, it sets the pane's size"} }
     if $wallpaper == $RANDOM {
         print "(random)"
     } else {

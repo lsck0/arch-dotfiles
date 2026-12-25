@@ -1,5 +1,6 @@
 # Pinned downloads: files by sha256, git trees by commit.
 
+use std/assert
 use state.nu [dir-create state-dir cache-dir path-kind file-trim path-swap file-replace-in-place]
 use online.nu [remote-pending]
 
@@ -14,32 +15,42 @@ const CURL_RETRY = [--retry 5 --retry-delay 3 --retry-all-errors]
 # a long download says how far it got this often, so a slow one never reads as a hung run
 const PROGRESS_INTERVAL = 30sec
 const PROGRESS_POLL = 1sec
+const SHA256 = '^[0-9a-f]{64}$'
+
+const GIT_COMMIT = '^([0-9a-f]{40}|[0-9a-f]{64})$'
+const MODE = '^[0-7]{3,4}$'
 
 def fetch-cache []: nothing -> path {
     cache-dir fetch
 }
 
 def stamp [dest: path]: nothing -> path {
+    assert ($dest != "") "stamp: a fetch that lands nowhere"
     state-dir | path join fetched ($dest | path expand | hash sha256)
 }
 
 export def fetch-file-done [sha256: string, dest: path]: nothing -> bool {
+    assert ($sha256 =~ $SHA256) $"fetch-file-done: ($dest) is pinned to ($sha256), no sha256"
     ($dest | path exists) and (file-trim (stamp $dest)) == $sha256
 }
 
 # A download already in the cache needs no network to land.
 export def fetch-file-cached [sha256: string]: nothing -> bool {
+    assert ($sha256 =~ $SHA256) $"fetch-file-cached: ($sha256) is no sha256"
     fetch-cache | path join $sha256 | path exists
 }
 
 # Done once HEAD is the commit and every submodule is at its recorded one: an interrupted update shows -, + or U.
 export def fetch-git-done [commit: string, dir: path]: nothing -> bool {
+    assert ($commit =~ $GIT_COMMIT) $"fetch-git-done: ($dir) is pinned to ($commit), no commit"
     if (^git -C $dir rev-parse HEAD | complete | get stdout | str trim) != $commit { return false }
     let subs = ^git -C $dir submodule status --recursive | complete
     $subs.exit_code == 0 and ($subs.stdout | lines | all {|l| ($l | str substring 0..<1) not-in ["-" "+" "U"] })
 }
 
 def extract [archive: path, into: path]: nothing -> nothing {
+    assert ($into != $archive) $"extract: ($archive) into itself"
+    assert ($archive | path exists) $"extract: no archive at ($archive)"
     dir-create $into
     # bsdtar reads zip and every tar; unzip is confined to the file-tool profile, which refuses root's writes outside /tmp
     ^bsdtar -xof $archive -C $into
@@ -47,6 +58,8 @@ def extract [archive: path, into: path]: nothing -> nothing {
 
 # Downloads url into part, resuming one there, saying every PROGRESS_INTERVAL how much has landed; curl's complete record.
 def curl-progress [url: string, part: path, name: string]: nothing -> record {
+    assert ($url =~ '^\w+://') $"curl-progress: ($url) is no url"
+    assert ($part | str starts-with "/") $"curl-progress: ($part) depends on the working directory"
     let result = $"($part).result"
     rm --force $result
     # a job, so this thread can report; a step timeout still ends curl, which carries the run's environment mark
@@ -60,7 +73,7 @@ def curl-progress [url: string, part: path, name: string]: nothing -> record {
         $waited += $PROGRESS_POLL
         if $waited mod $PROGRESS_INTERVAL == 0sec {
             let landed = if ($part | path exists) { ls $part | get 0.size } else { 0B }
-            print -e $"fetch ($name): ($landed) after ($waited)"
+            print --stderr $"fetch ($name): ($landed) after ($waited)"
         }
     }
 
@@ -73,6 +86,9 @@ def curl-progress [url: string, part: path, name: string]: nothing -> record {
 
 # --extract names an archive member, or . for all; --in-place keeps an existing file's inode for watchers.
 export def fetch-file-run [url: string, sha256: string, dest: path, --mode: string = "644", --extract: string, --in-place]: nothing -> nothing {
+    assert ($sha256 =~ $SHA256) $"fetch-file-run: ($url) is pinned to ($sha256), no sha256"
+    assert ($mode =~ $MODE) $"fetch-file-run ($dest): no mode ($mode)"
+    assert ($extract == null or $extract !~ '^/|^$|(^|/)\.\.(/|$)') $"fetch-file-run ($dest): ($extract) lies outside the archive"
     let cached = fetch-cache | path join $sha256
 
     if not ($cached | path exists) {
@@ -124,10 +140,41 @@ export def fetch-file-run [url: string, sha256: string, dest: path, --mode: stri
 
     dir-create (stamp $dest | path dirname)
     $sha256 | save --force (stamp $dest)
+    assert (fetch-file-done $sha256 $dest) $"fetch-file-run: ($dest) would be fetched again, its stamp does not say ($sha256)"
+    assert ((path-kind $next) != "dir") $"fetch-file-run: ($next) left beside ($dest)"
+}
+
+# A pinned file too big for a second copy in the cache: the partial, named by its pin and resumed, lands at dest itself.
+export def fetch-file-large [url: string, sha256: string, dest: path]: nothing -> nothing {
+    assert ($sha256 =~ $SHA256) $"fetch-file-large: ($url) is pinned to ($sha256), no sha256"
+    dir-create ($dest | path dirname)
+    let part = $"($dest).($sha256).part"
+    let got = curl-progress $url $part ($dest | path basename)
+    if $got.exit_code != 0 { error make {msg: $"download of ($url) failed: ($got.stderr | str trim | lines | last)"} }
+    let landed = ^sha256sum $part | split row " " | first
+
+    if $landed != $sha256 {
+        rm --force $part
+        error make {msg: $"($url) is ($landed), pinned ($sha256); removed"}
+    }
+
+    mv --force $part $dest
+}
+
+# A file that has no pin, an index or a checksum list: dest changes only once all of it landed. curl's complete record.
+export def fetch-unpinned [url: string, dest: path, --timeout: duration = 60sec]: nothing -> record {
+    assert ($dest | str starts-with "/") $"fetch-unpinned: ($dest) depends on the working directory"
+    assert ($timeout > 0sec) $"fetch-unpinned: a timeout of ($timeout)"
+    dir-create ($dest | path dirname)
+    let part = $"($dest).tmp"
+    let got = ^curl -fsSL --max-time ($timeout / 1sec) -o $part $url | complete
+    if $got.exit_code == 0 { mv --force $part $dest } else { rm --force $part }
+    $got
 }
 
 # A shallow checkout of url at commit in dir, submodules included.
 export def fetch-git-run [url: string, commit: string, dir: path]: nothing -> nothing {
+    assert ($commit =~ $GIT_COMMIT) $"fetch-git-run: ($url) is pinned to ($commit), no commit"
     if (fetch-git-done $commit $dir) { return }
     ^git init -q $dir
     mut got = ^git -C $dir ...$GIT_STALL_LIMITS fetch -q --depth 1 $url $commit | complete
@@ -141,4 +188,5 @@ export def fetch-git-run [url: string, commit: string, dir: path]: nothing -> no
     if $got.exit_code != 0 { error make {msg: $"git fetch of ($url) failed: ($got.stderr | str trim | lines | last)"} }
     ^git -C $dir -c advice.detachedHead=false checkout -q $commit
     ^git -C $dir ...$GIT_STALL_LIMITS submodule -q update --init --recursive --depth 1
+    assert (fetch-git-done $commit $dir) $"fetch-git-run: ($dir) is not at ($commit) after its checkout"
 }

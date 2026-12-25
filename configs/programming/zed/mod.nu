@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../core/wallust/scripts/font.nu [PX_PER_PT font-load]
 use ../../core/wallust/scripts/editor.nu [editor-roles]
@@ -9,6 +10,8 @@ export const options = {
     vim_mode: {type: bool, default: true, doc: "Vim keys in the editor", label: "Vim mode", scope: user}
     format_on_save: {type: bool, default: true, doc: "Format a buffer on save", label: "Format on save", scope: user}
 }
+
+const THEME = "Wallust"
 
 # Merged: zed's UI edits survive, the repo's keys, the options and the font win.
 def settings [cfg: record]: nothing -> record {
@@ -24,7 +27,13 @@ def settings [cfg: record]: nothing -> record {
 
     let choices = {vim_mode: $cfg.vim_mode, format_on_save: (if $cfg.format_on_save { "on" } else { "off" })}
 
-    json-merge (xdg config zed settings.json) (open config/settings.json | merge $choices | merge $typeface)
+    assert ($typeface.buffer_font_size > 0) $"zed: a buffer font of ($typeface.buffer_font_size) px"
+
+    let base = open config/settings.json
+    assert equal $base.theme $THEME "zed: settings.json names another theme than the one the palette writes"
+    assert ($choices | merge $typeface | columns | all { $in not-in $base }) "zed: settings.json sets a key an option or the font replaces"
+
+    json-merge (xdg config zed settings.json) ($base | merge $choices | merge $typeface)
 }
 
 export def link [cfg: record] {
@@ -39,6 +48,7 @@ export def theme [cfg: record, wallpaper: string] {
     let ansi = [black red green yellow blue magenta cyan white] | enumerate | each {|c|
         [[$"terminal.ansi.($c.item)" ($hex | get $"c($c.index)")] [$"terminal.ansi.bright_($c.item)" ($hex | get $"c($c.index + 8)")]]
     } | flatten | into record
+    assert equal ($ansi | columns | length) 16 "zed: the terminal's sixteen colours are not all set"
 
     let r = $p | editor-roles ($p.bg | condition-bg)
 
@@ -55,6 +65,7 @@ export def theme [cfg: record, wallpaper: string] {
     } | update cells {|v| {color: $v} }
 
     let italic = {comment: {font_style: italic} "comment.doc": {font_style: italic}}
+    assert ($italic | columns | all { $in in $syntax }) "zed: an italic scope has no colour"
 
     let style = {
         background: $r.bg "editor.background": $r.bg "editor.foreground": $r.fg "editor.gutter.background": $r.bg
@@ -81,12 +92,13 @@ export def theme [cfg: record, wallpaper: string] {
         "version_control.deleted": $r.removed
         players: [{cursor: $r.fg, selection: $r.selection, background: $r.function}]
     } | merge $ansi | merge {syntax: ($syntax | merge deep $italic)}
+    assert ($style."element.selected" != $style.background) $"zed: a selected row in the background's ($style.background) does not show"
 
     let theme = {
         "$schema": "https://zed.dev/schema/themes/v0.2.0.json"
-        name: Wallust
+        name: $THEME
         author: "wallust (generated)"
-        themes: [{name: Wallust, appearance: (if $r.light { "light" } else { "dark" }), style: $style}]
+        themes: [{name: $THEME, appearance: (if $r.light { "light" } else { "dark" }), style: $style}]
     }
 
     [

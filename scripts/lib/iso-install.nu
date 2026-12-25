@@ -1,5 +1,6 @@
 # The iso's second stage: answer file and lsck0.* params become BOOTSTRAP_* for the bootstrap.
 
+use std/assert
 use log.nu *
 use proc.nu [succeeds]
 
@@ -22,6 +23,7 @@ const LOG = "/tmp/lsck0-install.log"
 const PLATFORM_DEFAULT = "custom"
 # read by the stub alone (accepting an unsigned answers source), no answer
 const STUB_PARAMS = [insecure]
+const ANSWER_TYPES = [bool list<record> list<string> record string]
 const KIND_TYPES = {
     text: string password: string flag: bool menu: string keymap: string profile: string platform: string
     groups: "list<string>" disk: string
@@ -34,7 +36,37 @@ def answers-spec [questions: record]: nothing -> record {
     }
 
     let own = $questions.answers | each {|a| {id: $a.id, type: $a.type, env: ($a.env? | default ""), keys: $a.keys?, password: false} }
-    $asked ++ $own | uniq-by id | each {|k| [$k.id ($k | reject id)] } | into record
+    let spec = $asked ++ $own | uniq-by id | each {|k| [$k.id ($k | reject id)] } | into record
+    spec-check $questions $spec
+    $spec
+}
+
+# What the parsing below relies on in the spec, checked before an answer is read.
+def spec-check [questions: record, spec: record]: nothing -> nothing {
+    let rows = $spec | items {|id, entry| {id: $id} | merge $entry }
+    let envs = $rows | where env != "" | get env
+    let nested = $rows | where type in [record list<record>]
+    let platform = $questions.questions | where {|e| $e.id? == platform } | get 0
+
+    assert ($rows | all {|r| $r.type in $ANSWER_TYPES }) $"spec-check: a type of ($rows.type | uniq | str join ' ') nothing checks"
+    assert ($rows | all {|r| not ($r.id | str contains ".") }) "spec-check: a key with a dot, lsck0.a.b sets b within a"
+    assert equal ($envs | uniq) $envs $"spec-check: two answers set ($envs | uniq --repeated | str join ' ')"
+    assert ($envs | all { str starts-with "BOOTSTRAP_" }) $"spec-check: a variable of ($envs | str join ' ') is not BOOTSTRAP_*"
+    assert ($nested | all {|r| $r.keys != null }) "spec-check: a record answer declares no keys, any would pass"
+    assert ($rows | where type not-in [record list<record>] | all {|r| $r.keys == null }) "spec-check: keys on an answer that is no record"
+    assert ($rows | where password | all {|r| $r.type == string }) "spec-check: a password that is no string"
+    assert equal $spec.unattended.type bool "spec-check: iso-install-run branches on unattended"
+    assert equal $spec.server.type bool "spec-check: answers-unused branches on server"
+    assert ("ssid" in $spec.wifi.keys) "spec-check: a wifi network without an ssid"
+    assert ("domain" in $spec.wifi.keys) "spec-check: an enterprise network could not name the server to trust"
+    assert ("bundle" in $spec.source.keys) "spec-check: a source without its bundle"
+    assert ("answers" not-in $spec) "spec-check: lsck0.answers names the answer file, it can be no answer"
+    assert ($STUB_PARAMS | all {|p| $p not-in $spec }) $"spec-check: an answer named as one of the stub's ($STUB_PARAMS | str join ' ')"
+    assert equal $platform.default $PLATFORM_DEFAULT (
+        "spec-check: answers-unused takes another platform than the bootstrap for an absent answer")
+    assert ($PASSWORD_ASK !~ $PASSWORD_HASH) $"spec-check: ($PASSWORD_ASK) would be refused as a crypt hash"
+    let silent = $questions.questions | where {|e| $e.id? != null and ($e.env? | is-empty) } | get id
+    assert ($silent | is-empty) $"spec-check: the answers ($silent | str join ' ') set no variable, the bootstrap would ask anyway"
 }
 
 def type-of [value: any]: nothing -> string {
@@ -50,6 +82,7 @@ def type-of [value: any]: nothing -> string {
 }
 
 def record-problems [r: record, spec: record, prefix: string]: nothing -> list<string> {
+    assert ($prefix == "" or ($prefix | str ends-with ".")) $"record-problems: the prefix ($prefix) runs into the key"
     $r | items {|k, v|
         if $k not-in $spec {
             $"($prefix)($k): unknown key, one of ($spec | columns | str join ' ')"
@@ -122,6 +155,7 @@ def answers-parse [text: string, origin: string]: nothing -> record {
 
 # lsck0.nuon and lsck0.<name>.nuon but the repo's example, at the medium's root and beside an iso on it.
 def answers-in [dir: path]: nothing -> list<path> {
+    assert ($dir | str starts-with "/") $"answers-in: ($dir) is not absolute, a later mount would change what it names"
     let beside = glob --depth $ISO_SEARCH_DEPTH ($dir | path join "**" $ISO_GLOB) | each { path dirname }
     [$dir] ++ $beside | uniq | each {|d| glob --depth 1 ($d | path join $ANSWERS_GLOB) | sort } | flatten | uniq
         | where ($it | path basename) != $ANSWERS_EXAMPLE
@@ -153,6 +187,7 @@ def answers-media []: nothing -> any {
     let pick = answers-handed $handed ($env.LSCK0_ANSWERS_ORIGIN? | default $handed) $text
 
     if not $pick.scan { return $pick.answers }
+    assert ($pick.answers == null) "answers-media: a pick that has answers and still scans for others"
     let boot = answers-first (answers-in $BOOT_MEDIUM) {|f| $f }
     if $boot != null { return $boot }
     let devices = ^lsblk -J -l -pno NAME,FSTYPE,MOUNTPOINT | from json | get blockdevices | where fstype in $MEDIA_FSTYPES
@@ -189,12 +224,16 @@ def answers-fetch [where: string]: nothing -> record {
 
 # The answers as BOOTSTRAP_* variables; an "ask" password is left for the bootstrap to prompt.
 def answers-env [spec: record, a: record]: nothing -> record {
-    $a | items {|k, v|
+    let variables = $a | items {|k, v|
         let key = $spec | get --optional $k | default {env: "", password: false}
         if $key.env == "" or ($key.password and $v == $PASSWORD_ASK) { return null }
         let text = match (type-of $v) { "bool" => (if $v { "1" } else { "0" }), "list<string>" => ($v | str join " "), _ => $v }
         [$key.env $text]
     } | compact | into record
+
+    assert ($variables | columns | all { str starts-with "BOOTSTRAP_" }) "answers-env: an answer would set a variable of the installer's own"
+    assert ($variables | values | all {|v| ($v | describe) == string }) "answers-env: a value that is no string cannot reach the environment"
+    $variables
 }
 
 # Whether c meets a questions.nuon `when`; a field c lacks fails, or holds with --lenient (a partial answer file).
@@ -220,12 +259,15 @@ def answers-unused [questions: record, a: record]: nothing -> list<string> {
     }
 
     let asked = $questions.questions | where {|e| $e.id? != null and $e.kind != "password" }
-    $a | columns | where {|k| $k in $asked.id } | where {|k| not ($asked | where id == $k | any {|e| when-holds $e.when? $c --lenient }) }
+    let unused = $a | columns | where $it in $asked.id | where {|k| not ($asked | where id == $k | any {|e| when-holds $e.when? $c --lenient }) }
+    assert ($unused | all {|k| $k !~ "password" }) "answers-unused: a password counts as unused, the bootstrap always reads it"
+    $unused
 }
 
 def answers-ask [questions: record, a: record]: nothing -> record {
     let asks = $questions.questions | where {|e| $e.kind? == "password" } | get id | uniq | where {|k| ($a | get --optional $k) == $PASSWORD_ASK }
     if ($asks | is-empty) { return $a }
+    assert ($asks | all {|k| $k in $a }) $"answers-ask: one of ($asks | str join ' ') is asked for without an answer that says so"
     if not (is-terminal --stdin) {
         error make {msg: $"answers: ($asks | str join ', ') \"($PASSWORD_ASK)\" with unattended, and no console to ask on"}
     }
@@ -237,6 +279,8 @@ def answers-ask [questions: record, a: record]: nothing -> record {
 
     if not (succeeds loadkeys $keymap) { error make {msg: $"answers: unknown keymap '($keymap)', nothing installed"} }
 
+    assert ($asks | all {|k| $questions.questions | where {|e| $e.id? == $k } | all {|e| $e.title? != null and $e.text? != null } }) (
+        $"answers-ask: one of ($asks | str join ' ') has no title or text to ask with")
     $asks | reduce --fold $a {|k, acc|
         let entries = $questions.questions | where {|e| $e.id? == $k }
         let e = $entries | first
@@ -246,14 +290,14 @@ def answers-ask [questions: record, a: record]: nothing -> record {
         mut typed = ""
 
         loop {
-            print -e (do $fill $e.text)
+            print --stderr (do $fill $e.text)
             let first = input -s $"($title): "
-            print -e ""
-            if ($first | is-empty) and not $empty_ok { print -e $questions.messages.password_empty; continue }
+            print --stderr ""
+            if ($first | is-empty) and not $empty_ok { print --stderr $questions.messages.password_empty; continue }
             let second = input -s $questions.messages.password_again_plain
-            print -e ""
+            print --stderr ""
             if $first == $second { $typed = $first; break }
-            print -e $questions.messages.password_mismatch
+            print --stderr $questions.messages.password_mismatch
         }
 
         $acc | upsert $k $typed
@@ -267,6 +311,7 @@ def answers-or-die [spec: record, a: record]: nothing -> record {
 }
 
 export def iso-install-run []: nothing -> nothing {
+    assert ($DOT | path exists) $"iso-install-run: no ($DOT), the stub left no checkout"
     $env.LOG_TAG = "install"
     let questions = open $QUESTIONS
     let spec = answers-spec $questions
@@ -285,6 +330,7 @@ export def iso-install-run []: nothing -> nothing {
     }
 
     let unattended = $answers.unattended? | default false
+    assert equal ($unattended | describe) bool $"iso-install-run: unattended is ($unattended), answers-or-die let it through"
     let answers = if $unattended { answers-ask $questions $answers } else { $answers }
 
     let status = with-env (answers-env $spec $answers | insert LSCK0_LOG (if $unattended { $LOG } else { "" })) {

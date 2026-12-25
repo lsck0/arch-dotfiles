@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {packages: {pacman: [starship]}}
 
@@ -14,5 +15,10 @@ export const options = {
 }
 
 export def link [cfg: record] {
-    file-render config/starship.toml (xdg config starship.toml) {SCAN_TIMEOUT_MS: $cfg.scan_timeout_ms}
+    let conf = file-render config/starship.toml (xdg config starship.toml) {SCAN_TIMEOUT_MS: $cfg.scan_timeout_ms}
+    # starship starts with its defaults when the file does not parse
+    let parsed = $conf.content | from toml
+    assert equal $parsed.scan_timeout $cfg.scan_timeout_ms "starship: the timeout is not where starship reads it"
+    assert ($parsed.format? | is-not-empty) "starship: starship.toml lost its prompt"
+    $conf
 }

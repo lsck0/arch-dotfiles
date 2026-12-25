@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 export use ../boot/scripts/boot.nu [cmdline-set]
 
@@ -29,10 +30,13 @@ export const options = {
 }
 
 export def system [cfg: record] {
+    let storage = {MAX_USE: $cfg.max_use, PROCESS_SIZE_MAX: $cfg.process_size_max, EXTERNAL_SIZE_MAX: $cfg.external_size_max}
+    let conf = open --raw config/10-storage.conf
+    assert ($storage | columns | all {|key| $conf | str contains $"@($key)@" }) "coredump: 10-storage.conf leaves a size option out"
+    assert (open --raw config/coredump-tmpfiles.conf | str contains "@RETENTION@") "coredump: the tmpfiles rule ignores the retention"
+
     [
-        (file-render config/10-storage.conf /etc/systemd/coredump.conf.d/10-storage.conf {
-            MAX_USE: $cfg.max_use, PROCESS_SIZE_MAX: $cfg.process_size_max, EXTERNAL_SIZE_MAX: $cfg.external_size_max
-        })
+        (file-render config/10-storage.conf /etc/systemd/coredump.conf.d/10-storage.conf $storage)
         # sorts before systemd.conf, so its age wins
         (file-render config/coredump-tmpfiles.conf /etc/tmpfiles.d/coredump.conf {RETENTION: $cfg.retention})
         (if $env.FORM_FACTOR? != "wsl" {

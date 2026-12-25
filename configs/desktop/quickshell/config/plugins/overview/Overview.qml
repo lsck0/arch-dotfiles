@@ -17,10 +17,16 @@ Item {
   readonly property real screenShare: 0.9
 
   function workspacesAll() {
-    return Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor).sort((a, b) => a.id - b.id)
+    const listed = Hyprland.workspaces.values.filter(w => w.id > 0 && w.monitor).sort((a, b) => a.id - b.id)
+    console.assert(listed.every(w => !!w.monitor), "workspacesAll: a workspace without its monitor", listed.length)
+    console.assert(listed.every((w, i) => i === 0 || w.id >= listed[i - 1].id), "workspacesAll: the workspaces are out of order", listed.length)
+    return listed
   }
 
-  function screenFor(monitor) { return Util.screenNamed(monitor ? monitor.name : "") }
+  function screenFor(monitor) {
+    console.assert(!monitor || monitor.name !== "", "screenFor: a monitor without its name")
+    return Util.screenNamed(monitor ? monitor.name : "")
+  }
 
   property var workspaces: []
   Binding { target: root; property: "workspaces"; value: root.workspacesAll(); when: root.opened; restoreMode: Binding.RestoreNone }
@@ -39,6 +45,10 @@ Item {
     root.opened = true
     Qt.callLater(panel.focusKeys)
     Hyprland.dispatch("hl.dsp.submap(\"overview\")")
+    console.assert(root.selectedIndex < Math.max(1, list.length), "open: past the last workspace", root.selectedIndex)
+    console.assert(root.pendingWorkspace === "" || switchDelay.running, "open: an earlier pick never opened", root.pendingWorkspace)
+    console.assert(root.selectedIndex === 0 || list[root.selectedIndex].id === active,
+      "open: the cursor is not on the workspace in front", root.selectedIndex)
   }
 
   function close() {
@@ -48,27 +58,44 @@ Item {
   }
 
   function move(delta) {
+    console.assert(Math.abs(delta) <= root.maxColumns, "move: further than one row", delta)
+    const before = root.selectedIndex
     pointerGate.reset()
     root.selectedIndex = Math.max(0, Math.min(root.workspaces.length - 1, root.selectedIndex + delta))
+    console.assert(root.selectedIndex >= 0, "move: before the first workspace", root.selectedIndex)
+    console.assert(root.selectedIndex < Math.max(1, root.workspaces.length), "move: past the last workspace", root.selectedIndex)
+    console.assert(Math.abs(root.selectedIndex - before) <= Math.abs(delta), "move: the cursor jumped", root.selectedIndex)
   }
 
   function cycle(delta) {
+    console.assert(Math.abs(delta) === 1, "cycle: more than one workspace a key", delta)
+    const before = root.selectedIndex
     var n = root.workspaces.length
     pointerGate.reset()
     if (n > 0) root.selectedIndex = ((root.selectedIndex + delta) % n + n) % n
+    console.assert(root.selectedIndex >= 0, "cycle: before the first workspace", root.selectedIndex)
+    console.assert(root.selectedIndex < Math.max(1, n), "cycle: past the last workspace", root.selectedIndex)
+    console.assert(n < 2 || root.selectedIndex !== before, "cycle: the key moved nothing", before)
   }
 
   function commit() {
     var workspace = root.workspaces[root.selectedIndex]
+    console.assert(!!workspace || root.workspaces.length === 0, "commit: the cursor is on no workspace", root.selectedIndex)
+    console.assert(!workspace || workspace.id > 0, "commit: a special workspace is picked", workspace && workspace.id)
     if (workspace) root.focusAndClose(workspace.id)
   }
 
   property string pendingWorkspace: ""
 
   function focusAndClose(id) {
+    console.assert(Number.isInteger(id), "focusAndClose: the workspace id is no integer", id)
+    console.assert(id > 0, "focusAndClose: a special workspace is picked", id)
     root.pendingWorkspace = String(id)
     root.close()
     switchDelay.restart()
+    console.assert(!root.opened, "focusAndClose: the overview's keys stay bound over the workspace", id)
+    console.assert(root.pendingWorkspace === String(id), "focusAndClose: closing lost the picked workspace", root.pendingWorkspace)
+    console.assert(switchDelay.running, "focusAndClose: the picked workspace never opens", id)
   }
 
   Timer {
@@ -89,11 +116,31 @@ Item {
 
   IpcHandler {
     target: "overview"
-    function open(): string { root.open(); return "ok" }
-    function close(): string { root.close(); return "ok" }
-    function next(): string { if (root.opened) root.cycle(1); else root.open(); return "ok" }
-    function prev(): string { if (root.opened) root.cycle(-1); else root.open(); return "ok" }
-    function commit(): string { if (root.opened) root.commit(); return "ok" }
+    function open(): string {
+      root.open()
+      console.assert(root.opened, "open: the caller hears ok for a closed overview")
+      return "ok"
+    }
+    function close(): string {
+      root.close()
+      console.assert(!root.opened, "close: the caller hears ok for an open overview")
+      return "ok"
+    }
+    function next(): string {
+      if (root.opened) root.cycle(1); else root.open()
+      console.assert(root.opened, "next: next left the overview closed")
+      return "ok"
+    }
+    function prev(): string {
+      if (root.opened) root.cycle(-1); else root.open()
+      console.assert(root.opened, "prev: prev left the overview closed")
+      return "ok"
+    }
+    function commit(): string {
+      if (root.opened) root.commit()
+      console.assert(!root.opened || root.workspaces.length === 0, "commit: the picked workspace left the overview open", root.selectedIndex)
+      return "ok"
+    }
   }
 
   OverlayCard {

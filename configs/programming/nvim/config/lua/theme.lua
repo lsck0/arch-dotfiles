@@ -105,6 +105,25 @@ local DEFAULT = "ayu-dark"
 local FALLBACK = "wal"
 
 local AYU_LINENR = { ["ayu-dark"] = "#636A72", ["ayu-light"] = "#8A9199", ["ayu-mirage"] = "#6C7A8B" }
+assert(COLORSCHEMES[DEFAULT], "theme: the stock theme has no colorscheme, " .. DEFAULT)
+assert(
+    #vim.api.nvim_get_runtime_file("colors/" .. FALLBACK .. ".lua", false) > 0,
+    "theme: the fallback needs no plugin, yet colors/" .. FALLBACK .. ".lua is not there"
+)
+for name, colorscheme in pairs(COLORSCHEMES) do
+    assert(
+        (colorscheme == "everforest") == (EVERFOREST_BACKGROUND[name] ~= nil),
+        "theme: only everforest keeps a background, and every one of its themes sets it: " .. name
+    )
+    assert(
+        (colorscheme == "gruvbox") == (GRUVBOX_CONTRAST[name] ~= nil),
+        "theme: only gruvbox keeps a contrast, and every one of its themes sets it: " .. name
+    )
+end
+for name, color in pairs(AYU_LINENR) do
+    assert(COLORSCHEMES[name] == name, "theme: no ayu colorscheme " .. name)
+    assert(color:match("^#%x%x%x%x%x%x$"), "theme: not a color, " .. color)
+end
 
 local CLEAR_BG = {
     "Normal",
@@ -156,7 +175,24 @@ local NOTIFIER_LEVEL_FG = {
 
 local NOTIFIER_PARTS = { "Border", "Title", "Footer", "Icon" }
 
+for name in pairs(NEOVIDE_KEEP) do
+    assert(vim.tbl_contains(CLEAR_BG, name), "theme: neovide keeps a bg nothing clears, " .. name)
+end
+for name, target in pairs(SIDEBAR_NORMAL) do
+    assert(vim.tbl_contains(CLEAR_BG, target), "theme: the sidebar would stay opaque through " .. target)
+    assert(not vim.tbl_contains(CLEAR_BG, name), "theme: cleared, then linked again: " .. name)
+end
+for _, name in ipairs(CLEAR_FG_BG) do
+    assert(not vim.tbl_contains(CLEAR_BG, name), "theme: cleared twice, " .. name)
+end
+for _, name in ipairs(FLOAT_FILL) do
+    assert(not vim.tbl_contains(CLEAR_BG, name), "theme: filled and cleared, " .. name)
+end
+assert(not vim.tbl_contains(CLEAR_BG, "NormalFloat"), "theme: the floats take their bg from it")
+
 local function luminance(rgb)
+    assert(rgb >= 0, "luminance: a negative color " .. rgb)
+    assert(rgb <= 0xffffff, "luminance: more than 24 bits, " .. rgb)
     local function channel(shift)
         local c = bit.band(bit.rshift(rgb, shift), 0xff) / 255
         return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
@@ -166,7 +202,9 @@ end
 
 local function contrast(a, b)
     local la, lb = luminance(a), luminance(b)
-    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+    local ratio = (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+    assert(ratio >= 1, "contrast: below that of a color with itself, " .. ratio)
+    return ratio
 end
 
 local style = json_read(STYLE_JSON) or {}
@@ -175,6 +213,7 @@ local style = json_read(STYLE_JSON) or {}
 local LINK_DEPTH_MAX = 100
 
 local function hl_get(name)
+    assert(name ~= "", "hl_get: an empty name reads every group at once")
     local hl = vim.api.nvim_get_hl(0, { name = name })
     for _ = 1, LINK_DEPTH_MAX do
         if not hl.link then
@@ -209,11 +248,15 @@ local function selection_apply()
         text = luminance(accent) >= style.white_text_luminance_max and 0x000000 or 0xffffff
     end
     vim.api.nvim_set_hl(0, "PmenuSel", { fg = text, bg = accent, bold = true })
+    assert(hl_get("PmenuSel").bg == accent, "selection_apply: the selection is not the accent")
     vim.api.nvim_set_hl(0, "BlinkCmpMenuSelection", { link = "PmenuSel" })
 end
 
 -- the completion menu is a float like the rest: kanagawa's and others' tinted Pmenu stood out among them
 local MENU_FILL = { "Pmenu", "PmenuSbar" }
+for _, name in ipairs(MENU_FILL) do
+    assert(not vim.tbl_contains(CLEAR_BG, name), "theme: the menu's bg would be cleared again, " .. name)
+end
 
 local function menu_apply()
     local float_bg = hl_get("NormalFloat").bg
@@ -224,6 +267,7 @@ local function menu_apply()
         local hl = hl_get(name)
         hl.bg = float_bg
         vim.api.nvim_set_hl(0, name, hl)
+        assert(hl_get(name).bg == float_bg, "menu_apply: " .. name .. " is no float")
     end
     vim.api.nvim_set_hl(0, "BlinkCmpMenuBorder", { link = "FloatBorder" })
 end
@@ -231,6 +275,8 @@ end
 -- render-markdown links its heading rows to these whole groups, so a fg (kanagawa's red DiffDelete) recoloured the
 -- heading text; set first, a bg-only row beats its default link, and a theme's own rows stay
 local HEADING_ROW_SOURCES = { "DiffText", "DiffAdd", "DiffChange", "DiffDelete", "Visual", "CursorColumn" }
+local HEADING_LEVELS = 6
+assert(#HEADING_ROW_SOURCES == HEADING_LEVELS, "theme: markdown has six heading levels")
 
 local function heading_rows_apply()
     for level, source in ipairs(HEADING_ROW_SOURCES) do
@@ -238,6 +284,7 @@ local function heading_rows_apply()
         local bg = hl_get(source).bg
         if bg and not next(vim.api.nvim_get_hl(0, { name = name })) then
             vim.api.nvim_set_hl(0, name, { bg = bg })
+            assert(not hl_get(name).fg, "heading_rows_apply: a fg recolours the heading text")
         end
     end
 end
@@ -245,6 +292,7 @@ end
 local function separator_apply()
     local dim = hl_get("NonText").fg or hl_get("WinSeparator").fg
     vim.api.nvim_set_hl(0, "WinSeparator", { fg = dim, ctermfg = 8 })
+    assert(hl_get("WinSeparator").fg == dim, "separator_apply: the separator keeps the theme's color")
 end
 
 local function background_clear(hl, name)
@@ -253,6 +301,7 @@ local function background_clear(hl, name)
     end
     hl.bg, hl.ctermbg = nil, nil
     vim.api.nvim_set_hl(0, name, hl)
+    assert(not hl_get(name).bg, "background_clear: " .. name .. " keeps its bg")
 end
 
 -- After every ColorScheme handler; in neovide a cleared Normal bg is near-black, so neovide_normal_opacity fades it
@@ -274,6 +323,7 @@ local function transparency_apply()
     end
     for name, target in pairs(SIDEBAR_NORMAL) do
         vim.api.nvim_set_hl(0, name, { link = target })
+        assert(vim.api.nvim_get_hl(0, { name = name }).link == target, "transparency_apply: no link from " .. name)
     end
     local float_bg = hl_get("NormalFloat").bg
     for _, name in ipairs(FLOAT_FILL) do
@@ -290,6 +340,8 @@ local function transparency_apply()
             vim.api.nvim_set_hl(0, "SnacksNotifier" .. part .. level, frame)
         end
     end
+    assert(hl_get("NormalFloat").bg == float_bg, "transparency_apply: the floats' source changed under them")
+    assert(vim.g.neovide or not hl_get("Normal").bg, "transparency_apply: a terminal's Normal stays opaque")
 end
 
 local current = nil
@@ -348,6 +400,7 @@ function M.apply(name)
         -- unset first: setting 'background' reloads the outgoing colorscheme
         vim.g.colors_name = nil
         vim.o.background = background
+        assert(vim.o.background == background, "apply: the background stays " .. vim.o.background)
     end
     -- a colorscheme clears only when colors_name is set
     vim.cmd.highlight("clear")
@@ -361,6 +414,7 @@ function M.apply(name)
         end)
         pcall(vim.cmd.colorscheme, FALLBACK)
     end
+    assert(current == name, "apply: a colorscheme's handler switched the theme to " .. current)
 end
 
 function M.apply_from_marker()

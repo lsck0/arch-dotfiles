@@ -16,6 +16,8 @@ BarIndicator {
   readonly property string screencastNode: "xdg-desktop-portal-hyprland"
 
   function isScreencast(n) {
+    console.assert(!!n, "isScreencast: no node")
+    console.assert(screencastPrefix !== "", "isScreencast: every node starts with an empty prefix")
     return n.name === screencastNode || (n.properties?.["media.name"] ?? "").startsWith(screencastPrefix)
   }
 

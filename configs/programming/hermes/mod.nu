@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../core/wallust/scripts/palette.nu *
 use ../../desktop/idle-guards/mod.nu [AGENT_GUARD AGENT_GUARD_INPUT guard-hook]
@@ -75,7 +76,7 @@ def settings [cfg: record]: nothing -> record {
 
 # Local whisper in, piper reading every answer aloud; ctrl+space (sent by SUPER+ALT+a) toggles recording.
 def system-settings [cfg: record]: nothing -> record {
-    {
+    let voice = {
         voice.auto_tts: true
         tts.provider: piper
         tts.piper.voice: $cfg.system_voice
@@ -83,11 +84,19 @@ def system-settings [cfg: record]: nothing -> record {
         stt.language: ""
         stt.local.model: $cfg.system_stt_model
     }
+    # a provider reads only the section of its own name
+    assert ($"tts.($voice."tts.provider").voice" in $voice) $"hermes: no voice for the tts provider ($voice."tts.provider")"
+    assert ($"stt.($voice."stt.provider").model" in $voice) $"hermes: no model for the stt provider ($voice."stt.provider")"
+    $voice
 }
 
 def homes []: nothing -> record {
     let default = $nu.home-dir | path join $HOME
-    {default: $default, orchestrator: ($default | path join $ORCHESTRATOR), system: ($default | path join $SYSTEM)}
+    let homes = {default: $default, orchestrator: ($default | path join $ORCHESTRATOR), system: ($default | path join $SYSTEM)}
+    # hermes finds a profile by the name of its dir
+    assert equal ($homes.orchestrator | path basename) orchestrator "hermes: the orchestrator's dir is another profile's"
+    assert equal ($homes.system | path basename) system "hermes: the system agent's dir is another profile's"
+    $homes
 }
 
 # A profile cloned from ~/.hermes; its own wrapper, since `profile alias` bakes in a venv path the next update removes.
@@ -96,6 +105,10 @@ def homes []: nothing -> record {
 def profile [
     name: string, description: string, settings: record, remove: list<string>, mcp: record, skills: list<path>
 ]: nothing -> list<record> {
+    assert ($name != default) "hermes: the default home is no clone of itself"
+    assert ($name =~ '^[a-z]+$') $"hermes: the wrapper's sh would split or expand the name ($name)"
+    let skill_names = $skills | path basename
+    assert equal ($skill_names | uniq) $skill_names $"hermes: two skills share a name in ($name)"
     let home = homes | get $name
     let cloned = $home | path join profile.yaml
     [
@@ -113,6 +126,11 @@ def profile [
 
 # The system agent's profile, voice, unit and hyprland binds, only where the option is on.
 def system-agent [settings: record, voice: record, remove: list<string>, mcp: record, skills: list<path>]: nothing -> list<record> {
+    let socket = "tmux -L system-agent "
+    assert ($voice | columns | all { $in not-in $settings }) "hermes: a voice setting hides one every profile gets"
+    assert (open --raw $"services/($SYSTEM_UNIT)" | str contains $socket) $"hermes: ($SYSTEM_UNIT) runs on another tmux socket"
+    assert (open --raw config/hypr-system-agent.lua | str contains $socket) "hermes: the binds reach another tmux socket than the unit's"
+
     [
         (profile system "System agent: always on, drives the desktop, talks." ($settings | merge $voice) $remove $mcp $skills)
         (link-commands scripts/hermes-system-agent.sh)
@@ -124,6 +142,8 @@ def system-agent [settings: record, voice: record, remove: list<string>, mcp: re
 # Whether pm's own check finds the venv in step with uv.lock (each package update rewrites it) and the extras in it.
 # Not `pm status`: it prints the latest receipt of any kind, a plugin check's too, which names no extras.
 def extras-current []: nothing -> bool {
+    assert ($REQUIRED_EXTRAS | is-not-empty) "hermes: without a required extra every venv counts as current"
+    assert ($REQUIRED_EXTRAS | all { $in !~ '^-' }) $"hermes: pm would read an extra as a flag: ($REQUIRED_EXTRAS | str join ' ')"
     let check = 'import sys, pm; sys.exit(0 if pm.venv_is_current(extras=sys.argv[1:]) else 1)'
     ($PYTHON | path exists) and (do { ^$PYTHON -I -c $check ...$REQUIRED_EXTRAS } | complete).exit_code == 0
 }
@@ -132,6 +152,8 @@ def extras-current []: nothing -> bool {
 def anthropic-key [home: path]: nothing -> list<record> {
     let secret = secret-path keys hermes-anthropic.env
     let file = $home | path join .env
+    assert ($home in (homes | values)) $"hermes: the api key would land outside hermes' homes, in ($home)"
+    assert ($secret | str contains "/secrets/keys/") $"hermes: the api key is read from ($secret), which is not encrypted"
 
     if not (secret-is-plaintext $secret) {
         let live = file-raw $file null
@@ -144,6 +166,13 @@ def anthropic-key [home: path]: nothing -> list<record> {
 }
 
 def configure [home: path, settings: record, remove: list<string>, mcp: record]: nothing -> list<record> {
+    let keys = $settings | columns
+    # configure.py removes last, so such a key is never there and the step runs on every apply
+    assert ($remove | all { $in not-in $keys }) $"hermes: a key is both set and removed: ($remove | str join ' ')"
+    assert ($keys ++ $remove | all { $in =~ '^\w+(\.\w+)*$' }) $"hermes: a key that splits into an empty part: ($keys ++ $remove | str join ' ')"
+    let guard_commands = open --raw ../../desktop/idle-guards/scripts/agent-guard.nu
+    (assert ($GUARD_EVENTS | values | all {|action| $guard_commands | str contains $'def "main ($action)"' })
+        "hermes: a hook calls an agent-guard command that does not exist")
     let guard = $nu.home-dir | path join $AGENT_GUARD
     let hooks = if ($guard | path exists) { $GUARD_EVENTS | items {|event, action| {$event: $"($guard) ($action)"} } | into record } else { {} }
     let have = open-or-empty ($home | path join config.yaml)
@@ -179,26 +208,36 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
 def vllm-settings [vllm: any]: nothing -> record {
     if not (served $vllm) { return {} }
 
-    {
+    let settings = {
         model_aliases.vllm: {model: $vllm.model, provider: custom, base_url: $VLLM_BASE_URL, api_key: null}
         providers.vllm: {base_url: $VLLM_BASE_URL, model: $vllm.model}
     }
+    assert equal ($settings | columns | sort) ($VLLM_KEYS | sort) "hermes: what vllm sets is not what its removal clears"
+    $settings
 }
 
 # hermes offers ollama's long-context model only where llm/ollama pulls it
 def ollama-settings [ollama: any]: nothing -> record {
     if $ollama == null or $ollama.enable? != true or not (models-pulled $ollama) { return {} }
 
-    {
+    let settings = {
         model_aliases.ollama: {model: $LONG_CONTEXT, provider: custom, base_url: $OLLAMA_BASE_URL, api_key: null}
         providers.ollama: {base_url: $OLLAMA_BASE_URL, model: $LONG_CONTEXT}
     }
+    assert equal ($settings | columns | sort) ($OLLAMA_KEYS | sort) "hermes: what ollama sets is not what its removal clears"
+    $settings
 }
 
 export def link [cfg: record] {
+    # cfg.deps holds only the modules meta.deps names: one missing there reads as switched off
+    assert (["llm/vllm" "llm/ollama"] | all { $in in $meta.deps }) "hermes: a model server this module reads is not among its deps"
+    assert (["programming/caveman" "programming/rtk"] | all { $in in $meta.deps }) "hermes: the one-time clone would miss the skills they add"
+    assert ($VLLM_PORT != $OLLAMA_PORT) $"hermes: vllm and ollama are both asked on port ($VLLM_PORT)"
+    assert ($VLLM_KEYS | all { $in not-in $OLLAMA_KEYS }) "hermes: dropping one model server drops the other's keys"
     let vllm = vllm-settings $cfg.deps?."llm/vllm"?
     let ollama = ollama-settings $cfg.deps?."llm/ollama"?
     let settings = settings $cfg | merge $vllm | merge $ollama
+    assert ($ORCHESTRATOR_SETTINGS | columns | all { $in not-in $settings }) "hermes: the orchestrator's own setting hides an option"
     let remove = (if ($vllm | is-empty) { $VLLM_KEYS } else { [] }) ++ (if ($ollama | is-empty) { $OLLAMA_KEYS } else { [] })
     # the owner's skills name his machine: only once the secrets are unlocked
     let roots = if (profile-has secrets) and (owner-unlocked) { [configs/secrets/skills] } else { [] }
@@ -256,6 +295,9 @@ def skin []: nothing -> any {
         [completion_menu_meta_current_bg $current]
     ]
 
+    let names = $colors | each { $in.0 }
+    assert equal ($names | uniq) $names "hermes: the skin sets a colour twice"
+
     [
         "# generated by configs/programming/hermes on every wallpaper switch, do not edit"
         $"name: ($SKIN)"
@@ -268,6 +310,11 @@ def skin []: nothing -> any {
 export def theme [cfg: record, wallpaper: string] {
     let skin = skin
     if $skin == null { return [] }
+    let written = $skin | from yaml
+    # config.yaml's display.skin picks a skin by the name inside the file
+    assert equal $written.name $SKIN "hermes: the skin file carries another name than the config asks for"
+    assert ($written.colors | values | all { $in =~ '^#[0-9A-Fa-f]{6}$' }) "hermes: a skin colour is no #rrggbb"
+    assert ($written.colors.banner_text != $written.colors.selection_bg) "hermes: selected text vanishes in the selection"
     homes | values | where ($it | path exists) | each {|home| file-text ($home | path join skins $"($SKIN).yaml") $skin --generated }
 }
 

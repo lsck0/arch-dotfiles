@@ -3,15 +3,17 @@
 
 const REPO = path self ../..
 const LIB = $REPO | path join scripts lib
+use std/assert
 use ($LIB | path join log.nu) *
 use ($LIB | path join cli.nu) [guarded crash-retire theme-locked flag rows-out argv-words root-runner]
 use ($LIB | path join usage.nu) [die command-table command-help words-misuse words-help]
 use ($LIB | path join complete.nu) [module-ids option-keys option-values theme-names run-ids]
-use ($LIB | path join state.nu) [state-dir module-records SYSTEM_STATE admin]
+use ($LIB | path join state.nu) [state-dir module-records SYSTEM_STATE EXIT_ABORTED EXIT_PENDING admin]
 use ($LIB | path join platform.nu) [platform-env]
 use ($LIB | path join modules.nu) [modules-discover modules-packages modules-packages-each modules-eval modules-known VERB_WORK_TIMEOUT]
 use ($LIB | path join pipeline.nu) [pipeline-load pipeline-plan pipeline-apply module-get]
 use ($LIB | path join set.nu) [option-write]
+use ($LIB | path join secrets.nu) [secret-is-plaintext]
 use ($LIB | path join preserve.nu) [tty-confirm]
 use ($LIB | path join ledger.nu) [packages-resolve PACKAGES_DENY]
 use ($LIB | path join gate.nu) [gate-lint gate-tools gate-palette]
@@ -70,12 +72,19 @@ prescribes and records it
         part skipped, a module waiting on its packages); 130 interrupted"
 
 # a mistyped command is offered the one within this many edits
+const USAGE_COLUMNS_MAX = 80
 const COMMAND_TYPO_MAX = 2
 # --wrapped: they take any words
 const COMMANDS_OPEN = [internal]
+# what pipeline-cli.nu runs
+const COMMANDS_PIPELINE = [apply plan set status]
+const PACKAGE_NAME = '^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$'
 
 # plan, apply, status and set run in pipeline-cli.nu; dot.nu sends them there itself, this is for a caller of dot-cli.nu
 def pipeline-cli []: nothing -> nothing {
+    let command = argv-words | get --optional 0
+    assert ($command in $COMMANDS_PIPELINE) $"pipeline-cli: ($command) is none of ($COMMANDS_PIPELINE | str join ' ')"
+    assert ($PIPELINE_CLI | path exists) $"pipeline-cli: no ($PIPELINE_CLI)"
     exec $nu.current-exe --no-config-file $PIPELINE_CLI ...(argv-words)
 }
 
@@ -84,12 +93,19 @@ def --wrapped main [...args]: nothing -> nothing {
     let word = $args | get --optional 0
 
     if $word == null or $word in [--help -h help] {
+        let told = $USAGE | split row --regex '[^a-z]+'
+        let untold = command-table | get name | each { split row " " | first } | uniq | where $it not-in ($told ++ $COMMANDS_OPEN)
+        assert ($untold | is-empty) $"main: the usage leaves out ($untold | str join ' ')"
+        assert ($USAGE | lines | all { ($in | str length) <= $USAGE_COLUMNS_MAX }) $"main: the usage wraps on a ($USAGE_COLUMNS_MAX) column console"
+        assert ($USAGE | str contains $"($EXIT_ABORTED) misuse, or an install given up") $"main: the usage names another code than ($EXIT_ABORTED)"
+        assert ($USAGE | str contains $"($EXIT_PENDING) done with work pending") $"main: the usage names another code than ($EXIT_PENDING)"
         print $USAGE
         return
     }
 
-    let near = command-table | get name | each { split row " " | first } | uniq
-        | where {|name| ($name | str distance $word) <= $COMMAND_TYPO_MAX } | get --optional 0
+    let commands = command-table | get name | each { split row " " | first } | uniq
+    assert ($word not-in $commands) $"main: ($word) is a command, its own def takes it"
+    let near = $commands | where {|name| ($name | str distance $word) <= $COMMAND_TYPO_MAX } | get --optional 0
 
     die --misuse $"unknown command '($word)'(if $near == null { '' } else { $', maybe ($near)' }); dot lists them"
 }
@@ -127,7 +143,11 @@ def "main module unlink" [mod: string@module-ids]: nothing -> nothing {
     modules-known $REPO [$mod]
     user-locked
     theme-locked
-    guarded unlink { unlink-run $mod | finish $in }
+    guarded unlink {
+        let results = unlink-run $mod
+        assert equal $results.id [$mod] $"unlink: asked for ($mod), the run reports ($results.id | str join ' ')"
+        finish $results
+    }
 }
 
 # unlink a module and turn it off for this login; --machine: off for the machine too, its packages offered for removal
@@ -143,12 +163,15 @@ def "main module remove" [
     guarded remove {
         let ctx = pipeline-load $REPO user
         let m = module-get $ctx $mod
+        assert equal $m.id $mod $"remove: asked for ($mod), found ($m.id)"
+        assert ("enable" in $m.cfg) $"remove: ($mod) has no enable option to turn off"
         let dependents = $ctx.modules | where {|d| $d.cfg.enable and $mod in $d.meta.deps } | get id
 
         if ($dependents | is-not-empty) { error make {msg: $"($dependents | str join ', ') depend on ($mod), remove those first"} }
 
         if ($m.native | is-not-empty) {
             let unlinked = unlink-run $mod
+            assert equal $unlinked.id [$mod] $"remove: asked for ($mod), the unlink reports ($unlinked.id | str join ' ')"
             if not (failures-publish $unlinked) or not ($unlinked | all { $in.ok }) {
                 error make {msg: $"($mod): the unlink failed, the module stays on and its packages stay; dot log says why"}
             }
@@ -158,6 +181,7 @@ def "main module remove" [
         let stored = option-write $mod enable false $machine
         if $machine and "system" in $m.verbs and (admin) and not $stored.system_done { system-part $"($mod).enable" }
         let declared = modules-packages ($ctx.modules | where id != $mod) $ctx.platform
+        assert ($declared.pacman | is-not-empty) "remove: the other modules declare no package, every one of this machine's would be offered"
 
         if ($declared.incomplete | is-not-empty) {
             error make {msg: $"not offering packages for removal, these modules declare none right now: ($declared.incomplete | str join ' ')"}
@@ -165,13 +189,22 @@ def "main module remove" [
 
         # installed packages on both sides, so a declared group counts as its members
         let others = packages-resolve $declared.pacman
+        # an empty answer from pacman would count what the other modules need as this one's alone
+        assert ($others | is-not-empty) "remove: none of the other modules' packages is installed"
         # its packages hook too, WSL's native rule applied, under the system layer where profile-owner reads the owners file
         let mine = with-env {DOT_LAYER: system} { modules-packages-each [$m] $ctx.platform } | first
+        assert equal $mine.id $mod $"remove: the packages of ($mine.id) read for ($mod)"
 
         if not $mine.ok { error make {msg: $"not offering packages for removal, ($mod)'s packages hook failed"} }
         let own = packages-resolve $mine.pacman
         # the same spares as the ledger's removal: dot itself, the shell and the boot chain never go
         let only = $own | where {|p| $p not-in $others and not ($p =~ $PACKAGES_DENY) }
+
+        let denied = $only | where $it =~ $PACKAGES_DENY
+        let unnamed = $only | where $it !~ $PACKAGE_NAME
+        assert ($denied | is-empty) $"remove: ($denied | str join ' ') would leave no shell, boot chain or dot"
+        # they go to root's pacman as arguments
+        assert ($unnamed | is-empty) $"remove: ($unnamed | to nuon) are no package names"
 
         if not $machine and ($only | is-not-empty) {
             print $"($mod) stays on for the system layer, its packages too; --machine turns it off machine-wide and offers them for removal"
@@ -179,6 +212,7 @@ def "main module remove" [
             print $"packages only ($mod) declares: ($only | str join ' ')"
 
             let runner = if (system-allowed) { root-runner } else { null }
+            assert ($runner in [null pkexec sudo]) $"remove: ($runner) is no way to root"
 
             if $runner == null {
                 print $"remove them as root: pacman -Rns ($only | str join ' ')"
@@ -191,6 +225,8 @@ def "main module remove" [
                 # what other modules declare stays out of -s, even when it was first pulled in as a dependency
                 if ($others | is-not-empty) { ^$runner pacman -D --asexplicit ...$others out> /dev/null }
                 ^$runner pacman -Rns ...$only
+                let gone = $others | where $it not-in (packages-resolve $declared.pacman)
+                assert ($gone | is-empty) $"remove: ($gone | str join ' ') went too, and other modules declare them"
             }
         }
 
@@ -210,14 +246,25 @@ def "main module adopt" [file: path]: nothing -> nothing {
         let found = $matches | where {|a| $a.kind not-in [remove forget] and not ($a.reason | str starts-with "no longer declared") }
             | get --optional 0
 
+        let copying = $matches | where kind not-in [remove forget] | get module | uniq
+        assert (($copying | length) <= 1) $"adopt: ($copying | str join ' and ') both copy ($target)"
         if $found == null and ($matches | is-not-empty) {
             error make {msg: $"($target) is no longer declared by ($matches.0.module), there is nothing to adopt it into; delete or keep it by hand"}
         }
 
         if $found == null { error make {msg: $"($target) is no file a module copies; dot status lists the changed ones"} }
         if $found.decl.source == null { error make {msg: $"($target) is rendered by ($found.module), adopt it by editing its template"} }
-        ^cp $target $found.decl.source
-        log-info $"($target) -> ($found.decl.source | path relative-to $REPO)"
+        let source = $found.decl.source
+        let checkout = $REPO | path expand
+        assert ($source | path expand | str starts-with $"($checkout)/") $"adopt: ($source) lies outside this checkout"
+        assert ($source | path exists) $"adopt: ($found.module) copies ($source), which is not there"
+        assert ($source != $target) $"adopt: ($target) is its own source"
+        if ($source | str starts-with $"($checkout)/configs/secrets/") and not (secret-is-plaintext $source) {
+            error make {msg: $"($source) is locked, the edit would be stored in clear: dot secrets unlock, then adopt again"}
+        }
+        ^cp $target $source
+        assert equal (open --raw $source | hash sha256) (open --raw $target | hash sha256) $"adopt: ($source) does not hold the edit"
+        log-info $"($target) -> ($source | path relative-to $REPO)"
     }
 }
 
@@ -246,9 +293,12 @@ def "main module reset" [file: path]: nothing -> nothing {
         let forced = pipeline-plan $ctx link [$row.id] true | where id == $row.id | first
         if $forced.error != null { error make {msg: $"reset ($target): ($forced.error)"} }
         let reset = $forced.actions | where target == $target | first
+        assert ($row.actions | where target == $target | length | $in == 1) $"reset: ($row.id) has more than one action on ($target)"
         if $reset.kind == drift { error make {msg: $"($target) stays drift even when forced: ($reset.reason)"} }
         let actions = $row.actions | each {|a| if $a.target == $target { $reset } else { $a } }
+        assert equal ($actions | where target != $target) ($row.actions | where target != $target) $"reset: another file of ($row.id) would change"
         let result = pipeline-apply $ctx [($row | update actions $actions | update after [])] link 1 | first
+        assert equal $result.id $row.id $"reset: applied ($result.id) for ($row.id)"
 
         if not $result.ok { error make {msg: $"reset ($target): ($result.error)"} }
         # a held module (packages missing) is recorded pending, nothing written
@@ -268,6 +318,7 @@ def "main module restore" [mod: string@module-ids]: nothing -> nothing {
 
         if $m == null or "restore" not-in $m.native { error make {msg: $"($mod) has no restore verb"} }
         let r = with-env (platform-env $ctx.platform) { modules-eval [$m] restore {$m.id: $m.cfg} [] --timeout $VERB_WORK_TIMEOUT } | first
+        assert equal $r.id $mod $"restore: asked for ($mod), ($r.id) answered"
         if not $r.ok { error make {msg: $"restore ($mod): ($r.error)"} }
     }
 }
@@ -310,13 +361,18 @@ def "main sync" [
     if $no_system { $env.DOT_SYSTEM = "skip" }
     user-locked
     let flags = (flag no-push $no_push) ++ (flag yes $yes) ++ (flag no-system $no_system) ++ (flag system $system) ++ (flag no-verify $no_verify)
+    assert ($flags | all { $in =~ '^--[a-z-]+$' }) $"sync: the re-exec would get ($flags | to nuon) as flags"
+    assert ($flags | length | $in <= 4) $"sync: ($flags | str join ' ') hold both --system and --no-system"
     log-tee sync [$nu.current-exe --no-config-file ($REPO | path join scripts dot.nu) sync ...$flags]
 
     guarded sync {
+    # the root copy has none, and nothing there may ever be committed
+    assert ($REPO | path join .git | path exists) $"sync: ($REPO) is no git checkout"
         # this process parsed the engine before the pull: a pulled generation runs its install and apply from its own
         # code, in a re-exec that skips the pull
         if ($env.DOT_SYNC_PULLED? | is-empty) {
             let before = ^git -C $REPO rev-parse HEAD | str trim
+            assert ($before =~ '^[0-9a-f]{40}$') $"sync: HEAD is ($before), a pull could not be told from none"
             sync-pull $REPO
 
             if (^git -C $REPO rev-parse HEAD | str trim) != $before {
@@ -328,6 +384,8 @@ def "main sync" [
         }
 
         let run = update-run $yes $system
+        assert equal ($run.install | describe) int $"sync: the install's exit code is ($run.install | to nuon)"
+        assert ($run.results | is-not-empty) "sync: a full run planned no module, the generation would vouch for nothing"
         pending-banner-clear
         let clean = failures-publish $run.results
         if $clean { config-banner-clear }
@@ -398,7 +456,8 @@ def "main log" [
             mut depth = 0
             mut up = $b.parent
 
-            while ($up | is-not-empty) { $depth += 1; $up = $parents | get --optional $up | default "" }
+            # a run file cut short can name a parent it never opened, never more levels than spans
+            while ($up | is-not-empty) and $depth < ($spans | length) { $depth += 1; $up = $parents | get --optional $up | default "" }
             let end = $ends | get --optional $b.span
             let indent = '' | fill --width ($depth * 2)
 
@@ -411,6 +470,7 @@ def "main log" [
     }
 
     let shown = $LOG_LEVELS | skip until { $in == $level }
+    assert ("PANIC" in $shown) $"log: at ($level) a crash would not show"
 
     let rows = $records | where {|r| $r.level in $shown and ($module == null or $r.module == $module) }
     if ($rows | is-empty) { log-note $"no records at ($level) or above(if $module == null { '' } else { $' for ($module)' })"; return }
@@ -422,6 +482,7 @@ def "main log" [
 def "main explain" [thing: string]: nothing -> nothing {
     guarded explain --read-only {
         let target = if ($thing | str contains "/") { $thing | path expand --no-symlink } else { $thing }
+        let is_path = $thing | str contains "/"
 
         # both layers' records: root's are world-readable, a file the system layer writes has its writer there
         let owners = [(state-dir) $SYSTEM_STATE] | uniq | each { module-records $in } | flatten | each {|r|
@@ -431,22 +492,24 @@ def "main explain" [thing: string]: nothing -> nothing {
         } | flatten
 
         # meta and packages hooks alike (under the system layer, as doctor reads them), plus the platform's extras
-        let declares = if ($thing | str contains "/") { [] } else {
+        let declares = if $is_path { [] } else {
             let ctx = pipeline-load $REPO user
             let each = with-env {DOT_LAYER: system} { modules-packages-each $ctx.modules $ctx.platform }
+            assert equal ($each | length) ($ctx.modules | length) "explain: a module's packages went unread, the answer could be a false no"
             let mods = $each | where {|p| $thing in ($p.pacman ++ $p.nix ++ ($p.flatpak | columns)) } | get id
             $mods ++ (if $thing in ($ctx.platform.extra_packages? | default []) { ["the platform's extra_packages"] } else { [] })
         }
 
         # meta.writes: what a step or exec writes in place, so no record holds it (a file, or a dir and all under it);
         # a ~ path is the login's
-        let writers = if not ($thing | str contains "/") { [] } else {
+        let writers = if not $is_path { [] } else {
             modules-discover $REPO [] | where {|m|
                 $m.meta.writes? | default [] | path expand --no-symlink
                 | any {|w| $target == $w or ($target | str starts-with $"($w)/") }
             } | get id
         }
 
+        assert (($declares | is-empty) or ($writers | is-empty)) $"explain: ($thing) counts as a package and as a path"
         if ($owners | is-empty) and ($declares | is-empty) and ($writers | is-empty) {
             error make {msg: $"no module wrote or declares ($thing)"}
         }
@@ -463,6 +526,9 @@ def "main explain" [thing: string]: nothing -> nothing {
 }
 
 def gate-report [what: string, findings: list<string>, notes: list<string>]: nothing -> nothing {
+    assert ($what | is-not-empty) "gate-report: no gate named"
+    assert ($findings | all { str trim | is-not-empty }) $"gate-report: ($what) failed on a blank finding"
+    assert ($notes | all { str trim | is-not-empty }) $"gate-report: ($what) left a blank note"
     $notes | each { print $"dot test: ($in)" } | ignore
 
     if ($findings | is-not-empty) {
@@ -485,6 +551,7 @@ def "main test lint" []: nothing -> nothing {
 # every formatter and linter, verified (the sync gate), plus palette.nu against Palette.js
 def "main test check" []: nothing -> nothing {
     let gates = [{|| gate-tools false } {|| gate-palette }] | par-each --keep-order {|gate| do $gate }
+    assert equal ($gates | length) 2 "test check: a gate gave no answer"
     gate-report check ($gates.findings | flatten) ($gates.notes | flatten)
 }
 
@@ -520,18 +587,27 @@ def "main test run" [
     --scenario: string@vm-scenario-names = "home"  # comma list of scenarios and presets (scripts/lib/vm/scenarios.nuon), or all
     --dry-run  # print each run's answers, network and snapshot edits, boot nothing
 ]: nothing -> nothing {
+    assert ($VM_NAME =~ '^[a-z0-9-]+$') $"test run: ($VM_NAME) names a libvirt domain and a dir"
     guarded test {
         if not $dry_run {
             let problems = gate-lint | get findings
             if ($problems | is-not-empty) { error make {msg: ($problems | str join "\n")} }
         }
 
+        assert ($USER =~ '^[a-z_][a-z0-9_-]*$') $"test run: the guest's login ($USER) is none useradd takes"
+        assert ("home" in (vm-scenario-names)) "test run: the default scenario is not in scenarios.nuon"
         vm-test $name $iso $scenario $platform $profile ($user | default $USER) $master $dry_run
     }
 }
 
 # screenshot of the test vm to $XDG_CACHE_HOME/vm-test/<name>/screen.png
-def "main test shot" [--name: string = $VM_NAME]: nothing -> nothing { guarded test { print (screenshot $name) } }
+def "main test shot" [--name: string = $VM_NAME]: nothing -> nothing {
+    guarded test {
+        let shot = screenshot $name
+        assert ($shot | path exists) $"test shot: no ($shot), yet nothing failed"
+        print $shot
+    }
+}
 
 # delete the test vm and its disk
 def "main test destroy" [--name: string = $VM_NAME]: nothing -> nothing { guarded test { vm-destroy $name } }
@@ -557,6 +633,7 @@ def "main secrets audit drilled" []: nothing -> nothing { guarded audit { audit-
 
 # plumbing for scripts, units and completion; dot internal --help
 def --wrapped "main internal" [...args]: nothing -> nothing {
+    assert ($INTERNAL | path exists) $"internal: no ($INTERNAL)"
     if ($args | get --optional 0) in [complete completions] {
         $env.DOT_COMMANDS = command-table | to nuon
     }
@@ -567,6 +644,10 @@ def --wrapped "main internal" [...args]: nothing -> nothing {
 let words = argv-words
 if ($words | is-not-empty) and $words.0 not-in $COMMANDS_OPEN {
     let table = command-table
+    let undescribed = $table | where description == "" | get name
+    assert ($undescribed | is-empty) $"dot: ($undescribed | str join ' ') say not what they do, the help would list them blank"
+    let unknown = $COMMANDS_OPEN ++ $COMMANDS_PIPELINE | where $it not-in $table.name
+    assert ($unknown | is-empty) $"dot: ($unknown | str join ' ') are no commands of this file"
     let misuse = words-misuse $table $words $COMMANDS_OPEN
 
     if $misuse != null { die --misuse $misuse }

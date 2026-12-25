@@ -8,10 +8,15 @@ local function octo_org()
 end
 
 local function octo_org_search(filters)
+    assert(not filters:find("org:", 1, true), "octo_org_search: adds the org itself, given " .. filters)
+    assert(filters == vim.trim(filters), "octo_org_search: joins the filters with a space itself")
+    assert(filters == "" or filters:find("%w:%w"), "octo_org_search: plain words search titles, given " .. filters)
     return function()
         local org = octo_org()
         if org then
-            require("octo.utils").create_base_search_command({ query = "org:" .. org .. " " .. filters })
+            local search = require("octo.utils").create_base_search_command
+            assert(search, "octo_org_search: octo has no create_base_search_command")
+            search({ query = "org:" .. org .. " " .. filters })
         end
     end
 end

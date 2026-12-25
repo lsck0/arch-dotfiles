@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
 const SCRIPTS = path self | path expand | path dirname
 use ($SCRIPTS | path join lib log.nu) [log-warn]
 use ($SCRIPTS | path join lib state.nu) [files-under]
@@ -13,16 +14,20 @@ const PUBLIC_DIR = $REPO | path join wallpapers
 const BOUGHT = "sync/wallpapers"
 const IMAGE_SUFFIXES = [jpg jpeg png webp]
 const FINGERPRINT_SIZE = "32x18!"
+const FINGERPRINT_LENGTH = 32 * 18
 const MATCH_DISTANCE_MAX = 12
 const LETTERBOX_FUZZ = "6.3%"
 const THUMBNAIL_SIZE = "1024x1024>"
 const SLUG_HASH_LENGTH = 12
 
 def fingerprint-of [file: path]: nothing -> list<int> {
-    (^magick $"($file)[0]" -grayscale Rec601Luma -thumbnail $THUMBNAIL_SIZE
+    let luma = (^magick $"($file)[0]" -grayscale Rec601Luma -thumbnail $THUMBNAIL_SIZE
         -bordercolor black -border 1 -fuzz $LETTERBOX_FUZZ -trim +repage
         -filter Lanczos -resize $FINGERPRINT_SIZE -depth 8 gray:-)
-    | into binary | chunks 1 | each { into int }
+        | into binary | chunks 1 | each { into int }
+    # a zip with a shorter one would compare only what is there
+    if ($luma | length) != $FINGERPRINT_LENGTH { error make {msg: $"($file) is no readable image"} }
+    $luma
 }
 
 def is-image [file: path]: nothing -> bool {
@@ -31,6 +36,7 @@ def is-image [file: path]: nothing -> bool {
 
 # Import high-res wallpapers (files, dirs, zips) into ~/sync/wallpapers/, shadowing matching low-res ones.
 def main [...sources: path]: nothing -> nothing {
+    assert ($BOUGHT not-in $PUBLIC_DIR) $"wallpaper-import: bought art would land in the public ($PUBLIC_DIR)"
     if ($sources | is-empty) { die --misuse "no source given: wallpaper-import.nu <file|dir|zip>..." }
 
     $env.LOG_TAG = "wallpaper-import"
@@ -84,6 +90,8 @@ def main [...sources: path]: nothing -> nothing {
             error make {msg: $"($clashes.0.image | str join ' and ') all map to ~/sync/wallpapers/($clashes.0.0.target)"}
         }
 
+        assert ($imports | all { is-image $in.target }) "wallpaper-import: a target no theme would find as an image"
+        assert ($imports | all { ($in.target | path basename) == $in.target }) $"wallpaper-import: a target outside ($bought)"
         mkdir $bought
 
         for i in $imports {

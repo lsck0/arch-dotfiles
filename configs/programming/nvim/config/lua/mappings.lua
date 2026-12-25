@@ -19,6 +19,7 @@ if vim.g.neovide then
 
     -- every mode, a terminal's too: a zoom key that waits for normal mode reads as broken
     local function map(keys, desc, action)
+        assert(type(action) == "function", "mappings: the zoom acts in every mode, a key sequence would be typed")
         for _, lhs in ipairs(keys) do
             vim.keymap.set({ "n", "x", "s", "i", "c", "t" }, lhs, action, { desc = desc })
         end
@@ -59,6 +60,7 @@ vim.api.nvim_create_user_command("Bdelete", function(o)
     local bufs = vim.tbl_map(function(arg)
         return tonumber(arg) or vim.fn.bufnr(arg)
     end, o.fargs)
+    assert(#bufs == #o.fargs, ("Bdelete: %d buffers for %d arguments"):format(#bufs, #o.fargs))
 
     if vim.tbl_contains(bufs, -1) then
         return vim.notify("Bdelete: no matching buffer for " .. o.args, vim.log.levels.ERROR)
@@ -85,18 +87,25 @@ end
 
 for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     vim.keymap.set("n", "<C-" .. key .. ">", function()
-        require("smart-splits")["resize_" .. dir]()
+        local resize = require("smart-splits")["resize_" .. dir]
+        assert(resize, "mappings: smart-splits resizes no " .. dir)
+        resize()
     end, { desc = "Resize split " .. dir })
 
     -- tmux's pane keys: past the last split they move on to the next tmux pane
     vim.keymap.set({ "n", "t" }, "<M-" .. key:upper() .. ">", function()
-        require("smart-splits")["move_cursor_" .. dir]()
+        local move = require("smart-splits")["move_cursor_" .. dir]
+        assert(move, "mappings: smart-splits moves no " .. dir)
+        move()
     end, { desc = "Move to split " .. dir })
 end
 
 vim.keymap.set("n", "<leader>w", "<cmd>WinShift<CR>", { desc = "Move window (WinShift)" })
 
 local function quickfix_cycle(step, wrap)
+    assert(vim.fn.exists(":" .. step) == 2, "quickfix_cycle: no command " .. step)
+    assert(vim.fn.exists(":" .. wrap) == 2, "quickfix_cycle: no command " .. wrap)
+    assert((step == "cnext") == (wrap == "cfirst"), "quickfix_cycle: " .. step .. " does not wrap to " .. wrap)
     if vim.fn.getqflist({ size = 0 }).size == 0 then
         return vim.notify("quickfix list is empty")
     end
@@ -106,11 +115,14 @@ local function quickfix_cycle(step, wrap)
 end
 
 local function trouble_cycle(step, wrap)
+    local actions = require("trouble.config.actions")
+    assert(actions[step], "trouble_cycle: trouble has no action " .. step)
+    assert(actions[wrap], "trouble_cycle: trouble has no action " .. wrap)
+    assert((step == "next") == (wrap == "first"), "trouble_cycle: " .. step .. " does not wrap to " .. wrap)
     local view = require("trouble").open({ refresh = false })
     if not view then
         return
     end
-    local actions = require("trouble.config.actions")
     view:action(function(self, ctx)
         local row = vim.api.nvim_win_get_cursor(self.win.win)[1]
         actions[step](self, ctx)
@@ -133,7 +145,9 @@ end
 
 local function tb(fn, args)
     return function()
-        require("telescope.builtin")[fn](args)
+        local picker = require("telescope.builtin")[fn]
+        assert(picker, "mappings: telescope has no picker " .. fn)
+        picker(args)
     end
 end
 
@@ -185,6 +199,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
     callback = function(ev)
         pcall(vim.lsp.inlay_hint.enable, true, { bufnr = ev.buf })
         local function map(lhs, rhs, desc)
+            assert(rhs, "mappings: nvim's lsp has nothing for " .. lhs)
             vim.keymap.set("n", lhs, rhs, { buffer = ev.buf, desc = desc })
         end
         map("<leader>ld", vim.lsp.buf.definition, "Go to definition")
@@ -199,6 +214,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 })
 
 local function toggle_venn()
+    assert(vim.fn.exists(":VBox") == 2, "toggle_venn: no VBox to draw with")
     local boxes = { Down = "j", Up = "k", Right = "l", Left = "h" }
     if not vim.b.venn_enabled then
         vim.b.venn_enabled = true
@@ -207,6 +223,7 @@ local function toggle_venn()
             vim.keymap.set("n", "<S-" .. arrow .. ">", "<C-v>" .. motion .. ":VBox<CR>", { buffer = 0 })
         end
         vim.keymap.set("v", "f", ":VBox<CR>", { buffer = 0 })
+        assert(vim.wo.virtualedit == "all", "toggle_venn: a box needs the cursor past the line's end")
     else
         vim.cmd("setlocal ve=")
         for arrow in pairs(boxes) do
@@ -236,7 +253,9 @@ vim.keymap.set(
 
 local function dap(fn)
     return function()
-        require("dap")[fn]()
+        local action = require("dap")[fn]
+        assert(action, "mappings: dap has no " .. fn)
+        action()
     end
 end
 
@@ -265,13 +284,18 @@ vim.keymap.set("n", "<leader>gy", "<cmd>lua Snacks.gitbrowse()<CR>", { desc = "O
 
 local function gitsigns(fn, args)
     return function()
-        require("gitsigns")[fn](args)
+        local action = require("gitsigns")[fn]
+        assert(action, "mappings: gitsigns has no " .. fn)
+        action(args)
     end
 end
 
 local function gitsigns_range(fn)
     return function()
-        require("gitsigns")[fn]({ vim.fn.line("."), vim.fn.line("v") })
+        local action = require("gitsigns")[fn]
+        assert(action, "mappings: gitsigns has no " .. fn)
+        assert(vim.fn.mode():find("^[vV\22]"), "mappings: outside visual mode the range is one line, for " .. fn)
+        action({ vim.fn.line("."), vim.fn.line("v") })
     end
 end
 
@@ -323,7 +347,9 @@ vim.keymap.set("n", "<leader>tl", "<cmd>Trouble lsp toggle<CR>", { desc = "Troub
 vim.keymap.set("n", "m", "<cmd>belowright Compile<CR>", { desc = "Compile (compile-mode)" })
 
 local function term(cmd)
+    assert(cmd:match("^%l"), "term: starts with a program, not " .. cmd)
     vim.cmd("botright 20split | terminal " .. cmd)
+    assert(vim.bo.buftype == "terminal", "term: the split shows no terminal")
     vim.cmd("startinsert")
 end
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
+
 const USAGE = "usage: desktop-run [options] -- <command...>"
 const EXIT_USAGE = 2
 const EXIT_INTERRUPTED = 130
@@ -10,6 +12,7 @@ const PREFIX_WORDS = [sudo env]
 const ENV_ASSIGNMENT = '^[A-Za-z_][A-Za-z0-9_]*='
 
 def --wrapped zenity-ask [...args: string]: nothing -> any {
+    assert ($args | any { str starts-with "--title=" }) "desktop-run: a dialog that names no program"
     let out = ^zenity ...$args | complete
     if $out.exit_code != 0 { null } else { $out.stdout | str trim --right --char "\n" }
 }
@@ -19,6 +22,7 @@ def picked [pick: string, title: string]: nothing -> any {
         file => (zenity-ask --file-selection $"--title=($title): open")
         files => (zenity-ask --file-selection --multiple "--separator=\n" $"--title=($title): open")
         dir => (zenity-ask --file-selection --directory $"--title=($title): folder")
+        _ => { error make {msg: $"desktop-run: no picker for ($pick)"} }
     }
     if $answer == null { null } else { $answer | lines }
 }
@@ -33,6 +37,7 @@ def asked [prompt: string, title: string]: nothing -> any {
 }
 
 def open-when-up [url: string]: nothing -> nothing {
+    assert ($url =~ '^https?://') $"desktop-run: curl cannot probe ($url)"
     job spawn {
         for _ in 1..$OPEN_TRIES {
             if (^curl -fso /dev/null --max-time 1 $url | complete).exit_code == 0 {
@@ -63,9 +68,17 @@ def main [
         exit $EXIT_USAGE
     }
 
+    assert (not $in_dir or $cd == null) $"desktop-run: --in-dir would drop --cd ($cd)"
+    assert (not $hold or not $notify) "desktop-run: --hold keeps a terminal open, --notify is for an entry without one"
+    assert ($group == null or $command.0 != sudo) $"desktop-run: --group ($group) decides on sudo, the command brings its own"
+    # run-external takes a program first: an assignment goes through env
+    assert ($command.0 !~ $ENV_ASSIGNMENT) $"desktop-run: ($command.0) in front of the program"
+
     let pick = if $file { "file" } else if $files { "files" } else if $dir { "dir" }
     let title = $command | skip while {|c| $c in $PREFIX_WORDS or $c =~ $ENV_ASSIGNMENT } | get --optional 0 | default $command.0
         | path basename
+    assert ($pick == null or $ask == null) $"desktop-run: --($pick) would drop --ask ($ask)"
+    assert ($title not-in ["" "." "/"]) $"desktop-run: no program name in ($command.0)"
     let extra = if $pick != null { picked $pick $title } else if $ask != null { asked $ask $title } else { [] }
 
     if $extra == null { return }
@@ -80,6 +93,7 @@ def main [
 
     if $open != null { open-when-up $open }
 
+    assert ($group != "") "desktop-run: --group without a name asks for sudo every time"
     let sudo = $group != null and $group not-in (^id -nG | complete | get stdout | str trim | split row " ")
     let command = (if $sudo { [sudo] } else { [] }) ++ $command ++ $extra
 

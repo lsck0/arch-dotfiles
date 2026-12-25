@@ -19,11 +19,14 @@ BarIndicator {
   property bool again: false
 
   function refresh() {
+    console.assert(!again || reader.running, "refresh: a second read is due and none runs")
+    console.assert(reader.command.includes(root.unit), "refresh: reads another unit", reader.command)
     if (reader.running) again = true
     else reader.running = true
   }
 
   function apply(text) {
+    console.assert(typeof text === "string", "apply: takes the output's text, not", text)
     var fields = {}
 
     for (const line of text.split("\n")) {
@@ -35,6 +38,7 @@ BarIndicator {
     active = fields.ActiveState === "active"
     file = active ? (fields.Description || "") : ""
     startedSec = Number(String(fields.ActiveEnterTimestamp || "").replace("@", "")) || 0
+    console.assert(active || file === "", "apply: names a file no recording writes", file)
   }
 
   text: "\u{f044a}"
@@ -71,6 +75,11 @@ BarIndicator {
 
   Connections {
     target: ToggleEvents
-    function onChanged(script) { if (script === root.script) root.refresh() }
+    function onChanged(script) {
+      console.assert(typeof script === "string", "onChanged: takes a script's file name, not", script)
+      console.assert(root.recordPath.endsWith("/" + root.script),
+        "onChanged: listens for one script and runs another", root.recordPath)
+      if (script === root.script) root.refresh()
+    }
   }
 }

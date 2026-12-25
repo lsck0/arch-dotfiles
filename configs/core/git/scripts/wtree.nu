@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib proc.nu) [succeeds]
+use std/assert
 
 const WORKTREES_DIR = "worktrees"
 const BARE_DIR = ".bare"
@@ -10,20 +11,26 @@ def hold []: nothing -> nothing {
 }
 
 def worktrees-parse []: string -> table {
-    $in | split row "\n\n" | where ($it | str trim) != "" | each {|block|
+    let trees = $in | split row "\n\n" | where ($it | str trim) != "" | each {|block|
         let lines = $block | lines
         let field = {|key|
             $lines | where $it starts-with $"($key) " | each { str substring (($key | str length) + 1).. }
         }
         {path: (do $field worktree | first), branch: (do $field branch | get --optional 0), bare: ("bare" in $lines)}
     }
+    assert ($trees | is-not-empty) "wtree: git lists the main worktree in every repo"
+    assert ($trees | skip 1 | all { not $in.bare }) "wtree: only git's first entry is ever bare"
+    $trees
 }
 
 def parent-shared [linked: table]: nothing -> any {
+    assert ($linked.path | all { str starts-with "/" }) "wtree: a worktree path that is not absolute"
     if ($linked | is-empty) { return null }
     let counts = $linked.path | path dirname | uniq --count
     let max = $counts.count | math max
-    $counts | where count == $max | sort-by { $in.value | str length } | first | get value
+    let parent = $counts | where count == $max | sort-by { $in.value | str length } | first | get value
+    assert ($parent in ($linked.path | path dirname)) $"wtree: no worktree lies in ($parent)"
+    $parent
 }
 
 # Pick or create a branch's worktree with fzf; a new one goes where nvim's lua/lib/worktree.lua puts it.
@@ -38,6 +45,7 @@ def main []: nothing -> nothing {
 
     let trees = $listed.stdout | worktrees-parse
     let main = $trees.0
+    assert ($trees.path | uniq --repeated | is-empty) "wtree: git listed a worktree twice"
     let root = if ($main.path | path basename) == $BARE_DIR { $main.path | path dirname } else { $main.path }
     let repo = $root | path basename
 
@@ -47,6 +55,7 @@ def main []: nothing -> nothing {
         | get stdout | lines
 
     if ($picked | is-empty) or ($picked | last) == "" { return }
+    assert (($picked | length) <= 2) "wtree: fzf prints the query and one selection, the last is the pick"
     let branch = $picked | last
 
     let existing = $trees | where branch == $"refs/heads/($branch)" | get --optional 0.path
@@ -85,7 +94,10 @@ def main []: nothing -> nothing {
         $worktree
     }
 
-    let label = $"($repo)-($branch | str replace --all '/' '-')"
+    assert ($worktree != "") $"wtree: no directory for ($branch)"
+    # in a target tmux reads a colon and a dot as the window and pane after the session, and would miss it
+    let label = $"($repo)-($branch)" | str replace --all "/" "-" | str replace --all --regex '[.:]' "_"
+    assert ($label !~ '[/.:]') $"wtree: ($label) is no session name"
 
     if ($env.HERDR_SESSION? | default "") + ($env.HERDR_ENV? | default "") != "" {
         ^herdr-open $worktree $label

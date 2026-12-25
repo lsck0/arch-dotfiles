@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../base/nftables/mod.nu [devtools-guard]
 use ../../core/wallust/scripts/editor.nu [editor-roles]
 use ../../core/wallust/scripts/palette.nu [palette-rgb]
@@ -23,33 +24,51 @@ const PREFS_SCRIPT = $HERE | path join scripts mcp-prefs.py
 const THEME_SCRIPT = $HERE | path join scripts theme.py
 const OPENAL_NOISE = "[ALSOFT]"
 # the comfy_generate extension: the Generate sidebar over llm/comfyui's comfy-gen
-const GENERATE = "comfy_generate"
-const GENERATE_ADDON = "bl_ext.user_default.comfy_generate"
+export const GENERATE = "comfy_generate"
+export const GENERATE_ADDON = "bl_ext.user_default.comfy_generate"
 
 def src []: nothing -> path { xdg cache blender-mcp src }
 
 def addon-src []: nothing -> path { src | path join addon blender_mcp_addon }
 
 def pin []: nothing -> string {
+    assert ($MCP_URL | str starts-with "https://") $"blender: the add-on's code would come unencrypted from ($MCP_URL)"
+    assert ($MCP_COMMIT =~ '^[0-9a-f]{40}$') $"blender: ($MCP_COMMIT) is no full commit, a tag of that name could move"
+    let loose = open --raw $CONSTRAINTS | lines | where $it !~ '^(#.*|[A-Za-z0-9._-]+==\S+( ;.*)?|)$'
+    assert ($loose | is-empty) $"blender: constraints.txt leaves ($loose | str join ', ') open"
     $"($MCP_COMMIT) (open --raw $CONSTRAINTS | hash sha256) ($INSTALL_FLAGS | str join ' ')"
 }
 
 # blender keeps extensions and prefs per major.minor, so a new one starts without the add-ons
-def user-version []: nothing -> string { package-version blender | default "" | split row "." | first 2 | str join "." }
+def user-version []: nothing -> string {
+    let version = package-version blender | default "" | split row "." | first 2 | str join "."
+    assert ($version =~ '^(\d+\.\d+)?$') $"blender: ($version) names no user dir"
+    $version
+}
 
 # the prefs script writes MCP_HOST and MCP_PORT, so these four and the user dir's version are the whole input
 def addon-pin []: nothing -> string {
+    # devtools-guard covers the port on loopback only
+    assert ($MCP_HOST == "127.0.0.1") $"blender: the bridge would run python from the network, on ($MCP_HOST)"
+    assert ($MCP_PORT in 1024..32767) $"blender: ($MCP_PORT) needs root or may be another connection's own port"
     $"($MCP_COMMIT) (open --raw $PREFS_SCRIPT | hash sha256) ($MCP_HOST):($MCP_PORT) (user-version)"
 }
 
 # the extension's files and the user dir's version are the whole input
 def generate-pin []: nothing -> string {
-    glob ($HERE | path join config $GENERATE "*") | where ($it | path type) == file | sort | each { open --raw $in | hash sha256 }
+    let files = glob ($HERE | path join config $GENERATE "*") | where ($it | path type) == file | sort
+    let names = $files | path basename
+    assert ("blender_manifest.toml" in $names) $"blender: ($GENERATE) has no manifest, blender builds no extension from it"
+    assert ("__init__.py" in $names) $"blender: ($GENERATE) has no code"
+    $files | each { open --raw $in | hash sha256 }
     | append (user-version) | str join " "
 }
 
 export def link [cfg: record] {
     if (which blender uv | length) < 2 { return [] }
+    assert ("--managed-python" in $INSTALL_FLAGS) "blender: apparmor lets blender-mcp start no python of /usr/bin"
+    assert ("--compile-bytecode" in $INSTALL_FLAGS) "blender: the venv is read-only to blender-mcp, each start would compile anew"
+    assert ($GENERATE_ADDON == $"bl_ext.user_default.($GENERATE)") $"blender: ($GENERATE_ADDON) is not where ($GENERATE) is installed"
     [
         (fetch-git $MCP_URL $MCP_COMMIT (src))
         (exec server-install [uv tool install -q --force ...$INSTALL_FLAGS --constraints $CONSTRAINTS $MCP_PACKAGE]
@@ -76,7 +95,15 @@ export def system [cfg: record] {
     devtools-guard blender $MCP_PORT
 }
 
-def blender-run [args: list<string>]: nothing -> nothing {
+export def blender-run [args: list<string>]: nothing -> nothing {
+    if ($args | any { $in in [--python --python-expr] }) {
+        let code = $args | enumerate | where item == "--python-exit-code" | get --optional 0.index
+        let script = $args | enumerate | where item in [--python --python-expr] | get 0.index
+        assert ($code != null) "blender-run: blender exits 0 when its script fails"
+        # blender takes its arguments in order
+        assert ($code < $script) "blender-run: the exit code is set after the script it is for"
+    }
+    assert ($args.0 in [-b -c]) $"blender-run: without -b or -c a window opens, got ($args | first 3 | str join ' ')"
     let run = ^blender ...$args | complete
     # blender -c reports its errors on stdout, while stderr carries openal's complaints about a missing sound server
     let said = $"($run.stdout)\n($run.stderr)" | lines | where {|l| ($l | str trim | is-not-empty) and not ($l | str starts-with $OPENAL_NOISE) }
@@ -85,11 +112,17 @@ def blender-run [args: list<string>]: nothing -> nothing {
 
 # Builds an extension from its source tree and installs it into the user_default repository, unless the same tree is in.
 def extension-install [source: path, id: string]: nothing -> nothing {
+    assert ($id =~ '^[a-z][a-z0-9_]*$') $"extension-install: ($id) is no extension id"
+    let manifest = $source | path join blender_manifest.toml
+    if not ($manifest | path exists) { error make {msg: $"blender: no extension in ($source)"} }
+    let named = open $manifest | get --optional id
+    if $named != $id { error make {msg: $"blender: ($source) builds the extension ($named), not ($id)"} }
     let query = 'import bpy; print("EXT=" + bpy.utils.user_resource("EXTENSIONS"))'
     let probe = ^blender -b --factory-startup --python-expr $query | complete
     let extensions = $probe.stdout | lines | parse "EXT={dir}" | get --optional 0.dir
 
     if $extensions == null { error make {msg: "blender: no user extensions dir"} }
+    assert ($extensions | str starts-with "/") $"blender: ($extensions) depends on the directory this runs in"
     let installed = $extensions | path join user_default $id
     if (^diff -rq -x __pycache__ -x '.*' $source $installed | complete).exit_code == 0 { return }
 
@@ -97,10 +130,12 @@ def extension-install [source: path, id: string]: nothing -> nothing {
         let zip = $tmp | path join $"($id).zip"
         blender-run [-c extension build --source-dir $source --output-filepath $zip]
         blender-run [-c extension install-file -r user_default $zip]
+        if not ($installed | path exists) { error make {msg: $"blender: installed ($id), but ($installed) is not there"} }
     }
 }
 
 export def addon-install []: nothing -> nothing {
+    assert ($PREFS_SCRIPT | path exists) $"blender: no ($PREFS_SCRIPT), the add-on would keep its own host and port"
     extension-install (addon-src) mcp
     with-env {BLENDER_MCP_HOST: $MCP_HOST, BLENDER_MCP_PORT: ($MCP_PORT | into string)} {
         blender-run [-b --python-exit-code 1 --python $PREFS_SCRIPT]
@@ -108,6 +143,7 @@ export def addon-install []: nothing -> nothing {
 }
 
 export def generate-install []: nothing -> nothing {
+    assert ("'" not-in $GENERATE_ADDON) $"blender: ($GENERATE_ADDON) ends the python string it is put in"
     extension-install ($HERE | path join config $GENERATE) $GENERATE
 
     let enable = (
@@ -127,6 +163,9 @@ export def theme [cfg: record, wallpaper: string] {
     if $p == null or not (command-exists blender) { return [] }
 
     let roles = $p | editor-roles $p.bg
+    assert (($roles.light | describe) == bool) $"blender: light is ($roles.light), theme.py would take any text for a light palette"
+    assert ([$roles.info $roles.fg] | all { $in != $roles.bg }) $"blender: text or accent is the background ($roles.bg)"
+    assert ($roles.accent_text != $roles.info) $"blender: a selection hides its text, both ($roles.info)"
     let palette = {light: $roles.light, bg: $roles.bg, fg: $roles.fg, accent: $roles.info, accent_text: $roles.accent_text}
     | to json --raw
 
@@ -134,5 +173,7 @@ export def theme [cfg: record, wallpaper: string] {
 }
 
 export def theme-install [palette: string]: nothing -> nothing {
+    let missing = [light bg fg accent accent_text] | where $it not-in ($palette | from json)
+    assert ($missing | is-empty) $"blender: the palette for theme.py lacks ($missing | str join ', ')"
     with-env {BLENDER_THEME_PALETTE: $palette} { blender-run [-b --python-exit-code 1 --python $THEME_SCRIPT] }
 }

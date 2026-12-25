@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const REPO = path self | path expand | path dirname --num-levels 5
+use std/assert
 use ($REPO | path join platforms homelab.nu) [HOMELAB]
 use ($REPO | path join scripts lib state.nu) [xdg]
 
@@ -12,12 +13,16 @@ const PROBE = "/api/org"
 const PROBE_TIMEOUT_S = 10
 
 def fail [msg: string]: nothing -> nothing {
+    assert ($msg !~ 'glsa_') "grafana-mcp: the message carries a token"
     print --stderr $"grafana-mcp: ($msg)"
     exit 1
 }
 
 # Refuses an empty or rejected token before mcp-grafana starts, so a dead one fails here instead of on every call.
 def token-check [url: string, file: path]: nothing -> nothing {
+    assert ($url | str starts-with "https://") $"grafana-mcp: the token would go unencrypted to ($url)"
+    # the probe's path is appended as it is
+    assert (not ($url | str ends-with "/")) $"grafana-mcp: ($url) ends in a slash, every probe would miss"
     let token = try { open --raw $file | decode utf-8 | str trim } catch { "" }
     if $token == "" { fail $"($file) is missing or empty: is ($HOMELAB.nas.tokens) mounted \(mnt-labtokens.automount\)?" }
 
@@ -37,6 +42,9 @@ def token-check [url: string, file: path]: nothing -> nothing {
 def --wrapped main [...args]: nothing -> nothing {
     let url = $HOMELAB.monitoring.grafana
     let file = $TOKEN_MOUNT | path join $TOKEN_NAME
+    assert ($PROBE_TIMEOUT_S > 0) "grafana-mcp: curl reads a timeout of 0 as none"
+    assert ($HOMELAB.nas.tokens | is-not-empty) "grafana-mcp: the lab shares no tokens, dot registers this server only where it does"
+    assert ($file | path basename | str starts-with grafana-) $"grafana-mcp: ($file) is another service's token"
 
     token-check $url $file
 

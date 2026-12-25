@@ -21,10 +21,12 @@ Singleton {
   readonly property bool conflict: edited && disk !== base
 
   function edit(value) {
+    console.assert(typeof value === "string", "edit: the buffer takes text, not", typeof value)
     if (value === root.text) return
     root.text = value
     root.edited = true
     saveTimer.restart()
+    console.assert(saveTimer.running, "edit: an edit waits for no save")
   }
 
   function save() {
@@ -37,16 +39,21 @@ Singleton {
       return
     }
 
+    console.assert(root.edited, "save: about to write a buffer nobody edited")
+    console.assert(root.text !== root.disk, "save: about to write what the disk holds")
     if (root.conflict) return
     root.write()
   }
 
   function write() {
+    console.assert(root.loaded, "write: writes before the first load")
     saveTimer.stop()
+    console.assert(root.text !== root.disk || root.edited, "write: nothing to write")
     root.baseBeforeWrite = root.disk
     root.disk = root.text
     root.base = root.text
     root.edited = false
+    console.assert(!root.conflict, "write: a written buffer is still in conflict")
     file.setText(root.text)
   }
 
@@ -55,6 +62,9 @@ Singleton {
     root.save()
     if (!root.conflict) return
     var copy = Paths.notes.replace(/\.md$/, "") + ".conflict-" + Qt.formatDateTime(new Date(), "yyyyMMdd-HHmmss") + ".md"
+    console.assert(copy !== Paths.notes, "flush: the conflict copy would overwrite the notes", copy)
+    console.assert(copy.startsWith(Paths.home + "/"), "flush: the conflict copy leaves home", copy)
+    console.assert(root.edited, "flush: a conflict without an edit")
     aside.path = copy
     aside.setText(root.text)
   }
@@ -66,6 +76,7 @@ Singleton {
     root.edited = false
     root.base = root.disk
     root.text = root.disk
+    console.assert(!root.conflict, "takeDisk: the disk text conflicts with itself")
   }
 
   function conflictKey(key, modifiers) {
@@ -73,21 +84,27 @@ Singleton {
     if (key === Qt.Key_S) root.write()
     else if (key === Qt.Key_R) root.takeDisk()
     else return false
+    console.assert(!root.conflict, "conflictKey: an answered conflict is still open, key", key)
     return true
   }
 
   // an editor bound to the buffer takes a change made elsewhere, keeping its cursor
   function syncInto(editor) {
+    console.assert(!!editor, "syncInto: no editor")
     if (editor.text === root.text) return
     var cursor = editor.cursorPosition
     editor.text = root.text
     editor.cursorPosition = Math.min(cursor, editor.length)
+    console.assert(editor.cursorPosition <= editor.length,
+      "syncInto: the cursor lies past the text", editor.cursorPosition)
   }
 
   function loadDisk(value) {
+    console.assert(typeof value === "string", "loadDisk: the disk holds text, not", typeof value)
     root.disk = value
     root.loaded = true
     if (!root.edited) root.takeDisk()
+    console.assert(root.edited || root.text === value, "loadDisk: an unedited buffer missed the change")
   }
 
   WatchedFile {

@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {
     inputs: [/etc/vconsole.conf /etc/X11/xorg.conf.d/00-keyboard.conf /etc/localtime]
@@ -66,24 +67,33 @@ const FORMAT_CATEGORIES = [LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMEN
 # The xkb layout, variant and options localectl last set for X11 and the compositor; empty while it never ran.
 def x11-keyboard []: nothing -> list<string> {
     let conf = if ($X11_KEYBOARD | path exists) { open --raw $X11_KEYBOARD } else { "" }
-    [XkbLayout XkbVariant XkbOptions] | each {|key| $conf | parse --regex ('"' + $key + '"\s+"(?<v>[^"]*)"') | get --optional 0.v | default "" }
+    let set = [XkbLayout XkbVariant XkbOptions] | each {|key|
+        $conf | parse --regex ('"' + $key + '"\s+"(?<v>[^"]*)"') | get --optional 0.v | default ""
+    }
+    assert (($set | length) == 3) "x11-keyboard: system compares layout, variant and options by place"
+    $set
 }
 
 # The console keymap kbd-model-map pairs with an xkb layout and variant: current when it does, else its first, or null.
 export def console-keymap [layout: string, variant: string, current: string, map: string]: nothing -> any {
+    assert ($layout != "") "console-keymap: no layout to look up"
     # not localectl's conversion: it weighs the model and turns us into us-acentos, with dead ' and " keys
     let want = {layout: ($layout | split row "," | first), variant: ($variant | split row "," | first | default --empty "-")}
     let rows = $map | lines | where not ($it =~ '^\s*(#|$)') | parse --regex '^(?<console>\S+)\s+(?<layout>\S+)\s+\S+\s+(?<variant>\S+)'
     | where layout == $want.layout and variant == $want.variant | get console
 
-    if $current in $rows { $current } else { $rows | get --optional 0 }
+    let chosen = if $current in $rows { $current } else { $rows | get --optional 0 }
+    assert ($chosen == null or $chosen =~ '^\S+$') $"console-keymap: localectl takes one name, not ($chosen)"
+    $chosen
 }
 
 def zone-country []: nothing -> any {
     let zone = try { ^readlink /etc/localtime | str replace --regex '^.*zoneinfo/' '' } catch { return null }
     if not ($ZONES | path exists) { return null }
-    open --raw $ZONES | lines | where not ($it | str starts-with "#") | split column "\t" codes coord zone
+    let country = open --raw $ZONES | lines | where not ($it | str starts-with "#") | split column "\t" codes coord zone
     | where zone == $zone | get --optional 0.codes | default "" | split row "," | get --optional 0
+    assert ($country in [null ""] or $country =~ '^[A-Z]{2}$') $"zone-country: ($country) is no country code"
+    $country
 }
 
 export def detect [cfg: record]: nothing -> record {
@@ -91,7 +101,7 @@ export def detect [cfg: record]: nothing -> record {
     let console = env-file-load $VCONSOLE
     let regdom = env-file-load $REGDOM
 
-    {
+    let found = {
         lang: ($locale.LANG? | default null)
         formats: ($locale.LC_TIME? | default null)
         keyboard_layout: ($console.XKBLAYOUT? | default null)
@@ -99,6 +109,9 @@ export def detect [cfg: record]: nothing -> record {
         keyboard_options: ($console.XKBOPTIONS? | default "" | split row "," | where $it != "")
         wifi_country: ($regdom.WIRELESS_REGDOM? | default (zone-country))
     }
+    assert equal ($found | columns | sort) ($options | columns | sort) "locale: an option without its detected value"
+    assert not ("" in $found.keyboard_options) "locale: an empty xkb option"
+    $found
 }
 
 export def system [cfg: record] {
@@ -107,9 +120,14 @@ export def system [cfg: record] {
     let locales = [$lang $cfg.formats $LOCALE_BASE] | compact | uniq
     let locale_gen = $locales | each { $"($in) ($in | split row '.' | get --optional 1 | default 'UTF-8')\n" } | str join
     let formats = if $cfg.formats == null { [] } else { $FORMAT_CATEGORIES | each {|c| [$c $cfg.formats] } }
+    assert ($LOCALE_BASE in $locales) $"locale: ($LOCALE_BASE) is every program's fallback, it is always generated"
+    # glibc refuses LC_ALL here, and the doc keeps messages and sorting to the language
+    assert ($FORMAT_CATEGORIES | all { $in not-in [LC_ALL LC_CTYPE LC_MESSAGES LC_COLLATE] }) "locale: formats would change the language"
     let conf = [[LANG $lang]] ++ $formats | where $it.1 != null | each { $"($in.0)=($in.1)" }
+    assert (($conf | where { str starts-with "LANG=" } | length) <= 1) "locale: LANG set twice"
     let keyboard = [$cfg.keyboard_layout ($cfg.keyboard_variant | default "") ($cfg.keyboard_options | default [] | str join ",")]
     let current = x11-keyboard
+    assert equal ($keyboard | length) ($current | length) "locale: the keymap would be set again on every run"
     let console_now = env-file-load $VCONSOLE | get --optional KEYMAP | default ""
 
     let console = if $cfg.keyboard_layout == null or not ($KBD_MODEL_MAP | path exists) { null } else {

@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/font.nu [PX_PER_PT font-load]
 use ../../core/wallust/scripts/palette.nu [accent-app hex-to-rgb readable-on rgb-to-hex]
 
@@ -24,20 +25,28 @@ const API_KEY_BYTES = 32
 const BASE_THEMES = {light: moonstone, dark: obsidian}
 
 def json-read [file: path]: nothing -> any {
+    assert ($file | str starts-with "/") $"obsidian: ($file) reads as missing from another directory"
     try { open $file } catch { null }
 }
 
 # Enables the plugin in the vault's community-plugins.json, a json array json-merge cannot address.
 export def plugin-enable [vault: path]: nothing -> nothing {
+    assert ($vault | str starts-with "/") $"obsidian: the vault ($vault) is no absolute path"
     let list = $vault | path join .obsidian community-plugins.json
     # a corrupt list fails the step: written over, it would drop every other plugin
     let enabled = if ($list | path exists) { open $list | default [] | where $it != $REST_ID } else { [] }
 
     mkdir ($list | path dirname)
     $enabled | append $REST_ID | to json | save --force $list
+    assert equal (open $list | where $it == $REST_ID | length) 1 $"obsidian: ($list) does not enable ($REST_ID) once"
 }
 
 export def link [cfg: record] {
+    assert equal ($REST_SHA256 | columns | sort) [main.js manifest.json styles.css] "obsidian: a plugin is these three files"
+    assert ($REST_SHA256 | values | all { $in =~ '^[0-9a-f]{64}$' }) "obsidian: a plugin file without its sha256"
+    # .obsidian holds the api key, and syncthing takes everything under ~/sync
+    assert ($VAULT !~ '^/?sync(/|$)') $"obsidian: the vault ($VAULT) would sync its api key"
+    assert ($NOTES_LINK !~ '^(/|\.)') $"obsidian: new notes go to a folder of the vault, not to ($NOTES_LINK)"
     let vault = $nu.home-dir | path join $VAULT
     let config = xdg config obsidian obsidian.json
     let plugin = $vault | path join .obsidian plugins $REST_ID
@@ -57,6 +66,7 @@ export def link [cfg: record] {
         (json-set [enableSecureServer] false)
     ]
     let api_key = if ($key | is-empty) { random binary $API_KEY_BYTES | encode hex --lower } else { $key }
+    assert (($api_key | str length) > 0) "obsidian: the rest server would run without a key"
 
     [
         # native: Hyprland's server-side frame instead of Obsidian's own window buttons in the tab bar
@@ -84,6 +94,7 @@ def palette-appearance []: nothing -> list<record> {
     let p = palette-load
     if $p == null { return [] }
     let accent = $p.c4 | hex-to-rgb | accent-app | readable-on ($p.bg | hex-to-rgb)
+    assert equal ($accent | length) 3 $"obsidian: the accent ($accent) is no rgb"
 
     [
         (json-set [theme] (if $p.light == "1" { $BASE_THEMES.light } else { $BASE_THEMES.dark }))
@@ -93,6 +104,7 @@ def palette-appearance []: nothing -> list<record> {
 
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
+    assert ($font.size * $PX_PER_PT >= 1) $"obsidian: a base font of ($font.size)pt"
     json-merge ($nu.home-dir | path join $VAULT .obsidian appearance.json) ([
         (json-set [interfaceFontFamily] $font.family) (json-set [textFontFamily] $font.family)
         (json-set [monospaceFontFamily] $font.mono) (json-set [baseFontSize] ($font.size * $PX_PER_PT | math round))

@@ -4,6 +4,8 @@
 use mod.nu [FORCED_EXTENSIONS pywalfox-slots pywalfox-brighten PYWALFOX_POPUP PYWALFOX_FIELD PYWALFOX_FRAME_LIGHT]
 use ../../core/wallust/scripts/palette.nu [hex-to-rgb contrast]
 
+use std/assert
+
 const THEMES = path self ../../../themes
 const POLICIES = path self config/policies.json
 const TEXT = 4.5
@@ -14,6 +16,7 @@ def surfaces [theme: record]: nothing -> list<record> {
     let slots = pywalfox-slots $theme.special.background $theme.special.foreground $theme.colors.color4 $theme.colors.color5
     let c = $theme.colors | merge $slots
     let c0 = $c.color0 | hex-to-rgb
+    assert ("color7" in $slots or "color15" in $slots) $"firefox.test: neither a light nor a dark derivation: ($slots | columns)"
     # the light slots set color7, the frame's source; the dark ones leave it
     if "color7" in $slots {
         let text = $c0 | pywalfox-brighten $PYWALFOX_POPUP
@@ -45,7 +48,9 @@ def main [] {
         error make {msg: $"firefox.test: FORCED_EXTENSIONS differs from policies.json's force_installed ids: ($forced | to nuon)"}
     }
 
-    let failed = glob ($THEMES | path join *.json) | sort | each {|f|
+    let themes = glob ($THEMES | path join *.json) | sort
+    assert ($themes | is-not-empty) $"firefox.test: no theme in ($THEMES)"
+    let failed = $themes | each {|f|
         surfaces (open $f) | where {|s| (contrast $s.a $s.b) < $s.want }
         | each {|s| $"($f | path basename): ($s.what) ((contrast $s.a $s.b) | math round --precision 2):1" }
     } | flatten

@@ -2,6 +2,7 @@
 # sets (nuon), the module's options at their defaults with that record laid over them, its link and theme verbs' files
 # written to $HOME/.config/hypr, then moved to $HOME/<n>.
 
+use std/assert
 use module.nu [decls-flatten]
 use modules.nu [modules-discover]
 use options.nu [options-resolve]
@@ -25,6 +26,7 @@ def main [sets: string]: nothing -> nothing {
     let base = $values | get $MODULE_ID | insert deps $deps
 
     let config = $nu.home-dir | path join .config hypr
+    assert (not ($config | path exists)) $"hyprland-render: ($config) is a real home's, it would be moved away"
     # the verbs read their sources relative to the module
     cd $HYPRLAND
 

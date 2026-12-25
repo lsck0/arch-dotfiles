@@ -90,12 +90,16 @@ ShellRoot {
 def build(src, out, fetch, hover):
     """A copy of the tree with window types stubbed, the linger shortened, the network gate open, fetch in place of
     curl and the lock's media properties lifted out of Lock.qml into a plain QtObject."""
+    assert os.path.isfile(os.path.join(src, "shell.qml")), f"build: {src} is no shell tree"
+    assert os.path.isfile(hover), f"build: desktop.test.nu left no hover panel stub at {hover}"
+    assert os.access(fetch, os.X_OK), f"build: {fetch} cannot run, every remote cover would stay empty"
     shutil.rmtree(out, ignore_errors=True)
     shutil.copytree(src, out)
     shutil.copyfile(hover, os.path.join(out, "Ui/HoverPanel.qml"))
 
     media_path = os.path.join(out, "plugins/bar/widgets/Media.qml")
     media = open(media_path).read()
+    assert LINGER_MS < 30000, f"build: {LINGER_MS} ms shortens nothing"
     media, n = re.subn(r"(id: lingerTimer\s+interval: )30000", r"\g<1>%d" % LINGER_MS, media)
     assert n == 1, "Media.qml: lingerTimer interval not found"
     open(media_path, "w").write(media)
@@ -114,7 +118,9 @@ def build(src, out, fetch, hover):
     )
     assert m and "mediaText" in m.group(0), "Lock.qml: player and mediaText not found"
 
-    with open(os.path.join(out, "plugins/bar/widgets/LockMedia.qml"), "w") as f:
+    lock_path = os.path.join(out, "plugins/bar/widgets/LockMedia.qml")
+    assert not os.path.exists(lock_path), "build: the tree has a LockMedia.qml of its own"
+    with open(lock_path, "w") as f:
         f.write(
             "import QtQuick\nimport Quickshell.Services.Mpris\nimport qs.Commons\n\nQtObject {\n  id: root\n"
             + m.group(0)
@@ -126,6 +132,7 @@ def build(src, out, fetch, hover):
 
 
 def variant(v):
+    assert v is not None, "variant: D-Bus has no null"
     if type(v).__module__ in ("dbus", "_dbus_bindings") or isinstance(v, dbus.Dictionary):
         return v
     if isinstance(v, bool):
@@ -135,6 +142,7 @@ def variant(v):
     if isinstance(v, float):
         return dbus.Double(v)
     if isinstance(v, list):
+        assert all(isinstance(item, str) for item in v), f"variant: not a list of strings: {v}"
         return dbus.Array(v, signature="s")
     return dbus.String(v)
 
@@ -143,9 +151,14 @@ class FakePlayer(dbus.service.Object):
     """One MPRIS player on its own connection, so each has its own bus name and object."""
 
     def __init__(self, address, name, identity, status="Paused", meta=None, desktop=""):
+        assert not name.startswith(MPRIS), f"FakePlayer: {name} already carries the prefix"
+        assert status in STATUS, f"FakePlayer: MPRIS knows no status {status}"
+        assert identity, f"FakePlayer: {name} without an identity cannot be told from noise"
         self.conn = dbus.bus.BusConnection(address)
         self.name = MPRIS + "." + name
         self.bus_name = dbus.service.BusName(self.name, bus=self.conn)
+        owner = self.conn.get_name_owner(self.name)
+        assert owner == self.conn.get_unique_name(), f"FakePlayer: {self.name} belongs to {owner}"
 
         self.root = {
             "Identity": identity,
@@ -180,24 +193,35 @@ class FakePlayer(dbus.service.Object):
 
     @staticmethod
     def metadata(meta):
+        bare = [k for k in meta if ":" not in k]
+        assert not meta or "mpris:trackid" in meta, "metadata: MPRIS wants a track id with every track"
+        assert not bare, f"metadata: keys without their namespace: {bare}"
         return dbus.Dictionary({k: variant(v) for k, v in meta.items()}, signature="sv")
 
     def props(self, iface):
+        assert iface in (MPRIS, PLAYER), f"props: a player has no {iface}"
         return self.root if iface == MPRIS else self.player
 
     def update(self, **changes):
+        assert changes, f"update: nothing changes on {self.name}"
+        assert changes.keys() <= self.player.keys(), (
+            f"update: no such properties: {changes.keys() - self.player.keys()}"
+        )
+        assert changes.get("PlaybackStatus", "Playing") in STATUS, f"update: no status {changes['PlaybackStatus']}"
         if "Metadata" in changes:
             changes["Metadata"] = self.metadata(changes["Metadata"])
         self.player.update(changes)
         self.PropertiesChanged(PLAYER, {k: variant(v) for k, v in changes.items()}, [])
 
     def close(self):
+        assert self.bus_name is not None, f"close: {self.name} is closed already"
         self.remove_from_connection()
         self.bus_name = None
         self.conn.close()
 
     @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
     def Get(self, iface, prop):
+        assert prop in self.props(iface), f"Get: the shell reads {iface}.{prop}, no player here has it"
         return variant(self.props(iface)[prop])
 
     @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
@@ -206,33 +230,41 @@ class FakePlayer(dbus.service.Object):
 
     @dbus.service.method(PROPS, in_signature="ssv")
     def Set(self, iface, prop, value):
+        assert prop in ("Rate", "Volume", "LoopStatus", "Shuffle"), f"Set: MPRIS has {prop} read only"
         self.calls.append("Set " + prop)
         self.props(iface)[prop] = value
         self.PropertiesChanged(iface, {prop: value}, [])
 
     @dbus.service.signal(PROPS, signature="sa{sv}as")
     def PropertiesChanged(self, iface, changed, invalidated):
-        pass
+        assert changed.keys() <= self.props(iface).keys(), f"PropertiesChanged: not on {iface}: {list(changed)}"
+        assert not invalidated, f"PropertiesChanged: the new value is known, send it: {invalidated}"
 
     @dbus.service.method(MPRIS)
     def Raise(self):
+        assert self.root["CanRaise"], f"Raise: {self.name} says it cannot"
         self.calls.append("Raise")
 
     @dbus.service.method(MPRIS)
     def Quit(self):
+        assert self.root["CanQuit"], f"Quit: {self.name} says it cannot"
         self.calls.append("Quit")
 
     def transport(self, name, status=None):
+        assert self.player["CanControl"], f"{name}: {self.name} says it takes no control"
+        assert status is None or status in STATUS, f"{name}: MPRIS knows no status {status}"
         self.calls.append(name)
         if status:
             self.update(PlaybackStatus=status)
 
     @dbus.service.method(PLAYER)
     def PlayPause(self):
+        assert self.player["CanPause"], f"PlayPause: {self.name} says it cannot pause"
         self.transport("PlayPause", "Paused" if self.player["PlaybackStatus"] == "Playing" else "Playing")
 
     @dbus.service.method(PLAYER)
     def Play(self):
+        assert self.player["CanPlay"], f"Play: {self.name} has nothing to play"
         self.transport("Play", "Playing")
 
     @dbus.service.method(PLAYER)
@@ -245,22 +277,31 @@ class FakePlayer(dbus.service.Object):
 
     @dbus.service.method(PLAYER)
     def Next(self):
+        assert self.player["CanGoNext"], f"Next: {self.name} has no next track"
         self.transport("Next")
 
     @dbus.service.method(PLAYER)
     def Previous(self):
+        assert self.player["CanGoPrevious"], f"Previous: {self.name} has no track before"
         self.transport("Previous")
 
     @dbus.service.method(PLAYER, in_signature="x")
     def Seek(self, offset):
+        assert self.player["CanSeek"], f"Seek: {self.name} says it cannot"
+        assert offset != 0, f"Seek: {self.name} asked to stay where it is"
         self.transport("Seek")
 
     @dbus.service.method(PLAYER, in_signature="ox")
     def SetPosition(self, track, position):
+        current = self.player["Metadata"].get("mpris:trackid")
+        assert track == current, f"SetPosition: for {track}, {current} is playing"
+        assert position >= 0, f"SetPosition: {position} us is before the track"
         self.transport("SetPosition")
 
     @dbus.service.method(PLAYER, in_signature="s")
     def OpenUri(self, uri):
+        schemes = self.root["SupportedUriSchemes"]
+        assert uri.partition(":")[0] in schemes, f"OpenUri: {uri} is none of {list(schemes)}"
         self.transport("OpenUri")
 
 
@@ -268,6 +309,8 @@ class Harness:
     def __init__(self, shell_dir):
         self.shell_dir = shell_dir
         self.address = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+        assert os.environ["XDG_RUNTIME_DIR"] in self.address, f"Harness: {self.address} is not the test's own bus"
+        assert os.path.isfile(os.path.join(shell_dir, "shell.qml")), f"Harness: no shell in {shell_dir}"
 
         self.players = {}
         self.log = []
@@ -287,6 +330,8 @@ class Harness:
         )
 
     def read(self, fd, _condition):
+        assert fd == self.qs.stdout.fileno(), f"read: woken for fd {fd}, not the shell's output"
+        assert not self.exited, "read: woken after the end of the shell's output"
         data = os.read(fd, 65536)
         *lines, self.partial = (self.partial + data).split(b"\n")
 
@@ -312,9 +357,11 @@ class Harness:
         # an expired timer is gone already: its callback returned None
         if not expired:
             GLib.source_remove(timer)
+        assert held or expired, f"pump: gave up before its {seconds} s"
         return held
 
     def wait(self, pred, seconds=SETTLE_S):
+        assert seconds > QUIET_S, f"wait: {seconds} s is never quiet"
         end = time.monotonic() + seconds
 
         def met():
@@ -324,33 +371,43 @@ class Harness:
             self.pump(WATCH_S)
         while self.pump(end - time.monotonic(), met):
             if self.quiet():
+                assert met(), "wait: the state left while the shell logged nothing"
                 return True
         return False
 
     def quiet(self):
+        assert QUIET_S < WATCH_S, f"quiet: {QUIET_S} s outlasts the watch of {WATCH_S} s"
         lines = len(self.log)
         return not self.pump(QUIET_S, lambda: len(self.log) > lines)
 
     def seen(self, name, status):
         """wait until the shell knows the player in that status: the start order and the list order follow the order
         the shell sees players in, not the order they joined the bus"""
+        assert name in self.players, f"seen: {name} never joined the bus"
         key = MPRIS + "." + name + "=" + str(STATUS[status])
         if not self.wait(lambda s: key in s["seen"]):
             self.fail("shell sees " + key, key, self.state and self.state["seen"])
 
     def add(self, name, identity, status="Paused", meta=None, desktop=""):
+        assert name not in self.players, f"add: {name} plays already"
         self.players[name] = FakePlayer(self.address, name, identity, status, meta, desktop)
         self.seen(name, status)
+        pressed = self.players[name].calls
+        assert not pressed, f"add: the shell pressed {pressed} on {name}, which only joined"
         return self.players[name]
 
     def status(self, name, status):
+        before = self.players[name].player["PlaybackStatus"]
+        assert before != status, f"status: {name} is {status} already, the shell has nothing to follow"
         self.players[name].update(PlaybackStatus=status)
         self.seen(name, status)
 
     def remove(self, name):
+        assert name in self.players, f"remove: {name} never joined the bus"
         self.players.pop(name).close()
 
     def clear(self):
+        assert self.state is not None, "clear: the shell has shown no state yet"
         for name in list(self.players):
             self.remove(name)
         if self.state["pinned"]:
@@ -362,19 +419,25 @@ class Harness:
             self.fail("reset", "no players, hidden", self.state)
 
     def ipc(self, target, fn, *args):
+        assert self.qs.poll() is None, f"ipc: {target}.{fn}: the shell is gone"
         r = subprocess.run(
             ["quickshell", "ipc", "-p", self.shell_dir, "call", target, fn, *args],
             capture_output=True,
             text=True,
             timeout=10,
         )
+        assert r.returncode == 0, f"ipc: {target}.{fn}: {r.stderr.strip()}"
         return r.stdout.strip()
 
     def fail(self, scenario, expected, actual):
+        assert scenario, "fail: a failure without its scenario"
         self.failures.append((scenario, expected, actual))
         print(f"FAIL {scenario}\n  expected: {expected}\n  actual:   {json.dumps(actual)}", flush=True)
 
     def expect(self, scenario, seconds=SETTLE_S, **want):
+        assert want, f"expect: {scenario}: nothing to check"
+        assert self.state is not None, f"expect: {scenario}: before the shell's first state"
+        assert want.keys() <= self.state.keys(), f"expect: {scenario}: never shown: {want.keys() - self.state.keys()}"
         ok = self.wait(lambda s: all(s.get(k) == v for k, v in want.items()), seconds)
 
         if not ok:
@@ -386,8 +449,12 @@ class Harness:
 
     def hold(self, scenario, seconds, since=None, **want):
         """want holds for the whole window, not just once; with since, the window ends seconds after that moment"""
+        assert want, f"hold: {scenario}: nothing to check"
+        assert since is None or since <= time.monotonic(), f"hold: {scenario}: counts from the future"
+        assert want.keys() <= self.state.keys(), f"hold: {scenario}: never shown: {want.keys() - self.state.keys()}"
         end = (since if since is not None else time.monotonic()) + seconds
 
+        assert end > time.monotonic(), f"hold: {scenario}: its {seconds} s are over, nothing was watched"
         if self.pump(end - time.monotonic(), lambda: any(self.state.get(k) != v for k, v in want.items())):
             self.fail(scenario, want, {k: self.state.get(k) for k in want})
             return False
@@ -458,12 +525,16 @@ PBI_BARE = {
 
 
 def song(title, artist, **extra):
+    assert all(":" in key for key in extra), f"song: keys without their namespace: {list(extra)}"
+    assert title != SONG["xesam:title"], f"song: {title} is the song it should differ from"
     return {**SONG, "xesam:title": title, "xesam:artist": [artist], **extra}
 
 
 def cover(name, color):
+    assert re.fullmatch(r"#[0-9A-Fa-f]{6}", color), f"cover: magick may read {color} as a name"
     path = os.path.join(WORK, name + ".png")
     subprocess.run(["magick", "-size", "64x64", "xc:" + color, path], check=True)
+    assert os.path.getsize(path) > 0, f"cover: {path} is empty"
     return "file://" + path
 
 
@@ -471,6 +542,8 @@ def fetch_stub():
     """a curl stand-in that writes one local image to its -o file, whatever the url"""
     image = cover("fetched", "#3060FF")[len("file://") :]
     path = os.path.join(WORK, "fetch")
+    assert "'" not in image, f"fetch_stub: {image} ends the quotes it stands in"
+    assert FETCH_DELAY_S < SETTLE_S, f"fetch_stub: a cover takes {FETCH_DELAY_S} s, a state is given {SETTLE_S} s"
 
     with open(path, "w") as f:
         f.write(f"""#!/bin/sh
@@ -485,16 +558,19 @@ cp -- '{image}' "$out"
 
 
 def cached(url):
+    assert url.startswith("https://"), f"cached: {url} is never fetched"
     return "file://" + os.environ["XDG_RUNTIME_DIR"] + "/quickshell-mediaart/" + hashlib.md5(url.encode()).hexdigest()
 
 
 def art_warnings(h, since):
+    assert since <= len(h.log), f"art_warnings: line {since} of {len(h.log)}"
     return [l for l in h.log[since:] if "Media.qml" in l and "Cannot open" in l]
 
 
 def art_sources_invalid(log):
     """every art source the Image was handed in the whole run that is neither empty nor a local file: a bare file url
     or a remote one fetched past the network gate"""
+    assert any("STATE {" in line for line in log), "art_sources_invalid: no state in the log, nothing was checked"
     sources = (json.loads(m.group(1))["artSource"] for m in (re.search(r"STATE (\{.*\})$", l) for l in log) if m)
     return sorted({s for s in sources if s and not re.match(r"^file:///.*[^/]$", s)})
 
@@ -502,6 +578,11 @@ def art_sources_invalid(log):
 def youtube_twins(h):
     """the thumbnail stands in for a YouTube tab's missing art, with and without its plasma-browser-integration twin,
     and the Image never gets a bare file url"""
+    video = re.search(r"[?&]v=([\w-]+)", YT_LIST).group(1)
+    assert f"/{video}/" in YT_LIST_THUMB, f"youtube_twins: the thumbnail is not of {video}"
+    assert PBI_BARE["xesam:url"] == FIREFOX_BARE["xesam:url"], "youtube_twins: two videos are no twins"
+    for bare in (FIREFOX_BARE, PBI_BARE):
+        assert "mpris:artUrl" not in bare, "youtube_twins: a twin with art needs no thumbnail"
     since = len(h.log)
     thumb = cached(YT_LIST_THUMB)
 
@@ -552,6 +633,9 @@ def youtube_twins(h):
 
 def playback(h):
     linger = LINGER_MS / 1000
+    assert linger * 0.4 > WATCH_S, f"playback: the bar hides within {WATCH_S} s of the end of the lingering check"
+    assert PBI["xesam:url"] == FIREFOX["xesam:url"], "playback: two videos are no twins, nothing folds"
+    assert COVER_A != COVER_B, "playback: a track change would keep its cover"
 
     h.expect("nothing: bar hidden, no lock line", players=[], player="", shown=False, lock="")
 
@@ -637,7 +721,7 @@ def playback(h):
 
     h.clear()
     h.add("mpv", "mpv", "Playing", SONG, "mpv")
-    h.expect("vanish setup", shown=True)
+    assert h.expect("vanish setup", shown=True), "playback: no player to vanish"
     h.remove("mpv")
     h.expect(
         "player vanishing while shown: bar hidden at once, lock empty",
@@ -651,7 +735,9 @@ def playback(h):
     h.clear()
     h.add("mpv", "mpv", "Paused", song("Left Open", "Idle"), "mpv")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.expect("vanish-other setup", player=MPRIS + ".spotify", shown=True)
+    assert h.expect("vanish-other setup", player=MPRIS + ".spotify", shown=True), (
+        "playback: spotify is not the one shown"
+    )
     h.remove("spotify")
     h.expect(
         "playing player vanishing, a paused one left: falls back to the paused one",
@@ -664,7 +750,8 @@ def playback(h):
     h.clear()
     h.add("mpv", "mpv", "Playing", song("Older", "Mpv"), "mpv")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.expect("two-playing setup: the later starter shown", player=MPRIS + ".spotify")
+    later = h.expect("two-playing setup: the later starter shown", player=MPRIS + ".spotify")
+    assert later, "playback: pausing spotify would switch nothing"
     h.status("spotify", "Paused")
     h.expect(
         "shown one paused while another plays: switches to the playing one",
@@ -675,7 +762,7 @@ def playback(h):
 
     h.clear()
     h.add("mpv", "mpv", "Playing", SONG, "mpv")
-    h.expect("pause setup", shown=True)
+    assert h.expect("pause setup", shown=True), "playback: a hidden bar cannot linger"
     paused = time.monotonic()
     h.status("mpv", "Paused")
     h.expect("playing to paused: lock line gone at once", playing=False, lock="")
@@ -689,7 +776,7 @@ def playback(h):
 
     h.clear()
     h.add("mpv", "mpv", "Playing", SONG, "mpv")
-    h.expect("track setup", shown=True)
+    assert h.expect("track setup", shown=True), "playback: no track to change"
     h.players["mpv"].update(Metadata=song("Song B", "Artist B", **{"mpris:artUrl": COVER_B, "xesam:album": "Album B"}))
     h.expect(
         "track change: bar and lock follow",
@@ -714,7 +801,7 @@ def playback(h):
 
     h.clear()
     h.add("mpv", "mpv", "Playing", SONG, "mpv")
-    h.expect("media key setup", shown=True)
+    assert h.expect("media key setup", shown=True), "playback: the media key has no player"
     out = h.ipc("media", "playPause")
     h.expect("media key pauses the shown player", playing=False, lock="")
     if "media-pause" not in out:
@@ -738,7 +825,7 @@ def selection(h):
     h.clear()
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
     h.add("mpv", "mpv", "Paused", song("Later", "Mpv"), "mpv")
-    h.expect("select setup", player=MPRIS + ".spotify")
+    assert h.expect("select setup", player=MPRIS + ".spotify"), "selection: mpv is not the later one"
 
     h.status("mpv", "Playing")
     h.expect("two playing: the one started last", player=MPRIS + ".mpv", line="Later :: Mpv")
@@ -756,11 +843,12 @@ def selection(h):
     h.clear()
     h.add("vlc", "VLC media player", "Paused", song("Never Played", "Vlc"), "vlc")
     h.add("mpv", "mpv", "Playing", song("Played", "Mpv"), "mpv")
-    h.expect("fallback setup", player=MPRIS + ".mpv")
+    assert h.expect("fallback setup", player=MPRIS + ".mpv"), "selection: mpv never played"
 
     h.status("mpv", "Paused")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.expect("fallback setup: newcomer plays", player=MPRIS + ".spotify")
+    newcomer = h.expect("fallback setup: newcomer plays", player=MPRIS + ".spotify")
+    assert newcomer, "selection: spotify's end would leave the choice as it was"
 
     h.remove("spotify")
     h.expect(
@@ -802,7 +890,8 @@ def selection(h):
     h.clear()
     h.add("mpv", "mpv", "Playing", song("Pinned Song", "Pin"), "mpv")
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
-    h.expect("pin-playing setup", players=[MPRIS + ".mpv=1", MPRIS + ".spotify=1"])
+    both = h.expect("pin-playing setup", players=[MPRIS + ".mpv=1", MPRIS + ".spotify=1"])
+    assert both, "selection: the pin has no playing player to beat"
     h.ipc("harness", "pin", MPRIS + ".mpv")
     h.expect(
         "pinned player shown over another playing one",
@@ -824,12 +913,13 @@ def selection(h):
     h.add("spotify", "Spotify", "Playing", SPOTIFY, "spotify")
     h.add("mpv", "mpv", "Paused", song("Paused Pin", "Pin"), "mpv")
     h.add("vlc", "VLC media player", "Paused", song("Newcomer", "Vlc"), "vlc")
-    h.expect(
+    paused = h.expect(
         "pin-paused setup",
         player=MPRIS + ".spotify",
         shown=True,
         players=[MPRIS + ".spotify=1", MPRIS + ".mpv=2", MPRIS + ".vlc=2"],
     )
+    assert paused, "selection: the pinned player is not the paused one"
     h.ipc("harness", "pin", MPRIS + ".mpv")
     h.expect(
         "paused player pinned while another plays: bar shows the pin, lock the playing one",
@@ -868,6 +958,8 @@ def covers(h):
     # an orange that already clears the stroke and text contrast on the default dark background, so it shows unchanged
     orange = cover("orange", ART_ORANGE)
     black = cover("black", "#000000")
+    assert black != orange, "covers: both covers are one file"
+    assert ART_ORANGE.lower() != THEME_ACCENT, "covers: the cover's accent looks like the theme's"
 
     h.clear()
     h.expect("no player: theme accent", artAccent="", accent=THEME_ACCENT, themeAccent=THEME_ACCENT)
@@ -888,7 +980,7 @@ def covers(h):
     h.players["mpv"].update(Metadata=song("Black", "Cover", **{"mpris:artUrl": black}))
     h.expect("cover without a colour: theme accent", artUrl=black, artAccent="", accent=THEME_ACCENT)
     h.players["mpv"].update(Metadata=song("Orange", "Cover", **{"mpris:artUrl": orange}))
-    h.expect("art accent setup", artAccent=ART_ORANGE.lower())
+    assert h.expect("art accent setup", artAccent=ART_ORANGE.lower()), "covers: no accent to lose"
 
     h.players["mpv"].update(Metadata=meta)
     h.expect("track without art: theme accent", artUrl="", artAccent="", accent=THEME_ACCENT)
@@ -901,6 +993,9 @@ GROUPS = {"playback": playback, "selection": selection, "covers": covers}
 
 
 def main():
+    assert GROUP in GROUPS, f"main: no group {GROUP}, only {list(GROUPS)}"
+    assert os.path.isabs(WORK), f"main: {WORK} depends on the working directory"
+    assert SETTLE_S > LINGER_MS / 1000, f"main: the bar lingers {LINGER_MS} ms, a state is given {SETTLE_S} s"
     shell_dir = os.path.join(WORK, "shell")
     for name in ("cover-a", "cover-b", "pbi-artwork"):
         cover(name, "#000000")
@@ -924,6 +1019,7 @@ def main():
         except subprocess.TimeoutExpired:
             h.qs.kill()
 
+    assert not h.players, f"main: still on the bus: {list(h.players)}"
     with open(os.path.join(WORK, "quickshell.log"), "w") as f:
         f.write("\n".join(h.log))
 

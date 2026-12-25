@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../vllm/mod.nu [served SOCKET_UNIT VLLM_PORT]
 use ../ollama/mod.nu [models-pulled BACKEND_INPUTS]
 use ../ollama/scripts/ollama-ensure-models.nu [LONG_CONTEXT LONG_CONTEXT_TOKENS OLLAMA_PORT]
@@ -22,10 +23,18 @@ const SCHEMA = "CREATE TABLE IF NOT EXISTS instance (id TEXT NOT NULL PRIMARY KE
     type TEXT NOT NULL, properties TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS online_instance_model_list (id TEXT NOT NULL PRIMARY KEY, list TEXT NOT NULL);"
 
-def db []: nothing -> path { $nu.home-dir | path join .var app $APP data alpaca.db }
+def db []: nothing -> path {
+    assert ($APP in $meta.packages.flatpak) $"db: ($APP) is not the app this module installs"
+    $nu.home-dir | path join .var app $APP data alpaca.db
+}
 
 # sqlite escapes a literal single quote by doubling it
-def sql-escape [s: string]: nothing -> string { $s | str replace --all "'" "''" }
+def sql-escape [s: string]: nothing -> string {
+    let escaped = $s | str replace --all "'" "''"
+    assert (($escaped | split row "'" | length) mod 2 == 1) $"sql-escape: ($escaped) ends its literal early"
+    assert equal ($escaped | str replace --all "''" "'") $s $"sql-escape: sqlite would read ($escaped) as another text"
+    $escaped
+}
 
 export def link [cfg: record] {
     if (^flatpak info $APP | complete).exit_code != 0 { return [] }
@@ -39,6 +48,8 @@ export def link [cfg: record] {
     let ollama_model = if $ollama_on and (models-pulled $ollama) { $LONG_CONTEXT } else { "" }
     let keep_alive_s = $ollama.keep_alive_min * 1min / 1sec | into int
 
+    assert ($ollama_on or $ollama_model == "") $"link: ($ollama_model) without the ollama that has it"
+    assert ($WHISPER.sha256 =~ '^[0-9a-f]{64}$') $"link: ($WHISPER.sha256) is no sha256"
     [
         (step seed ($ollama_on | into string) $ollama_model $vllm_model ($keep_alive_s | into string)
             --done=(seeded $ollama_on $ollama_model $vllm_model $keep_alive_s))
@@ -49,6 +60,8 @@ export def link [cfg: record] {
 }
 
 def ollama-instance [model: string, keep_alive_s: int]: nothing -> record {
+    assert ($model in ["" $LONG_CONTEXT]) $"ollama-instance: num_ctx is ($LONG_CONTEXT)'s, not ($model)'s"
+    assert ($keep_alive_s > 0) $"ollama-instance: keep_alive ($keep_alive_s) would unload the model after every answer"
     {
         name: "System Ollama", url: $"http://127.0.0.1:($OLLAMA_PORT)", api: EMPTY, temperature: 0.7
         num_ctx: $LONG_CONTEXT_TOKENS, keep_alive: $keep_alive_s, default_model: $model
@@ -65,6 +78,7 @@ def seeded [ollama_on: bool, ollama_model: string, vllm_model: string, keep_aliv
 
     if $found == null { return false }
     let rows = $found | each {|r| $r | update properties { from json } }
+    assert ($rows | all { $in.id | str starts-with "dotfiles-" }) "seeded: another instance of the user's was read"
     let ollama = $rows | where id == dotfiles-ollama | get --optional 0.properties
 
     let ollama_set = if not $ollama_on { $ollama == null } else {
@@ -83,6 +97,9 @@ def seeded [ollama_on: bool, ollama_model: string, vllm_model: string, keep_aliv
 }
 
 export def seed [ollama_on: string, ollama_model: string, vllm_model: string, keep_alive_s: string]: nothing -> nothing {
+    assert ($ollama_on in ["true" "false"]) $"seed: ollama_on ($ollama_on)"
+    assert ($ollama_on == "true" or $ollama_model == "") $"seed: ($ollama_model) without the ollama that has it"
+    assert ($keep_alive_s =~ '^\d+$') $"seed: keep_alive ($keep_alive_s) is no number of seconds"
     let ollama_on = $ollama_on == "true"
     mkdir (db | path dirname)
     let ollama = ollama-instance $ollama_model ($keep_alive_s | into int)
@@ -115,4 +132,5 @@ export def seed [ollama_on: string, ollama_model: string, vllm_model: string, ke
     let insert = if $rows == "" { "" } else { $"INSERT OR IGNORE INTO instance \(id, pinned, type, properties\) VALUES ($rows);" }
 
     ^sqlite3 (db) $"($SCHEMA) ($insert)($ollama_follow)($vllm_follow)"
+    assert (seeded $ollama_on $ollama_model $vllm_model ($keep_alive_s | into int)) $"seed: (db) does not read back, the step would run again"
 }

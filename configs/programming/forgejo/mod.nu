@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [tea]}}
@@ -7,6 +8,7 @@ export def link [cfg: record] {
     let secret = secret-path keys forgejo.env
     let inc = xdg config git forgejo.inc
     let ssh = $nu.home-dir | path join .ssh config.d forgejo
+    let hosts = $nu.home-dir | path join .ssh known_hosts.forgejo
     let helper = $nu.home-dir | path join .local bin forgejo-credential
     # the forge's address for the tea wrappers in config/aliases.*
     let instance = xdg config forgejo tea.env
@@ -18,6 +20,11 @@ export def link [cfg: record] {
     let texts = if $unlocked {
         let host = $f.FORGEJO_URL | url parse | get host
         let ssh_url = $f.FORGEJO_SSH | url parse
+        let host_keys = open --raw config/known_hosts | lines
+        (assert ($host_keys | all { $in =~ '^(ssh|ecdsa)-\S+ \S+$' })
+            "forgejo: known_hosts holds more than a key type and a key, the address goes in front")
+        assert equal $ssh_url.scheme ssh "forgejo: FORGEJO_SSH is no ssh address"
+        assert ($f.FORGEJO_URL | str starts-with "https://") "forgejo: git would send the token unencrypted"
 
         {
             # proactiveAuth: the token goes with the first request, as Authelia redirects an anonymous one to its login
@@ -27,11 +34,13 @@ export def link [cfg: record] {
             } else { "" })
             ssh: ([$"Host ($host)" $"    HostName ($ssh_url.host)" $"    Port ($ssh_url.port)" "    User git"
                 "    UserKnownHostsFile ~/.ssh/known_hosts.forgejo" "    StrictHostKeyChecking yes"] | to text)
+            # the pinned host keys, for the address the secret names
+            hosts: ($host_keys | each {|key| $"[($ssh_url.host)]:($ssh_url.port) ($key)" } | to text)
             instance: ([$"GITEA_INSTANCE_URL=($f.FORGEJO_URL)" $"GITEA_INSTANCE_SSH_HOST=($host)"] | to text)
         }
     } else {
         # locked secrets keep the live files instead of dropping them
-        {inc: (file-raw $inc null), ssh: (file-raw $ssh null), instance: (file-raw $instance null)}
+        {inc: (file-raw $inc null), ssh: (file-raw $ssh null), hosts: (file-raw $hosts null), instance: (file-raw $instance null)}
     }
 
     if $texts.inc == null { return [] }
@@ -42,7 +51,7 @@ export def link [cfg: record] {
         (if $lab and $texts.instance != null { [(shell-aliases tea) (file-text $instance $texts.instance)] })
         (file-text $inc $texts.inc)
         (if $texts.ssh != null { file-text $ssh $texts.ssh --mode 600 })
-        (file-copy config/known_hosts ($nu.home-dir | path join .ssh known_hosts.forgejo) --mode 600)
+        (if $texts.hosts != null { file-text $hosts $texts.hosts --mode 600 })
         # keyed by the key set and account: a new key or account registers again; away from the forge it waits
         (if $unlocked and $lab {
             let fingerprint = [$f.FORGEJO_URL $f.FORGEJO_USER ...(keys-local | sort)] | str join "\n" | hash sha256
@@ -53,10 +62,12 @@ export def link [cfg: record] {
 
 # The owner's ssh public keys readable here.
 def keys-local []: nothing -> list<string> {
-    secret-path keys ssh public.asc
+    let keys = secret-path keys ssh public.asc
     | append (glob ($env.DOTFILES | path join configs base yubikey config ssh-*.pub))
     | append (glob ($nu.home-dir | path join .ssh *.pub))
     | where { secret-is-plaintext $in } | each { open --raw $in | str trim } | uniq
+    assert ($keys | all { $in !~ 'PRIVATE KEY' }) "forgejo: a private key among the public ones, it would be sent to the forge"
+    $keys
 }
 
 # Adds the owner's ssh public keys to the Forgejo account; away from the LAN and wireguard it exits pending.
@@ -68,6 +79,7 @@ export def keys-register []: nothing -> nothing {
     let token = try { ^($nu.home-dir | path join .local bin forgejo-credential) token | str trim } catch { "" }
     if $token == "" { print "forgejo: the lab's token is not readable"; exit $EXIT_PENDING }
     let auth = [Authorization $"token ($token)"]
+    assert ($api =~ '^https://[^/]+/api/') $"forgejo: the token would not go to the forge's api over tls: ($api)"
 
     let have = try { http get --max-time 10sec --headers $auth $api | get key | each { split row ' ' | get 1 } } catch {|e|
         print $"forgejo not reachable: ($e.msg)"

@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Docked lid closed: internal panel off so workspace 1 and the bar move to a visible screen.
 
+use std/assert
 use ../../../../scripts/lib/platform.nu [monitors-live INTERNAL_PANEL]
 
 const LAYOUT = path self ../../../../scripts/toggles/toggle-monitor-scale.nu
@@ -16,9 +17,12 @@ def main [state?: string] {
 
     let proc = glob /proc/acpi/button/lid/*/state
     let closed = if ($proc | is-empty) { $state == "closed" } else { $proc | any { open --raw $in | str contains "closed" } }
+    # one failing call would leave the other panels as they are
+    assert ($LAYOUT | path exists) $"lid: ($LAYOUT) moved, no panel can be switched"
     let monitors = monitors-live --all
     let internal = $monitors | where name =~ $INTERNAL_PANEL
     let external = $monitors | where name !~ $INTERNAL_PANEL and not $it.disabled
+    assert (open --raw $LAYOUT | str contains 'def "main layout"') $"lid: ($LAYOUT) lost the verb that switches a panel"
 
     for panel in $internal {
         if $closed and ($external | is-not-empty) and not $panel.disabled {

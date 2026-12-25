@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {native: [fail2ban]}, deps: [base/ssh], native_only: [system]}
@@ -27,6 +28,10 @@ export def system [cfg: record] {
     let values = {
         BANTIME: $cfg.bantime, FINDTIME: $cfg.findtime, MAXRETRY: $cfg.maxretry, SSH_PORT: $cfg.deps."base/ssh".port
     }
+
+    let jail = open --raw config/jail.local
+    assert ($values | columns | all {|key| $jail | str contains $"@($key)@" }) "fail2ban: jail.local leaves an option out"
+    assert ($jail =~ '(?m)^\[sshd\]\nenabled = true$') "fail2ban: jail.local does not enable the sshd jail"
 
     [
         # a restart, not a reload: 1.1.1's reload drops a changed banaction

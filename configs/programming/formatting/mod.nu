@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {
@@ -9,6 +10,9 @@ export const meta = {
 export def link [cfg: record] {
     let latexindent = xdg config latexindent latexindent.yaml
     let rustup = $env.RUSTUP_HOME? | default ($nu.home-dir | path join .rustup)
+    assert ("rustup" in $meta.packages.pacman) "formatting: the nightly rustfmt comes from a rustup this module does not install"
+    # written below as a plain yaml scalar
+    assert ($latexindent !~ ': | #') $"formatting: yaml cuts the path ($latexindent) short"
 
     [
         (exec rustfmt-nightly [rustup toolchain install nightly --profile minimal --component rustfmt]

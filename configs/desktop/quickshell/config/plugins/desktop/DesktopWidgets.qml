@@ -72,6 +72,8 @@ Item {
 
     onTriggered: {
       const next = Quotes.forDate(new Date(), root.customQuotes)
+      console.assert(!!next.text, "quote timer: a quote without its text", next.author)
+      console.assert(typeof next.author === "string", "quote timer: the author would read undefined", next.text)
       if (next !== root.quote) root.quote = next
     }
   }
@@ -92,6 +94,8 @@ Item {
         var panel = bar ? bar.activePanelWindow : null
         if (!panel || !panel.visible) return false
         var rect = panel.screenRect
+        console.assert(rect.width > 0, "panelOver: an open panel without a width", rect.width)
+        console.assert(rect.height > 0, "panelOver: an open panel without a height", rect.height)
         return rect.x < item.x + item.width && rect.x + rect.width > item.x && rect.y + rect.height > item.y
       }
 
@@ -391,6 +395,8 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
 
             function cursorReveal(cursor) {
+              console.assert(cursor.height > 0, "cursorReveal: a cursor without a height", cursor.height)
+              console.assert(cursor.y >= 0, "cursorReveal: a cursor above the text", cursor.y)
               if (cursor.y < contentY) contentY = cursor.y
               else if (cursor.y + cursor.height > contentY + height) contentY = cursor.y + cursor.height - height
             }

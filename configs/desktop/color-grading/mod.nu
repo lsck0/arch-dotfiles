@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {packages: {pacman: [python]}}
 
@@ -31,6 +32,10 @@ export def link [cfg: record] {
     let script_hash = open --raw $SCRIPT | hash sha256
     # the script takes no preset file as default; the toggle owns the file once it exists
     let preset_file = xdg state color-grading preset
+
+    let presets = open --raw $SCRIPT | parse --regex 'Preset\(\s*"(?<name>[a-z-]+)"' | get name | sort
+    assert equal ($options.preset.choices | sort) $presets "color-grading: the option's choices are not the script's PRESETS"
+    assert ($UNIT != $SCHEDULE_UNIT) "color-grading: the schedule's restart would hit the daemon"
 
     [
         (if $cfg.preset != warm-contrast {

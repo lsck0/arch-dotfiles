@@ -10,6 +10,8 @@ const REPO = path self ../..
 
 # Each case's answer, from the closure given the case, against its wants.
 def cases-check [what: string, cases: table, answer: closure]: nothing -> nothing {
+    assert equal ($cases.name | uniq) $cases.name $"($what): two cases of one name"
+    assert (($cases.wants | uniq | length) > 1) $"($what): every case wants the same answer, a constant would pass"
     for c in $cases {
         let got = do $answer $c
         assert equal $got $c.wants $"($what), ($c.name): got ($got | to nuon), wants ($c.wants | to nuon)"
@@ -17,6 +19,7 @@ def cases-check [what: string, cases: table, answer: closure]: nothing -> nothin
 }
 
 def pitfalls-check [] {
+    assert equal (patterns-find "" $NU_PITFALLS | length) 0 "pitfalls: a finding in an empty file"
     let cases = [
         [name text wants];
         ["else on its own line" "if $a {\n    1\n}\nelse {\n    2\n}" [4]]
@@ -36,6 +39,7 @@ def pitfalls-check [] {
 def shebang-check [] {
     let cut = "#!/usr/bin/env -S nu --no-config-file\n# Gr" | into binary | bytes add --end 0x[c3]
 
+    assert ($cut | decode utf-8 | str contains "\u{fffd}") "shebang: the cut head is valid text, so it tests no cut"
     let cases = [
         [name head wants];
         ["cut after the first line" $cut "#!/usr/bin/env -S nu --no-config-file"]
@@ -48,6 +52,7 @@ def shebang-check [] {
 }
 
 def fail-closed-check [] {
+    assert ($FAIL_CLOSED | is-not-empty) "fail closed: nothing is guarded"
     let old = ("let tor = $TOR | path exists\n(if $policy == lockdown-tor and $tor {\n    unit-enable fw-egress.service\n"
         + "} else {\n    unit-disable fw-egress.service --now\n})")
 
@@ -94,7 +99,10 @@ def linked-relative-check [] {
     ]
 
     cases-check linked $cases {|c| patterns-find $c.text $LINKED_RELATIVE | get --optional n | default [] }
+    let entry = open --raw ($REPO | path join scripts dot.nu)
+    assert equal (patterns-find $entry $LINKED_RELATIVE | length) 0 "linked: dot's own entry is flagged"
     let linked = linked-scripts | each { path relative-to $REPO }
+    assert equal ($linked | uniq | length) ($linked | length) "linked scripts: one listed twice"
 
     for f in [configs/base/apparmor/scripts/aa.nu configs/desktop/quickshell/config/scripts/capture.nu scripts/dot.nu] {
         assert ($f in $linked) $"linked scripts miss ($f)"
@@ -107,6 +115,7 @@ def linked-relative-check [] {
 
 # Only the marked lines of a passing test reach the gate's notes.
 def test-warnings-check [] {
+    assert equal (test-warnings "a.test: warn: x\nb.test: warn: y\n" | length) 2 "test warnings: the second of two is lost"
     let cases = [
         [name stderr wants];
         ["silent" "" []]
@@ -140,6 +149,9 @@ def platform-options-check [] {
     ]
 
     cases-check "platform options" $cases {|c| platform-options-errors $modules f $c.options }
+    assert equal (platform-options-errors $modules f {}) [] "platform options: a file that sets nothing"
+    let two = platform-options-errors $modules f {"base/y": {enable: false}, "base/x": {gone: 1}}
+    assert equal ($two | length) 2 $"platform options: two faults, reported ($two | to nuon)"
 }
 
 # A simulation knob in engine code is a finding, in a test or a doc none; the knob spelled out of the lint's sight here.
@@ -152,6 +164,7 @@ def sim-knobs-check [] {
     $"let x = $env.($knob)\n" | save ($repo | path join scripts lib engine.nu)
     $"let x = $env.($knob)\n" | save ($repo | path join scripts lib engine.test.nu)
     $"set ($knob) in a test\n" | save ($repo | path join AGENTS.md)
+    assert ($repo | path join scripts lib engine.test.nu | path exists) "sim knobs: no test file, so its exemption is untested"
     let got = lint-sim-knobs $repo | each { split row ":" | first 2 | str join ":" }
     rm --recursive --force $repo
     assert equal $got ["scripts/lib/engine.nu:1"] $"sim knobs: ($got | to nuon)"
@@ -178,6 +191,9 @@ def wrapped-typed-check [] {
     ]
 
     cases-check "wrapped main" $cases {|c| wrapped-typed-find $c.text }
+    let both = wrapped-typed-find $"($def) main [...a: string] {}\n($def) \"main x\" [...b: int] {}"
+    assert equal (wrapped-typed-find "def main [...args: string] {") [] "wrapped main: a main that parses its own flags"
+    assert equal $both [1 2] $"wrapped main: two typed mains, found ($both | to nuon)"
 }
 
 # A bare word in an interpolation is a call nu makes at runtime; real calls, escapes and plain strings pass.
@@ -201,6 +217,10 @@ print $"a ($"b (Tuesday)")"'# [[n name]; [2 Tuesday]]]
     ]
 
     cases-check interpolation $cases {|c| interpolation-words-find $c.text [names-shown] }
+    let unknown = interpolation-words-find 'print $"(names-shown $x)"' [] | get --optional n
+    let twice = interpolation-words-find 'print $"on (Monday) and (Tuesday)"' [names-shown] | get name
+    assert equal $twice [Monday Tuesday] "interpolation: the second on a line is lost"
+    assert equal $unknown [1] "interpolation: a def nobody declared passes as a call"
 }
 
 # nu's own mkdir and cp are flagged wherever they run; the external, a string and a word in prose are not.
@@ -215,6 +235,8 @@ def umask-racers-check [] {
     ]
 
     cases-check "umask race" $cases {|c| umask-racers-find $c.text }
+    assert equal (umask-racers-find "let mkdir_seen = 1") [] "umask race: a name that starts like the command"
+    assert equal (umask-racers-find "mkdir a\ncp a b") [1 2] "umask race: the second of two is lost"
 }
 
 def main [] {

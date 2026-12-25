@@ -17,9 +17,13 @@ Singleton {
   readonly property bool needsAnswer: !!request && request.type.indexOf("display-") !== 0
 
   function respond(accept, value) {
+    console.assert(typeof accept === "boolean", "respond: accept is no boolean but", accept)
     if (!request) return
+    console.assert(!needsAnswer || request.id !== undefined,
+      "respond: a request without an id wants an answer", request.type)
     if (needsAnswer) agentProc.write(JSON.stringify({ id: request.id, accept: accept, value: value || "" }) + "\n")
     request = null
+    console.assert(!root.needsAnswer, "respond: an answered request still wants an answer")
   }
 
   // a passkey or PIN shown for typing on the device stays until its pairing ends; bluez sends no message for that
@@ -30,8 +34,15 @@ Singleton {
   Connections {
     target: root.requestDevice
     ignoreUnknownSignals: true
-    function onPairingChanged() { if (!root.requestDevice.pairing) root.request = null }
-    function onPairedChanged() { root.request = null }
+    function onPairingChanged() {
+      console.assert(!root.needsAnswer, "onPairingChanged: watches the device of a request that wants an answer")
+      if (!root.requestDevice.pairing) root.request = null
+    }
+    function onPairedChanged() {
+      console.assert(!root.needsAnswer, "onPairedChanged: watches the device of a request that wants an answer")
+      console.assert(root.request !== null, "onPairedChanged: a device is watched without a request")
+      root.request = null
+    }
   }
 
   // the agent runs while bluetoothd has an adapter; without one RegisterAgent fails and it retries on the next one

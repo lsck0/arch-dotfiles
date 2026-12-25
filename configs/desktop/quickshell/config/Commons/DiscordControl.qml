@@ -15,11 +15,14 @@ Singleton {
 
   // a crashed client leaves its pid behind: only a live Discord process under it takes commands
   function clientRunning() {
+    console.assert(stateFile.blockAllReads, "clientRunning: the answer would be the last one's")
     stateFile.reload()
     var pid = Number(Util.parseObject(stateFile.text()).pid)
     if (!Number.isInteger(pid) || pid <= 0) return false
     clientCommFile.path = "/proc/" + pid + "/comm"
     clientCommFile.reload()
+    console.assert(clientCommFile.path === "/proc/" + pid + "/comm",
+      "clientRunning: reads another process", clientCommFile.path)
     return clientCommFile.text().trim() === root.clientComm
   }
 
@@ -29,6 +32,9 @@ Singleton {
     if (!clientRunning()) return "discord not running"
 
     // FileView skips a setText equal to its last one, even once consumed: the stamp keeps each command distinct
+    console.assert(commandFile.atomicWrites, "send: Discord could read half a command")
+    console.assert(commandFile.path !== stateFile.path,
+      "send: the command would overwrite the voice state", commandFile.path)
     commandFile.setText(JSON.stringify({ cmd: cmd, at: Date.now() }) + "\n")
     return "ok"
   }

@@ -35,18 +35,31 @@ Flow {
   activeFocusOnTab: focusable
 
   function optionValue(o) {
-    return (o && typeof o === "object") ? String(o.value) : String(o)
+    console.assert(!o || typeof o !== "object" || o.value !== undefined, "optionValue: an option without a value", o)
+    const chosen = (o && typeof o === "object") ? String(o.value) : String(o)
+    console.assert(chosen !== "undefined", "optionValue: no option")
+    return chosen
   }
   // a mixed-case tail after the label: a name (a monitor) the uppercasing would garble
   function optionSuffix(o) {
+    console.assert(!o || o.suffix === undefined || typeof o.suffix === "string",
+      "optionSuffix: a suffix that is no text", o)
+    console.assert(!o || o.suffix === undefined || o.label !== undefined, "optionSuffix: a suffix after no label", o)
     return (o && typeof o === "object" && o.suffix !== undefined) ? String(o.suffix) : ""
   }
   function optionLabel(o) {
-    return (o && typeof o === "object" && o.label !== undefined) ? String(o.label) : String(o)
+    const label = (o && typeof o === "object" && o.label !== undefined) ? String(o.label) : String(o)
+    console.assert(label !== "[object Object]", "optionLabel: an option without a label", JSON.stringify(o))
+    console.assert(label !== "undefined", "optionLabel: no option")
+    return label
   }
 
   function selectedOptionIndex() {
-    return options.findIndex(function (option) { return optionValue(option) === value })
+    console.assert(Util.isList(options), "selectedOptionIndex: the options are no list", options)
+    const index = options.findIndex(function (option) { return optionValue(option) === value })
+    console.assert(options.filter(option => optionValue(option) === value).length <= 1,
+      "selectedOptionIndex: two options share a value", value)
+    return index
   }
 
   onActiveFocusChanged: focusedIndex = activeFocus ? Math.max(0, selectedOptionIndex()) : -1

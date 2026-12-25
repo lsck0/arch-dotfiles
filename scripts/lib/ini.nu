@@ -1,6 +1,11 @@
+use std/assert
+
 # Section "" is the part before the first header; missing_only keeps set values.
 export def ini-apply [values: record, missing_only: bool]: string -> string {
     let start = $in
+    assert ($values | values | all {|keys| $keys | columns | all { $in !~ '[=\r\n]' } }) "ini-apply: a key holds a = or a second line"
+    assert ($values | values | all {|keys| $keys | values | all { ($in | into string) !~ '[\r\n]' } }) "ini-apply: a value of two lines"
+    assert ($values | columns | all { $in !~ '[\r\n]' }) $"ini-apply: a section name of two lines: ($values | columns | to nuon)"
 
     $values | items {|section, keys| {section: $section, keys: $keys} } | reduce --fold ($start | lines) {|s, lines|
         let headers = $lines | enumerate | where ($it.item | str trim) =~ '^\[.*\]$'
@@ -31,7 +36,7 @@ export def ini-apply [values: record, missing_only: bool]: string -> string {
 
 # One row per line: its section ("" before the first), key and value (null for a header, comment or blank).
 export def ini-rows [text: string]: nothing -> table<section: string, key: any, value: any, line: string> {
-    $text | lines | reduce --fold {section: "", rows: []} {|line, acc|
+    let rows = $text | lines | reduce --fold {section: "", rows: []} {|line, acc|
         let section = $line | str trim | parse --regex '^\[(?<s>.*)\]$' | get --optional 0.s | default $acc.section
         let kv = if ($line =~ '^\s*[#;\[]') { null } else { $line | parse --regex '^(?<key>[^=]+?)=(?<value>.*)$' | get --optional 0 }
 
@@ -44,4 +49,6 @@ export def ini-rows [text: string]: nothing -> table<section: string, key: any, 
 
         {section: $section, rows: ($acc.rows | append $entry)}
     } | get rows
+    assert (($rows | length) == ($text | lines | length)) "ini-rows: a line without its row"
+    $rows
 }

@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {packages: {pacman: [lib32-vkbasalt vkbasalt]}}
 
@@ -23,7 +24,12 @@ export const options = {
 }
 
 export def link [cfg: record] {
-    file-render config/vkBasalt.conf (xdg config vkBasalt vkBasalt.conf) {
+    # vkBasalt reads casSharpness with stof, so nu's float has to stay a plain decimal
+    assert (($cfg.sharpness | into string) =~ '^\d+(\.\d+)?$') $"link: sharpness ($cfg.sharpness)"
+    let file = file-render config/vkBasalt.conf (xdg config vkBasalt vkBasalt.conf) {
         SHARPNESS: $cfg.sharpness, ENABLE_ON_LAUNCH: (if $cfg.enable_on_launch { "True" } else { "False" })
     }
+
+    assert ($file.content !~ '@[A-Z_]+@') "link: vkBasalt.conf keeps a placeholder"
+    $file
 }

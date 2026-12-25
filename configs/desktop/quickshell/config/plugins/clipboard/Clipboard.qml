@@ -65,12 +65,19 @@ Item {
     pointerGate.reset()
     root.rebuildDisplay()
     Qt.callLater(panel.focusKeys)
+    console.assert(root.gpgResult === null, "open: an earlier plaintext is shown")
+    console.assert(root.gpgMode === "", "open: the window opens in the middle of a gpg run", root.gpgMode)
+    console.assert(root.selectedIndex === 0, "open: the cursor is on an old row", root.selectedIndex)
+    console.assert(displayModel.count <= root.displayLimit, "open: more rows than the list shows", displayModel.count)
   }
 
   function close() {
     destructiveArm.disarm()
     root.gpgReset()
     root.opened = false
+    console.assert(!destructiveArm.armed, "close: a clear or forget outlives the window", root.armedAction)
+    console.assert(root.gpgText === "", "close: the text to encrypt outlives the window", root.gpgText.length)
+    console.assert(root.gpgResult === null, "close: the plaintext outlives the window")
   }
 
   function gpgReset() {
@@ -86,26 +93,40 @@ Item {
     root.gpgError = ""
     root.gpgText = ""
     root.gpgUnverifiedArmed = false
+    console.assert(root.gpgRunSerial < root.gpgSerial, "gpgReset: a dropped run still counts", root.gpgRunSerial)
   }
 
-  function rowAt(index) { return index >= 0 && index < displayModel.count ? displayModel.get(index) : null }
+  function rowAt(index) {
+    console.assert(Number.isInteger(index), "rowAt: the index is no integer", index)
+    return index >= 0 && index < displayModel.count ? displayModel.get(index) : null
+  }
 
-  function rowEntry(row) { return root.history[row.historyIndex] }
+  function rowEntry(row) {
+    console.assert(row.historyIndex >= 0, "rowEntry: a row without its entry", row.historyIndex)
+    return root.history[row.historyIndex]
+  }
 
   function selectedEntryText() {
+    console.assert(root.selectedIndex < Math.max(1, displayModel.count), "selectedEntryText: past the last row", root.selectedIndex)
     var row = root.rowAt(root.selectedIndex)
     return row && row.entryType === "text" ? ClipboardHistory.fullText(root.rowEntry(row)) : ""
   }
 
-  function gpgCurrent() { return root.opened && root.gpgRunSerial === root.gpgSerial }
+  function gpgCurrent() {
+    console.assert(root.gpgRunSerial <= root.gpgSerial, "gpgCurrent: a run from after the last reset", root.gpgRunSerial)
+    return root.opened && root.gpgRunSerial === root.gpgSerial
+  }
 
   function gpgFailed(step, error) {
+    console.assert(["keys", "encrypt", "decrypt"].includes(step), "gpgFailed: no such step", step)
     if (!root.gpgCurrent()) return
     if (root.gpgShow()) root.gpgError = "gpg " + step + ": " + error
+    console.assert(root.gpgError !== "" || !root.opened, "gpgFailed: the window hides why gpg failed", step)
   }
 
   // back on screen after gpg, unless another overlay opened meanwhile: that one stays
   function gpgShow() {
+    console.assert(root.opened, "gpgShow: gpg's end opens a closed window")
     if (root.gpgHidden && Overlays.scrim !== null) {
       root.close()
       return false
@@ -116,6 +137,11 @@ Item {
 
   // release the keyboard and unmap while gpg runs, so pinentry is not drawn under the card
   function gpgRun(proc, argv, text) {
+    console.assert(argv[0] === root.gpgHelper, "gpgRun: the text goes to another program", argv[0])
+    console.assert(argv.indexOf(text) < 0, "gpgRun: the text is in argv, which every process reads", argv.length)
+    console.assert(text !== "", "gpgRun: gpg gets nothing to work on")
+    console.assert(root.gpgMode !== "", "gpgRun: gpg runs outside its window")
+    console.assert(!!proc.process, "gpgRun: the runner has no process")
     if (root.gpgBusy) return
     root.gpgError = ""
     root.gpgRunSerial = root.gpgSerial
@@ -124,12 +150,16 @@ Item {
     proc.run()
     proc.process.write(text)
     proc.process.stdinEnabled = false
+    console.assert(root.gpgCurrent(), "gpgRun: the run's answer would be dropped", root.gpgRunSerial)
   }
 
   function startEncrypt() {
     var text = root.selectedEntryText()
     if (!text || root.gpgBusy) return
     root.gpgReset()
+    console.assert(root.opened, "startEncrypt: an entry is encrypted with the window closed")
+    console.assert(root.gpgKeys.length === 0, "startEncrypt: the last run's keys are still offered", root.gpgKeys.length)
+    console.assert(Object.keys(root.gpgPicked).length === 0, "startEncrypt: a recipient is picked before the list shows")
     root.gpgText = text
     root.gpgMode = "encrypt"
     root.gpgRunSerial = root.gpgSerial
@@ -140,21 +170,30 @@ Item {
     var text = root.selectedEntryText()
     if (!text) return
     root.gpgReset()
+    console.assert(root.opened, "startDecrypt: an entry is decrypted with the window closed")
+    console.assert(root.gpgText === "", "startDecrypt: a text to encrypt is still held", root.gpgText.length)
     root.gpgMode = "decrypt"
     root.gpgRun(gpgDecryptProc, [root.gpgHelper, "decrypt"], text)
+    console.assert(root.gpgResult === null, "startDecrypt: an earlier plaintext is shown")
   }
 
   function gpgToggleKey(index) {
+    console.assert(root.gpgMode === "encrypt", "gpgToggleKey: a recipient is picked with nothing to encrypt", root.gpgMode)
+    const before = Object.keys(root.gpgPicked).length
     if (index < 0 || index >= root.gpgKeys.length) return
     var picked = Object.assign({}, root.gpgPicked)
     var fpr = root.gpgKeys[index].fpr
+    console.assert(!!fpr, "gpgToggleKey: a key without its fingerprint", index)
     if (picked[fpr]) delete picked[fpr]
     else picked[fpr] = true
     root.gpgPicked = picked
     root.gpgUnverifiedArmed = false
+    console.assert(Math.abs(Object.keys(root.gpgPicked).length - before) === 1, "gpgToggleKey: not exactly one key was switched", before)
   }
 
   function encryptPicked() {
+    console.assert(root.gpgMode === "encrypt", "encryptPicked: there is nothing to encrypt", root.gpgMode)
+    console.assert(root.gpgText !== "", "encryptPicked: the text to encrypt is gone")
     var to = Object.keys(root.gpgPicked)
     if (to.length === 0) { root.gpgError = "pick at least one recipient (space)"; return }
     var unverified = root.gpgKeys.filter(function (k) { return root.gpgPicked[k.fpr] && !k.valid })
@@ -167,10 +206,13 @@ Item {
     }
 
     var flags = unverified.length > 0 ? ["--trust-unverified"] : []
+    console.assert(unverified.length === 0 || root.gpgUnverifiedArmed, "encryptPicked: an uncertified key is used unasked", unverified.length)
+    console.assert(to.every(fpr => /^[0-9A-Fa-f]+$/.test(fpr)), "encryptPicked: a recipient that is no fingerprint", to.length)
     root.gpgRun(gpgEncryptProc, [root.gpgHelper, "encrypt"].concat(flags).concat(to), root.gpgText)
   }
 
   function gpgKey(event) {
+    console.assert(root.gpgMode !== "", "gpgKey: a list key goes to gpg's window", event.key)
     if (event.key === Qt.Key_Escape) { root.gpgReset(); return true }
 
     if (root.gpgMode === "decrypt") {
@@ -197,53 +239,69 @@ Item {
 
   function signatureLine(sig) {
     if (!sig) return ""
+    console.assert(sig.state === "none" || sig.state in root.signatureStates, "signatureLine: a state gpg.nu does not print", sig.state)
+    console.assert(typeof sig.fpr === "string", "signatureLine: a signature without its key", sig.state)
     var state = root.signatureStates[sig.state]
     return state ? state + "\n" + (sig.signer || "") + (sig.fpr ? "\n" + sig.fpr : "") : "NOT SIGNED"
   }
 
   function signatureColor(sig) {
     if (!sig) return Colors.menu.text
+    console.assert(sig.state !== "good" || sig.fpr !== "", "signatureColor: a good signature of no key", sig.state)
     if (sig.state === "good") return Colors.okText
     if (sig.state === "untrusted" || sig.state === "expired") return Colors.warnText
     if (sig.state === "none") return Colors.menu.text
     return Colors.urgentText
   }
 
-  function toggle() { root.opened ? root.close() : root.open() }
+  function toggle() {
+    const before = root.opened
+    root.opened ? root.close() : root.open()
+    console.assert(root.opened !== before, "toggle: the key changed nothing", before)
+  }
 
   function loadHistory(raw) {
     const loaded = ClipboardHistory.parseHistory(raw)
     const stamped = ClipboardHistory.stampUnstamped(loaded, Date.now())
     root.history = loaded
+    console.assert(root.history.length <= root.historyLimit, "loadHistory: the saved history is over its cap", root.history.length)
     if (stamped) root.saveHistory()
     if (root.opened) root.rebuildDisplay()
     root.expireHistory()
+    console.assert(root.history.length <= loaded.length, "loadHistory: loading added an entry", root.history.length)
   }
 
   // timer-driven, so a copied secret leaves the list and its tmpfs file without the panel ever opening
   function expireHistory() {
+    console.assert(root.maxAgeMs > 0, "expireHistory: every entry expires at once", root.maxAgeMs)
     const now = Date.now()
     const kept = ClipboardHistory.expireEntries(root.history, now, root.maxAgeMs)
     if (kept.length !== root.history.length) root.replaceHistory(kept)
+    console.assert(root.history.length === kept.length, "expireHistory: an expired entry is still in the list", root.history.length)
     const due = ClipboardHistory.expiryDueMs(root.history, now, root.maxAgeMs)
     if (due < 0) { expiryTimer.stop(); return }
     // the timer's clock stops in suspend, the stamps are wall clock: look again within ten minutes
     expiryTimer.interval = Math.max(expiryTimer.intervalMinMs, Math.min(due, 600000))
     expiryTimer.restart()
+    console.assert(expiryTimer.running, "expireHistory: the oldest entry never expires", due)
   }
 
   function saveHistory() {
+    console.assert(root.history.length <= root.historyLimit, "saveHistory: an entry over the cap is not saved", root.history.length)
     root.savedText = JSON.stringify(root.history.slice(0, root.historyLimit)) + "\n"
+    console.assert(root.savedText.indexOf("\n") === root.savedText.length - 1, "saveHistory: the history is not one line", root.savedText.length)
     historyFile.setText(root.savedText)
   }
 
   // the history limit and the age limit can push an image out
   function replaceHistory(next) {
+    console.assert(next.length <= root.historyLimit, "replaceHistory: the history is over its cap", next.length)
     const before = root.imagePaths()
     root.history = next
     root.saveHistory()
     for (let i = 0; i < before.length; i++) root.dropImageFile(before[i])
     if (root.opened) root.rebuildDisplay()
+    console.assert(!root.opened || displayModel.count <= root.history.length, "replaceHistory: the list shows a dropped entry", displayModel.count)
   }
 
   function addClipboardJson(line) {
@@ -251,19 +309,29 @@ Item {
     if (!normalized) return
     root.replaceHistory(ClipboardHistory.addEntry(root.history, normalized, root.historyLimit, Date.now()))
     root.expireHistory()
+    console.assert(root.history.length > 0, "addClipboardJson: the new copy is not in the history")
+    console.assert(ClipboardHistory.entryKey(root.history[0]) === ClipboardHistory.entryKey(normalized),
+      "addClipboardJson: the new copy is not the first entry")
   }
 
   function imagePaths() {
-    return Array.from(new Set(root.history.filter(entry => entry.type === "image" && entry.path).map(entry => entry.path)))
+    const paths = Array.from(new Set(root.history.filter(entry => entry.type === "image" && entry.path).map(entry => entry.path)))
+    console.assert(paths.length <= root.history.length, "imagePaths: more images than entries", paths.length)
+    console.assert(paths.every(path => path.charAt(0) === "/"), "imagePaths: an image path that is not absolute", paths.length)
+    return paths
   }
 
   // an image file is shared only by identical captures (same sha256 path), so a dropped entry orphans its file
   function dropImageFile(path) {
     if (!path || root.imagePaths().indexOf(path) >= 0) return
+    console.assert(path.indexOf(root.imagesDir + "/") === 0, "dropImageFile: the file is not one of the clipboard's", path)
+    console.assert(path.indexOf("/../") < 0, "dropImageFile: the path leaves the images dir", path)
     Quickshell.execDetached(["rm", "-f", "--", path])
   }
 
   function sweepImageFiles() {
+    console.assert(root.imagesDir.charAt(0) === "/", "sweepImageFiles: the images dir is not absolute", root.imagesDir)
+    console.assert(root.imagesSwept, "sweepImageFiles: the sweep runs before the history is read, and takes every image")
     Quickshell.execDetached(["bash", "-c",
       'dir=$1; shift; shopt -s nullglob; declare -A keep; for p in "$@"; do keep[$p]=1; done; '
         + 'for f in "$dir"/*; do [ -n "${keep[$f]:-}" ] || rm -f -- "$f"; done',
@@ -282,16 +350,20 @@ Item {
   }
 
   function confirmClearHistory() {
+    console.assert(root.armedAction === "", "confirmClearHistory: the next key would clear again", root.armedAction)
     root.replaceHistory([])
     root.cursorActive = false
+    console.assert(displayModel.count === 0 || !root.opened, "confirmClearHistory: a cleared entry is still shown", displayModel.count)
   }
 
   function removeEntry(entry) {
+    console.assert(!!entry, "removeEntry: no entry was armed")
     const index = root.history.indexOf(entry)
     if (index < 0) return
 
     var imagePath = entry.type === "image" ? entry.path : ""
     root.history = ClipboardHistory.removeEntryAt(root.history, index)
+    console.assert(root.history.indexOf(entry) < 0, "removeEntry: the entry is still in the list", index)
     root.saveHistory()
     root.dropImageFile(imagePath)
 
@@ -304,10 +376,13 @@ Item {
 
     pointerGate.reset()
     root.rebuildDisplay()
+    console.assert(root.selectedIndex < Math.max(1, displayModel.count), "removeEntry: past the last row", root.selectedIndex)
   }
 
   function forgetTextHash(hash) {
+    console.assert(/^[0-9a-f]{32}$/.test(hash), "forgetTextHash: no md5", hash.length)
     var next = root.history.filter(function(entry) { return entry.type !== "text" || Qt.md5(entry.text) !== hash })
+    console.assert(next.length >= root.history.length - 1, "forgetTextHash: more than the encrypted entry would go", next.length)
     if (next.length !== root.history.length) root.replaceHistory(next)
   }
 
@@ -315,44 +390,55 @@ Item {
     var rows = ClipboardHistory.displayRows(root.history, root.filterText, root.displayLimit)
     displayModel.clear()
     for (const row of rows) displayModel.append(Object.assign(row, { previewImage: row.previewImage ? Util.fileUrl(row.previewImage) : "" }))
+    console.assert(displayModel.count === rows.length, "rebuildDisplay: a row is missing from the list", displayModel.count)
 
     if (displayModel.count === 0) selectedIndex = 0
     else if (selectedIndex >= displayModel.count) selectedIndex = displayModel.count - 1
     else if (selectedIndex < 0) selectedIndex = 0
 
+    console.assert(root.selectedIndex < Math.max(1, displayModel.count), "rebuildDisplay: past the last row", root.selectedIndex)
     Qt.callLater(function() {
       if (displayModel.count > 0) resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
     })
   }
 
   function select(delta) {
+    console.assert(delta !== 0, "select: a step that goes nowhere")
     if (displayModel.count === 0) return
     root.selectAbsolute(!root.cursorActive ? (delta < 0 ? displayModel.count - 1 : 0) : resultList.cursor.step(root.selectedIndex, delta))
   }
 
   function selectAbsolute(index) {
+    console.assert(Number.isInteger(index), "selectAbsolute: the index is no integer", index)
     if (displayModel.count === 0) return
     pointerGate.reset()
     root.cursorActive = true
     root.selectedIndex = Math.max(0, Math.min(index, displayModel.count - 1))
     resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+    console.assert(root.rowAt(root.selectedIndex) !== null, "selectAbsolute: the cursor is on no row", root.selectedIndex)
   }
 
   function setFilter(text) {
+    console.assert(typeof text === "string", "setFilter: the search is no text", typeof text)
     root.filterText = text
     root.selectedIndex = 0
     root.cursorActive = true
     pointerGate.reset()
     root.rebuildDisplay()
+    console.assert(root.selectedIndex === 0, "setFilter: the search does not start at its best row", root.selectedIndex)
   }
 
   function selectFromPointer(index, item, mouse) {
+    console.assert(index >= 0, "selectFromPointer: before the first row", index)
+    console.assert(index < displayModel.count, "selectFromPointer: past the last row", index)
     if (!pointerGate.moved(item, mouse) || root.armedAction) return
     root.cursorActive = true
     root.selectedIndex = index
   }
 
   function copyText(text, mime) {
+    console.assert(text !== "", "copyText: an empty copy clears the clipboard")
+    console.assert(!mime || mime.indexOf("/") > 0, "copyText: no mime type", mime)
     if (copyTextProc.running) return
     copyTextProc.command = mime ? ["wl-copy", "--type", mime] : ["wl-copy"]
     copyTextProc.stdinEnabled = true
@@ -363,7 +449,10 @@ Item {
 
   function copyRow(row, paste) {
     if (!row) return
+    console.assert(["text", "file", "image"].includes(row.entryType), "copyRow: a row of no known type", row.entryType)
+    console.assert(row.historyIndex < root.history.length, "copyRow: the row's entry is gone", row.historyIndex)
     var text = ClipboardHistory.copyText(root.rowEntry(row))
+    console.assert(text === "" || row.entryType !== "image", "copyRow: an image is copied as text", text.length)
     root.close()
     if (row.entryType === "image") {
       Quickshell.execDetached(["bash", "-c", "wl-copy --type \"$1\" < \"$2\"", "--", String(row.mime), String(row.path)])
@@ -371,6 +460,7 @@ Item {
       root.copyText(text, row.entryType === "file" ? row.mime : "")
     }
     if (paste) Quickshell.execDetached([root.pluginDir + "/paste.nu"])
+    console.assert(!root.opened, "copyRow: the paste goes to the clipboard window")
   }
 
   Process {
@@ -430,6 +520,7 @@ Item {
   function openRow(row) {
     const target = root.openTarget(row)
     if (target === "" || openCheckProc.running) return
+    console.assert(/^(\/|https?:\/\/)/.test(target), "openRow: neither a file nor a web link", target.length)
     if (target.startsWith("/")) {
       openCheckProc.target = target
       openCheckProc.running = true
@@ -437,8 +528,11 @@ Item {
   }
 
   function openLaunch(target) {
+    console.assert(target.charAt(0) !== "-", "openLaunch: the target reads as a flag", target.length)
+    console.assert(target.indexOf("\n") < 0, "openLaunch: the target is more than one line", target.length)
     root.close()
     Quickshell.execDetached(["uwsm-app", "--", "xdg-open", target])
+    console.assert(!root.opened, "openLaunch: the window covers what it opened")
   }
 
   Process {
@@ -554,8 +648,16 @@ Item {
   IpcHandler {
     target: "clipboard"
     function toggle(): string { root.toggle(); return "ok" }
-    function open(): string { root.open(); return "ok" }
-    function close(): string { root.close(); return "ok" }
+    function open(): string {
+      root.open()
+      console.assert(root.opened, "open: the caller hears ok for a closed window")
+      return "ok"
+    }
+    function close(): string {
+      root.close()
+      console.assert(!root.opened, "close: the caller hears ok for an open window")
+      return "ok"
+    }
   }
 
   OverlayCard {

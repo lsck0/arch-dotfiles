@@ -3,6 +3,7 @@ use ../../core/wallust/scripts/palette.nu *
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../base/xdg/mod.nu [search-engine]
 use homelab.nu [homelab-lab-read]
+use std/assert
 
 # the homelab's interface for desktop clients; its start route says whether the lab serves the page's status and icons.
 # meta.inputs needs a const: homelab-lab-path's default, as configs/secrets/weblinks has it
@@ -67,8 +68,8 @@ export const options = {
 }
 
 const LISTS = [adblock-cache.dat blocked-hosts]
-const FETCH_QUIT_MS = "60000"
-const FETCH_TIMEOUT = "90"
+const FETCH_QUIT_MS = 60000
+const FETCH_TIMEOUT = 90
 # how often the fetch looks for the rewritten lists; the update itself takes about a second
 const FETCH_POLL = 250ms
 const FETCH_TRIES = 2
@@ -80,26 +81,39 @@ const BAR_THEME = path self ../quickshell/config/theme.json
 const FALLBACK = {
     bg: "#0d1117" surface: "#161b22" fg: "#c9d1d9" muted: "#8b949e" accent: "#58a6ff" accent2: "#d2a8ff" urgent: "#f85149"
 }
+const COLOR = '^#[0-9a-fA-F]{6}$'
 const CHROME_COLORS = "wal/qutebrowser-colors.json"
 const CHROME_ALT_SHADE = 0.03
 const STARTPAGE_SURFACE_SHADE = 0.06
 
 # base/xdg's search engine with qutebrowser's {} for the query
-def search-url [cfg: record]: nothing -> string { search-engine $cfg.deps."base/xdg".search_url "{}" | get url }
+def search-url [cfg: record]: nothing -> string {
+    let url = search-engine $cfg.deps."base/xdg".search_url "{}" | get url
+    assert ($url | str contains "{}") $"qutebrowser: every search opens the same ($url)"
+    assert ($url =~ '^https?://') $"qutebrowser: the search engine ($url) is no web page"
+    $url
+}
 
-def lists-paths []: nothing -> list<path> { $LISTS | each {|f| xdg data qutebrowser $f } }
+def lists-paths []: nothing -> list<path> {
+    assert equal ($LISTS | uniq) $LISTS "qutebrowser: one block list counted as two"
+    $LISTS | each {|f| xdg data qutebrowser $f }
+}
 
 # Each list's modification time, null for one not there: a record per list, as each drops a bare null.
 def lists-modified []: nothing -> list<record<modified: any>> {
-    lists-paths | each {|file| {modified: (if ($file | path exists) { ls $file | first | get modified })} }
+    let modified = lists-paths | each {|file| {modified: (if ($file | path exists) { ls $file | first | get modified })} }
+    assert equal ($modified | length) ($LISTS | length) "qutebrowser: a missing list left no row"
+    $modified
 }
 
 # Both lists rewritten since before: qutebrowser writes them once every download of an update went through.
 def lists-written [before: list<record<modified: any>>]: nothing -> bool {
+    assert equal ($before | length) ($LISTS | length) "qutebrowser: zip would skip a list and call the fetch done"
     lists-modified | zip $before | all {|p| $p.0.modified != null and $p.0.modified != $p.1.modified }
 }
 
 def lists-ready [max_age_days: int]: nothing -> bool {
+    assert ($max_age_days > 0) $"qutebrowser: lists of ($max_age_days) days are never fresh, every apply fetches"
     lists-paths | all {|f|
         ($f | path exists) and (ls $f | first | ($in.size | into int) > 0 and (date now) - $in.modified < ($max_age_days * 1day))
     }
@@ -107,12 +121,17 @@ def lists-ready [max_age_days: int]: nothing -> bool {
 
 export def link [cfg: record] {
     let dir = xdg config qutebrowser
+    assert ($cfg.tabs_position in $options.tabs_position.choices) $"qutebrowser: no tab bar at ($cfg.tabs_position)"
+    let conf = file-render config/config.py ($dir | path join config.py) {
+        TABS_POSITION: $cfg.tabs_position, TABS_SHOW: $cfg.tabs_show, STATUSBAR_SHOW: $cfg.statusbar_show
+        # a JSON string's body is a valid Python string body: a quote or backslash in the url stays escaped
+        SEARCH: (search-url $cfg | to json | str substring 1..-2)
+    }
+    assert ($conf.content !~ '@[A-Z_]+@') "qutebrowser: config.py keeps a placeholder"
+    assert ($conf.content | str contains $"\nc.tabs.show = \"($cfg.tabs_show)\"\n") "qutebrowser: config.py ignores tabs_show"
+
     [
-        (file-render config/config.py ($dir | path join config.py) {
-            TABS_POSITION: $cfg.tabs_position, TABS_SHOW: $cfg.tabs_show, STATUSBAR_SHOW: $cfg.statusbar_show
-            # a JSON string's body is a valid Python string body: a quote or backslash in the url stays escaped
-            SEARCH: (search-url $cfg | to json | str substring 1..-2)
-        })
+        $conf
         # startpage.html loads weblinks/links.js, the owner's secrets module's otherwise
         (if ($cfg.startpage_links | is-not-empty) and not (profile-has secrets) {
             file-text (xdg data weblinks links.js) $"const weblinks = ($cfg.startpage_links | to json --raw);\n"
@@ -123,6 +142,8 @@ export def link [cfg: record] {
 
 # Fetches adblock lists windowless, never beside a running one (its quit goes over ipc); ends once both lists rewrite.
 export def lists-fetch [max_age_days: string] {
+    assert ($max_age_days =~ '^[1-9][0-9]*$') $"qutebrowser: ($max_age_days) is no number of days"
+    assert ($FETCH_TRIES > 0) "qutebrowser: the lists are never fetched"
     if (process-running qutebrowser) { return }
 
     # the install chain's first try once ended at once with no lists: one retry, and the warning carries its stderr
@@ -139,6 +160,9 @@ export def lists-fetch [max_age_days: string] {
 
 # One windowless fetch; its stderr's last lines when it ended before the lists were written, else empty.
 def lists-fetch-once []: nothing -> string {
+    # qutebrowser's own quit comes first: timeout's TERM is for a hung one
+    assert ($FETCH_QUIT_MS / 1000 < $FETCH_TIMEOUT) $"qutebrowser: killed after ($FETCH_TIMEOUT)s, before it quits itself"
+    assert ("list download failed" !~ $FETCH_NOISE) "qutebrowser: the reason of a failed fetch is filtered as noise"
     let before = lists-modified
 
     job spawn {
@@ -168,6 +192,8 @@ def lab-origin []: nothing -> any {
     if not (platform-has homelab) { return null }
     let start = homelab-lab-read | get lab | get --optional routes.start
     if ($start.startpage? | default false) != true { return null }
+    assert ($start.host !~ '[/\s]') $"qutebrowser: ($start.host) is more than the start route's host"
+    assert ($start.host != "") "qutebrowser: the start route has no host, the page would poll itself"
     $"https://($start.host)"
 }
 
@@ -177,17 +203,30 @@ def bar-knobs []: nothing -> record {
         textContrast: $TEXT_RATIO
     }
 
-    $defaults | merge (open $BAR_THEME | get --optional palette | default {})
+    let bar = open $BAR_THEME | get --optional palette | default {}
+    # a knob the bar renamed would keep its default here and drift from it
+    let missing = $defaults | columns | where $it not-in ($bar | columns)
+    assert ($missing | is-empty) $"qutebrowser: the bar's theme.json has no ($missing | str join ' ')"
+    let knobs = $defaults | merge $bar
+    assert ($knobs.accentMinSaturation <= 1) $"qutebrowser: a saturation of ($knobs.accentMinSaturation), 1 is the most"
+    assert ($knobs.accentMinValue <= 1) $"qutebrowser: a value of ($knobs.accentMinValue), 1 is the most"
+    assert ($knobs.textContrast >= 1) $"qutebrowser: a contrast of ($knobs.textContrast), 1 is no contrast"
+    $knobs
 }
 
 def accent-from [p: record, knobs: record]: nothing -> list<float> {
+    assert equal ($p.c4 | length) 3 $"qutebrowser: the accent slot is ($p.c4), not an rgb"
     $p.c4 | vivify $knobs.accentMinSaturation $knobs.accentMinValue
 }
 
 # the bar's roles from the wal palette (Commons/Palette.js conditionPalette), each raised to its textContrast
 def startpage-colors []: nothing -> record {
     let p = palette-rgb "qutebrowser startpage"
-    if $p == null { return ($FALLBACK | rename --block { str uppercase }) }
+    if $p == null {
+        let fallback = $FALLBACK | rename --block { str uppercase }
+        assert ($fallback | values | all { $in =~ $COLOR }) $"qutebrowser: a fallback colour css cannot read: ($fallback)"
+        return $fallback
+    }
 
     let knobs = bar-knobs
     let bg = $p.bg | condition-bg
@@ -196,7 +235,7 @@ def startpage-colors []: nothing -> record {
     let surface = $bg | shade $STARTPAGE_SURFACE_SHADE
     let accent = accent-from $p $knobs
 
-    {
+    let colors = {
         BG: $bg
         SURFACE: $surface
         FG: ($p.fg | readable-on $surface --ratio $knobs.foregroundContrast)
@@ -209,6 +248,10 @@ def startpage-colors []: nothing -> record {
         # the urgent slot, a lab service's down dot
         URGENT: ($p.c1 | readable-on $surface --ratio $knobs.textContrast)
     } | update cells { rgb-to-hex --prefix "#" }
+    # the page before the first theme has the same roles
+    assert equal ($colors | columns | sort) ($FALLBACK | columns | str uppercase | sort) "qutebrowser: a startpage role without its fallback"
+    assert ($colors | values | all { $in =~ $COLOR }) $"qutebrowser: a startpage colour css cannot read: ($colors)"
+    $colors
 }
 
 # config.py's chrome roles, conditioned like the startpage; config.py falls back to the raw slots without it.
@@ -222,8 +265,9 @@ def chrome-colors []: nothing -> any {
     let fg = $p.fg | readable-on $alt
     let accent = accent-from $p (bar-knobs)
     let selection = $p.c8 | selection-pair $fg
+    assert equal ($selection | length) 2 $"qutebrowser: a selection is a background and its text, not ($selection)"
 
-    {
+    let colors = {
         bg: $bg
         bg_alt: $alt
         fg: $fg
@@ -238,6 +282,10 @@ def chrome-colors []: nothing -> any {
         hint_fg: ($bg | readable-on $accent)
         hint_match: ($p.c1 | readable-on $accent --ratio $ACCENT2_RATIO)
     } | update cells { rgb-to-hex --prefix "#" }
+    assert ($colors | values | all { $in =~ $COLOR }) $"qutebrowser: a chrome colour Qt cannot read: ($colors)"
+    let unread = $colors | columns | where {|role| not (open --raw config/config.py | str contains $"_role\(\"($role)\",") }
+    assert ($unread | is-empty) $"qutebrowser: config.py never reads ($unread | str join ' ')"
+    $colors
 }
 
 # Without a running instance the command would start one.
@@ -252,6 +300,9 @@ export def theme [cfg: record, wallpaper: string] {
     let chrome = chrome-colors
     let dest = xdg config qutebrowser startpage.html
     let font = font-load
+    let glass = opacity-shell (opacity-boost $cfg --toggled) | $in * 100 | math round
+    assert ($glass <= 100) $"qutebrowser: a panel ($glass)% opaque"
+    assert ($glass > 0) "qutebrowser: the startpage's panels are invisible"
 
     let startpage = file-render config/startpage.html $dest ({
         WALLPAPER: $"file://(xdg cache wal wallpaper)"
@@ -259,12 +310,14 @@ export def theme [cfg: record, wallpaper: string] {
         LAB: (lab-origin | to json)
         RADIUS: $RADIUS_PX
         EDGE: ($EDGE_ALPHA * 100 | math round)
-        GLASS: (opacity-shell (opacity-boost $cfg --toggled) | $in * 100 | math round)
+        GLASS: $glass
         FONT: $font.family
         FONT_SIZE: $font.ui_size
         SEARCH: (search-url $cfg | to json)
         METHOD: $cfg.search_method
     } | merge (startpage-colors)) --generated --then $reload
+    assert ($startpage.content !~ '@[A-Z0-9_]+@') "qutebrowser: the startpage keeps a placeholder"
+    assert ($cfg.search_method in $options.search_method.choices) $"qutebrowser: no form method ($cfg.search_method)"
 
     [
         (if $chrome != null { file-text (xdg cache $CHROME_COLORS) ($chrome | to json --indent 2) --generated --then $reload })

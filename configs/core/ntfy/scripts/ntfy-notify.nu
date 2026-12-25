@@ -6,6 +6,7 @@ use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 use ($REPO | path join scripts lib homelab.nu) [homelab-lab-read homelab-lab-path]
 use ($REPO | path join platforms homelab.nu) [HOMELAB]
 use ($REPO | path join scripts lib state.nu) [save-atomic xdg]
+use std/assert
 
 const TOKEN_FILE = $REPO | path join configs secrets keys ntfy-desktop-token
 const MAX_REPLAY = 1hr
@@ -37,8 +38,12 @@ def state-dir []: nothing -> path {
 # The ntfy server and desktop topics: the checkout's lab.json, else the committed render, so a missing checkout or a
 # schema bump never silences alerts. reason says why the checkout's was not used.
 def lab-ntfy []: nothing -> record {
+    # each request carries the token
+    assert ($HOMELAB.ntfy.url | str starts-with "https://") $"ntfy-notify: ($HOMELAB.ntfy.url) would show the token to the network"
+    assert ($HOMELAB.ntfy.desktop | is-not-empty) "ntfy-notify: the committed render names no topic, a missing checkout would silence alerts"
     let read = homelab-lab-read
     if $read.lab != null { return {ntfy: $read.lab.ntfy, reason: null} }
+    assert ($read.reason != null) "ntfy-notify: lab.json is not read and nobody says why"
     {ntfy: $HOMELAB.ntfy, reason: $read.reason}
 }
 
@@ -53,6 +58,7 @@ def subscription [ntfy: record, denied: list<string> = []]: nothing -> any {
 # absent (a machine without the homelab checkout runs on the committed render by design).
 def lab-reason-report [reason: any, reported: any]: nothing -> any {
     if $reason == null or $reason == $reported { return $reason }
+    assert ($reason != "") "ntfy-notify: a reason that says nothing would be reported as empty"
     print --stderr $"ntfy-notify: lab.json not read \(($reason)\), using the committed ($HOMELAB.ntfy.url) topics"
 
     if not ($reason starts-with "absent:") {
@@ -65,12 +71,15 @@ def lab-reason-report [reason: any, reported: any]: nothing -> any {
 
 # The topics of sub refused (403), asked one by one: one refused topic fails the whole multi-topic stream.
 def topics-refused [sub: record, token: string]: nothing -> list<string> {
+    assert ($token != "") "topics-refused: without a token every topic is refused, and all would be dropped"
+    assert ($sub.topics | is-not-empty) "topics-refused: nothing was subscribed"
     $sub.topics | where {|topic|
         let url = $"($sub.server)/($topic | url encode)/json?poll=1&since=latest"
         let code = (
             $"Authorization: Bearer ($token)\n" | ^curl --silent --output /dev/null --write-out "%{http_code}"
                 --max-time 10 --header "User-Agent: ntfy-notify" --header @- $url | complete | get stdout | str trim
         )
+        assert ($code =~ '^\d{3}$') $"topics-refused: curl reports a status even without an answer, not ($code | to nuon)"
 
         $code == "403"
     }
@@ -93,6 +102,7 @@ def https [url: any]: nothing -> string {
 }
 
 def alert-summary [payload: record]: nothing -> record {
+    assert ($ALERT_LINES_MAX > 0) "alert-summary: every alert would be cut"
     let alerts = $payload.alerts
     let firing = $payload.status? == "firing"
     let names = $alerts | each {|a| $a.labels?.alertname? | default alert } | uniq | sort
@@ -123,15 +133,23 @@ def alerts-open-read []: nothing -> record {
 def notify-send [
     app: string, glyph: string, urgency: string, title: string, body: string, click: string, replaces: int = 0
 ]: nothing -> int {
+    assert ($urgency in [low normal critical]) $"notify-send: no urgency ($urgency)"
+    assert (($glyph | str length --grapheme-clusters) == 1) $"notify-send: ($app) has no single glyph"
+    # a click runs xdg-open on it
+    assert ($click == "" or ($click | str starts-with "https://")) $"notify-send: a click on ($app) would open ($click)"
     let escaped = $body | str replace --all "&" "&amp;" | str replace --all "<" "&lt;" | str replace --all ">" "&gt;"
+    assert not ($escaped =~ '[<>]') $"notify-send: ($app)'s body would be rendered as markup"
+    assert not ($escaped =~ '&(?!amp;|lt;|gt;)') $"notify-send: ($app)'s body holds an entity of its own"
 
     let argv = (
         [-a $app -u $urgency -p -h $"string:lsck0-glyph:($glyph)"]
         ++ (if $replaces != 0 { [-r ($replaces | into string)] } else { [] })
         ++ (if $click != "" { [-h $"string:lsck0-exec-argv:([xdg-open $click] | to json --raw)"] } else { [] })
-        ++ [$title $escaped]
+        # both are the sender's: ahead of them, a title such as -h... would be an option and set what a click runs
+        ++ [-- $title $escaped]
     )
 
+    assert (($argv | last 3).0 == "--") "notify-send: the sender's title would be read as an option"
     let sent = ^notify-send ...$argv | complete
 
     if $sent.exit_code != 0 {
@@ -143,6 +161,7 @@ def notify-send [
 }
 
 def notify [msg: record]: nothing -> nothing {
+    assert ($NOTIFICATIONS | last | str ends-with .CloseNotification) "notify: closing an alert would call another method"
     let text = $msg.message? | default ""
     let payload = try { $text | from json } catch { null }
 
@@ -163,6 +182,7 @@ def notify [msg: record]: nothing -> nothing {
             $opened
         }
 
+        assert ($payload.status? == "firing" or $key not-in $opened) $"notify: ($key) is resolved and stays open"
         $opened | to json --raw | save-atomic (state-dir | path join open-alerts.json)
         return
     }
@@ -183,8 +203,11 @@ def last-id-read []: nothing -> string {
 
 # Whether ntfy sent its `open` event: curl's failure never reaches nu from a streamed `for`, so 401/403 end false.
 def subscribe [sub: record, since: string, token: string]: nothing -> bool {
+    assert ($token != "") "subscribe: no token"
+    assert ($sub.topics | is-not-empty) "subscribe: no topic, ntfy would answer 404 on every try"
     let query = if $since == "" { "" } else { $"?({since: $since} | url build-query)" }
     let url = $"($sub.server)/($sub.topics | each { url encode } | str join ',')/json($query)"
+    assert not ($url =~ '\s') $"subscribe: ($url) is no url, a topic went in unencoded"
     let last_id = state-dir | path join last-id
     mut lab_modified = modified (homelab-lab-path)
     mut opened = false
@@ -220,6 +243,17 @@ def subscribe [sub: record, since: string, token: string]: nothing -> bool {
 }
 
 def main []: nothing -> nothing {
+    assert ($PRIORITY_LOW_MAX < $PRIORITY_DEFAULT) "ntfy-notify: a message without a priority would be low"
+    assert ($PRIORITY_DEFAULT < $PRIORITY_CRITICAL_MIN) "ntfy-notify: a message without a priority would be critical"
+    assert ($LAST_ID_REFRESH < $MAX_REPLAY) "ntfy-notify: last-id would expire on a quiet stream and drop the gap after it"
+    assert ($BACKOFF_MIN_S < $BACKOFF_MAX_S) "ntfy-notify: the wait never grows"
+    assert (($BACKOFF_MIN_S * 1sec) < $HEALTHY) "ntfy-notify: a stream that fails at once would count as healthy"
+    assert ($IDLE_S * 1sec < $HEALTHY) "ntfy-notify: a stream that never said a word would reset the wait when curl gives up"
+    # ntfy's keepalive comes every 45 s
+    assert ($IDLE_S > 45) $"ntfy-notify: curl gives up on a live stream after ($IDLE_S) s"
+    assert ($IDLE_S * 1sec < $LAST_ID_REFRESH) "ntfy-notify: last-id is refreshed on keepalives, a dead stream must end first"
+    assert ($TOKEN_FILE | str contains /configs/secrets/keys/) $"ntfy-notify: ($TOKEN_FILE) is not encrypted"
+    assert ($GLYPH_HOMELAB != $GLYPH_NTFY) "ntfy-notify: an alert looks like any other message"
     mkdir (state-dir)
     mut delay_s = $BACKOFF_MIN_S
     # topics the server refused, until lab.json changes (the lab's acl and lab.json agree again after its deploy)
@@ -251,6 +285,8 @@ def main []: nothing -> nothing {
 
         let failed = try { not (subscribe $sub (last-id-read) $token) } catch {|e| print --stderr $"ntfy-notify: ($e.msg)"; true }
 
+        assert ($sub.topics | all { $in not-in $denied }) "ntfy-notify: a refused topic was asked again and failed the whole stream"
+
         if $failed {
             let refused = topics-refused $sub $token
             if ($refused | is-not-empty) {
@@ -263,6 +299,8 @@ def main []: nothing -> nothing {
             [($delay_s * 2) $BACKOFF_MAX_S] | math min
         }
 
+        assert ($delay_s >= $BACKOFF_MIN_S) $"ntfy-notify: a wait of ($delay_s) s hammers the lab"
+        assert ($delay_s <= $BACKOFF_MAX_S) $"ntfy-notify: a wait of ($delay_s) s holds alerts back"
         sleep ($delay_s * 1sec)
     }
 }

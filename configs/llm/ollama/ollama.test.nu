@@ -12,6 +12,7 @@ def prune-cases []: nothing -> nothing {
         $SMALL.model "llama3:8b" $"($LARGE.model)-old" "qwen3-coder:latest"
     ]
     let got = models-stale $installed
+    assert ($got | all { $in in $installed }) "a model that is not installed counted as stale"
     let want = [$SMALL.model "llama3:8b" $"($LARGE.model)-old" "qwen3-coder:latest"]
 
     assert equal $got $want "stale models"
@@ -33,6 +34,7 @@ def pull [dir: path, entry: record, before: string, after: string, served: strin
         } catch {|e| $e.msg }
     }
 
+    assert ((open --raw $digest) in [$before $after]) $"the stub left a digest of its own: (open --raw $digest)"
     {error: $run, calls: (if ($calls | path exists) { open --raw $calls | lines } else { [] })}
 }
 
@@ -49,9 +51,10 @@ exit 0
 '
 
     $stub | save ($bin | path join ollama)
-    chmod +x ($bin | path join ollama)
+    ^chmod +x ($bin | path join ollama)
     let entry = {model: "test/model:8b", pin: ($MANIFEST | hash sha256)}
     let other = $'($MANIFEST) '
+    assert (($other | hash sha256) != $entry.pin) "the foreign manifest is the pinned one"
 
     let cases = [
         [what before after served calls fails];
@@ -63,6 +66,7 @@ exit 0
     ]
 
     let runs = $cases | each {|c| $c | insert run (pull $dir $entry $c.before $c.after $c.served) }
+    assert equal ($cases.fails | uniq | length) 2 "the cases only pass or only fail"
 
     rm --recursive --force $dir
 

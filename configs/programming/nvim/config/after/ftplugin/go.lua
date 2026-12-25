@@ -9,7 +9,9 @@ local package_dir = vim.fs.dirname(vim.api.nvim_buf_get_name(0))
 
 -- jobstart, not :terminal: the -run pattern would go through the shell
 local function go_test(dir, args)
+    assert(args[#args]:sub(1, 1) == ".", "go_test: the last argument is the package path, not " .. args[#args])
     vim.cmd("botright new")
+    assert(not vim.bo.modified, "go_test: a terminal needs an unmodified buffer")
     vim.fn.jobstart(vim.list_extend({ "go", "test" }, args), { cwd = dir, term = true })
 end
 

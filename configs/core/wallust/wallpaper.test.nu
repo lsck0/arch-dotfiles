@@ -18,7 +18,7 @@ const COLOURS = 16
 
 # wallust and magick are this module's packages; without them (a checkout on another machine) there is nothing to run.
 def derive-cases []: nothing -> nothing {
-    if (which wallust magick | length) < 2 { print -e "wallpaper.test: no wallust or magick, derive not run"; return }
+    if (which wallust magick | length) < 2 { print --stderr "wallpaper.test: no wallust or magick, derive not run"; return }
     let home = mktemp --directory --tmpdir wallpaper-test-XXXXXX
     let picture = $home | path join picture.png
 
@@ -38,6 +38,7 @@ def derive-cases []: nothing -> nothing {
     } catch {|e| rm --recursive --force $home; error make $e }
 
     rm --recursive --force $home
+    assert equal ($PALETTES | uniq --repeated) [] "derive: a palette is tried twice"
     assert equal $failed [] "derive: no 16 colours from the palettes"
 }
 

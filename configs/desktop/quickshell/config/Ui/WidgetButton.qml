@@ -28,6 +28,9 @@ Item {
   signal exited()
 
   function hideOwnTooltip() {
+    console.assert(root.bar === null || root.bar.hideTooltip !== undefined,
+      "hideOwnTooltip: the bar shows no tooltips", root.tooltipText)
+    console.assert(root.bar !== root, "hideOwnTooltip: a button that is its own bar", root.tooltipText)
     if (root.bar) root.bar.hideTooltip(root)
   }
 

@@ -98,6 +98,9 @@ Item {
     var order = []
     filterPositions = imageArray.map(function(image, index) { return ImagePickerModel.matches(image, words) ? order.push(index) - 1 : -1 })
     filterOrder = order
+    console.assert(filterPositions.length === imageArray.length, "rebuildFilterCache: an image without its position", filterPositions.length)
+    console.assert(order.every((index, position) => filterPositions[index] === position),
+      "rebuildFilterCache: the two directions disagree", order.length)
   }
 
   readonly property var selected: itemMatches(selectedIndex) ? imageArray[selectedIndex] : null
@@ -112,42 +115,60 @@ Item {
 
   function itemMatches(index) { return filteredPosition(index) >= 0 }
 
-  function filteredPosition(index) { return index >= 0 && index < filterPositions.length ? filterPositions[index] : -1 }
+  function filteredPosition(index) {
+    console.assert(Number.isInteger(index), "filteredPosition: the index is no integer", index)
+    return index >= 0 && index < filterPositions.length ? filterPositions[index] : -1
+  }
 
   function select(index) {
+    console.assert(Number.isInteger(index), "select: the index is no integer", index)
     if (index >= 0 && index < imageArray.length && itemMatches(index)) selectedIndex = index
   }
 
   // by position among the matching images: a step wraps around the ends, a jump stops at them
   function selectAt(position, wrap) {
+    console.assert(Number.isInteger(position), "selectAt: the position is no integer", position)
+    console.assert(typeof wrap === "boolean", "selectAt: neither a step nor a jump", wrap)
     var count = filteredCount
     if (count > 0) select(filterOrder[wrap ? ((position % count) + count) % count : Math.max(0, Math.min(count - 1, position))])
+    console.assert(count === 0 || selected !== null, "selectAt: the carousel is on no matching image", selectedIndex)
   }
 
   // dot theme takes a theme by its name, a wallpaper by its path (shown under its own derived palette), or `random`
   function apply(pick) {
     if (!pick) return
+    console.assert(pick.charAt(0) !== "-", "apply: the pick reads as a flag", pick)
+    console.assert(pick.charAt(0) === "/" || pick.indexOf("/") < 0, "apply: neither a theme's name nor an absolute path", pick)
+    console.assert(root.dot.charAt(0) === "/", "apply: another program named dot would run", root.dot)
     Quickshell.execDetached([root.dot, "theme", pick])
     root.cancel()
+    console.assert(!root.opened, "apply: the picker covers what it applied")
   }
 
   function applySelected() { if (selected) apply(ImagePickerModel.pickFor(selected)) }
 
   function lottery(source) {
+    console.assert(root.modeNames[source] !== undefined, "lottery: no such list", source)
+    console.assert(root.opened, "lottery: the wheel turns with nobody watching", source)
     if (lotteryRunning || lotteryPending) return
     // a scan in flight draws when it lands: the list it would draw from now is the last mode's
     if (mode === source && imagesLoaded) return lotteryDraw()
     lotteryPending = true
     if (mode !== source) switchMode()
+    console.assert(mode === source, "lottery: the draw would be from the other list", mode)
   }
 
   function lotteryDraw() {
+    console.assert(imagesLoaded, "lotteryDraw: a draw from a list still being read", mode)
     var count = filteredCount
     if (count === 0) return lotteryCancel()
     lotteryStart = selectedPosition
     // never the image the carousel is on, so the wheel always turns
     var steps = count === 1 ? 0 : 1 + Math.floor(Math.random() * (count - 1))
     lotteryTarget = filterOrder[(lotteryStart + steps) % count]
+    console.assert(lotteryStart < count, "lotteryDraw: the wheel starts past the last image", lotteryStart)
+    console.assert(itemMatches(lotteryTarget), "lotteryDraw: the draw hit no matching image", lotteryTarget)
+    console.assert(count === 1 || lotteryTarget !== filterOrder[lotteryStart], "lotteryDraw: the wheel would not turn", lotteryTarget)
     lotteryRunning = true
     if (count === 1 || Power.saver) return lotteryLand()
     while (steps < lotteryStepsMin) steps += count
@@ -158,16 +179,23 @@ Item {
       selectAt(lotteryStart, true)
     }
 
+    console.assert(steps >= lotteryStepsMin, "lotteryDraw: the wheel stops at once", steps)
+    console.assert(steps <= lotteryStepsMax, "lotteryDraw: the wheel passes too many images", steps)
+    console.assert(filterOrder[(lotteryStart + steps) % count] === lotteryTarget, "lotteryDraw: the wheel stops beside the drawn image", steps)
     lotterySpin.to = steps
     lotterySpin.restart()
   }
 
   function lotteryLand() {
+    console.assert(lotteryRunning, "lotteryLand: a landing without a spin", lotteryTarget)
+    console.assert(lotteryTarget >= 0, "lotteryLand: a landing on nothing", lotteryTarget)
     select(lotteryTarget)
     lotteryDing.restart()
+    console.assert(lotteryDing.running, "lotteryLand: the drawn image is never applied", lotteryTarget)
   }
 
   function lotteryFinish() {
+    console.assert(lotteryRunning, "lotteryFinish: the end of no lottery", lotteryTarget)
     var dry = lotteryDry
     lotteryCancel()
     if (!dry) applySelected()
@@ -182,6 +210,8 @@ Item {
     lotteryRunning = false
     lotteryDry = false
     lotteryTarget = -1
+    console.assert(!lotterySpin.running, "lotteryCancel: the wheel turns on", lotteryTravel)
+    console.assert(!lotteryDing.running, "lotteryCancel: the drawn image would still be applied")
   }
 
   function themePalette(raw) {
@@ -193,6 +223,8 @@ Item {
     root.lotteryCancel()
     root.requestSerial += 1
     root.opened = false
+    console.assert(!root.lotteryRunning, "cancel: a lottery applies with the picker closed")
+    console.assert(loadImagesProc.activeSerial !== root.requestSerial, "cancel: a late scan would reopen the picker", root.requestSerial)
   }
 
   // once the exit has played: no delegate or thumbnail stays resident while the picker is closed
@@ -201,6 +233,8 @@ Item {
     rebuildFilterCache()
     selectedIndex = 0
     imagesLoaded = false
+    console.assert(filterOrder.length === 0, "release: the last list's matches stay", filterOrder.length)
+    console.assert(slots.count === 0, "release: a delegate outlives the picker", slots.count)
   }
 
   // a later batch of the same scan only appends rows, so the delegates already built stay
@@ -213,6 +247,9 @@ Item {
     }
 
     if (count < imageArray.length) slots.append(imageArray.slice(count).map(function(image) { return { filePath: image.filePath } }))
+    console.assert(slots.count === imageArray.length, "slotsSync: an image without its slot", slots.count)
+    console.assert(slots.count === 0 || slots.get(slots.count - 1).filePath === imageArray[slots.count - 1].filePath,
+      "slotsSync: the slots are another list's", slots.count)
   }
 
   // a later batch of the same scan keeps the image the user moved to; the first one preselects what is in effect
@@ -224,6 +261,8 @@ Item {
     root.selectedIndex = ImagePickerModel.indexOfPick(newImages, pick)
     root.imageArray = newImages
     root.rebuildFilterCache()
+    console.assert(root.selectedIndex < Math.max(1, newImages.length), "loadRows: past the last image", root.selectedIndex)
+    console.assert(root.selectedIndex >= 0, "loadRows: before the first image", root.selectedIndex)
     root.imagesLoaded = true
     var serial = root.requestSerial
     Qt.callLater(function() {
@@ -232,6 +271,8 @@ Item {
   }
 
   function startImageScan(serial) {
+    console.assert(serial === root.requestSerial, "startImageScan: a scan nobody waits for", serial)
+    console.assert(serial > loadImagesProc.activeSerial, "startImageScan: the scan is running already", serial)
     if (loadImagesProc.running) {
       loadImagesProc.queuedSerial = serial
       return
@@ -239,6 +280,8 @@ Item {
 
     loadImagesProc.activeSerial = serial
     loadImagesProc.queuedSerial = 0
+    console.assert(loadImagesProc.streamBuffer === "",
+      "startImageScan: the last scan's rows are read as this one's", loadImagesProc.streamBuffer.length)
     loadImagesProc.command = [root.pluginDir + "/list.nu"]
       .concat(root.mode === 1 ? ["themes", Paths.themes] : [], [Paths.wallpaperList, root.credits])
     loadImagesProc.running = true
@@ -249,15 +292,20 @@ Item {
     layoutSettled = false
     requestSerial += 1
     startImageScan(requestSerial)
+    console.assert(!imagesLoaded, "scan: the last list counts as this scan's", requestSerial)
+    console.assert(!layoutSettled, "scan: the picker shows before its layout", requestSerial)
   }
 
   function switchMode() {
+    console.assert(root.opened, "switchMode: the list turns with the picker closed", root.mode)
     root.mode = root.mode === 1 ? 0 : 1
     root.scan()
+    console.assert(root.modeNames[root.mode] !== undefined, "switchMode: no such list", root.mode)
   }
 
   // a theme's own colours; a wallpaper's are drawn from its picture (quantizer)
   function previewUpdate() {
+    console.assert(root.selectedIndex >= 0, "previewUpdate: before the first image", root.selectedIndex)
     const image = root.imageArray[root.selectedIndex]
     root.preview = image && image.palette ? root.themePalette(image.palette) : null
     if (!root.preview) quantizeDelay.restart()
@@ -278,12 +326,16 @@ Item {
     recentProc.running = true
     scan()
     opened = true
+    console.assert(!lotteryRunning, "open: the last lottery is still on")
+    console.assert(filterText === "", "open: the last search hides images", filterText.length)
+    console.assert(imageArray.length === 0, "open: the last list is still shown", imageArray.length)
   }
 
   onFilterTextChanged: {
     recentIndex = -1
     rebuildFilterCache()
     if (!itemMatches(selectedIndex) && filterOrder.length > 0) selectedIndex = filterOrder[0]
+    console.assert(filterOrder.length === 0 || itemMatches(selectedIndex), "onFilterTextChanged: the search hides the selected image", selectedIndex)
   }
 
   onLotteryTravelChanged: if (lotterySpin.running) selectAt(lotteryStart + Math.floor(lotteryTravel), true)
@@ -311,13 +363,19 @@ Item {
   IpcHandler {
     target: "image-picker"
 
-    function close(): string { root.cancel(); return "ok" }
+    function close(): string {
+      root.cancel()
+      console.assert(!root.opened, "close: the caller hears ok for an open picker")
+      return "ok"
+    }
 
     function lottery(dry: bool): string {
       if (!root.opened) return "closed"
       if (root.lotteryRunning || root.lotteryPending) return "busy"
       root.lotteryDry = dry
       root.lottery(root.mode)
+      console.assert(root.lotteryRunning || root.lotteryPending || root.filteredCount === 0,
+        "lottery: the caller hears ok for a wheel that stands still", root.mode)
       return "ok"
     }
   }
@@ -388,6 +446,8 @@ Item {
 
     onTriggered: {
       if (loadImagesProc.activeSerial === root.requestSerial && loadImagesProc.streamBuffer.length > 0) {
+        console.assert(loadImagesProc.streamBuffer.slice(-1) === "\n",
+          "streamFlush: the last row is cut in half", loadImagesProc.streamBuffer.length)
         loadImagesProc.loadedBuffer = loadImagesProc.streamBuffer
         root.loadRows(loadImagesProc.streamBuffer)
       }
@@ -403,6 +463,7 @@ Item {
     property string loadedBuffer: ""
 
     onExited: function (exitCode) {
+      console.assert(activeSerial > 0, "loadImagesProc: a scan without its serial", activeSerial)
       streamFlush.stop()
       if (activeSerial === root.requestSerial && (streamBuffer !== loadedBuffer || !root.imagesLoaded)) root.loadRows(streamBuffer)
       if (activeSerial === root.requestSerial && (exitCode !== 0 || streamBuffer === "")) {

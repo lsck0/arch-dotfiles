@@ -1,6 +1,8 @@
 #!/usr/bin/nu --no-config-file
 # Names and labels are a contract with the homelab's alert rules (l-project-agents): a rename is told to homelab first.
 
+use std/assert
+
 const DIR = "/var/lib/node-textfile"
 const SYSTEM_RUNS = "/var/lib/dotfiles/runs"
 const RUNTIME_ROOT = "/run/user"
@@ -56,12 +58,17 @@ const NOBODY_GID = 65534
 const READ_TIMEOUT = "5s"
 
 def label-value [value: any]: nothing -> string {
-    $value | into string | str replace --all '\' '\\' | str replace --all '"' '\"' | str replace --all "\n" '\n'
+    let escaped = $value | into string | str replace --all '\' '\\' | str replace --all '"' '\"' | str replace --all "\n" '\n'
+    assert not ($escaped | str contains "\n") "label-value: a line break would end the sample inside its label"
+    $escaped
 }
 
 # rows {name, type, labels: record, value} as exposition text, HELP and TYPE once per name
 def exposition []: list<record> -> string {
-    $in | group-by name | items {|name, rows|
+    let given = $in
+    let text = $given | group-by name | items {|name, rows|
+        assert equal ($rows.type | uniq | length) 1 $"exposition: ($name) has several types"
+        assert ($rows | all {|row| $row.labels | columns | all { $in =~ '^[a-z_]+$' } }) $"exposition: ($name) has a label prometheus refuses"
         let samples = $rows | each {|row|
             let labels = $row.labels | items {|k, v| $'($k)="(label-value $v)"' } | str join ","
             let braces = if ($labels | is-empty) { "" } else { $"{($labels)}" }
@@ -69,12 +76,19 @@ def exposition []: list<record> -> string {
         }
         [$"# HELP ($name) ($HELP | get $name)" $"# TYPE ($name) ($rows.0.type)"] ++ $samples | str join "\n"
     } | str join "\n" | $in + "\n"
+
+    let samples = $text | lines | where {|l| $l != "" and not ($l | str starts-with "#") }
+    assert equal ($samples | length) ($given | length) "exposition: a row without its sample line"
+    $text
 }
 
 # Replaces path in one rename from a temporary file beside it, so a reader never sees half a file.
 def save-atomic [path: path, mode: string]: string -> nothing {
     let text = $in
+    assert ($mode in ["600" "644"]) $"save-atomic: mode ($mode), nobody but the owner may write a metrics file"
+    assert ($text != "") $"save-atomic: nothing to write into ($path)"
     let tmp = ^mktemp --tmpdir=($path | path dirname) $".($path | path basename).XXXXXX" | str trim
+    assert equal ($tmp | path dirname) ($path | path dirname) "save-atomic: a rename across directories may copy"
     try {
         $text | save --force $tmp
         ^chmod $mode $tmp
@@ -83,11 +97,18 @@ def save-atomic [path: path, mode: string]: string -> nothing {
 }
 
 def metric [name: string, type: string, labels: record, value: any]: nothing -> record {
+    assert ($name in $HELP) $"metric: ($name) has no HELP"
+    assert ($type in [gauge counter]) $"metric: ($name) is a ($type)"
+    # prometheus' naming, which rate() users and the homelab's rules go by
+    assert equal ($name | str ends-with _total) ($type == counter) $"metric: ($name) is named against its type ($type)"
+    assert (number $value) $"metric: ($name) is ($value | to nuon), no number"
     {name: $name, type: $type, labels: $labels, value: $value}
 }
 
 # One run log as {verb, time, ok, errors}, null while still written; an `exit` run has no end record for its top span.
 def run-record [file: path, newest: bool]: nothing -> any {
+    # each run file's failures lie beside it under another suffix: without this one it would be read as its own
+    assert ($file | str ends-with .jsonl) $"run-record: ($file) is no run log"
     let records = try { open --raw $file | lines | where $it != "" | each { from json } } catch { return null }
     let run = $records | where kind? == "run" | get --optional 0
 
@@ -113,6 +134,7 @@ def run-record [file: path, newest: bool]: nothing -> any {
 
 # Each verb's last run and last ok run from dot's run logs, and the ERROR records of the newest apply or sync.
 def run-metrics [dir: path, layer: string]: nothing -> list<record> {
+    assert ($layer in [system user]) $"run-metrics: no layer ($layer)"
     if not ($dir | path exists) { return [] }
     let files = ls $dir | where name ends-with ".jsonl" | sort-by name | last $RUNS_READ | get name
 
@@ -139,13 +161,18 @@ def run-metrics [dir: path, layer: string]: nothing -> list<record> {
     let failures = $runs | where verb in [apply sync config] | last 1 | each {|run|
         metric dot_run_failures gauge {layer: $layer} $run.errors
     }
-    $per_verb ++ $failures
+    let rows = $per_verb ++ $failures
+    assert ($rows | all { $in.labels.layer == $layer }) $"run-metrics: a row outside the ($layer) layer"
+    assert equal ($rows | select name labels | uniq | length) ($rows | length) "run-metrics: one series twice"
+    $rows
 }
 
 def number [value: any]: nothing -> bool { ($value | describe) in [int float] }
 
 # Another account's file as text, or null; read as uid, bounded in size and time: the path can be swapped after stat.
 def owned-read [file: path, uid: string, max_bytes: int]: nothing -> any {
+    assert ($uid =~ '^[0-9]+$') $"owned-read: ($uid | to nuon) is no uid, setpriv would take a login's name"
+    assert ($max_bytes > 0) $"owned-read: nothing of ($file) may be read"
     let info = ^stat -c '%u|%F|%s' -- $file | complete | get stdout | str trim | split row "|"
 
     if ($info | length) != 3 or $info.0 != $uid or $info.1 != "regular file" or ($info.2 | into int) > $max_bytes {
@@ -164,8 +191,12 @@ def owned-read [file: path, uid: string, max_bytes: int]: nothing -> any {
 
 # A login's rows from its runtime dir, `user` set from the file's owner so no account forges another's series.
 def user-rows []: nothing -> list<record> {
+    assert ($USER_METRICS | all { $in in $HELP }) "user-rows: a login may send a metric without HELP"
+    assert not ($USER_METRICS | any { str ends-with _total }) "user-rows: a login's rows are gauges, none a counter"
+    assert ("user" not-in $USER_LABELS) "user-rows: a login could name itself another"
+    assert ("layer" not-in $USER_LABELS) "user-rows: a login could forge root's layer"
     if not ($RUNTIME_ROOT | path exists) { return [] }
-    ls $RUNTIME_ROOT | where type == dir | each {|dir|
+    let found = ls $RUNTIME_ROOT | where type == dir | each {|dir|
         let uid = $dir.name | path basename
         let file = $dir.name | path join $USER_FILE
 
@@ -195,6 +226,9 @@ def user-rows []: nothing -> list<record> {
             }
         } catch { [] }
     } | flatten
+    assert ($found | all { ($in.labels.user? | default "") != "" }) "user-rows: a login's row without its login"
+    assert ($found | all { $in.labels.layer? != system }) "user-rows: a login's row in root's layer"
+    $found
 }
 
 # Offload rows from each state {running, last: {<kind>: {exit, seconds, peakMiB, ended}}}; malformed ones add nothing.
@@ -214,14 +248,18 @@ export def offload-metrics [up: bool, states: list<any>]: nothing -> list<record
             (metric job_last_peak_mib gauge {kind: $kind} $job.peakMiB)
         ]
     } | flatten
-    [
+    assert equal ($per_kind | select name labels | uniq | length) ($per_kind | length) "offload-metrics: one series twice"
+    let rows = [
         (metric worker_up gauge {} (if $up { 1 } else { 0 }))
         (metric jobs_running gauge {} ($valid | reduce --fold 0 {|s, acc| $acc + $s.running }))
     ] ++ $per_kind
+    assert ($rows | all { $in.type == gauge }) "offload-metrics: a job's row is no counter"
+    $rows
 }
 
 # Each worker user's state file, only a regular one its uid owns; nothing off an offload target.
 def offload-rows []: nothing -> list<record> {
+    assert ($OFFLOAD_METRICS | str starts-with $"($OFFLOAD_RUN)/") $"offload-rows: ($OFFLOAD_METRICS) lies outside ($OFFLOAD_RUN)"
     if not ($OFFLOAD_RUN | path exists) { return [] }
 
     let states = if not ($OFFLOAD_METRICS | path exists) { [] } else {
@@ -245,7 +283,12 @@ def journal-text [value: any]: nothing -> string {
 
 # systemd-coredump's journal entries less development and agent crashes: the desktop's own programs dying.
 export def crashes-desktop []: list<record> -> list<record> {
-    where {|d|
+    # journalctl leaves out a field it was not asked for, and an absent one reads as a desktop crash
+    for field in [COREDUMP_EXE COREDUMP_CMDLINE COREDUMP_CGROUP COREDUMP_CWD] {
+        assert ($COREDUMP_FIELDS =~ $"[=,]($field)\(,|$\)") $"crashes-desktop: ($field) is not in COREDUMP_FIELDS"
+    }
+
+    $in | where {|d|
         let exe = journal-text $d.COREDUMP_EXE?
         let cmdline = journal-text $d.COREDUMP_CMDLINE?
         let cgroup = journal-text $d.COREDUMP_CGROUP?
@@ -261,6 +304,9 @@ export def crashes-desktop []: list<record> -> list<record> {
 }
 
 def "main system" []: nothing -> nothing {
+    let days = $CRASH_WINDOW | parse --regex '^-(?<n>\d+)d$' | get --optional 0.n
+    let crash_help = $HELP.desktop_crash_last_timestamp_seconds
+    assert ($crash_help | str ends-with $"in ($days) days") $"desktop-metrics: HELP names another window than ($CRASH_WINDOW)"
     let denied = ^journalctl -k -b --no-pager -o cat --grep 'apparmor="DENIED"' | complete | get stdout | lines
         | each { parse --regex 'profile="(?<profile>[^"]+)"' | get --optional 0.profile } | compact
 
@@ -289,20 +335,29 @@ def check-rows []: nothing -> list<record> {
     # exits 1 on a failed check, so only output that is no status fails the run, and with it this unit
     let status = ^$dot status --json | complete
 
-    try { $status.stdout | from json | get checks } catch {
+    let counts = try { $status.stdout | from json | get checks } catch {
         error make {msg: $"dot status --json gave no status \(exit ($status.exit_code)\): ($status.stderr | str trim)"}
     } | group-by check | items {|check, rows|
+        let failed = $rows | where level == FAIL and not $it.pending | length
+        let pending = $rows | where pending | length
+        assert ($failed + $pending <= ($rows | length)) $"check-rows: ($check) counted a row as failed and pending"
+
         [
-            (metric dot_check_failed gauge {check: $check} ($rows | where level == FAIL and not $it.pending | length))
-            (metric dot_check_pending gauge {check: $check} ($rows | where pending | length))
+            (metric dot_check_failed gauge {check: $check} $failed)
+            (metric dot_check_pending gauge {check: $check} $pending)
         ]
     } | flatten
+    assert ($counts | all { $in.name in $USER_METRICS }) "check-rows: root drops a name outside USER_METRICS"
+    assert ($counts | all { ($in.labels | columns) == [check] }) "check-rows: root drops a label outside USER_LABELS"
+    $counts
 }
 
 # changed: the newest end of a run that can change what the checks see, null before any
 def check-rows-cached [cache: path, changed: any]: nothing -> list<record> {
     let counted = try { ls $cache | get 0.modified | into int | $in // 1_000_000_000 } catch { null }
     let age_max = $CHECKS_REFRESH | into int | $in // 1_000_000_000
+    # the 5-minute timer's runs in between are what the cache is for
+    assert ($age_max > 300) $"check-rows-cached: ($age_max) s keeps no rows between two runs"
     let now = date now | into int | $in // 1_000_000_000
     let fresh = $counted != null and $now - $counted < $age_max and ($changed == null or $changed < $counted)
     if $fresh { return (open $cache) }
@@ -313,6 +368,8 @@ def check-rows-cached [cache: path, changed: any]: nothing -> list<record> {
 }
 
 def "main user" []: nothing -> nothing {
+    assert ($CHECKS_FILE != $USER_FILE) "desktop-metrics: the cached checks would replace what root reads"
+    assert ("status" not-in $VERBS_CHANGING) "desktop-metrics: a status run would expire the checks it counts"
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
     let listed = ^systemctl --user --failed --plain --no-legend | complete
 
@@ -324,6 +381,7 @@ def "main user" []: nothing -> nothing {
     }
     let runtime = $env.XDG_RUNTIME_DIR? | default ($RUNTIME_ROOT | path join (^id -u | str trim))
     let runs = run-metrics ($state | path join dotfiles runs) user
+    assert ($runs ++ $failed | all { $in.name in $USER_METRICS }) "desktop-metrics: root drops a name outside USER_METRICS"
     let ends = $runs | where name == dot_run_last_timestamp_seconds and labels.verb in $VERBS_CHANGING | get value
     let changed = if ($ends | is-empty) { null } else { $ends | math max }
 

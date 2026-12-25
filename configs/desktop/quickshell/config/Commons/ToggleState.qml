@@ -16,12 +16,16 @@ QtObject {
   property bool streamed: false
 
   function refresh() {
+    console.assert(root.path.startsWith("/"), "refresh: the script's path is relative", root.path)
+    console.assert(root.script.endsWith(".nu"), "refresh: no nu script", root.script)
     // exited with its stdout still to come: finish() runs it again
     if (proc.running || (exited && !streamed)) again = true
     else start()
   }
 
   function start() {
+    console.assert(!proc.running, "start: a get still runs, this one would be lost", root.script)
+    console.assert(exited === streamed, "start: half of the last run is still to come", root.script)
     exited = false
     streamed = false
     proc.running = true
@@ -29,6 +33,8 @@ QtObject {
 
   function finish() {
     if (!exited || !streamed) return
+    console.assert(!proc.running, "finish: reads the state of a run that goes on", root.script)
+    console.assert(output.waitForEnd, "finish: the state may be half an answer", root.script)
     state = (output.text || "").trim()
 
     if (again) {
@@ -59,6 +65,10 @@ QtObject {
 
   property Connections events: Connections {
     target: ToggleEvents
-    function onChanged(script) { if (root.active && script === root.script) root.refresh() }
+    function onChanged(script) {
+      console.assert(typeof script === "string", "onChanged: a change without a script", script)
+      console.assert(proc.command[0] === root.path, "onChanged: runs another script than it reads", proc.command[0])
+      if (root.active && script === root.script) root.refresh()
+    }
   }
 }

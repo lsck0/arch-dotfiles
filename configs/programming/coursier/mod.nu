@@ -1,4 +1,5 @@
 # Scala tools no package manager ships, as maven artifacts; sbt itself is pacman's (toolchains).
+use std/assert
 use module.nu *
 
 const VERSION = "2.1.27"
@@ -22,6 +23,9 @@ export def link [cfg: record] {
     # coursier's own default install dir, which bootstrap does not create; nvim calls the tools by this path
     let bin = xdg data coursier bin
     let launcher = $bin | path join coursier
+    assert (($launcher | path basename) not-in $TOOLS.name) "coursier: a tool named coursier overwrites its own launcher"
+    (assert ($TOOLS.coordinate | all { $in =~ '^[^:]+:[^:]+:\d+(\.\d+)+$' })
+        $"coursier: a tool without a pinned version: ($TOOLS.coordinate | str join ' ')")
 
     [
         (fetch-file $URL $SHA256 $launcher --mode 755)

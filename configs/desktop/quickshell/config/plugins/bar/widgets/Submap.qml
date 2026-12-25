@@ -13,6 +13,7 @@ BarWidget {
   property string keys: ""
 
   function keysOf(binds) {
+    console.assert(typeof binds !== "string", "keysOf: takes the binds, not", binds)
     var letters = []
     var exit = false
 
@@ -23,12 +24,15 @@ BarWidget {
       else if (key.toLowerCase() === "escape") exit = true
     }
 
+    console.assert(letters.every(letter => letter.length === 1), "keysOf: a key that is no letter", letters)
     return letters.sort().concat(exit ? ["esc"] : []).join(" ")
   }
 
   function enter(name) {
+    console.assert(typeof name === "string", "enter: takes a submap's name, not", name)
     root.submap = name === "default" ? "" : name
     root.keys = ""
+    console.assert(root.submap !== "default", "enter: the default map counts as one", name)
     if (root.submap !== "") bindsProc.run()
   }
 
@@ -36,7 +40,9 @@ BarWidget {
     target: Hyprland
 
     function onRawEvent(event) {
+      console.assert(!event || event.name !== undefined, "onRawEvent: no hyprland event", event)
       if (event && event.name === "submap") root.enter(String(event.data || ""))
+      console.assert(root.submap !== "default", "onRawEvent: the default map counts as one", root.submap)
     }
   }
 

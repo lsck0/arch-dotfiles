@@ -7,37 +7,56 @@ function isChromiumDerived(app, appIcon) {
   return /chrom|brave|vivaldi|microsoft-edge|opera/.test((String(app || "") + "\n" + String(appIcon || "")).toLowerCase())
 }
 
+// where an <img> StyledText would fetch begins
+var IMAGE_TAG = /<[^A-Za-z0-9>]*img(?![A-Za-z0-9])/i
+// what a line breaks after stays with what follows it
+var WORD_JOINER = "\u2060"
+
 // until stable: one pass would let a nested tag rebuild an <img> that StyledText then fetches
 function stripImageTags(text) {
+  console.assert(typeof text === "string", "stripImageTags: the body is no text", typeof text)
   var prev
   do {
     prev = text
     text = text.replace(/<[^A-Za-z0-9>]*img(?![A-Za-z0-9])[^>]*(?:>|$)/gi, "")
   } while (text !== prev)
+  console.assert(!IMAGE_TAG.test(text), "stripImageTags: an image tag is left", text.length)
   return text
 }
 
 // sanitizeBody's text as StyledText
 // one line break per paragraph: a blank line wastes one of the card's few body lines and ends the elided preview
 function styledBody(sanitized) {
-  return joinHyphens(String(sanitized || "").trim().replace(/[ \t]*(?:\r\n|\r|\n)\s*/g, "<br/>"))
+  console.assert(!IMAGE_TAG.test(String(sanitized || "")), "styledBody: the body was not sanitized")
+  var styled = joinHyphens(String(sanitized || "").trim().replace(/[ \t]*(?:\r\n|\r|\n)\s*/g, "<br/>"))
+  console.assert(!/[\r\n]/.test(styled), "styledBody: a raw line break is left", styled.length)
+  console.assert(!IMAGE_TAG.test(styled), "styledBody: joining the lines built an image tag", styled.length)
+  return styled
 }
 
 // a word joiner after each hyphen outside a tag: the line breaker would split a unit name or a command flag there
 function joinHyphens(text) {
-  return String(text || "").replace(/(<[^>]*>)|-/g, function (match, tag) { return tag ? tag : "-\u2060" })
+  var joined = String(text || "").replace(/(<[^>]*>)|-/g, function (match, tag) { return tag ? tag : "-" + WORD_JOINER })
+  console.assert(joined.length >= String(text || "").length, "joinHyphens: joining lost text", joined.length)
+  console.assert(joined.replace(/<[^>]*>/g, "").split("-").every(function (part, i) { return i === 0 || part.charAt(0) === WORD_JOINER }),
+    "joinHyphens: a hyphen can still break")
+  return joined
 }
 
 function sanitizeBody(body, app, appIcon) {
   var text = stripImageTags(String(body || ""))
   if (!isChromiumDerived(app, appIcon)) return text
 
-  return text
+  var bare = text
     .replace(/^\s*<a\b[^>]*>\s*(?:https?:\/\/|www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^<\s]*)?\s*<\/a>\s*/i, "")
     .replace(/^\s*(?:https?:\/\/|www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/\S*)?\s+/i, "")
+  console.assert(!IMAGE_TAG.test(bare), "sanitizeBody: cutting the site's link built an image tag", bare.length)
+  console.assert(text.slice(text.length - bare.length) === bare, "sanitizeBody: more than the leading link is gone", bare.length)
+  return bare
 }
 
 function summaryStartsWithGlyph(summary) {
+  console.assert(typeof summary === "string", "summaryStartsWithGlyph: the summary is no text", typeof summary)
   return /^\s*(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|\S) {2}/.test(String(summary || ""))
 }
 
@@ -51,22 +70,29 @@ var TOGGLES_APP = "toggles"
 var DND_CRITICAL_APPS = ["notify-send", ALERT_APP, TOGGLES_APP, "oomd", "systemd", "dotfiles", "Battery"]
 
 function shouldBypassDnd(notification) {
+  console.assert(DND_CRITICAL_APPS.indexOf(ACTION_APP) < 0, "shouldBypassDnd: an app that passes at any urgency needs no row here", ACTION_APP)
   var appName = String((notification && notification.appName) || "")
   return appName === ACTION_APP
     || (DND_CRITICAL_APPS.indexOf(appName) >= 0 && notification.urgency === URGENCY_CRITICAL)
 }
 
 function isEphemeralApp(appName) {
+  console.assert(typeof appName === "string", "isEphemeralApp: the app name is no text", typeof appName)
   return appName === "notify-send" || appName === ACTION_APP || appName === TOGGLES_APP
 }
 
 // whether a shown toast's file moves to history when it closes, rather than being deleted
 function archivesOnClose(row) {
   if (row && row.transient) return false
-  return !(row && row.app === TOGGLES_APP && row.urgency !== URGENCY_CRITICAL)
+  var archives = !(row && row.app === TOGGLES_APP && row.urgency !== URGENCY_CRITICAL)
+  console.assert(!archives || !row || !row.transient, "archivesOnClose: a transient toast goes to disk", row && row.id)
+  console.assert(archives || row.transient || !DND_CRITICAL_APPS.some(function (app) { return app === row.app && row.urgency === URGENCY_CRITICAL }),
+    "archivesOnClose: a critical failure is deleted", row && row.app)
+  return archives
 }
 
 function stringHint(hints, name) {
+  console.assert(name.indexOf("lsck0-") === 0, "stringHint: not one of the shell's own hints", name)
   try {
     var value = hints ? hints[name] : undefined
     if (value !== undefined && value !== null) return String(value)
@@ -84,25 +110,32 @@ function parseExecArgv(value) {
   }
   if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== "xdg-open") return null
   if (typeof parsed[1] !== "string" || !/^https:\/\/[^\s\x00-\x1f\x7f]+$/.test(parsed[1])) return null
+  console.assert(parsed.length === 2, "parseExecArgv: more than the opener and its link", parsed.length)
   return parsed
 }
 
 function nonNegative(value) {
   var n = Number(value || 0)
-  return isFinite(n) && n > 0 ? n : 0
+  var duration = isFinite(n) && n > 0 ? n : 0
+  console.assert(duration >= 0, "nonNegative: a negative duration", duration)
+  console.assert(isFinite(duration), "nonNegative: a duration without an end", duration)
+  return duration
 }
 
 var DEFAULT_APP_NAMES = ["notify-send"]
 
 function legacyIcon(icon) {
-  return String(icon || "").replace(/^gtk-dialog-(info|warning|error|question)$/, "dialog-$1")
+  var name = String(icon || "").replace(/^gtk-dialog-(info|warning|error|question)$/, "dialog-$1")
+  console.assert(!/^gtk-dialog-(info|warning|error|question)$/.test(name), "legacyIcon: still the GTK 2 name", name)
+  return name
 }
 
 function snapshotOf(notification, timestamp, entryName, entryIcon) {
+  console.assert(timestamp > 0, "snapshotOf: the time it was sent is no time", timestamp)
   var n = notification || {}
   var id = n.id || 0
   var named = n.appName && DEFAULT_APP_NAMES.indexOf(n.appName) < 0 ? n.appName : ""
-  return {
+  var snapshot = {
     id: id,
     originalId: id,
     app: named || entryName || n.desktopEntry || n.appName || "",
@@ -118,12 +151,18 @@ function snapshotOf(notification, timestamp, entryName, entryIcon) {
     // transient hint: never written to disk, so a restart shows it only if its sender sends it again
     transient: !!(n.hints && n.hints["transient"])
   }
+  console.assert(POPUP_ROLES.every(function (role) { return role in snapshot }), "snapshotOf: a card role is missing", Object.keys(snapshot))
+  console.assert(HISTORY_TEXT_ROLES.every(function (role) { return snapshot[role] !== undefined }),
+    "snapshotOf: a text role is undefined", Object.keys(snapshot))
+  return snapshot
 }
 
 // mark-read is noise; reply needs the app anyway, and clicking the toast opens the app there
 var HIDDEN_ACTION_IDS = ["mail-mark-read", "mark", "mark-read", "mark_read", "inline-reply", "reply"]
 
 function isHiddenAction(identifier, text) {
+  console.assert(HIDDEN_ACTION_IDS.every(function (hidden) { return hidden === hidden.toLowerCase() }),
+    "isHiddenAction: an id in upper case never matches")
   var id = String(identifier || "").toLowerCase()
   return HIDDEN_ACTION_IDS.indexOf(id) >= 0 || /^\s*(?:mark (?:as )?read|reply)\s*$/i.test(String(text || ""))
 }
@@ -131,6 +170,9 @@ function isHiddenAction(identifier, text) {
 var POPUP_ROLES = ["app", "appIcon", "summary", "body", "image", "glyph", "execArgv", "urgency", "expireTimeout"]
 
 function popupRowChanged(row, updated) {
+  console.assert(row.originalId === updated.originalId, "popupRowChanged: the update is another notification's", updated.originalId)
+  console.assert(row.timestamp === updated.timestamp, "popupRowChanged: the update names another file", updated.timestamp)
+  console.assert(POPUP_ROLES.every(function (role) { return role in updated }), "popupRowChanged: the update lacks a card role", Object.keys(updated))
   return POPUP_ROLES.some(function(role) { return row[role] !== updated[role] })
 }
 
@@ -141,6 +183,7 @@ var TOAST_COUNT_MAX = 5
 // folded under it or past the cap. A row folds under the shown one above of its app; a critical one is a toast of its
 // own and stays past the cap. hidden counts the rows past the cap.
 function toastLayout(rows, countMax) {
+  console.assert(countMax > 0, "toastLayout: no room for a toast", countMax)
   var sizes = []
   var hidden = 0
   var shown = 0
@@ -163,6 +206,12 @@ function toastLayout(rows, countMax) {
       leader = -1
     }
   }
+  console.assert(sizes.length === rows.length, "toastLayout: a row without its size", sizes.length)
+  console.assert(rows.length === 0 || sizes[0] > 0, "toastLayout: the newest toast is not drawn", sizes[0])
+  console.assert(sizes.reduce(function (sum, size) { return sum + size }, hidden) === rows.length,
+    "toastLayout: a row is neither shown, folded nor hidden", sizes)
+  console.assert(shown <= countMax, "toastLayout: more toasts than the column holds", shown)
+  console.assert(hidden === 0 || shown === countMax, "toastLayout: a row hides while there is room", hidden)
   return { sizes: sizes, hidden: hidden }
 }
 
@@ -172,13 +221,16 @@ var ICON_PROVIDER_URL = "image://icon/"
 
 function iconProviderTarget(image) {
   var s = String(image || "")
-  return s.indexOf(ICON_PROVIDER_URL) === 0 ? s.slice(ICON_PROVIDER_URL.length) : ""
+  var target = s.indexOf(ICON_PROVIDER_URL) === 0 ? s.slice(ICON_PROVIDER_URL.length) : ""
+  console.assert(target.indexOf(ICON_PROVIDER_URL) !== 0, "iconProviderTarget: the provider names itself", target.length)
+  return target
 }
 
 function replacementSnapshot(notification, originalId, timestamp, entryName, entryIcon) {
   var updated = snapshotOf(notification, timestamp, entryName, entryIcon)
   updated.id = originalId
   updated.originalId = originalId
+  console.assert(updated.timestamp === timestamp, "replacementSnapshot: the update names another file", updated.timestamp)
   return updated
 }
 
@@ -195,6 +247,8 @@ function historyEntry(value) {
     transient: !!e.transient
   }
   HISTORY_TEXT_ROLES.forEach(function (role) { entry[role] = e[role] || "" })
+  console.assert(POPUP_ROLES.every(function (role) { return entry[role] !== undefined }), "historyEntry: a card role is missing", Object.keys(entry))
+  console.assert(!("deadline" in entry), "historyEntry: a history entry never expires", entry.deadline)
   return entry
 }
 
@@ -203,16 +257,24 @@ function popupEntry(value) {
   entry.expireTimeout = nonNegative((value || {}).expireTimeout)
   var deadline = nonNegative((value || {}).deadline)
   if (deadline > 0) entry.deadline = deadline
+  console.assert(entry.expireTimeout >= 0, "popupEntry: a negative timeout", entry.expireTimeout)
+  console.assert(!("deadline" in entry) || entry.deadline > 0, "popupEntry: a deadline that is no time", entry.deadline)
   return entry
 }
 
 function imageStem(entry) {
   var e = entry || {}
-  return String(e.timestamp || 0) + "-" + String(e.originalId || 0)
+  var stem = String(e.timestamp || 0) + "-" + String(e.originalId || 0)
+  console.assert(stem.indexOf("/") < 0, "imageStem: the file would leave its dir", stem)
+  console.assert(stem.indexOf("-") > 0, "imageStem: the stem lacks its time", stem)
+  return stem
 }
 
 function popupFileName(entry) {
-  return imageStem(entry) + ".json"
+  var name = imageStem(entry) + ".json"
+  console.assert(name.indexOf("undefined") < 0, "popupFileName: an id or time is missing", name)
+  console.assert(name.charAt(0) !== ".", "popupFileName: a hidden file no glob reads", name)
+  return name
 }
 
 var PERSISTED_IMAGE_ROLES = ["appIcon", "image"]
@@ -229,16 +291,27 @@ function localImageFile(value) {
 // a sender may name any path: only one under these dirs is copied into the shell's state, and the copy script keeps it
 // only when its content is an image
 function imageSourceDirs(home, runtimeDir) {
-  return ["/tmp/", "/var/tmp/", "/dev/shm/", "/usr/share/", "/opt/", "/var/lib/flatpak/exports/share/", runtimeDir + "/",
+  console.assert(home.charAt(0) === "/", "imageSourceDirs: the home is not absolute, so any path could match", home)
+  console.assert(runtimeDir.charAt(0) === "/", "imageSourceDirs: the runtime dir is not absolute", runtimeDir)
+  console.assert(home.length > 1, "imageSourceDirs: the home is the root dir", home)
+  var dirs = ["/tmp/", "/var/tmp/", "/dev/shm/", "/usr/share/", "/opt/", "/var/lib/flatpak/exports/share/", runtimeDir + "/",
     home + "/.cache/", home + "/.local/share/", home + "/pictures/"]
+  console.assert(dirs.every(function (dir) { return dir.split("/").length >= 3 }), "imageSourceDirs: the root dir lets every path in", dirs)
+  console.assert(dirs.indexOf(home + "/") < 0, "imageSourceDirs: the whole home, private keys included, is open", dirs)
+  return dirs
 }
 
 function imageSourceAllowed(path, sourceDirs) {
+  console.assert(path.charAt(0) === "/", "imageSourceAllowed: the path is not absolute", path.length)
+  console.assert((sourceDirs || []).every(function (dir) { return dir.slice(-1) === "/" }),
+    "imageSourceAllowed: a dir without its slash also names its siblings")
   if (path.split("/").indexOf("..") >= 0) return false
   return (sourceDirs || []).some(function(dir) { return path.indexOf(dir) === 0 })
 }
 
 function persistablePopup(entry, imagesDir, sourceDirs) {
+  console.assert(String(imagesDir || "").charAt(0) === "/", "persistablePopup: the images dir is not absolute", imagesDir)
+  console.assert(String(imagesDir || "").slice(-1) === "/", "persistablePopup: the images dir lacks its slash", imagesDir)
   var out = Object.assign({}, entry)
   var copies = []
   for (var i = 0; i < PERSISTED_IMAGE_ROLES.length; i++) {
@@ -258,14 +331,25 @@ function persistablePopup(entry, imagesDir, sourceDirs) {
       out[role] = ""
     }
   }
+  console.assert(copies.length <= PERSISTED_IMAGE_ROLES.length, "persistablePopup: more copies than image roles", copies.length)
+  console.assert(copies.every(function (copy) { return copy.to.indexOf(imagesDir) === 0 }),
+    "persistablePopup: a copy lands outside the images dir", copies.length)
+  console.assert(copies.every(function (copy) { return copy.from !== copy.to }), "persistablePopup: a file is copied onto itself", copies.length)
+  console.assert(PERSISTED_IMAGE_ROLES.every(function (role) { return String(out[role] || "").indexOf("image://") !== 0 }),
+    "persistablePopup: a url of a live notification is saved")
+  console.assert(imageStem(out) === imageStem(entry), "persistablePopup: the saved entry names another file", imageStem(out))
   return { entry: out, copies: copies }
 }
 
 function serializePopup(entry) {
-  return JSON.stringify(popupEntry(entry))
+  var line = JSON.stringify(popupEntry(entry))
+  console.assert(line.indexOf("\n") < 0, "serializePopup: an entry over two lines reads back as none", line.length)
+  console.assert(parsePopupFiles(line).length === 1, "serializePopup: the written entry does not read back", line.length)
+  return line
 }
 
 function parsePopupFiles(raw) {
+  console.assert(raw === undefined || raw === null || typeof raw === "string", "parsePopupFiles: the files are no text", typeof raw)
   var entries = []
   String(raw || "").split("\n").forEach(function(line) {
     if (!line.trim()) return
@@ -279,12 +363,15 @@ function parsePopupFiles(raw) {
 }
 
 function popupExpired(entry, duration, now) {
+  console.assert(now > 0, "popupExpired: now is no time", now)
+  console.assert(duration >= 0, "popupExpired: a negative duration", duration)
   if (entry.deadline) return now >= entry.deadline
   return duration > 0 && now - entry.timestamp >= duration
 }
 
 // The bar's history list from the popup and history files' lines: one entry per notification, newest first.
 function historyList(raw) {
+  console.assert(raw === undefined || raw === null || typeof raw === "string", "historyList: the files are no text", typeof raw)
   var seen = {}
   var rows = []
   String(raw || "").split("\n").forEach(function(line) {
@@ -296,7 +383,9 @@ function historyList(raw) {
     seen[key] = true
     rows.push(entry)
   })
-  return rows.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0) })
+  var newestFirst = rows.sort(function(a, b) { return (b.timestamp || 0) - (a.timestamp || 0) })
+  console.assert(newestFirst.length === Object.keys(seen).length, "historyList: one notification is listed twice", newestFirst.length)
+  return newestFirst
 }
 
 // the lab sends an alert to ntfy and to its telegram bot: telegram, also on the phone, is the one kept
@@ -313,11 +402,19 @@ function alertSource(app) {
 }
 
 function alertPhrases(summary, body) {
-  return (String(summary || "") + "\n" + stripImageTags(String(body || ""))).split("\n").map(function(line) {
+  var phrases = (String(summary || "") + "\n" + stripImageTags(String(body || ""))).split("\n").map(function(line) {
     return line.toLowerCase().replace(/^(firing|resolved):\s*/, "").replace(/^[-\u2022*]\s*/, "").replace(/\u2026$/, "").replace(/\s+/g, " ").trim()
   }).filter(function(line) { return line.length >= ALERT_PHRASE_MIN })
+  console.assert(phrases.every(function (phrase) { return phrase.indexOf("\n") < 0 }), "alertPhrases: a phrase over two lines", phrases.length)
+  console.assert(phrases.every(function (phrase) { return phrase === phrase.trim() }), "alertPhrases: a phrase keeps its margin", phrases.length)
+  return phrases
 }
 
 function alertTwins(a, b) {
+  console.assert(a !== b, "alertTwins: an alert is compared with itself", a.length)
+  console.assert(a.every(function (phrase) { return phrase.length >= ALERT_PHRASE_MIN }),
+    "alertTwins: a phrase too short to tell an alert by", a.length)
+  console.assert(b.every(function (phrase) { return phrase.length >= ALERT_PHRASE_MIN }),
+    "alertTwins: a phrase too short to tell an alert by", b.length)
   return a.some(function(x) { return b.some(function(y) { return x.indexOf(y) === 0 || y.indexOf(x) === 0 }) })
 }

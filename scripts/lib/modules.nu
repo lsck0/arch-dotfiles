@@ -1,5 +1,6 @@
 # Module discovery, ordering and evaluation, each batch in parallel child nus.
 use options.nu [options-files options-read]
+use std/assert
 
 use log.nu *
 use state.nu [dir-create LIB_DIR nu-bin SYSTEM_STATE xdg save-atomic bound-env]
@@ -51,17 +52,22 @@ export const DEPENDENCY_UNORDERED = "unordered"
 
 # The words of each non-comment line of a dependencies.txt, none for a missing file.
 export def dependency-lines [file: path]: nothing -> list<list<string>> {
+    assert (($file | path basename) == $DEPENDENCIES) $"dependency-lines: ($file) is no ($DEPENDENCIES)"
     if not ($file | path exists) { return [] }
     open --raw $file | lines | each { split row "#" | first | str trim | split row " " | where $it != "" } | where { is-not-empty }
 }
 
 # The names a dependencies.txt lists; --ordered: only those waited on, without the unordered ones.
 export def names-read [file: path, --ordered]: nothing -> list<string> {
-    dependency-lines $file | where {|words| not $ordered or ($words | get --optional 1) != $DEPENDENCY_UNORDERED } | each { first }
+    let names = dependency-lines $file
+        | where {|words| not $ordered or ($words | get --optional 1) != $DEPENDENCY_UNORDERED } | each { first }
+    assert ($names | all { $in !~ '^/|\.\.' }) $"names-read ($file): a path in ($names | str join ' ')"
+    $names
 }
 
 # The mod.nu and dependencies.txt files under configs/, absolute: git's lists skip ignored trees, else a walk.
 def modules-markers [repo: path]: nothing -> list<string> {
+    assert ($repo | str starts-with "/") $"modules-markers: git -C would read ($repo) from the working directory"
     let configs = $repo | path join configs
     let dirs = [$repo ($configs | path join $SECRETS_GROUP)] | where ($it | path exists)
 
@@ -83,10 +89,15 @@ def modules-markers [repo: path]: nothing -> list<string> {
 
     let data = $SECRETS_DATA | each { str replace "/**" "/" | $"($configs)/($in)" }
 
-    $listed | flatten | where {|f| ($f | path exists) and not ($data | any {|p| $f | str starts-with $p }) } | uniq
+    let found = $listed | flatten | where {|f| ($f | path exists) and not ($data | any {|p| $f | str starts-with $p }) } | uniq
+    assert ($found | all { str starts-with $"($configs)/" }) $"modules-markers: a file outside ($configs)"
+    $found
 }
 
 def native-script [mods: list<record>, body: string]: nothing -> string {
+    assert ($mods | is-not-empty) "native-script: a child nu without a module"
+    assert ($body != "") "native-script: a child nu that would write no answer"
+    assert ($mods | all { $in.dir | str starts-with "/" }) $"native-script: use reads ($mods.dir | str join ' ') from the working directory"
     let uses = $mods | enumerate | each {|m|
         $"module m($m.index) { export use ($m.item.dir | to nuon) *; export const DOT_MODULE = true }\nuse m($m.index)"
     }
@@ -94,12 +105,12 @@ def native-script [mods: list<record>, body: string]: nothing -> string {
     $uses | append $body | str join "\n"
 }
 
-# A child's log lines are in the run log already; other stderr (a deprecation, print -e) becomes a warning.
+# A child's log lines are in the run log already; other stderr (a deprecation, print --stderr) becomes a warning.
 def child-warnings [stderr: string]: nothing -> nothing {
     let tag = $"($env.LOG_TAG? | default dotfiles): "
     let lines = $stderr | lines | where ($it | str trim) != ""
 
-    $lines | where ($it | str starts-with $tag) | each { print -e $in } | ignore
+    $lines | where ($it | str starts-with $tag) | each { print --stderr $in } | ignore
     let other = $lines | where not ($it | str starts-with $tag)
     if ($other | is-not-empty) { log-warn ($other | str join "\n") }
 }
@@ -108,20 +119,28 @@ def child-warnings [stderr: string]: nothing -> nothing {
 def child-shares [rows: list]: nothing -> list<list> {
     let wanted = ($rows | length) // $EVAL_CHILD_MODULES_MIN
     let children = [([$wanted $EVAL_CHILDREN_MAX] | math min) 1] | math max
-    $rows | enumerate | group-by --to-table {|e| $e.index mod $children } | each { $in.items.item }
+    let shares = $rows | enumerate | group-by --to-table {|e| $e.index mod $children } | each { $in.items.item }
+    assert (($shares | length) <= $EVAL_CHILDREN_MAX) $"child-shares: ($shares | length) children at once"
+    assert (($shares | each { length } | append 0 | math sum) == ($rows | length)) $"child-shares: a row lost of ($rows | length)"
+    $shares
 }
 
 # Each module dir's consts and exported commands; a mod.nu that does not parse is logged and marked broken.
 def native-read [dirs: list<path>]: nothing -> list<record> {
-    child-shares $dirs | par-each {|share| native-read-child $share } | flatten
+    assert ($dirs | all { str starts-with "/" }) $"native-read: use would resolve ($dirs | first 1) from the working directory"
+    let read = child-shares $dirs | par-each {|share| native-read-child $share } | flatten
+    assert (($read | length) == ($dirs | length)) $"native-read: ($read | length) answers for ($dirs | length) modules"
+    $read
 }
 
 # native-read's one child nu for dirs.
 def native-read-child [dirs: list<path>]: nothing -> list<record> {
+    assert ($dirs | is-not-empty) "native-read-child: no module to read"
     let mods = $dirs | each {|dir| {dir: $dir} }
 
     let reads = $mods | enumerate | each {|m|
-        $"{dir: ($m.item.dir | to nuon), consts: \($m($m.index) | reject DOT_MODULE\), commands: \(scope modules | where name == m($m.index) | get 0.commands.name\)}"
+        let commands = $"scope modules | where name == m($m.index) | get 0.commands.name"
+        $"{dir: ($m.item.dir | to nuon), consts: \($m($m.index) | reject DOT_MODULE\), commands: \(($commands)\)}"
     }
 
     let script = native-script $mods $"[($reads | str join ' ')] | to nuon | save --force $env.DOT_EVAL_OUT"
@@ -131,7 +150,12 @@ def native-read-child [dirs: list<path>]: nothing -> list<record> {
     child-warnings $found.stderr
     let read = if $found.exit_code == 0 { open --raw $out_file | from nuon } else { null }
     rm --force $out_file
-    if $read != null { return $read }
+    assert (not ($out_file | path exists)) $"native-read-child: ($out_file) left in the temp dir"
+
+    if $read != null {
+        assert equal $read.dir $dirs "native-read-child: the child answered for other modules"
+        return $read
+    }
 
     let broken = $dirs | par-each --keep-order {|dir|
         {dir: $dir, check: (^(nu-bin) --no-config-file -I $LIB_DIR -c $"use ($dir | to nuon)" | complete)}
@@ -146,13 +170,15 @@ def native-read-child [dirs: list<path>]: nothing -> list<record> {
     } | ignore
 
     let rest = $dirs | where $it not-in $broken.dir
+    # each round leaves a broken one out, so the recursion ends
+    assert (($rest | length) < ($dirs | length)) $"native-read-child: the same ($dirs | length) modules again"
     (if ($rest | is-empty) { [] } else { native-read-child $rest }) ++ ($broken | each {|b| {dir: $b.dir, consts: {}, commands: [], broken: true} })
 }
 
 def modules-scan [repo: path, markers: list<path>]: nothing -> table {
     let natives = native-read ($markers | path dirname)
 
-    $markers | path dirname | uniq | sort | each {|dir|
+    let scanned = $markers | path dirname | uniq | sort | each {|dir|
         let rel = $dir | path relative-to $repo
         let root = not ($rel | str starts-with "configs/")
         let id = if $root { $rel } else { $rel | path relative-to configs }
@@ -161,6 +187,8 @@ def modules-scan [repo: path, markers: list<path>]: nothing -> table {
         let meta = $META_DEFAULT | merge deep --strategy=append ($native.consts.meta? | default {})
         let sibling_deps = if $root { [] } else { names-read ($dir | path join $DEPENDENCIES) --ordered | each {|d| $"($group)/($d)" } }
 
+        assert ($id !~ '^/|\.\.|\s') $"modules-scan: '($id)' is no module id"
+        assert ($root == ($group == "")) $"modules-scan ($id): group '($group)'"
         {
             id: $id
             group: $group
@@ -172,10 +200,16 @@ def modules-scan [repo: path, markers: list<path>]: nothing -> table {
             broken: ($native.broken? | default false)
         }
     }
+
+    assert (($scanned | length) == ($markers | length)) $"modules-scan: ($scanned | length) modules of ($markers | length) ($MARKER)"
+    assert ($scanned | all { not $in.broken or ($in.native | is-empty) }) "modules-scan: a broken module offers a verb"
+    $scanned
 }
 
 # The file an import in file names, absolute, as nu finds it: next to file (always for ./ and ../), else in lib.
 def import-resolve [file: string, import: string, lib: path]: nothing -> string {
+    assert ($import | str ends-with ".nu") $"import-resolve ($file): ($import) is no nu file"
+    assert ($lib | str starts-with "/") $"import-resolve: the lib dir ($lib) is not absolute"
     let near = $file | path dirname | path join $import | path expand
     if ($near | path exists) or ($import | str starts-with ".") { $near } else { $lib | path join $import | path expand }
 }
@@ -183,6 +217,7 @@ def import-resolve [file: string, import: string, lib: path]: nothing -> string 
 # The imports of the .nu files at paths, one grep for all: file -> imported absolute .nu paths, missing ones too.
 export def imports-map [paths: list<string>, lib: path = $LIB_DIR]: nothing -> record {
     if ($paths | is-empty) { return {} }
+    assert ($paths | all { $in !~ '^-|^$' }) $"imports-map: grep reads an option in ($paths | where $it =~ '^-|^$' | to nuon)"
     let found = ^grep -rHE --include=*.nu $IMPORT_GREP ...$paths | complete
     # 1 is no match; 2 an unreadable path, whose imports then go uncounted
     if $found.exit_code > 1 { log-warn $"reading the imports failed: ($found.stderr | str trim)" }
@@ -205,20 +240,28 @@ export def imports-walk [files: list<string>]: nothing -> list<string> {
         $todo = $found
     }
 
-    $seen | skip ($files | length)
+    assert (($seen | take ($files | length)) == $files) "imports-walk: the given files are not the first, skip drops others"
+    let imported = $seen | skip ($files | length)
+    assert ($imported | all { str starts-with "/" }) $"imports-walk: a relative path, stat'ed elsewhere: ($imported | first 1)"
+    $imported
 }
 
 # One cache per checkout, so worktree switches do not rescan; the caller's own, never root's.
 def discover-cache [repo: path]: nothing -> path {
     let dir = if (is-admin) { $SYSTEM_STATE } else { xdg cache dotfiles }
+    assert ($dir | str starts-with "/") $"discover-cache: ($dir) depends on the working directory"
     let id = $repo | path expand | hash sha256 | str substring 0..<$DISCOVER_ID_LENGTH
+    assert (($id | str length) == $DISCOVER_ID_LENGTH) $"discover-cache: '($id)' for ($repo)"
     $dir | path join $"($DISCOVER_PREFIX)-($id).($DISCOVER_EXT)"
 }
 
 # Removes the caches whose checkout is gone or whose repo is unreadable (a cut-off write); only a miss pays this.
 # Another run's save-atomic temp (<cache>.<pid>-<x>.new) does not match the glob.
 def discover-caches-prune [dir: path]: nothing -> nothing {
+    assert (($dir | path expand) not-in ["/" $nu.home-dir]) $"discover-caches-prune: would clear ($dir)"
+
     for cache in (glob ($dir | path join $"($DISCOVER_PREFIX)*.($DISCOVER_EXT)")) {
+        assert (($cache | path basename) =~ $"^($DISCOVER_PREFIX).*\\.($DISCOVER_EXT)$") $"discover-caches-prune: ($cache) is no cache"
         let repo = try { open $cache | get repo } catch { null }
         if $repo == null or not ($repo | path exists) { rm --force $cache }
     }
@@ -226,6 +269,8 @@ def discover-caches-prune [dir: path]: nothing -> nothing {
 
 # The stat of every input, in one process (nu's ls took 40 ms for the repo's 290): a missing one changes it too.
 def inputs-key [inputs: list<string>]: nothing -> string {
+    assert ($inputs | is-not-empty) "inputs-key: nothing to stat, every state would share a key"
+    assert ($inputs | all { str starts-with "/" }) $"inputs-key: a path stat reads elsewhere or as an option: ($inputs | first 1)"
     let stat = ^stat --format "%n %s %.9Y" ...$inputs | complete
     [$stat.stdout $stat.stderr] | str join | hash sha256
 }
@@ -233,12 +278,14 @@ def inputs-key [inputs: list<string>]: nothing -> string {
 # Every module in the repo, cached on the stat of the markers and their imports; selected: this platform runs it.
 # The imports walked on the last miss are the cache's own: an edit that adds or drops one changes a stat'ed file first.
 export def modules-discover [repo: path, groups: list<string>]: nothing -> table {
+    assert ($repo | str starts-with "/") $"modules-discover: ($repo) is not absolute"
     let configs = $repo | path join configs
     let found = modules-markers $repo
 
     let markers = $found | where ($it | path basename) == $MARKER and ($it | path dirname) != $configs
         | append ($ROOT_MODULES | each {|r| $repo | path join $r $MARKER } | where ($it | path exists))
 
+    assert (($markers | uniq | length) == ($markers | length)) "modules-discover: a module listed twice"
     let fixed = $markers | append ($found | where ($it | path basename) == $DEPENDENCIES) | append $SELF
     let cache = discover-cache $repo
     # an unreadable or empty cache (a cut-off write) is a miss, rescanned and written anew
@@ -259,6 +306,9 @@ export def modules-discover [repo: path, groups: list<string>]: nothing -> table
 
         $scanned
     }
+    let ids = $found | each { $in.id }
+    assert (($ids | uniq | length) == ($ids | length)) "modules-discover: two modules of one id"
+    assert (($ids | length) == ($markers | length)) $"modules-discover: ($ids | length) modules of ($markers | length) ($MARKER)"
 
     $found | insert selected {|m| $m.group in ["" $SECRETS_GROUP] or $m.group in $groups or $m.id in $groups }
 }
@@ -267,6 +317,7 @@ export def modules-discover [repo: path, groups: list<string>]: nothing -> table
 export def modules-known [repo: path, ids: list<string>]: nothing -> nothing {
     if ($ids | is-empty) { return }
     let known = modules-discover $repo [] | get id
+    assert ($known | is-not-empty) $"modules-known: no module under ($repo), every id would read as a typo"
     let unknown = $ids | where $it not-in $known
     if ($unknown | is-empty) { return }
     # a bare module name is the natural guess at a group/module id: offer the one id it ends
@@ -277,15 +328,19 @@ export def modules-known [repo: path, ids: list<string>]: nothing -> nothing {
 
 # The modules root runs a hook of: system verb or packages hook, or a detect read by a root-run module's deps.
 export def modules-root-run [modules: table]: nothing -> list<string> {
+    assert (($modules.id | uniq | length) == ($modules | length)) "modules-root-run: a module twice"
     let running = $modules | where {|m| $m.broken or "system" in $m.native or "packages" in $m.native }
     let read = $running | each {|m| $m.meta.deps ++ ($m.meta.reads? | default []) } | flatten | uniq
     let detecting = $modules | where {|m| "detect" in $m.native and $m.id in $read } | get id
-    $running.id ++ $detecting | uniq
+    let ids = $running.id ++ $detecting | uniq
+    assert (($ids | length) <= ($modules | length)) $"modules-root-run: ($ids | length) of ($modules | length) modules"
+    $ids
 }
 
 # The modules in run order, with after and level; ties by sorted id; Kahn sort over group edges plus meta.deps.
 export def modules-graph [repo: path, modules: table]: nothing -> table {
     let ids = $modules.id
+    assert (($ids | uniq | length) == ($ids | length)) "modules-graph: a module twice"
     let groups = $modules.group | uniq | where $it != ""
     let group_id_map = $modules | where group != "" | group-by group | items {|g, ms| [$g $ms.id] } | into record
     let grouped = $modules | where group != "" | get id
@@ -336,11 +391,14 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
         let id = $ready | first
         $ready = $ready | skip 1
         let next = $sorted | get ($position | get $id)
+        assert (($done | get --optional $id) == null) $"modules-graph: ($id) freed twice"
         let group_levels = $group_max_level
         let levels = $done
 
         let level = 1 + ([-1] ++ ($next.dep_groups | each {|g| $group_levels | get --optional $g | default (-1) })
             ++ ($next.meta_extra | each {|d| $levels | get --optional $d | default (-1) }) | math max)
+        assert ($level >= 0) $"modules-graph: ($id) at level ($level)"
+        assert ($level < ($ids | length)) $"modules-graph: ($id) at level ($level) of ($ids | length) modules"
 
         $done = $done | insert $id $level
         $order = $order | append ($next | reject dep_groups meta_extra | insert level $level)
@@ -352,10 +410,12 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
         if $prior_max < $level { $group_max_level = $group_max_level | upsert $g $level }
         let gdone = ($group_done | get $g) + 1
         $group_done = $group_done | upsert $g $gdone
+        assert ($gdone <= ($group_total | get $g)) $"modules-graph: ($gdone) of group '($g)' done"
 
         if $gdone == ($group_total | get $g) {
             for dep in ($group_dependents | get --optional $g | default []) {
                 let p = ($pending_groups | get $dep) - 1
+                assert ($p >= 0) $"modules-graph: group '($dep)' freed more often than it waits"
                 $pending_groups = $pending_groups | upsert $dep $p
 
                 if $p == 0 {
@@ -369,6 +429,7 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
 
         for dependent in ($meta_dependents | get --optional $id | default [] | get --optional id | default []) {
             let p = ($pending_meta | get $dependent) - 1
+            assert ($p >= 0) $"modules-graph: ($dependent) freed more often than it waits"
             $pending_meta = $pending_meta | upsert $dependent $p
 
             if $p == 0 {
@@ -385,6 +446,8 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
         error make {msg: $"dependency cycle among ($sorted | where id not-in ($finished | columns) | get id | str join ' ')"}
     }
 
+    assert (($done | columns | length) == ($order | length)) "modules-graph: a module twice in the order"
+    assert (($order | is-empty) or $order.0.level == 0) $"modules-graph: the first module waits, level ($order.0?.level?)"
     $order
 }
 
@@ -392,30 +455,44 @@ export def modules-graph [repo: path, modules: table]: nothing -> table {
 # by one; --private: umask 077 for secrets.
 export def modules-eval [modules: table, verb: string, cfgs: record, args: list, --private, --timeout: duration]: nothing -> table {
     if ($modules | is-empty) { return [] }
+    assert ($verb in $VERBS or $verb in $HOOKS) $"modules-eval: no module exports ($verb) for dot"
+    assert (($modules.id | uniq | length) == ($modules | length)) $"modules-eval ($verb): a module twice"
+    let without = $modules.id | where $it not-in $cfgs
+    assert ($without | is-empty) $"modules-eval ($verb): no options for ($without | str join ' ')"
 
     # meta.native_only: the verbs a module declares nothing from on WSL, never evaluated there
     if $env.FORM_FACTOR? == "wsl" and ($modules | any {|m| $verb in ($m.meta?.native_only? | default []) }) {
         let evaluable = $modules | where {|m| $verb not-in ($m.meta?.native_only? | default []) }
+        # the call below ends here only because one module dropped out
+        assert (($evaluable | length) < ($modules | length)) $"modules-eval ($verb): nothing left out on WSL"
         let evaluated = modules-eval $evaluable $verb $cfgs $args --private=$private --timeout=$timeout
         let by_id = $evaluated | each {|r| [$r.id $r] } | into record
         return ($modules | each {|m| $by_id | get --optional $m.id | default {id: $m.id, ok: true, decls: [], error: null} })
     }
 
     let timeout = $timeout | default (bound-env $EVAL_TIMEOUT_ENV $EVAL_TIMEOUT)
+    assert ($timeout > 0sec) $"modules-eval ($verb): every child killed after ($timeout)"
     let by_id = child-shares $modules | par-each {|share| modules-eval-child $share $verb $cfgs $args $timeout --private=$private } | flatten
         | each {|r| [$r.id $r] } | into record
 
+    assert (($by_id | columns | length) == ($modules | length)) $"modules-eval ($verb): a module without its answer"
     $modules | each {|m| $by_id | get $m.id }
 }
 
 # modules-eval's one child nu for modules.
 def modules-eval-child [modules: table, verb: string, cfgs: record, args: list, timeout: duration, --private]: nothing -> table {
+    assert ($modules | is-not-empty) $"modules-eval-child ($verb): no module"
     let calls = $modules | enumerate | each {|m|
         let cfg = $cfgs | get $m.item.id | to nuon
-        $"{id: ($m.item.id | to nuon), run: {|| cd ($m.item.dir | to nuon); with-env {DOTFILES_MODULE: ($m.item.id | to nuon)} { m($m.index) ($verb) ($cfg) ($args | each { to nuon } | str join ' ') } }}"
+        let id = $m.item.id | to nuon
+        let command = $"m($m.index) ($verb) ($cfg) ($args | each { to nuon } | str join ' ')"
+        $"{id: ($id), run: {|| cd ($m.item.dir | to nuon); with-env {DOTFILES_MODULE: ($id)} { ($command) } }}"
     }
 
-    let body = $"[($calls | str join ' ')] | par-each --keep-order {|c| try { {id: $c.id, ok: true, decls: \(do $c.run | decls-flatten\), error: null} } catch {|e| {id: $c.id, ok: false, decls: [], error: \(cause-text \(cause-from-error $e\)\)} } } | to nuon | save --force $env.DOT_EVAL_OUT"
+    let evaluated = "{id: $c.id, ok: true, decls: (do $c.run | decls-flatten), error: null}"
+    let failed = "{id: $c.id, ok: false, decls: [], error: (cause-text (cause-from-error $e))}"
+    let body = ($"[($calls | str join ' ')] | par-each --keep-order {|c| try { ($evaluated) } catch {|e| ($failed) } }"
+        + " | to nuon | save --force $env.DOT_EVAL_OUT")
     let script = native-script ($modules | select dir) $"use module.nu *\nuse cause.nu [cause-from-error cause-text]\n($body)"
     let run = [(nu-bin) --no-config-file -I $LIB_DIR -c $script]
     let out_file = mktemp --tmpdir
@@ -446,6 +523,8 @@ def modules-eval-child [modules: table, verb: string, cfgs: record, args: list, 
     if $result == null {
         error make {msg: $"evaluating ($verb) exited ($out.exit_code): ($out.stdout)($out.stderr)"}
     }
+    assert (not ($out_file | path exists)) $"modules-eval-child ($verb): ($out_file) left behind, it can hold a secret's text"
+    assert equal $result.id $modules.id $"modules-eval-child ($verb): answers for other modules"
 
     $result
 }
@@ -461,21 +540,29 @@ export def modules-packages-each [modules: table, platform: record]: nothing -> 
         modules-eval $computing packages ($computing | each {|m| [$m.id $m.cfg] } | into record) []
     }
 
+    assert (($results | length) == ($computing | length)) "modules-packages-each: a packages hook without its answer"
     $results | where not ok | each { log-warn $"($in.id): packages failed, checking its meta alone: ($in.error)" } | ignore
     let computed = $results | each {|r| [$r.id {ok: $r.ok, decls: ($r.decls | get --optional 0 | default {})}] } | into record
     let owner = profile-owner
 
-    $modules | each {|m|
+    let each_module = $modules | each {|m|
         let hook = $computed | get --optional $m.id | default {ok: true, decls: {}}
         let owned = if $owner { $m.meta.owner_packages? | default {} } else { {} }
         let p = $m.meta.packages | merge deep --strategy=append $hook.decls | merge deep --strategy=append $owned
         let pacman = $p.pacman ++ (if $wsl { [] } else { $p.native }) ++ (package-managers $p)
+        assert ($pacman | all { $in !~ '^-|^$|\s' }) $"modules-packages-each ($m.id): no package name in ($pacman | to nuon)"
         {id: $m.id, pacman: $pacman, flatpak: $p.flatpak, nix: $p.nix, ok: $hook.ok}
     }
+
+    # without its packages, sync would offer to remove them
+    assert equal ($each_module | each { $in.id }) $modules.id "modules-packages-each: a module lost"
+    $each_module
 }
 
 # The pacman packages of the managers that install a module's flatpak and nix apps, so they come with the first app.
 def package-managers [p: record]: nothing -> list<string> {
+    assert (($p.flatpak | describe) =~ '^record') $"package-managers: flatpak wants app: remote, not ($p.flatpak | to nuon)"
+    assert (($p.nix | describe) =~ '^(list|table)') $"package-managers: nix wants a list, not ($p.nix | to nuon)"
     [[name wanted]; [flatpak ($p.flatpak | is-not-empty)] [nix ($p.nix | is-not-empty)]] | where wanted | get name
 }
 
@@ -497,18 +584,21 @@ export def modules-packages [modules: table, platform: record]: nothing -> recor
 export def packages-every-context [repo: path]: nothing -> record {
     let profiles = profile-names $repo | each { profile-file $repo $in } | append ""
         | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
+    assert (($profiles | last).PROFILE_FILE == "") "packages-every-context: no run without a profile"
 
     let options_files = options-files ($repo | path join platforms) | append (options-files ($repo | path join profiles))
 
     let values = $options_files | sort | each {|f|
         options-read $f | items {|id, opts| $opts | items {|name, value| {id: $id, name: $name, value: $value} } } | flatten
     } | flatten
+    assert ($values | all { $in.id != "" and $in.name != "" }) "packages-every-context: a value of no option"
 
     {profiles: $profiles, values: $values}
 }
 
 # Every package a module can declare: meta, flatpak and nix managers, and its hook under every profile and option.
 export def module-packages-every [m: record, every: record]: nothing -> list<string> {
+    assert ($every.profiles | is-not-empty) $"module-packages-every ($m.id): no profile to run the hook under"
     let owner = $m.meta.owner_packages? | default {} | values | flatten
     let own = $m.meta.packages.pacman ++ $m.meta.packages.native ++ (package-managers $m.meta.packages) ++ $owner
     if "packages" not-in $m.native { return $own }
@@ -524,6 +614,7 @@ export def module-packages-every [m: record, every: record]: nothing -> list<str
 
         $values | each {|v| $defaults | upsert $name $v }
     } | flatten | prepend $defaults | uniq
+    assert ($variants.0 == $defaults) $"module-packages-every ($m.id): the defaults are not the first variant"
 
     let runs = $every.profiles | each {|p| $variants | each {|cfg| {env: $p, cfg: $cfg} } } | flatten
 
@@ -532,5 +623,7 @@ export def module-packages-every [m: record, every: record]: nothing -> list<str
         | select --optional pacman native | values | flatten | compact
     } | flatten
 
-    $own ++ ($hooked | sort) | compact | uniq
+    let packages = $own ++ ($hooked | sort) | compact | uniq
+    assert ($packages | all { $in !~ '^-|^$|\s' }) $"module-packages-every ($m.id): no package name in ($packages | to nuon)"
+    $packages
 }

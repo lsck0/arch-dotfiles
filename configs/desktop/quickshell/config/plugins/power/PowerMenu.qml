@@ -28,43 +28,69 @@ Item {
     pointerGate.reset()
     root.opened = true
     Qt.callLater(panel.focusKeys)
+    console.assert(!arm.armed, "open: an action is armed before a key", root.pendingIndex)
+    console.assert(root.actions[root.selectedIndex].confirm !== true,
+      "open: the first ENTER runs something that ends the session", root.selectedIndex)
+    console.assert(root.actions.every(entry => entry.confirm || !entry.cmd.some(word => ["poweroff", "reboot", "stop"].includes(word))),
+      "open: an action that ends the session does not ask")
   }
 
   function close() {
     root.opened = false
     arm.disarm()
+    console.assert(root.pendingIndex === -1, "close: an armed action outlives the menu", root.pendingIndex)
   }
 
-  function toggle() { root.opened ? root.close() : root.open() }
+  function toggle() {
+    const before = root.opened
+    root.opened ? root.close() : root.open()
+    console.assert(root.opened !== before, "toggle: the key changed nothing", before)
+  }
 
   function activate(index, byKey) {
     var action = root.actions[index]
     if (!action) return
+    console.assert(action.cmd.length > 0, "activate: an action without a command", action.label)
 
     if (!action.confirm) {
+      console.assert(["Lock", "Suspend"].includes(action.label), "activate: an action that loses work runs unasked", action.label)
       root.run(action)
       return
     }
 
     root.selectedIndex = index
     arm.press(byKey, index)
+    console.assert(root.selectedIndex === index, "activate: the cursor is not on the armed action", index)
+    console.assert(root.pendingIndex === -1 || root.pendingIndex === index, "activate: another action is armed", root.pendingIndex)
   }
 
   function run(action) {
+    console.assert(root.actions.includes(action), "run: a command that is no menu action", action.label)
+    console.assert(action.cmd.every(word => word !== ""), "run: an empty argument", action.cmd)
     Quickshell.execDetached(action.cmd)
     root.close()
+    console.assert(!root.opened, "run: the menu stays over the screen it leaves")
+    console.assert(root.pendingIndex === -1, "run: another action stays armed", root.pendingIndex)
   }
 
   ConfirmArm { id: arm; onConfirmed: function(index) { root.run(root.actions[index]) } }
 
   function hotkeyIndex(key) {
+    console.assert(new Set(root.actions.map(entry => entry.hotkey)).size === root.actions.length, "hotkeyIndex: two actions share a hotkey")
+    console.assert(root.actions.every(entry => /^[A-Z]$/.test(entry.hotkey)), "hotkeyIndex: a hotkey that is no upper case letter never matches")
+    console.assert(root.actions.every(entry => entry.hotkey !== "Y" && entry.hotkey !== "N"),
+      "hotkeyIndex: a hotkey that also answers an armed action")
     var letter = String.fromCharCode(key).toUpperCase()
     return root.actions.findIndex(function(action) { return action.hotkey === letter })
   }
 
   function select(step) {
+    console.assert(Math.abs(step) === 1, "select: more than one tile a key", step)
+    console.assert(!arm.armed, "select: the cursor leaves an armed action", root.pendingIndex)
     pointerGate.reset()
     root.selectedIndex = Math.max(0, Math.min(root.actions.length - 1, root.selectedIndex + step))
+    console.assert(root.selectedIndex >= 0, "select: before the first action", root.selectedIndex)
+    console.assert(root.selectedIndex < root.actions.length, "select: past the last action", root.selectedIndex)
   }
 
   PointerMoveGate {
@@ -187,7 +213,7 @@ Item {
             onPositionChanged: function(mouse) {
               if (pointerGate.moved(tile, mouse) && !root.pendingAction) root.selectedIndex = tile.index
             }
-            onClicked: root.activate(tile.index)
+            onClicked: root.activate(tile.index, false)
           }
         }
       }

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {
@@ -8,6 +9,11 @@ export const meta = {
 export def system [cfg: record] {
     if not (command-exists lynis) { return [] }
 
+    # root runs the installed copy, never a file of the checkout its owner can write
+    let audit = open --raw services/lynis-audit.service
+    assert ($audit | str contains "ExecStart=/usr/local/bin/lynis-audit") "failure-notify: the audit unit does not run the installed copy"
+    assert ("lynis" in $meta.packages.pacman) "failure-notify: nothing installs lynis"
+
     [
         (file-copy scripts/lynis-audit.nu /usr/local/bin/lynis-audit --mode 755)
         (unit-timer lynis-audit.timer "Monthly lynis security audit" --service --calendar monthly --delay 1h
@@ -17,6 +23,10 @@ export def system [cfg: record] {
 
 export def link [cfg: record] {
     if not (command-exists notify-send) { return [] }
+
+    assert ($env.DOTFILES | str starts-with "/") $"failure-notify: DOTFILES is ($env.DOTFILES), systemd takes no relative path"
+    let handler = open --raw services/failure-notify.conf
+    assert ($handler | str contains "OnFailure=failure-notify@") "failure-notify: the drop-in calls another handler than the one exempted below"
 
     [
         # the handler must not be its own OnFailure=

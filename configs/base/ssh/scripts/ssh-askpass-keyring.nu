@@ -1,12 +1,15 @@
 #!/usr/bin/env -S nu --no-config-file
 # ssh passphrase from the login keyring, else the secrets copy on a fresh install
 
+use std/assert
+
 const REPO = path self ../../../..
 use ($REPO | path join scripts lib secrets.nu) [secret-is-plaintext]
 
 const PASSPHRASE = "configs/secrets/keys/ssh/passphrase"
 
 def main [...prompt: string]: nothing -> nothing {
+    assert ($PASSPHRASE | str starts-with "configs/secrets/keys/") $"ssh-askpass-keyring: ($PASSPHRASE) is committed in the clear"
     # ssh-add asks again without limit, and the answer here never changes
     if ($prompt | str join " ") starts-with "Bad passphrase" { exit 1 }
 
@@ -20,5 +23,7 @@ def main [...prompt: string]: nothing -> nothing {
     let file = $REPO | path join $PASSPHRASE
     if not (secret-is-plaintext $file) { exit 1 }
 
-    print (open --raw $file | lines | get --optional 0 | default "")
+    let passphrase = open --raw $file | lines | get --optional 0 | default ""
+    if $passphrase == "" { error make {msg: $"ssh-askpass-keyring: ($PASSPHRASE) starts with an empty line"} }
+    print $passphrase
 }

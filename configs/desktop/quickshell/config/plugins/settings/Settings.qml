@@ -127,6 +127,7 @@ Item {
   ConfirmArm {
     id: discardArm
     onConfirmed: {
+      console.assert(root.standalone, "discardArm: the shell's window keeps its changes and never asks")
       root.revertQueued()
       root.close(true)
     }
@@ -137,6 +138,7 @@ Item {
     id: resetArm
     onConfirmed: function(id) {
       var row = root.rowById(id)
+      console.assert(!row || row.kind === "drift", "resetArm: a reset of a row that is no hand edit", id)
       if (row) root.runSystemNow(row, "reset")
     }
   }
@@ -163,6 +165,9 @@ Item {
     dotStatusProc.refresh()
     outputsProc.refresh()
     Qt.callLater(panel.focusKeys)
+    console.assert(!syncArm.armed, "open: one keystroke would start a sync")
+    console.assert(root.expandedId === "", "open: an old picker is open", root.expandedId)
+    console.assert(root.editingId === "", "open: an old field takes the keys", root.editingId)
   }
 
   // a draft left open counts as typed, as a click on another row keeps it; discard: the confirmed close of unapplied changes
@@ -178,19 +183,30 @@ Item {
     root.query = ""
     root.searchNow()
     root.opened = false
+    console.assert(!discardArm.armed, "close: a closed window still asks")
+    console.assert(root.editingId === "", "close: a draft outlives the window", root.editingId)
+    console.assert(root.searched === "", "close: the next open shows an old search", root.searched.length)
+    console.assert(!root.standalone || root.queued.length === 0 || discard === true,
+      "close: unapplied changes go with the process", root.queued.length)
   }
 
-  function toggle() { root.opened ? root.close() : root.open() }
+  function toggle() {
+    root.opened ? root.close() : root.open()
+  }
 
   function load() {
+    console.assert(root.dot.charAt(0) === "/", "load: another program named dot would answer", root.dot)
     if (!optionsProc.running) optionsProc.running = true
   }
 
   function setQuery(text) {
+    console.assert(typeof text === "string", "setQuery: the search is no text", typeof text)
     root.endEdit(true)
     root.expandedId = ""
     root.query = text
     searchPause.restart()
+    console.assert(searchPause.running, "setQuery: the typed search never runs", root.query.length)
+    console.assert(root.editingId === "", "setQuery: the search types into a field", root.editingId)
   }
 
   function searchNow() {
@@ -199,6 +215,8 @@ Item {
     root.searched = root.query
     root.pane = root.searched ? "rows" : root.pane
     root.selectFirstRow()
+    console.assert(root.searched === root.query, "searchNow: the rows show another search", root.searched.length)
+    console.assert(root.pane === "rows" || root.searched === "", "searchNow: the hits are not where the keys go", root.pane)
   }
 
   Timer {
@@ -213,6 +231,7 @@ Item {
   }
 
   function selectSection(index, direction) {
+    console.assert(Number.isInteger(index), "selectSection: the index is no integer", index)
     if (root.sections.length === 0) return
     var next = root.nearest(root.sections, index, direction || 1)
     if (next < 0) return
@@ -220,19 +239,26 @@ Item {
     root.expandedId = ""
     root.selectFirstRow()
     root.reveal(sectionList, root.sectionIndex)
+    console.assert(root.section !== null, "selectSection: the cursor is on no section", root.sectionId)
+    console.assert(root.section === null || root.section.kind === "section", "selectSection: the cursor is on a header", root.sectionId)
   }
 
   // a section picked during a search opens with the search cleared, which lists the sections it hid
   function enterSection(index) {
     if (index < 0) return
+    console.assert(index < root.sections.length, "enterSection: past the last section", index)
+    console.assert(root.sections[index].kind === "section", "enterSection: a header is opened", index)
     root.sectionId = root.sections[index].id
     root.query = ""
     root.searchNow()
     root.selectSection(root.sectionIndex)
     root.pane = "rows"
+    console.assert(root.query === "", "enterSection: the search still hides the section's rows", root.query.length)
   }
 
   function selectRow(index) {
+    console.assert(Number.isInteger(index), "selectRow: the index is no integer", index)
+    console.assert(index < root.rows.length || index < 0, "selectRow: past the last row", index)
     root.rowIndex = index
     if (index >= 0) root.reveal(rowList, index)
   }
@@ -241,6 +267,8 @@ Item {
 
   // the overflow fade covers the bottom row: scroll the cursor row above it, unless that runs past the end
   function reveal(list, index) {
+    console.assert(index >= 0, "reveal: before the first row", index)
+    console.assert(index < Math.max(1, list.count), "reveal: past the last row", index)
     list.positionViewAtIndex(index, ListView.Contain)
     var item = list.itemAtIndex(index)
     if (!item || !list.fade.overflows) return
@@ -251,52 +279,75 @@ Item {
   function restoreScroll(list, y) {
     list.forceLayout()
     list.contentY = Math.max(list.originY, Math.min(y, list.originY + list.contentHeight - list.height))
+    console.assert(list.contentY >= list.originY, "restoreScroll: scrolled above the first row", list.contentY)
   }
 
   // a click elsewhere keeps what the field holds: leaving a field by any way stores its draft, as Enter would
   function focusRow(index) {
+    console.assert(index >= 0, "focusRow: before the first row", index)
     var row = root.rows[index]
     if (root.editingId && (!row || row.id !== root.editingId)) root.endEdit(true)
     root.pane = "rows"
     root.rowIndex = index
+    console.assert(root.editingId === "" || root.cursorRow.id === root.editingId, "focusRow: two rows take the keys", root.editingId)
   }
 
   function say(text, isError) {
+    console.assert(typeof text === "string", "say: the notice is no text", typeof text)
+    console.assert(typeof isError === "boolean", "say: neither an error nor a note", isError)
+    console.assert(!isError || text !== "", "say: an error that says nothing")
     root.notice = text
     root.noticeIsError = isError
   }
 
   // the selectable entry at index, else the next one in direction, else the next one back; -1 when there is none
   function nearest(list, index, direction) {
+    console.assert(Math.abs(direction) === 1, "nearest: more than one step", direction)
     var start = Math.max(0, Math.min(index, list.length - 1))
     var next = Schema.selectable(list, start, direction)
-    return next >= 0 ? next : Schema.selectable(list, start, -direction)
+    const at = next >= 0 ? next : Schema.selectable(list, start, -direction)
+    console.assert(at < list.length, "nearest: past the last entry", at)
+    console.assert(at < 0 || list[at].kind !== "header", "nearest: a header is picked", at)
+    return at
   }
 
   function moveRow(delta) {
+    console.assert(delta !== 0, "moveRow: a move of no rows")
     var next = root.nearest(root.rows, root.rowIndex + delta, delta > 0 ? 1 : -1)
     if (next >= 0) root.selectRow(next)
+    console.assert(next < 0 || root.rowIndex === next, "moveRow: the cursor is not where it moved", root.rowIndex)
   }
 
   function moveChoice(delta) {
+    console.assert(root.expandedId !== "", "moveChoice: a choice is stepped with no picker open", delta)
     var count = root.choiceList.length
-    if (count > 0) root.choiceCursor = (root.choiceCursor + delta + count) % count
+    if (count > 0) root.choiceCursor = ((root.choiceCursor + delta) % count + count) % count
+    console.assert(root.choiceCursor < Math.max(1, count), "moveChoice: past the last choice", root.choiceCursor)
+    console.assert(count === 0 || root.choiceCursor >= 0, "moveChoice: before the first choice", root.choiceCursor)
   }
 
   function filterChoices(text) {
+    console.assert(root.cursorRow !== null, "filterChoices: choices are filtered on no row", root.expandedId)
+    console.assert(root.expandedId !== "", "filterChoices: choices are filtered with no picker open")
     root.choiceQuery = text
     root.choiceCursor = Math.max(0, root.choiceList.indexOf(root.valueOf(root.cursorRow)))
+    console.assert(root.choiceCursor >= 0, "filterChoices: before the first choice", root.choiceCursor)
   }
 
   // one line, so a pasted multi-line selection stays one query
   function paste() {
     var text = String(Quickshell.clipboardText || "").replace(/\s*\n\s*/g, " ")
+    console.assert(text.indexOf("\n") < 0, "paste: the paste is more than one line", text.length)
     if (!text) return
     if (root.expandedId) root.filterChoices(root.choiceQuery + text)
     else root.setQuery(root.query + text)
   }
 
-  function update() { root.runSystem(Object.assign({ kind: "action" }, Schema.systemActions[0]), "") }
+  function update() {
+    console.assert(Schema.systemActions[0].name === "update", "update: CTRL+SHIFT+U runs another action", Schema.systemActions[0].name)
+    console.assert(!syncArm.armed, "update: the next press would sync again")
+    root.runSystem(Object.assign({ kind: "action" }, Schema.systemActions[0]), "")
+  }
 
   function armOrUpdate() {
     const arming = !syncArm.armed
@@ -304,6 +355,8 @@ Item {
     if (!arming) return
     root.say(root.syncArmedNotice, false)
     syncDisarm.restart()
+    console.assert(syncArm.armed, "armOrUpdate: the notice asks for a press that does nothing")
+    console.assert(syncDisarm.running, "armOrUpdate: the sync stays armed", root.syncArmedMs)
   }
 
   Timer {
@@ -318,14 +371,24 @@ Item {
 
   // a shell panel or picker the window opens, as its keys would; it takes the keyboard, so the window goes
   function launch(row) {
+    console.assert(!row.ipc !== !row.bin, "launch: a launcher opens either a panel or a command", row.name)
+    console.assert(!row.ipc || row.ipc.length === 3, "launch: no target, function and argument", row.name)
     root.close()
+    console.assert(!root.opened || discardArm.armed, "launch: the window covers what it opens", row.name)
     Quickshell.execDetached(row.ipc ? Paths.ipcCall(row.ipc[0], row.ipc[1], row.ipc[2])
       : ["uwsm-app", "-s", "b", "--", Paths.bin(row.bin[0])].concat(row.bin.slice(1)))
   }
 
-  function choiceOf(row) { return root.driftChoice[row.id] || Schema.driftChoices[0] }
+  function choiceOf(row) {
+    const picked = root.driftChoice[row.id] || Schema.driftChoices[0]
+    console.assert(Schema.driftChoices.indexOf(picked) >= 0, "choiceOf: no such choice", picked)
+    console.assert(!!row.id, "choiceOf: a row without its id", row.kind)
+    return picked
+  }
 
   function runSystem(row, choice) {
+    console.assert(row.kind === "action" || row.kind === "drift", "runSystem: a row that runs nothing", row.kind)
+    console.assert(!!row.id || row.kind === "action", "runSystem: the reset would be armed for no row", row.kind)
     if (row.kind === "drift" && choice === "reset") resetArm.press(false, row.id)
     else root.runSystemNow(row, choice)
   }
@@ -334,6 +397,8 @@ Item {
   function runSystemNow(row, choice) {
     resetArm.disarm()
     var argv = Schema.systemCommand(root.dot, row, choice)
+    console.assert(argv.length > 1, "runSystemNow: dot would run without a command", row.kind)
+    console.assert(!resetArm.armed, "runSystemNow: the next press would reset again", row.id)
 
     if (row.terminal) {
       Quickshell.execDetached(Schema.terminalCommand(argv, argv.slice(1).join(" ")))
@@ -347,11 +412,13 @@ Item {
     systemProc.prompts = row.kind === "drift"
     systemProc.command = argv
     systemProc.running = true
+    console.assert(systemProc.command.length > 1, "runSystemNow: the run has no command", systemProc.label)
   }
 
   function handleKey(key, text, modifiers, autoRepeat) {
     var ctrl = (modifiers & Qt.ControlModifier) !== 0
     var row = root.pane === "rows" ? root.cursorRow : null
+    console.assert(["sections", "rows"].includes(root.pane), "handleKey: the keys go to no pane", root.pane)
 
     // a held key repeats into the second press of an armed confirm
     if (autoRepeat && syncArm.armed) return true
@@ -466,6 +533,7 @@ Item {
   }
 
   function typeKey(key, text) {
+    console.assert(root.editingId === "", "typeKey: a field's key goes to the search", root.editingId)
     if (key === Qt.Key_Backspace) {
       if (root.query) root.setQuery(root.query.slice(0, -1))
       return true
@@ -481,30 +549,42 @@ Item {
 
   // a monitors field reads its value out of the monitors option's, pending or saved
   function valueOf(row) {
+    console.assert(row.kind === "option", "valueOf: a row without a value", row.kind)
+    console.assert(!!row.option, "valueOf: no option behind the row", row.id)
     if (row.option.parentId) return Schema.monitorField(root.valueOf(root.ownerRow(row)), row.option)
     return row.id in root.pending ? root.pending[row.id].value : row.option.value
   }
 
   // the row a change, reset or layer acts on: a monitors field's is the monitors option's
-  function ownerRow(row) { return row.option.parentId ? { kind: "option", id: row.option.parentId, option: row.option.parent } : row }
+  function ownerRow(row) {
+    console.assert(!!row.option, "ownerRow: no option behind the row", row.id)
+    console.assert(!row.option.parentId || !!row.option.parent, "ownerRow: an output's field without the option that holds it", row.id)
+    return row.option.parentId ? { kind: "option", id: row.option.parentId, option: row.option.parent } : row
+  }
 
   function rowPending(row) {
+    console.assert(!!row.option, "rowPending: no option behind the row", row.id)
     var owner = root.ownerRow(row)
+    console.assert(!owner.option.parentId, "rowPending: an option inside a field", owner.id)
     if (!(owner.id in root.pending)) return false
     return owner === row || !Schema.equal(root.valueOf(row), Schema.monitorField(owner.option.value, row.option))
   }
 
   function targetOf(row) {
     if (row.option.scope !== "user" || row.option.toggle) return ""
-    return root.targets[row.id] || Schema.targetDefault(row.option)
+    const target = root.targets[row.id] || Schema.targetDefault(row.option)
+    console.assert(target in Schema.layerLabels, "targetOf: no such layer", target)
+    return target
   }
 
   // CTRL+T: the other layer; with a value set, that moves it there, a pending change goes there instead
   function flipTarget(row) {
     row = root.ownerRow(row)
+    console.assert(!row.option.parentId, "flipTarget: an output's field has no layer of its own", row.id)
     if (!Schema.targetable(row.option, root.machineStore)) return
     var target = root.targetOf(row) === "platform" ? "profile" : "platform"
     root.targets = Util.mapSet(root.targets, row.id, target)
+    console.assert(root.targetOf(row) === target, "flipTarget: the layer did not change", target)
     var entry = root.pending[row.id]
     if (entry && !entry.reset) {
       if (entry.move && !Schema.moves(row.option, target)) root.pending = Util.mapWithout(root.pending, row.id)
@@ -515,10 +595,13 @@ Item {
       return
     }
     if (row.option.apply === "live" && row.id in root.pending) root.enqueue([row.id])
+    console.assert(!(row.id in root.pending) || root.pending[row.id].reset || root.pending[row.id].target === target,
+      "flipTarget: the pending change goes to the other layer", row.id)
   }
 
   // what Left and Right change on a row; anything else, Left leaves for the sections pane; a toggle's states step
   function adjustable(row) {
+    console.assert(!!row.kind, "adjustable: a row without its kind")
     if (row.kind === "toggle" || row.kind === "drift") return true
     if (row.kind !== "option") return false
     if (row.option.type === "enum" && !Schema.segmented(row.option) && !row.option.stepped) return false
@@ -527,6 +610,8 @@ Item {
 
   // a switch toggle goes on with Right and off with Left, as a bool option does; a multi-state one steps to its next
   function adjust(row, direction) {
+    console.assert(Math.abs(direction) === 1, "adjust: more than one step", direction)
+    console.assert(!!row, "adjust: no row to change")
     if (!root.adjustable(row)) return false
 
     if (row.kind === "toggle") {
@@ -538,6 +623,7 @@ Item {
       let at = Schema.driftChoices.indexOf(root.choiceOf(row))
       let n = Schema.driftChoices.length
       root.driftChoice = Util.mapSet(root.driftChoice, row.id, Schema.driftChoices[(at + direction + n) % n])
+      console.assert(!resetArm.armed || resetArm.target === row.id, "adjust: another row's reset is armed", row.id)
       resetArm.disarm()
       return true
     }
@@ -548,6 +634,7 @@ Item {
   }
 
   function activate(row) {
+    console.assert(row.kind !== "header", "activate: a header is run", row.id)
     if (row.kind === "toggle") { root.runToggle(row.toggle); return }
     if (row.kind === "launch") { root.launch(row); return }
     if (row.kind === "action" || row.kind === "drift") { root.runSystem(row, root.choiceOf(row)); return }
@@ -558,6 +645,7 @@ Item {
     } else if (option.type === "enum" && Schema.segmented(option)) {
       root.change(row, Schema.adjusted(option, root.valueOf(row), 1))
     } else if (option.type === "enum" || option.type === "multi" || option.type === "sequence") {
+      console.assert(option.choices.length > 0, "activate: a picker without a choice", row.id)
       root.expandedId = row.id
       root.choiceCursor = option.type === "sequence" ? 0 : Math.max(0, (option.choices || []).indexOf(root.valueOf(row)))
     } else {
@@ -566,15 +654,20 @@ Item {
   }
 
   function beginEdit(row) {
+    console.assert(row.kind === "option", "beginEdit: a row without a value", row.kind)
     if (root.editingId === row.id) return
     root.endEdit(true)
     root.expandedId = ""
     root.focusRow(root.rows.indexOf(row))
     root.draft = Schema.toText(row.option, root.valueOf(row))
     root.editingId = row.id
+    console.assert(root.editingId === row.id, "beginEdit: the field is not open", root.editingId)
+    console.assert(root.cursorRow === row, "beginEdit: the cursor is on another row", root.rowIndex)
+    console.assert(root.expandedId === "", "beginEdit: a picker is open beside the field", root.expandedId)
   }
 
   function endEdit(commit) {
+    console.assert(commit === true || commit === false, "endEdit: neither kept nor dropped", commit)
     if (!root.editingId) return
     var row = root.rowById(root.editingId)
     root.editingId = ""
@@ -586,9 +679,11 @@ Item {
     }
 
     panel.focusKeys()
+    console.assert(root.editingId === "", "endEdit: the field stays open", root.editingId)
   }
 
   function submitEdit() {
+    console.assert(root.editingId !== "", "submitEdit: nothing is edited")
     var row = root.rowById(root.editingId)
 
     if (row && row.option.type === "list" && root.draft.trim() !== "") {
@@ -602,11 +697,19 @@ Item {
     } else {
       root.endEdit(true)
     }
+    console.assert(root.editingId === "" || root.draft === "", "submitEdit: the entry is still typed", root.draft.length)
   }
 
-  function rowById(id) { return root.rows.find(function (r) { return r.id === id }) || null }
+  function rowById(id) {
+    const hit = root.rows.find(function (r) { return r.id === id }) || null
+    console.assert(hit === null || hit.kind !== "header", "rowById: a header has no value", id)
+    console.assert(id !== "", "rowById: the search for no row")
+    return hit
+  }
 
   function change(row, value) {
+    console.assert(row.kind === "option", "change: a row without a value", row.kind)
+    console.assert(value !== undefined, "change: the change is no value", row.id)
     var option = row.option
     // a multi-select stays open while its choices are switched, a sequence while picks are appended
     if (root.expandedId === row.id && option.type !== "multi" && option.type !== "sequence") root.expandedId = ""
@@ -627,22 +730,31 @@ Item {
 
     root.pending = Util.mapSet(root.pending, row.id, { value: value, option: option, target: target })
     if (option.apply === "live") root.enqueue([row.id])
+    console.assert(root.pending[row.id].option === option, "change: the change is of another option", row.id)
+    console.assert(!(row.id in root.errors), "change: an old error stays beside the new value", row.id)
   }
 
   function reset(row) {
+    console.assert(row.kind === "option", "reset: a row without a value", row.kind)
     row = root.ownerRow(row)
     if (!Schema.resettable(row.option)) return
     root.errors = Util.mapWithout(root.errors, row.id)
     root.pending = Util.mapSet(root.pending, row.id, { value: row.option.default, option: row.option, reset: true })
     if (row.option.apply === "live") root.enqueue([row.id])
+    console.assert(root.pending[row.id].reset === true, "reset: the reset would set a value", row.id)
+    console.assert(!row.option.toggle, "reset: a toggle's option has no default", row.id)
   }
 
   function applyQueued() {
+    console.assert(root.queued.every(id => id in root.pending), "applyQueued: a change that is not pending", root.queued.length)
     if (root.queued.length > 0) root.enqueue(root.queued)
     else if (root.systemPending) root.applySystem()
+    console.assert(root.queued.every(id => root.queue.indexOf(id) >= 0 || setProc.id === id),
+      "applyQueued: a change was left out", root.queued.length)
   }
 
   function applySystem() {
+    console.assert(root.systemPending, "applySystem: an apply nobody waits for")
     if (!systemApplyProc.running) systemApplyProc.running = true
   }
 
@@ -656,9 +768,14 @@ Item {
       if (root.pending[id].option.apply === "live" || id === running) kept[id] = root.pending[id]
     root.pending = kept
     root.say("", false)
+    console.assert(root.queued.every(id => id === running), "revertQueued: a change is still pending", root.queued.length)
+    console.assert(Object.keys(root.pending).every(id => id === running || root.pending[id].option.apply === "live"),
+      "revertQueued: more than the live ones stay", Object.keys(root.pending).length)
   }
 
   function browse(row) {
+    console.assert(row.option.type === "path", "browse: a file for an option that takes none", row.id)
+    console.assert(!pickProc.running, "browse: the first dialog's file would go to this row", row.id)
     root.picking = true
     pickProc.row = row
     pickProc.command = ["zenity", "--file-selection", "--filename=" + String(root.valueOf(row) || Paths.home + "/")]
@@ -666,12 +783,16 @@ Item {
   }
 
   function enqueue(ids) {
+    console.assert(ids.length > 0, "enqueue: nothing to set")
+    console.assert(ids.every(id => id in root.pending), "enqueue: a set of nothing pending", ids)
     var next = root.queue.filter(function (id) { return ids.indexOf(id) < 0 })
     root.queue = next.concat(ids)
     if (!setProc.running) root.runNext()
+    console.assert(new Set(root.queue).size === root.queue.length, "enqueue: one option is set twice", root.queue.length)
   }
 
   function runNext() {
+    console.assert(!setProc.running, "runNext: a set starts over the one that runs", setProc.id)
     if (root.queue.length === 0) {
       root.finishBatch()
       return
@@ -690,10 +811,14 @@ Item {
     setProc.prompts = !!option.toggle || option.root === true || (setProc.machine && root.machineStore === "root")
     setProc.command = option.toggle ? [Paths.toggle("toggle-" + option.toggle + ".nu"), option.set, Schema.toggleArgument(option, entry.value)]
       : Schema.setCommand(root.dot, id, entry)
+    console.assert(setProc.command.length > 1, "runNext: the set has no command", id)
+    console.assert(root.queue.indexOf(id) < 0, "runNext: the option is set twice", id)
     setProc.running = true
   }
 
   function setDone(id, value, exitCode, message, machine) {
+    console.assert(!!id, "setDone: the end of no set", exitCode)
+    console.assert(!setProc.running, "setDone: the set still runs", id)
     var entry = root.pending[id]
     if (!entry) return
     var current = entry.reset === true || Schema.equal(entry.value, value)
@@ -721,8 +846,11 @@ Item {
   }
 
   function finishBatch() {
+    console.assert(root.queue.length === 0, "finishBatch: the batch ends with options waiting", root.queue.length)
+    console.assert(root.batch.failed >= 0, "finishBatch: fewer failures than none", root.batch.failed)
     var done = root.batch
     root.batch = { applied: [], failed: 0, notes: [], system: false }
+    console.assert(!done.system || root.systemPending, "finishBatch: a waiting system part is forgotten", done.applied.length)
     root.load()
     // a system apply refreshes the System section when it ends
     if (done.system) root.applySystem()
@@ -750,17 +878,30 @@ Item {
   }
 
   function runToggle(toggle) {
+    console.assert(!!toggle.name, "runToggle: the toggle has no name", toggle.label)
     root.busyToggles = Util.mapSet(root.busyToggles, toggle.name, true)
     if ((toggleProc.running && toggle.name === toggleProc.name) || root.toggleQueue.items.indexOf(toggle.name) >= 0) return
     root.toggleQueue.enqueue(toggle.name)
+    console.assert(toggleProc.running || root.toggleQueue.running, "runToggle: the toggle never runs", toggle.name)
+    console.assert(root.busyToggles[toggle.name] === true, "runToggle: the running toggle takes another press", toggle.name)
   }
 
-  function lastLine(proc) { return String(proc.errText || proc.outText || "").trim().split("\n").pop() }
+  function lastLine(proc) {
+    const line = String(proc.errText || proc.outText || "").trim().split("\n").pop()
+    console.assert(line.indexOf("\n") < 0, "lastLine: more than one line", line.length)
+    return line
+  }
 
-  function notesOf(proc) { return Schema.notes(proc.errText).concat(Schema.notes(proc.outText)) }
+  function notesOf(proc) {
+    console.assert(proc.errText !== undefined, "notesOf: the process keeps no errors")
+    console.assert(proc.outText !== undefined, "notesOf: the process keeps no output")
+    return Schema.notes(proc.errText).concat(Schema.notes(proc.outText))
+  }
 
   // a system run's end: its notes or its last error line, then the options and the System section read again
   function systemSay(proc, exitCode, doneText, failedLabel) {
+    console.assert(doneText !== "", "systemSay: an end that says nothing", exitCode)
+    console.assert(failedLabel !== "", "systemSay: a failure of nothing", exitCode)
     if (exitCode === 0 || exitCode === root.exitSystemPending) root.say([doneText].concat(root.notesOf(proc)).join("; "), false)
     else root.say(failedLabel + " failed: " + root.lastLine(proc), true)
     root.load()
@@ -779,6 +920,7 @@ Item {
       }
       root.loadError = ""
       root.loaded = true
+      console.assert(data.modules.every(module => Array.isArray(module.options)), "optionsProc: a module without its options", data.modules.length)
       if (optionsProc.outText === root.modulesText) return
       root.modulesText = optionsProc.outText
       // new rows reset both lists to the top: each live set reloads, so the view would jump on every change
@@ -805,6 +947,7 @@ Item {
     property bool machine: false
     onExited: function (exitCode) {
       root.batch.notes = root.batch.notes.concat(root.notesOf(setProc))
+      console.assert(setProc.id !== "", "setProc: the end of no set", exitCode)
       root.setDone(setProc.id, setProc.value, exitCode, root.lastLine(setProc), setProc.machine)
       root.runNext()
     }
@@ -861,6 +1004,7 @@ Item {
     property string name: ""
     onExited: function (exitCode) {
       if (exitCode !== 0) root.say(toggleProc.name + " failed: " + root.lastLine(toggleProc), true)
+      console.assert(toggleProc.name !== "", "toggleProc: the end of no toggle", exitCode)
       root.toggleQueue.done()
       statusProc.refresh()
     }
@@ -876,6 +1020,7 @@ Item {
       root.picking = false
       var path = String(pickOut.text || "").trim()
       if (exitCode === 0 && path && pickProc.row) root.change(pickProc.row, path)
+      console.assert(pickProc.row !== null, "pickProc: a file picked for no row", exitCode)
       Qt.callLater(panel.focusKeys)
     }
   }
@@ -897,7 +1042,10 @@ Item {
 
   Connections {
     target: ToggleEvents
-    function onChanged(script) { if (root.opened) statusProc.refresh() }
+    function onChanged(script) {
+      console.assert(typeof script === "string", "onChanged: no script changed", typeof script)
+      if (root.opened) statusProc.refresh()
+    }
   }
 
   // a check's level column, as wide as its widest level under the cursor mark, so the text never runs beneath it

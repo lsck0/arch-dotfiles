@@ -18,10 +18,14 @@ BarWidget {
   readonly property bool deafened: muted && micMuted
 
   function toggleMute() {
+    console.assert(sink !== undefined, "toggleMute: the default output is unread")
+    console.assert(!sink || !sink.isStream, "toggleMute: the default output is an app's stream", sink)
     if (sink && sink.audio) sink.audio.muted = !sink.audio.muted
   }
 
   function toggleDeafen() {
+    console.assert(source !== undefined, "toggleDeafen: the default input is unread")
+    console.assert(!sink || sink !== source, "toggleDeafen: the default output is its own input", sink)
     var target = !deafened
     if (sink && sink.audio) sink.audio.muted = target
     if (source && source.audio) source.audio.muted = target

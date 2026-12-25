@@ -25,43 +25,65 @@ Singleton {
 
   property double nowSec: Math.floor(Date.now() / 1000)
 
-  function reload() { reloadTimer.restart() }
-  function tick() { root.nowSec = Math.floor(Date.now() / 1000) }
+  function reload() {
+    reloadTimer.restart()
+    console.assert(reloadTimer.running, "reload: no reload is due")
+  }
+  function tick() {
+    root.nowSec = Math.floor(Date.now() / 1000)
+    console.assert(root.nowSec * 1000 <= Date.now(), "tick: the countdowns run ahead of the clock", root.nowSec)
+  }
 
   property var pomoSetQueued: ({})
   readonly property bool pomoSaving: pomoSetProc.running
 
   function setPomoConfig(changes) {
+    console.assert(Util.isPlainObject(changes), "setPomoConfig: takes the changed lengths by name, not", changes)
+    console.assert(Object.keys(changes).every(key => key in root.pomoConfigDefault),
+      "setPomoConfig: no pomodoro length", Object.keys(changes))
     root.pomoSetQueued = Object.assign({}, root.pomoSetQueued, changes)
     if (!pomoSetProc.running) pomoSetNext()
   }
 
   function pomoSetNext() {
+    console.assert(!pomoSetProc.running, "pomoSetNext: the last set still runs")
     var argv = [root.pomoScript, "set"]
     for (const key in root.pomoSetQueued) argv.push(key, String(root.pomoSetQueued[key]))
     root.pomoSetQueued = ({})
+    console.assert(argv.length % 2 === 0, "pomoSetNext: a length without its value", argv)
     if (argv.length === 2) return false
     pomoSetProc.command = argv
     pomoSetProc.running = true
+    console.assert(Object.keys(root.pomoSetQueued).length === 0, "pomoSetNext: a length would be set twice")
 
     return true
   }
 
   function applyPomoConfig(txt) {
+    console.assert(typeof txt === "string", "applyPomoConfig: takes the file's text, not", txt)
     root.pomoConfig = Object.assign({}, root.pomoConfigDefault, Util.parseObject(txt))
+    console.assert(Object.keys(root.pomoConfigDefault).every(key => root.pomoConfig[key] !== undefined),
+      "applyPomoConfig: a length is missing", Object.keys(root.pomoConfig))
   }
 
   function applyPomo(txt) {
     root.pomoState = Util.parseObject(txt)
+    console.assert(!root.pomoState.paused || root.pomoState.running, "applyPomo: paused without running")
+    console.assert(root.pomoState.running === undefined || typeof root.pomoState.running === "boolean",
+      "applyPomo: running is no boolean but", root.pomoState.running)
     root.tick()
   }
 
   function applyReminders(txt) {
     root.reminderList = Util.parseObject(txt).reminders || []
+    console.assert(Util.isList(root.reminderList), "applyReminders: the reminders are no list", root.reminderList)
+    console.assert(Array.from(root.reminderList).every(reminder => !!reminder.unit),
+      "applyReminders: a reminder without its unit")
     root.tick()
   }
 
   function remainingText(seconds) {
+    console.assert(typeof seconds === "number", "remainingText: takes seconds, not", seconds)
     var s = Math.max(0, Math.floor(seconds))
     var units = [[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]]
     var i = units.findIndex(function (u) { return s >= u[0] })
@@ -69,6 +91,9 @@ Singleton {
     var big = Math.floor(s / units[i][0]) + units[i][1]
     var rest = Math.floor(s % units[i][0] / units[i + 1][0])
 
+    console.assert(rest * units[i + 1][0] < units[i][0],
+      "remainingText: the rest holds one more of the larger unit", seconds)
+    console.assert(parseInt(big, 10) > 0, "remainingText: starts with nothing of a unit", seconds, big)
     return rest > 0 ? big + " " + rest + units[i + 1][1] : big
   }
 

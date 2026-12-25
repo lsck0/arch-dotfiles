@@ -2,19 +2,17 @@
 # Reason for custom package: the AUR has only a new samloader-rs-bin with 0 votes
 
 pkgname=samloader-rs
-pkgver=2.2.0
+pkgver=3.0.0
 pkgrel=1
 pkgdesc="Download and flash firmware for Samsung devices over Download mode"
 arch=(x86_64)
 url="https://github.com/topjohnwu/samloader-rs"
 license=(Apache-2.0)
-depends=(gcc-libs glibc)
+depends=(gcc-libs glibc openssl)
 makedepends=(cargo)
-# aws-lc-sys C objects built with gcc lto are unreadable to rust-lld
-options=(!lto)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz")
-# 2.2.0, 2026-09-25
-sha256sums=(88df5f94091d26f138fe027b04edc194015eb01d6e5d08e3736574862b60203f)
+# 3.0.0, 2026-12-16
+sha256sums=(9894ad9e2252a51812b0265bdcd7b6728363d64630e3241d042150c49a739291)
 
 prepare() {
     cd "$pkgname-$pkgver"

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [act podman]}}
@@ -12,6 +13,10 @@ const HOURS_PER_DAY = 24
 
 # act talks to rootless podman's socket through its shell alias: no root daemon, no docker group
 export def link [cfg: record] {
+    # podman reads --cpus=0 as no cap, and until=0h matches every image
+    assert ($cfg.container_cpus > 0) $"act: ($cfg.container_cpus) cpus lift the job containers' cap"
+    assert ($cfg.prune_age_days > 0) $"act: a prune age of ($cfg.prune_age_days) days drops images pulled just now"
+
     [
         (unit-enable podman.socket --now)
         # the store only grows otherwise: every act run and image build leaves its layers in ~/.local/share/containers

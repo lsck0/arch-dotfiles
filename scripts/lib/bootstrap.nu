@@ -1,5 +1,6 @@
 # Install from the Arch ISO or set up WSL from bootstrap/questions.nuon; unattended from BOOTSTRAP_*.
 
+use std/assert
 use log.nu *
 use state.nu [SYSTEM_REPO LIB_DIR EMPTY_SKEL path-kind file-trim nu-bin text-render flag save-atomic]
 use system.nu [system-pack system-unpack]
@@ -70,8 +71,8 @@ const HOOKS = [base systemd autodetect microcode modconf kms keyboard sd-vconsol
 const HOSTNAME_DROPIN = "/etc/mkinitcpio.conf.d/hostname.conf"
 # base/boot/luks's sd-encrypt module list before the first build, else each build warns about qat_6xxx's firmware
 const LUKS_CRYPTO_DROPIN = "/etc/mkinitcpio.conf.d/luks-crypto-modules.conf"
-# one literal: props.test.nu reads it from this text
-const CMDLINE_TAIL = "rw zswap.enabled=0 nmi_watchdog=0 slab_nomerge init_on_alloc=1 init_on_free=1 randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1"
+export const CMDLINE_TAIL = ("rw zswap.enabled=0 nmi_watchdog=0 slab_nomerge init_on_alloc=1 init_on_free=1 "
+    + "randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1")
 # openssh rides along, so ssh-sk-helper matches the libfido2 and openssl this -Sy brings
 const SECRETS_TOOLS = [age age-plugin-yubikey git-crypt pcsclite ccid libfido2 yubikey-manager openssh]
 const STAGE_KEY_BYTES = 64
@@ -97,6 +98,7 @@ const LOGIN_SHELL = "/usr/bin/zsh"
 const HOME_GATEWAYS = ["/etc/NetworkManager/home-gateways.local" "/etc/NetworkManager/home-gateways"]
 const MAC_PATTERN = '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 const NETWORKD_LEASES = "/run/systemd/netif/leases"
+const DIALOG_BOXES = [--checklist --inputbox --menu --msgbox --passwordbox]
 export const TUI_WIDTH = 72
 const TUI_WIDTH_MIN = 40
 const TUI_MARGIN = 4
@@ -107,24 +109,36 @@ const TUI_HEIGHT_RESERVE = 4
 const TUI_HEIGHT_MIN = 8
 const TUI_BACKTITLE = "arch-dotfiles bootstrap"
 const QUESTIONS = path self bootstrap/questions.nuon
+const QUESTION_KINDS = [disk flag groups keymap menu password platform profile text]
+const QUESTION_STEPS = [firmware home-network install-checks platform-load]
+# what a `when` may name besides an answer
+const QUESTION_FACTS = [host_wsl machine_wsl password_given setup_mode]
+export const SECURE_BOOT_MODES = [microsoft off own]
 
 def assume []: nothing -> bool { $env.BOOTSTRAP_ASSUME_YES? == "1" }
 
 def tui []: nothing -> bool { $env.BOOTSTRAP_TUI? == "1" }
 
-def env-or [name: string]: nothing -> string { $env | get --optional $name | default "" }
+def env-or [name: string]: nothing -> string {
+    assert ($name =~ '^[A-Z][A-Z0-9_]+$') $"env-or: '($name)' is no variable name"
+    $env | get --optional $name | default ""
+}
 
 def one-line [value: string, label: string]: nothing -> string {
+    assert ($label | is-not-empty) "one-line: a refusal without a label names no value"
     if $value =~ '[\n\r]' { die $"($label) must not contain a newline" }
     $value
 }
 
 def die [message: string] {
+    assert ($message | str trim | is-not-empty) "die: no message, the install would stop without a reason"
     if (tui) { ^clear }
     error make {msg: $message}
 }
 
 def text-fill [text: string, values: record]: nothing -> string {
+    assert ($text | is-not-empty) "text-fill: no text, a question or error would show blank"
+    assert ($values | columns | all {|name| $name =~ '^\w+$' }) $"text-fill: tags ($values | columns | str join ' ') hold more than a name"
     $values | items {|name, value| {name: $name, value: $value} } | reduce --fold $text {|v, acc|
         let tag = $"{($v.name)}"
         if not ($acc | str contains $tag) { return $acc }
@@ -134,7 +148,10 @@ def text-fill [text: string, values: record]: nothing -> string {
 }
 
 def options-items [e: record, c: record]: nothing -> list<string> {
-    $e.options | where {|o| when-holds $o.when? $c } | each {|o| [$o.value $o.label] } | flatten
+    let shown = $e.options | where {|o| when-holds $o.when? $c }
+    let tags = $shown | get value
+    assert equal ($tags | uniq) $tags $"options-items: ($tags | str join ' ') offers one answer twice"
+    $shown | each {|o| [$o.value $o.label] } | flatten
 }
 
 def online []: nothing -> bool {
@@ -164,6 +181,8 @@ def --env tui-init []: nothing -> nothing {
 }
 
 def --wrapped dlg [...args: string]: nothing -> string {
+    assert equal ($args | get --optional 0) "--title" "dlg: a dialog starts with its title"
+    assert ($args | any {|a| $a in $DIALOG_BOXES }) $"dlg: '($args | get --optional 1)' draws no box of ($DIALOG_BOXES | str join ' ')"
     # collected inside the try: a msgbox's empty stream piped out of it raises nu's "internal error"
     try { ^dialog --backtitle $TUI_BACKTITLE --cr-wrap --stdout ...$args | collect } catch { die (open $QUESTIONS).messages.aborted }
 }
@@ -172,10 +191,14 @@ def --wrapped dlg [...args: string]: nothing -> string {
 def tui-width []: nothing -> string {
     let cols = try { term size | get columns } catch { 0 }
     if $cols < 1 { return ($TUI_WIDTH | into string) }
-    [([($cols - $TUI_MARGIN) $TUI_WIDTH] | math min) $TUI_WIDTH_MIN] | math max | into string
+    let width = [([($cols - $TUI_MARGIN) $TUI_WIDTH] | math min) $TUI_WIDTH_MIN] | math max
+    assert ($width >= $TUI_WIDTH_MIN) $"tui-width: ($width) columns, dialog needs ($TUI_WIDTH_MIN)"
+    assert ($width <= $TUI_WIDTH) $"tui-width: ($width) columns, height folds the text at ($TUI_WIDTH)"
+    $width | into string
 }
 
 def height [text: string, rows: int]: nothing -> string {
+    assert ($rows > 0) $"height: ($rows) rows leave no room for the box's own frame"
     let wanted = ($text | ^fold -s -w ($TUI_WIDTH - $TUI_TEXT_MARGIN) | lines | length) + $rows
     # clamped to the terminal, so long content scrolls inside the box instead of aborting the install
     let avail = (try { term size | get rows } catch { 0 }) - $TUI_HEIGHT_RESERVE
@@ -183,12 +206,16 @@ def height [text: string, rows: int]: nothing -> string {
 }
 
 def screen [title: string, kind: string, text: string, ...init: string]: nothing -> string {
+    assert ($kind in [inputbox msgbox passwordbox]) $"screen: ($kind) takes more than a text, use dlg"
+    # argv is readable by every process
+    assert ($kind != "passwordbox" or ($init | is-empty)) "screen: a password handed to dialog as its prefill"
     let rows = if $kind in [inputbox passwordbox] { $TUI_INPUT_ROWS } else { $TUI_BOX_ROWS }
     dlg --title $title --no-collapse ...(flag insecure ($kind == "passwordbox")) $"--($kind)" $text (height $text $rows) (tui-width) ...$init
 }
 
 # Asks until check holds; a refused answer stays in the box, with invalid's reason for it above the question.
 def ask [check: closure, invalid: closure, label: string, text: string, default: string]: nothing -> any {
+    assert ($label | is-not-empty) "ask: a prompt without a label"
     if (assume) { return $default }
     mut note = ""
     mut prefill = $default
@@ -208,12 +235,16 @@ def ask [check: closure, invalid: closure, label: string, text: string, default:
 
 # A dialog menu, or without the tui the items listed and the answer read, the default on an empty line.
 def menu [title: string, text: string, default: string, items: list<string>]: nothing -> string {
+    let tags = $items | chunks 2 | each { first }
+    assert (($items | length) mod 2 == 0) $"menu ($title): ($items | length) items, wants a label for each tag"
+    assert ($default in $tags) $"menu ($title): the default ($default) is none of ($tags | str join ' ')"
     if (tui) { return (dlg --title $title --default-item $default --menu $text "0" (tui-width) "0" ...$items) }
-    $items | chunks 2 | each {|i| print -e $"  ($i.0 | fill --width 16)($i.1)" } | ignore
+    $items | chunks 2 | each {|i| print --stderr $"  ($i.0 | fill --width 16)($i.1)" } | ignore
     input $"($title) [($default)]: " | default --empty $default
 }
 
 def yes [title: string, text: string, --default-yes]: nothing -> bool {
+    assert ($text | is-not-empty) $"yes ($title): a decision without its question"
     if (tui) {
         let default = if $default_yes { [] } else { [--defaultno] }
         # --stdout: else dialog draws into complete's pipe and the next enter answers a box never shown
@@ -230,6 +261,7 @@ def yes [title: string, text: string, --default-yes]: nothing -> bool {
 }
 
 def ask-password [m: record, label: string, hint: string, empty_ok: bool]: nothing -> any {
+    assert ($label | is-not-empty) "ask-password: a prompt without a label"
     if (assume) {
         if $empty_ok { return "" }
         die (text-fill $m.password_required {title: $label})
@@ -238,7 +270,7 @@ def ask-password [m: record, label: string, hint: string, empty_ok: bool]: nothi
     mut note = ""
 
     loop {
-        let first = if (tui) { screen $label passwordbox $"($note)($hint)" } else { print -e $hint; input -s $"($label): " }
+        let first = if (tui) { screen $label passwordbox $"($note)($hint)" } else { print --stderr $hint; input -s $"($label): " }
 
         if ($first | is-empty) {
             if $empty_ok { return "" }
@@ -247,8 +279,8 @@ def ask-password [m: record, label: string, hint: string, empty_ok: bool]: nothi
             continue
         }
 
-        let second = if (tui) { screen $label passwordbox $m.password_again } else { print -e ""; input -s $m.password_again_plain }
-        if not (tui) { print -e "" }
+        let second = if (tui) { screen $label passwordbox $m.password_again } else { print --stderr ""; input -s $m.password_again_plain }
+        if not (tui) { print --stderr "" }
         if $first == $second { return $first }
         if not (tui) { die $m.password_mismatch_plain }
         $note = $"($m.password_mismatch)\n\n"
@@ -256,12 +288,18 @@ def ask-password [m: record, label: string, hint: string, empty_ok: bool]: nothi
 }
 
 def --wrapped in-target [root: string, ...cmd: string]: nothing -> nothing {
+    assert ($cmd | is-not-empty) "in-target: no command"
+    assert ($root == "" or ($root | str starts-with "/")) $"in-target: the root ($root) is not absolute"
     if ($root | is-empty) { ^($cmd | first) ...($cmd | skip 1) } else { ^arch-chroot $root ...$cmd }
 }
 
 def keyfile-escape [value: string]: nothing -> string {
-    $value | str replace --all '\' '\\' | str replace --all "\n" '\n' | str replace --all "\t" '\t' | str replace --all "\r" '\r'
+    let escaped = $value | str replace --all '\' '\\' | str replace --all "\n" '\n' | str replace --all "\t" '\t' | str replace --all "\r" '\r'
     | str replace --regex '^ ' '\s'
+
+    assert ($escaped !~ '[\n\r\t]') "keyfile-escape: the value would end its line in the keyfile"
+    assert not ($escaped | str starts-with " ") "keyfile-escape: glib drops a leading space"
+    $escaped
 }
 
 def default-route []: nothing -> record {
@@ -279,7 +317,9 @@ def home-gateway-line []: nothing -> any {
     let lease = try { open --raw ($NETWORKD_LEASES | path join $ifindex) } catch { "" }
     let server = $lease | parse --regex '(?m)^SERVER_ADDRESS=(?<id>\S+)$' | get --optional 0.id
 
-    if $server == null { $mac } else { $"($mac) ($route.gateway) ($server)" }
+    let line = if $server == null { $mac } else { $"($mac) ($route.gateway) ($server)" }
+    assert (($line | split row " " | length) in [1 3]) $"home-gateway-line: '($line)' is neither a mac nor mac, address and server"
+    $line
 }
 
 def home-ssid []: nothing -> string {
@@ -289,6 +329,8 @@ def home-ssid []: nothing -> string {
 }
 
 def mirrors-rank []: nothing -> nothing {
+    assert ($MIRROR_RANKED_MIN <= $MIRROR_KEEP) $"mirrors-rank: ($MIRROR_KEEP) kept mirrors never reach the ($MIRROR_RANKED_MIN) wanted"
+    assert ($MIRROR_KEEP <= $MIRROR_CANDIDATES) $"mirrors-rank: keeps ($MIRROR_KEEP) of ($MIRROR_CANDIDATES) candidates"
     if not ("/run/archiso" | path exists) or (which reflector | is-empty) { return }
 
     wait-until $REFLECTOR_WAIT 1sec {
@@ -352,6 +394,11 @@ def mirrors-rank []: nothing -> nothing {
 }
 
 def user-setup [c: record]: nothing -> nothing {
+    assert ($c.target_root in ["" $MOUNT]) $"user-setup: ($c.target_root) is neither this system nor the install's mount"
+    assert ($c.username | is-not-empty) "user-setup: no login name"
+    assert ($c.user_password | is-not-empty) $"user-setup: ($c.username) would get an empty password"
+    assert ($c.repo | path join scripts dot.nu | path exists) $"user-setup: ($c.repo) is no checkout to seed the login from"
+
     let root = $c.target_root
     let home = $"($root)/home/($c.username)"
     let repo_copy = $home | path join projects arch-dotfiles
@@ -423,6 +470,8 @@ def user-setup [c: record]: nothing -> nothing {
 
 # Before the first apply: `dot` on PATH and no zsh newuser wizard; the apply takes both files over.
 def login-seed [home: path, user: string]: nothing -> nothing {
+    assert equal ($home | path basename) $user $"login-seed: ($home) is not ($user)'s home"
+    assert ($home | str starts-with "/") $"login-seed: ($home) is not absolute"
     let bin = $home | path join .local bin
     mkdir $bin
     let dot = $bin | path join dot
@@ -441,10 +490,13 @@ def --wrapped in-target-ok [root: string, ...cmd: string]: nothing -> bool {
 
 def --wrapped in-target-input [root: string, ...cmd: string]: string -> nothing {
     let text = $in
+    assert ($cmd | is-not-empty) "in-target-input: no command to read the text"
     if ($root | is-empty) { $text | ^($cmd | first) ...($cmd | skip 1) } else { $text | ^arch-chroot $root ...$cmd }
 }
 
 def iwd-get [text: string, section: string, key: string]: nothing -> string {
+    assert ($section !~ '[\[\]]') $"iwd-get: ($section) carries its brackets, no header matches"
+    assert not ($key | str contains "=") $"iwd-get: the key ($key) holds the separator"
     $text | lines | reduce --fold {in: false, value: ""} {|l, acc|
         if ($l | str starts-with "[") {
             $acc | update in (($l | str trim) == $"[($section)]")
@@ -468,6 +520,7 @@ def wifi-sae-only []: nothing -> list<string> {
 
 # The [802-1x] block for an iwd enterprise network, server validation mandatory so no rogue AP gets the credentials.
 def wifi-eap-section [text: string, name: string]: nothing -> list<string> {
+    assert not ($name | str contains "/") $"wifi-eap-section: ($name) would leave ($NM_CERTS)"
     let method = iwd-get $text Security EAP-Method | str lowercase
     let method_key = {|suffix| iwd-get $text Security $"EAP-($method | str uppercase)-($suffix)" }
     let outer = iwd-get $text Security EAP-Identity
@@ -654,7 +707,10 @@ def on-wsl []: nothing -> bool {
 }
 
 def platform-names [repo: path]: nothing -> list<string> {
-    platform-files $repo | each { path parse | get stem }
+    let names = platform-files $repo | each { path parse | get stem }
+    assert ($names | is-not-empty) $"platform-names: no platform under ($repo)"
+    assert ($PLATFORM_NEW not-in $names) $"platform-names: a platform file named ($PLATFORM_NEW), which stands for any other machine"
+    $names
 }
 
 def platform-items [e: record, c: record]: nothing -> list<string> {
@@ -666,20 +722,28 @@ def platform-items [e: record, c: record]: nothing -> list<string> {
     } | flatten
 
     # the generic choices first: a named platform is one person's machine
-    (options-items $e $c) ++ $fixed
+    let items = (options-items $e $c) ++ $fixed
+    let tags = $items | chunks 2 | each { first }
+    assert equal ($tags | uniq) $tags $"platform-items: ($tags | str join ' ') offers one machine twice"
+    $items
 }
 
 # The profiles/<picked> name and its capabilities; custom has none and copies no file.
 export def bootstrap-profile-resolve [repo: path, e: record, picked: string]: nothing -> record {
+    assert ($picked | is-not-empty) "bootstrap-profile-resolve: no profile picked"
     if $picked == $PROFILE_CUSTOM { return {profile: $PROFILE_CUSTOM, profile_file: "", capabilities: []} }
     let names = profile-names $repo
+    assert ($PROFILE_CUSTOM not-in $names) $"bootstrap-profile-resolve: a profile file named ($PROFILE_CUSTOM), which stands for none"
     if $picked not-in $names { die (text-fill $e.invalid {value: $picked, choices: ($names ++ $e.options.value)}) }
     let file = profile-file $repo $picked
+    assert ($file | path exists) $"bootstrap-profile-resolve: ($picked) is listed, its file ($file) is missing"
     {profile: $picked, profile_file: $file, capabilities: (profile-file-capabilities $file)}
 }
 
 # The picked platform; custom with BOOTSTRAP_SERVER=1 becomes server, both generic (no platforms/ file).
 export def bootstrap-platform-resolve [repo: path, e: record, picked: string, wsl: bool]: nothing -> record {
+    assert ($PLATFORM_NEW not-in $e.hidden) $"bootstrap-platform-resolve: ($PLATFORM_NEW) is hidden, no refusal would offer it"
+    assert ($picked | is-not-empty) "bootstrap-platform-resolve: no machine picked"
     let server_flag = env-or BOOTSTRAP_SERVER
     if $server_flag not-in ["" "0" "1"] { die (text-fill (open $QUESTIONS).messages.flag_invalid {env: BOOTSTRAP_SERVER, value: $server_flag}) }
     let name = if $picked == $PLATFORM_NEW and $server_flag == "1" { $SERVER } else { $picked }
@@ -692,6 +756,8 @@ export def bootstrap-platform-resolve [repo: path, e: record, picked: string, ws
 
 # A zone /etc/localtime can point at: a TZif file, never a region dir (Europe) or a data file (leapseconds).
 export def timezone-known [zone: string, root: path = /usr/share/zoneinfo]: nothing -> bool {
+    assert not ($zone | str starts-with "/") $"timezone-known: the zone ($zone) would leave ($root)"
+    assert ($root | str starts-with "/") $"timezone-known: the zone root ($root) is not absolute"
     let file = $root | path join $zone
     if ($file | path type) != file { return false }
     try { (open --raw $file | bytes at 0..<4) == 0x[545A6966] } catch { false }
@@ -737,6 +803,7 @@ def answer-text [m: record, e: record, c: record]: nothing -> string {
 }
 
 def answer-flag [m: record, e: record, c: record]: nothing -> bool {
+    assert equal ($e.default | describe) bool $"answer-flag ($e.id): the default ($e.default) is no bool"
     let value = env-or $e.env | if ($in | is-not-empty) { $in } else if (assume) { if $e.default { "1" } else { "0" } } else {
         if (yes (text-fill $e.title $c) (text-fill $e.text $c) --default-yes=$e.default) { "1" } else { "0" }
     }
@@ -753,6 +820,7 @@ export def question-default [e: record, c: record]: nothing -> any {
 def answer-menu [e: record, c: record]: nothing -> string {
     let items = options-items $e $c
     let default = question-default $e $c
+    assert ($default in $e.options.value) $"answer-menu ($e.id): the default ($default) is no option"
 
     let value = env-or $e.env | if ($in | is-not-empty) or (assume) { $in | default --empty $default } else {
         menu (text-fill $e.title $c) (text-fill $e.text $c) $default $items
@@ -766,6 +834,7 @@ def answer-menu [e: record, c: record]: nothing -> string {
 
 # BOOTSTRAP_KEYMAP answers; BOOTSTRAP_KEYMAP_DEFAULT (the iso stub's Wi-Fi password keymap) only preselects
 def answer-keymap [m: record, e: record, c: record]: nothing -> string {
+    assert ($e.other.value not-in $e.options.value) $"answer-keymap: ($e.other.value) names a keymap and the way to type one"
     let valid = {|k| answer-valid $e $k $c }
     let invalid = {|k| answer-invalid-text $m $e $k $c }
     let given = env-or $e.env
@@ -811,6 +880,8 @@ def answer-platform [e: record, c: record]: nothing -> record {
 
 export def answer-groups [e: record, c: record]: nothing -> list<string> {
     let universe = platform-groups-all $c.repo
+    assert ($e.required in $universe) $"answer-groups: the required group ($e.required) has no dir under configs"
+    assert (not $c.server or ($c.groups | is-not-empty)) "answer-groups: a server keeps its template's groups, and there are none"
     let required = {required: $e.required}
     # the desktop basics on a first walk; a review re-walk carries the prior selection so its choices survive
     let preset = $e.default? | default [] | where $it in $universe
@@ -825,8 +896,8 @@ export def answer-groups [e: record, c: record]: nothing -> list<string> {
 
         dlg --title $e.title --separate-output --checklist (text-fill $e.text $required) "0" (tui-width) "0" ...$items | lines
     } else {
-        print -e (text-fill $e.plain $required)
-        $universe | enumerate | each { print -e $"  ($in.index + 1)  (if $in.item in $preset { '*' } else { ' ' }) ($in.item)" } | ignore
+        print --stderr (text-fill $e.plain $required)
+        $universe | enumerate | each { print --stderr $"  ($in.index + 1)  (if $in.item in $preset { '*' } else { ' ' }) ($in.item)" } | ignore
         let toggled = input $e.plain_prompt | split row " " | where $it != ""
         $universe | enumerate | where {|g| ($g.item in $preset) != (($g.index + 1 | into string) in $toggled) } | get item
     }
@@ -869,6 +940,7 @@ export def stage-marker-state [marker: path]: nothing -> string {
 
 # The install chain's state on the disk's ESP, as stage-marker-state.
 def stage-in-progress [disk: string]: nothing -> string {
+    assert ($disk | is-not-empty) "stage-in-progress: no disk, lsblk would list them all"
     let esps = ^lsblk -J -lnpo NAME,TYPE,FSTYPE $disk | from json | get blockdevices | where type == part and fstype == vfat | get name
     let dir = mktemp --directory
 
@@ -885,6 +957,7 @@ def stage-in-progress [disk: string]: nothing -> string {
 }
 
 def disk-release [disk: string]: nothing -> nothing {
+    assert ($disk | is-not-empty) "disk-release: no disk, lsblk would list them all and each would be closed"
     let devs = ^lsblk -J -lnpo NAME,TYPE,MOUNTPOINTS $disk | from json | get blockdevices
     $devs | where {|d| "[SWAP]" in ($d.mountpoints | compact) } | each { ^swapoff $in.name | complete } | ignore
 
@@ -941,6 +1014,7 @@ def answer-disk [m: record, e: record, c: record]: nothing -> record {
 }
 
 def question-ask [q: record, e: record, c: record]: nothing -> record {
+    assert ($e.kind in $QUESTION_KINDS) $"question-ask: ($e.id) has kind ($e.kind), questions-check let it through"
     let m = $q.messages
     let one = {|value| {} | insert $e.id $value }
 
@@ -965,6 +1039,8 @@ def step-home-network [q: record, c: record]: nothing -> record {
 }
 
 def step-platform-load [q: record, c: record]: nothing -> record {
+    assert (not $c.server or $c.generic) "step-platform-load: a server counts as one named machine"
+    assert ($c.platform | is-not-empty) "step-platform-load: runs before the platform is answered"
     let c = if not $c.generic {
         let file = $c.repo | path join platforms $"($c.platform).nuon"
         let p = open $file
@@ -1011,6 +1087,7 @@ def step-install-checks [q: record, c: record]: nothing -> record {
 
 # A /proc/meminfo field in KiB, 0 when absent.
 export def meminfo-kib [text: string, field: string]: nothing -> int {
+    assert ($field =~ '^\w+$') $"meminfo-kib: ($field) is no field name"
     $text | parse --regex ('(?m)^' + $field + ':\s+(?<kib>\d+) kB$') | get --optional 0.kib | default 0 | into int
 }
 
@@ -1064,6 +1141,8 @@ export def questions-walk [q: record, c: record]: nothing -> record {
         let answer = try { question-ask $walk $e $c } catch {|err| if $err.msg != $m.aborted or not (tui) or (assume) { error make $err }; null }
 
         if $answer != null {
+        let undeclared = $answer | columns | where $it not-in $c
+        assert ($undeclared | is-empty) $"questions-walk: an answer sets ($undeclared | str join ' '), which nothing declares"
             $asked = $asked | append {index: $index, c: $c}
             $c = $c | merge $answer
             $index += 1
@@ -1073,7 +1152,9 @@ export def questions-walk [q: record, c: record]: nothing -> record {
         match (question-stop $m ($asked | is-not-empty)) {
             "back" => {
                 let last = $asked | last
-                $walk = questions-with-current $walk $c
+                let answered = $asked.index | each {|i| $q.questions | get $i | get id } | uniq
+                assert ($last.index < $index) $"questions-walk: back from ($index) goes to ($last.index)"
+                $walk = questions-with-current $walk ($c | select ...$answered)
                 $asked = $asked | drop 1
                 $index = $last.index
                 $c = $last.c
@@ -1098,10 +1179,14 @@ export def questions-with-current [q: record, c: record]: nothing -> record {
         if $current != null { $e | upsert default $current | reject --optional default_when } else { $e }
     }
 
+    let ids = {|questions| $questions | each { get --optional id } }
+    assert equal (do $ids $qs) (do $ids $q.questions) "questions-with-current: the order of the questions changed"
     $q | upsert questions $qs
 }
 
 def summary-render [q: record, c: record]: nothing -> string {
+    assert ("disk" in $q.summary.rows) "summary-render: the review has no row for the disk it erases"
+    assert ($c.disk | is-not-empty) "summary-render: a review that names no disk to erase"
     let s = $q.summary
     let width = ($s.rows | values | each { str length } | math max) + 1
 
@@ -1133,6 +1218,8 @@ def summary-render [q: record, c: record]: nothing -> string {
 }
 
 def wsl-install [q: record, c: record]: nothing -> nothing {
+    assert $c.host_wsl $"wsl-install: ($c.platform) is a WSL machine, this host is none"
+    assert ($c.disk | is-empty) $"wsl-install: a disk answer, ($c.disk), where nothing is erased"
     if ($c.user_password | is-empty) { die $q.messages.wsl_password_empty }
     if (tui) { ^clear }
     user-setup ($c | merge {target_root: ""})
@@ -1142,6 +1229,138 @@ def wsl-install [q: record, c: record]: nothing -> nothing {
     log-info $q.messages.wsl_done
 }
 
+# The questions as bootstrap.nu can ask them, checked before the first one is put.
+export def questions-check [q: record]: nothing -> nothing {
+    let asked = $q.questions | where {|e| $e.id? != null }
+    let steps = $q.questions | where {|e| $e.step? != null } | get step
+    let envs = $asked | select id env | uniq
+    let kinds = $asked | get kind | uniq
+    let menus = $asked | where {|e| $e.kind in [keymap menu platform profile] }
+    let off_menu = $menus | where {|e| $e.default not-in $e.options.value } | get id
+    let unmatched = $asked | where {|e| $e.pattern? != null and ($e.default? | default "" | describe) == string }
+        | where {|e| ($e.default? | default "") != "" and $e.default !~ $e.pattern } | get id
+    let secure_boot = $asked | where id == secure_boot | each { get options.value } | flatten | uniq | sort
+    let ids = $q.questions | each {|e| $e.id? | default $e.step? }
+    let place = {|id| $ids | enumerate | where item == $id | get 0.index }
+    let later = $q.questions | enumerate | each {|e|
+        let known = ($ids | first $e.index) ++ $QUESTION_FACTS
+        $e.item.when? | default {} | columns | where $it not-in $known
+    } | flatten
+    let per_platform = $asked | where {|e| $e.default? | describe | str starts-with "record" }
+    let shifted = $asked | where {|e| $e.default_when? | default [] | any {|d| $d.value not-in $e.options.value } } | get id
+
+    assert equal (($asked | length) + ($steps | length)) ($q.questions | length) (
+        "questions-check: an entry is neither a question nor a step, or both")
+    assert ($kinds | all {|k| $k in $QUESTION_KINDS }) $"questions-check: a kind of ($kinds | str join ' ') nothing asks"
+    assert ($steps | all {|s| $s in $QUESTION_STEPS }) $"questions-check: a step of ($steps | str join ' ') nothing runs"
+    assert equal ($envs.id | uniq) $envs.id $"questions-check: one answer reads two variables: ($envs | to nuon)"
+    assert equal ($envs.env | uniq) $envs.env $"questions-check: one variable answers two questions: ($envs | to nuon)"
+    assert ($q.answers.id | all {|id| $id not-in $envs.id }) "questions-check: an answer-file key is a question's too, the answer file reads one"
+    assert ($envs.env | all { str starts-with "BOOTSTRAP_" }) $"questions-check: a variable of ($envs.env | str join ' ') is not BOOTSTRAP_*"
+    assert ($off_menu | is-empty) $"questions-check: the default of ($off_menu | str join ' ') is no option"
+    assert ($unmatched | is-empty) $"questions-check: the default of ($unmatched | str join ' ') fails its own pattern"
+    assert equal $secure_boot $SECURE_BOOT_MODES "questions-check: secure boot offers other modes than user-setup writes"
+    assert ($shifted | is-empty) $"questions-check: a default_when of ($shifted | str join ' ') is no option"
+    assert ($later | is-empty) $"questions-check: a when names ($later | str join ' '), not answered by then"
+    assert ($per_platform | all {|e| ($e.default | columns | sort) == ($e.when.platform | sort) }) (
+        "questions-check: a default lacks a platform it is asked for")
+    assert ($asked | where kind == text | all {|e| $e.pattern? != null or $e.id == locale }) "questions-check: a text answer nothing validates"
+    assert ($asked | where kind == password | all {|e| $e.default? == null }) "questions-check: a password with a default"
+    assert ($asked | all {|e| $e.invalid? == null or ($e.invalid | str contains "{value}") }) "questions-check: a refusal does not name the value"
+    assert ((do $place platform) < (do $place platform-load)) "questions-check: platform-load runs before the platform is known"
+    assert ((do $place firmware) < (do $place secure_boot)) "questions-check: secure boot is asked before the firmware is read"
+    assert ((do $place install-checks) < (do $place disk)) "questions-check: a disk is asked for before the machine can take one"
+}
+
+# What the constants above must agree on, checked before the first effect: past it a stop leaves an erased disk.
+# What the constants above must agree on, checked before the first effect: past it a stop leaves an erased disk.
+export def layout-check []: nothing -> nothing {
+    let place = {|hook| $HOOKS | enumerate | where item == $hook | get 0.index }
+    let unlock = do $place sd-encrypt
+    let part_types = [$PART_TYPE_ESP $PART_TYPE_LUKS $PART_TYPE_ROOT]
+    let dropins = [$HOSTNAME_DROPIN $LUKS_CRYPTO_DROPIN $STAGE_MKINITCPIO_DROPIN]
+    let probe_url = $HOMELAB_MIRROR_PROBE
+
+    assert equal $SUBVOLS.0.mount "/" "layout-check: the root subvolume mounts first, the others go inside it"
+    assert equal $SUBVOLS.0.name "@" "layout-check: the cmdline's rootflags name @"
+    assert equal ($SUBVOLS.name | uniq) $SUBVOLS.name "layout-check: two subvolumes share a name"
+    assert equal ($SUBVOLS.mount | uniq) $SUBVOLS.mount "layout-check: two subvolumes share a mount point"
+    assert ($SUBVOLS.mount | all { str starts-with "/" }) "layout-check: a subvolume's mount point is not absolute"
+    assert equal ($part_types | uniq) $part_types "layout-check: two partition types are the same"
+    assert ($LUKS_SECTOR_SIZE in [512 4096]) $"layout-check: LUKS2 takes no ($LUKS_SECTOR_SIZE) byte sectors here"
+    assert equal ($HOOKS | uniq) $HOOKS "layout-check: an initramfs hook runs twice"
+    assert ((do $place systemd) < $unlock) "layout-check: sd-encrypt needs the systemd hook before it"
+    assert ((do $place keyboard) < $unlock) "layout-check: no keyboard at the disk password prompt"
+    assert ((do $place sd-vconsole) < $unlock) "layout-check: the disk password prompt would have the us keymap"
+    assert ((do $place block) < $unlock) "layout-check: sd-encrypt runs before the disk is there"
+    assert ((do $place autodetect) < (do $place block)) "layout-check: autodetect trims only the hooks after it"
+    assert ($unlock < (do $place filesystems)) "layout-check: the root filesystem comes before its unlock"
+    assert equal ($dropins | uniq) $dropins "layout-check: two mkinitcpio drop-ins overwrite each other"
+    assert ($dropins | all { $in =~ '^/etc/mkinitcpio\.conf\.d/[^/]+\.conf$' }) $"layout-check: mkinitcpio skips one of ($dropins | str join ' ')"
+    assert equal ($PACSTRAP | uniq) $PACSTRAP "layout-check: pacstrap names a package twice"
+    assert ("nushell" in $PACSTRAP) "layout-check: the first boot's unit runs nu"
+    assert ("networkmanager" in $PACSTRAP) "layout-check: target-system enables NetworkManager"
+    assert ("sudo" in $PACSTRAP) "layout-check: user-setup checks its drop-in with visudo"
+    assert ("cryptsetup" in $PACSTRAP) "layout-check: sd-encrypt's hook copies cryptsetup into the initramfs"
+    assert ("btrfs-progs" in $PACSTRAP) "layout-check: the root filesystem is btrfs"
+    assert equal ($SECRETS_TOOLS | uniq) $SECRETS_TOOLS "layout-check: a secrets tool is named twice"
+    assert equal $HOOKS.0 base "layout-check: base lays out the initramfs the other hooks fill"
+    assert ($MOUNT != "/") "layout-check: the install would mount over the running system and unmount it"
+    assert equal $STAGE_KEY_FILE $"/etc/cryptsetup-keys.d/($LUKS_NAME).key" "layout-check: systemd finds a volume's key by its name"
+    assert ($STAGE_KEY_BYTES >= 32) $"layout-check: a stage key of ($STAGE_KEY_BYTES) bytes is weaker than the disk's cipher"
+    assert ($LUKS_PBKDF_MEMORY_SHARE > 1) "layout-check: argon2id would take all the memory left"
+    assert ($RAM_RESERVED_PERCENT < 100) "layout-check: a machine without memory passes"
+    assert ($TUI_WIDTH_MIN < $TUI_WIDTH) "layout-check: the narrowest dialog is wider than the widest"
+    assert ($TUI_TEXT_MARGIN < $TUI_WIDTH_MIN) "layout-check: a dialog has no room for its text"
+    assert not ($probe_url | str contains "$") $"layout-check: ($probe_url) keeps a placeholder"
+    assert ($LOGIN_SHELL | path basename | $in in $PACSTRAP) $"layout-check: ($LOGIN_SHELL) is not installed"
+    assert not ($CMDLINE_TAIL | str contains "root") "layout-check: the tail names a root, target-system writes it"
+    assert not ($STAGE_SUDOERS_DROPIN | path basename | str contains ".") $"layout-check: sudo skips ($STAGE_SUDOERS_DROPIN)"
+    assert (($STAGE_SUDOERS_DROPIN | path basename) > "10-wheel") "layout-check: sudo's last match wins, the wheel rule would ask for a password"
+    assert equal ($STAGE_ESP_MARKER | path dirname) /boot "layout-check: stage-in-progress looks for the marker at the ESP's root"
+    assert not ($STAGE_ESP_RUNNING | str starts-with $STAGE_ESP_STOPPED) "layout-check: a running chain's marker reads as stopped"
+    assert equal ($STAGE_UNIT | path basename) dotfiles-stage.service "layout-check: stage-arm enables dotfiles-stage.service"
+    assert equal ($STAGE_LUKS_DEVICE | path dirname) ($STAGE_NEXT | path dirname) (
+        "layout-check: stage-arm makes only the dir of STAGE_NEXT")
+    assert equal ($STAGE_REPORT | path dirname) ($STAGE_NEXT | path dirname) "layout-check: the report's url goes into a dir nothing made"
+    assert equal ($HOME_GATEWAYS | uniq) $HOME_GATEWAYS "layout-check: the home gateway goes twice into one file"
+}
+
+# The answers as the install relies on them, the last stop before the disk: every refusal of mine came earlier.
+export def answers-check [c: record]: nothing -> nothing {
+    let custom = $c.profile == $PROFILE_CUSTOM
+    let generic = $c.platform in [$PLATFORM_NEW $SERVER]
+
+    assert not $c.machine_wsl $"answers-check: ($c.platform) is a WSL machine, which has no disk to erase"
+    assert not $c.host_wsl "answers-check: inside WSL, which has no disk to erase"
+    assert equal $c.target_root $MOUNT "answers-check: the install writes somewhere else than it mounts"
+    assert ($c.disk | is-not-empty) "answers-check: no disk"
+    assert ($c.username | is-not-empty) "answers-check: no login name"
+    assert ($c.user_password | is-not-empty) $"answers-check: ($c.username) has no password"
+    assert (not $c.encrypt or ($c.password | is-not-empty)) "answers-check: the disk would be encrypted with an empty password"
+    assert ($c.password !~ '[\r\n]') "answers-check: the disk password holds a line end, which the boot prompt cannot type"
+    assert ($c.user_password !~ '[\r\n]') "answers-check: the login password holds a line end, chpasswd would read a second entry"
+    assert ($c.root_password !~ '[\r\n]') "answers-check: the root password holds a line end, chpasswd would read a second entry"
+    assert ($c.hostname | is-not-empty) "answers-check: no hostname"
+    assert ($c.hostname =~ '^[A-Za-z0-9-]+$') $"answers-check: the hostname ($c.hostname) breaks /etc/hosts"
+    assert ($c.ssh_key !~ '[\r\n]') "answers-check: the ssh key is more than one line of authorized_keys"
+    assert ($c.keymap | is-not-empty) "answers-check: no keymap, the disk password prompt would have the us one"
+    assert ($c.locale | is-not-empty) "answers-check: no locale"
+    assert ($c.timezone | is-not-empty) "answers-check: no timezone, /etc/localtime would point at a dir"
+    assert ($c.groups | is-not-empty) "answers-check: no groups, the first apply would do nothing"
+    assert ("base" in $c.groups) "answers-check: without base the first apply configures no boot"
+    assert ($c.secure_boot in $SECURE_BOOT_MODES) $"answers-check: secure boot is ($c.secure_boot)"
+    assert equal $c.generic $generic $"answers-check: ($c.platform) counts as generic: ($c.generic)"
+    assert (not $c.server or $c.generic) $"answers-check: a server on the named machine ($c.platform)"
+    assert (not $c.homelab or not $c.generic) $"answers-check: ($c.platform) is no named machine, yet a homelab one"
+    assert ($c.form_factor != "wsl") "answers-check: a WSL form factor outside WSL"
+    assert ($c.home_gateway == null or $c.home_network) "answers-check: a home gateway without the home network"
+    assert equal ($c.profile_file | is-empty) $custom $"answers-check: the profile ($c.profile) with the file '($c.profile_file)'"
+    assert (not $custom or ($c.capabilities | is-empty)) $"answers-check: no profile, yet the capabilities ($c.capabilities | str join ' ')"
+    assert (not ($c.home_ssid | is-not-empty) or $c.home_network) $"answers-check: the home wifi ($c.home_ssid) without the home network"
+    assert ((zram-config-render $c) !~ '@[A-Z_]+@') "answers-check: zram-generator.conf keeps a placeholder"
+}
+
 # Asks or reads every answer, then partitions, installs and arms the stage chain (or sets up WSL); root only.
 export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing {
     let q = open $QUESTIONS
@@ -1149,6 +1368,8 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
 
     if not (is-admin) { die $m.root }
     if not (on-archiso) and not (on-wsl) { die $m.host }
+    questions-check $q
+    layout-check
     $env.LOG_TAG = "bootstrap"
     let wsl = on-wsl
     let ram = if $wsl { null } else { ram-short $m (meminfo-kib (open --raw $MEMINFO) MemTotal) }
@@ -1213,10 +1434,14 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
 
     if ($c.user_password | is-empty) { $c.user_password = if $c.encrypt { $luks } else { $password } }
     if ($c.user_password | is-empty) { die (text-fill $m.password_missing $c) }
+    # refused here: user-setup's own check runs on an erased disk
+    one-line $c.user_password "user password" | ignore
+    one-line $c.root_password "root password" | ignore
 
     # a closure captures no mut
     let c = $c
     let disk = $c.disk
+    answers-check $c
 
     # a homelab machine's install needs [lsck0]: with the lab down it dies here, before the disk is touched
     if $c.homelab and ($PACMAN_CONF | path exists) { pacman-conf-lsck0 (open --raw $PACMAN_CONF) true {|| lsck0-reachable } | ignore }

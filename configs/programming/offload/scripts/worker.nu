@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # offload's worker: one protocol for every client; self-contained, labworker runs the root-owned copy, not the repo
 
+use std/assert
+
 export const VERBS = [offer submit status get cancel gc]
 const OCI_KINDS = [static-site oci-image arch-base]
 export const KIND_RUN = "run"
@@ -14,19 +16,24 @@ const SHALLOW_MAX = 64
 export const JOB_ID = '^[a-z0-9][a-z0-9._-]{0,63}$'
 export const DEVICE = '^[a-z0-9][a-z0-9-]{0,39}$'
 const COMMIT = '^[0-9a-f]{40}$'
+const SHA256_HEX = '^[0-9a-f]{64}$'
 const REPO_NAME = '^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$'
 # registry host (dotted, with a port, or localhost), path, optional tag, then the digest: never a tag alone
-const OCI_IMAGE = '^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?|localhost(?::\d+)?)/[a-z0-9]+(?:(?:[._]|__|-+|/)[a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$'
+const OCI_IMAGE = ('^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?|localhost(?::\d+)?)/[a-z0-9]+(?:(?:[._]|__|-+|/)[a-z0-9]+)*'
+    + '(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}$')
 # an image id, the digest of the image's config: what survives podman save and load, so the pin of a streamed image
 const IMAGE_ID = '^sha256:[0-9a-f]{64}$'
 # a local name whose digest is the image id (the lab's toolchains), the name never resolved
 const LOCAL_PIN = '^localhost/[^@]+@(?<id>sha256:[0-9a-f]{64})$'
 # a docker-archive's config member: <hex>.json (docker) or blobs/sha256/<hex> (podman)
 const ARCHIVE_CONFIG = '^(?:blobs/sha256/)?[0-9a-f]{64}(?:\.json)?$'
-const NIX_REFUSAL = "nix toolchains are not offered: nix-daemon's builders run outside the job's unit and its cap, and the derivation's closure is not on this machine"
+const NIX_REFUSAL = ("nix toolchains are not offered: nix-daemon's builders run outside the job's unit and its cap, "
+    + "and the derivation's closure is not on this machine")
 const COMMAND_MAX = 256
 const ARG_MAX = 4096
 const ORIGINAL_MAX = 65536
+# linux's MAX_ARG_STRLEN: sshd and offload hand the command over as one argument
+const ARG_STRLEN_MAX = 131072
 const MEMORY_MIN_MIB = 256
 const HEADER_MAX = 4096
 const PACK_MAX = 2147483648
@@ -54,6 +61,7 @@ export const JOB_DATE_DIGITS = 8
 export const RUN_DATE_DIGITS = 4
 # under offload-enforce.service's TimeoutStartSec, so a wedged stop is reported, not killed with the service
 const STOP_WAIT = 45sec
+const ENFORCE_TIMEOUT = 1min
 export const NICE = 10
 const TASKS_MAX = 4096
 export const IO_WEIGHT = 10
@@ -82,10 +90,18 @@ const MANIFEST = "manifest.json"
 const RESULT = "result.tar"
 const SANDBOX = "/src"
 
-def fail [msg: string] { error make {msg: $msg} }
+def fail [msg: string] {
+    assert ($msg != "") "fail: says nothing"
+    error make {msg: $msg}
+}
 
 # A shared path of the worker; OFFLOAD_ROOT prefixes them all for the tests, never for serve, which drops it.
-export def state-at [path: string]: nothing -> string { ($env.OFFLOAD_ROOT? | default "") + $path }
+export def state-at [path: string]: nothing -> string {
+    let root = $env.OFFLOAD_ROOT? | default ""
+    assert ($root == "" or ($root | str starts-with "/")) $"state-at: OFFLOAD_ROOT is ($root), no absolute path"
+    assert ($path | str starts-with "/") $"state-at: ($path) would run into the root's name"
+    $root + $path
+}
 
 def is-string [value: any]: nothing -> bool { ($value | describe) == "string" }
 
@@ -95,25 +111,35 @@ def is-record [value: any]: nothing -> bool { ($value | describe) =~ '^record' }
 
 # A list of 1 to max items.
 def is-list [value: any, max: int]: nothing -> bool {
+    assert ($max > 0) $"is-list: no list holds 1 to ($max) items"
     ($value | describe) =~ '^list' and ($value | is-not-empty) and ($value | length) <= $max
 }
 
 # A file's text trimmed, null when it cannot be read.
-def text-read [path: path]: nothing -> any { try { open --raw $path | str trim } catch { null } }
+def text-read [path: path]: nothing -> any {
+    assert ($path | str starts-with "/") $"text-read: ($path) depends on the working directory"
+    try { open --raw $path | str trim } catch { null }
+}
 
 # Removes a tree the container's uids own part of, inside podman's user namespace; whether it is gone.
 def unshare-rm [path: path]: nothing -> bool {
+    assert ($path | str starts-with "/") $"unshare-rm: ($path) depends on the working directory"
+    assert (".." not-in ($path | path split)) $"unshare-rm: ($path) leaves its own tree"
+    assert (($path | path split | length) > 3) $"unshare-rm: ($path) is no job's or cache entry's"
     do { ^podman unshare rm --recursive --force -- $path } | complete | ignore
     not ($path | path exists)
 }
 
 def unshare-copy [from: path, to: path]: nothing -> nothing {
+    assert ($from | str starts-with "/") $"unshare-copy: from ($from) depends on the working directory"
+    assert ($to | str starts-with "/") $"unshare-copy: to ($to) depends on the working directory"
     mkdir ($to | path dirname)
     ^podman unshare cp --archive --reflink=auto -- $from $to
 }
 
 # The verb and argument of an ssh original command, refused unless exactly one of VERBS with the argument it takes.
 export def command-parse [original: string]: nothing -> record<verb: string, arg: string> {
+    assert ($ORIGINAL_MAX < $ARG_STRLEN_MAX) $"command-parse: no command of ($ORIGINAL_MAX) bytes ever gets here"
     if ($original | str length --utf-8-bytes) > $ORIGINAL_MAX { fail "the command is too long" }
     let parsed = $original | parse --regex '(?s)^(?<verb>[a-z]+)(?: (?<arg>.*))?$' | get --optional 0
 
@@ -168,6 +194,9 @@ def cache-validate [cache: any]: nothing -> nothing {
 
 # A submitted job, checked whole against limits {memoryMiB, cpus}; its first fault is the error.
 export def spec-validate [spec: any, limits: record]: nothing -> record {
+    assert equal ($KIND_TIMEOUT_S | columns) $OCI_KINDS "worker: a kind without its longest timeout"
+    assert ($NETWORK_KINDS | all { $in in $OCI_KINDS }) $"worker: ($NETWORK_KINDS) may use the network, and one is no kind"
+    assert ($SPEC_OPTIONAL | all { $in not-in $SPEC_KEYS }) $"worker: ($SPEC_OPTIONAL) are optional and required at once"
     if not (is-record $spec) { fail "the job is no JSON object" }
     let keys = $spec | columns
     let missing = $SPEC_KEYS | where $it not-in $keys
@@ -223,7 +252,9 @@ export def spec-validate [spec: any, limits: record]: nothing -> record {
 # The image id a ref pins: a bare sha256:<id>, or localhost/<name>@sha256:<id>; null for a registry digest.
 export def image-pin [ref: string]: nothing -> any {
     if $ref =~ $IMAGE_ID { return $ref }
-    $ref | parse --regex $LOCAL_PIN | get --optional 0.id
+    let pin = $ref | parse --regex $LOCAL_PIN | get --optional 0.id
+    assert ($pin == null or $pin =~ $IMAGE_ID) $"image-pin: ($ref) gave ($pin), no image id"
+    $pin
 }
 
 # The submit header {image?, pack, shallow?}: byte counts of what follows; a streamed image must be pinned by its id.
@@ -252,21 +283,32 @@ export def header-validate [header: any, spec: record]: nothing -> record<image:
 
 # The cache entries to evict, least recently used first, so the rest plus incoming bytes fit max; keep is never evicted.
 export def cache-evict [entries: list<record>, max: int, incoming: int, keep: any]: nothing -> list<string> {
+    assert ($max > 0) $"cache-evict: a cache of at most ($max) bytes holds nothing"
+    assert ($incoming >= 0) $"cache-evict: ($incoming) bytes come in"
+    assert equal ($entries | each { $in.key } | uniq --repeated) [] "cache-evict: an entry counts twice"
     let rest = $entries | where key != $keep | sort-by used
     let total = $rest | reduce --fold $incoming {|e, acc| $acc + $e.bytes }
 
-    $rest | reduce --fold {total: $total, evict: []} {|e, acc|
+    let picked = $rest | reduce --fold {total: $total, evict: []} {|e, acc|
         if $acc.total <= $max { $acc } else { {total: ($acc.total - $e.bytes), evict: ($acc.evict | append $e.key)} }
-    } | get evict
+    }
+    assert ($picked.total <= $max or ($picked.evict | length) == ($rest | length)) $"cache-evict: ($picked.total) bytes stay over ($max)"
+    $picked.evict
 }
 
 # The worker's cache key: the device, the repo and the image id; the job never names it.
 export def cache-key [device: string, repo: string, image: string]: nothing -> string {
+    # a newline inside a part would let two jobs share a key
+    for part in [$device $repo $image] { assert ($part !~ '\n') $"cache-key: ($part | to nuon) spans lines" }
+    assert ($device != "") "cache-key: every device would share the entry"
+    assert ($image | str starts-with "sha256:") $"cache-key: ($image) is a name, which may move to another image"
     [$device $repo $image] | str join "\n" | hash sha256
 }
 
 # A link target (realpath -m) inside root.
 export def target-inside [root: string, target: string]: nothing -> bool {
+    assert ($root | str starts-with "/") $"target-inside: the root ($root) is not absolute"
+    assert not ($root | str ends-with "/") $"target-inside: nothing starts with ($root)/"
     $target == $root or ($target | str starts-with $"($root)/")
 }
 
@@ -278,6 +320,7 @@ export def power-on-battery [supplies: list<record>]: nothing -> bool {
 
 # Why the desktop is not idle, empty when it is; a missing gate counts as busy, never run past a gate that is down.
 export def gate-reasons [sessions: list<any>, on_battery: bool, missing: int = 0]: nothing -> list<string> {
+    assert ($missing >= 0) $"gate-reasons: ($missing) gates are missing"
     let valid = $sessions | where {|s|
         (is-record $s) and ($s.gamemode? | describe) == "bool" and ($s.obs? | describe) == "bool"
     }
@@ -293,6 +336,8 @@ export def gate-reasons [sessions: list<any>, on_battery: bool, missing: int = 0
 
 # allow, deny or ask: trusted allows; else the desktop's answer while fresh and, with a nonce, for that very request.
 export def consent-decide [trusted: bool, answer: any, nonce: any, now: datetime]: nothing -> string {
+    assert ($nonce == null or (is-string $nonce)) $"consent-decide: no answer carries the nonce ($nonce | to nuon)"
+    assert ($CONSENT_WAIT < $CONSENT_WINDOW) $"consent-decide: an answer awaited for ($CONSENT_WAIT) would be stale"
     if $trusted { return "allow" }
     if not (is-record $answer) { return "ask" }
     let time = try { $answer.time | into datetime } catch { return "ask" }
@@ -312,6 +357,8 @@ export def manifest-build [job: record, run: record, worker: record]: nothing ->
 
 # The worker's metrics state: its running jobs and each kind's last finished job, finished one replacing its kind's.
 export def metrics-state [previous: any, running: int, finished: any]: nothing -> record {
+    assert ($running >= 0) $"metrics-state: ($running) jobs run"
+    assert ($finished == null or $finished.kind in [...$OCI_KINDS $KIND_RUN]) $"metrics-state: no kind ($finished.kind?)"
     let last = if (is-record $previous) and (is-record $previous.last?) { $previous.last } else { {} }
 
     let last = if $finished == null { $last } else {
@@ -322,6 +369,10 @@ export def metrics-state [previous: any, running: int, finished: any]: nothing -
 }
 
 export def offer-build [reasons: list<string>, running: int, free_mib: int, limits: record, images: list<string>]: nothing -> record {
+    assert ($RUNNING_MAX > 0) "offer-build: an idle worker would be busy"
+    assert ($running >= 0) $"offer-build: ($running) jobs run"
+    assert ($free_mib >= 0) $"offer-build: ($free_mib) MiB are free"
+    assert ("" not-in $reasons) "offer-build: a refusal without its reason"
     let reason = if ($reasons | is-not-empty) { $reasons | str join "; " } else if $running >= $RUNNING_MAX {
         "a job is running"
     }
@@ -337,11 +388,19 @@ export def offer-build [reasons: list<string>, running: int, free_mib: int, limi
 }
 
 export def job-id [device: string, time: datetime, nonce: string]: nothing -> string {
-    $"($device)-($time | format date $STAMP_FORMAT)-($nonce)"
+    assert ($device =~ $DEVICE) $"job-id: ($device) is no device name"
+    assert ($nonce =~ '^[0-9a-f]+$') $"job-id: the nonce ($nonce) is no hex"
+    let id = $"($device)-($time | format date $STAMP_FORMAT)-($nonce)"
+    assert ($id =~ $JOB_ID) $"job-id: no verb takes ($id)"
+    assert ($id =~ $'-\d{($JOB_DATE_DIGITS)}-\d{6}-[0-9a-f]+$') $"job-id: units-active would not find ($id)"
+    $id
 }
 
 export def save-atomic [path: path]: string -> nothing {
     let text = $in
+    assert ($text != "") $"save-atomic: ($path) would be emptied"
+    assert (($path | path type) != dir) $"save-atomic: mv would put the file into the dir ($path)"
+    assert ($path | str starts-with "/") $"save-atomic: ($path) depends on the working directory"
     let tmp = ^mktemp --tmpdir=($path | path dirname) $".($path | path basename).XXXXXX" | str trim
 
     try {
@@ -359,18 +418,28 @@ def uid []: nothing -> string { ^id -u | str trim }
 # The caller's user manager; pam_systemd sets both for an ssh session, the uid's runtime dir stands in elsewhere.
 def manager-env []: nothing -> record {
     let runtime = $env.XDG_RUNTIME_DIR? | default $"/run/user/(uid)"
+    assert ($runtime | str starts-with "/") $"manager-env: XDG_RUNTIME_DIR is ($runtime), no absolute path"
     {XDG_RUNTIME_DIR: $runtime, DBUS_SESSION_BUS_ADDRESS: $"unix:path=($runtime)/bus"}
 }
 
 def jobs-dir []: nothing -> path {
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
+    assert ($state | str starts-with "/") $"jobs-dir: XDG_STATE_HOME is ($state), no absolute path"
     $state | path join offload jobs
 }
 
-export def unit-name [id: string]: nothing -> string { $"($UNIT_PREFIX)($id).service" }
+export def unit-name [id: string]: nothing -> string {
+    assert ($id != "") "unit-name: a job without an id"
+    assert not ($id | str ends-with ".service") $"unit-name: ($id) is a unit already"
+    $"($UNIT_PREFIX)($id).service"
+}
 
 # Active unit ids whose job id stamp has this many date digits: the worker's (YYYYMMDD) by default, offload's (MMDD) 4.
 export def units-active [date_digits: int = $JOB_DATE_DIGITS]: nothing -> list<string> {
+    # it stands in systemctl's glob and in the regex that strips it
+    assert ($UNIT_PREFIX =~ '^[a-z-]+$') $"units-active: ($UNIT_PREFIX) reads as a pattern"
+    assert ($date_digits in [$JOB_DATE_DIGITS $RUN_DATE_DIGITS]) $"units-active: no job id has ($date_digits) date digits"
+    assert ($JOB_DATE_DIGITS != $RUN_DATE_DIGITS) "units-active: the worker's jobs and offload's runs look alike"
     with-env (manager-env) {
         ^systemctl --user list-units $"($UNIT_PREFIX)*" --type=service --state=active,activating --plain --no-legend
     } | lines | each { split row " " | first | str replace --regex $'^($UNIT_PREFIX)' '' | str replace --regex '\.service$' '' }
@@ -385,6 +454,7 @@ def limits-load []: nothing -> record {
 
 def gate-sessions []: nothing -> list<any> {
     let dir = state-at $GATE_DIR
+    assert ($dir !~ '[*?{\[]') $"gate-sessions: ($dir) reads as a pattern in the glob"
     if not ($dir | path exists) { return [] }
     glob $"($dir)/*.json" | each {|f| try { open $f } catch { null } }
 }
@@ -415,15 +485,14 @@ def free-memory-mib []: nothing -> int {
 }
 
 def answer-read [device: string]: nothing -> any {
+    assert ($device =~ $DEVICE) $"answer-read: ($device) is no device name"
     try { open (state-at $ANSWER_DIR | path join $"($device).nuon") } catch { null }
-}
-
-def trust-has [device: string]: nothing -> bool {
-    state-at $TRUST_DIR | path join $"($device).nuon" | path exists
 }
 
 # allow or deny: the desktop's answer to the request with nonce, awaited for CONSENT_WAIT; null when none came.
 def consent-await [device: string, nonce: string]: nothing -> any {
+    assert ($nonce != "") "consent-await: any answer for the device would do"
+    assert ($CONSENT_POLL < $CONSENT_WAIT) $"consent-await: a poll of ($CONSENT_POLL) misses the wait"
     let deadline = (date now) + $CONSENT_WAIT
 
     while (date now) < $deadline {
@@ -438,8 +507,11 @@ def consent-await [device: string, nonce: string]: nothing -> any {
 # Null when the device may go on, else why not; a nonce in the request name, else another group member could squat it.
 def consent [device: string, verb: string, local: bool]: nothing -> any {
     if $local { return null }
+    assert ($device =~ $DEVICE) $"consent: ($device) is no device name"
+    assert ($verb =~ '^[a-z]+$') $"consent: the desktop would be asked about '($verb)'"
     let denied = $"($device) was denied on this desktop"
-    let decided = consent-decide (trust-has $device) (answer-read $device) null (date now)
+    let trusted = state-at $TRUST_DIR | path join $"($device).nuon" | path exists
+    let decided = consent-decide $trusted (answer-read $device) null (date now)
     if $decided == "allow" { return null }
     if $decided == "deny" { return $denied }
     let dir = state-at $CONSENT_DIR
@@ -461,12 +533,11 @@ export def admit [device: string, verb: string, local: bool]: nothing -> any {
     consent $device $verb $local
 }
 
-def metrics-file []: nothing -> path { state-at $METRICS_DIR | path join $"(uid).json" }
-
 # Refreshes this user's metrics state; finished: the job that just ended, {kind, exit, seconds, peakMiB, ended}.
 export def metrics-update [finished: any = null, done: string = ""]: nothing -> nothing {
+    assert equal ($finished == null) ($done == "") "metrics-update: a finished job comes with its id"
     if not (state-at $METRICS_DIR | path exists) { return }
-    let file = metrics-file
+    let file = state-at $METRICS_DIR | path join $"(uid).json"
     let previous = try { open $file } catch { null }
 
     try { metrics-state $previous (units-active | where $it != $done | length) $finished | to json --raw | save-atomic $file } catch {|e|
@@ -476,6 +547,8 @@ export def metrics-update [finished: any = null, done: string = ""]: nothing -> 
 
 # Refreshes the metrics with job id of kind that ran from started to ended; its unit, still active, is not running.
 export def metrics-finished [id: string, kind: string, exit: int, started: datetime, ended: datetime, peak: int]: nothing -> nothing {
+    assert ($id =~ $JOB_ID) $"metrics-finished: ($id) is no job id"
+    assert ($peak >= 0) $"metrics-finished: ($id) peaked at ($peak) MiB"
     let seconds = ($ended - $started) / 1sec | math round
     metrics-update {kind: $kind, exit: $exit, seconds: $seconds, peakMiB: $peak, ended: (($ended | into int) // 1_000_000_000)} $id
 }
@@ -490,10 +563,12 @@ def job-load [id: string, device: string, local: bool]: nothing -> record {
     let file = job-dir $id | path join $JOB_FILE
     let job = try { open $file } catch { fail $"no job ($id)" }
     if not $local and $job.client? != $device { fail $"no job ($id)" }
+    assert equal $job.job $id $"job-load: ($file) is another job's"
     $job
 }
 
 export def job-state [dir: path, active: list<string>]: nothing -> record {
+    assert ($dir | str starts-with "/") $"job-state: ($dir) depends on the working directory"
     let id = $dir | path basename
     let cancelled = text-read ($dir | path join $CANCEL_FILE)
     let error = text-read ($dir | path join $ERROR_FILE)
@@ -514,6 +589,7 @@ export def units-stop [ids: list<string>]: nothing -> any {
     if ($ids | is-empty) { return null }
     let units = $ids | each { unit-name $in }
     let wait_s = $STOP_WAIT / 1sec | into int
+    assert ($wait_s > 0) "units-stop: timeout takes 0 as no limit"
     let stopped = with-env (manager-env) { do { ^timeout $wait_s systemctl --user stop ...$units } | complete }
     if $stopped.exit_code == 0 { return null }
     let why = $stopped.stderr | str trim | default --empty $"exit ($stopped.exit_code)"
@@ -523,6 +599,8 @@ export def units-stop [ids: list<string>]: nothing -> any {
 
 # Marks the job cancelled with why; a finished job stays as it is. False when it had finished already.
 def job-mark [dir: path, reason: string]: nothing -> bool {
+    assert ($reason != "") $"job-mark: ($dir) cancelled without a reason"
+    assert ($dir | str starts-with "/") $"job-mark: ($dir) depends on the working directory"
     if ($dir | path join $EXIT_FILE | path exists) { return false }
     $reason | save --force ($dir | path join $CANCEL_FILE)
     true
@@ -530,6 +608,7 @@ def job-mark [dir: path, reason: string]: nothing -> bool {
 
 # Marks the job cancelled with why and stops its unit; a finished job stays as it is, a unit that does not stop fails.
 export def job-cancel [dir: path, reason: string]: nothing -> nothing {
+    assert (($dir | path basename) =~ $JOB_ID) $"job-cancel: ($dir) is no job's"
     if not (job-mark $dir $reason) { return }
     let failed = units-stop [($dir | path basename)]
     if $failed != null { fail $failed }
@@ -546,9 +625,16 @@ def images-held []: nothing -> list<string> {
     } | flatten | compact | uniq
 }
 
-def image-hex [id: string]: nothing -> string { $id | str replace --regex '^sha256:' '' }
+def image-hex [id: string]: nothing -> string {
+    let hex = $id | str replace --regex '^sha256:' ''
+    assert ($hex =~ $SHA256_HEX) $"image-hex: ($id) is no image id"
+    $hex
+}
 
-def image-exists [ref: string]: nothing -> bool { (do { ^podman image exists $ref } | complete).exit_code == 0 }
+def image-exists [ref: string]: nothing -> bool {
+    assert ($ref =~ '^[a-z0-9]') $"image-exists: podman would not read ($ref) as an image"
+    (do { ^podman image exists $ref } | complete).exit_code == 0
+}
 
 def verb-offer [device: string, local: bool]: nothing -> record {
     let limits = limits-load
@@ -559,6 +645,8 @@ def verb-offer [device: string, local: bool]: nothing -> record {
 
 # One line from stdin, read byte by byte so nothing past its newline is taken.
 def header-read []: nothing -> any {
+    # each id is 40 digits, two quotes and a comma
+    assert ($HEADER_MAX > $SHALLOW_MAX * 43) $"header-read: ($SHALLOW_MAX) shallow ids do not fit ($HEADER_MAX) bytes"
     let got = do { ^bash -c $"LC_ALL=C IFS= read -r -n ($HEADER_MAX + 1) line || exit 1; printf '%s' \"$line\"" } | complete
     if $got.exit_code != 0 or ($got.stdout | str length --utf-8-bytes) > $HEADER_MAX { fail "stdin starts with no header line" }
     try { $got.stdout | from json } catch { fail "the header is no JSON" }
@@ -566,6 +654,8 @@ def header-read []: nothing -> any {
 
 # Exactly bytes of stdin into file; head reads no further than it writes.
 def stdin-take [file: path, bytes: int, what: string]: nothing -> nothing {
+    assert ($bytes > 0) $"stdin-take: ($bytes) bytes of ($what)"
+    assert not ($file | path exists) $"stdin-take: ($file) holds another ($what)"
     ^head --bytes=($bytes) o> $file
     if (ls $file | get 0.size | into int) != $bytes { fail $"stdin ended inside the ($what)" }
 }
@@ -582,6 +672,7 @@ def verb-submit [device: string, local: bool, text: string]: nothing -> record {
     mkdir $jobs
     let header = header-validate (header-read) $spec
     let pin = image-pin $spec.toolchain.oci
+    assert ($header.image == 0 or $pin != null) "verb-submit: header-validate let an image through that nothing pins"
 
     if $header.image == 0 and $pin != null and not (image-exists (image-hex $pin)) {
         fail $"refused: image ($spec.toolchain.oci) is not on this worker; stream it"
@@ -642,6 +733,9 @@ def verb-cancel [device: string, local: bool, id: string]: nothing -> record {
 
 # Removes this caller's finished oci jobs older than GC_AGE, unused images and cache entries past CACHE_TOTAL_MAX.
 def verb-gc [device: string, local: bool]: nothing -> record {
+    let longest = ($KIND_TIMEOUT_S | values | math max) * 1sec
+    assert ($GC_AGE > $longest) $"verb-gc: a job may run ($longest) and is old after ($GC_AGE)"
+    assert ($OCI_KINDS | all { $in not-in [$KIND_RUN $KIND_AGENT] }) "verb-gc: offload's own runs would go with the worker's jobs"
     let jobs = jobs-dir
     if not ($jobs | path exists) { return {removed: []} }
     let active = units-active
@@ -670,6 +764,7 @@ def dispatch [device: string, original: string, local: bool]: nothing -> nothing
             "get" => { verb-get $device $local $command.arg; null }
             "cancel" => { verb-cancel $device $local $command.arg }
             "gc" => { verb-gc $device $local }
+            _ => { error make {msg: $"dispatch: nothing answers ($command.verb)"} }
         }
     } catch {|e| {error: $e.msg} }
 
@@ -680,9 +775,12 @@ def dispatch [device: string, original: string, local: bool]: nothing -> nothing
 
 # A shallow checkout of exactly the commit: index-pack rejects a thin pack, the object walk proves the tree is whole.
 def checkout [dir: path, commit: string, shallow: list<string>]: nothing -> path {
+    assert ($commit =~ $COMMIT) $"checkout: ($commit) is no full commit id"
+    assert ($shallow | all { $in =~ $COMMIT }) $"checkout: ($shallow) are no full commit ids"
     let src = $dir | path join $SOURCE_DIR
     let pack = $dir | path join $PACK_FILE
     let git = {GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0"}
+    assert not ($src | path exists) $"checkout: ($src) holds a checkout already"
 
     with-env $git {
         ^git init --quiet $src
@@ -711,12 +809,15 @@ def stamp-dir []: nothing -> path { jobs-dir | path dirname | path join images }
 
 # Marks the image used now, for images-gc; the worker never removes an image it has no stamp of.
 def image-stamp [hex: string]: nothing -> nothing {
+    assert ($hex =~ $SHA256_HEX) $"image-stamp: images-gc would hand podman ($hex)"
     mkdir (stamp-dir)
     "" | save --force (stamp-dir | path join $hex)
 }
 
 # Loads the streamed archive's one image, config hashed before podman sees it, checked by id; a mismatch removes it all.
 def image-load [archive: path, id: string]: nothing -> nothing {
+    assert ($id =~ $IMAGE_ID) $"image-load: no config hashes to ($id)"
+    assert ($archive | str starts-with "/") $"image-load: ($archive) depends on the working directory"
     let manifest = try { ^tar --extract --to-stdout --file $archive -- manifest.json | from json } catch {
         fail "the image is no docker-archive (no manifest.json)"
     }
@@ -726,9 +827,9 @@ def image-load [archive: path, id: string]: nothing -> nothing {
     if not (is-string $config) or not ($config =~ $ARCHIVE_CONFIG) { fail "the image archive's config member is malformed" }
     let digest = ^tar --extract --to-stdout --file $archive -- $config | ^sha256sum | split row " " | first
     if $"sha256:($digest)" != $id { fail $"the streamed image is sha256:($digest), not the pinned ($id)" }
+    let hex = image-hex $id
     let loaded = do { ^podman load --quiet --input $archive } | complete
     rm --force $archive
-    let hex = image-hex $id
 
     if $loaded.exit_code != 0 or not (image-exists $hex) {
         let names = $loaded.stdout | parse --regex '(?m)^Loaded image(?:\(s\))?: (?<ref>\S+)$' | get ref
@@ -743,6 +844,7 @@ def image-load [archive: path, id: string]: nothing -> nothing {
 
 # The id the job runs by: a pinned id as it is (a localhost name never resolved), a registry digest pulled if absent.
 def image-resolve [ref: string]: nothing -> string {
+    assert ($ref =~ $IMAGE_ID or $ref =~ $OCI_IMAGE) $"image-resolve: ($ref) is not pinned by a digest"
     let pin = image-pin $ref
 
     if $pin != null {
@@ -755,6 +857,7 @@ def image-resolve [ref: string]: nothing -> string {
 }
 
 def images-gc []: nothing -> list<string> {
+    assert ($IMAGE_UNUSED > $GC_AGE) $"images-gc: an image goes after ($IMAGE_UNUSED), before the jobs that name it"
     let dir = stamp-dir
     if not ($dir | path exists) { return [] }
     let cutoff = (date now) - $IMAGE_UNUSED
@@ -767,10 +870,13 @@ def images-gc []: nothing -> list<string> {
 }
 
 def cache-root []: nothing -> path {
-    $env.XDG_CACHE_HOME? | default ($nu.home-dir | path join .cache) | path join offload
+    let cache = $env.XDG_CACHE_HOME? | default ($nu.home-dir | path join .cache)
+    assert ($cache | str starts-with "/") $"cache-root: XDG_CACHE_HOME is ($cache), no absolute path"
+    $cache | path join offload
 }
 
 def tree-bytes [path: path]: nothing -> int {
+    assert ($path | str starts-with "/") $"tree-bytes: ($path) depends on the working directory"
     let got = do { ^podman unshare du --summarize --bytes -- $path } | complete
     if $got.exit_code != 0 { return 0 }
     $got.stdout | split row "\t" | first | into int
@@ -780,7 +886,7 @@ def cache-entries []: nothing -> list<record> {
     let root = cache-root
     if not ($root | path exists) { return [] }
 
-    ls $root | where type == dir and ($it.name | path basename) =~ '^[0-9a-f]{64}$' | each {|d|
+    ls $root | where type == dir and ($it.name | path basename) =~ $SHA256_HEX | each {|d|
         let used = try { ls ($d.name | path join $CACHE_USED) | get 0.modified } catch { $d.modified }
         {key: ($d.name | path basename), bytes: (tree-bytes $d.name), used: $used}
     }
@@ -788,6 +894,9 @@ def cache-entries []: nothing -> list<record> {
 
 # Evicts least recently used entries until the rest and incoming bytes fit CACHE_TOTAL_MAX; the evicted keys.
 def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
+    assert ($CACHE_KEY_MAX <= $CACHE_TOTAL_MAX) $"cache-trim: an entry of ($CACHE_KEY_MAX) bytes never fits"
+    assert ($incoming <= $CACHE_KEY_MAX) $"cache-trim: ($incoming) bytes are over one entry's cap"
+    assert ($keep == null or $keep =~ $SHA256_HEX) $"cache-trim: no entry is named ($keep)"
     let root = cache-root
 
     # a save cut off midway leaves its hidden staging dir
@@ -797,6 +906,7 @@ def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
     }
 
     let evict = cache-evict (cache-entries) $CACHE_TOTAL_MAX $incoming $keep
+    assert ($keep not-in $evict) $"cache-trim: the entry ($keep) is about to be replaced, not evicted"
     for key in $evict { unshare-rm (cache-root | path join $key) | ignore }
 
     $evict
@@ -804,6 +914,7 @@ def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
 
 # Whether any symlink under path resolves outside root: a cached path never carries one out of the checkout.
 def links-escape [root: path, path: path]: nothing -> bool {
+    assert ($path | str starts-with $"($root)/") $"links-escape: ($path) is not below ($root)"
     let real = ^realpath -- $root | str trim
     let got = do { ^podman unshare find $path -type l -exec realpath --canonicalize-missing -- "{}" + } | complete
     if $got.exit_code != 0 { return true }
@@ -812,11 +923,14 @@ def links-escape [root: path, path: path]: nothing -> bool {
 
 # Only before the job runs: the job can write .git/config, whose core.fsmonitor a later git run would run on the host.
 def tracked [src: path, path: string]: nothing -> bool {
+    assert (path-inside-valid $path) $"tracked: ($path) is no path of the checkout"
     (^git --literal-pathspecs -C $src ls-files -- $path | str trim | is-not-empty)
 }
 
 # Restores the key's cached paths where nothing is yet, never through or carrying a link out of the checkout.
 def cache-restore [src: path, key: string, paths: list<string>]: nothing -> nothing {
+    assert ($key =~ $SHA256_HEX) $"cache-restore: no entry is named ($key)"
+    assert ($paths | all { path-inside-valid $in }) $"cache-restore: ($paths) leave the checkout"
     let entry = cache-root | path join $key
     if not ($entry | path exists) { return }
 
@@ -844,6 +958,8 @@ def cache-restore [src: path, key: string, paths: list<string>]: nothing -> noth
 
 # Saves the paths after an exit 0: inside the checkout, no link out, at most CACHE_KEY_MAX; older entries make room.
 def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing {
+    assert ($key =~ $SHA256_HEX) $"cache-save: no entry is named ($key)"
+    assert ($paths | all { path-inside-valid $in }) $"cache-save: ($paths) leave the checkout"
     let kept = $paths | where {|p| (inside $src $p) != null }
     if ($kept | is-empty) { return }
 
@@ -868,6 +984,7 @@ def cache-save [src: path, key: string, paths: list<string>]: nothing -> nothing
 
 # path below root after symlinks, null when it leaves root or is absent; checked in podman's user namespace
 def inside [root: path, path: string]: nothing -> any {
+    assert (path-inside-valid $path) $"inside: ($path) is no path below ($root)"
     let real = do { ^podman unshare realpath -e -- ($root | path join $path) } | complete
     if $real.exit_code != 0 { return null }
     let real = $real.stdout | str trim
@@ -888,8 +1005,12 @@ def job-error [dir: path, msg: string]: nothing -> nothing {
 }
 
 def podman-argv [job: record, src: path, image: string]: nothing -> list<string> {
+    assert ($image =~ $SHA256_HEX) $"podman-argv: ($image) is a name, the job runs by id"
+    assert not ($src | str contains ",") $"podman-argv: a comma in ($src) would end the mount's src"
+    assert (not $job.spec.network or $job.spec.kind in $NETWORK_KINDS) $"podman-argv: ($job.spec.kind) may not use the network"
     let spec = $job.spec
     let workdir = if $spec.workdir == "." { $SANDBOX } else { $SANDBOX | path join $spec.workdir }
+    assert (target-inside $SANDBOX $workdir) $"podman-argv: the workdir ($workdir) is outside the mounted checkout"
 
     [
         --runtime=crun --cgroup-manager=cgroupfs run --rm --cgroups=disabled --pull=never --log-driver=passthrough
@@ -907,6 +1028,11 @@ def "main run" [id: string]: nothing -> nothing {
     let job = open ($dir | path join $JOB_FILE)
     let started = date now
     let cache = $job.spec.cache?.paths?
+    assert equal $job.job $id "main run: the job file is another job's"
+    assert equal $job.commit $job.spec.commit "main run: the record and its spec name two commits"
+    assert equal $job.kind $job.spec.kind "main run: the record and its spec name two kinds"
+    assert (path-inside-valid $job.spec.output) $"main run: the output ($job.spec.output) leaves the checkout"
+    assert not ($dir | path join $EXIT_FILE | path exists) $"main run: ($id) ended already"
 
     let attempt = try {
         let src = checkout $dir $job.commit ($job.shallow? | default [])
@@ -980,6 +1106,12 @@ def "main start" [id: string]: nothing -> nothing {
     let dir = job-dir $id
     let spec = open ($dir | path join $JOB_FILE) | get spec
     let log = $dir | path join $LOG_FILE
+    assert ($NICE in -20..19) $"main start: systemd takes no Nice of ($NICE)"
+    assert ($spec.memoryMiB >= $MEMORY_MIN_MIB) $"main start: ($id) may use ($spec.memoryMiB) MiB, no job starts in that"
+    assert ($spec.cpus > 0) $"main start: ($id) may use ($spec.cpus) CPUs"
+    assert ($IO_WEIGHT in 1..10000) $"main start: systemd takes no IOWeight of ($IO_WEIGHT)"
+    assert ($spec.timeoutS > 0) $"main start: podman takes a timeout of ($spec.timeoutS) as none"
+    assert ($RUNTIME_MARGIN_S > 0) "main start: systemd would end the job before podman's own timeout"
 
     let props = [
         $"MemoryMax=($spec.memoryMiB)M" "MemorySwapMax=0" $"CPUQuota=($spec.cpus * 100 | math round)%"
@@ -997,9 +1129,11 @@ def "main start" [id: string]: nothing -> nothing {
 # Run by offload-enforce.path on a gate change: while the desktop is busy, cancels every running job of this manager,
 # the worker's and those offload host start ran; exit 1 when one was not marked or did not stop.
 def "main enforce" []: nothing -> nothing {
+    assert ($STOP_WAIT < $ENFORCE_TIMEOUT) $"main enforce: systemd ends the service before a stop's ($STOP_WAIT) are over"
     let reasons = gate-now
     if ($reasons | is-empty) { return }
     let ids = [...(units-active) ...(units-active $RUN_DATE_DIGITS)]
+    assert equal ($ids | uniq --repeated) [] "main enforce: a job counts as the worker's and as a run"
     if ($ids | is-empty) { return }
     let reason = $"desktop busy: ($reasons | str join '; ')"
 
@@ -1020,6 +1154,7 @@ def "main enforce" []: nothing -> nothing {
 # The forced command of a device's key: its original command is the request, nothing else of ssh's.
 def "main serve" [device: string]: nothing -> nothing {
     hide-env --ignore-errors OFFLOAD_ROOT
+    assert ($env.OFFLOAD_ROOT? == null) "main serve: a client could move the trust and gate dirs"
     dispatch $device ($env.SSH_ORIGINAL_COMMAND? | default "") false
 }
 

@@ -2,17 +2,27 @@
 # the wifi as a WIFI: qr matrix, --meta adds a meta line, --password prints only it; secrets never in argv (/proc)
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join lib shell.nu) [route-device]
 
-const FIELDS = "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk,802-11-wireless.hidden,802-11-wireless-security.wep-key0"
+# in the order main reads their lines
+const FIELDS = [
+    802-11-wireless.ssid 802-11-wireless-security.key-mgmt 802-11-wireless-security.psk 802-11-wireless.hidden
+    802-11-wireless-security.wep-key0
+]
 
 def fail [message: string] {
-    print -e $message
+    assert ($message != "") "network-qr: a failure without a reason"
+    print --stderr $message
     exit 1
 }
 
 def qr-escape []: string -> string {
-    str replace -a '\' '\\' | str replace -a ';' '\;' | str replace -a ',' '\,' | str replace -a ':' '\:' | str replace -a '"' '\"'
+    let text = $in
+    let escaped = $text | str replace -a '\' '\\' | str replace -a ';' '\;'
+        | str replace -a ',' '\,' | str replace -a ':' '\:' | str replace -a '"' '\"'
+    assert (($escaped | str length) >= ($text | str length)) "network-qr: escaping lost characters"
+    $escaped
 }
 
 def main [interface?: string, --meta, --password] {
@@ -27,13 +37,14 @@ def main [interface?: string, --meta, --password] {
     }
 
     if $interface == null { fail "No active Wi-Fi connection" }
+    assert ($interface =~ '^[^/\s]+$') $"network-qr: ($interface) is no interface name"
 
     let device = ^nmcli --get-values GENERAL.CON-UUID device show $interface
     let uuid = $device | lines | get 0?
 
     if $uuid in [null "" "--"] { fail "No active Wi-Fi connection" }
 
-    let fields = ^nmcli --show-secrets --escape no --get-values $FIELDS connection show uuid $uuid | lines
+    let fields = ^nmcli --show-secrets --escape no --get-values ($FIELDS | str join ',') connection show uuid $uuid | lines
     let ssid = $fields.0? | default ""
     let key_management = $fields.1? | default ""
     let psk = $fields.2? | default ""
@@ -53,13 +64,16 @@ def main [interface?: string, --meta, --password] {
     if $ssid == "" { fail "Could not read the Wi-Fi name" }
     if $security == "WPA" and $secret == "" { fail "Could not read the Wi-Fi password" }
 
+    assert (($security == nopass) == ($secret == "")) $"network-qr: a ($security) network and its secret disagree"
     let hidden = if ($fields.3? | default no) == "yes" { "H:true;" } else { "" }
 
     if $meta { print $"meta\t($interface)\t($security)\t($ssid)" }
-    $"WIFI:T:($security);S:($ssid | qr-escape);P:($secret | qr-escape);($hidden);"
+    let matrix = $"WIFI:T:($security);S:($ssid | qr-escape);P:($secret | qr-escape);($hidden);"
         | ^qrencode --type ASCII --margin 4 --output -
         | lines
         | each { split chars | chunks 2 | each { if "#" in $in { "1" } else { "0" } } | str join }
-        | to text
-        | print -n
+    let side = $matrix | length
+    assert ($side > 0) "network-qr: qrencode drew nothing"
+    assert ($matrix | all {|row| ($row | str length) == $side }) $"network-qr: ($side) rows, not all as wide"
+    $matrix | to text | print -n
 }

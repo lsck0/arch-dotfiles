@@ -7,6 +7,8 @@ local PREFIX = require("blink.cmp.keymap.apply").DESC_PREFIX
 local LOG = vim.fn.stdpath("log") .. "/blink-keymaps.log"
 -- the unwatched originals: heal's own removals are no culprit
 local del, set = vim.api.nvim_buf_del_keymap, vim.api.nvim_buf_set_keymap
+assert(PREFIX ~= nil, "blink_keymaps: blink no longer exports DESC_PREFIX")
+assert(PREFIX ~= "", "blink_keymaps: an empty prefix makes every map blink's")
 
 local function is_blink(map)
     return map and map.desc ~= nil and vim.startswith(map.desc, PREFIX)
@@ -14,6 +16,7 @@ end
 
 local function buffer_map(buf, lhs)
     local key = vim.keycode(lhs)
+    assert(key ~= "", "buffer_map: an empty lhs names no key")
     for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "i")) do
         if vim.keycode(map.lhs) == key then
             return map
@@ -22,6 +25,8 @@ local function buffer_map(buf, lhs)
 end
 
 local function record(what)
+    assert(what ~= "", "record: an empty entry")
+    assert(what:sub(-1) ~= "\n", "record: one blank line ends an entry, the text brings another")
     local file = io.open(LOG, "a")
     if file then
         file:write(os.date("%F %T "), what, "\n\n")
@@ -31,7 +36,10 @@ end
 
 -- Lua callers only: a Vimscript :iunmap <buffer> shows up as missing keys in heal below, without a trace.
 local function watch()
+    assert(vim.api.nvim_buf_del_keymap == del, "watch: nvim_buf_del_keymap is wrapped already")
+    assert(vim.api.nvim_buf_set_keymap == set, "watch: nvim_buf_set_keymap is wrapped already")
     local function check(buf, mode, lhs, opts, verb)
+        assert(verb == "deleted" or verb == "overwrote", "check: no such verb " .. verb)
         if mode ~= "i" and mode ~= "!" then
             return
         end
@@ -68,6 +76,8 @@ local function heal(mappings)
     if #missing == 0 or #present == 0 then
         return
     end
+    local reapply = require("blink.cmp.keymap.apply").keymap_to_current_buffer
+    assert(reapply, "heal: blink no longer exports keymap_to_current_buffer, removing its maps would be final")
     table.sort(missing)
     record(("missing %s in %s, reapplied"):format(table.concat(missing, " "), vim.api.nvim_buf_get_name(0)))
     vim.notify(
@@ -76,14 +86,19 @@ local function heal(mappings)
     )
     for _, lhs in ipairs(present) do
         pcall(del, 0, "i", lhs)
+        assert(not is_blink(buffer_map(0, lhs)), "heal: " .. lhs .. " stays blink's, which skips the buffer for it")
     end
-    require("blink.cmp.keymap.apply").keymap_to_current_buffer(mappings)
+    reapply(mappings)
+    assert(is_blink(buffer_map(0, missing[1])), "heal: " .. missing[1] .. " did not come back")
 end
 
 -- after blink.cmp's setup, so this InsertEnter runs after its own
 function M.setup()
     local config = require("blink.cmp.config")
     local mappings = require("blink.cmp.keymap").get_mappings(config.keymap, "default")
+    assert(config.keymap, "setup: blink has no keymap config")
+    assert(next(mappings) ~= nil, "setup: blink maps no insert key")
+    assert(type(config.enabled) == "function", "setup: blink's enabled is a " .. type(config.enabled))
     watch()
     vim.api.nvim_create_autocmd("InsertEnter", {
         group = vim.api.nvim_create_augroup("blink_keymaps", {}),

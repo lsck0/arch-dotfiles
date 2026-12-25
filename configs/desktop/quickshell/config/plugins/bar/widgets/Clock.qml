@@ -26,9 +26,11 @@ BarWidget {
   property bool calendarHeld: false
 
   function calendarHold(wanted) {
+    console.assert(typeof wanted === "boolean", "calendarHold: wanted is no boolean but", wanted)
     if (wanted === calendarHeld) return
     calendarHeld = wanted
     CalendarState.viewers += wanted ? 1 : -1
+    console.assert(CalendarState.viewers >= 0, "calendarHold: let go more often than held", CalendarState.viewers)
   }
 
   Component.onDestruction: calendarHold(false)
@@ -51,7 +53,9 @@ BarWidget {
 
   // one unit, rounded up so a timer never reads 0m before it fires: 45s 12m 1h
   function shortLeft(seconds) {
+    console.assert(typeof seconds === "number", "shortLeft: takes seconds, not", seconds)
     var s = Math.max(0, Math.ceil(seconds))
+    console.assert(!(s < 0), "shortLeft: time left below none", seconds)
     return s < 60 ? s + "s" : s < 3600 ? Math.ceil(s / 60) + "m" : Math.floor(s / 3600) + "h"
   }
 
@@ -119,6 +123,7 @@ BarWidget {
     var leading = (firstOfMonth.getDay() - root.firstWeekday + 7) % 7
     var today = root.now
 
+    console.assert(leading < 7, "calendarWeeks: the first week starts with an empty one", leading)
     var cells = []
     for (let i = 0; i < leading; i++) cells.push(null)
 
@@ -135,13 +140,17 @@ BarWidget {
 
     while (cells.length % 7 !== 0) cells.push(null)
 
+    console.assert(cells.length % 7 === 0, "calendarWeeks: the last week is short", cells.length)
     var weeks = []
     for (let w = 0; w < cells.length; w += 7) weeks.push(cells.slice(w, w + 7))
 
+    console.assert(weeks.length <= 6, "calendarWeeks: a month of more than six weeks", weeks.length)
     return weeks
   }
 
   function timeInZone(spans) {
+    console.assert(!spans || Util.isList(spans), "timeInZone: takes a zone's offset spans, not", spans)
+    console.assert(!isNaN(root.travelledNow), "timeInZone: no time to convert", root.travelledNow)
     var travelled = root.travelledNow
     var list = spans || []
     if (list.length === 0) return "--"
@@ -169,6 +178,8 @@ BarWidget {
   function minuteTick() {
     root.now = new Date()
     minuteTimer.interval = root.msPerMinute - (Date.now() % root.msPerMinute) + 50
+    console.assert(minuteTimer.interval > 0, "minuteTick: ticks without a pause", minuteTimer.interval)
+    console.assert(minuteTimer.interval <= root.msPerMinute + 50, "minuteTick: skips a minute", minuteTimer.interval)
     minuteTimer.restart()
   }
 
@@ -182,15 +193,27 @@ BarWidget {
 
   Connections {
     target: Power
-    function onLogindSignaled() { root.minuteTick() }
+    function onLogindSignaled() {
+      root.minuteTick()
+      console.assert(Math.abs(Date.now() - root.now) < root.msPerMinute,
+        "onLogindSignaled: shows the time before the sleep", root.now)
+      console.assert(minuteTimer.running, "onLogindSignaled: the clock stands still")
+    }
   }
 
   Connections {
     target: CalendarState
-    function onTimezoneChanged() { root.minuteTick() }
+    function onTimezoneChanged() {
+      root.minuteTick()
+      console.assert(root.now.getTimezoneOffset() === new Date().getTimezoneOffset(),
+        "onTimezoneChanged: shows the old zone", root.now)
+      console.assert(minuteTimer.running, "onTimezoneChanged: the clock stands still")
+    }
   }
 
   function monthStep(delta) {
+    console.assert(Number.isInteger(delta), "monthStep: no number of months", delta)
+    console.assert(delta !== 0, "monthStep: a step to the same month")
     root.monthOffset += delta
     root.pickedDay = ""
   }
@@ -199,6 +222,9 @@ BarWidget {
     root.monthOffset = 0
     root.pickedDay = ""
     root.travelHours = 0
+    console.assert(root.shownMonth.getMonth() === root.travelledNow.getMonth(),
+      "backToToday: shows another month", root.shownMonth)
+    console.assert(root.atToday, "backToToday: stays on another day", root.pickedDay)
   }
 
   Row {
@@ -395,7 +421,11 @@ BarWidget {
                     : selected ? Colors.textOnFill(Colors.accent, selectedFill)
                     : modelData.isToday ? Colors.accentText : Colors.menu.text
 
-                  function pick() { root.pickedDay = root.pickedDay === modelData.key ? "" : modelData.key }
+                  function pick() {
+                    console.assert(!!modelData, "pick: a cell outside the month")
+                    console.assert(dayCell.pickable, "pick: a day without events", modelData)
+                    root.pickedDay = root.pickedDay === modelData.key ? "" : modelData.key
+                  }
 
                   width: calGrid.width / 7
                   height: Style.space(24)

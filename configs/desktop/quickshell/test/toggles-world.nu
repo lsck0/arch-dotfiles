@@ -5,6 +5,7 @@
 # group of cases gets a world of its own and they run side by side; each step checks the toggle's `get --json`, the
 # world and the toasts.
 
+use std/assert
 use ../../../core/wallust/scripts/palette.nu [opacity-boost]
 # nu's mkdir sets the umask to 0 and back: the worlds are built side by side, so their dirs come from ^mkdir
 use ../../../../scripts/lib/state.nu [dir-create]
@@ -111,7 +112,8 @@ esac'
     bluetoothctl: '
 case "$*" in
   show) p=$(cat $W/bt-power); grep -qx "bluetooth blocked" $W/rfkill && p=no; printf "Controller 00:00:00:00:00:01\n\tPowered: %s\n" "$p" ;;
-  "power on") if grep -qx "bluetooth blocked" $W/rfkill; then echo "Failed to set power on: org.bluez.Error.Blocked"; exit 1; fi; echo yes > $W/bt-power ;;
+  "power on") if grep -qx "bluetooth blocked" $W/rfkill; then echo "Failed to set power on: org.bluez.Error.Blocked"; exit 1; fi
+    echo yes > $W/bt-power ;;
   "power off") echo no > $W/bt-power ;;
 esac'
     quickshell: '
@@ -139,7 +141,10 @@ if [ "$1" = -nG ]; then echo "$(/usr/bin/id -un) wheel"; else exec /usr/bin/id "
 case "$*" in
   "get nightlight") cat $W/nightlight 2>/dev/null || echo off ;;
   "set nightlight "*) echo $3 > $W/nightlight ;;
-  status) printf "{\"preset\":\"%s\",\"default\":\"warm-contrast\",\"presets\":[{\"name\":\"off\",\"label\":\"Off\"},{\"name\":\"warm-contrast\",\"label\":\"Warm contrast\"},{\"name\":\"grayscale\",\"label\":\"Grayscale\"}]}\n" "$(cat $W/preset)" ;;
+  status)
+    presets="{\"name\":\"off\",\"label\":\"Off\"},{\"name\":\"warm-contrast\",\"label\":\"Warm contrast\"}"
+    presets="$presets,{\"name\":\"grayscale\",\"label\":\"Grayscale\"}"
+    printf "{\"preset\":\"%s\",\"default\":\"warm-contrast\",\"presets\":[%s]}\n" "$(cat $W/preset)" "$presets" ;;
   "set preset "*) echo $3 > $W/preset ;;
 esac'
 }
@@ -167,9 +172,15 @@ const TIMEOUT_STUB = '
 case "$*" in *"power off") shift; set -- 0.2 "$@" ;; esac
 exec /usr/bin/timeout "$@"'
 
-def world [w: path, ...parts: string]: nothing -> path { $w | path join world ...$parts }
+def world [w: path, ...parts: string]: nothing -> path {
+    assert ($w | str starts-with "/") $"world: ($w) is relative, the stubs run in another directory"
+    $w | path join world ...$parts
+}
 
-def put [w: path, file: string, text: string]: nothing -> nothing { $text | save --force (world $w $file) }
+def put [w: path, file: string, text: string]: nothing -> nothing {
+    assert (world $w $file | path exists) $"put: world-init made no ($file), no stub reads it"
+    $text | save --force (world $w $file)
+}
 
 def peek [w: path, file: string]: nothing -> string {
     let f = world $w $file
@@ -179,12 +190,18 @@ def peek [w: path, file: string]: nothing -> string {
 def runtime [w: path]: nothing -> path { $w | path join run user (^id -u | str trim) }
 
 def stub-write [path: path, body: string]: nothing -> nothing {
+    assert ($path | path dirname | path exists) $"stub-write: no bin dir for ($path)"
+    assert (not ($body | str trim | str starts-with "#!")) $"stub-write: ($path) runs under sh, its own shebang is a comment"
     $"#!/bin/sh\n($STUB_COMMON)($body)\n" | save --force $path
-    chmod +x $path
+    ^chmod +x $path
 }
 
 # A machine on its home-less wired link: networking on, wifi and bluetooth radios unblocked, the default firewall.
 export def world-init [w: path]: nothing -> nothing {
+    assert (($w | path type) == dir) $"world-init: no dir ($w)"
+    let helper = open --raw $HELPER
+    assert ($helper | str contains "@APPROVAL_DIR@") "world-init: the helper would keep its approvals outside the world"
+    assert ($helper | str contains "@APPROVAL_MINUTES@") "world-init: the helper takes its minutes from elsewhere"
     let files = {
         home/.config/dotfiles/profile.nuon: "{capabilities: [secrets]}"
         etc-dotfiles/platform: "luca-pc\n"
@@ -205,7 +222,7 @@ export def world-init [w: path]: nothing -> nothing {
         world/bt-power: yes
         world/option.nuon: "[]"
         dot.nu: $DOT_STUB
-        toggle-root.nu: (open --raw $HELPER | str replace "@APPROVAL_DIR@" "/run/toggle-auth" | str replace "@APPROVAL_MINUTES@" "5")
+        toggle-root.nu: ($helper | str replace "@APPROVAL_DIR@" "/run/toggle-auth" | str replace "@APPROVAL_MINUTES@" "5")
     }
 
     for f in ($files | transpose path text) {
@@ -225,6 +242,9 @@ export def world-init [w: path]: nothing -> nothing {
 # Runs argv in the sandbox: the home hidden, the repo read-only with dot.nu and color-grading.py stubbed and the
 # secrets swapped for the world's (empty: locked), the fakes over /run and /sys, no network, a clean environment.
 def --wrapped sb [w: path, ...argv: string]: nothing -> record {
+    assert ($argv | is-not-empty) "sb: nothing to run"
+    assert (not ($w | str starts-with $"($nu.home-dir)/")) $"sb: the sandbox hides the home, and ($w) with it"
+    assert ($w | path join dot.nu | path exists) $"sb: no stub for dot.nu in ($w), the real one would run"
     let home = $w | path join home
     (^bwrap --dev-bind / / --tmpfs $nu.home-dir --ro-bind $REPO $REPO
         --ro-bind ($w | path join dot.nu) $DOT --ro-bind ($w | path join bin color-grading) $GRADING
@@ -242,6 +262,7 @@ def --wrapped sb [w: path, ...argv: string]: nothing -> record {
 }
 
 export def --wrapped toggle [w: path, name: string, ...args: string]: nothing -> record {
+    assert ($TOGGLES | path join $"toggle-($name).nu" | path exists) $"toggle: no toggle-($name).nu"
     sb $w ($TOGGLES | path join $"toggle-($name).nu") ...$args
 }
 
@@ -252,6 +273,7 @@ def rec [w: path, name: string]: nothing -> record {
 
 # A soft check: the mismatch is recorded with both sides and the run goes on.
 def expect [w: path, what: string, got: any, want: any]: nothing -> nothing {
+    assert ($what != "") "expect: a mismatch without a name"
     if $got != $want {
         $"($what): got ($got | to nuon), want ($want | to nuon)\n" | save --append ($w | path join failures)
     }
@@ -273,10 +295,17 @@ def take [w: path, file: string]: nothing -> list<string> {
 }
 
 def inject [w: path, command: string, pattern: string, code: string, message: string = ""]: nothing -> nothing {
+    assert ($"($pattern)($message)" !~ '[\t\n]') $"inject: the stub splits its file at tabs and lines: ($pattern | to nuon)"
+    assert ($code =~ '^(hang|[1-9]\d*)$') $"inject: ($code) is no failure"
+    # color-grading.py is its stub mounted over the script
+    assert ($w | path join bin ($command | path parse).stem | path exists) $"inject: ($command) is no stub, it would not fail"
     $"($pattern)\t($code)\t($message)\n" | save --force (world $w fail $command)
 }
 
-def heal [w: path, command: string]: nothing -> nothing { rm --force (world $w fail $command) }
+def heal [w: path, command: string]: nothing -> nothing {
+    assert (world $w fail $command | path exists) $"heal: ($command) was not broken"
+    rm --force (world $w fail $command)
+}
 
 # The toggle run while command's calls matching pattern fail with code and message, healed after: its exit code and
 # the toasts it left.
@@ -296,9 +325,12 @@ def reboot [w: path]: nothing -> nothing {
     rm --force --recursive (world $w units user)
     dir-create (world $w units user)
     rm --force (world $w units system tor-router.service)
+    assert (ls (runtime $w) | is-empty) $"reboot: (runtime $w) kept something"
+    assert (not ($w | path join net wg0 | path exists)) "reboot: wg0 is still up"
 }
 
 def unit-up [w: path, unit: string, --user]: nothing -> bool {
+    assert ($unit =~ '\.(service|socket)$') $"unit-up: the stubs name a unit in full, ($unit) is never up"
     world $w units (if $user { "user" } else { "system" }) $unit | path exists
 }
 
@@ -325,12 +357,14 @@ def lock-hold [w: path, name: string]: nothing -> int {
     # the sleep dies with its flock, so a kill of the job touches no other run's holder
     let holder = job spawn { ^flock --close $lock setpriv --pdeathsig KILL sleep 29.25 }
     lock-taken $lock
+    assert ($holder in (job list).id) $"lock-hold: ($lock) is held by someone else"
     $holder
 }
 
 # Presses toggle-<name>.nu `presses` times while a flip in flight holds its flock, each press after the one before
 # stored its wish; returns once the flip is done and every press with it.
 def burst [w: path, name: string, presses: int, ...args: string]: nothing -> nothing {
+    assert ($presses > 1) $"burst: ($presses) presses never meet"
     let want = runtime $w | path join toggles $"toggle-($name).nu.want"
     let wish = {|| if ($want | path exists) { open --raw $want } else { "" } }
     let done = $w | path join $"burst-($name)"
@@ -350,9 +384,9 @@ def burst [w: path, name: string, presses: int, ...args: string]: nothing -> not
 def route-cases [w: path]: nothing -> nothing {
     expect $w "route starts direct" (rec $w route | select state on available) {state: direct, on: false, available: true}
     # wg0 up before offline: offline takes it down and leaving brings it back
-    toggle $w vpn on | ignore
+    assert equal (toggle $w vpn on).exit_code 0 "route-cases: vpn on"
     expect $w "vpn on" (rec $w vpn).state on
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tHomelab VPN\tTurned on"] "route-cases: vpn on"
     take $w events | ignore
 
     switched $w offline route set offline
@@ -372,33 +406,36 @@ def route-cases [w: path]: nothing -> nothing {
     expect $w "offline survives a reboot" (rec $w route).state offline
     expect $w "offline record survives a reboot" (state-file $w offline-rfkill | path exists) true
 
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tBluetooth\tTurned on"] "route-cases: only bluetooth switched while offline"
     switched $w direct route set direct
     expect $w "radios restored" (peek $w rfkill) "wlan unblocked\nbluetooth unblocked"
     expect $w "networking on" (peek $w networking) enabled
     expect $w "wg0 back" ($w | path join net wg0 | path exists) true
     expect $w "records gone" ([offline-rfkill offline-vpn] | each { state-file $w $in | path exists }) [false false]
     expect $w "direct toast" (take $w toasts) ["normal\tRoute\tDirect"]
-    toggle $w vpn off | ignore
+    assert equal (toggle $w vpn off).exit_code 0 "route-cases: vpn off"
 
     # networking turned on outside the switch: the record still lifts its blocks on the next switch
-    toggle $w route set offline | ignore
+    assert equal (toggle $w route set offline).exit_code 0 "route-cases: route set offline"
     put $w networking enabled
     expect $w "networking on outside: not offline" (rec $w route).state direct
-    toggle $w route set tor | ignore
+    assert equal (toggle $w route set tor).exit_code 0 "route-cases: route set tor"
     expect $w "outside on: record lifted" (peek $w rfkill) "wlan unblocked\nbluetooth unblocked"
     expect $w "outside on: record gone" (state-file $w offline-rfkill | path exists) false
-    toggle $w route set direct | ignore
+    assert equal (toggle $w route set direct).exit_code 0 "route-cases: route set direct"
     # the same, picking the route already shown
-    toggle $w route set offline | ignore
+    assert equal (toggle $w route set offline).exit_code 0 "route-cases: route set offline"
     put $w networking enabled
-    toggle $w route set direct | ignore
+    assert equal (toggle $w route set direct).exit_code 0 "route-cases: route set direct"
     expect $w "outside on, same route: record lifted" (peek $w rfkill) "wlan unblocked\nbluetooth unblocked"
     expect $w "outside on, same route: record gone" (state-file $w offline-rfkill | path exists) false
 
     # tor: the helper starts it unmarked; a dispatcher's marker is dropped
     touch ($w | path join run persona-tor)
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tHomelab VPN\tTurned off" "normal\tRoute\tOffline" "normal\tRoute\tTor" "normal\tRoute\tDirect"
+        "normal\tRoute\tOffline" "normal\tRoute\tDirect"
+    ] "route-cases: networking turned on outside"
     switched $w tor route set tor
     expect $w "tor unit" (unit-up $w tor-router.service) true
     expect $w "tor marker dropped" ($w | path join run persona-tor | path exists) false
@@ -412,20 +449,23 @@ def route-cases [w: path]: nothing -> nothing {
     touch (world $w units system portmaster.service)
 
     # a dispatcher's tor (marked) stays for the dispatcher to stop
-    toggle $w route set tor | ignore
+    assert equal (toggle $w route set tor).exit_code 0 "route-cases: route set tor"
     touch ($w | path join run persona-tor)
-    toggle $w route set proton | ignore
+    assert equal (toggle $w route set proton).exit_code 0 "route-cases: route set proton"
     expect $w "dispatcher tor kept" (unit-up $w tor-router.service) true
-    toggle $w route set direct | ignore
+    assert equal (toggle $w route set direct).exit_code 0 "route-cases: route set direct"
     expect $w "direct stops tor" (unit-up $w tor-router.service) false
     touch (world $w units system portmaster.service)
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tRoute\tDirect" "normal\tRoute\tTor" "normal\tRoute\tProtonVPN" "normal\tRoute\tDirect"
+    ] "route-cases: a dispatcher's tor"
 }
 
 def route-failure-cases [w: path]: nothing -> nothing {
     # failures roll back to the state before and say so
     let r = failing $w protonvpn '^connect' 1 "Connection failed: no server" route set proton
-    expect $w "proton failure" [$r.0 ($r.1 | last | str starts-with "critical\tRoute\tSwitch to ProtonVPN failed, now Direct: connect failed")] [1 true]
+    let toast = "critical\tRoute\tSwitch to ProtonVPN failed, now Direct: connect failed"
+    expect $w "proton failure" [$r.0 ($r.1 | last | str starts-with $toast)] [1 true]
     expect $w "proton failure: route stays" (rec $w route).state direct
     touch (world $w units system portmaster.service)
     let r = failing $w protonvpn '^config set kill-switch' 1 "settings.json is read-only" route set proton
@@ -451,16 +491,19 @@ def route-failure-cases [w: path]: nothing -> nothing {
     expect $w "same route" [$r.exit_code (take $w events | last) (take $w toasts)] [0 toggle-route.nu ["normal\tRoute\tDirect"]]
 
     expect $w "toggle never cycles into offline" (["direct" "proton" "tor"] | each {|from|
-        toggle $w route set $from | ignore
-        toggle $w route toggle | ignore
+        assert equal (toggle $w route set $from).exit_code 0 $"route-failure-cases: route set ($from)"
+        assert equal (toggle $w route toggle).exit_code 0 "route-failure-cases: route toggle"
         let to = (rec $w route).state
         if $to == offline { toggle $w route set direct | ignore }
         $to
     }) [proton tor direct]
-    toggle $w route set direct | ignore
+    assert equal (toggle $w route set direct).exit_code 0 "route-failure-cases: route set direct"
     # no persona dispatcher here to restore it
     touch (world $w units system portmaster.service)
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tRoute\tDirect" "normal\tRoute\tProtonVPN" "normal\tRoute\tProtonVPN" "normal\tRoute\tTor"
+        "normal\tRoute\tTor" "normal\tRoute\tDirect" "normal\tRoute\tDirect"
+    ] "route-failure-cases: one toast a press"
 }
 
 def focus-cases [w: path]: nothing -> nothing {
@@ -486,40 +529,43 @@ def focus-cases [w: path]: nothing -> nothing {
     expect $w "reapply after off does nothing" [(toggle $w focus reapply).exit_code (rec $w keep-awake).state] [0 off]
 
     # a part on before focus stays on after it, and reapply leaves it to its owner
-    toggle $w keep-awake on | ignore
-    toggle $w focus on | ignore
+    assert equal (toggle $w keep-awake on).exit_code 0 "focus-cases: keep-awake on"
+    assert equal (toggle $w focus on).exit_code 0 "focus-cases: focus on"
     reboot $w
-    toggle $w focus reapply | ignore
+    assert equal (toggle $w focus reapply).exit_code 0 "focus-cases: focus reapply"
     expect $w "own keep-awake not reapplied" (rec $w keep-awake).state off
-    toggle $w focus off | ignore
+    assert equal (toggle $w focus off).exit_code 0 "focus-cases: focus off"
 }
 
 def focus-stuck-cases [w: path]: nothing -> nothing {
     # a part that cannot be turned off keeps focus on and its record for the next try
-    toggle $w focus on | ignore
+    assert equal (toggle $w focus on).exit_code 0 "focus-stuck-cases: focus on"
     let r = failing $w color-grading.py '^set nightlight off' 1 "hyprsunset: no socket" focus off
     expect $w "stuck part" [$r.0 ($r.1 | last | str starts-with "critical\tFocus mode\tSwitch to off failed")] [1 true]
     expect $w "stuck part keeps focus on" (rec $w focus).state on
-    toggle $w focus off | ignore
+    assert equal (toggle $w focus off).exit_code 0 "focus-stuck-cases: focus off"
     expect $w "retry clears focus" (rec $w focus).state off
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tFocus mode\tTurned off"] "focus-stuck-cases: the retry"
 }
 
 def focus-busy-cases [w: path]: nothing -> nothing {
     # a part busy with its own flip exits 0 unchanged: on goes without it, off keeps focus and the record
     let holder = lock-hold $w nightlight
-    toggle $w focus on | ignore
+    assert equal (toggle $w focus on).exit_code 0 "focus-busy-cases: focus on"
     job kill $holder
     expect $w "busy part: on without it" [(rec $w nightlight).state (take $w toasts)] [off ["normal\tFocus mode\tTurned on, without nightlight"]]
-    toggle $w focus off | ignore
-    toggle $w focus on | ignore
+    assert equal (toggle $w focus off).exit_code 0 "focus-busy-cases: focus off"
+    assert equal (toggle $w focus on).exit_code 0 "focus-busy-cases: focus on"
     let holder = lock-hold $w nightlight
     let r = toggle $w focus off
     job kill $holder
     expect $w "busy part: off refused" [$r.exit_code (rec $w focus).state (state-file $w focus-previous | path exists)] [1 on true]
-    toggle $w focus off | ignore
+    assert equal (toggle $w focus off).exit_code 0 "focus-busy-cases: focus off"
     expect $w "busy part: retry clears focus" [(rec $w focus).state (rec $w nightlight).state] [off off]
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tFocus mode\tTurned off" "normal\tFocus mode\tTurned on"
+        "critical\tFocus mode\tSwitch to off failed: focus mode: still on: nightlight" "normal\tFocus mode\tTurned off"
+    ] "focus-busy-cases: the refusal, then the retry"
 }
 
 def powermode-cases [w: path]: nothing -> nothing {
@@ -529,16 +575,18 @@ def powermode-cases [w: path]: nothing -> nothing {
     expect $w "balanced from tlp" (rec $w powermode | select state on) {state: balanced, on: true}
     expect $w "balanced toast" (take $w toasts) ["normal\tPower mode\tBalanced"]
     # the bar's selector names auto as a value of its own, never empty
-    toggle $w powermode set performance | ignore
+    assert equal (toggle $w powermode set performance).exit_code 0 "powermode-cases: powermode set performance"
     expect $w "performance" ((toggle $w powermode get).stdout | str trim) performance
     # tlp restarted (its service, a resume): its record is gone and so is the forced mode
     rm ($w | path join run tlp manual_mode)
     expect $w "tlp restart is auto" (rec $w powermode).state auto
-    toggle $w powermode set power-saver | ignore
+    assert equal (toggle $w powermode set power-saver).exit_code 0 "powermode-cases: powermode set power-saver"
     expect $w "power-saver" (rec $w powermode).state power-saver
     expect $w "saver flag" (open --raw (runtime $w | path join toggles powersaver) | str trim) on
     expect $w "saver reloads the bar" ((peek $w shell-calls) | str contains "shell reloadPowerMode") true
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tPower mode\tPerformance" "normal\tPower mode\tPower saver"
+    ] "powermode-cases: performance, then the saver"
 
     let r = failing $w tlp '^performance' 1 "Error: tlp is disabled" powermode set performance
     expect $w "tlp failure" $r [1 ["critical\tPower mode\tSwitch to Performance failed, now Power saver: Error: tlp is disabled"]]
@@ -548,15 +596,22 @@ def powermode-cases [w: path]: nothing -> nothing {
     inject $w hyprctl '^reload' 1 "no hyprland"
     let r = sb $w env HYPRLAND_INSTANCE_SIGNATURE=test ($TOGGLES | path join toggle-powermode.nu) set auto
     heal $w hyprctl
-    expect $w "auto: failed reload logged" [$r.exit_code ($r.stderr | str contains "power saver off: hyprland reload failed: hyprctl reload: no hyprland")] [0 true]
+    let logged = "power saver off: hyprland reload failed: hyprctl reload: no hyprland"
+    expect $w "auto: failed reload logged" [$r.exit_code ($r.stderr | str contains $logged)] [0 true]
     expect $w "auto clears tlp's record" [($w | path join run tlp manual_mode | path exists) (rec $w powermode).state] [false auto]
     expect $w "auto: saver off" (open --raw (runtime $w | path join toggles powersaver) | str trim) off
-    toggle $w powermode set balanced | ignore
+    assert equal (toggle $w powermode set balanced).exit_code 0 "powermode-cases: powermode set balanced"
     reboot $w
     expect $w "reboot is auto" (rec $w powermode).state auto
-    expect $w "toggle cycles from auto" ([1 2 3 4] | each { toggle $w powermode toggle | ignore; (rec $w powermode).state }) [balanced performance power-saver auto]
+    expect $w "toggle cycles from auto" ([1 2 3 4] | each {
+        assert equal (toggle $w powermode toggle).exit_code 0 "powermode-cases: powermode toggle"
+        (rec $w powermode).state
+    }) [balanced performance power-saver auto]
     expect $w "unknown mode exits 2" (toggle $w powermode set turbo).exit_code 2
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tPower mode\tAuto" "normal\tPower mode\tBalanced" "normal\tPower mode\tBalanced"
+        "normal\tPower mode\tPerformance" "normal\tPower mode\tPower saver" "normal\tPower mode\tAuto"
+    ] "powermode-cases: a whole cycle"
 }
 
 # A notebook held at an 80% charge stop: a full charge lifts it until off or a reboot, which tlp undoes at boot.
@@ -568,13 +623,13 @@ def charge-cases [w: path]: nothing -> nothing {
     expect $w "charge on toast" (take $w toasts) ["normal\tFull charge once\tTurned on"]
     switched $w off charge toggle
     expect $w "charge restores the stop" (open --raw $stop | str trim) "80"
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tFull charge once\tTurned off"] "charge-cases: the stop restored"
 
-    toggle $w charge on | ignore
+    assert equal (toggle $w charge on).exit_code 0 "charge-cases: charge on"
     reboot $w
     "80\n" | save --force $stop
     expect $w "reboot holds it again" (rec $w charge).state off
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tFull charge once\tTurned on"] "charge-cases: the reboot itself is quiet"
 
     let r = failing $w tlp '^fullcharge' 1 "Error: no battery" charge on
     expect $w "charge failure" $r [1 ["critical\tFull charge once\tSwitch to on failed: Error: no battery"]]
@@ -585,7 +640,11 @@ def charge-cases [w: path]: nothing -> nothing {
 }
 
 def glass-cases [w: path]: nothing -> nothing {
-    let overlays = {|| [ghostty-glass.conf kitty-glass.conf] | each {|f| state-file $w $f | if ($in | path exists) { open --raw $in | str trim } else { "" } } }
+    let overlays = {||
+        [ghostty-glass.conf kitty-glass.conf] | each {|f|
+            state-file $w $f | if ($in | path exists) { open --raw $in | str trim } else { "" }
+        }
+    }
     expect $w "glass starts glass" (rec $w glass | select state on) {state: glass, on: false}
 
     switched $w solid glass set solid
@@ -601,7 +660,7 @@ def glass-cases [w: path]: nothing -> nothing {
     switched $w glass glass toggle
     expect $w "glass drops the overlays" (do $overlays) ["" ""]
     expect $w "glass gives the browsers back their glass" (do $browser_boost) 0.0
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tGlass\tGlass"] "glass-cases: back to glass"
 
     # power saver's one blur pass lifts the glass a theme verb wrote; a terminal without one keeps its own
     dir-create ($w | path join home .config dotfiles)
@@ -613,7 +672,7 @@ def glass-cases [w: path]: nothing -> nothing {
     expect $w "saver sync is quiet" (take $w toasts) []
     # a theme or glass_opacity change rewrites the style, whose --then sync lifts the new opacity, not the old one
     "background-opacity = 0.7\n" | save --force ($w | path join home .config dotfiles ghostty-style.conf)
-    toggle $w glass sync | ignore
+    assert equal (toggle $w glass sync).exit_code 0 "glass-cases: glass sync"
     expect $w "a new style moves the lift" (do $overlays) ["background-opacity = 0.8" ""]
     # the saver flag is volatile, the lift is not: the shell's powermode sync after a reboot drops it, no flip needed
     reboot $w
@@ -622,12 +681,12 @@ def glass-cases [w: path]: nothing -> nothing {
     expect $w "unknown glass mode exits 2" (toggle $w glass set frosted).exit_code 2
 
     # presses while a flip runs wait for it and step from the last one's wish: five from glass end solid, one apply
-    take $w toasts | ignore
+    assert (take $w toasts | is-empty) "glass-cases: a sync or a refused mode left a toast"
     burst $w glass 5 toggle
     expect $w "burst ends where its last press aimed" (rec $w glass).state solid
     expect $w "burst applies once" (take $w toasts) ["normal\tGlass\tSolid"]
-    toggle $w glass set glass | ignore
-    take $w toasts | ignore
+    assert equal (toggle $w glass set glass).exit_code 0 "glass-cases: glass set glass"
+    assert equal (take $w toasts) ["normal\tGlass\tGlass"] "glass-cases: after the burst"
 }
 
 # color grading cycles off, warm contrast, grayscale: a burst of four from off ends on warm contrast, set once
@@ -635,10 +694,11 @@ def grading-cases [w: path]: nothing -> nothing {
     take $w calls | ignore
     burst $w color-grading 4 toggle
     expect $w "grading burst ends where its last press aimed" (peek $w preset) warm-contrast
-    expect $w "grading burst sets once" (take $w calls | where $it starts-with "color-grading.py set preset") ["color-grading.py set preset warm-contrast"]
+    let sets = take $w calls | where $it starts-with "color-grading.py set preset"
+    expect $w "grading burst sets once" $sets ["color-grading.py set preset warm-contrast"]
     expect $w "grading burst toasts once" (take $w toasts) ["normal\tColor grading\tWarm contrast"]
     switched $w off color-grading off
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tColor grading\tOff"] "grading-cases: off after the burst"
 }
 
 # The schedule's plan is a pure function of the clock and the location, both injected; a run applies it and arms the
@@ -648,7 +708,9 @@ def nightlight-cases [w: path]: nothing -> nothing {
     let plan = {|text, now, coords|
         dir-create ($schedule | path dirname)
         $text | save --force $schedule
-        (toggle $w nightlight schedule --plan --now $now --coords $coords).stdout | from json
+        let run = toggle $w nightlight schedule --plan --now $now --coords $coords
+        assert equal $run.exit_code 0 $"nightlight-cases: no plan for ($text) at ($now): ($run.stderr)"
+        $run.stdout | from json
     }
     let at = {|moment| $moment | into datetime | into int }
 
@@ -676,7 +738,8 @@ def nightlight-cases [w: path]: nothing -> nothing {
     expect $w "schedule run exit" (toggle $w nightlight schedule --now "2026-12-22T21:00:00+01:00").exit_code 0
     expect $w "schedule turns it on" (rec $w nightlight).state on
     let calls = take $w calls
-    expect $w "schedule arms the next change" ($calls | any { $in starts-with "systemd-run --user --quiet --unit=color-grading-schedule --on-calendar=" }) true
+    let timer = "systemd-run --user --quiet --unit=color-grading-schedule --on-calendar="
+    expect $w "schedule arms the next change" ($calls | any { $in starts-with $timer }) true
     expect $w "schedule toast" (take $w toasts) ["normal\tNight light\tTurned on"]
     # a login whose state already matches the plan switches nothing: no "Already on" toast
     expect $w "schedule rerun exit" (toggle $w nightlight schedule --now "2026-12-22T22:00:00+01:00").exit_code 0
@@ -694,7 +757,8 @@ def trust-cases [w: path]: nothing -> nothing {
     # an owner's locked secrets: the mac never goes to the option, the public repo's platform file
     let r = toggle $w trust-network on
     expect $w "owner locked: on refused" [$r.exit_code (open (world $w option.nuon))] [1 []]
-    expect $w "owner locked toast" (take $w toasts | last) "critical\tTrusted network\tSwitch to on failed: configs/secrets is locked: unlock it to trust this network"
+    let toast = "critical\tTrusted network\tSwitch to on failed: configs/secrets is locked: unlock it to trust this network"
+    expect $w "owner locked toast" (take $w toasts | last) $toast
 
     # a login without secrets keeps the list in the option
     let profile = $w | path join home .config dotfiles profile.nuon
@@ -702,7 +766,8 @@ def trust-cases [w: path]: nothing -> nothing {
     let r = toggle $w trust-network on
     expect $w "trust exit" $r.exit_code 0
     expect $w "trust stores the gateway" (open (world $w option.nuon)) [$MAC]
-    expect $w "trust toast says pending" (take $w toasts) ["normal\tTrusted network\tSaved; the network changes with the next dot apply --system"]
+    let pending = ["normal\tTrusted network\tSaved; the network changes with the next dot apply --system"]
+    expect $w "trust toast says pending" (take $w toasts) $pending
     # the system apply marks the link
     "enp16s0\n" | save --force ($w | path join run trusted-network)
     expect $w "trusted: on" (rec $w trust-network).state on
@@ -710,7 +775,9 @@ def trust-cases [w: path]: nothing -> nothing {
     expect $w "untrust exit" $r.exit_code 0
     expect $w "untrust drops the gateway" (open (world $w option.nuon)) []
     rm ($w | path join run trusted-network)
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tTrusted network\tSaved; the network changes with the next dot apply --system"
+    ] "trust-cases: the gateway dropped"
 
     # a gateway trusted by home_gateways is home: not offered, and on refuses
     "enp16s0\n" | save --force ($w | path join run home-network)
@@ -719,13 +786,14 @@ def trust-cases [w: path]: nothing -> nothing {
     let r = toggle $w trust-network off
     expect $w "home: off refused" [$r.exit_code (open (world $w option.nuon))] [0 []]
     rm ($w | path join run home-network) ($w | path join run trusted-network)
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tTrusted network\tAlready off"] "trust-cases: nothing to untrust at home"
 
     # off a gateway nobody listed: refused with the reason, nothing written
     "enp16s0\n" | save --force ($w | path join run trusted-network)
     let r = toggle $w trust-network off
     expect $w "unlisted off exit" $r.exit_code 1
-    expect $w "unlisted off toast" (take $w toasts | last) "critical\tTrusted network\tSwitch to off failed: configs/secrets is locked: unlock it to change the trusted list"
+    let toast = "critical\tTrusted network\tSwitch to off failed: configs/secrets is locked: unlock it to change the trusted list"
+    expect $w "unlisted off toast" (take $w toasts | last) $toast
     rm ($w | path join run trusted-network)
 
     # unlocked: the secret takes the list and the system apply follows, the option stays empty
@@ -737,13 +805,15 @@ def trust-cases [w: path]: nothing -> nothing {
     expect $w "unlocked trust exit" $r.exit_code 0
     expect $w "unlocked trust stores the secret" [(open --raw ($keys | path join trusted-gateways)) (open (world $w option.nuon))] [$"($MAC)\n" []]
     expect $w "unlocked trust applies" (take $w calls | where $it starts-with "dot ") ["dot apply --system"]
-    expect $w "unlocked trust toast says pending" (take $w toasts) ["normal\tTrusted network\tSaved; the network changes with the next dot apply --system"]
+    expect $w "unlocked trust toast says pending" (take $w toasts) $pending
     "enp16s0\n" | save --force ($w | path join run trusted-network)
     let r = toggle $w trust-network off
     expect $w "unlocked untrust exit" $r.exit_code 0
     expect $w "unlocked untrust empties the secret" (open --raw ($keys | path join trusted-gateways)) ""
     rm --recursive $keys ($w | path join run trusted-network)
-    take $w toasts | ignore
+    assert equal (take $w toasts) [
+        "normal\tTrusted network\tSaved; the network changes with the next dot apply --system"
+    ] "trust-cases: the secret emptied"
 
     # no default route (offline): nothing to trust
     put $w networking disabled
@@ -757,11 +827,11 @@ def service-cases [w: path]: nothing -> nothing {
     $"(peek $w known-units)\ndocker.service\ndocker.socket\n" | save --force (world $w known-units)
     touch (world $w units system docker.socket)
     expect $w "docker: a listening socket is on" (rec $w docker | select state available) {state: on, available: true}
-    toggle $w docker off | ignore
+    assert equal (toggle $w docker off).exit_code 0 "service-cases: docker off"
     expect $w "docker off takes the socket" [(unit-up $w docker.service) (unit-up $w docker.socket)] [false false]
-    toggle $w docker on | ignore
+    assert equal (toggle $w docker on).exit_code 0 "service-cases: docker on"
     expect $w "docker on brings both" [(unit-up $w docker.service) (unit-up $w docker.socket)] [true true]
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tDocker\tTurned off" "normal\tDocker\tTurned on"] "service-cases: off, then on"
 }
 
 # reapply replays the saved expressions in the order they were saved: a mirror after a scale stays a mirror
@@ -777,6 +847,8 @@ def monitor-cases [w: path]: nothing -> nothing {
     ^touch -d "2026-01-01 00:00:00" ($dir | path join monitor-HDMI-A-1-scale)
     ^touch -d "2026-01-01 00:00:01" ($dir | path join monitor-HDMI-A-1-layout)
 
+    let ages = [scale layout] | each {|part| ls ($dir | path join $"monitor-HDMI-A-1-($part)") | get 0.modified }
+    assert ($ages.0 < $ages.1) $"monitor-cases: the scale is not the older record: ($ages | to nuon)"
     let before = peek $w calls | lines | length
     let r = toggle $w monitor-scale reapply
     let evals = peek $w calls | lines | skip $before | where { $in | str starts-with "hyprctl eval " }
@@ -789,7 +861,7 @@ def monitor-cases [w: path]: nothing -> nothing {
 
 def radio-cases [w: path]: nothing -> nothing {
     expect $w "wifi on" (rec $w wifi | select state available) {state: on, available: true}
-    toggle $w wifi off | ignore
+    assert equal (toggle $w wifi off).exit_code 0 "radio-cases: wifi off"
     expect $w "wifi off" [(rec $w wifi).state (peek $w rfkill | lines | first)] [off "wlan blocked"]
 
     put $w wifi-hw missing
@@ -797,12 +869,12 @@ def radio-cases [w: path]: nothing -> nothing {
     expect $w "wifi without hardware" [$r.exit_code (take $w toasts | last)] [1 "critical\tWi-Fi\tSwitch to on failed: no wifi hardware"]
 
     put $w wifi-hw enabled
-    toggle $w wifi on | ignore
+    assert equal (toggle $w wifi on).exit_code 0 "radio-cases: wifi on"
 
     expect $w "ethernet" (rec $w ethernet | select state available) {state: on, available: true}
-    toggle $w ethernet off | ignore
+    assert equal (toggle $w ethernet off).exit_code 0 "radio-cases: ethernet off"
     expect $w "ethernet off" (rec $w ethernet).state off
-    toggle $w ethernet on | ignore
+    assert equal (toggle $w ethernet on).exit_code 0 "radio-cases: ethernet on"
     expect $w "mobile hidden" (rec $w mobile).available false
 
     # a hung bluetoothd: the switch gives up after its timeout (its seconds cut short here) and says so
@@ -821,7 +893,8 @@ def radio-cases [w: path]: nothing -> nothing {
         expect $w $"nmcli down: ($t) error" (rec $w $t | select state available) {state: error, available: true}
     }
     let r = toggle $w wifi toggle
-    expect $w "nmcli down: toggle refused" [$r.exit_code (take $w toasts | last)] [1 "critical\tWi-Fi\tSwitch failed: its state cannot be read: Error: NetworkManager is not running."]
+    let toast = "critical\tWi-Fi\tSwitch failed: its state cannot be read: Error: NetworkManager is not running."
+    expect $w "nmcli down: toggle refused" [$r.exit_code (take $w toasts | last)] [1 $toast]
     heal $w nmcli
     expect $w "nmcli back: wifi on" (rec $w wifi | select state available) {state: on, available: true}
 
@@ -832,14 +905,14 @@ def radio-cases [w: path]: nothing -> nothing {
 
 def firewall-cases [w: path]: nothing -> nothing {
     expect $w "firewall default" (rec $w firewall | select state text) {state: default, text: Default}
-    toggle $w firewall set restrictive | ignore
+    assert equal (toggle $w firewall set restrictive).exit_code 0 "firewall-cases: firewall set restrictive"
     expect $w "restrictive" (rec $w firewall).state restrictive
-    toggle $w firewall set permissive | ignore
+    assert equal (toggle $w firewall set permissive).exit_code 0 "firewall-cases: firewall set permissive"
     expect $w "permissive" (rec $w firewall | select state text) {state: permissive, text: Permissive}
     expect $w "lowering toast" (take $w toasts | last) "critical\tFirewall\tLowered to Permissive"
-    toggle $w firewall set default | ignore
+    assert equal (toggle $w firewall set default).exit_code 0 "firewall-cases: firewall set default"
     expect $w "raise default" (rec $w firewall).state default
-    take $w toasts | ignore
+    assert equal (take $w toasts) ["normal\tFirewall\tDefault"] "firewall-cases: raised again"
 
     let units = peek $w known-units
     put $w known-units ($units | str replace "fw-lockdown.service" "")
@@ -850,6 +923,7 @@ def firewall-cases [w: path]: nothing -> nothing {
 def status-cases [w: path]: nothing -> nothing {
     let names = [route vpn anonymous-socks bluetooth wifi ethernet mobile firewall trust-network portal]
     let r = sb $w ($TOGGLES | path join status.nu) ...$names
+    assert equal $r.exit_code 0 $"status-cases: status.nu: ($r.stderr)"
     let list = try { $r.stdout | from json } catch { [] }
 
     expect $w "status lists every network toggle" ($list | get name) ($names | sort)
@@ -865,7 +939,7 @@ def status-cases [w: path]: nothing -> nothing {
 }
 
 def groups []: nothing -> list<record> {
-    [
+    let groups = [
         [name cases];
         [status {|w| status-cases $w }]
         [route {|w| route-cases $w }]
@@ -884,11 +958,14 @@ def groups []: nothing -> list<record> {
         [service {|w| service-cases $w }]
         [monitor {|w| monitor-cases $w }]
     ]
+    assert (($groups.name | uniq) == $groups.name) $"groups: two groups in one world: ($groups.name | to nuon)"
+    $groups
 }
 
 # Every group in a fresh world under root, side by side: a row per group, failed with each mismatch and the last stub
 # calls when a check or a step went wrong.
 export def toggles-run [root: path]: nothing -> list<record> {
+    assert (($root | path type) == dir) $"toggles-run: no dir ($root)"
     groups | par-each {|g|
         let w = $root | path join $g.name
         dir-create $w

@@ -23,22 +23,28 @@ var DURATION_DEFAULT_MS = 1200
 
 // a known name maps to its glyph, any other text is the glyph itself
 function iconFor(name) {
-  return ICONS[String(name || "").toLowerCase()] || name || "\u{f0e7}"
+  var glyph = ICONS[String(name || "").toLowerCase()] || name || "\u{f0e7}"
+  console.assert(glyph !== "", "iconFor: an icon renders empty", name)
+  return glyph
 }
 
 function integerOr(value, fallback) {
+  console.assert(Number.isInteger(fallback), "integerOr: the fallback is no integer", fallback)
   var parsed = parseInt(value, 10)
-  return isNaN(parsed) ? fallback : parsed
+  var integer = isNaN(parsed) ? fallback : parsed
+  console.assert(!isNaN(integer), "integerOr: no number comes out", value)
+  return integer
 }
 
 // shown state for a payload {icon, message, value, max, progressText, duration}; a message wins over a value
 function stateFor(payload) {
+  console.assert(!!payload, "stateFor: no payload to show")
   var maxValue = Math.max(1, integerOr(payload.max, MAX_DEFAULT))
   var message = String(payload.message || "")
   var parsedValue = parseInt(payload.value, 10)
   var hasProgress = !isNaN(parsedValue) && message === ""
   var value = hasProgress ? Math.max(0, Math.min(maxValue, parsedValue)) : 0
-  return {
+  var shown = {
     maxValue: maxValue,
     hasProgress: hasProgress,
     value: value,
@@ -46,4 +52,9 @@ function stateFor(payload) {
     icon: iconFor(payload.icon),
     duration: Math.max(0, integerOr(payload.duration, DURATION_DEFAULT_MS))
   }
+  console.assert(shown.value <= shown.maxValue, "stateFor: the value passes its maximum", shown.value)
+  console.assert(shown.hasProgress || shown.value === 0, "stateFor: a message kept a value", shown.value)
+  console.assert(!shown.hasProgress || shown.message !== "", "stateFor: a progress row has no text")
+  console.assert(shown.duration >= 0, "stateFor: the duration is no time", shown.duration)
+  return shown
 }

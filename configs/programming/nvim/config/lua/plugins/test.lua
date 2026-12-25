@@ -2,6 +2,7 @@
 -- cargo builds them elsewhere, so debug-nearest got no program. Its own lookup first, then cargo's JSON executable
 -- wherever it lies: the target whose source is the file, else the one whose source dir holds it, a lib before a bin.
 local function cargo_test_binaries(root)
+    assert(root ~= "", "cargo_test_binaries: cargo would test the cwd's crate")
     local out = vim.system(
         { "cargo", "test", "--no-run", "--quiet", "--message-format=json" },
         { cwd = root, text = true }
@@ -26,9 +27,13 @@ end
 
 local function patch_rust_test_binary()
     local dap = require("neotest-rust.dap")
+    assert(dap.get_test_binary, "neotest-rust: no get_test_binary to patch")
     local original = dap.get_test_binary
+    local source = debug.getinfo(original, "S").source
+    assert(source:find("neotest-rust", 1, true), "neotest-rust: get_test_binary is patched already, by " .. source)
     dap.get_test_binary = function(root, path)
         local exe = original(root, path)
+        assert(vim.startswith(path, "/"), "neotest-rust: cargo names absolute sources, compared with " .. path)
         if exe then
             return exe
         end

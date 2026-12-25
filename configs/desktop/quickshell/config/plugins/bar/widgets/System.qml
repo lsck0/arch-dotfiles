@@ -60,24 +60,41 @@ BarWidget {
   readonly property int topCount: 2
   readonly property var topPending: Array(topCount).fill({ name: "--", pct: null })
 
-  function reading(value, unit) { return statsReceived ? value + unit : "--" }
+  function reading(value, unit) {
+    console.assert(value !== undefined, "reading: a field system-stats.nu does not have", unit)
+    console.assert(typeof unit === "string", "reading: a unit that is no text", unit)
+    return statsReceived ? value + unit : "--"
+  }
 
   function memText(usedGib, totalGib) {
+    console.assert(usedGib !== undefined, "memText: a field system-stats.nu does not have", totalGib)
+    console.assert(totalGib !== undefined, "memText: a field system-stats.nu does not have", usedGib)
     return statsReceived ? Util.bytesOf(usedGib * Util.bytesPerGib, totalGib * Util.bytesPerGib) : "--"
   }
 
-  function ghz(mhz) { return (mhz / 1000).toFixed(1) + " GHz" }
+  function ghz(mhz) {
+    console.assert(mhz !== undefined, "ghz: a field system-stats.nu does not have")
+    console.assert(typeof mhz !== "string", "ghz: a clock that is text", mhz)
+    return (mhz / 1000).toFixed(1) + " GHz"
+  }
 
   function critLoad(pct) {
+    console.assert(pct !== undefined, "critLoad: a field system-stats.nu does not have")
+    console.assert(Util.loadThresholds[2] < 100, "critLoad: a full load never reads urgent", Util.loadThresholds)
     return Util.level(pct, Util.loadThresholds)
   }
 
   function critTemp(t) {
+    console.assert(t !== undefined, "critTemp: a field system-stats.nu does not have")
+    console.assert(tempThresholds[0] > 0, "critTemp: a frozen chip reads warm", tempThresholds)
     return Util.level(t, tempThresholds)
   }
 
   // the bar rests on cpu and temperature; memory, gpu and vram join it only past their warning, the panel holds them all
   function loadWarns(pct) {
+    console.assert(pct !== undefined, "loadWarns: a field system-stats.nu does not have")
+    console.assert(Util.loadThresholds[1] > Util.loadThresholds[0],
+      "loadWarns: warns below the first level", Util.loadThresholds)
     return statsReceived && pct >= Util.loadThresholds[1]
   }
 

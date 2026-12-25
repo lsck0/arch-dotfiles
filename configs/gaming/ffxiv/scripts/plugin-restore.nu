@@ -1,7 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # installed as dalamud's installer would: dalamud never installs a collection's plugins by itself
 
+use std/assert
 use ../../../../scripts/lib/state.nu [EXIT_PENDING xdg tmp-dir-run]
+use ../../../../scripts/lib/fetch.nu [fetch-unpinned]
 
 const MAIN_REPO_URL = "https://kamori.goats.dev/Plugin/PluginMaster"
 const KEPT = [
@@ -12,6 +14,7 @@ const INDEX_MAX_AGE = 10min
 
 # A plugin left out for good: its repo or its entry is gone.
 def delist [cache: path, name: string, why: string]: nothing -> nothing {
+    assert equal ($cache | path dirname | path basename) dalamud-restore "delist: gaming/ffxiv does not look for the mark there"
     print $"note: dalamud: ($name) ($why), skipped; drop its manifest from configs/secrets/state/dalamud/manifests"
     touch ($cache | path dirname | path join $"($name).delisted")
 }
@@ -19,12 +22,14 @@ def delist [cache: path, name: string, why: string]: nothing -> nothing {
 def main [manifest: path, plugins: path]: nothing -> nothing {
     let old = open $manifest
     let name = $old.InternalName
+    # link skips a manifest by its file name, the mark carries the plugin's
+    assert equal ($manifest | path parse | get stem) $name $"plugin-restore: ($manifest) names another plugin"
+    assert ($MAIN_REPO_URL | str starts-with "https://") "plugin-restore: the official index is not https"
     let url = if $old.InstalledFromUrl == "OFFICIAL" { $MAIN_REPO_URL } else { $old.InstalledFromUrl }
     let cache = xdg cache dalamud-restore $"($url | hash md5).json"
 
     if not ($cache | path exists) or ((date now) - (ls $cache | get 0.modified)) > $INDEX_MAX_AGE {
-        mkdir ($cache | path dirname)
-        let got = do { ^curl -fsSL --max-time 60 -o $"($cache).tmp" $url } | complete
+        let got = fetch-unpinned $url $cache
 
         if $got.exit_code != 0 {
             # 4xx: the repo is gone; anything else (timeout, 5xx, no route) is the remote's state for now
@@ -32,8 +37,6 @@ def main [manifest: path, plugins: path]: nothing -> nothing {
             print $"dalamud: ($url) not reachable: ($got.stderr | str trim)"
             exit $EXIT_PENDING
         }
-
-        mv --force $"($cache).tmp" $cache
     }
 
     let index = try { open $cache } catch { null }

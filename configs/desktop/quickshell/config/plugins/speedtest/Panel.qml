@@ -33,10 +33,12 @@ Item {
     if (test.running && nextDisk !== disk) {
       stop()
       queued = true
+      console.assert(!wanted, "open: the stopped run still counts")
       return
     }
 
     start()
+    console.assert(disk === nextDisk, "open: the running test is not the one asked for", nextDisk)
   }
 
   function start() {
@@ -46,6 +48,9 @@ Item {
     wanted = true
     readings = {}
     error = ""
+    console.assert(opened, "start: a test runs with nobody watching")
+    console.assert(leftValue === 0, "start: the last run's reading is shown on this one", leftValue)
+    console.assert(!rightStarted, "start: the second gauge is lit before the first")
     test.run()
   }
 
@@ -58,9 +63,15 @@ Item {
   function close() {
     opened = false
     stop()
+    console.assert(!queued, "close: a closed panel starts a test")
+    console.assert(!wanted, "close: a stopped test reports its exit as an error")
   }
 
   function expandScale(value) {
+    console.assert(isFinite(value), "expandScale: a speed without a number", value)
+    console.assert(value >= 0, "expandScale: a negative speed", value)
+    console.assert(scaleStops[0] > 0, "expandScale: the scale has no first stop", scaleStops)
+    console.assert(scaleStops.every((stop, i) => i === 0 || stop > scaleStops[i - 1]), "expandScale: the scale's stops do not rise", scaleStops)
     for (let i = 0; i < scaleStops.length; i++) {
       if (value <= scaleStops[i] * 0.92) {
         if (scaleStops[i] > fullScale) fullScale = scaleStops[i]
@@ -69,6 +80,7 @@ Item {
     }
 
     fullScale = scaleStops[scaleStops.length - 1]
+    console.assert(value > scaleStops[scaleStops.length - 1] * 0.92, "expandScale: the top stop is not needed yet", value)
   }
 
   onScaleStopsChanged: fullScale = scaleStops[0]
@@ -95,6 +107,7 @@ Item {
     target: test.process
 
     function onExited(exitCode) {
+      console.assert(!root.queued || root.opened, "onExited: a closed panel starts a test")
       if (root.wanted && exitCode !== 0 && root.error === "") root.error = "exited with " + exitCode
       root.wanted = false
       if (root.queued) Qt.callLater(root.start)
@@ -221,6 +234,7 @@ Item {
     }
 
     function ignite() {
+      console.assert(g.fullScale > 0, "ignite: the gauge sweeps to nothing", g.fullScale)
       ignition.restart()
     }
 

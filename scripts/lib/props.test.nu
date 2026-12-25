@@ -1,5 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # PROPS_SEED fixed by default, a failure prints it; PROPS_CASES=<n> runs more, PROPS_ONLY=<family,...> those alone.
+use std/assert
+use bootstrap.nu [CMDLINE_TAIL]
 use state.nu [text-render file-lines sqlite-snapshot tmp-dir-run]
 use log.nu [run-records bounded]
 use options.nu [options-nuon-set option-value-errors option-value-parse options-resolve options-to-nuon]
@@ -29,21 +31,28 @@ const SEED_DEFAULT = 20261204
 const DRAW_HEX_END = 11
 const UNIT_STEPS = 1000000
 const THEMES = path self ../../themes
-const BOOTSTRAP = path self bootstrap.nu
 const TIME_MAX = 10sec
 
 # --- generators: a draw is the case key hashed, so a case follows from the seed and its key alone ---
 
 def draw [key: string, n: int]: nothing -> int {
+    # the hot path of every generator: no assert call
+    if $n < 1 { error make {msg: $"draw ($key): out of ($n)"} }
     # a leading 1: into int reads 0b, 0o and 0x as prefixes
     ("1" + ($key | hash md5 | str substring 0..$DRAW_HEX_END) | into int --radix 16) mod $n
 }
 
-def pick [key: string, from: list]: nothing -> any { $from | get (draw $key ($from | length)) }
+def pick [key: string, from: list]: nothing -> any {
+    if ($from | is-empty) { error make {msg: $"pick ($key): nothing to pick from"} }
+    $from | get (draw $key ($from | length))
+}
 
 def coin [key: string]: nothing -> bool { (draw $key 2) == 0 }
 
-def chance [key: string, one_in: int]: nothing -> bool { (draw $key $one_in) == 0 }
+def chance [key: string, one_in: int]: nothing -> bool {
+    if $one_in < 2 { error make {msg: $"chance ($key): one in ($one_in) is no chance"} }
+    (draw $key $one_in) == 0
+}
 
 def some [key: string, from: list]: nothing -> list { $from | enumerate | where {|e| coin $"($key)/($e.index)" } | get item }
 
@@ -53,29 +62,44 @@ def shuffled [key: string, from: list]: nothing -> list {
 
 def unit [key: string]: nothing -> float { (draw $key ($UNIT_STEPS + 1)) / ($UNIT_STEPS | into float) }
 
-def law [ok: bool, why: string]: nothing -> any { if $ok { null } else { $why } }
+def cases [default: int]: nothing -> int {
+    let count = $env.PROPS_CASES? | default $default | into int
+    if $count < 1 { error make {msg: $"PROPS_CASES=($count) checks nothing"} }
+    $count
+}
 
-def cases [default: int]: nothing -> int { $env.PROPS_CASES? | default $default | into int }
+# What a check threw, null when it held. One that answers instead of asserting would pass whatever it found.
+def problem-of [check: closure, case: any]: nothing -> any {
+    try {
+        let answer = do $check $case
+        assert equal $answer null "the check answers instead of asserting"
+        null
+    } catch {|e| $"threw: ($e.rendered? | default $e.msg)" }
+}
 
-# Each failing case as one line naming the property and the case; check gets the case key, answers its problems.
+# Each failing case as one line naming the property and the case; check gets the case key and asserts.
 def prop [name: string, count: int, check: closure]: nothing -> list<string> {
+    assert ($count > 0) $"prop ($name): ($count) cases check nothing"
     let seed = $env.PROPS_SEED? | default $SEED_DEFAULT
 
     0..<$count | each {|i|
-        let problems = try { do $check $"($seed)/($name)/($i)" | compact } catch {|e| [$"threw: ($e.rendered? | default $e.msg)"] }
-        if ($problems | is-not-empty) { $"($name) case ($i): ($problems | str join '; ')" }
+        let problem = problem-of $check $"($seed)/($name)/($i)"
+        if $problem != null { $"($name) case ($i): ($problem)" }
     } | compact
 }
 
-# Seeds: fixed rows checked by the same closure, a failure naming the row.
+# Seeds: fixed rows checked the same way, a failure naming the row.
 def seeds [name: string, rows: list, check: closure]: nothing -> list<string> {
+    assert ($rows | is-not-empty) $"seeds ($name): no rows, nothing is checked"
+
     $rows | enumerate | each {|r|
-        let problems = try { do $check $r.item | compact } catch {|e| [$"threw: ($e.rendered? | default $e.msg)"] }
-        if ($problems | is-not-empty) { $"($name) seed ($r.index): ($problems | str join '; ')" }
+        let problem = problem-of $check $r.item
+        if $problem != null { $"($name) seed ($r.index): ($problem)" }
     } | compact
 }
 
 def hex-byte [n: int]: nothing -> string {
+    assert ($n in 0..255) $"hex-byte: ($n) is no byte"
     $n | format number | get upperhex | str substring 2.. | fill --alignment right --character "0" --width 2
 }
 
@@ -91,11 +115,13 @@ const RENDER_LITERALS = ["-" " " "port " "$1" "${A}" "x" "\n" "@ "]
 const RENDER_VALUES = ["x" "$1" 53 "a b" "" "${B}" "\\1"]
 const LINE_POOL = ["a" "b c" "" "  " "\t" " x " "#"]
 
-def render-check [key: string]: nothing -> list {
-    let values = some $"($key)/v" $RENDER_KEYS | each {|k| {$k: (pick $"($key)/v/($k)" $RENDER_VALUES)} } | reduce --fold {} {|it, acc| $acc | merge $it }
+def render-check [key: string]: nothing -> nothing {
+    let values = some $"($key)/v" $RENDER_KEYS
+        | reduce --fold {} {|k, acc| $acc | insert $k (pick $"($key)/v/($k)" $RENDER_VALUES) }
 
     let parts = 0..<(draw $"($key)/n" 7) | each {|i|
-        if (coin $"($key)/p/($i)") { {ref: (pick $"($key)/r/($i)" ($RENDER_KEYS | append Z))} } else { {text: (pick $"($key)/t/($i)" $RENDER_LITERALS)} }
+        if (coin $"($key)/p/($i)") { return {ref: (pick $"($key)/r/($i)" ($RENDER_KEYS | append Z))} }
+        {text: (pick $"($key)/t/($i)" $RENDER_LITERALS)}
     }
 
     let template = $parts | each {|p| if $p.ref? != null { $"@($p.ref)@" } else { $p.text } } | str join
@@ -106,25 +132,25 @@ def render-check [key: string]: nothing -> list {
 
     let got = $template | text-render $values
 
-    [
-        (law ($got == $want) $"($template | to nuon) with ($values | to nuon) gave ($got | to nuon), want ($want | to nuon)")
-        (law (($template | text-render {}) == $template) $"($template | to nuon) changed without values")
-    ]
+    assert ($got == $want) $"($template | to nuon) with ($values | to nuon) gave ($got | to nuon), want ($want | to nuon)"
+    assert (($template | text-render {}) == $template) $"($template | to nuon) changed without values"
 }
 
-def lines-check [work: path, key: string]: nothing -> list {
+def lines-check [work: path, key: string]: nothing -> nothing {
     let file = $work | path join $"lines-(draw $key $UNIT_STEPS)"
     let lines = 0..<(draw $"($key)/n" 7) | each {|i| pick $"($key)/l/($i)" $LINE_POOL }
     let text = ($lines | str join "\n") + (if (coin $"($key)/eol") { "\n" } else { "" })
 
     $text | save --force $file
     let want = $lines | where ($it | str trim) != ""
-    [(law ((file-lines $file) == $want) $"($text | to nuon) read as ((file-lines $file) | to nuon), want ($want | to nuon)")]
+    assert ((file-lines $file) == $want) $"($text | to nuon) read as ((file-lines $file) | to nuon), want ($want | to nuon)"
 }
 
 def state-family [work: path]: nothing -> list<string> {
-    let snapshot = do {
-        let db = $work | path join live.db
+    assert ($RENDER_LITERALS | all { $in !~ '[A-Z]$' }) "text-render: a literal ends in a key's letters, a token could straddle it"
+
+    let snapshot = seeds sqlite-snapshot [live.db] {|name|
+        let db = $work | path join $name
         let copy = $work | path join saved copy.db
 
         ^sqlite3 $db "create table t (v text); insert into t values ('a');"
@@ -137,17 +163,15 @@ def state-family [work: path]: nothing -> list<string> {
 
         sqlite-snapshot $db $copy
 
-        [
-            (law ($rows == "a") $"sqlite-snapshot: the copy holds ($rows | to nuon)")
-            (law ((open --raw $copy | hash sha256) == $first) "sqlite-snapshot: an unchanged database copies differently")
-            (law (not ($"($copy).new" | path exists)) "sqlite-snapshot: the fresh file was not renamed over the copy")
-        ] | compact
+        assert equal $rows "a" "the copy's rows"
+        assert equal (open --raw $copy | hash sha256) $first "an unchanged database copies differently"
+        assert not ($"($copy).new" | path exists) "the fresh file was not renamed over the copy"
     }
 
     [
         (prop text-render (cases 60) {|k| render-check $k })
         (prop file-lines (cases 30) {|k| lines-check $work $k })
-        (seeds file-lines-missing [($work | path join missing)] {|f| [(law ((file-lines $f) == []) "a missing file has lines")] })
+        (seeds file-lines-missing [($work | path join missing)] {|f| assert ((file-lines $f) == []) "a missing file has lines" })
         $snapshot
     ] | flatten
 }
@@ -161,10 +185,11 @@ const GARBAGE_BYTES = [0x[00] 0x[ff] 0x[fe] 0x[7b] 0x[7d] 0x[22] 0x[5b] 0x[5d] 0
 const JSON_NO_RECORD = ["{}" "12" '"x"' "[]" '[{"level":"INFO","msg":"x"}]' '{"level":"INFO"}' '{"msg":"x"}' "null"]
 
 def record-line [key: string, msg: string]: nothing -> string {
+    assert ("\n" not-in $msg) $"record-line ($key): ($msg | to nuon) would span lines"
     {time: t, level: (pick $"($key)/level" $RECORD_LEVELS), run: r, module: (pick $"($key)/module" ["" m]), msg: $msg} | to json --raw
 }
 
-def records-check [file: path, key: string]: nothing -> list {
+def records-check [file: path, key: string]: nothing -> nothing {
     let chunks = 0..<(draw $"($key)/n" 9) | each {|i|
         let k = $"($key)/c/($i)"
 
@@ -184,10 +209,8 @@ def records-check [file: path, key: string]: nothing -> list {
     let got = with-env {DOT_LOG: ERROR} { run-records $file }
     let want = $chunks | where msg != null | get msg
 
-    [
-        (law ($got | all {|r| ($r | describe | str starts-with record) }) $"a non-record came back: ($got | to nuon)")
-        (law (($got | get --optional msg) == $want) $"($bytes | to nuon) read as ($got | to nuon), want messages ($want | to nuon)")
-    ]
+    assert ($got | all {|r| ($r | describe | str starts-with record) }) $"a non-record came back: ($got | to nuon)"
+    assert (($got | get --optional msg) == $want) $"($bytes | to nuon) read as ($got | to nuon), want messages ($want | to nuon)"
 }
 
 def log-family [work: path]: nothing -> list<string> {
@@ -198,13 +221,15 @@ def log-family [work: path]: nothing -> list<string> {
         (prop run-records (cases 60) {|k| records-check $file $k })
         (seeds run-records-bom [0x[ff fe] 0x[fe ff]] {|mark|
             $mark | bytes add --end ($"\n(record-line bom first)\n" | into binary) | save --force --raw $file
-            [(law ((with-env {DOT_LOG: ERROR} { run-records $file } | get --optional msg) == [first]) $"a file opening with ($mark | to nuon) lost its records")]
+            assert ((with-env {DOT_LOG: ERROR} { run-records $file } | get --optional msg) == [first]) (
+                $"a file opening with ($mark | to nuon) lost its records"
+            )
         })
-        (seeds run-records-pruned [($work | path join gone.jsonl)] {|f| [(law ((run-records $f) == []) "a pruned file has records")] })
+        (seeds run-records-pruned [($work | path join gone.jsonl)] {|f| assert ((run-records $f) == []) "a pruned file has records" })
         (seeds bounded [[1min "0" {value: 0, timed_out: false}] [200ms "30" {value: null, timed_out: true}]] {|c|
-            [(law ((do $run $c.0 $c.1) == $c.2) $"a body of ($c.1)s in ($c.0) is not ($c.2 | to nuon)")]
+            assert ((do $run $c.0 $c.1) == $c.2) $"a body of ($c.1)s in ($c.0) is not ($c.2 | to nuon)"
         })
-        ([(law ((glob ($work | path join "dot-bound-*")) == []) "bounded left its marker dir")] | compact)
+        (seeds bounded-clean [($work | path join "dot-bound-*")] {|left| assert equal (glob $left) [] "bounded left its marker dir" })
     ] | flatten
 }
 
@@ -213,9 +238,12 @@ def log-family [work: path]: nothing -> list<string> {
 const NUON_KEYS = [label groups facts enable "base/fail2ban" "core/locale" lang offload]
 const NUON_SCALARS = ["box" "A box" "true" "" "de_DE.UTF-8" "wireguard/box.conf" 60 0 true false null 1.5]
 const NUON_COMMENT = "# note"
+const NUON_DEPTH_MAX = 2
 
 def gen-value [key: string, depth: int]: nothing -> any {
-    match (draw $"($key)/kind" (if $depth < 2 { 5 } else { 4 })) {
+    assert ($depth <= $NUON_DEPTH_MAX) $"gen-value ($key): ($depth) records deep"
+
+    match (draw $"($key)/kind" (if $depth < $NUON_DEPTH_MAX { 5 } else { 4 })) {
         0 | 1 | 2 => (pick $"($key)/s" $NUON_SCALARS)
         3 => (0..<(draw $"($key)/n" 4) | each {|i| pick $"($key)/l/($i)" ["base" "core" "a b" 1 "x"] })
         _ => (gen-record $key ($depth + 1))
@@ -239,12 +267,15 @@ def gen-nuon-text [key: string, record: record]: nothing -> record {
         {key: $k, text: $"($comment)    (nuon-key $k): ($text)\n"}
     }
 
-    {text: ("{\n" + ($chunks | get text | str join) + "}\n"), chunks: $chunks}
+    let text = "{\n" + ($chunks | get text | str join) + "}\n"
+    assert equal ($text | from nuon) $record $"gen-nuon-text ($key): the text is another record"
+    {text: $text, chunks: $chunks}
 }
 
 # The record with cell set, or dropped with remove; a record left empty on the cell's path goes too.
 def ref-set [cell: list<string>, value: any, remove: bool]: record -> record {
     let record = $in
+    assert ($cell | is-not-empty) "ref-set: no key to set"
     let key = $cell.0
 
     if ($cell | length) == 1 { return (if $remove { $record | reject --optional $key } else { $record | upsert $key $value }) }
@@ -261,7 +292,8 @@ def gen-cell [key: string, record: record]: nothing -> list<string> {
 
     for depth in 0..2 {
         let known = $here | columns
-        let k = if ($known | is-not-empty) and not (chance $"($key)/new/($depth)" 3) { pick $"($key)/k/($depth)" $known } else { pick $"($key)/n/($depth)" $NUON_KEYS }
+        let from_known = ($known | is-not-empty) and not (chance $"($key)/new/($depth)" 3)
+        let k = if $from_known { pick $"($key)/k/($depth)" $known } else { pick $"($key)/n/($depth)" $NUON_KEYS }
 
         $cell = $cell | append $k
         let below = $here | get --optional $k
@@ -273,17 +305,19 @@ def gen-cell [key: string, record: record]: nothing -> list<string> {
         $here = $below | default {}
     }
 
+    assert ($cell | is-not-empty) $"gen-cell ($key): names no key"
     $cell
 }
 
 def records-on-path-empty [record: record, cell: list<string>]: nothing -> bool {
     $cell | drop | reduce --fold {here: $record, empty: false} {|k, acc|
         let below = $acc.here | get --optional $k
-        if ($below | describe | str starts-with record) { {here: $below, empty: ($acc.empty or ($below | is-empty))} } else { {here: {}, empty: $acc.empty} }
+        if not ($below | describe | str starts-with record) { return {here: {}, empty: $acc.empty} }
+        {here: $below, empty: ($acc.empty or ($below | is-empty))}
     } | get empty
 }
 
-def nuon-set-check [key: string]: nothing -> list {
+def nuon-set-check [key: string]: nothing -> nothing {
     let record = gen-record $"($key)/r" 0
     let file = gen-nuon-text $key $record
     let cell = gen-cell $"($key)/cell" $record
@@ -298,14 +332,12 @@ def nuon-set-check [key: string]: nothing -> list {
     let comments = {|text| $text | lines | where ($it | str trim | str starts-with $NUON_COMMENT) | length }
     let missing = $remove and $current == null and (try { $record | get ($cell | into cell-path); false } catch { true })
 
-    [
-        (law (($out | from nuon) == $want) $"($input) reads back as ($out | from nuon | to nuon), want ($want | to nuon)")
-        (law (($out | options-nuon-set $cell $value --remove=$remove) == $out) $"($input): a second set changes ($out | to nuon)")
-        (law ($file.chunks | where key != $cell.0 | all {|c| $out | str contains $c.text }) $"($input): another entry moved in ($out | to nuon)")
-        (law ((do $comments $out) == (do $comments $file.text)) $"($input): a comment went in ($out | to nuon)")
-        (law (not $same or $out == $file.text) $"($input): the same value changed the bytes to ($out | to nuon)")
-        (law (not $missing or (records-on-path-empty $record $cell) or $out == $file.text) $"($input): removing a missing key changed ($out | to nuon)")
-    ]
+    assert (($out | from nuon) == $want) $"($input) reads back as ($out | from nuon | to nuon), want ($want | to nuon)"
+    assert (($out | options-nuon-set $cell $value --remove=$remove) == $out) $"($input): a second set changes ($out | to nuon)"
+    assert ($file.chunks | where key != $cell.0 | all {|c| $out | str contains $c.text }) $"($input): another entry moved in ($out | to nuon)"
+    assert ((do $comments $out) == (do $comments $file.text)) $"($input): a comment went in ($out | to nuon)"
+    assert (not $same or $out == $file.text) $"($input): the same value changed the bytes to ($out | to nuon)"
+    assert (not $missing or (records-on-path-empty $record $cell) or $out == $file.text) $"($input): removing a missing key changed ($out | to nuon)"
 }
 
 const NUON_FILE = '{
@@ -321,25 +353,31 @@ const NUON_FILE = '{
 }
 '
 
+# the last fact's line, a new one follows it
+const NUON_FACT = "        homelab: true\n"
+
 # The exact texts the settings window relies on: quoting kept, a one-line record stays on its line, a whole rewrite.
 def nuon-set-seeds []: nothing -> list<string> {
+    assert ($NUON_FILE | str contains $NUON_FACT) "nuon-set-seeds: the file lacks the fact its rows add after"
+    let locale_added = $NUON_FILE | str replace "}\n}\n" "}\n    \"core/locale\": {\n        lang: de_DE.UTF-8\n    }\n}\n"
+
     let rows = [
         [text cell value remove want];
         [$NUON_FILE [label] "A box" false $NUON_FILE]
         [$NUON_FILE [label] "B box" false ($NUON_FILE | str replace '"A box"' '"B box"')]
         [$NUON_FILE [groups] [base] false ($NUON_FILE | str replace "[base core]" "[base]")]
         [$NUON_FILE [facts homelab] false false ($NUON_FILE | str replace "homelab: true" "homelab: false")]
-        [$NUON_FILE [facts offload] target false ($NUON_FILE | str replace "        homelab: true\n" "        homelab: true\n        offload: target\n")]
+        [$NUON_FILE [facts offload] target false ($NUON_FILE | str replace $NUON_FACT $"($NUON_FACT)        offload: target\n")]
         [$NUON_FILE [packages_keep] [a] false ($NUON_FILE | str replace "}\n}\n" "}\n    packages_keep: [a]\n}\n")]
         [$NUON_FILE [label] null false ($NUON_FILE | str replace '"A box"' "null")]
-        [$NUON_FILE [facts wireguard_peer] null false ($NUON_FILE | str replace "        homelab: true\n" "        homelab: true\n        wireguard_peer: null\n")]
+        [$NUON_FILE [facts wireguard_peer] null false ($NUON_FILE | str replace $NUON_FACT $"($NUON_FACT)        wireguard_peer: null\n")]
         [$NUON_FILE [label] null true ($NUON_FILE | str replace "    label: \"A box\"\n" "")]
         [$NUON_FILE [nix_keep] null true $NUON_FILE]
         [$NUON_FILE ["core/locale" lang] null true $NUON_FILE]
         [$NUON_FILE ["base/fail2ban" enable] true false ($NUON_FILE | str replace "{enable: false}" "{enable: true}")]
         [$NUON_FILE ["base/fail2ban" bantime] 60 false ($NUON_FILE | str replace "{enable: false}" "{enable: false, bantime: 60}")]
         [$NUON_FILE ["base/fail2ban" enable] null true ($NUON_FILE | str replace "    \"base/fail2ban\": {enable: false}\n" "")]
-        [$NUON_FILE ["core/locale" lang] "de_DE.UTF-8" false ($NUON_FILE | str replace "}\n}\n" "}\n    \"core/locale\": {\n        lang: de_DE.UTF-8\n    }\n}\n")]
+        [$NUON_FILE ["core/locale" lang] "de_DE.UTF-8" false $locale_added]
         [$NUON_FILE [facts wireguard] "wireguard/other.conf" false ($NUON_FILE | str replace "wireguard/box.conf" '"wireguard/other.conf"')]
         ["" [x] 1 false "{\n    x: 1\n}\n"]
         ["{a: 1}\n" [b] 2 false "{\n    a: 1\n    b: 2\n}\n"]
@@ -348,16 +386,19 @@ def nuon-set-seeds []: nothing -> list<string> {
 
     let exact = seeds options-nuon-set $rows {|c|
         let got = $c.text | options-nuon-set $c.cell $c.value --remove=$c.remove
-        [(law ($got == $c.want) $"($c.cell | to nuon) gave ($got | to nuon)")]
+        assert ($got == $c.want) $"($c.cell | to nuon) gave ($got | to nuon)"
     }
 
-    let brace = "{\n    a: 1}\n" | options-nuon-set [b] 2 | from nuon
-    let emptied = $NUON_FILE | options-nuon-set [facts wireguard] null --remove | options-nuon-set [facts homelab] null --remove
+    let brace = seeds options-nuon-set-brace ["{\n    a: 1}\n"] {|text|
+        assert equal ($text | options-nuon-set [b] 2 | from nuon) {a: 1, b: 2} "a brace after an entry"
+    }
 
-    $exact ++ ([
-        (law ($brace == {a: 1, b: 2}) $"a brace after an entry reads back as ($brace | to nuon)")
-        (law (($emptied | from nuon | get --optional facts) == null) $"facts emptied by two removes stays: ($emptied)")
-    ] | compact)
+    let emptied = seeds options-nuon-set-emptied [$NUON_FILE] {|text|
+        let out = $text | options-nuon-set [facts wireguard] null --remove | options-nuon-set [facts homelab] null --remove
+        assert equal ($out | from nuon | get --optional facts) null $"facts emptied by two removes stays: ($out)"
+    }
+
+    $exact ++ $brace ++ $emptied
 }
 
 const SPEC_TYPES = [string "string?" path "path?" "list<string>" int float bool]
@@ -377,6 +418,7 @@ const SPEC_TYPED_VALUES = {
 
 # What option-value-errors answers, from its documented rules: type, then choices, then pattern, then the bounds.
 def value-errors-model [spec: record, value: any]: nothing -> list<string> {
+    assert ($spec.type in $SPEC_TYPES) $"value-errors-model: no rule for ($spec.type)"
     let where = "f: m.k"
     let type = $value | describe
     let nullable = $spec.type | str ends-with "?"
@@ -393,7 +435,8 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
     let scalars = if $type == "list<string>" { $value } else { [$value] }
     if $type == float and ($value in [inf -inf] or $value != $value) { return [$"($where): ($value | to nuon) is no finite number"] }
 
-    if ($scalars | any {|v| ($v | describe) == string and ($v | split chars | any {|c| ($c | into binary | first) in 0..31 or $c == (char --integer 127) }) }) {
+    let control = {|c| ($c | into binary | first) in 0..31 or $c == (char --integer 127) }
+    if ($scalars | any {|v| ($v | describe) == string and ($v | split chars | any $control) }) {
         return [$"($where): ($value | to json --raw) holds a newline or other control character"]
     }
     if $base == path and $type == string and ($value | split chars | any { $in in ['"' '\'] }) {
@@ -407,14 +450,17 @@ def value-errors-model [spec: record, value: any]: nothing -> list<string> {
         return [$"($where): (if $listed { $outside } else { $value } | to nuon) is not one of ($choices | to nuon)"]
     }
 
-    if $type == string and $spec.pattern? != null and not ($value =~ $spec.pattern) { return [$"($where): ($value | to nuon) does not match ($spec.pattern)(if ($spec.doc? | is-empty) { '' } else { $', wanted: ($spec.doc)' })"] }
+    if $type == string and $spec.pattern? != null and not ($value =~ $spec.pattern) {
+        let wanted = if ($spec.doc? | is-empty) { "" } else { $", wanted: ($spec.doc)" }
+        return [$"($where): ($value | to nuon) does not match ($spec.pattern)($wanted)"]
+    }
     let low = if $value != null and $spec.min? != null and $value < $spec.min { [$"($where): ($value) is below ($spec.min)"] } else { [] }
     let high = if $value != null and $spec.max? != null and $value > $spec.max { [$"($where): ($value) is above ($spec.max)"] } else { [] }
 
     $low ++ $high
 }
 
-def value-errors-check [key: string]: nothing -> list {
+def value-errors-check [key: string]: nothing -> nothing {
     let type = pick $"($key)/type" $SPEC_TYPES
 
     let spec = {type: $type}
@@ -426,7 +472,7 @@ def value-errors-check [key: string]: nothing -> list {
     let got = option-value-errors m k $spec $value f
     let want = value-errors-model $spec $value
 
-    [(law ($got == $want) $"($spec | to nuon) on ($value | to nuon) gave ($got | to nuon), want ($want | to nuon)")]
+    assert ($got == $want) $"($spec | to nuon) on ($value | to nuon) gave ($got | to nuon), want ($want | to nuon)"
 }
 
 # A path option's values as dot set takes them: one with a quote or backslash ends the quotes a config file holds it in.
@@ -442,12 +488,14 @@ def value-errors-seeds []: nothing -> list<string> {
 
     seeds option-value-errors $rows {|c|
         let got = option-value-errors m k {type: $c.type} $c.value f
-        [(law ($got == (value-errors-model {type: $c.type} $c.value) and ($got | is-not-empty) == $c.refused) $"($c.type) ($c.value | to nuon) gave ($got | to nuon)")]
+        let input = $"($c.type) ($c.value | to nuon)"
+        assert equal $got (value-errors-model {type: $c.type} $c.value) $"($input): against the model"
+        assert equal ($got | is-not-empty) $c.refused $"($input): refused, with ($got | to nuon)"
     }
 }
 
 # options-resolve's enable layering: a layer turns a module off, or on over a layer that leaves it on, never on alone.
-def resolve-check [key: string]: nothing -> list {
+def resolve-check [key: string]: nothing -> nothing {
     let layer = {|k| [null true false] | get (draw $k 3) }
     let modules = 0..(draw $"($key)/n" 3) | each {|i| {id: $"g/m($i)", options: {}, selected: (coin $"($key)/sel/($i)"), native: []} }
     let platform = $modules | each {|m| {id: $m.id, on: (do $layer $"($key)/p/($m.id)")} }
@@ -456,7 +504,8 @@ def resolve-check [key: string]: nothing -> list {
     let stray = chance $"($key)/stray" 4
     let options_of = {|rows| $rows | where on != null | reduce --fold {} {|r, acc| $acc | insert $r.id {enable: $r.on} } }
     let platform_options = do $options_of $platform | if $stray { insert "g/gone" {enable: true} } else { $in }
-    let got = options-resolve $modules {options_file: p, options: $platform_options} (if $profile_on { {options_file: u, options: (do $options_of $profile)} })
+    let profile_layer = if $profile_on { {options_file: u, options: (do $options_of $profile)} }
+    let got = options-resolve $modules {options_file: p, options: $platform_options} $profile_layer
 
     let model = $modules | each {|m|
         let p = $platform | where id == $m.id | first | get on
@@ -478,14 +527,12 @@ def resolve-check [key: string]: nothing -> list {
     let values = $got.rows | each {|r| {id: $r.id, value: $r.values.enable} }
     let input = $"modules ($modules | select id selected | to nuon), platform ($platform_options | to nuon), profile ($profile | to nuon)"
 
-    [
-        (law ($got.errors == $want_errors) $"($input): errors ($got.errors | to nuon), want ($want_errors | to nuon)")
-        (law ($values == ($model | select id value)) $"($input): enable ($values | to nuon), want ($model | select id value | to nuon)")
-    ]
+    assert ($got.errors == $want_errors) $"($input): errors ($got.errors | to nuon), want ($want_errors | to nuon)"
+    assert ($values == ($model | select id value)) $"($input): enable ($values | to nuon), want ($model | select id value | to nuon)"
 }
 
 # option-value-parse reads a value back from the text dot set takes for it: a string as typed, the rest as nuon.
-def value-parse-check [key: string]: nothing -> list {
+def value-parse-check [key: string]: nothing -> nothing {
     let type = pick $"($key)/type" $SPEC_TYPES
     let value = pick $"($key)/value" ($SPEC_TYPED_VALUES | get $type)
     let text = if ($value | describe) == string { $value } else { $value | to nuon }
@@ -494,7 +541,8 @@ def value-parse-check [key: string]: nothing -> list {
     # NaN equals nothing, itself included
     let same = $got == $want or (($want | describe) == float and $want != $want and $got != $got)
 
-    [(law ($same and ($got | describe) == ($want | describe)) $"($type) from ($text | to nuon) gave ($got | to nuon), want ($want | to nuon)")]
+    assert $same $"($type) from ($text | to nuon) gave ($got | to nuon), want ($want | to nuon)"
+    assert equal ($got | describe) ($want | describe) $"the type of ($type) from ($text | to nuon)"
 }
 
 # The texts a shell hands dot set as typed: a negative, a strftime string nuon reads as no string, a quoted one.
@@ -519,11 +567,14 @@ def value-parse-seeds []: nothing -> list<string> {
 
     let exact = seeds option-value-parse $rows {|c|
         let got = option-value-parse {type: $c.type} $c.text
-        [(law ($got == $c.want and ($got | describe) == ($c.want | describe)) $"($c.type) from ($c.text) gave ($got | to nuon)")]
+        assert equal $got $c.want $"($c.type) from ($c.text)"
+        assert equal ($got | describe) ($c.want | describe) $"the type of ($c.type) from ($c.text)"
     }
 
-    let oversized = try { option-value-parse {type: int} "99999999999999999999"; "parsed" } catch {|e| $e.msg }
-    $exact ++ ([(law ($oversized | str contains "64-bit") $"an int past 64 bits: ($oversized)")] | compact)
+    $exact ++ (seeds option-value-parse-oversized ["99999999999999999999"] {|text|
+        let refused = try { option-value-parse {type: int} $text; "parsed" } catch {|e| $e.msg }
+        assert ($refused | str contains "64-bit") $"an int past 64 bits: ($refused)"
+    })
 }
 
 def options-family []: nothing -> list<string> {
@@ -545,6 +596,7 @@ const PLATFORM_GROUP_MODULE = "programming/docker"
 
 def platform-repo [work: path]: nothing -> path {
     let repo = $work | path join platform-repo
+    assert not ($repo | path exists) $"platform-repo: ($repo) is there already, its groups would join these"
     $PLATFORM_GROUPS | append secrets | each {|g| mkdir ($repo | path join configs $g) }
     mkdir ($repo | path join configs $PLATFORM_GROUP_MODULE)
     "" | save --force ($repo | path join configs $PLATFORM_GROUP_MODULE mod.nu)
@@ -555,6 +607,7 @@ def platform-repo [work: path]: nothing -> path {
 # A value the spec at cell accepts, drawn from its type, choices and pattern.
 def platform-valid [key: string, cell: list<string>]: nothing -> any {
     let spec = platform-spec $cell
+    assert ($spec != null) $"platform-valid: ($cell | to nuon) is no key"
     let nullable = $spec.type | str ends-with "?"
 
     if $nullable and (chance $"($key)/null" 3) { return null }
@@ -572,6 +625,7 @@ def platform-valid [key: string, cell: list<string>]: nothing -> any {
 # A value the spec at cell refuses with exactly one line.
 def platform-invalid [key: string, cell: list<string>]: nothing -> any {
     let spec = platform-spec $cell
+    assert ($spec != null) $"platform-invalid: ($cell | to nuon) is no key"
     let wrong = [(if $spec.type == bool { "yes" } else { 3 })]
 
     let refused = if $cell == [groups] { [[nope] [] [secrets] ["a b"]] } else if ($spec.choices? | is-not-empty) { [tablet] } else if (
@@ -581,7 +635,7 @@ def platform-invalid [key: string, cell: list<string>]: nothing -> any {
     pick $key ($wrong ++ $refused)
 }
 
-def platform-check [repo: path, key: string]: nothing -> list {
+def platform-check [repo: path, key: string]: nothing -> nothing {
     let cells = platform-cells | where {|c| (platform-spec $c).fixed == false or (coin $"($key)/fixed") }
     let chosen = some $"($key)/cells" $cells
     let broken = some $"($key)/broken" $chosen | first (draw $"($key)/nbroken" 3)
@@ -589,7 +643,8 @@ def platform-check [repo: path, key: string]: nothing -> list {
     let raw = $chosen | reduce --fold {} {|cell, acc|
         let k = $"($key)/($cell | str join '.')"
         let value = if $cell in $broken { platform-invalid $k $cell } else { platform-valid $k $cell }
-        if ($cell | length) == 1 { $acc | insert $cell.0 $value } else { $acc | upsert $cell.0 {|r| $r | get --optional $cell.0 | default {} | insert $cell.1 $value } }
+        if ($cell | length) == 1 { return ($acc | insert $cell.0 $value) }
+        $acc | upsert $cell.0 {|r| $r | get --optional $cell.0 | default {} | insert $cell.1 $value }
     }
 
     let stray = match (draw $"($key)/stray" 6) { 0 => [colour], 1 => [facts colour], 2 => [facts], _ => null }
@@ -597,14 +652,12 @@ def platform-check [repo: path, key: string]: nothing -> list {
     let got = platform-errors $repo $raw f.nuon
     let want = if $stray != null { 1 } else { $broken | length }
 
-    [
-        (law (($got | length) == $want) $"($raw | to nuon) gave ($got | to nuon), want ($want) errors for ($broken | to nuon)")
-        (law ($got | all { str starts-with "f.nuon: " }) $"($raw | to nuon): a line without its file: ($got | to nuon)")
-    ]
+    assert (($got | length) == $want) $"($raw | to nuon) gave ($got | to nuon), want ($want) errors for ($broken | to nuon)"
+    assert ($got | all { str starts-with "f.nuon: " }) $"($raw | to nuon): a line without its file: ($got | to nuon)"
 }
 
 # The spec's keys as the settings window lists them, and its rows of a file.
-def platform-shape [repo: path]: nothing -> list<string> {
+def platform-shape-check [repo: path]: nothing -> nothing {
     let cells = platform-cells
     let file = $repo | path join box.nuon
 
@@ -613,27 +666,30 @@ def platform-shape [repo: path]: nothing -> list<string> {
     let row = {|key| $rows | where key == $key | first }
     let named = platform-value-errors $repo [facts offload] server "dot set" | first
 
-    [
-        (law ((platform-spec [hostname]).fixed) "hostname is not fixed")
-        (law ((platform-spec [facts homelab]).group == facts and (platform-spec [facts homelab]).apply == apply) "a fact is no facts group waiting for dot apply")
-        (law ((platform-spec [extra_packages]).apply == packages) "packages do not wait for dot apply --packages")
-        (law ([[facts] [nope] [facts nope] [label x]] | all {|c| (platform-spec $c) == null }) "a non-key has a spec")
-        (law ([facts homelab] in $cells and [facts] not-in $cells) "the facts are not listed as keys")
-        (law ($cells | all {|c| (platform-spec $c).apply in [live apply packages] }) "a key's apply is none dot set knows")
-        (law ($named | str contains "platform.facts.offload") $"the target is not named: ($named)")
-        (law (($rows | length) == ($cells | length)) "not one row per key")
-        (law (((do $row groups) | select value source) == {value: [core $PLATFORM_GROUP_MODULE], source: platform}) "groups not as set")
-        (law ((do $row groups).choices == ($PLATFORM_GROUPS | append $PLATFORM_GROUP_MODULE)) "groups choose among other than the groups and set modules")
-        (law ((do $row groups).default == $PLATFORM_GROUPS and (do $row groups).nonempty) "unset groups are not all of them, or may go empty")
-        (law (((do $row form_factor) | select value source) == {value: laptop, source: default}) "form factor does not fall back")
-        (law (((do $row facts.homelab) | select value source) == {value: true, source: platform}) "a set fact not as set")
-        (law (((do $row facts.offload) | select value source) == {value: null, source: default}) "an unset fact not as default")
-    ] | compact
+    assert ((platform-spec [hostname]).fixed) "hostname is not fixed"
+    assert equal (platform-spec [facts homelab]).group facts "a fact's group"
+    assert equal (platform-spec [facts homelab]).apply apply "a fact does not wait for dot apply"
+    assert ((platform-spec [extra_packages]).apply == packages) "packages do not wait for dot apply --packages"
+    assert ([[facts] [nope] [facts nope] [label x]] | all {|c| (platform-spec $c) == null }) "a non-key has a spec"
+    assert ([facts homelab] in $cells) "a fact is not listed as a key"
+    assert ([facts] not-in $cells) "the facts record is listed as a key"
+    assert ($cells | all {|c| (platform-spec $c).apply in [live apply packages] }) "a key's apply is none dot set knows"
+    assert ($named | str contains "platform.facts.offload") $"the target is not named: ($named)"
+    assert (($rows | length) == ($cells | length)) "not one row per key"
+    assert (((do $row groups) | select value source) == {value: [core $PLATFORM_GROUP_MODULE], source: platform}) "groups not as set"
+    assert ((do $row groups).choices == ($PLATFORM_GROUPS | append $PLATFORM_GROUP_MODULE)) (
+        "groups choose among other than the groups and set modules"
+    )
+    assert equal (do $row groups).default $PLATFORM_GROUPS "unset groups are not all of them"
+    assert (do $row groups).nonempty "groups may go empty"
+    assert (((do $row form_factor) | select value source) == {value: laptop, source: default}) "form factor does not fall back"
+    assert (((do $row facts.homelab) | select value source) == {value: true, source: platform}) "a set fact not as set"
+    assert (((do $row facts.offload) | select value source) == {value: null, source: default}) "an unset fact not as default"
 }
 
 def platform-family [work: path]: nothing -> list<string> {
     let repo = platform-repo $work
-    (prop platform-errors (cases 60) {|k| platform-check $repo $k }) ++ (platform-shape $repo)
+    (prop platform-errors (cases 60) {|k| platform-check $repo $k }) ++ (seeds platform-shape [$repo] {|r| platform-shape-check $r })
 }
 
 # --- ini-apply against a reference parser ---
@@ -674,9 +730,7 @@ def ini-order []: table -> table {
 }
 
 def gen-ini [key: string]: nothing -> string {
-    let sections = some $"($key)/s" $INI_SECTIONS
-
-    $sections | each {|s|
+    let text = some $"($key)/s" $INI_SECTIONS | each {|s|
         let header = if $s == "" { [] } else { [$"[($s)]"] }
 
         let entries = some $"($key)/($s)/k" $INI_KEYS | each {|k|
@@ -689,22 +743,32 @@ def gen-ini [key: string]: nothing -> string {
 
         $header ++ $comment ++ $entries ++ $blank
     } | flatten | each { $"($in)\n" } | str join
+
+    let entries = $text | lines | where ($it | str contains "=") | length
+    assert equal (ini-parse $text | length) $entries $"gen-ini ($key): the reference parser misses an entry of ($text | to nuon)"
+    $text
 }
 
 def subsequence [inner: list, outer: list]: nothing -> bool {
-    $outer | reduce --fold $inner {|line, left| if ($left | is-not-empty) and $left.0 == $line { $left | skip 1 } else { $left } } | is-empty
+    $outer | reduce --fold $inner {|line, left|
+        if ($left | is-not-empty) and $left.0 == $line { $left | skip 1 } else { $left }
+    } | is-empty
 }
 
-def ini-check [key: string]: nothing -> list {
+def ini-check [key: string]: nothing -> nothing {
     let text = gen-ini $"($key)/t"
 
     let values = some $"($key)/vs" ($INI_SECTIONS | append d) | reduce --fold {} {|s, acc|
-        $acc | insert $s (some $"($key)/vk/($s)" $INI_KEYS | reduce --fold {} {|k, r| $r | insert $k (pick $"($key)/vv/($s)/($k)" ($INI_VALUES | append 7)) })
+        let entries = some $"($key)/vk/($s)" $INI_KEYS
+            | reduce --fold {} {|k, r| $r | insert $k (pick $"($key)/vv/($s)/($k)" ($INI_VALUES | append 7)) }
+        $acc | insert $s $entries
     }
 
     let missing_only = coin $"($key)/missing"
     let out = $text | ini-apply $values $missing_only
-    let sets = $values | items {|section, keys| $keys | items {|key, value| {section: $section, key: $key, value: ($value | into string)} } } | flatten
+    let sets = $values | items {|section, keys|
+        $keys | items {|key, value| {section: $section, key: $key, value: ($value | into string)} }
+    } | flatten
 
     let want = $sets | reduce --fold (ini-parse $text) {|set, rows|
         let known = $rows | any {|r| $r.section == $set.section and $r.key == $set.key }
@@ -713,19 +777,20 @@ def ini-check [key: string]: nothing -> list {
 
     # a section's keys keep their places, a new key goes after them, each in the order given
     let want_order = $sets | reduce --fold (ini-key-lines $text) {|set, order|
-        if ($order | any {|o| $o.section == $set.section and $o.key == $set.key }) { $order } else { $order | append {section: $set.section, key: $set.key} }
+        if ($order | any {|o| $o.section == $set.section and $o.key == $set.key }) { return $order }
+        $order | append {section: $set.section, key: $set.key}
     } | ini-order
 
     let input = $"($text | to nuon) with ($values | to nuon) missing_only ($missing_only)"
     let comments = {|t| $t | lines | where ($it | str starts-with "#") }
 
-    [
-        (law ((ini-parse $out) == $want) $"($input) gave ($out | to nuon), reads ((ini-parse $out) | to nuon), want ($want | to nuon)")
-        (law (($out | ini-apply $values $missing_only) == $out) $"($input): a second apply changes ($out | to nuon)")
-        (law ((do $comments $out) == (do $comments $text)) $"($input): a comment went in ($out | to nuon)")
-        (law (not $missing_only or (subsequence ($text | lines) ($out | lines))) $"($input): missing_only changed a line: ($out | to nuon)")
-        (law ((ini-key-lines $out | ini-order) == $want_order) $"($input): keys in the order ((ini-key-lines $out | ini-order) | to nuon), want ($want_order | to nuon)")
-    ]
+    assert ((ini-parse $out) == $want) $"($input) gave ($out | to nuon), reads ((ini-parse $out) | to nuon), want ($want | to nuon)"
+    assert (($out | ini-apply $values $missing_only) == $out) $"($input): a second apply changes ($out | to nuon)"
+    assert ((do $comments $out) == (do $comments $text)) $"($input): a comment went in ($out | to nuon)"
+    assert (not $missing_only or (subsequence ($text | lines) ($out | lines))) $"($input): missing_only changed a line: ($out | to nuon)"
+    assert ((ini-key-lines $out | ini-order) == $want_order) (
+        $"($input): keys in the order ((ini-key-lines $out | ini-order) | to nuon), want ($want_order | to nuon)"
+    )
 }
 
 def ini-family [work: path]: nothing -> list<string> {
@@ -736,37 +801,54 @@ def ini-family [work: path]: nothing -> list<string> {
         ["k=1\n[a]\n" {"": {k: 2}} false "k=2\n[a]\n"]
         ["[a]\nk=1\n" {a: {k: 2, j: 3}} true "[a]\nk=1\nj=3\n"]
         ["" {a: {k: 1}} false "[a]\nk=1\n"]
-    ] {|c| [(law (($c.0 | ini-apply $c.1 $c.2) == $c.3) $"($c.0 | to nuon) gave ($c.0 | ini-apply $c.1 $c.2 | to nuon)")] }
+    ] {|c| assert (($c.0 | ini-apply $c.1 $c.2) == $c.3) $"($c.0 | to nuon) gave ($c.0 | ini-apply $c.1 $c.2 | to nuon)" }
 
     # nu declares a file's defs before it parses that file's imports, so a module's update verb shadows the builtin there
     let dir = $work | path join ini-module
     mkdir $dir
 
-    $"use ($INI_LIB) [ini-apply]\nexport def update [cfg: record] { }\nexport def link [cfg: record] { \"[a]\\nk=1\\n\" | ini-apply {a: {k: 2}} false }\n"
-    | save --force ($dir | path join mod.nu)
+    [
+        $"use ($INI_LIB) [ini-apply]"
+        "export def update [cfg: record] { }"
+        'export def link [cfg: record] { "[a]\nk=1\n" | ini-apply {a: {k: 2}} false }'
+    ] | each { $"($in)\n" } | str join | save --force ($dir | path join mod.nu)
 
-    let run = ^$nu.current-exe --no-config-file -c $"use ($dir | path join mod.nu) [link]; link {} | to nuon" | complete
-    let shadow = law ($run.exit_code == 0 and ($run.stdout | str trim) == ("[a]\nk=2\n" | to nuon)) $"ini-apply under a module with an update verb: ($run.stderr)"
+    let shadow = seeds ini-apply-shadowed [($dir | path join mod.nu)] {|module|
+        let run = ^$nu.current-exe --no-config-file -c $"use ($module) [link]; link {} | to nuon" | complete
+        assert equal $run.exit_code 0 $"ini-apply under a module with an update verb: ($run.stderr)"
+        assert equal ($run.stdout | str trim) ("[a]\nk=2\n" | to nuon) "ini-apply under a module with an update verb"
+    }
 
-    (prop ini-apply (cases 60) {|k| ini-check $k }) ++ $exact ++ ([$shadow] | compact)
+    (prop ini-apply (cases 60) {|k| ini-check $k }) ++ $exact ++ $shadow
 }
 
 # --- bench statistics ---
 
-def bench-check [key: string]: nothing -> list {
+def bench-check [key: string]: nothing -> nothing {
     let whole = coin $"($key)/whole"
-    let samples = 0..(draw $"($key)/n" 30) | each {|i| if $whole { (draw $"($key)/s/($i)" 50) * 1.0 } else { (draw $"($key)/s/($i)" 500) / 10.0 } }
+    let samples = 0..(draw $"($key)/n" 30) | each {|i|
+        if $whole { (draw $"($key)/s/($i)" 50) * 1.0 } else { (draw $"($key)/s/($i)" 500) / 10.0 }
+    }
     let sorted = $samples | sort
     let n = $samples | length
     let p = unit $"($key)/p"
     let q = unit $"($key)/q"
     let rank = [($p * $n | math ceil) 1] | math max
     # whole samples put the budget on the p95 itself half the time
-    let budget = if $whole and (coin $"($key)/at") { $samples | percentile 0.95 | into int } else { draw $"($key)/budget" 50 }
+    let budget = [1 (if $whole and (coin $"($key)/at") { $samples | percentile 0.95 | into int } else { draw $"($key)/budget" 50 })] | math max
     let summary = $samples | samples-summary $budget
     let names = [a b c]
-    let earlier = 0..<(draw $"($key)/e" 5) | each {|i| {name: (pick $"($key)/en/($i)" $names), median_ms: ((draw $"($key)/em/($i)" 3) * 10.0), p95_ms: ((draw $"($key)/ep/($i)" 3) * 20.0)} }
-    let now = some $"($key)/now" $names | each {|name| {name: $name, median_ms: ((draw $"($key)/nm/($name)" 100) + 1.0), p95_ms: ((draw $"($key)/np/($name)" 100) + 1.0)} }
+
+    let earlier = 0..<(draw $"($key)/e" 5) | each {|i|
+        {
+            name: (pick $"($key)/en/($i)" $names)
+            median_ms: ((draw $"($key)/em/($i)" 3) * 10.0), p95_ms: ((draw $"($key)/ep/($i)" 3) * 20.0)
+        }
+    }
+
+    let now = some $"($key)/now" $names | each {|name|
+        {name: $name, median_ms: ((draw $"($key)/nm/($name)" 100) + 1.0), p95_ms: ((draw $"($key)/np/($name)" 100) + 1.0)}
+    }
 
     let want_delta = $now | each {|r|
         let before = $earlier | where name == $r.name | get --optional 0
@@ -778,13 +860,14 @@ def bench-check [key: string]: nothing -> list {
     let want_summary = [($samples | math min) ($samples | math max) $n ($samples | math median)]
     let input = $"($samples | to nuon) at ($p)"
 
-    [
-        (law (($samples | percentile $p) == ($sorted | get ($rank - 1))) $"($input): percentile is not the nearest-rank sample")
-        (law (([$p $q] | math min) == $p or ($samples | percentile $q) <= ($samples | percentile $p)) $"($input): percentile falls from ($q) to ($p)")
-        (law ([$summary.best_ms $summary.max_ms $summary.runs $summary.median_ms] == $want_summary) $"($input): summary ($summary | to nuon)")
-        (law ($summary.within == ($summary.p95_ms <= $budget) and $summary.p95_ms == ($samples | percentile 0.95)) $"($input): within ($summary.within) at budget ($budget)")
-        (law (($now | results-delta $earlier) == $want_delta) $"($now | to nuon) against ($earlier | to nuon): ($now | results-delta $earlier | to nuon)")
-    ]
+    assert (($samples | percentile $p) == ($sorted | get ($rank - 1))) $"($input): percentile is not the nearest-rank sample"
+    assert (([$p $q] | math min) == $p or ($samples | percentile $q) <= ($samples | percentile $p)) $"($input): percentile falls from ($q) to ($p)"
+    assert ([$summary.best_ms $summary.max_ms $summary.runs $summary.median_ms] == $want_summary) $"($input): summary ($summary | to nuon)"
+    assert equal $summary.p95_ms ($samples | percentile 0.95) $"($input): the summary's p95"
+    assert equal $summary.within ($summary.p95_ms <= $budget) $"($input): within at budget ($budget)"
+    assert (($now | results-delta $earlier) == $want_delta) (
+        $"($now | to nuon) against ($earlier | to nuon): ($now | results-delta $earlier | to nuon)"
+    )
 }
 
 def bench-family []: nothing -> list<string> {
@@ -794,10 +877,11 @@ def bench-family []: nothing -> list<string> {
         (prop bench (cases 60) {|k| bench-check $k })
         (seeds samples-summary [[19 [1.0 10.5 19.0 20.0 20] true] [18 [1.0 10.5 19.0 20.0 20] false]] {|c|
             let summary = $twenty | samples-summary $c.0
-            [(law ([$summary.best_ms $summary.median_ms $summary.p95_ms $summary.max_ms $summary.runs] == $c.1 and $summary.within == $c.2) $"1..20 at budget ($c.0): ($summary | to nuon)")]
+            assert equal [$summary.best_ms $summary.median_ms $summary.p95_ms $summary.max_ms $summary.runs] $c.1 "1..20"
+            assert equal $summary.within $c.2 $"1..20: within at budget ($c.0)"
         })
         (seeds percentile [[$twenty 0.95 19.0] [[5.0 1.0 3.0] 0.95 5.0] [[7.0] 0.95 7.0] [$twenty 0.5 10.0]] {|c|
-            [(law (($c.0 | percentile $c.1) == $c.2) $"p($c.1) is ($c.0 | percentile $c.1)")]
+            assert (($c.0 | percentile $c.1) == $c.2) $"p($c.1) is ($c.0 | percentile $c.1)"
         })
     ] | flatten
 }
@@ -807,6 +891,8 @@ def bench-family []: nothing -> list<string> {
 const WORD_SWITCHES = [[name short]; [brief b] [json null] [all a]]
 
 def param [name: string, type: string, optional: bool, short: any]: nothing -> record {
+    assert ($type in [switch named positional rest]) $"param ($name): no kind ($type)"
+    assert ($short == null or $type == switch) $"param ($name): a ($type) with a short flag"
     {parameter_name: $name, parameter_type: $type, is_optional: $optional, short_flag: $short}
 }
 
@@ -821,7 +907,7 @@ def signature-nu [params: list<record>]: nothing -> string {
     } | str join ", "
 }
 
-def words-check [key: string]: nothing -> list {
+def words-check [key: string]: nothing -> nothing {
     let switches = some $"($key)/sw" $WORD_SWITCHES | each {|s| param $s.name switch true $s.short }
     let named = if (coin $"($key)/named") { [(param level named true null)] } else { [] }
     let required = draw $"($key)/req" 3
@@ -836,10 +922,8 @@ def words-check [key: string]: nothing -> list {
     let parses = $"def f [(signature-nu $params)] {}; f ($words | str join ' ')" | nu-check
     let input = $"def f [(signature-nu $params)]; f ($words | str join ' ')"
 
-    [
-        (law (($misuse == null) == $parses) $"($input): words-misuse says ($misuse | to nuon), nushell parses: ($parses)")
-        (law ($misuse == null or ($misuse | str contains "dot f --help")) $"($input): ($misuse) names no help")
-    ]
+    assert (($misuse == null) == $parses) $"($input): words-misuse says ($misuse | to nuon), nushell parses: ($parses)"
+    assert ($misuse == null or ($misuse | str contains "dot f --help")) $"($input): ($misuse) names no help"
 }
 
 def words-seeds []: nothing -> list<string> {
@@ -879,7 +963,7 @@ def words-seeds []: nothing -> list<string> {
         [[internal gen --anything] null]
         [[aply --force] null]
         [[] null]
-    ] {|c| [(law ((words-misuse $table $c.0 [internal]) == $c.1) $"dot ($c.0 | str join ' ') gave ((words-misuse $table $c.0 [internal]) | to nuon)")] }
+    ] {|c| assert equal (words-misuse $table $c.0 [internal]) $c.1 $"dot ($c.0 | str join ' ')" }
 }
 
 def words-family []: nothing -> list<string> {
@@ -924,12 +1008,16 @@ def gen-background [key: string]: nothing -> string {
     let s = unit $"($key)/s"
     let v = unit $"($key)/v"
 
-    let hsv = if (chance $"($key)/light" 4) { [$hue ($s * $LIGHT_BG_SATURATION_MAX) (1.0 - $v * (1.0 - $LIGHT_BG_VALUE_MIN))] } else {
+    let light = chance $"($key)/light" 4
+
+    let hsv = if $light { [$hue ($s * $LIGHT_BG_SATURATION_MAX) (1.0 - $v * (1.0 - $LIGHT_BG_VALUE_MIN))] } else {
         let value = $v * $DARK_BG_VALUE_MAX
         [$hue ([1.0 ($s * $DARK_BG_CHROMA_MAX / ([$value $VALUE_EPSILON] | math max))] | math min) $value]
     }
 
-    hsv-to-rgb $hsv.0 $hsv.1 $hsv.2 | rgb-to-hex --prefix "#"
+    let rgb = hsv-to-rgb $hsv.0 $hsv.1 $hsv.2
+    assert equal ($rgb | is-light) $light $"gen-background ($key): ($rgb | to nuon) is on the other side of is-light"
+    $rgb | rgb-to-hex --prefix "#"
 }
 
 def gen-wal [key: string]: nothing -> record {
@@ -940,10 +1028,16 @@ def gen-wal [key: string]: nothing -> record {
 }
 
 def gen-picture [key: string]: nothing -> table {
-    0..<(draw $"($key)/n" 4) | each {|i| {rgb: [(unit $"($key)/r($i)") (unit $"($key)/g($i)") (unit $"($key)/b($i)")], count: ((draw $"($key)/c($i)" 4096) + 1)} }
+    0..<(draw $"($key)/n" 4) | each {|i|
+        {rgb: [(unit $"($key)/r($i)") (unit $"($key)/g($i)") (unit $"($key)/b($i)")], count: ((draw $"($key)/c($i)" 4096) + 1)}
+    }
 }
 
-def chroma [rgb: list<float>]: nothing -> float { let hsv = $rgb | rgb-to-hsv; $hsv.1 * $hsv.2 }
+def chroma [rgb: list<float>]: nothing -> float {
+    assert ($rgb | all { $in >= 0 and $in <= 1 }) $"chroma: ($rgb | to nuon) is no rgb in 0 to 1"
+    let hsv = $rgb | rgb-to-hsv
+    $hsv.1 * $hsv.2
+}
 
 def hue-same [a: string, b: string]: nothing -> bool {
     let x = $a | hex-to-rgb
@@ -951,8 +1045,9 @@ def hue-same [a: string, b: string]: nothing -> bool {
     (chroma $x) < $HUE_CHROMA_MIN or (chroma $y) < $HUE_CHROMA_MIN or (hue-apart $x $y) <= $HUE_SAME_DEG
 }
 
-# What is wrong with a conditioned palette: the floors, color0, color8, a second pass; accent: the slot color4 takes.
-def derived-problems [wal: record, picture: table, accent: any]: nothing -> list<string> {
+# A conditioned palette holds the floors, color0, color8 and a second pass; accent: the slot color4 takes.
+def derived-check [wal: record, picture: table, accent: any]: nothing -> nothing {
+    let input = $"($wal | to nuon) on ($picture | to nuon)"
     let out = $wal | condition-derived $picture
     let bg = $out.special.background | hex-to-rgb
     let slot = {|palette, name| if $name == foreground { $palette.special.foreground } else { $palette.colors | get $name } }
@@ -964,17 +1059,17 @@ def derived-problems [wal: record, picture: table, accent: any]: nothing -> list
         (do $same 4 $a) and (do $same 12 ($a + 8)) and (do $same $a 4) and (do $same ($a + 8) 12)
     }
 
-    [
-        (law ($out.special.background == $wal.special.background) "background changed")
-        (law ($out.colors.color0 == $out.special.background) "color0 is not the background")
-        (law (((do $slot $out color8 | hex-to-rgb | rgb-to-hsv).1) <= $GREY_SATURATION_MAX) "color8 is no grey")
-        (law ($low | is-empty) $"below the floor: ($low | str join ' ')")
-        (law (if $accent == null { $swaps | is-not-empty } else { $accent in $swaps }) $"color4 is on none of the hues it may take \(want ($accent | to nuon), fits ($swaps | to nuon)\)")
-        (law (($out | condition-derived $picture) == $out) "a second pass changes it")
-    ] | compact
+    assert ($out.special.background == $wal.special.background) $"the background changed for ($input)"
+    assert ($out.colors.color0 == $out.special.background) $"color0 is not the background for ($input)"
+    assert (((do $slot $out color8 | hex-to-rgb | rgb-to-hsv).1) <= $GREY_SATURATION_MAX) $"color8 is no grey for ($input)"
+    assert ($low | is-empty) $"below the floor: ($low | str join ' ') for ($input)"
+    assert (if $accent == null { $swaps | is-not-empty } else { $accent in $swaps }) (
+        $"color4 is on none of the hues it may take \(want ($accent | to nuon), fits ($swaps | to nuon)\) for ($input)"
+    )
+    assert (($out | condition-derived $picture) == $out) $"a second pass changes the palette for ($input)"
 }
 
-def blend-check [key: string]: nothing -> list {
+def blend-check [key: string]: nothing -> nothing {
     let bg = gen-hex $"($key)/bg" | hex-to-rgb
     let fg = gen-hex $"($key)/fg" | hex-to-rgb
     let from = (draw $"($key)/from" 50) / 100.0
@@ -985,14 +1080,15 @@ def blend-check [key: string]: nothing -> list {
     let input = $"($bg | rgb-to-hex) to ($fg | rgb-to-hex) from ($from) by ($step) at ($ratio)"
 
     if $t == null {
-        [(law (not (passes $fg $bg $ratio)) $"($input): null though the foreground passes")]
+        assert (not (passes $fg $bg $ratio)) $"($input): null though the foreground passes"
     } else {
-        [(law ((do $blend $t) and ($t - $step < $from or not (do $blend ($t - $step)))) $"($input): ($t) is not the lowest passing blend")]
+        assert (do $blend $t) $"($input): ($t) does not pass"
+        assert ($t - $step < $from or not (do $blend ($t - $step))) $"($input): ($t) is not the lowest passing blend"
     }
 }
 
 # colors.json as palette-load reads it: valid, a slot broken or gone, malformed, missing.
-def load-check [cache: path, key: string]: nothing -> list {
+def load-check [cache: path, key: string]: nothing -> nothing {
     let wal = gen-wal $"($key)/wal"
     let file = $cache | path join wal colors.json
     let slot = $"color(draw $"($key)/slot" $COLOR_SLOTS)"
@@ -1013,36 +1109,39 @@ def load-check [cache: path, key: string]: nothing -> list {
     let light = if ($wal.special.background | hex-to-rgb | is-light) { "1" } else { "0" }
 
     if $kind == "valid" {
-        [
-            (law ($got.palette != null and $got.palette.light == $light and $got.palette.c4 == $wal.colors.color4) $"a valid colors.json loads as ($got.palette | to nuon)")
-            (law ($got.rgb != null and $got.rgb.bg == ($wal.special.background | hex-to-rgb)) "a valid colors.json has no rgb")
-        ]
+        assert ($got.palette != null and $got.palette.light == $light and $got.palette.c4 == $wal.colors.color4) (
+            $"a valid colors.json loads as ($got.palette | to nuon)"
+        )
+        assert ($got.rgb != null) "a valid colors.json has no rgb"
+        assert equal $got.rgb.bg ($wal.special.background | hex-to-rgb) "a valid colors.json's rgb background"
     } else {
-        [(law ($got.palette == null and $got.rgb == null) $"($kind) at ($slot) loads")]
+        assert equal $got.palette null $"($kind) at ($slot) loads"
+        assert equal $got.rgb null $"($kind) at ($slot) loads as rgb"
     }
 }
 
-def herdr-problems [name: string, palette: record]: nothing -> list<string> {
+def herdr-check [name: string, palette: record]: nothing -> nothing {
     let s = theme-custom $palette | into record
     let surface = $s.selection_bg | hex-to-rgb
 
-    $TEXT_FLOORS | items {|slot, ratio|
-        let hex = $s | get $slot
-        law (passes ($hex | hex-to-rgb) $surface $ratio) $"($name): ($slot) ($hex) below ($ratio):1 on selection_bg ($s.selection_bg)"
-    } | compact
+    let low = $TEXT_FLOORS | transpose slot ratio | where {|f| not (passes ($s | get $f.slot | hex-to-rgb) $surface $f.ratio) }
+        | each {|f| $"($f.slot) ($s | get $f.slot) below ($f.ratio):1" }
+
+    assert equal $low [] $"($name): on selection_bg ($s.selection_bg)"
 }
 
 def palette-family [work: path]: nothing -> list<string> {
     let theme = open $LIGHT_THEME
-    let dim = $NIGHT | update colors.color4 "#473D60" | update colors.color12 "#473D60" | update colors.color7 "#5A5A5A" | update special.foreground "#707070"
+    let dim = $NIGHT | update special.foreground "#707070"
+        | update colors { merge {color4: "#473D60", color12: "#473D60", color7: "#5A5A5A"} }
     let floors = {|light| contrast-floors $light | each {|f| $"($f.slot)@($f.ratio)" } | sort }
     let text = {|slots| $slots | each { $"($in)@4.5" } }
     let accents = [1 2 3 5 6 8 9 10 11 13 14] | each { $"color($in)@3.0" }
 
-    let floor_seed = [
-        (law ((do $floors true) == (do $text [foreground color4 color12] | append $accents | sort)) "a light palette's floors moved")
-        (law ((do $floors false) == (do $text [foreground color4 color12 color7 color15] | append $accents | sort)) "a dark palette's floors moved")
-    ] | compact
+    let floor_seeds = seeds contrast-floors [
+        [true [foreground color4 color12]]
+        [false [foreground color4 color12 color7 color15]]
+    ] {|c| assert equal (do $floors $c.0) (do $text $c.1 | append $accents | sort) $"the floors of a palette with light ($c.0)" }
 
     let derived_seeds = seeds condition-derived [
         [$NIGHT $BLUE 5]
@@ -1051,47 +1150,47 @@ def palette-family [work: path]: nothing -> list<string> {
         [$NIGHT [] 4]
         [$dim $WARM 6]
         [($theme | select special colors) [] 4]
-    ] {|c| derived-problems $c.0 $c.1 $c.2 }
+    ] {|c| derived-check $c.0 $c.1 $c.2 }
 
     let cache = $work | path join cache
     mkdir ($cache | path join wal)
 
-    let load_seed = do {
-        $theme | to json | save --force ($cache | path join wal colors.json)
+    let load_seed = seeds palette-load [$theme] {|wal|
+        $wal | to json | save --force ($cache | path join wal colors.json)
         let p = with-env {XDG_CACHE_HOME: $cache} { palette-load }
-        [(law ($p != null and $p.light == "1") "a light theme does not load as light")] | compact
+        assert ($p != null) "a light theme does not load"
+        assert equal $p.light "1" "a light theme does not load as light"
     }
 
-    let themes = glob ($THEMES | path join "*.json") | sort
-    let herdr_themes = $themes | each {|f| herdr-problems ($f | path parse | get stem) (open $f | palette-from-wal) } | flatten
+    let herdr_themes = seeds herdr-themes (glob ($THEMES | path join "*.json") | sort) {|f|
+        herdr-check ($f | path parse | get stem) (open $f | palette-from-wal)
+    }
 
     [
-        (prop condition-derived (cases 30) {|k|
-            let wal = gen-wal $"($k)/wal"
-            let picture = gen-picture $"($k)/pic"
-            derived-problems $wal $picture null | each { $"($in) for ($wal | to nuon) on ($picture | to nuon)" }
-        })
+        (prop condition-derived (cases 30) {|k| derived-check (gen-wal $"($k)/wal") (gen-picture $"($k)/pic") null })
         $derived_seeds
-        $floor_seed
+        $floor_seeds
         (prop blend-floor (cases 60) {|k| blend-check $k })
         (seeds blend-floor-on-itself [$theme.special.background] {|hex|
             let bg = $hex | hex-to-rgb
-            [(law ((blend-floor $bg $bg $bg 0.0 0.05 3.0) == null) $"($hex) on itself passes")]
+            assert ((blend-floor $bg $bg $bg 0.0 0.05 3.0) == null) $"($hex) on itself passes"
         })
         (prop hex-round-trip (cases 60) {|k|
             let hex = gen-hex $k
             let lower = $hex | str lowercase
-            [(law (($lower | hex-to-rgb | rgb-to-hex --prefix "#") == $hex) $"($lower) comes back as ($lower | hex-to-rgb | rgb-to-hex --prefix '#')")]
+            assert equal ($lower | hex-to-rgb | rgb-to-hex --prefix "#") $hex $"($lower) comes back"
         })
         (prop rgb-to-hex (cases 60) {|k|
             let rgb = [(unit $"($k)/r") (unit $"($k)/g") (unit $"($k)/b")]
             let bytes = $rgb | rgb-to-hex | hex-rgb255
-            [(law ([0 1 2] | all {|i| (($bytes | get $i) - ($rgb | get $i) * 255 | math abs) <= 0.5 }) $"($rgb | to nuon) became ($bytes | to nuon), not the nearest bytes")]
+            assert ([0 1 2] | all {|i| (($bytes | get $i) - ($rgb | get $i) * 255 | math abs) <= 0.5 }) (
+                $"($rgb | to nuon) became ($bytes | to nuon), not the nearest bytes"
+            )
         })
         (prop palette-load (cases 40) {|k| load-check $cache $k })
         $load_seed
         $herdr_themes
-        (prop herdr-random (cases 20) {|k| herdr-problems $k (gen-wal $k | palette-from-wal) })
+        (prop herdr-random (cases 20) {|k| herdr-check $k (gen-wal $k | palette-from-wal) })
     ] | flatten
 }
 
@@ -1105,7 +1204,7 @@ const HARDEN_DEFAULT_HAS = [init_on_alloc=1 init_on_free=1 iommu.strict=1 slab_n
 const EXTRA_POOL = [nosmt init_on_alloc=0 init_on_free=0 iommu.strict=0 retbleed=stuff slab_nomerge mitigations=off]
 const NEEDNET_LINES = [null "root=UUID=x quiet" "root=UUID=x rd.neednet=1 quiet" "rd.neednet=1" "rd.neednet=0" "x rd.neednet=10" "rd.neednet=1x"]
 
-def hooks-check [key: string]: nothing -> list {
+def hooks-check [key: string]: nothing -> nothing {
     let hooks = shuffled $"($key)/order" (some $"($key)/set" $HOOK_POOL)
     let installed = coin $"($key)/installed"
     let out = hooks-placed $hooks $installed
@@ -1113,38 +1212,41 @@ def hooks-check [key: string]: nothing -> list {
     let after = $out | enumerate | where item == systemd | get --optional 0.index | default (-2)
     let input = $"($hooks | str join ' ') installed ($installed)"
 
-    [
-        (law (($out | where $it != sd-bootvine) == ($hooks | where $it != sd-bootvine)) $"($input): the other hooks moved: ($out | str join ' ')")
-        (law (not $placing or ($out | get --optional ($after + 1)) == "sd-bootvine") $"($input): sd-bootvine not right after systemd: ($out | str join ' ')")
-        (law ($placing or $out == $hooks) $"($input): changed to ($out | str join ' ')")
-        (law ((hooks-placed $out $installed) == $out) $"($input): a second pass changes ($out | str join ' ')")
-    ]
+    assert (($out | where $it != sd-bootvine) == ($hooks | where $it != sd-bootvine)) $"($input): the other hooks moved: ($out | str join ' ')"
+    assert (not $placing or ($out | get --optional ($after + 1)) == "sd-bootvine") (
+        $"($input): sd-bootvine not right after systemd: ($out | str join ' ')"
+    )
+    assert ($placing or $out == $hooks) $"($input): changed to ($out | str join ' ')"
+    assert ((hooks-placed $out $installed) == $out) $"($input): a second pass changes ($out | str join ' ')"
 }
 
-def cmdline-palette-check [key: string]: nothing -> list {
-    let palette = 0..<((draw $"($key)/n" 16) + 1) | each {|i| gen-hex $"($key)/($i)" | str substring 1.. | if (coin $"($key)/case/($i)") { str lowercase } else { $in } }
+def cmdline-palette-check [key: string]: nothing -> nothing {
+    let palette = 0..<((draw $"($key)/n" 16) + 1) | each {|i|
+        gen-hex $"($key)/($i)" | str substring 1.. | if (coin $"($key)/case/($i)") { str lowercase } else { $in }
+    }
+
     let lines = palette-cmdline $palette
     let channels = $lines | each {|l| $l | split row "=" | last | split row "," | each { into int } }
     let back = 0..<($palette | length) | each {|i| $channels | each {|c| hex-byte ($c | get $i) } | str join }
 
-    [
-        (law (($lines | each { split row "=" | first }) == [vt.default_red vt.default_grn vt.default_blu]) $"($lines | to nuon) are not red, green, blue")
-        (law ($back == ($palette | str uppercase)) $"($palette | to nuon) comes back as ($back | to nuon)")
-    ]
+    assert (($lines | each { split row "=" | first }) == [vt.default_red vt.default_grn vt.default_blu]) (
+        $"($lines | to nuon) are not red, green, blue"
+    )
+    assert ($back == ($palette | str uppercase)) $"($palette | to nuon) comes back as ($back | to nuon)"
 }
 
-def harden-check [key: string]: nothing -> list {
+def harden-check [key: string]: nothing -> nothing {
     let extra = some $"($key)/extra" $EXTRA_POOL | where {|t| $t != "slab_nomerge" or (coin $"($key)/dup") }
     let extra = $extra | group-by { key-of $in } | values | each { first }
     let tokens = harden-tokens $extra
     let keys = $extra | each { key-of $in }
     let defaults = harden-tokens []
 
-    [
-        (law (($tokens | each { key-of $in } | uniq | length) == ($tokens | length)) $"($extra | to nuon): a key twice in ($tokens | to nuon)")
-        (law ($extra | all { $in in $tokens }) $"($extra | to nuon): an extra token went: ($tokens | to nuon)")
-        (law ($defaults | where { (key-of $in) not-in $keys } | all { $in in $tokens }) $"($extra | to nuon): a default of another key went: ($tokens | to nuon)")
-    ]
+    assert (($tokens | each { key-of $in } | uniq | length) == ($tokens | length)) $"($extra | to nuon): a key twice in ($tokens | to nuon)"
+    assert ($extra | all { $in in $tokens }) $"($extra | to nuon): an extra token went: ($tokens | to nuon)"
+    assert ($defaults | where { (key-of $in) not-in $keys } | all { $in in $tokens }) (
+        $"($extra | to nuon): a default of another key went: ($tokens | to nuon)"
+    )
 }
 
 def boot-family [work: path]: nothing -> list<string> {
@@ -1156,45 +1258,52 @@ def boot-family [work: path]: nothing -> list<string> {
         [[base systemd sd-bootvine block filesystems] true [base systemd sd-bootvine block filesystems]]
         [[base systemd block filesystems] false [base systemd block filesystems]]
         [[base udev block encrypt filesystems] true [base udev block encrypt filesystems]]
-    ] {|c| [(law ((hooks-placed $c.0 $c.1) == $c.2) $"got (hooks-placed $c.0 $c.1 | str join ' ')")] }
+    ] {|c| assert ((hooks-placed $c.0 $c.1) == $c.2) $"got (hooks-placed $c.0 $c.1 | str join ' ')" }
 
-    let cmdline_seed = law ((palette-cmdline ["0b0e14" ff8000]) == ["vt.default_red=11,255" "vt.default_grn=14,128" "vt.default_blu=20,0"]) "palette-cmdline of 0b0e14 ff8000"
-    # the install writes a subset of what boot/hardening keeps, so the first apply only adds
-    let tail = open --raw $BOOTSTRAP | parse --regex '(?m)^const CMDLINE_TAIL = "(?<t>[^"]*)"$' | get --optional 0.t
-    let install = $tail | default "" | split row " " | where { (key-of $in) not-in $INSTALL_ONLY }
-    let defaults = harden-tokens []
+    let cmdline_seed = seeds palette-cmdline [
+        [["0b0e14" ff8000] ["vt.default_red=11,255" "vt.default_grn=14,128" "vt.default_blu=20,0"]]
+    ] {|c| assert equal (palette-cmdline $c.0) $c.1 $"palette-cmdline of ($c.0 | str join ' ')" }
 
-    let verbs = [[false []] [true $HARDEN_RELAXED]] | each {|c|
+    let verbs = seeds hardening-system [[false []] [true $HARDEN_RELAXED]] {|c|
         let step = with-env {FORM_FACTOR: vm} { system {allow_smt: false, relax_mitigations: $c.0} }
-        law ($step.target == harden and $step.argv == $c.1) $"relax_mitigations ($c.0): the verb runs ($step.target) ($step.argv | to nuon)"
+        assert equal $step.target harden $"relax_mitigations ($c.0): the verb's target"
+        assert equal $step.argv $c.1 $"relax_mitigations ($c.0): the verb's arguments"
     }
 
-    let harden_seeds = [
-        (law ($tail != null) "bootstrap.nu has no CMDLINE_TAIL")
-        (law ($install | all { $in in $defaults }) $"the install sets ($install | where $it not-in $defaults | to nuon), which boot/hardening does not keep")
-        (law ($HARDEN_DEFAULT_HAS | all { $in in $defaults }) $"the defaults lack one of ($HARDEN_DEFAULT_HAS | to nuon)")
-        (law ((harden-tokens $HARDEN_RELAXED | where $it in $HARDEN_DEFAULT_HAS) == [slab_nomerge]) "relaxed keeps a hardening token of a relaxed key")
-    ] ++ $verbs
+    # the install writes a subset of what boot/hardening keeps, so the first apply only adds
+    let install_seed = seeds install-cmdline [$CMDLINE_TAIL] {|tail|
+        let install = $tail | split row " " | where { (key-of $in) not-in $INSTALL_ONLY }
+        assert ($install | is-not-empty) $"the install hardens nothing with '($tail)'"
+        assert equal ($install | where $it not-in (harden-tokens [])) [] "the install sets what boot/hardening does not keep"
+    }
+
+    let harden_seeds = seeds harden-tokens [$HARDEN_DEFAULT_HAS] {|has|
+        assert equal ($has | where $it not-in (harden-tokens [])) [] "the defaults lack a token"
+        assert equal (harden-tokens $HARDEN_RELAXED | where $it in $has) [slab_nomerge] "relaxed keeps a hardening token of a relaxed key"
+    }
 
     let files = [($work | path join initrd-wifi.conf) ($work | path join authorized_keys)]
     let cmdline = $work | path join cmdline
+    let present_lines = [[] [0] [1] [0 1]] | each {|present| $NEEDNET_LINES | each {|line| {present: $present, line: $line} } } | flatten
 
-    let teardown = [[] [0] [1] [0 1]] | each {|present| $NEEDNET_LINES | each {|line| {present: $present, line: $line} } } | flatten | each {|c|
+    let teardown = seeds teardown-needed $present_lines {|c|
         rm --force ...$files $cmdline
         for i in $c.present { touch ($files | get $i) }
         if $c.line != null { $"($c.line)\n" | save $cmdline }
         let want = ($c.present | is-not-empty) or ($c.line != null and ("rd.neednet=1" in ($c.line | split row " ")))
-        law ((teardown-needed $files $cmdline) == $want) $"teardown-needed with files ($c.present | to nuon) and cmdline ($c.line | to nuon) is not ($want)"
+        assert equal (teardown-needed $files $cmdline) $want $"with files ($c.present | to nuon) and cmdline ($c.line | to nuon)"
     }
 
     [
         (prop hooks-placed (cases 60) {|k| hooks-check $k })
         $hook_seeds
         (prop palette-cmdline (cases 40) {|k| cmdline-palette-check $k })
-        ([$cmdline_seed] | compact)
+        $cmdline_seed
         (prop harden-tokens (cases 40) {|k| harden-check $k })
-        ($harden_seeds | compact)
-        ($teardown | compact)
+        $install_seed
+        $harden_seeds
+        $verbs
+        $teardown
     ] | flatten
 }
 
@@ -1210,7 +1319,9 @@ def profile-flags-of [line: string]: nothing -> list<string> {
 }
 
 def mode-of [line: string]: nothing -> string {
-    profile-flags-of $line | where $it in [complain unconfined] | get --optional 0 | default enforce
+    let modes = profile-flags-of $line | where $it in [complain unconfined]
+    assert (($modes | length) < 2) $"mode-of: ($line | to nuon) names ($modes | str join ' and ')"
+    $modes | get --optional 0 | default enforce
 }
 
 def gen-profile-line [key: string]: nothing -> string {
@@ -1222,7 +1333,7 @@ def gen-profile-line [key: string]: nothing -> string {
     if ($flags | is-empty) { $"($head) {" } else { $"($head) flags=\(($flags | str join ','))" + " {" }
 }
 
-def profile-check [key: string]: nothing -> list {
+def profile-check [key: string]: nothing -> nothing {
     let line = gen-profile-line $"($key)/line"
     let mode = pick $"($key)/to" $PROFILE_MODES
     let out = $line | profile-mode $mode
@@ -1233,14 +1344,12 @@ def profile-check [key: string]: nothing -> list {
     let file = $text | text-mode $mode
     let input = $"($line | to nuon) to ($mode)"
 
-    [
-        (law ((mode-of $out) == $mode) $"($input) gave ($out | to nuon)")
-        (law ((do $others $out) == (do $others $line)) $"($input): other flags changed in ($out | to nuon)")
-        (law ((do $head $out) == (do $head $line)) $"($input): the line beside its flags changed: ($out | to nuon)")
-        (law (not ($out | str contains "flags=()")) $"($input): an empty flags list in ($out | to nuon)")
-        (law (($out | profile-mode $mode) == $out) $"($input): a second pass changes ($out | to nuon)")
-        (law ($file == $"(["# marker" $out $nested "  }" "}"] | str join "\n")\n") $"($input): text-mode gave ($file | to nuon)")
-    ]
+    assert ((mode-of $out) == $mode) $"($input) gave ($out | to nuon)"
+    assert ((do $others $out) == (do $others $line)) $"($input): other flags changed in ($out | to nuon)"
+    assert ((do $head $out) == (do $head $line)) $"($input): the line beside its flags changed: ($out | to nuon)"
+    assert (not ($out | str contains "flags=()")) $"($input): an empty flags list in ($out | to nuon)"
+    assert (($out | profile-mode $mode) == $out) $"($input): a second pass changes ($out | to nuon)"
+    assert ($file == $"(["# marker" $out $nested "  }" "}"] | str join "\n")\n") $"($input): text-mode gave ($file | to nuon)"
 }
 
 def apparmor-family []: nothing -> list<string> {
@@ -1254,7 +1363,7 @@ def apparmor-family []: nothing -> list<string> {
             ["profile x /usr/bin/x flags=(complain) {" unconfined "profile x /usr/bin/x flags=(unconfined) {"]
             ["profile x /usr/bin/x {" enforce "profile x /usr/bin/x {"]
             ["profile x /usr/bin/x flags=(unconfined,mediate_deleted) {" complain "profile x /usr/bin/x flags=(complain,mediate_deleted) {"]
-        ] {|c| [(law (($c.0 | profile-mode $c.1) == $c.2) $"got ($c.0 | profile-mode $c.1)")] })
+        ] {|c| assert (($c.0 | profile-mode $c.1) == $c.2) $"got ($c.0 | profile-mode $c.1)" })
     ] | flatten
 }
 
@@ -1274,7 +1383,7 @@ def gen-monitor [key: string, name: string]: nothing -> record {
     }
 }
 
-def monitor-check [key: string]: nothing -> list {
+def monitor-check [key: string]: nothing -> nothing {
     let w = (draw $"($key)/w" 7000) + 640
     let h = (draw $"($key)/h" 4000) + 480
     let hz = (draw $"($key)/hz" 220) + 24
@@ -1297,43 +1406,56 @@ def monitor-check [key: string]: nothing -> list {
         _ => ($at.y == $o.y + $osize.height and $at.x == $o.x)
     }
 
-    let placed = 0..<(draw $"($key)/n" 4) | each {|i| {name: $"m($i)", x: ((draw $"($key)/px($i)" 8000) - 4000), y: ((draw $"($key)/py($i)" 8000) - 4000)} }
+    let placed = 0..<(draw $"($key)/n" 4) | each {|i|
+        {name: $"m($i)", x: ((draw $"($key)/px($i)" 8000) - 4000), y: ((draw $"($key)/py($i)" 8000) - 4000)}
+    }
+
     let normalized = positions-normalize $placed
     let offsets = {|ps| $ps | each {|p| [($p.x - $ps.0.x) ($p.y - $ps.0.y)] } }
     let input = $"($m | to nuon) ($relation) ($o | to nuon)"
 
-    [
-        (law ($normal == $"($w)x($h)@($hz)($kept)") $"($mode) normalizes to ($normal)")
-        (law ((mode-normalize $normal) == $normal) $"($mode): a second pass changes ($normal)")
-        (law (try { mode-normalize (pick $"($key)/bad" $NOT_MODES); false } catch { true }) "a mode that is none passes")
-        (law ($size == (if $m.transform mod 2 == 1 { {width: $upright.height, height: $upright.width} } else { $upright })) $"($input): logical size ($size | to nuon)")
-        (law $touching $"($input): placed at ($at | to nuon), not beside")
-        (law (($placed | is-empty) or (($normalized.x | math min) == 0 and ($normalized.y | math min) == 0)) $"($placed | to nuon) normalizes to ($normalized | to nuon)")
-        (law (($placed | is-empty) or (do $offsets $normalized) == (do $offsets $placed)) $"($placed | to nuon): normalizing moved one monitor against another")
-    ]
+    assert ($normal == $"($w)x($h)@($hz)($kept)") $"($mode) normalizes to ($normal)"
+    assert ((mode-normalize $normal) == $normal) $"($mode): a second pass changes ($normal)"
+    assert (try { mode-normalize (pick $"($key)/bad" $NOT_MODES); false } catch { true }) "a mode that is none passes"
+    assert ($size == (if $m.transform mod 2 == 1 { {width: $upright.height, height: $upright.width} } else { $upright })) (
+        $"($input): logical size ($size | to nuon)"
+    )
+    assert $touching $"($input): placed at ($at | to nuon), not beside"
+    assert (($placed | is-empty) or (($normalized.x | math min) == 0 and ($normalized.y | math min) == 0)) (
+        $"($placed | to nuon) normalizes to ($normalized | to nuon)"
+    )
+    assert (($placed | is-empty) or (do $offsets $normalized) == (do $offsets $placed)) (
+        $"($placed | to nuon): normalizing moved one monitor against another"
+    )
 }
 
-def merge-check [key: string]: nothing -> list {
+def merge-check [key: string]: nothing -> nothing {
     let live = $OUTPUTS | each {|name| gen-monitor $"($key)/live/($name)" $name }
 
     let saved = some $"($key)/saved" $OUTPUTS | each {|name|
-        {output: $name, mode: (pick $"($key)/sm/($name)" ["3840x2160@144" "1920x1080@60"]), position: (pick $"($key)/sp/($name)" ["0x0" "1920x0"]), scale: (pick $"($key)/ss/($name)" $SCALES)}
+        {
+            output: $name, mode: (pick $"($key)/sm/($name)" ["3840x2160@144" "1920x1080@60"])
+            position: (pick $"($key)/sp/($name)" ["0x0" "1920x0"]), scale: (pick $"($key)/ss/($name)" $SCALES)
+        }
     }
 
     let changes = some $"($key)/changed" $OUTPUTS | each {|name|
         let fields = some $"($key)/fields/($name)" [mode position scale] | default --empty [position]
-        {output: $name, mode: "1920x1080@120", position: (pick $"($key)/cp/($name)" ["0x1296" "2304x0"]), scale: 1.0} | select output ...$fields
+        {output: $name, mode: "1920x1080@120", position: (pick $"($key)/cp/($name)" ["0x1296" "2304x0"]), scale: 1.0}
+            | select output ...$fields
     }
 
     let out = monitors-merge $saved $live $changes
     let input = $"($saved | to nuon) with ($changes | to nuon)"
 
-    [
-        (law (($out | get output) == ($saved | get output | append ($changes | get output) | uniq | sort)) $"($input): outputs ($out | get output | to nuon)")
-        (law ($saved | where output not-in $changes.output | all { $in in $out }) $"($input): an untouched monitor changed: ($out | to nuon)")
-        (law ($changes | all {|c| ($out | where output == $c.output | first | select ...($c | columns)) == $c }) $"($input): a change did not land: ($out | to nuon)")
-        (law ((monitors-merge $out $live $changes) == $out) $"($input): a second merge changes ($out | to nuon)")
-    ]
+    assert (($out | get output) == ($saved | get output | append ($changes | get output) | uniq | sort)) (
+        $"($input): outputs ($out | get output | to nuon)"
+    )
+    assert ($saved | where output not-in $changes.output | all { $in in $out }) $"($input): an untouched monitor changed: ($out | to nuon)"
+    assert ($changes | all {|c| ($out | where output == $c.output | first | select ...($c | columns)) == $c }) (
+        $"($input): a change did not land: ($out | to nuon)"
+    )
+    assert ((monitors-merge $out $live $changes) == $out) $"($input): a second merge changes ($out | to nuon)"
 }
 
 def monitor-family []: nothing -> list<string> {
@@ -1341,19 +1463,17 @@ def monitor-family []: nothing -> list<string> {
     let fhd = {name: HDMI-A-1, width: 1920, height: 1080, scale: 1.0, transform: 0, x: 2304, y: 0}
     let saved = [{output: DP-1, mode: "3840x2160@144", position: "0x0", scale: 1.666667}]
     let live = [($uhd | merge {refreshRate: 144.0}) ($fhd | merge {refreshRate: 60.0})]
-    let seeded = monitors-merge $saved $live [{output: HDMI-A-1, position: "0x1296"}]
 
-    [
-        (prop monitor-layout (cases 60) {|k| monitor-check $k })
-        (prop monitors-merge (cases 40) {|k| merge-check $k })
-        ([
-            (law ((mode-normalize "1920x1080@59.94Hz") == "1920x1080@59.94") "a 59.94 mode")
-            (law ((monitor-logical-size $uhd) == {width: 2304, height: 1296}) "a 4K monitor at 1.67")
-            (law ((position-relative $fhd $uhd below) == {x: 0, y: 1296}) "below a 4K monitor at 1.67")
-            (law (try { position-relative $fhd $uhd beside; false } catch { true }) "an unknown relation passes")
-            (law (($seeded | last) == {output: HDMI-A-1, mode: "1920x1080@60.00000", position: "0x1296", scale: 1.0}) $"an unsaved monitor seeded as ($seeded | last | to nuon)")
-        ] | compact)
-    ] | flatten
+    let exact = seeds monitors-exact [[{output: HDMI-A-1, position: "0x1296"}]] {|changes|
+        assert equal (mode-normalize "1920x1080@59.94Hz") "1920x1080@59.94" "a 59.94 mode"
+        assert equal (monitor-logical-size $uhd) {width: 2304, height: 1296} "a 4K monitor at 1.67"
+        assert equal (position-relative $fhd $uhd below) {x: 0, y: 1296} "below a 4K monitor at 1.67"
+        assert (try { position-relative $fhd $uhd beside; false } catch { true }) "an unknown relation passes"
+        let seeded = monitors-merge $saved $live $changes | last
+        assert equal $seeded {output: HDMI-A-1, mode: "1920x1080@60.00000", position: "0x1296", scale: 1.0} "an unsaved monitor"
+    }
+
+    (prop monitor-layout (cases 60) {|k| monitor-check $k }) ++ (prop monitors-merge (cases 40) {|k| merge-check $k }) ++ $exact
 }
 
 # --- small module helpers: their whole input space or a generated one against the rule they state ---
@@ -1397,25 +1517,34 @@ de-latin1-nodeadkeys	de	pc105		nodeadkeys	terminate:ctrl_alt_bksp				-
 const PAIRING_IDS = [NAS PHONE LAPTOP]
 const PAIRING_ADDRESSES = ["dynamic" "tcp://10.0.0.1:22000" "tcp://10.0.0.2:22000" "quic://h:22000"]
 
-def wake-cases []: nothing -> list<string> {
+def wake-family []: nothing -> list<string> {
     let configs = [
         {router: $WAKE_ROUTER, router_tunnel: $WAKE_TUNNEL} {router: $WAKE_ROUTER, router_tunnel: null}
         {router: null, router_tunnel: $WAKE_TUNNEL}
     ]
 
-    [true false] | each {|home| [true false] | each {|wg| [wg0 wlan0 ""] | each {|dev| $configs | each {|config|
+    let rows = [true false] | each {|home| [true false] | each {|wg| [wg0 wlan0 ""] | each {|dev| $configs | each {|config|
+        [[home wg dev config]; [$home $wg $dev $config]]
+    } } } } | flatten | flatten | flatten | flatten
+
+    seeds wake $rows {|c|
+        let home = $c.home
+        let wg = $c.wg
+        let dev = $c.dev
+        let config = $c.config
         let blocked = not $home and (not $wg or $dev != wg0)
-        let router = if $config.router == null { null } else if $home { $config.router } else if $config.router_tunnel != null { $config.router_tunnel } else if $dev == wg0 { $config.router }
+        let away = if $config.router_tunnel != null { $config.router_tunnel } else if $dev == wg0 { $config.router }
+        let router = if $config.router == null { null } else if $home { $config.router } else { $away }
         let input = $"home ($home), wg ($wg), dev ($dev | to nuon), ($config | to nuon)"
 
-        [
-            (law (((reach-blocker $home $wg $dev) != null) == $blocked) $"($input): reach-blocker says ((reach-blocker $home $wg $dev) | to nuon)")
-            (law ((router-address $config $home $dev) == $router) $"($input): router-address ((router-address $config $home $dev) | to nuon), want ($router | to nuon)")
-        ]
-    } } } } | flatten | flatten | flatten | flatten | compact
+        assert (((reach-blocker $home $wg $dev) != null) == $blocked) $"($input): reach-blocker says ((reach-blocker $home $wg $dev) | to nuon)"
+        assert ((router-address $config $home $dev) == $router) (
+            $"($input): router-address ((router-address $config $home $dev) | to nuon), want ($router | to nuon)"
+        )
+    }
 }
 
-def mic-check [key: string]: nothing -> list {
+def mic-check [key: string]: nothing -> nothing {
     let nodes = 0..<(draw $"($key)/n" 4) | each {|i|
         let class = pick $"($key)/c/($i)" $NODE_CLASSES
         let state = pick $"($key)/s/($i)" $NODE_STATES
@@ -1423,25 +1552,31 @@ def mic-check [key: string]: nothing -> list {
     }
 
     let want = $nodes | any {|n| ($n.properties?."media.class"? | default "") in [Audio/Source Audio/Source/Virtual] and $n.state? == RUNNING }
-    [(law (($nodes | mic-recording) == $want) $"($nodes | to nuon) is not ($want)")]
+    assert (($nodes | mic-recording) == $want) $"($nodes | to nuon) is not ($want)"
 }
 
-def gamemode-check [key: string]: nothing -> list {
+def gamemode-check [key: string]: nothing -> nothing {
     let device = pick $"($key)/device" [null 0 1]
     let vendor = pick $"($key)/vendor" [null amd nvidia intel]
-    let level = pick $"($key)/level" [null high low auto]
+    let level = pick $"($key)/level" [null high auto]
     let out = gpu-section $device $vendor $level
     let input = $"device ($device | to nuon), vendor ($vendor | to nuon), level ($level | to nuon)"
 
     # gpuclockctl tunes only amd and nvidia: any other card gets no section
-    if $device == null or $vendor not-in [amd nvidia] { return [(law ($out == "") $"($input) gave ($out | to nuon)")] }
-    let want = ["[gpu]" "apply_gpu_optimisations=accept-responsibility" $"gpu_device=($device)"] ++ (if $vendor == amd and $level != null { [$"amd_performance_level=($level)"] } else { [] })
-    [(law ($out == ($want | each { $"($in)\n" } | str join)) $"($input) gave ($out | to nuon)")]
+    if $device == null or $vendor not-in [amd nvidia] {
+        assert equal $out "" $input
+        return
+    }
+
+    let amd = if $vendor == amd and $level != null { [$"amd_performance_level=($level)"] } else { [] }
+    let want = ["[gpu]" "apply_gpu_optimisations=accept-responsibility" $"gpu_device=($device)"] ++ $amd
+    assert equal $out ($want | each { $"($in)\n" } | str join) $input
 }
 
-def keymap-check [key: string]: nothing -> list {
+def keymap-check [key: string]: nothing -> nothing {
     let rows = shuffled $"($key)/order" (some $"($key)/rows" $KEYMAP_ROWS)
-    let map = ["# Generated" ""] ++ ($rows | each {|r| $"($r.console)\t\t($r.layout)\tpc105\t($r.variant)\tterminate:ctrl_alt_bksp\t-" }) | str join "\n"
+    let entries = $rows | each {|r| $"($r.console)\t\t($r.layout)\tpc105\t($r.variant)\tterminate:ctrl_alt_bksp\t-" }
+    let map = ["# Generated" ""] ++ $entries | str join "\n"
     let layout = pick $"($key)/layout" [us de fr xx]
     let variant = pick $"($key)/variant" ["" intl nodeadkeys]
     let more = coin $"($key)/more"
@@ -1450,7 +1585,9 @@ def keymap-check [key: string]: nothing -> list {
     let matching = $rows | where layout == $layout and variant == ($variant | default --empty "-") | get console
     let want = if $current in $matching { $current } else { $matching | get --optional 0 }
 
-    [(law ($got == $want) $"($rows.console | to nuon) for ($layout) ($variant | to nuon) from ($current | to nuon) gave ($got | to nuon), want ($want | to nuon)")]
+    assert ($got == $want) (
+        $"($rows.console | to nuon) for ($layout) ($variant | to nuon) from ($current | to nuon) gave ($got | to nuon), want ($want | to nuon)"
+    )
 }
 
 def pairing-xml [devices: list<record>, members: list<string>, extra: bool]: nothing -> string {
@@ -1469,9 +1606,12 @@ def pairing-xml [devices: list<record>, members: list<string>, extra: bool]: not
 </configuration>'
 }
 
-def pairing-check [key: string]: nothing -> list {
+def pairing-check [key: string]: nothing -> nothing {
     let devices = some $"($key)/ids" $PAIRING_IDS | default --empty [NAS] | each {|id|
-        {id: $id, name: (pick $"($key)/name/($id)" [lab-nas phone tab]), addresses: (some $"($key)/addr/($id)" $PAIRING_ADDRESSES | default --empty [dynamic])}
+        {
+            id: $id, name: (pick $"($key)/name/($id)" [lab-nas phone tab])
+            addresses: (some $"($key)/addr/($id)" $PAIRING_ADDRESSES | default --empty [dynamic])
+        }
     }
 
     let members = some $"($key)/members" $devices.id
@@ -1489,25 +1629,26 @@ def pairing-check [key: string]: nothing -> list {
 
     let input = $"($devices | to nuon) members ($members | to nuon)"
 
-    [
-        (law ($base.devices.id == ($devices.id | sort) and $base.folders.0.devices == ($members | sort)) $"($input) read as ($base | to nuon)")
-        (law ($base.devices | all {|d| $d.addresses == ($devices | where id == $d.id | first | get addresses | sort) }) $"($input): addresses read as ($base.devices | to nuon)")
-        (law ($reordered == $base) $"($input): order or settings change the pairing")
-        (law ($mutations | all {|x| ($x | pairing-read) != $base }) $"($input): a changed pairing reads the same")
-    ]
+    assert equal $base.devices.id ($devices.id | sort) $"($input): the devices read"
+    assert equal $base.folders.0.devices ($members | sort) $"($input): the folder's members read"
+    assert ($base.devices | all {|d| $d.addresses == ($devices | where id == $d.id | first | get addresses | sort) }) (
+        $"($input): addresses read as ($base.devices | to nuon)"
+    )
+    assert ($reordered == $base) $"($input): order or settings change the pairing"
+    assert ($mutations | all {|x| ($x | pairing-read) != $base }) $"($input): a changed pairing reads the same"
 }
 
 def module-family []: nothing -> list<string> {
     [
-        (seeds nvidia-driver-for $NVIDIA_IDS {|c| [(law ((nvidia-driver-for $c.id) == $c.want) $"($c.name): got (nvidia-driver-for $c.id)")] })
-        (wake-cases)
+        (seeds nvidia-driver-for $NVIDIA_IDS {|c| assert ((nvidia-driver-for $c.id) == $c.want) $"($c.name): got (nvidia-driver-for $c.id)" })
+        (wake-family)
         (prop mic-recording (cases 60) {|k| mic-check $k })
         (prop gpu-section (cases 40) {|k| gamemode-check $k })
         (prop console-keymap (cases 60) {|k| keymap-check $k })
         (seeds console-keymap [
             [us "" us us] [us "" "" us] [us intl us us-acentos] [de "" de-latin1 de-latin1] [de nodeadkeys de-latin1 de-latin1-nodeadkeys]
             ["de,ru" "nodeadkeys," de-latin1-nodeadkeys de-latin1-nodeadkeys] [de "" us de] [xx "" us null]
-        ] {|c| [(law ((console-keymap $c.0 $c.1 $c.2 $KEYMAP_MAP) == $c.3) $"($c | to nuon) gave (console-keymap $c.0 $c.1 $c.2 $KEYMAP_MAP | to nuon)")] })
+        ] {|c| assert equal (console-keymap $c.0 $c.1 $c.2 $KEYMAP_MAP) $c.3 $"($c | to nuon)" })
         (prop pairing-read (cases 30) {|k| pairing-check $k })
     ] | flatten
 }
@@ -1526,6 +1667,8 @@ def main []: nothing -> nothing {
     ]
 
     let only = $env.PROPS_ONLY? | default "" | split row "," | where $it != ""
+    let unknown = $only | where $it not-in $families.name
+    if ($unknown | is-not-empty) { error make {msg: $"props.test: PROPS_ONLY names no family: ($unknown | str join ' ')"} }
     let chosen = $families | where {|f| ($only | is-empty) or $f.name in $only }
 
     $chosen | each {|f| mkdir ($work | path join $f.name) }

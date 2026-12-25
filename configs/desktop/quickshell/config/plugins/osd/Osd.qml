@@ -48,6 +48,10 @@ Item {
 
   function show(payload) {
     var next = OsdModel.stateFor(payload)
+    console.assert(next.value <= next.maxValue, "show: the bar runs past its end", next.value)
+    console.assert(next.value >= 0, "show: the bar runs left of its start", next.value)
+    console.assert(next.maxValue > 0, "show: the bar divides by nothing", next.maxValue)
+    console.assert(next.icon !== "", "show: a card without its icon")
     maxValue = next.maxValue
     hasProgress = next.hasProgress
     value = next.value
@@ -62,31 +66,47 @@ Item {
     if (root.launching) launchCeiling.restart()
     else launchCeiling.stop()
     if (root.launching) Qt.callLater(root.launchGlitch)
+    console.assert(!root.logMode, "show: the last log still covers the card", lines.length)
+    console.assert(!hideTimer.running || duration > 0, "show: a card meant to stay is hidden", duration)
+    console.assert(!launchCeiling.running || !hideTimer.running, "show: two timers close one card", duration)
   }
 
   function log(logLines, rawDuration) {
     lines = (logLines || []).map(function(l) { return String(l) })
     typedChars = Style.motion.enabled ? 0 : logChars
+    console.assert(lines.length === (logLines || []).length, "log: a line of the log is lost", lines.length)
+    console.assert(typedChars <= logChars, "log: more typed than there is", typedChars)
     duration = rawDuration === undefined ? logDurationMs : Math.max(0, Number(rawDuration) || 0)
     opened = true
     if (typedChars < logChars) typer.restart()
     if (duration > 0) hideTimer.restart()
     else hideTimer.stop()
+    console.assert(duration >= 0, "log: a negative duration", duration)
+    console.assert(duration > 0 || !hideTimer.running, "log: a log meant to stay is hidden", duration)
+    console.assert(typedChars === logChars || typer.running, "log: the text stops half typed", typedChars)
   }
 
   function typedLine(i) {
     if (i < 0 || i >= lines.length) return ""
     var before = 0
     for (let k = 0; k < i; k++) before += lines[k].length
-    return lines[i].substring(0, Math.max(0, typedChars - before))
+    const typed = lines[i].substring(0, Math.max(0, typedChars - before))
+    console.assert(before >= 0, "typedLine: a line starts before the first", before)
+    console.assert(typed.length <= lines[i].length, "typedLine: more typed than the line holds", typed.length)
+    return typed
   }
 
-  function hex(c) { return String(c).substring(0, 7) }
+  function hex(c) {
+    const shown = String(c).substring(0, 7)
+    console.assert(/^#[0-9a-f]{6}$/i.test(shown), "hex: a colour with alpha shows its alpha first", shown)
+    return shown
+  }
 
   Connections {
     target: Colors
 
     function onPaletteSynced(p) {
+      console.assert(!!p.verdict, "onPaletteSynced: the palette comes without its verdict")
       root.log(["> SYNC PALETTE", "  bg " + root.hex(p.background) + " :: acc " + root.hex(p.accent), "  " + p.verdict])
     }
   }
@@ -114,10 +134,12 @@ Item {
     }
     if (!Util.isPlainObject(p)) return "payload is no json object"
     if (Array.isArray(p.lines)) {
+      console.assert(root.typeStepMs > 0, "open: the typing never advances", root.typeStepMs)
       root.log(p.lines, p.duration)
       return "ok"
     }
     if (p.message === undefined && p.value === undefined) return "payload has no lines, message or value"
+    console.assert(!Array.isArray(p.lines), "open: a log is shown as a card")
     root.show(p)
     return "ok"
   }
@@ -175,6 +197,8 @@ Item {
 
     function present(payloadJson: string): string {
       var answer = root.open(payloadJson)
+      console.assert(answer !== "", "present: a refusal without its reason")
+      console.assert(answer !== "ok" || root.opened, "present: the launcher hears ok for a card that is not shown")
       if (answer !== "ok") console.warn("osd:", answer)
       return answer
     }

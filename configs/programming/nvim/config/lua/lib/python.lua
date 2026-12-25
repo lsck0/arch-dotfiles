@@ -3,6 +3,7 @@
 local M = {}
 
 local POETRY_TIMEOUT_S = "2"
+assert(tonumber(POETRY_TIMEOUT_S) > 0, "python: timeout 0 waits forever")
 
 -- creating/manim's venv: the system's site-packages plus manim, so a scene file outside any venv resolves its imports
 local MANIM_PYTHON = (vim.env.XDG_DATA_HOME or (vim.env.HOME .. "/.local/share")) .. "/manim/bin/python"
@@ -13,6 +14,7 @@ function M.find(root)
     if type(root) ~= "string" or root == "" then
         return nil
     end
+    assert(not vim.startswith(root, "~"), "find: executable() expands no ~, in " .. root)
     local venv = vim.env.VIRTUAL_ENV
     if venv and vim.fn.executable(venv .. "/bin/python") == 1 then
         return venv .. "/bin/python"

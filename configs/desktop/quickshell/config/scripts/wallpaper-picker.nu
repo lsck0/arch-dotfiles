@@ -2,6 +2,7 @@
 # without quickshell a bemenu picker: the keybind runs this without a terminal, where dot's fzf picker cannot draw
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join lib shell.nu) [shell-call xdg-path]
 
 const MENU = ($HERE | path join .. .. .. hyprland scripts picker.nu | path expand)
@@ -14,6 +15,9 @@ def dot-bin []: nothing -> path { $nu.home-dir | path join .local bin dot }
 
 # {label, image} per choice: a theme by name, a wallpaper by file name
 def choices-list [themes: bool]: nothing -> table<label: string, image: string> {
+    assert (($THEME_DIR | path type) == dir) $"choices-list: no themes in ($THEME_DIR)"
+    assert ($THEME_LIST | path exists) $"choices-list: no ($THEME_LIST)"
+    assert ($WALLPAPER_LIST | path exists) $"choices-list: no ($WALLPAPER_LIST)"
     if $themes {
         ^$THEME_LIST themes $THEME_DIR $WALLPAPER_LIST | lines | split column "\t" image thumb label | select label image
     } else {
@@ -22,7 +26,10 @@ def choices-list [themes: bool]: nothing -> table<label: string, image: string> 
 }
 
 def fallback-pick [themes: bool]: nothing -> nothing {
+    assert ($MENU | path exists) $"fallback-pick: no ($MENU)"
     let choices = choices-list $themes
+    assert ($choices | all {|c| $c.image | str starts-with "/" }) "fallback-pick: a choice's image is not absolute"
+    assert ($choices | all {|c| $c.label != "" }) "fallback-pick: a choice without a label, an empty pick means none"
     let picked = $choices.label | str join "\n" | ^$MENU -p (if $themes { "theme" } else { "wallpaper" }) | complete
     let label = $picked.stdout | str trim
 
@@ -44,11 +51,13 @@ def main [--themes] {
         theme: (if $recorded == $DERIVED { "" } else { $recorded })
     }
 
+    assert ($payload.wallpaper | str starts-with "/") $"wallpaper-picker: ($payload.wallpaper) is not absolute"
+    assert (not ($payload.theme | str contains "/")) $"wallpaper-picker: ($payload.theme) is a path, not a theme's name"
     # summon exits 0 with the reason when no picker opened, so only "ok" means one is open
     let summoned = shell-call shell summon panel.image-picker ($payload | to json -r) | complete
 
     if ($summoned.stdout | str trim) != "ok" {
-        print -e "quickshell picker unavailable; falling back to bemenu"
+        print --stderr "quickshell picker unavailable; falling back to bemenu"
         fallback-pick $themes
     }
 }

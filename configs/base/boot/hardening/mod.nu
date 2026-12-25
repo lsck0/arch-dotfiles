@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../scripts/boot.nu [cmdline-set cmdline-unset key-of]
 
@@ -47,12 +48,23 @@ def smt-leaks []: nothing -> bool {
 export def system [cfg: record] {
     let smt = if not $cfg.allow_smt and (smt-leaks) { [nosmt] } else { [] }
     let extra = $smt ++ (if $cfg.relax_mitigations { $RELAXED } else { [] })
+    let kept = $RELAXED | where $it in $TOKENS
+    assert ($kept | is-empty) $"hardening: relaxed to what the hardening sets anyway: ($kept | str join ' ')"
+    assert ($TOKENS ++ $RELAXED | all { $in !~ '\s' }) "hardening: a token with a space is two words on the cmdline"
 
     step harden ...$extra
 }
 
 export def harden [...extra: string]: nothing -> nothing {
-    cmdline-set ...(harden-tokens $extra)
+    let unknown = $extra | where $it not-in ($RELAXED ++ [nosmt])
+    assert ($unknown | is-empty) $"harden: tokens the verb never declares: ($unknown | str join ' ')"
+    let tokens = harden-tokens $extra
+    let keys = $tokens | each { key-of $in }
+    # the unsets below must not take back what the set just wrote
+    assert ("nosmt" in $extra or "nosmt" not-in $keys) "harden: nosmt is set and unset in one run"
+    assert ("retbleed=stuff" in $extra or "retbleed" not-in $keys) "harden: retbleed is set and unset in one run"
+
+    cmdline-set ...$tokens
 
     if "nosmt" not-in $extra { cmdline-unset nosmt }
     if "retbleed=stuff" not-in $extra { cmdline-unset retbleed }
@@ -62,5 +74,12 @@ export def harden [...extra: string]: nothing -> nothing {
 export def harden-tokens [extra: list<string>]: nothing -> list<string> {
     let keys = $extra | each { key-of $in }
 
-    ($TOKENS | where {|t| (key-of $t) not-in $keys }) ++ $extra
+    assert equal ($keys | uniq) $keys $"harden-tokens: a key twice in ($extra | to nuon)"
+
+    let tokens = ($TOKENS | where {|t| (key-of $t) not-in $keys }) ++ $extra
+    let set = $tokens | each { key-of $in }
+    let lost = $TOKENS | each { key-of $in } | where $it not-in $set
+    assert ($lost | is-empty) $"harden-tokens: hardening keys left to the kernel's default: ($lost | str join ' ')"
+    assert equal ($set | uniq) $set $"harden-tokens: a key twice in ($tokens | to nuon)"
+    $tokens
 }

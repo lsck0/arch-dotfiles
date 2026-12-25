@@ -1,6 +1,7 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 use ../../base/nftables/mod.nu [devtools-guard]
+use std/assert
 
 # grafana-alloy-bin, Grafana's own build: Arch's grafana-alloy lacks journal support, which loki.source.journal needs.
 export const meta = {
@@ -27,6 +28,9 @@ export def system [cfg: record] {
     let credential = system-secret alloy $host
 
     if not ($UNIT_FILE | path exists) or $host not-in $HOMELAB.push.desktops { return [] }
+    # the password goes with every push
+    assert ($HOMELAB.push.prometheus | str starts-with "https://") $"alloy: metrics pushed in the clear to ($HOMELAB.push.prometheus)"
+    assert ($HOMELAB.push.loki | str starts-with "https://") $"alloy: logs pushed in the clear to ($HOMELAB.push.loki)"
     # root-only; systemd hands it to the service as a credential, so the alloy user never reads a file of its own
     let secret = $ETC | path join push-password
 
@@ -45,7 +49,7 @@ export def system [cfg: record] {
     let args = $ETC | path join dotfiles.env
     let restart = unit-restart $UNIT --if-running
 
-    [
+    let declared = [
         (file-text $secret $password --mode "600" --then $restart)
         (file-text $args $ARGS --then $restart)
         (dropin $UNIT services/alloy-dotfiles.conf --name 10-dotfiles.conf --values {SECRET: $secret, ARGS: $args}
@@ -63,10 +67,14 @@ export def system [cfg: record] {
         (unit-enable $UNIT --now)
         (devtools-guard alloy $UI_PORT)
     ]
+    let targets = $declared | decls-flatten | get target
+    assert equal ($targets | uniq --repeated) [] "alloy: two declarations write one target"
+    $declared
 }
 
 # The login's half of desktop-metrics, only once the system half made its directory, and the lab's read login.
 export def link [cfg: record] {
+    assert ($TMPFILES | str starts-with "/etc/tmpfiles.d/") $"alloy: systemd-tmpfiles never reads ($TMPFILES) at boot"
     [
         (read-login (sys host | get hostname))
         (if ($TEXTFILE_DIR | path exists) and ($METRICS_BIN | path exists) {
@@ -81,6 +89,7 @@ export def link [cfg: record] {
 def read-login [host: string]: nothing -> any {
     if not (profile-has secrets) or $host not-in $HOMELAB.push.desktops { return null }
     let source = secret-path keys alloy $host
+    assert not ($host | str contains ":") $"alloy: basic auth splits login and password at the colon in ($host)"
     # desktop/quickshell's homelab-status.nu reads it here
     let copy = xdg state homelab read-login
     # locked secrets keep the login the last unlocked run wrote, like the system half's push password
@@ -93,5 +102,7 @@ def read-login [host: string]: nothing -> any {
     } else {
         return null
     }
-    file-text $copy $login --mode "600"
+    let file = file-text $copy $login --mode "600"
+    assert equal $file.mode "600" "alloy: every local login could read the lab's password"
+    $file
 }

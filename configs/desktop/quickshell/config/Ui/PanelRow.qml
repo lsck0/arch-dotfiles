@@ -33,6 +33,8 @@ Rectangle {
   signal secondaryActivated()
 
   function press(event) {
+    console.assert(!event || event.key !== undefined, "press: no key event", root.label)
+    console.assert(root.enabled, "press: a disabled row was pressed", root.label)
     if (!root.confirm) root.activated()
     else if (!event || !event.isAutoRepeat) arm.press(event !== null)
   }

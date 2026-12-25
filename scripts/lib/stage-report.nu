@@ -6,6 +6,7 @@ use invariants.nu [invariants-load]
 use state.nu [file-trim text-render]
 use homelab.nu [homelab-subnet-glob]
 use ../../platforms/homelab.nu [HOMELAB]
+use std/assert
 
 const OUT = "/tmp/dotfiles-report"
 const REPORT_ARCHIVE = $OUT + ".tgz"
@@ -21,6 +22,8 @@ const REACH_PROBE = (
 
 # --stopped: the chain stopped before config, so the verdict is chain-fail however the report itself went
 def main [user: string, checkout: path, --stopped]: nothing -> nothing {
+    assert ($user != "") "stage-report: a report for no user"
+    assert ($checkout | str starts-with "/") $"stage-report: ($checkout) depends on the working directory"
     let url = open --raw $STAGE_REPORT | str trim
     let ok = try { report $user $checkout $url $stopped; true } catch {|e| print --stderr $"stage-report: ($e.msg)"; false }
     let verdict = if $ok and not $stopped { 'chain-done' } else { 'chain-fail' }
@@ -32,14 +35,19 @@ def main [user: string, checkout: path, --stopped]: nothing -> nothing {
 def channel-archive-send []: nothing -> nothing {
     if not ($REPORT_CHANNEL | path exists) { return }
     let archive = if ($REPORT_ARCHIVE | path exists) { open --raw $REPORT_ARCHIVE | encode base64 } else { "" }
+    assert ($archive !~ '\s') "channel-archive-send: the watcher reads the archive as one line of one word"
     $"logs.tgz ($archive)\n" | ^tee $REPORT_CHANNEL | complete | ignore
 }
 
 def report-save [name: string]: any -> nothing {
-    $in | save --force ($OUT | path join $name)
+    let content = $in
+    assert ($name !~ '/|^$') $"report-save: '($name)' is no file's name"
+    assert (($OUT | path type) == "dir") $"report-save: ($name) before ($OUT) was made"
+    $content | save --force ($OUT | path join $name)
 }
 
 def shell-stdout [command: string]: nothing -> string {
+    assert ($command != "") "shell-stdout: no command"
     ^bash -c $command | complete | get stdout
 }
 
@@ -60,7 +68,15 @@ def report-facts [user: string, checkout: path]: nothing -> list<string> {
         LAB_GLOB: ($HOMELAB.subnets | each { homelab-subnet-glob $in } | str join "|")
     }
 
-    invariants-load | each {|invariant|
+    let empty = $values | reject LUKS | items {|name, value| if $value == "" { $name } } | compact
+    assert ($empty | is-empty) $"report-facts: the probes get no ($empty | str join ', ')"
+
+    let invariants = invariants-load
+    assert ($invariants | is-not-empty) "report-facts: no invariant to probe"
+    assert ($invariants | all { $in.key =~ '^\w+$' }) $"report-facts: no key=value line for one of ($invariants.key | str join ', ')"
+    assert (($invariants.key | uniq | length) == ($invariants | length)) "report-facts: two invariants of one key"
+
+    $invariants | each {|invariant|
         let probe = $invariant.probe | text-render $values
         $"($invariant.key)=(shell-stdout $probe | str trim)"
     }
@@ -70,6 +86,7 @@ def report-facts [user: string, checkout: path]: nothing -> list<string> {
 # the reach probe saw before and after, which tells portmaster apart from tor or the route.
 def portmaster-stop []: nothing -> string {
     let with_portmaster = shell-stdout $REACH_PROBE
+    assert ($with_portmaster | str contains "dns:") $"portmaster-stop: the reach probe said nothing of dns: ($with_portmaster)"
 
     do { ^systemctl stop portmaster.service } | complete | ignore
     # its stop hands resolved back its DoT with a restart that does not wait
@@ -80,6 +97,8 @@ def portmaster-stop []: nothing -> string {
 
 # dot status and the backup roundtrip, run as the user in the checkout; returns the roundtrip's verdict.
 def report-dot [user: string, checkout: path]: nothing -> string {
+    assert ($user != "") "report-dot: runuser would log in nobody"
+    assert ($checkout | path join scripts dot.nu | path exists) $"report-dot: ($checkout) is no checkout"
     let as_user = {|command| ^runuser -l $user -c $'cd "$1" && ($command)' sh $checkout | complete }
 
     let status = do $as_user "nu --no-config-file scripts/dot.nu status --json"
@@ -93,6 +112,7 @@ def report-dot [user: string, checkout: path]: nothing -> string {
 }
 
 def report-journals []: nothing -> nothing {
+    assert (($STAGE_STATE_DIR | path expand) != ($OUT | path expand)) $"report-journals: the chain's log lies in ($OUT) already"
     cp ($STAGE_STATE_DIR | path join log) ($OUT | path join stage.log)
     ^journalctl -u dotfiles-stage.service --no-pager -o short-iso | report-save stage-journal.log
     ^journalctl -b -p warning --no-pager -o short-iso | report-save config-boot-warnings.log
@@ -105,20 +125,26 @@ def report-journals []: nothing -> nothing {
 
 # The checkout's FAILURES files and logs, at their paths in the checkout.
 def report-checkout-logs [checkout: path]: nothing -> nothing {
+    assert ($checkout | str starts-with "/") $"report-checkout-logs: ($checkout) depends on the working directory"
     let logs = do { cd $checkout; glob "{FAILURES.*,**/*.log}" --exclude [**/.git/**] }
 
     for log in $logs {
         let dest = $OUT | path join ($log | path relative-to $checkout)
+        assert ($dest | str starts-with $"($OUT)/") $"report-checkout-logs: ($log) would land at ($dest)"
         mkdir ($dest | path dirname)
         cp $log $dest
     }
 }
 
 def report [user: string, checkout: path, url: string, stopped: bool]: nothing -> nothing {
+    assert ($OUT | str starts-with "/tmp/") $"report: ($OUT) is deleted first"
+    assert (not ($checkout | path join "" | str starts-with $"($OUT)/")) $"report: ($checkout) would go with ($OUT)"
+    assert (not ($REPORT_ARCHIVE | str starts-with $"($OUT)/")) $"report: ($REPORT_ARCHIVE) would hold itself"
     rm --recursive --force $OUT
     mkdir $OUT
 
     let facts = report-facts $user $checkout
+    assert ($facts | is-not-empty) "report: no fact to judge the chain by"
     let reach = portmaster-stop
     let roundtrip = report-dot $user $checkout
 

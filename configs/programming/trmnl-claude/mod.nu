@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const options = {
@@ -18,6 +19,9 @@ export const options = {
 
 export def link [cfg: record] {
     if not $cfg.poster or not (secret-is-plaintext (secret-path keys trmnl-claude.env)) { return [] }
+    assert (60 mod $cfg.interval_min == 0) $"trmnl-claude: ($cfg.interval_min) min does not divide the hour, one gap would be shorter"
+    # it stands unquoted in the unit's Exec lines
+    assert ($env.PWD !~ '[\s%]') $"trmnl-claude: systemd would split or expand ($env.PWD)"
 
     [
         (unit-file services/trmnl-claude.service --values {DIR: $env.PWD})

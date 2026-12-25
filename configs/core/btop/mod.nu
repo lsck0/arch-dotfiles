@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {deps: [core/wallust], packages: {pacman: [btop]}}
 
@@ -31,7 +32,11 @@ export const options = {
 }
 
 export def link [cfg: record] {
-    file-render config/btop.conf (xdg config btop btop.conf) {UPDATE_MS: $cfg.update_ms, TEMP_SCALE: $cfg.temp_scale}
+    assert ($cfg.temp_scale in $options.temp_scale.choices) $"btop: no temperature unit ($cfg.temp_scale)"
+    let conf = file-render config/btop.conf (xdg config btop btop.conf) {UPDATE_MS: $cfg.update_ms, TEMP_SCALE: $cfg.temp_scale}
+    assert ($conf.content | str contains $"update_ms = ($cfg.update_ms)") "btop: btop.conf lost its interval"
+    assert not ($conf.content =~ '@[A-Z_]+@') "btop: btop.conf holds a placeholder without a value"
+    $conf
 }
 
 export def apply [cfg: record] {
@@ -41,6 +46,7 @@ export def apply [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let p = palette-load
     if $p == null { return [] }
+    assert ($cfg.accent in $p) $"btop: the palette has no slot ($cfg.accent)"
     let accent = $p | get $cfg.accent
 
     let slots = {
@@ -59,6 +65,11 @@ export def theme [cfg: record, wallpaper: string] {
         process_start: $p.c4 process_mid: $p.c6 process_end: $p.c2
     }
 
+    let bad = $slots | items {|key, value| if $value !~ '^#[0-9A-Fa-f]{6}$' { $key } } | compact
+    assert equal $bad [] "btop: no colour in these theme keys"
+    # btop leaves a graph with a missing stop uncoloured
+    let graphs = $slots | columns | parse --regex '^(?<graph>\w+)_(?<stop>start|mid|end)$' | group-by graph | values
+    assert ($graphs | all { ($in | length) == 3 }) "btop: a graph without its start, mid or end colour"
     let text = $slots | items {|key, value| $'theme[($key)]="($value)"' } | str join "\n"
 
     file-text (xdg config btop themes pywal.theme) $"($text)\n" --generated

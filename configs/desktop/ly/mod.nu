@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../base/bootvine/mod.nu [CONSOLE_PALETTE palette-channels]
 use ../../base/pam/mod.nu [human-logins]
 
@@ -28,6 +29,8 @@ const HINT_KEYS = '^(shutdown|restart|sleep|hibernate|toggle_password|brightness
 # ly's own lang file for a LANG (de_DE.UTF-8: de_DE.ini, else de.ini), else the english one.
 def lang-stock [lang: any]: nothing -> path {
     let code = $lang | default "" | split row "." | first
+    assert ($code !~ '/') $"ly: ($lang) leads out of ($LANG_DIR)"
+    assert ($LANG_FALLBACK | is-not-empty) "ly: no fallback language"
     [$code ($code | split row "_" | first)] | where $it != "" | each { $LANG_DIR | path join $"($in).ini" }
         | where { path exists } | get --optional 0 | default ($LANG_DIR | path join $"($LANG_FALLBACK).ini")
 }
@@ -37,6 +40,10 @@ def lang-render [stock: path]: nothing -> string {
     let lines = open --raw $stock | lines
     let lines = if ($lines | any { str starts-with "hibernate = " }) { $lines } else { $lines | append "hibernate = " }
 
+    # ly shows the first of two, and F4 reboots either way
+    assert equal ($lines | where ($it | str starts-with "hibernate = ") | length) 1 $"ly: ($stock) holds hibernate more than once"
+    assert (open --raw config/config.ini | str contains "--firmware-setup") "ly: F4's hint promises a firmware reboot"
+
     $lines | each {|line|
         let line = if ($line | str starts-with "hibernate = ") { "hibernate = reboot to firmware" } else { $line }
         if $line =~ $HINT_KEYS { $"($line)($HINT_GAP)" } else { $line }
@@ -45,6 +52,12 @@ def lang-render [stock: path]: nothing -> string {
 
 export def system [cfg: record] {
     let sessions = [config/sessions/hyprland.desktop config/sessions/plasma.desktop]
+    let named = $sessions | each { open --raw $in | lines | parse "Name={name}" | get 0.name }
+    assert equal ($named | sort) ($options.session.choices | sort) "ly: the option offers other sessions than the ones installed"
+    # ly's lang, sessions and hibernate_cmd point at what is written below
+    let config = open --raw config/config.ini
+    assert ($config =~ '(?m)^lang = lsck0$') "ly: config.ini reads another lang file than lsck0.ini"
+    assert ($config =~ $"\(?m\)^waylandsessions = ($SESSIONS)$") $"ly: config.ini reads its sessions outside ($SESSIONS)"
     let stock = lang-stock $cfg.deps?."core/locale"?.lang?
     let foreign = if not ($SESSIONS | path exists) { [] } else {
         ls $SESSIONS | get name | where ($it | path basename) not-in ($sessions | path basename)
@@ -69,6 +82,7 @@ export def system [cfg: record] {
 # Seeds the session for users ly has not seen yet; ly keeps the known rows current itself (save=true).
 export def save-defaults [session: string]: nothing -> nothing {
     # ly 1.4.1 lists its shell at 0, then the sessions in readdir order (no sort), so -U as ly does
+    assert ($session in $options.session.choices) $"ly: no session ($session)"
     let names = ^ls -U $SESSIONS | lines
     let index = $names | enumerate | where {|s| open --raw ($SESSIONS | path join $s.item) | lines | any { $in == $"Name=($session)" } }
         | get --optional 0.index | default 0 | $in + 1
@@ -77,6 +91,8 @@ export def save-defaults [session: string]: nothing -> nothing {
     let known = $rows | skip 1 | each { split row ":" | first }
     let added = ["root"] ++ (human-logins) | where $it not-in $known | each { $"($in):($index)" }
 
+    # row 0 is the index of the last login's row: a list that starts with a user's row would lose it
+    assert equal ($added | uniq --repeated) [] $"ly: a user twice in ($SAVE)"
     $rows ++ $added | to text | save --force $SAVE
     ^chmod 644 $SAVE
 }

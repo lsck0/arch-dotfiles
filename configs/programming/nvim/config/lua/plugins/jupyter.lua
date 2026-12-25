@@ -1,6 +1,7 @@
 local function terminal_graphics()
     -- dot's headless runs see no terminal, yet they fetch and build image.nvim so a first start downloads nothing
     if vim.g.dot_probe or vim.g.dot_prefetch then
+        assert(not vim.g.neovide, "jupyter: dot's runs are headless")
         return true
     end
     if vim.g.neovide then
@@ -43,6 +44,7 @@ return {
         },
         ft = { "python", "markdown", "quarto" },
         init = function()
+            assert(not vim.g.molten_image_provider, "jupyter: molten reads the provider once, set before it loads")
             vim.g.molten_image_provider = terminal_graphics() and "image.nvim" or "none"
             vim.g.molten_output_win_max_height = 20
             vim.g.molten_auto_open_output = false

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 # after hermes, whose orchestrator clone must not find its dir; inputs re-plan once hermes, gemini or copilot appear
@@ -21,6 +22,9 @@ export def link [cfg: record] {
     if not (profile-has secrets) { return [] }
     let rules = open --raw $RULES
     let hermes = $nu.home-dir | path join .hermes
+    # only claude follows an @import; the other harnesses get this text as it is
+    assert ($rules !~ '(?m)^@\S') $"agent-rules: ($RULES) imports a file only claude would read"
+    assert ($HERMES_SOUL !~ '\s{2}|\n') "agent-rules: HERMES_SOUL's wrapped parts do not join into one line"
 
     # the orchestrator and system profiles are clones made once, so each gets its own copy
     let souls = if (command-exists hermes) {

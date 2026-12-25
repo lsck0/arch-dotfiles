@@ -1,8 +1,11 @@
 #!/usr/bin/env -S nu --no-config-file
+use std/assert
+
 # GiB, the base the bar's system panel uses under the same G suffix
 const KIB_PER_GIB = 1048576
 
 def main [] {
+    assert equal $KIB_PER_GIB (1024 * 1024) "lockscreen-stats: another base than the bar's"
     let load = open /proc/loadavg | split row " " | first | into float
     let load_pct = $load * 100 / (sys cpu | length) | math round
     let meminfo = open --raw /proc/meminfo | parse --regex '(?m)^(?<key>MemTotal|MemAvailable):\s+(?<kib>\d+) kB' | transpose -r -d
@@ -16,5 +19,7 @@ def main [] {
         | str replace --regex ' hours?' "h" | str replace --regex ' minutes?' "m"
 
     # ` / ` parts separate readings, as the shell's UI language has it
-    print $"(^uname -r | str trim) / load ($load_pct)% / mem ($mem) / up ($up)"
+    let label = $"(^uname -r | str trim) / load ($load_pct)% / mem ($mem) / up ($up | str trim)"
+    assert equal ($label | lines | length) 1 "lockscreen-stats: hyprlock's label is one line"
+    print $label
 }

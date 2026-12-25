@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
 # its own table, so portmaster's, docker's and fail2ban's rules stay untouched and stop is one table delete
 
+use std/assert
 use network.nu [HOME_NETWORK TRUSTED_NETWORK WG_IFACE lab-env lab-nets]
 use state.nu [file-lines text-render unit-active]
 
@@ -79,6 +80,8 @@ def homelab []: nothing -> record {
 
 # The prefixes the main table routes out link, never a full tunnel's default or its two /1 halves.
 def routes [link: string, ...filter: string]: nothing -> list<string> {
+    # without one the whole main table, default included, would count as the lan
+    assert ($link != "") "routes: no link"
     ^ip -4 route show dev $link ...$filter | complete | get stdout | lines | each { split row " " | first }
     | where $it != default and not ($it =~ '/[01]$')
 }
@@ -95,6 +98,16 @@ def home-fill []: nothing -> nothing {
         wg4: ($lab.nets ++ [$lab.dns] ++ ($WG_HOSTS | split row " ") ++ (routes $WG_IFACE))
     }
 
+    assert ($WG_HOSTS !~ '@') "home-fill: this copy was never rendered, wg0's hosts are a placeholder"
+    assert ($sets | columns | all {|set| $RULESET | str contains $"set ($set) {" }) "home-fill: a set the table does not have"
+    let direct = $sets.lan4 ++ $sets.wg4
+    # routes drops these, so one here is the lab's or an option's, and it is the way around tor for everything
+    let wide = $direct | where $it =~ '^default$|/[01]$'
+    if ($wide | is-not-empty) { error make {msg: $"tor-router: a direct route for the internet: ($wide | str join ' ')"} }
+    assert ($WG_IFACE != "") "home-fill: no tunnel named, every route would count as its own"
+    assert ($sets | values | flatten | all { $in !~ '[,{}]' }) "home-fill: an element holds nft syntax of its own"
+
+    # nothing below may stop between a flush and its fill for longer than nft takes
     $sets | items {|set, elements|
         ^nft flush set inet $TABLE $set
 
@@ -109,13 +122,25 @@ def "main start" []: nothing -> nothing {
         exit 1
     }
 
+    assert ($RULESET | str contains "TOR_UID") "tor-router: no rule lets tor itself out"
     let dns = (homelab).dns
+    if $dns !~ '^[0-9.]*$' { error make {msg: $"tor-router: the lab's dns ($dns) is no address"} }
+    let uid = ^id -u tor | str trim
+    # its rule lets that user out in the clear
+    assert ($uid =~ '^\d+$') $"tor-router: tor's uid is ($uid | to nuon)"
+    assert ($uid != "0") "tor-router: tor is root, everything root sends would bypass it"
+    assert ($TRANS_PORT != $DNS_PORT) "tor-router: lookups and connections share a port of tor"
+    assert ($TUNNEL_MARKS | split row ", " | all { $in =~ '^0x[0-9a-f]{8}$' and $in != "0x00000000" }) "tor-router: a mark every unmarked packet has"
 
-    $RULESET | text-render {
+    let rules = $RULESET | text-render {
         TABLE: $TABLE TRANS_PORT: $TRANS_PORT DNS_PORT: $DNS_PORT TUNNEL_MARKS: $TUNNEL_MARKS
-        TOR_UID: (^id -u tor | str trim) LAB_DNS: (if $dns == "" { "" } else { $"elements = { ($dns) }" })
+        TOR_UID: $uid LAB_DNS: (if $dns == "" { "" } else { $"elements = { ($dns) }" })
     }
-    | ^nft -f -
+    assert ($rules !~ '@[A-Z_]+@') "tor-router: a placeholder left in the ruleset"
+    assert ($rules | str contains $"meta l4proto { tcp, udp } redirect to :($TRANS_PORT)\n") "tor-router: the ruleset sends nothing into tor"
+    # one transaction: the old table stands until the new one does
+    assert ($rules | str starts-with $"add table inet ($TABLE)\ndelete table inet ($TABLE)\n") "tor-router: a start would add to the last table"
+    $rules | ^nft -f -
 
     try { home-fill } catch { print --stderr "tor-router: trusted links not filled in, the lan goes through tor" }
 }
@@ -127,11 +152,12 @@ def "main home" []: nothing -> nothing {
 }
 
 def "main stop" []: nothing -> nothing {
+    assert ($TABLE not-in [fw fw_egress fw_devtools]) $"tor-router: ($TABLE) is the firewall's own table"
     ^nft destroy table inet $TABLE
 }
 
 def "main restart" []: nothing -> nothing {
-    main stop
+    # start swaps the table in one transaction: a stop first would let traffic out in the clear, for good if start fails
     main start
 }
 

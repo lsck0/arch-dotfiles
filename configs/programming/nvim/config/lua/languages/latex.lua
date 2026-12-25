@@ -44,7 +44,10 @@ return {
 
             -- some colorschemes map Todo near the background, so \todo would render invisible
             local function draft_markers()
+                assert(vim.fn.hlexists("DiagnosticWarn") == 1, "draft_markers: the group it links to does not exist")
                 vim.api.nvim_set_hl(0, "texCmdTodo", { link = "DiagnosticWarn", bold = true })
+                local link = vim.api.nvim_get_hl(0, { name = "texCmdTodo" }).link
+                assert(link == "DiagnosticWarn", "draft_markers: texCmdTodo links to " .. tostring(link))
             end
             vim.api.nvim_create_autocmd("ColorScheme", { callback = draft_markers })
             draft_markers()

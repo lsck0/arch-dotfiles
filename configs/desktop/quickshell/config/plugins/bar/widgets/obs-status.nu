@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join ../../../scripts/lib/shell.nu) [dir-create xdg-path]
 
 const CONFIG_RELATIVE = "obs-studio/plugin_config/obs-websocket/config.json"
@@ -30,6 +31,7 @@ const OP_IDENTIFY = 1
 const OP_IDENTIFIED = 2
 const OP_EVENT = 5
 const OP_REQUEST = 6
+const OP_REQUEST_BATCH = 8
 const POLL_ACTIVE = 1sec
 const POLL_IDLE = 5sec
 const RECV_TIMEOUT = 6sec
@@ -44,6 +46,12 @@ const TAG_EVENT = 2
 const TAG_STDIN = 3
 const ERROR_CLOSED = "connection closed"
 const ERROR_EXITING = "obs exiting"
+# general, scenes, inputs and outputs: without the last a stopped recording never gives its profile back
+const SUBSCRIPTION_OUTPUTS = 0b1000000
+# from this bit on obs sends its high volume events, one per frame
+const SUBSCRIPTION_HIGH_VOLUME = 0x10000
+const SHA256_BASE64_LENGTH = 44
+const REQUEST_NAME = '^[A-Z][A-Za-z]+$'
 
 export def config-read []: nothing -> any {
     let path = xdg-path config $CONFIG_RELATIVE
@@ -52,19 +60,28 @@ export def config-read []: nothing -> any {
     {port: ($config.server_port? | default $PORT_DEFAULT), password: ($config.server_password? | default "")}
 }
 
-def sha256-base64 []: string -> string { hash sha256 --binary | encode base64 }
+def sha256-base64 []: string -> string {
+    let digest = $in | hash sha256 --binary | encode base64
+    assert (($digest | str length) == $SHA256_BASE64_LENGTH) $"sha256-base64: ($digest | str length) characters"
+    $digest
+}
 
 def socket-recv []: nothing -> record {
     let message = try { job recv --tag $TAG_SOCKET --timeout $RECV_TIMEOUT } catch { error make {msg: "obs-websocket timed out"} }
     if $message.op == null { error make {msg: $ERROR_CLOSED} }
+    assert ($message.op != $OP_EVENT) "socket-recv: an event under the replies' tag"
     $message
 }
 
-def socket-send [socket: int, message: record]: nothing -> nothing { $message | to json -r | job send $socket }
+def socket-send [socket: int, message: record]: nothing -> nothing {
+    assert ($socket != $MAIN_JOB) "socket-send: the main job is no socket, it would read its own message"
+    assert ($message.op in [$OP_IDENTIFY $OP_REQUEST $OP_REQUEST_BATCH]) $"socket-send: op ($message.op) is obs's to send"
+    $message | to json -r | job send $socket
+}
 
-export def request [socket: int, type: string, data: record = {}]: nothing -> any {
-    let id = random uuid
-    socket-send $socket {op: $OP_REQUEST, d: {requestType: $type, requestId: $id, requestData: $data}}
+# What obs answers to the message sent under this id, null when nothing came in time.
+def reply-recv [id: string]: nothing -> any {
+    assert ($id | is-not-empty) "reply-recv: without an id every reply matches"
     let deadline = (date now) + $REQUEST_TIMEOUT
 
     loop {
@@ -72,10 +89,38 @@ export def request [socket: int, type: string, data: record = {}]: nothing -> an
         if $remaining <= 0sec { return null }
         let reply = try { job recv --tag $TAG_SOCKET --timeout $remaining } catch { return null }
         if $reply.op == null { error make {msg: $ERROR_CLOSED} }
-        if $reply.d.requestId? == $id {
-            return (if $reply.d.requestStatus.result { $reply.d.responseData? | default {} })
-        }
+        if $reply.d.requestId? == $id { return $reply.d }
     }
+}
+
+# A request's or batch result's data, null when obs refused it or left it out.
+def response-data []: any -> any {
+    let result = $in
+    if $result != null and $result.requestStatus.result { $result.responseData? | default {} }
+}
+
+export def request [socket: int, type: string, data: record = {}]: nothing -> any {
+    assert ($type =~ $REQUEST_NAME) $"request: no obs request is called ($type)"
+    let id = random uuid
+    socket-send $socket {op: $OP_REQUEST, d: {requestType: $type, requestId: $id, requestData: $data}}
+    reply-recv $id | response-data
+}
+
+# Many requests in one round trip: {key: {type, data}} answers {key: data}, null for a refused or unanswered one.
+def requests-batch [socket: int, requests: record]: nothing -> record {
+    assert ($requests | is-not-empty) "requests-batch: nothing asked"
+    let unknown = $requests | values | get type | where $it !~ $REQUEST_NAME
+    assert ($unknown | is-empty) $"requests-batch: no obs request is called ($unknown | to nuon)"
+    let id = random uuid
+    let asked = $requests | items {|key, r| {requestType: $r.type, requestId: $key, requestData: ($r.data? | default {})} }
+    socket-send $socket {op: $OP_REQUEST_BATCH, d: {requestId: $id, haltOnFailure: false, requests: $asked}}
+    let results = reply-recv $id | get -o results | default []
+
+    let answers = $requests | columns | reduce --fold {} {|key, answers|
+        $answers | insert $key ($results | where requestId? == $key | get 0? | response-data)
+    }
+    assert (($answers | columns) == ($requests | columns)) $"requests-batch: answers for ($answers | columns | to nuon)"
+    $answers
 }
 
 # Binding 127.0.0.1:<port> fails while obs listens there: a probe that forks nothing and spawns no websocat.
@@ -84,7 +129,7 @@ def port-listening [port: int]: nothing -> bool { try { port $port $port | ignor
 export def socket-open [port: int]: nothing -> int {
     # a reply or close left over from the previous session would be read as this one's
     while (try { job recv --tag $TAG_SOCKET --timeout 0sec; true } catch { false }) { }
-    job spawn {
+    let socket = job spawn {
         try {
             # null ends the stream: the thread feeding websocat's stdin outlives websocat, blocked in job recv
             generate {|_| let message = job recv; if $message == null { {} } else { {out: $message, next: 0} } } 0
@@ -98,11 +143,14 @@ export def socket-open [port: int]: nothing -> int {
         try { null | job send (job id) }
         {op: null} | job send --tag $TAG_SOCKET $MAIN_JOB
     }
+    assert ($socket != $MAIN_JOB) "socket-open: the feeder runs as the main job"
+    $socket
 }
 
 # The feeder thread ends on the null; job kill alone leaves it blocked in job recv.
 export def socket-close [socket: any]: nothing -> nothing {
     if $socket == null { return }
+    assert ($socket != $MAIN_JOB) "socket-close: the main job is no socket"
     try { null | job send $socket }
     try { job kill $socket }
 }
@@ -117,6 +165,7 @@ export def socket-identify [socket: int, password: string]: nothing -> nothing {
         let secret = $password + $auth.salt | sha256-base64
         $identify | insert authentication ($secret + $auth.challenge | sha256-base64)
     }
+    assert (($identify.authentication? == null) == ($auth == null)) "socket-identify: the answer does not fit obs's challenge"
     socket-send $socket {op: $OP_IDENTIFY, d: $identify}
     # obs closes the socket on a failed auth instead of answering: past the hello that is a fault, not obs away
     let reply = try { socket-recv } catch {|e|
@@ -134,32 +183,58 @@ export def obs-connect []: nothing -> any {
     try { socket-identify $socket $config.password; $socket } catch { socket-close $socket; null }
 }
 
-def round-to [digits: int]: any -> float { default 0 | into float | math round --precision $digits }
-
-def timecode-seconds []: any -> int {
-    default "" | str replace -r '\..*' '' | split row ":" | where $it != "" | into int | reverse | enumerate
-    | each {|part| $part.item * (60 ** $part.index) } | math sum
+def round-to [digits: int]: any -> float {
+    let value = $in
+    assert ($digits in 1..4) $"round-to: ($digits) digits"
+    $value | default 0 | into float | math round --precision $digits
 }
 
-def snapshot [socket: int]: nothing -> record {
-    let stats = request $socket GetStats | default {}
+def timecode-seconds []: any -> int {
+    let seconds = default "" | str replace -r '\..*' '' | split row ":" | where $it != "" | into int | reverse | enumerate
+    | each {|part| $part.item * (60 ** $part.index) } | math sum
+    assert ($seconds >= 0) $"timecode-seconds: ($seconds)"
+    $seconds
+}
+
+# Two round trips: the inputs of the second are named by the first.
+export def snapshot [socket: int]: nothing -> record {
+    let got = requests-batch $socket {
+        stats: {type: GetStats}
+        stream: {type: GetStreamStatus}
+        record: {type: GetRecordStatus}
+        vcam: {type: GetVirtualCamStatus}
+        replay: {type: GetReplayBufferStatus}
+        scene: {type: GetCurrentProgramScene}
+        scenes: {type: GetSceneList}
+        profile: {type: GetProfileList}
+        apps: {type: GetInputList, data: {inputKind: $APP_CAPTURE_KIND}}
+    }
+    let stats = $got.stats | default {}
     # an unanswered output status must not read as off air: the widgets would uncensor on stream
-    let stream = request $socket GetStreamStatus
+    let stream = $got.stream
     if $stream == null { error make {msg: "GetStreamStatus unanswered"} }
-    let record = request $socket GetRecordStatus
+    let record = $got.record
     if $record == null { error make {msg: "GetRecordStatus unanswered"} }
     # null when the output does not exist (no v4l2loopback, replay buffer off): reads as off
-    let vcam = request $socket GetVirtualCamStatus | default {}
-    let replay = request $socket GetReplayBufferStatus | default {}
-    let scene = request $socket GetCurrentProgramScene | default {}
-    let scenes = request $socket GetSceneList | default {}
-    let profile = request $socket GetProfileList | get -o currentProfileName | default ""
-    let apps = request $socket GetInputList {inputKind: $APP_CAPTURE_KIND} | get -o inputs | default []
+    let vcam = $got.vcam | default {}
+    let replay = $got.replay | default {}
+    let scene = $got.scene | default {}
+    let scenes = $got.scenes | default {}
+    let profile = $got.profile | get -o currentProfileName | default ""
+    let apps = $got.apps | get -o inputs | default []
         | each {|input| {label: $input.inputName, name: $input.inputName} }
-    let inputs = $MUTE_SOURCES | transpose label name | append $apps | uniq-by label | each {|input|
-        let mute = request $socket GetInputMute {inputName: $input.name}
-        let volume = request $socket GetInputVolume {inputName: $input.name}
-        {label: $input.label, mute: ($mute | get -o inputMuted), volume: ($volume | get -o inputVolumeMul)}
+    let sources = $MUTE_SOURCES | transpose label name | append $apps | uniq-by label | enumerate | flatten
+    let fixed = $sources | first ($MUTE_SOURCES | columns | length) | get name
+    assert ($fixed == ($MUTE_SOURCES | values)) $"snapshot: an app's capture replaced a mute source: ($fixed | to nuon)"
+    let levels = requests-batch $socket ($sources | reduce --fold {} {|input, levels|
+        let data = {inputName: $input.name}
+        $levels | insert $"mute ($input.index)" {type: GetInputMute, data: $data}
+            | insert $"volume ($input.index)" {type: GetInputVolume, data: $data}
+    })
+    let inputs = $sources | each {|input|
+        let mute = $levels | get $"mute ($input.index)" | get -o inputMuted
+        let volume = $levels | get $"volume ($input.index)" | get -o inputVolumeMul
+        {label: $input.label, mute: $mute, volume: $volume}
     }
     let sent = $stream.outputTotalFrames? | default 0
     let skipped = $stream.outputSkippedFrames? | default 0
@@ -202,13 +277,14 @@ def command-apply [socket: int, line: string]: nothing -> bool {
     let cmd = $message.cmd? | default ""
 
     if $cmd in [toggleMute setInputVolume] {
+        assert ($cmd not-in $COMMANDS) $"command-apply: ($cmd) is in COMMANDS too, that entry is never reached"
         let source = $message.source? | default ""
         if $source == "" { return false }
         let input = $MUTE_SOURCES | get -o $source | default $source
 
         if $cmd == toggleMute {
             if (request $socket ToggleInputMute {inputName: $input}) == null {
-                print -e $"obs-status: ToggleInputMute\(($input)) rejected"
+                print --stderr $"obs-status: ToggleInputMute\(($input)) rejected"
             }
             return true
         }
@@ -216,7 +292,7 @@ def command-apply [socket: int, line: string]: nothing -> bool {
         let volume = try { $message.volume | into float } catch { return false }
         let volume = [([$volume 0.0] | math max) 1.0] | math min
         if (request $socket SetInputVolume {inputName: $input, inputVolumeMul: $volume}) == null {
-            print -e $"obs-status: SetInputVolume\(($input)) rejected"
+            print --stderr $"obs-status: SetInputVolume\(($input)) rejected"
         }
         # the widget already moved its fader; a re-poll would fight a live drag
         return false
@@ -224,12 +300,13 @@ def command-apply [socket: int, line: string]: nothing -> bool {
 
     let entry = $COMMANDS | get -o $cmd
     if $entry == null { return false }
+    assert (($entry | length) == 2) $"command-apply: ($cmd) maps to ($entry | to nuon), not a request and its field"
     if $cmd == toggleRecord { recording-profile $socket }
     let data = if $entry.1 == null { {} } else {
         if ($message.scene? | is-empty) { return false }
         {($entry.1): ($message.scene | into string)}
     }
-    if (request $socket $entry.0 $data) == null { print -e $"obs-status: ($entry.0) rejected" }
+    if (request $socket $entry.0 $data) == null { print --stderr $"obs-status: ($entry.0) rejected" }
 
     true
 }
@@ -240,13 +317,14 @@ def restore-path []: nothing -> path {
 
 # Moves a VirtualCam recording to Recording first; obs refuses while an output runs, the snapshot carries that error.
 def recording-profile [socket: int]: nothing -> nothing {
+    assert ($PROFILE_RECORDING != $PROFILE_VIRTUALCAM) $"recording-profile: moves ($PROFILE_VIRTUALCAM) to itself"
     let record = request $socket GetRecordStatus | default {}
     if $record.outputActive? == true { return }
     let profile = request $socket GetProfileList | get -o currentProfileName | default ""
     if $profile != $PROFILE_VIRTUALCAM { return }
 
     if (request $socket SetCurrentProfile {profileName: $PROFILE_RECORDING}) == null {
-        print -e $"obs-status: SetCurrentProfile\(($PROFILE_RECORDING)) rejected, recording on ($PROFILE_VIRTUALCAM)"
+        print --stderr $"obs-status: SetCurrentProfile\(($PROFILE_RECORDING)) rejected, recording on ($PROFILE_VIRTUALCAM)"
         return
     }
 
@@ -254,6 +332,7 @@ def recording-profile [socket: int]: nothing -> nothing {
     dir-create ($path | path dirname)
 
     $PROFILE_VIRTUALCAM | save -f $path
+    assert ((open --raw $path) == $PROFILE_VIRTUALCAM) $"recording-profile: ($path) lost the profile to restore"
 }
 
 # Returns to the profile recording-profile left once no recording runs; a refused change keeps the file.
@@ -264,7 +343,7 @@ def profile-restore [socket: int]: nothing -> nothing {
     if $record.outputActive? == true { return }
 
     if (request $socket SetCurrentProfile {profileName: $profile}) == null {
-        print -e $"obs-status: SetCurrentProfile\(($profile)) rejected, staying on ($PROFILE_RECORDING)"
+        print --stderr $"obs-status: SetCurrentProfile\(($profile)) rejected, staying on ($PROFILE_RECORDING)"
         return
     }
 
@@ -272,12 +351,28 @@ def profile-restore [socket: int]: nothing -> nothing {
 }
 
 def emit [payload: record, last: string]: nothing -> string {
+    assert ("connected" in $payload) $"emit: a state without connected: ($payload | columns | to nuon)"
     let line = $payload | to json -r
+    assert (not ($line | str contains "\n")) "emit: a state over several lines, the widget parses each on its own"
     if $line != $last { print $line }
     $line
 }
 
 def main [] {
+    assert ($POLL_ACTIVE < $POLL_IDLE) $"obs-status: idle polls every ($POLL_IDLE), active every ($POLL_ACTIVE)"
+    assert ($REQUEST_TIMEOUT < $RECV_TIMEOUT) $"obs-status: a request waits ($REQUEST_TIMEOUT), the handshake ($RECV_TIMEOUT)"
+    assert ($RECONNECT_MIN <= $RECONNECT_MAX) $"obs-status: reconnects start at ($RECONNECT_MIN), past ($RECONNECT_MAX)"
+    assert ($RECONNECT_GROWTH > 1) $"obs-status: a backoff growing by ($RECONNECT_GROWTH) never backs off"
+    assert (($SUBSCRIPTIONS | bits and $SUBSCRIPTION_OUTPUTS) != 0) "obs-status: no output events, a profile is never restored"
+    assert ($SUBSCRIPTIONS < $SUBSCRIPTION_HIGH_VOLUME) $"obs-status: subscribes to per frame events: ($SUBSCRIPTIONS)"
+    let wakes = $EVENTS_REPOLL | any {|prefix| $EVENT_RECORD starts-with $prefix }
+    assert $wakes $"obs-status: ($EVENT_RECORD) wakes nothing, a profile is never restored"
+    let inputs = $MUTE_SOURCES | values
+    assert (($inputs | uniq) == $inputs) $"obs-status: two faders on one input: ($inputs | to nuon)"
+    let tags = [$TAG_SOCKET $TAG_EVENT $TAG_STDIN]
+    assert (($tags | uniq) == $tags) $"obs-status: two kinds of message under one tag: ($tags | to nuon)"
+    let fields = $COMMANDS | values | each { get 1 } | compact | uniq
+    assert ($fields == [sceneName]) $"obs-status: command-apply only fills sceneName, COMMANDS wants ($fields | to nuon)"
     job spawn {
         ^cat | lines | each {|line| {stdin: $line} | job send --tag $TAG_STDIN $MAIN_JOB } | ignore
         {eof: true} | job send --tag $TAG_STDIN $MAIN_JOB
@@ -338,5 +433,6 @@ def main [] {
         $last = emit $state $last
         sleep $backoff
         $backoff = [$RECONNECT_MAX ($backoff * $RECONNECT_GROWTH)] | math min
+        assert ($backoff >= $RECONNECT_MIN) $"obs-status: reconnecting every ($backoff)"
     }
 }

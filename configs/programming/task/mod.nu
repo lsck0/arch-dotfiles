@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [taskwarrior-tui timew]}}
@@ -35,7 +36,10 @@ const CALENDAR_ENV = ".config/task/calendar.env"
 export const UDA = ($nu.home-dir | path join .config bugwarrior uda.taskrc)
 
 def secret-read [file: path]: nothing -> string {
-    open --raw $file | str trim --right
+    assert (secret-is-plaintext $file) $"task: ($file) is locked, its ciphertext would go into the config"
+    let value = open --raw $file | str trim --right
+    assert ($value !~ '\n') $"task: ($file) holds several lines, each would be a setting of its own"
+    $value
 }
 
 # Taskwarrior refuses a missing include, so the file always exists.
@@ -68,6 +72,16 @@ def calendar-text []: nothing -> string {
 export def link [cfg: record] {
     let sync = sync-text $cfg
     let calendar = calendar-text
+
+    let includes = open --raw config/taskrc | lines | parse "include {file}" | get file
+    assert ($"~/($SYNC_RC)" in $includes) $"task: taskrc never reads ($SYNC_RC)"
+    assert (($UDA | str replace $nu.home-dir "~") in $includes) $"task: taskrc never reads ($UDA)"
+    assert equal ($includes | uniq) $includes "task: taskrc includes a file twice"
+    (assert (open --raw scripts/task-calendar.nu | str contains ($CALENDAR_ENV | path split | str join " "))
+        $"task: task-calendar.nu reads another file than ($CALENDAR_ENV)")
+    # taskwarrior picks a hook's event from its file name
+    assert ($HOOK | path basename | str starts-with "on-modify") $"task: ($HOOK) never runs on a change"
+    assert (60 mod $cfg.sync_interval_min == 0) $"task: ($cfg.sync_interval_min) min does not divide the hour, one gap would be shorter"
 
     # taskrc refuses a missing include: an empty unmanaged uda.taskrc stands in while programming/bugwarrior is off
     [

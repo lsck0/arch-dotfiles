@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Re-pins s14-client.nuon after a PD2 patch: md5 from metadata.json checked, sha256 recorded.
 
+use std/assert
 use ../../../../scripts/lib/log.nu [log-note log-warn]
 use ../../../../scripts/lib/state.nu [tmp-dir-run]
 
@@ -9,18 +10,24 @@ const OUT = path self ../config/s14-client.nuon
 
 # The client's files and their md5s as the official metadata.json lists them now.
 def metadata-load []: nothing -> table<md5: string, name: string> {
+    assert ($S14_URL =~ '^https://[^/]+$') $"metadata-load: ($S14_URL) is no bare https host"
     http get $"($S14_URL)/metadata.json" | get checksum | parse "{md5}  {name}"
 }
 
 # The files whose md5 in metadata.json is no longer the pinned one, added and dropped files included: a patch day.
 def s14-drifted [pinned: table]: nothing -> list<string> {
+    assert ($pinned | is-not-empty) "s14-drifted: no pinned file, a patch day would look like any other"
+    assert ($pinned.md5 | all { $in =~ '^[0-9a-f]{32}$' }) "s14-drifted: a pin is no md5"
     let live = metadata-load
     let changed = $live | where {|f| ($pinned | where name == $f.name | get --optional 0.md5) != $f.md5 } | get name
-    $changed ++ ($pinned | where name not-in $live.name | get name)
+    let drifted = $changed ++ ($pinned | where name not-in $live.name | get name)
+    assert equal ($drifted | uniq) $drifted "s14-drifted: a file is named twice"
+    $drifted
 }
 
 # gaming/d2launcher's update verb: warns once PD2 patched the S14 client in place, before the pinned fetches fail an apply.
 export def update [cfg: record]: nothing -> nothing {
+    assert ($OUT | path exists) $"update: no ($OUT)"
     # an unreachable client host says nothing about a patch, so it is only noted
     let drifted = try { s14-drifted (open $OUT) } catch {|e| log-note $"pd2: S14 patch check skipped: ($e.msg)"; return }
     if ($drifted | is-not-empty) {
@@ -43,6 +50,7 @@ def main []: nothing -> nothing {
         }
     }
 
+    if ($rows | is-empty) { error make {msg: $"($S14_URL)/metadata.json lists no file, ($OUT) stays"} }
     let body = $rows | each { $"    [($in.name | to json) \"($in.sha256)\" \"($in.md5)\"]" } | str join "\n"
 
     [

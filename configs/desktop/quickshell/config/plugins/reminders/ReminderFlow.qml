@@ -27,7 +27,10 @@ Item {
   // the pending reminder DEL or its cancel button armed, its unit the target: Y/ENTER or a second click cancels it
   ConfirmArm {
     id: cancelArm
-    onConfirmed: function(unit) { root.run([root.reminderScript, "cancel", unit]) }
+    onConfirmed: function(unit) {
+      console.assert(!!unit, "cancelArm: a cancel of no reminder")
+      root.run([root.reminderScript, "cancel", unit])
+    }
   }
 
   readonly property string reminderScript: Paths.script("reminder.nu")
@@ -48,6 +51,7 @@ Item {
     root.filterText = ""
     root.renameTarget = null
     cancelArm.disarm()
+    console.assert(!cancelArm.armed, "reset: a cancel is armed on a fresh prompt", root.selectedRow)
   }
 
   function open() {
@@ -57,36 +61,48 @@ Item {
     root.pomoDraft = ({})
     TimerState.reload()
     Qt.callLater(panel.focusKeys)
+    console.assert(root.step === "minutes", "open: the prompt opens on an old step", root.step)
+    console.assert(root.selectedRow <= 0, "open: the cursor is on an old row", root.selectedRow)
   }
 
   function close() { root.opened = false }
 
   function run(argv) {
+    console.assert(argv[0].charAt(0) === "/", "run: the script is not absolute", argv[0])
+    console.assert(argv.every(arg => typeof arg === "string"), "run: an argument that is no text", argv.length)
     Quickshell.execDetached(argv)
     TimerState.reload()
   }
 
   function remindAt(when, name) {
-    run([root.reminderScript].concat(ReminderFlowModel.reminderArgs(when, name, new Date())))
+    const args = ReminderFlowModel.reminderArgs(when, name, new Date())
+    console.assert(args.length > 0, "remindAt: neither a duration nor a time", when)
+    run([root.reminderScript].concat(args))
   }
 
   function ask(step) {
+    console.assert(["minutes", "name", "rename"].includes(step), "ask: no such step", step)
+    console.assert(step !== "name" || root.when !== "", "ask: a name is asked for no time")
+    console.assert(step !== "rename" || root.renameTarget !== null, "ask: a new name is asked for no reminder")
     root.step = step
     root.filterText = ""
     panel.focusKeys()
   }
 
   function askName(when) {
+    console.assert(ReminderFlowModel.whenArgs(when, new Date()).length > 0, "askName: neither a duration nor a time", when)
     root.when = String(when)
     root.ask("name")
   }
 
   function askRename(reminder) {
+    console.assert(!!reminder.unit, "askRename: a reminder without its unit", reminder.label)
     root.renameTarget = reminder
     root.ask("rename")
   }
 
   function submit() {
+    console.assert(root.renameTarget === null || root.step === "rename", "submit: an abandoned rename is still held", root.step)
     if (root.step === "minutes") {
       if (!root.filterText.trim()) return
       let entry = ReminderFlowModel.parseEntry(root.filterText)
@@ -111,6 +127,8 @@ Item {
 
     root.remindAt(root.when, root.filterText)
     root.reset()
+    console.assert(root.step === "minutes", "submit: the prompt stays on a finished step", root.step)
+    console.assert(root.when === "", "submit: the last time is kept for the next reminder", root.when)
   }
 
   property var pomoDraft: ({})
@@ -126,25 +144,44 @@ Item {
   readonly property int pomoFloor: 1
 
   function pomoBound(key, side, fallback) {
+    console.assert(side === "min" || side === "max", "pomoBound: no such side", side)
+    console.assert(isFinite(fallback) || side === "max", "pomoBound: a length without a floor", key)
     var bound = Number((root.pomoBounds[key] || {})[side])
     return isFinite(bound) ? bound : fallback
   }
 
-  function pomoMin(key) { return root.pomoBound(key, "min", root.pomoFloor) }
-  function pomoMax(key) { return root.pomoBound(key, "max", Infinity) }
+  function pomoMin(key) {
+    const floor = root.pomoBound(key, "min", root.pomoFloor)
+    console.assert(floor > 0, "pomoMin: a length of nothing is allowed", key)
+    return floor
+  }
+  function pomoMax(key) {
+    const ceiling = root.pomoBound(key, "max", Infinity)
+    console.assert(ceiling >= 1, "pomoMax: no length fits", key)
+    return ceiling
+  }
 
   function pomoValue(key) {
+    console.assert(root.pomoLengths.some(length => length.key === key), "pomoValue: no pomodoro setting", key)
     return Number(key in root.pomoDraft ? root.pomoDraft[key] : TimerState.pomoConfig[key])
   }
 
   function pomoStep(length, direction) {
+    console.assert(Math.abs(direction) === 1, "pomoStep: more than one step a press", direction)
+    console.assert(length.step > 0, "pomoStep: a step that goes nowhere", length.key)
+    console.assert(root.pomoMin(length.key) <= root.pomoMax(length.key), "pomoStep: the bounds exclude every value", length.key)
     var value = root.pomoValue(length.key)
     var next = direction > 0 ? (Math.floor(value / length.step) + 1) * length.step
                              : (Math.ceil(value / length.step) - 1) * length.step
     next = Math.max(root.pomoMin(length.key), Math.min(root.pomoMax(length.key), next))
+    console.assert(Number.isInteger(next), "pomoStep: a length in parts of a minute", next)
+    console.assert(next % length.step === 0 || next === root.pomoMin(length.key) || next === root.pomoMax(length.key),
+      "pomoStep: a length off its grid", next)
     if (next === value) return
     root.pomoDraft = Util.mapSet(root.pomoDraft, length.key, next)
     pomoCommit.restart()
+    console.assert(root.pomoValue(length.key) === next, "pomoStep: the changed length is not the one shown", next)
+    console.assert(pomoCommit.running, "pomoStep: the changed length is never saved", length.key)
   }
 
   Timer {
@@ -155,15 +192,26 @@ Item {
 
   Connections {
     target: TimerState
-    function onPomoConfigChanged() { if (!pomoCommit.running && !TimerState.pomoSaving) root.pomoDraft = ({}) }
+    function onPomoConfigChanged() {
+      console.assert(Util.isPlainObject(TimerState.pomoConfig), "onPomoConfigChanged: the pomodoro settings are no record")
+      if (!pomoCommit.running && !TimerState.pomoSaving) root.pomoDraft = ({})
+    }
   }
 
   function selectMove(step) {
+    console.assert(Math.abs(step) === 1, "selectMove: more than one row a key", step)
+    const before = root.selectedRow
     root.selectedIndex = Math.max(0, Math.min(root.reminders.length - 1, root.selectedRow + step))
+    console.assert(root.selectedIndex >= 0, "selectMove: before the first reminder", root.selectedIndex)
+    console.assert(root.selectedReminder !== null || root.reminders.length === 0, "selectMove: the cursor is on no reminder", root.selectedIndex)
+    console.assert(Math.abs(root.selectedIndex - before) <= 1, "selectMove: the cursor jumped", root.selectedIndex)
   }
 
   // an empty minutes prompt has no use for letters, so they drive the pomodoro and the selected reminder
   function pomoKey(event) {
+    console.assert(root.step === "minutes", "pomoKey: a name's letter drives the pomodoro", root.step)
+    console.assert(root.filterText === "", "pomoKey: a typed letter drives the pomodoro", root.filterText.length)
+    console.assert(!cancelArm.armed, "pomoKey: the armed cancel does not get its answer")
     if (event.text === " ") root.run([root.pomodoroScript, root.pomo.running ? "toggle" : "start"])
     else if ((event.text === "n" || event.text === "N") && root.pomo.running) root.run([root.pomodoroScript, "skip"])
     else if (event.text === "S" && root.pomo.running) root.run([root.pomodoroScript, "stop"])
@@ -178,6 +226,7 @@ Item {
   function phaseLabel() {
     if (!pomo.running) return "ready"
     if (pomo.paused) return "paused"
+    console.assert(["work", "break", "long"].includes(pomo.phase), "phaseLabel: a running pomodoro in no phase", pomo.phase)
     return pomo.phase === "work" ? "focus" : pomo.phase === "long" ? "long break" : "break"
   }
 

@@ -92,6 +92,11 @@ def render-cases []: nothing -> nothing {
         [tokens ($LAB | update nas {|n| $n.nas | insert tokens "/mnt/tokens" })]
         [lsck0 ($LAB | update mirror.lsck0 "http://mirror.lab.test/x86_64")]
         [subnet ($LAB | update zones.internal.subnet "10.9.0.0/20")]
+        [every-host ($LAB | update zones.internal.subnet "0.0.0.0/0")]
+        [octet ($LAB | update router "192.0.2.256")]
+        [subnet-twice ($LAB | update zones.internal.subnet "10.8.0.0/24")]
+        [one-host ($LAB | update router "192.0.2.2")]
+        [nas-outside ($LAB | update nas.ip "10.6.0.5")]
     ]
 
     for c in $refused {
@@ -99,6 +104,7 @@ def render-cases []: nothing -> nothing {
     }
 
     assert equal (homelab-subnet-glob "10.0.0.0/8") "10.*" "glob: 10.0.0.0/8"
+    assert equal (homelab-subnet-glob "10.0.0.7/32") "10.0.0.7" "glob: one host"
     let tokens = rendered-values (homelab-render ($LAB | update nas {|n| $n.nas | insert tokens "//10.9.0.5/lab-tokens" }))
     assert equal $tokens.nas.tokens "//10.9.0.5/lab-tokens" "render: nas.tokens"
     # a lab.json from before the lab built mirror.lsck0 from its route: null while vm-201 is off

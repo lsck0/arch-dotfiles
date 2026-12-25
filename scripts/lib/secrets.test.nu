@@ -57,7 +57,10 @@ def path-cases []: nothing -> nothing {
     }
 }
 
-def mode [file: path]: nothing -> string { ^stat --format=%a $file | str trim }
+def mode [file: path]: nothing -> string {
+    assert ($file | path exists) $"mode: no ($file)"
+    ^stat --format=%a $file | str trim
+}
 
 def chmod-cases [work: path]: nothing -> nothing {
     let secrets = $work | path join secrets

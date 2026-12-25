@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -17,6 +18,9 @@ export def link [cfg: record] {
     }
 
     let dest = xdg data mcp-grafana mcp-grafana
+    let wrapper = open --raw scripts/grafana-mcp.nu
+    assert ($wrapper | str contains "xdg data mcp-grafana mcp-grafana") $"grafana: the wrapper starts another binary than ($dest)"
+    assert ($wrapper | str contains "--disable-write") "grafana: the agents' server could write to the lab's grafana"
 
     [
         (fetch-file $URL $SHA256 $dest --mode 755 --extract mcp-grafana)

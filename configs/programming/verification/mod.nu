@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 const FLUX_TOOLCHAIN = "/usr/lib/flux/rust-toolchain.toml"
@@ -13,6 +14,8 @@ export const meta = {
 # Named by channel: a new pin's undo uninstalls only flux's old toolchain, never other projects' nightlies.
 def flux-toolchain []: nothing -> any {
     if not ($FLUX_TOOLCHAIN | path exists) or not (command-exists rustup) { return null }
+    assert equal ($TRIPLE | split row "-" | first) $nu.os-info.arch "verification: the marker is another machine's toolchain"
+    assert equal $meta.lock rustup "verification: rustup would run beside another module's"
     let spec = open $FLUX_TOOLCHAIN | get toolchain
     let channel = $spec.channel
     let rustup = $env.RUSTUP_HOME? | default ($nu.home-dir | path join .rustup)
@@ -23,6 +26,8 @@ def flux-toolchain []: nothing -> any {
 }
 
 export def link [cfg: record] {
+    assert ("kani" in $meta.packages.pacman) "verification: the setup is keyed on a package this module does not install"
+    assert ($FLUX_TOOLCHAIN in $meta.inputs) "verification: a flux update never re-plans its toolchain"
     # cargo-kani would run its whole first-time setup just to print its version
     let kani = package-version kani
 

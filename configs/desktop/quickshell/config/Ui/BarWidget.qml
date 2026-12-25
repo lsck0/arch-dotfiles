@@ -15,11 +15,17 @@ Item {
 
   implicitHeight: Style.bar.sizeHorizontal
 
-  function closePanel() { if (bar) bar.closePanel(moduleName) }
+  function closePanel() {
+    console.assert(moduleName !== "", "closePanel: a widget without its name")
+    if (bar) bar.closePanel(moduleName)
+  }
 
   // leaves the widget's panel for one of the shell's own: `shell summon <id> <json>`
   function summon(id, json) {
+    console.assert(id.startsWith("panel."), "summon: no panel of the shell", id)
+    console.assert(json.startsWith("{"), "summon: the payload is no json object", id, json)
     closePanel()
+    console.assert(!bar || bar.activePanel !== moduleName, "summon: this widget's panel stays open under", id)
     Quickshell.execDetached(Paths.ipcCall("shell", "summon", id, json))
   }
 
@@ -39,7 +45,11 @@ Item {
 
   property real barX: 0
 
-  function refreshBarX() { barXSettle.restart() }
+  function refreshBarX() {
+    barXSettle.restart()
+    console.assert(!barXSettle.repeat, "refreshBarX: would read the place for ever", moduleName)
+    console.assert(barXSettle.running, "refreshBarX: the move waits for no reading", moduleName)
+  }
 
   Timer {
     id: barXSettle
@@ -57,8 +67,17 @@ Item {
   Connections {
     target: root.bar
     enabled: root.bar !== null
-    function onLayoutRevisionChanged() { root.refreshBarX() }
-    function onWidthChanged() { root.refreshBarX() }
+    function onLayoutRevisionChanged() {
+      console.assert(root.bar.layoutRevision > 0,
+        "onLayoutRevisionChanged: a layout before the first", root.bar.layoutRevision)
+      root.refreshBarX()
+    }
+    function onWidthChanged() {
+      console.assert(root.bar.width >= 0, "onWidthChanged: the bar is less than nothing wide", root.bar.width)
+      console.assert(root.bar.contentItem !== undefined, "onWidthChanged: the bar is no window", root.moduleName)
+      console.assert(root.bar !== root, "onWidthChanged: a widget that is its own bar", root.moduleName)
+      root.refreshBarX()
+    }
   }
 
   Component.onCompleted: refreshBarX()

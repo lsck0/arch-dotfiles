@@ -69,8 +69,10 @@ Singleton {
   }
 
   function warn() {
+    console.assert(levelRank[level] !== undefined, "warn: no such level", level)
     if (!onBattery) told.level = ""
     if (levelRank[level] <= levelRank[told.level]) return
+    console.assert(onBattery, "warn: warns while plugged in", level)
     told.level = level
     var critical = level === "critical"
     Quickshell.execDetached(["notify-send", "-a", toastApp, "-u", critical ? "critical" : "normal",

@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # Fluxer's voice call for the quickshell widget, pushed by a page script over CDP, in the Discord plugin's shape.
 
+use std/assert
+
 const REPO = path self | path expand | path dirname --num-levels 5
 use ($REPO | path join scripts lib state.nu) [save-atomic]
 
@@ -98,6 +100,8 @@ const PAGE_SCRIPT = '
 
 # Who listens on DEVTOOLS_PORT: none, own (ss names the process, which it does only for this uid's), or foreign.
 export def listener-owner [port: int]: nothing -> string {
+    assert ($port > 0) $"listener-owner: ($port) is no port"
+    assert ($port < 65536) $"listener-owner: ($port) is no port"
     let r = ^ss -ltnpH $"sport = :($port)" | complete
     if $r.exit_code != 0 { error make {msg: $"fluxer-voice: ss failed: ($r.stderr | str trim)"} }
     let rows = $r.stdout | lines | where { $in | str trim | is-not-empty }
@@ -107,6 +111,8 @@ export def listener-owner [port: int]: nothing -> string {
 
 # Logs why the port is not read, once until the port is free or Fluxer's again, and exits.
 def refuse [mark: path, why: string]: nothing -> nothing {
+    assert ($why | is-not-empty) "fluxer-voice: refusing without a reason"
+    assert ($mark | path dirname | path exists) $"fluxer-voice: no dir for the mark ($mark), the refusal would be logged every time"
     if not ($mark | path exists) {
         print --stderr $"fluxer-voice: ($why), not read"
         touch $mark
@@ -137,6 +143,7 @@ def debugger-url [mark: path]: nothing -> any {
 
 # The url once Fluxer serves its page, null when it does not within START_WAIT: Fluxer quit or was never up.
 def debugger-url-wait [mark: path]: nothing -> any {
+    assert ($PROBE_INTERVAL < $START_WAIT) $"fluxer-voice: a probe every ($PROBE_INTERVAL) looks once in ($START_WAIT)"
     let start = date now
     loop {
         let url = debugger-url $mark
@@ -150,6 +157,8 @@ def main [] {
     let runtime = $env.XDG_RUNTIME_DIR
     let state = $runtime | path join $STATE_FILE
     let mark = $runtime | path join $FOREIGN_MARK
+    assert ($state != $mark) $"fluxer-voice: the mark would overwrite the widget's ($state)"
+    assert ($PAGE_SCRIPT | str contains $"window.($BINDING)\(") $"fluxer-voice: the page script does not call the binding ($BINDING)"
     let url = debugger-url-wait $mark
 
     if $url == null { return }
@@ -161,6 +170,8 @@ def main [] {
         {id: 3, method: "Runtime.evaluate", params: {expression: $PAGE_SCRIPT}}
     ] | each { to json --raw } | str join "\n"
 
+    assert (($init | lines | length) == 3) "fluxer-voice: websocat sends one line per message, the three commands are not three lines"
+    assert (($init | str length) < $FRAME_BYTES) $"fluxer-voice: the page script does not fit websocat's buffer of ($FRAME_BYTES) bytes"
     # -n keeps the socket open after the init lines; it ends when Fluxer closes it
     $"($init)\n" | ^websocat -n -B $FRAME_BYTES --text $url | lines | each {|line|
         let msg = try { $line | from json } catch { null }

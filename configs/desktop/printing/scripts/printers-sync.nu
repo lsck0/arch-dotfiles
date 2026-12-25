@@ -1,6 +1,8 @@
 #!/usr/bin/nu --no-config-file
 # a permanent queue per driverless printer cups finds over mdns, bound to its .local name so a new lease never breaks it
 
+use std/assert
+
 const DISCOVERY_TIMEOUT_S = 10
 const QUERY_TIMEOUT_S = 5
 const SERVICES = [ipp ipps]
@@ -12,17 +14,25 @@ def warn [msg: string]: nothing -> nothing { print --stderr $"printers-sync: ($m
 
 # The queue name of an mdns instance: "Example%20Inkjet%20%5B0A0B0C%5D" -> Example_Inkjet_0A0B0C.
 def queue-name [instance: string]: nothing -> string {
-    $instance | url decode | str replace --all --regex '[^A-Za-z0-9_-]+' "_" | str trim --char "_"
+    let name = $instance | url decode | str replace --all --regex '[^A-Za-z0-9_-]+' "_" | str trim --char "_"
+    assert ($name =~ '^[A-Za-z0-9_-]*$') $"printers-sync: ($name) is no queue name"
+    assert ($name !~ '^_|_$') $"printers-sync: ($name) keeps its padding, the next run would not know its queue"
+    $name
 }
 
 # The printer-uuid the device behind a queue's URI answers, "" when its host is gone or does not answer.
 def device-uuid [uri: string]: nothing -> string {
+    assert ($uri !~ '\s') $"printers-sync: more than a queue's URI: ($uri)"
     # timeout: ipptool keeps retrying a host that does not resolve
     ^timeout ($QUERY_TIMEOUT_S * 2) ipptool -T $QUERY_TIMEOUT_S -tv $uri get-printer-attributes.test | complete | get stdout
     | parse --regex 'printer-uuid \(uri\) = urn:uuid:(?<uuid>[0-9A-Za-z-]+)' | get --optional 0.uuid | default "" | str lowercase
 }
 
 def main []: nothing -> nothing {
+    # before the first queue changes
+    assert ($PAGE_SIZE !~ '@') "printers-sync: run as mod.nu installs it, PAGE_SIZE is not filled in"
+    assert equal ($SERVICES | uniq) $SERVICES "printers-sync: a service looked at twice"
+    assert ($QUERY_TIMEOUT_S < $DISCOVERY_TIMEOUT_S) "printers-sync: one gone printer takes longer than the whole discovery"
     # lpstat translates the lines parsed here
     $env.LC_ALL = "C"
     let discovery = ^lpinfo --timeout $DISCOVERY_TIMEOUT_S --include-schemes dnssd -v | complete
@@ -42,6 +52,7 @@ def main []: nothing -> nothing {
             let found = $uri | parse --regex $pattern | get --optional 0
             if $found == null { continue }
             let key = if ($found.uuid | is-empty) { $found.instance } else { $found.uuid }
+            assert ($key != "") $"printers-sync: every queue would match the empty key of ($uri)"
             if $key in $seen { continue }
             $seen = $seen | append $key
             # whole tokens: one instance name can be another's prefix

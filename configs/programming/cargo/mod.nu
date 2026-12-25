@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -31,6 +32,8 @@ const SHORT_HASH_LEN = 7
 const RUSTUP_NONE = "no installed toolchains"
 
 export def link [cfg: record] {
+    (assert ([rustup sccache openbsd-netcat cargo-afl] | all { $in in $meta.packages.pacman })
+        "cargo: a program this module runs is not in its packages")
     [(env-path-append cargo ($nu.home-dir | path join .cargo bin)) (cargo-config $cfg) (afl-runtimes)]
 }
 
@@ -54,11 +57,20 @@ def cargo-config [cfg: record] {
     # a json string is a valid toml basic string
     let endpoint = $HOMELAB.sccache | to json
     let password = $s.SCCACHE_REDIS_PASSWORD | to json
+    let base = open --raw config/config.toml
+    let script = file-render scripts/rustc-wrapper.sh $wrapper {HOST: $url.host, PORT: $url.port} --mode 755
+    assert equal $url.scheme rediss "cargo: the sccache password would cross the lab unencrypted"
+    assert ($url.host | is-not-empty) $"cargo: no host in ($HOMELAB.sccache)"
+    assert ($url.password | is-empty) "cargo: the committed sccache url carries a password"
+    assert ($url.port =~ '^\d+$') $"cargo: no port in ($HOMELAB.sccache), the wrapper's probe always fails"
+    assert ($base !~ '(?m)^\s*\[build\]') "cargo: config.toml has a [build] table already, a second one fails every cargo run"
+    assert ($script.content !~ '@[A-Z]+@') "cargo: rustc-wrapper.sh keeps an unfilled placeholder"
+    assert ($wrapper !~ '["\\]') $"cargo: ($wrapper) does not fit a toml basic string"
 
     [
         (file-text (xdg config sccache config) $"[cache.redis]\nendpoint = ($endpoint)\npassword = ($password)\n" --mode 600)
-        (file-render scripts/rustc-wrapper.sh $wrapper {HOST: $url.host, PORT: $url.port} --mode 755)
-        (file-text ($cargo | path join config.toml) $"(open --raw config/config.toml)\n[build]\nrustc-wrapper = \"($wrapper)\"\n")
+        $script
+        (file-text ($cargo | path join config.toml) $"($base)\n[build]\nrustc-wrapper = \"($wrapper)\"\n")
     ]
 }
 

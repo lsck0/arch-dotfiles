@@ -44,7 +44,10 @@ Item {
     note: "a thought for " + Paths.tilde(Paths.inbox), screen: "region, window, output, record"
   })
   readonly property var modeHints: ({
-    apps: [["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"], [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"], ["*", "screen"]],
+    apps: [
+      ["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"],
+      [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"], ["*", "screen"]
+    ],
     task: [["ENTER", "add"]],
     remind: [["ENTER", "set"]],
     note: [["ENTER", "save"]],
@@ -111,6 +114,8 @@ Item {
     Hyprland.refreshToplevels()
     root.rebuild()
     Qt.callLater(panel.focusKeys)
+    console.assert(root.rows.every(row => row.kind === "app"), "open: a row of the last search is still listed", root.rows.length)
+    console.assert(root.selectedIndex === 0, "open: the cursor is not on the first app", root.selectedIndex)
   }
 
   function close() {
@@ -120,13 +125,21 @@ Item {
     calcDebounce.stop()
     calcProc.running = false
     bindsProc.running = false
+    console.assert(!reminderArm.armed, "close: an armed cancel outlives the launcher", reminderArm.target)
+    console.assert(!calcDebounce.running, "close: a closed launcher calculates")
   }
 
-  function toggle() { root.opened ? root.close() : root.open() }
+  function toggle() {
+    const before = root.opened
+    root.opened ? root.close() : root.open()
+    console.assert(root.opened !== before, "toggle: the key changed nothing", before)
+  }
 
   function appRows() {
+    console.assert(root.mode === "apps", "appRows: apps are listed in another mode", root.mode)
     if (!root.appLibrary) return []
     return root.appLibrary.sortedEntries(root.modeQuery).map(function (entry) {
+      console.assert(!!entry.id, "appRows: an app that cannot be launched", entry.name)
       const name = AppSearch.entryName(entry)
       const sub = AppSearch.entrySubtext(entry)
       const icon = root.appLibrary.iconSource(entry.icon)
@@ -137,6 +150,13 @@ Item {
   // icon: an icon file shown instead of the glyph, apps and windows only; keys: the keybind rows' hint
   // key: all a row shows, the results model's objectProp, so typing keeps the delegates of rows that stay the same
   function row(kind, glyph, name, sub, payload, icon, keys) {
+    console.assert(["app", "window", "calc", "run", "capture", "reminder", "bind", "screen"].includes(kind), "row: no such kind", kind)
+    console.assert(!!glyph, "row: a row without its glyph", kind)
+    console.assert(typeof name === "string", "row: a row without its name", kind)
+    console.assert(typeof sub === "string", "row: a row whose line is no text", kind)
+    console.assert(payload !== undefined, "row: a row that forgot its payload", kind)
+    console.assert(!icon || kind === "app" || kind === "window", "row: an icon on a row of a glyph", kind)
+    console.assert(!keys || kind === "bind" || kind === "screen", "row: keys on a row without a bind", kind)
     var target = Util.isPlainObject(payload) && payload.id !== undefined ? String(payload.id) : JSON.stringify(payload)
     return {
       key: [kind, glyph, name, sub, icon || "", keys || "", target].join("\n"),
@@ -144,9 +164,14 @@ Item {
     }
   }
 
-  function queryWords() { return root.modeQuery.toLowerCase().split(/\s+/).filter(function(w) { return w.length > 0 }) }
+  function queryWords() {
+    const words = root.modeQuery.toLowerCase().split(/\s+/).filter(function(w) { return w.length > 0 })
+    console.assert(words.length > 0 || root.modeQuery.trim() === "", "queryWords: the typed words are lost", root.modeQuery.length)
+    return words
+  }
 
   function matchesAll(words, haystack) {
+    console.assert(haystack === haystack.toLowerCase(), "matchesAll: upper case hides a match", haystack.length)
     return words.every(function(w) { return haystack.indexOf(w) >= 0 })
   }
 
@@ -157,6 +182,7 @@ Item {
 
   // most recently focused first, every word matched like apps and keys
   function windowRows() {
+    console.assert(root.mode === "windows", "windowRows: windows are listed in another mode", root.mode)
     var words = root.queryWords()
     var values = Array.from(Hyprland.toplevels.values)
     values.sort(function(a, b) { return root.focusOrder(a) - root.focusOrder(b) })
@@ -178,7 +204,11 @@ Item {
   }
 
   function calcRows() {
+    console.assert(root.mode === "calc", "calcRows: a result is listed in another mode", root.mode)
+    console.assert(["", "loading", "error", "missing"].includes(root.calcState), "calcRows: no such state", root.calcState)
+    console.assert(root.calcState !== "error" || root.calcResult === "", "calcRows: a failed expression keeps a result")
     if (!root.modeQuery) return []
+    console.assert(root.calcState !== "" || root.calcResult !== "", "calcRows: done without a result")
     var text = root.calcState === "missing" ? "x ERR qalc is not installed"
       : root.calcState === "error" ? "x ERR " + root.calcMessage
       : root.calcState === "loading" && !root.calcResult ? "--"
@@ -188,6 +218,7 @@ Item {
   }
 
   function runRows() {
+    console.assert(root.mode === "run", "runRows: commands are listed in another mode", root.mode)
     var q = root.modeQuery
     var out = q ? [root.row("run", "\u{f018d}", q, "sh -c", q)] : []
 
@@ -197,17 +228,23 @@ Item {
       out.push(root.row("run", "\u{f02da}", cmd, "recent", cmd))
     }
 
+    console.assert(!q || out[0].payload === q, "runRows: ENTER runs another command than the typed one", out.length)
     return out
   }
 
   function runRecord(cmd) {
+    console.assert(cmd !== "", "runRecord: an empty command is recorded")
     var next = [cmd].concat(root.runHistory.filter(function(c) { return c !== cmd })).slice(0, root.runHistoryMax)
     root.runHistory = next
     runHistoryFile.setText(JSON.stringify(next) + "\n")
+    console.assert(next.length <= root.runHistoryMax, "runRecord: the history is over its cap", next.length)
+    console.assert(next.indexOf(cmd, 1) < 0, "runRecord: the command is listed twice", next.length)
   }
 
   // what taskwarrior will take from the words: project, tags, priority and dates
   function taskPreview(words) {
+    console.assert(words.length > 0, "taskPreview: a preview of no task")
+    console.assert(words.every(w => w !== ""), "taskPreview: an empty word", words.length)
     var parts = []
 
     for (let i = 0; i < words.length; i++) {
@@ -222,6 +259,8 @@ Item {
 
   // the duration grammar and the clock time are ReminderFlowModel's, so the overlay and capture.nu read the same words
   function reminderPreviewRows(words, script) {
+    console.assert(script.charAt(0) === "/", "reminderPreviewRows: the script is not absolute", script)
+    console.assert(words.every(w => w !== ""), "reminderPreviewRows: an empty word", words.length)
     if (words.length === 0) return []
     const now = new Date()
     const clock = ReminderFlowModel.clockNext(words[0], now)
@@ -229,6 +268,7 @@ Item {
     if (!clock && minutes <= 0)
       return [root.row("capture", "\u{f0f3}", "x " + ReminderFlowModel.WHEN_HINT, "reminder", null)]
     const at = clock || new Date(now.getTime() + minutes * 60000)
+    console.assert(at.getTime() >= now.getTime(), "reminderPreviewRows: the reminder is set in the past", at)
     const name = words.slice(1).join(" ") || (clock ? "reminder at " + Qt.formatDateTime(at, Util.timeFormat) : minutes + "m reminder")
     const sub = "at " + Qt.formatDateTime(at, Util.timeFormat)
       + (clock ? " (in " + TimerState.remainingText((at.getTime() - now.getTime()) / 1000) + ")" : "")
@@ -239,6 +279,7 @@ Item {
   // what is already set, so a duplicate is seen and cancelled (DEL) without the overlay
   function reminderPendingRows() {
     return TimerState.reminders.map(function(r) {
+      console.assert(!!r.unit, "reminderPendingRows: a reminder DEL cannot cancel", r.label)
       return root.row("reminder", "\u{f009c}", r.label,
         reminderArm.armed && r.unit === reminderArm.target ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
     })
@@ -247,12 +288,16 @@ Item {
   // the pending reminder DEL armed, its unit the target; the row's line shows the armed state
   ConfirmArm {
     id: reminderArm
-    onConfirmed: function(unit) { Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", unit]) }
+    onConfirmed: function(unit) {
+      console.assert(!!unit, "reminderArm: a cancel of no reminder")
+      Quickshell.execDetached([Paths.script("reminder.nu"), "cancel", unit])
+    }
     onArmedChanged: root.rebuild()
   }
 
   // capture.nu takes the words as separate arguments, so taskwarrior's own attribute syntax goes through unchanged
   function captureRows() {
+    console.assert(["task", "remind", "note"].includes(root.mode), "captureRows: nothing to capture in this mode", root.mode)
     var words = root.modeQuery.split(/\s+/).filter(function (w) { return w !== "" })
     var script = Paths.script("capture.nu")
     if (root.mode === "remind") return reminderPreviewRows(words, script).concat(reminderPendingRows())
@@ -268,11 +313,14 @@ Item {
     const key = String(bind.key || "")
     parts.push(bind.catch_all ? "ANY"
       : root.keyNames[key] || key.toUpperCase() || root.keycodeNames[bind.keycode] || "CODE:" + bind.keycode)
+    console.assert(!parts.includes(""), "bindKeys: a key without a name", bind.keycode)
     return parts.join("+")
   }
 
   // one row per action: binds sharing a description and a submap (h and Left, a letter with and without SUPER) fold
   function bindRows() {
+    console.assert(root.mode === "keys", "bindRows: keybinds are listed in another mode", root.mode)
+    console.assert(root.binds.length === 0 || root.bindsState === "", "bindRows: an older list shows while the new one is read", root.bindsState)
     var words = root.queryWords()
     var topLevel = []
     var submaps = []
@@ -293,16 +341,22 @@ Item {
       else topLevel.push(rowOf[id])
     }
 
+    console.assert(Object.keys(rowOf).length === topLevel.length + submaps.length,
+      "bindRows: an action is lost or listed twice", topLevel.length + submaps.length)
     return topLevel.concat(submaps).filter(function(row) {
       return root.matchesAll(words, (row.name + " " + row.keys + " " + row.sub).toLowerCase())
     })
   }
 
   function screenRows() {
+    console.assert(root.mode === "screen", "screenRows: captures are listed in another mode", root.mode)
     var words = root.queryWords()
     var scripts = Paths.dotfiles + "/configs/desktop/hyprland/scripts/"
+    console.assert(scripts.charAt(0) === "/", "screenRows: the scripts are not absolute", scripts)
 
     return root.screenCaptures.map(function(capture) {
+      console.assert(capture.command[0].endsWith(".nu"), "screenRows: the first word is no script", capture.name)
+      console.assert(capture.bind === capture.bind.trim(), "screenRows: a stray blank matches no description", capture.bind)
       const binds = root.binds.filter(function(b) { return String(b.description || "").indexOf(capture.bind) === 0 })
       const sub = binds.length > 0 ? String(binds[0].description) : ""
       const keys = binds.map(function(b) { return root.bindKeys(b) }).join(root.keysSeparator)
@@ -311,6 +365,7 @@ Item {
   }
 
   function rebuild() {
+    console.assert(root.modeTitles[root.mode] !== undefined, "rebuild: no such mode", root.mode)
     root.rows = root.mode === "calc" ? calcRows()
       : root.mode === "run" ? runRows()
       : root.mode === "windows" ? windowRows()
@@ -319,9 +374,13 @@ Item {
       : (root.mode === "task" || root.mode === "remind" || root.mode === "note") ? captureRows()
       : appRows()
     root.selectedIndex = Math.max(0, Math.min(root.selectedIndex, root.rows.length - 1))
+    console.assert(root.selectedIndex < Math.max(1, root.rows.length), "rebuild: past the last row", root.selectedIndex)
+    console.assert(root.mode === "run" || new Set(root.rows.map(row => row.key)).size === root.rows.length,
+      "rebuild: two rows share a key", root.mode)
   }
 
   function setFilter(text) {
+    console.assert(typeof text === "string", "setFilter: the filter is no text", typeof text)
     if (text === ":") {
       root.clipboardRequested()
       return
@@ -347,24 +406,31 @@ Item {
     root.rebuild()
     // with nothing typed, ENTER goes back to the previously focused window, like alt-tab
     if (root.mode === "windows" && !root.modeQuery && root.rows.length > 1) root.selectedIndex = 1
+    console.assert(root.selectedIndex === 0 || root.mode === "windows", "setFilter: the search does not start at its best row", root.selectedIndex)
+    console.assert(root.mode !== "calc" || !root.modeQuery || calcDebounce.running, "setFilter: the expression is never calculated")
+    console.assert(root.mode !== "calc" || root.modeQuery !== "" || !calcDebounce.running, "setFilter: an empty expression is calculated")
   }
 
   // one line, so a pasted multi-line selection stays one capture or command
   function paste() {
     const text = String(Quickshell.clipboardText || "").replace(/\s*\n\s*/g, " ")
+    console.assert(text.indexOf("\n") < 0, "paste: the paste is more than one line", text.length)
     // ":" alone opens the clipboard plugin, never by a paste
     if (!text || root.filterText + text === ":") return
     root.setFilter(root.filterText + text)
   }
 
   function selectAt(index) {
+    console.assert(Number.isInteger(index), "selectAt: the index is no integer", index)
     pointerGate.reset()
     root.selectedIndex = Math.max(0, Math.min(index, root.rows.length - 1))
     resultList.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+    console.assert(root.selectedIndex < Math.max(1, root.rows.length), "selectAt: past the last row", root.selectedIndex)
   }
 
   // inTerminal: SHIFT+ENTER, a > run command in a terminal window instead of in the background
   function activateAt(index, inTerminal) {
+    console.assert(Number.isInteger(index), "activateAt: the index is no integer", index)
     if (index < 0 || index >= root.rows.length) return
     var row = root.rows[index]
     // a pending reminder only takes DEL and a keybind row is only read: ENTER on either must not close the launcher on nothing
@@ -376,10 +442,12 @@ Item {
     } else if (row.kind === "window") {
       if (!row.payload) return
       const address = row.payload.indexOf("0x") === 0 ? row.payload : "0x" + row.payload
+      console.assert(/^0x[0-9a-f]+$/.test(address), "activateAt: no window address", address)
       Hyprland.dispatch("hl.dsp.focus({ window = 'address:" + address + "' })")
     } else if (row.kind === "calc") {
       if (root.calcState === "loading") root.copyWhenReady = true
       if (root.calcState !== "" || !row.payload) return
+      console.assert(row.payload === root.calcResult, "activateAt: an older result is copied")
       Quickshell.execDetached(["wl-copy", "--", row.payload])
     } else if (row.kind === "run") {
       root.runRecord(row.payload)
@@ -388,12 +456,14 @@ Item {
     } else if (row.kind === "capture") {
       if (!row.payload) return
       // capture.nu reopens the launcher on the typed line when taskwarrior rejects it
+      console.assert(row.payload[0].charAt(0) === "/", "activateAt: the script is not absolute", row.payload[0])
       Quickshell.execDetached({ command: row.payload, environment: { CAPTURE_FROM_LAUNCHER: "1" } })
     } else if (row.kind === "screen") {
       root.afterClose = row.payload
     }
 
     root.close()
+    console.assert(!root.opened, "activateAt: the launcher stays over what it opened", row.kind)
   }
 
   Timer {
@@ -410,6 +480,7 @@ Item {
                           + "; timeout " + root.calcTimeoutS + " qalc -s 'upxrates 0' -s 'assumptions real' \" $1\" </dev/null"
                           + " | grep -E '^(warning|error): ' | grep -v 'exchange rates' >&2"
                           + "; exec timeout " + root.calcTimeoutS + " qalc -t -s 'unicode off' \" $1\" </dev/null", "qalc", root.modeQuery]
+      console.assert(calcProc.command[4] === root.modeQuery, "calcDebounce: onExited would drop the answer", calcProc.command.length)
       calcProc.running = true
     }
   }
@@ -429,6 +500,7 @@ Item {
       var broken = /^error: |misplaced|division by zero|empty expression|did you mean|not a valid/i.test(message)
       root.calcState = code === root.exitNotFound ? "missing" : code !== 0 || broken || !text ? "error" : ""
       root.calcResult = root.calcState === "" ? text : ""
+      console.assert(root.calcState !== "loading", "calcProc: the answer leaves the row loading", code)
       root.calcMessage = message.replace(/^(warning|error): /, "").replace(/\.$/, "")
       root.rebuild()
       if (root.copyWhenReady) {
@@ -477,6 +549,8 @@ Item {
     target: panel
     function onVisibleChanged() {
       if (panel.visible || !root.afterClose) return
+      console.assert(!root.opened, "onVisibleChanged: the capture catches the launcher")
+      console.assert(root.afterClose[0].charAt(0) === "/", "onVisibleChanged: the script is not absolute", root.afterClose[0])
       Quickshell.execDetached(["uwsm-app", "-s", "b", "--"].concat(root.afterClose))
       root.afterClose = null
     }
@@ -502,17 +576,26 @@ Item {
   IpcHandler {
     target: "appsearch"
     function toggle(): string { root.toggle(); return "ok" }
-    function open(): string { root.open(); return "ok" }
+    function open(): string {
+      root.open()
+      console.assert(root.opened, "open: the caller hears ok for a closed launcher")
+      return "ok"
+    }
 
     // opens on a mode: "+ " for a task, "! " for a reminder, "# " for a note
     function openWith(text: string): string {
       root.open()
       root.setFilter(text)
       root.homeText = root.mode === "apps" ? "" : text.charAt(0) + " "
+      console.assert(root.filterText.indexOf(root.homeText.trim()) === 0, "openWith: ESC clears to a prefix never typed", root.homeText)
       return "ok"
     }
 
-    function close(): string { root.close(); return "ok" }
+    function close(): string {
+      root.close()
+      console.assert(!root.opened, "close: the caller hears ok for an open launcher")
+      return "ok"
+    }
   }
 
   OverlayCard {

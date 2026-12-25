@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {
     # cups also arrives under wsl, as a dependency of hermes-agent, where windows owns the printers
@@ -31,8 +32,16 @@ const NSSWITCH_HOSTS = "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve
 export def system [cfg: record] {
     if not ($CUPSD | path exists) { return [] }
 
+    # dispatchers run in name order, and the sync needs the avahi 90-anonymous-persona starts
+    assert (($DISPATCHER | path basename) > "90-anonymous-persona") $"printing: ($DISPATCHER) runs before avahi is up"
+    let unit = open --raw services/printers-sync.service
+    assert ($unit | str contains $"ExecStart=($SYNC)\n") $"printing: the home connect runs another script than ($SYNC)"
+    assert ($NSSWITCH_HOSTS =~ '^hosts: .*mdns_minimal \[NOTFOUND=return\] resolve ') $"printing: no .local lookup in ($NSSWITCH_HOSTS)"
+    let sync = file-render scripts/printers-sync.nu $SYNC {PAGE_SIZE: $cfg.page_size} --mode 755
+    assert ($sync.content !~ '@[A-Z_]+@') "printing: printers-sync keeps a placeholder"
+
     [
-        (file-render scripts/printers-sync.nu $SYNC {PAGE_SIZE: $cfg.page_size} --mode 755)
+        $sync
         (unit-enable cups.socket)
         (unit-file services/printers-sync.service)
         (file-copy scripts/printers-dispatcher.nu $DISPATCHER --mode 755)
@@ -44,17 +53,22 @@ export def system [cfg: record] {
 
 # The stdout of a cups client in the C locale: lpstat and lpoptions translate the lines this module parses.
 def --wrapped cups-out [cmd: string, ...args: string]: nothing -> string {
+    assert ($cmd in [lpstat lpoptions]) $"printing: ($cmd) is no reader, its failure would pass as empty output"
     with-env {LC_ALL: C} { ^$cmd ...$args | complete | get stdout }
 }
 
 def queue-pdf []: nothing -> bool {
+    assert ($PDF_QUEUE =~ '^[A-Za-z0-9_-]+$') $"printing: ($PDF_QUEUE) is no queue name"
     # -v, not -p: -p also answers for a temporary destination cups discovered under the same name
     (cups-out lpstat -v) =~ $"\(?m\)^device for ($PDF_QUEUE): "
 }
 
 # Sets PageSize on every permanent queue whose default differs, a driverless printer often answers Letter.
 def queues-page-size [page_size: string]: nothing -> nothing {
+    # it stands in the regex below
+    assert ($page_size =~ '^\w+$') $"printing: ($page_size) is no PPD PageSize"
     let names = cups-out lpstat -v | parse --regex '(?m)^device for (?<name>[^:]+): ' | get name
+    assert ($names | all { $in !~ '[\s:]' }) $"printing: lpstat's lines no longer read as queues: ($names | str join ' ')"
 
     for name in $names {
         let sizes = cups-out lpoptions -p $name -l | lines | where $it =~ '^PageSize/'
@@ -68,6 +82,7 @@ def queues-page-size [page_size: string]: nothing -> nothing {
 
 # Adds the PDF queue and a queue per driverless printer found now, and sets every queue's default paper.
 export def queues [page_size: string]: nothing -> nothing {
+    assert ($page_size in $options.page_size.choices) $"printing: no paper size ($page_size)"
     # the system verb enables cups.socket, but nothing starts it before the next boot
     ^systemctl start cups.socket
 

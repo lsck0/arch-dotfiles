@@ -1,5 +1,6 @@
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
+use std/assert
 
 const CRED = "/etc/samba/homelab.cred"
 const CRED_KEYS = '^(username|password|domain)='
@@ -18,6 +19,7 @@ export def system [cfg: record] {
     if not (platform-has homelab) { return [] }
     let secret = system-secret samba-homelab
     let present = $secret | path exists
+    assert ($HOMELAB.nas.smb =~ '^//[^/]+/[^/]+$') $"nas: ($HOMELAB.nas.smb) is no //host/share"
 
     if $present {
         let lines = open --raw $secret | lines | where $it != ""
@@ -43,6 +45,7 @@ export def system [cfg: record] {
             # the lab's minted tokens (grafana-claude.token): read-only, root's and wheel's only
             [labtokens $HOMELAB.nas.tokens? "the homelab's token share" "ro,file_mode=0440,dir_mode=0550"]
         ] | where share != null | each {|m|
+            assert not ($m.name | str contains "-") $"nas: systemd reads a dash in mnt-($m.name).mount as a slash"
             let values = {NAME: $m.name, SHARE: $m.share, CRED: $CRED, WHAT: $m.what, OPTIONS: $m.options}
             [
                 (unit-file services/mnt.mount --name $"mnt-($m.name).mount" --values $values)

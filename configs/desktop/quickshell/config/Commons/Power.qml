@@ -18,9 +18,18 @@ Singleton {
   onOnBatteryChanged: sync()
   Component.onCompleted: sync()
 
-  function sync() { Quickshell.execDetached([Paths.toggle("toggle-powermode.nu"), "sync"]) }
+  function sync() {
+    console.assert(root.path.startsWith(Paths.runtimeDir),
+      "sync: the switch's state lies outside the runtime dir", root.path)
+    console.assert(UPower.onBattery === root.onBattery, "sync: tells the switch an old power source", root.onBattery)
+    Quickshell.execDetached([Paths.toggle("toggle-powermode.nu"), "sync"])
+  }
 
-  function reload() { file.reload() }
+  function reload() {
+    console.assert(file.path === root.path, "reload: reads another file", file.path)
+    console.assert(!file.printErrors, "reload: a missing state file would fill the journal")
+    file.reload()
+  }
 
   EventWatcher {
     command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]

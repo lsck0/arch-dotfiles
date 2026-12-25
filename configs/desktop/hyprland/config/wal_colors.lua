@@ -21,6 +21,8 @@ local function read_colors()
 end
 
 local M = read_colors() or {}
+assert(next(M) == nil or M.color0, "wal_colors: the slots do not start at color0")
+assert(FALLBACK:match("^rgb%(%x%x%x%x%x%x%)$"), "wal_colors: " .. FALLBACK .. " is no colour hyprland_windows can fade")
 
 return setmetatable(M, {
     __index = function()

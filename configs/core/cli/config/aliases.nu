@@ -4,7 +4,13 @@ alias la = eza -lah
 alias ll = eza -lh
 alias ls = eza
 alias lt = eza -lah --tree
-def ljournal [...args] { lazyjournal -T (date now | format date "%:z") ...$args }
+def ljournal [...args] {
+    use std/assert
+    let offset = date now | format date "%:z"
+    assert ($offset =~ '^[+-]\d\d:\d\d$') $"ljournal: lazyjournal takes no offset ($offset)"
+    assert (($offset | str substring 1..2 | into int) <= 14) $"ljournal: no zone is ($offset) off"
+    lazyjournal -T $offset ...$args
+}
 
 # z and zi exist only when config.nu sources zoxide's init; an alias cannot sit under an if, so a const picks the use
 module zoxide-aliases {

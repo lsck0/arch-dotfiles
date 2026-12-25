@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../apps/mod.nu [ELECTRON_SECRET_STORE]
 use ../spotify/mod.nu [spicetify-palette]
 use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255 hex-to-rgb is-light rgb-to-hex semantic]
@@ -19,7 +20,7 @@ const FEISHIN_ROOT_FONT_PX = 16
 const FEISHIN_RADII = [xs sm md lg xl]
 
 def books-entry []: nothing -> string {
-    [
+    let entry = [
         "[Desktop Entry]"
         "Type=Application"
         "Name=Audiobookshelf"
@@ -30,10 +31,16 @@ def books-entry []: nothing -> string {
         "Terminal=false"
         "Categories=AudioVideo;Audio;Office;"
     ] | to text
+
+    assert ($entry | str starts-with "[Desktop Entry]\n") "books-entry: the group header does not come first"
+    assert ($BOOKS_URL !~ '[\s%]') $"books-entry: Exec reads a space or a percent sign its own way: ($BOOKS_URL)"
+    $entry
 }
 
 def hex-alpha [percent: int]: string -> string {
     let channels = $in | hex-rgb255 | str join " "
+    assert ($percent >= 0) $"hex-alpha: ($percent)% is no opacity"
+    assert ($percent <= 100) $"hex-alpha: ($percent)% is no opacity"
     $"rgb\(($channels) / ($percent)%\)"
 }
 
@@ -45,6 +52,8 @@ def feishin-theme [stylesheet: string]: nothing -> any {
     let bg = $c.main | hex-to-rgb
     let accent = $c.button | hex-to-rgb
     let radius = $"($RADIUS_PX)px"
+    assert ($stylesheet ends-with .css) $"feishin-theme: ($stylesheet) is no stylesheet"
+    assert ($stylesheet == ($stylesheet | path basename)) $"feishin-theme: feishin looks for ($stylesheet) beside the theme"
 
     {
         mode: (if ($bg | is-light) { "light" } else { "dark" })
@@ -72,6 +81,8 @@ def feishin-theme [stylesheet: string]: nothing -> any {
 def feishin-css []: nothing -> string {
     let font = font-load
     let size_px = $FEISHIN_ROOT_FONT_PX * $font.scale | math round
+    assert ($size_px > 0) $"feishin-css: a font scale of ($font.scale) leaves no text"
+    assert (not ($font.family | str contains '"')) $"feishin-css: a quote ends the font's name: ($font.family)"
     [
         ":root {"
         $"    --theme-content-font-family: \"($font.family)\", \"Symbols Nerd Font\", sans-serif !important;"
@@ -89,13 +100,19 @@ export def theme [cfg: record, wallpaper: string] {
     if $theme == null { return [] }
     let dir = xdg config $FEISHIN_THEMES
 
-    [
+    let decls = [
         (file-text ($dir | path join $stylesheet) $css --generated)
         (file-text ($dir | path join $"($FEISHIN_THEME).json") ($theme | to json) --generated)
     ]
+
+    assert ($stylesheet =~ '-[0-9a-f]{8}\.css$') $"lab-media theme: feishin re-reads no stylesheet whose name keeps still: ($stylesheet)"
+    assert (($theme.stylesheets | first) == $stylesheet) $"lab-media theme: the theme names another stylesheet: ($theme.stylesheets | to nuon)"
+    $decls
 }
 
 export def link [cfg: record] {
+    assert ($FEISHIN_ENV.SERVER_URL =~ '^https://[^/]+$') $"lab-media link: ($FEISHIN_ENV.SERVER_URL) is no https origin, feishin appends /rest"
+    assert ($BOOKS_URL != $FEISHIN_ENV.SERVER_URL) $"lab-media link: books and music share ($BOOKS_URL)"
     if not (owner-unlocked) or not (platform-has homelab) { return [] }
 
     [

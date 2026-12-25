@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use secrets.nu [owner-system-unlocked]
 use ../../core/wallust/scripts/palette.nu [
     ACCENT2_RATIO EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT RADIUS_PX SHADE_CHROME TEXT_RATIO WHITE
@@ -92,6 +93,7 @@ const SAFE_BROWSING_PREFS = [
 
 # The profile dirs a firefox or thunderbird profiles.ini lists; none before the app's first start.
 export def mozilla-profiles [ini: path]: nothing -> list<path> {
+    assert equal ($ini | path basename) profiles.ini $"mozilla-profiles: ($ini) lists no profiles"
     if not ($ini | path exists) { return [] }
     open --raw $ini | lines | parse "Path={path}" | get path | each {|p| $ini | path dirname | path join $p } | where ($it | path exists)
 }
@@ -101,6 +103,9 @@ def tor-profiles []: nothing -> list<path> {
 }
 
 def chrome-style [boost: float]: nothing -> string {
+    # opacity-lift caps the top, a negative boost would go under the contrast floor
+    assert ($boost >= 0.0) $"chrome-style: a boost of ($boost)"
+    assert ($OPACITY_SHELL_LIGHT >= $OPACITY_SHELL) "chrome-style: the light shell's floor is under the dark one's"
     let percent = {|opacity| $"($opacity * 100 | math round)%" }
     [
         ":root {"
@@ -118,6 +123,14 @@ def chrome-style [boost: float]: nothing -> string {
 
 # A native messaging host: the script rendered into the data dir and the user manifest firefox finds it by.
 def native-host [manifest: record, script: path, values: record]: nothing -> list<record> {
+    # firefox takes no other host name, and drops the manifest without a word
+    assert ($manifest.name =~ '^\w+(\.\w+)*$') $"native-host: ($manifest.name) is no host name to firefox"
+    assert ($manifest.allowed_extensions | all { $in in $FORCED_EXTENSIONS }) $"native-host ($manifest.name): no such extension installed"
+    let text = open --raw $script
+    let unused = $values | columns | where {|name| $text !~ $"@($name)@" }
+    assert equal $unused [] $"native-host ($manifest.name): ($script) takes no such value"
+    assert ($text | str starts-with "#!") $"native-host ($manifest.name): ($script) names no interpreter"
+
     let host = xdg data dotfiles ($script | path parse | get stem)
     let manifest = $manifest | insert path $host | insert type stdio
 
@@ -153,6 +166,13 @@ def plasma-host []: nothing -> list<record> {
 }
 
 export def link [cfg: record] {
+    # an absolute one would replace the home it is joined to; the inputs name both files a second time
+    assert (not ($HOME_DIR | str starts-with "/")) $"firefox: ($HOME_DIR) is not relative to the home"
+    assert ($"~/($HOME_DIR)/profiles.ini" in $meta.inputs) "firefox: a new profile would not re-plan the module"
+    assert ($"~/($TOR_INI)" in $meta.inputs) "firefox: a new tor browser profile would not re-plan the module"
+    let chrome_css = open --raw config/userChrome.css
+    assert ($chrome_css !~ "dotfiles-colors") "firefox: pywalfox's colours come from tor browser's stand-in"
+    assert (open --raw config/user-tor.js | $in !~ '@[A-Z_]+@') "firefox: user-tor.js is copied, its placeholders stay"
     let root = $nu.home-dir | path join $HOME_DIR
     let ini = $root | path join profiles.ini
 
@@ -172,7 +192,7 @@ export def link [cfg: record] {
         })
         (tor-profiles | each {|dir|
             # no pywalfox in tor browser (an extension marks its users): dotfiles-colors.css stands in for its theme
-            let chrome = "@import url('dotfiles-colors.css');\n" + (open --raw config/userChrome.css)
+            let chrome = "@import url('dotfiles-colors.css');\n" + $chrome_css
             [
                 (file-text ($dir | path join chrome userChrome.css) $chrome)
                 (file-copy config/user-tor.js ($dir | path join user.js))
@@ -194,6 +214,8 @@ export def link [cfg: record] {
 
 # Runs a mozilla app headless once, so it writes its first profile and ini.
 export def mozilla-profile-create [app: string, ini: path, ...args: string] {
+    assert ($app in [firefox thunderbird]) $"mozilla-profile-create: ($app) has no profiles.ini"
+    assert ($ini | str contains $app) $"mozilla-profile-create: ($ini) is not ($app)'s"
     # firefox's force-installed plasma extension starts its native host, a Qt app that aborts without a display
     let run = with-env {QT_QPA_PLATFORM: offscreen} { ^timeout $HEADLESS_TIMEOUT $app --headless ...$args | complete }
 
@@ -211,6 +233,8 @@ export def profile-create [] {
 # The chrome's font, imported by userChrome.css; firefox and thunderbird read it at their next start.
 export def mozilla-chrome-font []: nothing -> string {
     let font = font-load
+    assert ($font.family !~ '["\\\n]') $"mozilla-chrome-font: ($font.family) ends the css string early"
+    assert ($font.ui_size > 0) $"mozilla-chrome-font: a size of ($font.ui_size)pt"
     [
         ":root {"
         $"    --rtk-chrome-font: \"($font.family)\", \"JetBrainsMono Nerd Font\", monospace, sans-serif;"
@@ -228,7 +252,10 @@ const PYWALFOX_SCALE_COUNT_MAX = 60
 
 # pywalfox's brighten: each channel v + v * f, clamped to lo..hi out of 255.
 export def pywalfox-brighten [f: float, lo: int = 0, hi: int = 255]: list<float> -> list<float> {
-    $in | each {|v| ([($v * 255 * (1 + $f)) $lo] | math max | [$in $hi] | math min | math round) / 255 }
+    let rgb = $in
+    assert equal ($rgb | length) 3 "pywalfox-brighten: not an rgb colour"
+    assert ($lo <= $hi) $"pywalfox-brighten: an empty range ($lo)..($hi)"
+    $rgb | each {|v| ([($v * 255 * (1 + $f)) $lo] | math max | [$in $hi] | math min | math round) / 255 }
 }
 
 # The slots pywalfox reads, as hex, from a palette's background, foreground and two accents.
@@ -237,7 +264,7 @@ export def pywalfox-slots [bg: string, fg: string, accent: string, accent2: stri
     let fg = $fg | hex-to-rgb
     let white = [1.0 1.0 1.0]
 
-    if ($bg | is-light) {
+    let slots = if ($bg | is-light) {
         # the frame is the darker of the text's two grounds, white the other
         let frame = $bg | pywalfox-brighten $PYWALFOX_FRAME_LIGHT.0 $PYWALFOX_FRAME_LIGHT.1 $PYWALFOX_FRAME_LIGHT.2
         let text = $fg | readable-on $frame
@@ -266,18 +293,27 @@ export def pywalfox-slots [bg: string, fg: string, accent: string, accent2: stri
             color13: ($accent2 | hex-to-rgb | readable-on $frame --ratio $ACCENT2_RATIO | rgb-to-hex --prefix "#")
         }
     }
+
+    assert ("color0" in $slots) "pywalfox-slots: both of pywalfox's templates derive from color0"
+    assert ($slots | columns | all { $in =~ '^color(\d|1[0-5])$' }) $"pywalfox-slots: no slot of a palette: ($slots | columns)"
+    assert ($slots | values | all { $in =~ '^#[0-9a-fA-F]{6}$' }) $"pywalfox-slots: not #rrggbb: ($slots | to nuon)"
+    $slots
 }
 
 def pywalfox-colors []: nothing -> string {
     let colors = open (wal-colors-file)
     let slots = pywalfox-slots $colors.special.background $colors.special.foreground $colors.colors.color4 $colors.colors.color5
 
-    $"($colors | upsert colors ($colors.colors | merge $slots) | to json --indent 2)\n"
+    let solved = $colors.colors | merge $slots
+    assert equal ($solved | columns) ($colors.colors | columns) "pywalfox-colors: a solved slot the palette lacks"
+
+    $"($colors | upsert colors $solved | to json --indent 2)\n"
 }
 
 # pywalfox's default dark and light templates as chrome variables, for a profile without the extension.
 def chrome-colors [p: any]: nothing -> string {
     if $p == null { return "" }
+    assert ($p.light in ["0" "1"]) $"chrome-colors: the palette's light flag is ($p.light)"
 
     let bg = $p.bg | hex-to-rgb
     let s = if $p.light == "1" {
@@ -303,6 +339,7 @@ def chrome-colors [p: any]: nothing -> string {
         sidebar-background-color: $s.light, sidebar-text-color: $s.text
     }
 
+    assert ($vars | values | all { $in =~ '^#[0-9a-fA-F]{6}$' }) $"chrome-colors: not #rrggbb: ($vars | to nuon)"
     let lines = $vars | items {|k, v| $"    --($k): ($v) !important;" } | str join "\n"
 
     $":root {\n($lines)\n}\n"
@@ -327,12 +364,17 @@ def content-colors [p: any]: nothing -> string {
         focus-outline-color: (do $hex $accent)
     }
 
+    assert ($vars | values | all { $in !~ '[;{}]' }) $"content-colors: a value ends its rule: ($vars | to nuon)"
     let lines = $vars | items {|k, v| $"        --($k): ($v) !important;" } | str join "\n"
 
     $"@-moz-document url-prefix\(\"about:\"\), url-prefix\(\"chrome:\"\) {\n    :root {\n($lines)\n    }\n}\n"
 }
 
 export def theme [cfg: record, wallpaper: string] {
+    # each file below is read through userChrome.css's imports only
+    let imported = open --raw config/userChrome.css | parse --regex '@import url\("(?<file>[^"]+)"\)' | get file
+    assert ("dotfiles-style.css" in $imported) "firefox: userChrome.css imports no dotfiles-style.css"
+    assert ("dotfiles-font.css" in $imported) "firefox: userChrome.css imports no dotfiles-font.css"
     let font = mozilla-chrome-font
     let palette = palette-load
     let colors = chrome-colors $palette
@@ -363,6 +405,7 @@ export def theme [cfg: record, wallpaper: string] {
     if (which pywalfox | is-empty) or not ($socket | path exists) { return $files }
 
     # the extension keeps its own dark/light mode apart from the colors: left on light, a dark palette paints light
+    assert ($palette == null or $palette.light in ["0" "1"]) "firefox: neither pywalfox mode fits the palette"
     let mode = if $palette != null and $palette.light == "1" { "light" } else { "dark" }
 
     $files | append (exec pywalfox-update [sh -c 'pywalfox "$0" && pywalfox update' $mode])
@@ -370,6 +413,8 @@ export def theme [cfg: record, wallpaper: string] {
 
 # An engine as the one the policy adds and makes the default.
 def search-engines [engine: record]: nothing -> record {
+    assert ($engine.name | is-not-empty) $"search-engines: the default is picked by name, ($engine.url) has none"
+    assert ($engine.url | str contains $SEARCH_TERMS) $"search-engines: ($engine.url) has no place for the query"
     let added = {Name: $engine.name, URLTemplate: $engine.url, Method: GET}
     {Add: [(if $engine.alias? == null { $added } else { $added | insert Alias $engine.alias })], Default: $engine.name}
 }
@@ -379,7 +424,14 @@ export def system [cfg: record] {
 
     # the engine goes in before the fold, so engines a secrets policy appends stay; its Default after, so search_url wins
     let engine = search-engine $cfg.deps."base/xdg".search_url $SEARCH_TERMS
-    let base = open config/policies.json | upsert policies.SearchEngines (search-engines $engine)
+    let own = open config/policies.json
+    let forced = $own.policies.ExtensionSettings | transpose id spec | where spec.installation_mode == force_installed | get id
+    assert equal ($forced | sort) ($FORCED_EXTENSIONS | sort) "firefox: extensions_off offers other ids than policies.json installs"
+    assert equal ($EXTENSION_NAMES | columns | sort) ($FORCED_EXTENSIONS | sort) "firefox: an extension without a name in the settings"
+    let blocked = $own.policies.ExtensionSettings | columns | append $cfg.extensions_off | uniq
+    assert equal ($blocked | length) ($own.policies.ExtensionSettings | columns | length) "firefox: extensions_off names an unknown id"
+    assert ($SAFE_BROWSING_PREFS | all { $in in $own.policies.Preferences }) "firefox: a safe browsing pref policies.json lacks"
+    let base = $own | upsert policies.SearchEngines (search-engines $engine)
     let doc = $extra | reduce --fold $base {|it, acc| $acc | merge deep --strategy append $it }
         | upsert policies.SearchEngines.Default $engine.name
 
@@ -391,6 +443,10 @@ export def system [cfg: record] {
     let prefs = $SAFE_BROWSING_PREFS | reduce --fold $doc.policies.Preferences {|key, acc| $acc | upsert $key $cfg.safe_browsing }
     let doc = $doc | upsert policies.ExtensionSettings $extensions | upsert policies.OfferToSaveLogins $cfg.save_logins
         | upsert policies.Preferences $prefs
+
+    let engines = $doc.policies.SearchEngines
+    assert ($engines.Default in $engines.Add.Name) $"firefox: the default engine ($engines.Default) is not added"
+    assert (open --raw config/autoconfig.js | str contains '"mozilla.cfg"') "firefox: autoconfig.js loads another file than mozilla.cfg"
 
     [
         (file-text $POLICIES $"($doc | to json --indent 2)\n")

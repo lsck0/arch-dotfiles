@@ -322,7 +322,7 @@ def main [] {
     let shim = $dir | path join bin
     mkdir $shim
     "#!/bin/sh\n[ \"$2\" = tor ] && exit 1\nexec /usr/bin/id \"$@\"\n" | save ($shim | path join id)
-    chmod +x ($shim | path join id)
+    ^chmod +x ($shim | path join id)
     let fresh = load $command [$shim]
     rm --recursive --force $dir
 

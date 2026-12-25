@@ -239,7 +239,7 @@ case \"$*\" in *-bsau*)
 esac
 exec gpg \"$@\"
 " | save $signer
-    chmod 755 $signer
+    ^chmod 755 $signer
     git $repo config gpg.program $signer
     {name: $name, repo: $repo, secrets: $secrets, left: $left}
 }
@@ -331,7 +331,7 @@ def own-commit-cases [work: path, owner: string]: nothing -> nothing {
     let message = publish-refused $checkout $owner
     assert ($message | str contains $"is not signed by ($owner)") $"an unsigned commit of its own: ($message | to nuon)"
     assert equal (do $published) $before "an unsigned commit of its own reached origin"
-    nu --no-config-file -c ($message | parse --regex 'sign it with (?<command>.*), then' | get 0.command)
+    ^nu --no-config-file -c ($message | parse --regex 'sign it with (?<command>.*), then' | get 0.command)
     assert equal (publish-refused $checkout $owner) "" "the commit signed as the message says was refused"
     assert equal (do $published) (head $checkout) "the signed commit was not pushed"
 
@@ -339,7 +339,7 @@ def own-commit-cases [work: path, owner: string]: nothing -> nothing {
     let hook = $checkout | path join .git hooks pre-push
     let calls = $work | path join own-pushes
     $"#!/bin/sh\necho x >> '($calls)'\n[ $\(wc -l < '($calls)'\) -ne 2 ]\n" | save --force $hook
-    chmod 755 $hook
+    ^chmod 755 $hook
     git $checkout commit --quiet --allow-empty $"--gpg-sign=($owner)" --message retried
     assert equal (publish-refused $checkout $owner) "" "a push that failed once was not tried again"
     assert equal (open --raw $calls | lines | length) 3 "a push that failed once: its tries"
@@ -351,7 +351,7 @@ def own-commit-cases [work: path, owner: string]: nothing -> nothing {
     do $commit diverged
     let message = refused $checkout
     assert ($message | str contains "diverged from origin") $"a diverged checkout: ($message | to nuon)"
-    nu --no-config-file -c ($message | parse --regex 'origin: (?<command>git .*)$' | get 0.command)
+    ^nu --no-config-file -c ($message | parse --regex 'origin: (?<command>git .*)$' | get 0.command)
     assert equal (publish-refused $checkout $owner) "" "the head rebased as the message says was refused"
     git $made.origin verify-commit master | ignore
 }
@@ -399,7 +399,7 @@ def main []: nothing -> nothing {
     let gnupg = $work | path join gnupg
 
     mkdir $gnupg
-    chmod 700 $gnupg
+    ^chmod 700 $gnupg
 
     let outcome = try {
         # sync.nu's own git calls carry no -c: a rebase needs a committer

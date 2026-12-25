@@ -85,6 +85,8 @@ Item {
   function syncField() {
     if (!row.field) return
     var text = row.editing ? row.draft : Schema.toText(row.option, row.value)
+    console.assert(typeof text === "string", "syncField: the field would show no text", typeof text)
+    console.assert(!row.editing || row.option.type !== "fixed", "syncField: a read-only option is edited", row.option.key)
     if (row.field.text !== text) row.field.text = text
   }
 

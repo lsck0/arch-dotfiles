@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 
 export const meta = {packages: {pacman: [libreoffice-fresh]}}
 
@@ -15,6 +16,9 @@ const XCU_HEAD = [
 const XCU_TAIL = "</oor:items>"
 
 export def link [cfg: record] {
+    # link reads done off these: a seed its own key misses would rewrite the registry on every apply
+    assert ($TIPS =~ $TIPS_KEY) "libreoffice: the tips seed lacks its key"
+    assert ($TIPS !~ $OVERRIDE) "libreoffice: the tips seed is dropped as an override"
     let xcu = xdg config libreoffice 4 user registrymodifications.xcu
     let text = if ($xcu | path exists) { open --raw $xcu } else { "" }
 
@@ -38,6 +42,8 @@ export def xcu-update [xcu: path] {
         })
     ] | compact
 
+    assert ($version == "" or $version =~ '^\d+\.\d+$') $"libreoffice: ooSetupLastVersion is major.minor, not ($version)"
+    assert ($seeds | all { $in =~ '^<item [^\n]*</item>$' }) "libreoffice: a seed is no whole item on one line"
     let seeded = $kept | each {|line| if $line == $XCU_TAIL { $seeds | append $line } else { [$line] } } | flatten
 
     mkdir ($xcu | path dirname)

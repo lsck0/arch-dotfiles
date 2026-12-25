@@ -50,10 +50,14 @@ Item {
     root.rain = []
     root.grabRelease()
     canvas.requestPaint()
+    console.assert(root.cols <= root.maxCols, "project: more cells across than the frame budget holds", root.cols)
+    console.assert(root.rows <= root.maxRows, "project: more cells down than the frame budget holds", root.rows)
     if (sampleImage.status !== Image.Ready) return
     var serial = root.grabSerial
     sampleImage.grabToImage(function(result) {
       if (serial !== root.grabSerial || !root.active) return
+      console.assert(root.glyphs === null, "project: the field is drawn from an older picture", serial)
+      console.assert(root.grab === null, "project: an older picture is never unloaded", serial)
       root.grab = result
       canvas.loadImage(result.url)
       canvas.requestPaint()
@@ -101,10 +105,13 @@ Item {
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(root.grab.url, 0, 0, root.cols, root.rows)
       var data = ctx.getImageData(0, 0, root.cols, root.rows).data
+      console.assert(data.length === root.cols * root.rows * 4, "sample: the picture is not one pixel a cell", data.length)
       ctx.clearRect(0, 0, root.cols, root.rows)
       var acc = Colors.accent
       var k = root.paletteNudge
       var last = root.ramp.length - 1
+      console.assert(last > 0, "sample: the ramp has no two shades", last)
+      console.assert(k >= 0, "sample: the palette pushes the colors away", k)
       var g = [], col = []
 
       for (let i = 0; i < root.cols * root.rows; i++) {
@@ -114,6 +121,9 @@ Item {
         col.push(Qt.rgba(r + (acc.r - r) * k, gr + (acc.g - gr) * k, b + (acc.b - b) * k, 1))
       }
 
+      console.assert(g.length === root.cols * root.rows, "sample: a cell without its glyph", g.length)
+      console.assert(col.length === g.length, "sample: a glyph without its color", col.length)
+      console.assert(g.every(glyph => glyph !== ""), "sample: a shade past the ramp's end", last)
       root.glyphs = g
       root.colors = col
       var heads = []
@@ -124,6 +134,8 @@ Item {
         heads.push({ y: -start, speed: (root.rows + start) / developFrames * (1 + Math.random() * 0.5), drawn: 0 })
       }
 
+      console.assert(heads.length === root.cols, "sample: a column nothing draws", heads.length)
+      console.assert(heads.every(head => head.speed > 0), "sample: a head that never falls", developFrames)
       root.heads = heads
     }
 
@@ -153,6 +165,7 @@ Item {
     }
 
     function rainPaint(ctx) {
+      console.assert(root.rain.length === 0 || root.colors.length === root.glyphs.length, "rainPaint: rain over another field", root.rain.length)
       var acc = Colors.accent
 
       for (let i = 0; i < root.rain.length; i++) {

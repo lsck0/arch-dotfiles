@@ -9,10 +9,12 @@ const FAST_API_URL = "https://api.fast.com/netflix/speedtest/v2?https=true&token
 const CURL_ARGS = [--fail --silent --show-error --connect-timeout 3 --max-time 20 --ipv4 -o /dev/null]
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join lib shell.nu) [ROUTE_PROBE jobs-stop json-emit json-fail route-device]
 
 # Nu cannot trap TERM, so curl dies with the script through pdeathsig.
 def traffic-worker [direction: string, urls: list<string>] {
+    assert ($direction in [down up]) $"traffic-worker: direction ($direction)"
     mut index = random int 0..<($urls | length)
     loop {
         let url = $urls | get ($index mod ($urls | length))
@@ -28,7 +30,11 @@ def traffic-worker [direction: string, urls: list<string>] {
 }
 
 def measure [direction: string, counter: path, urls: list<string>] {
+    let counted = if $direction == down { "rx_bytes" } else { "tx_bytes" }
+    assert (($counter | path basename) == $counted) $"measure: ($direction) counted by ($counter)"
+    assert ($urls | is-not-empty) $"measure: no url for ($direction)"
     let workers = 1..$PARALLEL | each { job spawn { traffic-worker $direction $urls } }
+    assert (($workers | uniq | length) == $PARALLEL) $"measure: workers ($workers | to nuon)"
     mut before = open $counter | into int
 
     for _ in 1..$PHASE_SECONDS {
@@ -52,6 +58,8 @@ def main [] {
         json-fail "No active network interface"
     }
 
+    assert ($iface != "lo") "network-speedtest: the route to the internet leaves by lo, nothing to measure"
+    assert ($stats | path join tx_bytes | path exists) $"network-speedtest: ($iface) counts no upload"
     let name = ^nmcli -g GENERAL.CONNECTION device show $iface | complete | get stdout | str trim
     json-emit {name: ($name | default -e $iface)}
 

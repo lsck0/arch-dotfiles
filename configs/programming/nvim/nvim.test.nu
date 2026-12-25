@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Offline on a copy of config/: tier A without plugins, tier B with them bound read-only (skipped off their pins).
 
+use std/assert
 use checks.nu [check checks-exit sandbox-dirs env-args]
 
 const HERE = path self .
@@ -40,18 +41,24 @@ const FIXTURES = [
 # No terminal so a cond reading one (image.nvim) sees the same everywhere; a copy, as lazy and zg write back.
 def sandbox-create [root: path]: nothing -> record {
     let env_dirs = sandbox-dirs $root
-    ^cp --recursive ($HERE | path join config) ($env_dirs.XDG_CONFIG_HOME | path join nvim)
+    let config = $env_dirs.XDG_CONFIG_HOME | path join nvim
+    assert not ($config | path exists) $"sandbox-create: ($root) holds a sandbox already"
+    ^cp --recursive ($HERE | path join config) $config
+    assert equal (open --raw ($config | path join init.lua)) (open --raw ($HERE | path join config init.lua)) "sandbox-create: config/ was not copied"
 
     $env_dirs | insert PATH ($env.PATH | str join ":") | insert LANG C.UTF-8 | insert DOTFILES $REPO
 }
 
 def offline [sandbox: record, command: list<string>]: nothing -> record {
+    assert ($sandbox.HOME != $nu.home-dir) "offline: this sandbox is the real home"
+    assert (which $command.0 | is-not-empty) $"offline: no ($command.0) on PATH"
     ^env -i ...($sandbox | env-args) unshare --user --map-current-user --net ...$command | complete
 }
 
 # a1, a2, a3: the link eval, the plan-time probe and a plain start, on a fresh install off the network
 def fresh-install [root: path]: nothing -> list<record> {
     let sandbox = sandbox-create $root
+    assert not ($sandbox.XDG_DATA_HOME | path join nvim | path exists) "fresh-install: the sandbox has nvim data already"
     let call = $"cd ($HERE | to nuon); use ($HERE | to nuon); nvim link {spell_languages: [en], deps: {}} | compact | where kind == step | to nuon"
     let start = date now
     let link = offline $sandbox [timeout $"($EVAL_WAIT_MAX / 1sec)" nu --no-config-file -I $LIB -c $call]
@@ -77,15 +84,19 @@ def fresh-install [root: path]: nothing -> list<record> {
 }
 
 def python-stub [dir: path]: nothing -> path {
+    assert not ($dir | path join bin python | path exists) $"python-stub: ($dir) has its python already"
     mkdir ($dir | path join bin)
     let python = $dir | path join bin python
     "#!/bin/sh\n" | save $python
     ^chmod +x $python
+    assert equal (^$python | complete).exit_code 0 $"python-stub: ($python) does not run"
 
     $python
 }
 
 def script-save [file: path, body: string]: nothing -> nothing {
+    assert ($body != "") $"script-save: ($file) would do nothing"
+    assert not ($file | path exists) $"script-save: ($file) is there already"
     mkdir ($file | path dirname)
     $"#!/bin/sh\n($body)\n" | save $file
     ^chmod +x $file
@@ -93,6 +104,8 @@ def script-save [file: path, body: string]: nothing -> nothing {
 
 # lib/python.lua's order: a set root, then $VIRTUAL_ENV's python, root/.venv's, the poetry env of a pyproject, nothing.
 def python-model [case: record]: nothing -> any {
+    assert ($case.root.dotvenv == null or ($case.root.dotvenv | path exists)) $"($case.case): .venv's python was never made"
+    assert ($case.venv.python == null or ($case.venv.python | path exists)) $"($case.case): the active venv's python was never made"
     if $case.root.path == null or $case.root.path == "" { return null }
     if $case.venv.python != null { return $case.venv.python }
     if $case.root.dotvenv != null { return $case.root.dotvenv }
@@ -143,10 +156,18 @@ def python-cases [root: path]: nothing -> list<record> {
     let cases = $roots | each {|r| $venvs | each {|v| $poetries | each {|p| {root: $r, venv: $v, poetry: $p} } } } | flatten | flatten
     | each { insert case $"python root=($in.root.name) VIRTUAL_ENV=($in.venv.name) poetry=($in.poetry.name)" }
 
+    assert equal ($cases | get case | uniq | length) ($cases | length) "python-cases: two cases share a name"
+    # each drops the null of a case without a python
+    let pythons = $cases | each { python-model $in }
+    assert (($pythons | length) < ($cases | length)) "python-cases: no case is without a python"
+    assert ($poetry_env in $pythons) "python-cases: no case reaches poetry's python"
+
     let input = $root | path join cases.json
     $cases | each {|c| {case: $c.case, root: $c.root.path, virtual_env: $c.venv.path, path: ($c.poetry.path | str join ":")} } | to json | save $input
+
     let run = ^env -i ...($sandbox | env-args) nvim --clean --headless -l $PYTHON_LUA ($HERE | path join config lua) $input | complete
     let answers = $run.stdout | lines | each { from json } | reduce --fold {} {|a, acc| $acc | insert $a.case $a.got }
+    assert equal ($answers | columns | where $it not-in $cases.case) [] "python-cases: nvim answered a case nobody asked"
     let run_row = check "python: nvim runs every case" {exit: 0, stderr: ""} {exit: $run.exit_code, stderr: ($run.stderr | str trim)}
 
     $cases | each {|c| check $c.case (python-model $c) ($answers | get --optional $c.case) } | prepend $run_row
@@ -154,22 +175,32 @@ def python-cases [root: path]: nothing -> list<record> {
 
 # theme.lua's COLORSCHEMES as {name: scheme}
 def colorschemes []: nothing -> record {
-    open --raw $THEME_LUA | parse --regex '(?s)local COLORSCHEMES = \{(?<body>.*?)\n\}' | get 0.body
-    | parse --regex '\["(?<name>[^"]+)"\] = "(?<scheme>[^"]+)"' | reduce --fold {} {|r, acc| $acc | insert $r.name $r.scheme }
+    let bodies = open --raw $THEME_LUA | parse --regex '(?s)local COLORSCHEMES = \{(?<body>.*?)\n\}' | get body
+    assert equal ($bodies | length) 1 "colorschemes: theme.lua has not one COLORSCHEMES table"
+    let rows = $bodies.0 | parse --regex '\["(?<name>[^"]+)"\] = "(?<scheme>[^"]+)"'
+    assert equal ($rows | length) ($bodies.0 | lines | where $it =~ '^\s*\[' | length) "colorschemes: an entry of theme.lua does not parse"
+    assert equal ($rows.name | uniq --repeated) [] "colorschemes: theme.lua maps a theme twice"
+    $rows | reduce --fold {} {|r, acc| $acc | insert $r.name $r.scheme }
 }
 
 def theme-names []: nothing -> list<string> {
-    glob ($THEMES | path join "*.json") | each { path parse | get stem } | sort
+    let names = glob ($THEMES | path join "*.json") | each { path parse | get stem } | sort
+    assert ($names | is-not-empty) $"theme-names: no theme in ($THEMES)"
+    for used in [$MARKER_THEME $PUSH_THEME] { assert ($used in $names) $"theme-names: the test's ($used) is gone from ($THEMES)" }
+    $names
 }
 
 # a5, only when tier B skips: every theme still has its entry
 def themes-mapped []: nothing -> list<record> {
     let mapped = colorschemes | columns
+    assert ($FALLBACK_SCHEME not-in $mapped) $"themes-mapped: ($FALLBACK_SCHEME) stands for a theme without an entry"
     [(check "every theme has a COLORSCHEMES entry" [] (theme-names | where $it not-in $mapped))]
 }
 
 def plugins-data []: nothing -> path {
-    $env.XDG_DATA_HOME? | default ($env.HOME | path join .local share) | path join nvim
+    let data = $env.XDG_DATA_HOME? | default ($env.HOME | path join .local share)
+    assert ($data | str starts-with "/") $"plugins-data: XDG_DATA_HOME is ($data), bwrap needs an absolute path"
+    $data | path join nvim
 }
 
 # The installed plugins under throwaway overlays (lua_ls's log, vim.pack's site dir write there, the host copy never
@@ -178,6 +209,8 @@ def plugins-data []: nothing -> path {
 def bound [sandbox: record, root: path, command: list<string>]: nothing -> record {
     let data = $sandbox.XDG_DATA_HOME | path join nvim
     mkdir $data
+    assert ($data != (plugins-data)) "bound: the sandbox's data dir is the real one"
+    assert ($data | str starts-with $"($root)/") $"bound: ($data) lies outside ($root), the one writable bind"
 
     (^env -i ...($sandbox | env-args) bwrap --ro-bind / / --dev /dev --proc /proc --bind $root $root
         --overlay-src (plugins-data) --tmp-overlay $data --overlay-src (plugins-data) --tmp-overlay (plugins-data)
@@ -195,6 +228,7 @@ plugins-stale | to nuon
 '
 
 def plugins-skip [reason: string]: nothing -> list<record> {
+    assert ($reason != "") "plugins-skip: a skip names its reason"
     print --stderr $"nvim.test: warn: skipped the plugin tier, ($reason)"
     themes-mapped
 }
@@ -229,8 +263,12 @@ def plugins-start [root: path]: nothing -> list<record> {
         {path: $file, highlight: $f.highlight}
     }
 
+    assert ($fixtures.highlight | any { not $in }) "plugins-start: no fixture without a treesitter highlight"
+    assert equal ($fixtures.path | uniq --repeated) [] "plugins-start: two fixtures share a file"
     let schemes = colorschemes
     let results = $root | path join results.json
+    assert (($schemes | get $MARKER_THEME) != ($schemes | get $PUSH_THEME)) "plugins-start: the push would change nothing"
+    assert ((theme-names | last) != $PUSH_THEME) "plugins-start: the push theme is the last one applied"
     let input = $root | path join input.json
 
     {
@@ -256,6 +294,8 @@ def plugins-start [root: path]: nothing -> list<record> {
     let session = [nvim --headless --cmd $"luafile ($HOOK_LUA)" -c $"luafile ($SESSION_LUA)"]
     let run = bound ($sandbox | insert DOT_TEST_INPUT $input) $root [timeout $"($SESSION_WAIT_MAX / 1sec)" ...$session]
     let rows = if ($results | path exists) { open $results } else { [] }
+    let foreign = $rows | where {|row| $row.case? == null }
+    assert ($foreign | is-empty) $"plugins-start: session.lua wrote rows without a case: ($foreign | to nuon)"
 
     [
         (check "session: exits quietly" {exit: 0, stderr: ""} {exit: $run.exit_code, stderr: ($run.stderr | str trim)})

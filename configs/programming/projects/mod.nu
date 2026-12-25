@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use repository.nu [repository-url repository-name]
 use ../../core/gh/mod.nu [token-file]
@@ -25,10 +26,15 @@ const DOTFILES_GIT = {"pull.rebase": "false", "pull.ff": "only", "merge.verifySi
 
 # A helper that reads the token itself, so it never lands in the url, the remote config or an argv.
 def credential-helper [token: path]: nothing -> string {
+    # git runs the helper in the repo's dir, through sh
+    assert ($token | str starts-with "/") $"projects: git would not find the token at ($token)"
+    assert (not ($token | str contains "'")) $"projects: a quote in ($token) ends the helper's sh string"
     $"!f\(\) { test \"$1\" != get || { echo username=x-access-token; sed -n \"1s/^/password=/p\" '($token)'; }; }; f"
 }
 
 def clone [root: path, line: string]: nothing -> list<record> {
+    assert ($line =~ '^\S') $"projects: a blank row or indent reads as an empty url: '($line)'"
+    assert ($root | str starts-with "/") $"projects: a clone into ($root) depends on where it runs"
     let fields = $line | split row --regex '\s+'
     let url = repository-url $fields.0
 
@@ -89,6 +95,8 @@ def bookmarks []: nothing -> list<string> {
 }
 
 def icon-set [root: path]: nothing -> bool {
+    assert ($root | path exists) $"projects: no ($root) to ask for its icon"
+    assert ($ICON =~ '^[a-z-]+$') $"projects: ($ICON) would match as a regex"
     (^gio info -a metadata::custom-icon-name $root | complete | get stdout) =~ $"custom-icon-name: ($ICON)"
 }
 
@@ -107,6 +115,13 @@ export def link [cfg: record] {
 
     let dotfiles = $root | path join arch-dotfiles
     let marked = bookmarks
+    let checkouts = $BUILT | values | each { path split | first }
+    assert ($repositories | str ends-with $"/($REPOSITORIES)") $"projects: ($repositories) changing never re-plans the clones"
+    assert (["core/gh" "core/git"] | all { $in in $meta.deps }) "projects: private repos would be cloned before the login"
+    assert ($"~/($GH_HOSTS)" in $meta.inputs) "projects: a later github login never re-plans the clones it was missing"
+    assert ($BUILT | values | all { not ($in | str starts-with "/") }) $"projects: a built command outside ($root)"
+    assert ($BARE | all { $in not-in ($checkouts ++ [($dotfiles | path basename)]) }) "projects: a bare repo takes the place of a checkout"
+    assert equal $DOTFILES_GIT."merge.verifySignatures" "true" "projects: an unsigned push to github would reach root here"
 
     [
         (exec projects-dir [mkdir -p $root] --creates $root)

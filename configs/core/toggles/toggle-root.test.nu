@@ -12,7 +12,9 @@ const PERSONA_CGROUP = "user.slice/user-1000.slice/user@1000.service/app.slice/a
 
 # Every argv ends in usage or a parse error, so none reaches a verb's commands.
 def injections [marker: path]: nothing -> list<list<string>> {
-    hostile $marker | where { $in | str contains $marker } | each {|form|
+    let forms = hostile $marker | where { $in | str contains $marker }
+    assert ($forms | is-not-empty) "no hostile argument would leave the marker"
+    $forms | each {|form|
         [[$form] [tlp $form] [$form tlp balanced] [anonsocks persona-on "64" $form] [guard-stop $form]]
     } | flatten
 }
@@ -21,6 +23,8 @@ def helper-refuses []: nothing -> nothing {
     let work = mktemp --directory
     let marker = $work | path join evaluated
 
+    let usage = ^$HELPER nope | complete
+    assert ($usage.stderr | str contains "usage: toggle-root") "the helper does not start, so it refuses anything"
     let unrefused = injections $marker | where {|argv|
         let run = ^$HELPER ...$argv | complete
         let evaluated = $marker | path exists
@@ -39,12 +43,15 @@ def rule-verbs [name: string]: nothing -> string {
     let list = '(?s)var ' + $name + ' = new RegExp\("\^\(" \+ \[(?<list>.*?)\]\.join'
     let block = open --raw $RULES | parse --regex $list | get 0.list
     let verbs = $block | parse --regex '"(?<verb>[^"\n]+)"' | get verb | str replace --all '\\' '\'
+    assert ($verbs | is-not-empty) $"($name) lists no verb, its pattern would allow the empty one"
+    assert not ($verbs | any { $in =~ '\.\*|\.\+' }) $"($name) holds a pattern for any argument"
     $"^\(($verbs | str join '|')\)$"
 }
 
 def rule-allowlist []: nothing -> nothing {
     let unprompted = rule-verbs VERBS_UNPROMPTED
     let lowering = rule-verbs VERBS_LOWERING
+    assert ($unprompted != $lowering) "one list was read twice"
 
     let cases = [
         [verb unprompted lowering];
@@ -74,6 +81,8 @@ def rule-allowlist []: nothing -> nothing {
 
 # nft's own listing of the rule the helper loads, for a pool and for one port.
 def rate-cap-listing [dport: string, rate: int, extra: string = ""]: nothing -> string {
+    assert ($rate > 0) "nft lists no cap of zero"
+    assert ($dport =~ '^\d+(-\d+)?$') $"nft lists no port ($dport)"
     $"table inet anonymous_socks {
 \tchain out {
 \t\ttype filter hook output priority filter; policy accept;
@@ -104,6 +113,8 @@ def rate-cap-compare []: nothing -> nothing {
 def llm-toggles-runtime-only []: nothing -> nothing {
     let helper = open --raw $HELPER
     let branch = $helper | parse --regex '(?s)\[2, \$server\] if \$server in \$MODEL_SERVERS => \{(?<body>.*?)\n        \}' | get 0?.body
+    let table = $helper | parse --regex '(?s)\nconst MODEL_SERVERS = \{(?<rows>.*?)\n\}' | get 0?.rows
+    assert ($table != null) "no MODEL_SERVERS table"
     assert ($branch != null) "no model server branch"
     assert ($branch !~ 'systemctl (enable|disable)') "a model server must start and stop its socket, never enable or disable it"
 

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {native: [zram-generator]}}
@@ -34,6 +35,10 @@ const ZRAM_GENERATOR = "/usr/lib/systemd/system-generators/zram-generator"
 const SYSCTL = "/etc/sysctl.d/99-zram.conf"
 
 export def system [cfg: record] {
+    let range = $options.swappiness
+    assert ($cfg.swappiness in $range.min..$range.max) $"zram: a swappiness of ($cfg.swappiness)"
+    if $cfg.size !~ '^[^\n\[\]]+$' { error make {msg: $"zram: size ($cfg.size | to nuon) is no zram-size expression"} }
+
     [
         (if ($MGLRU | path exists) {
             file-copy config/mglru-tmpfiles.conf $MGLRU_TMPFILES --then [systemd-tmpfiles --create $MGLRU_TMPFILES]

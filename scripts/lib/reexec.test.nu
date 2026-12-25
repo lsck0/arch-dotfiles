@@ -8,10 +8,12 @@ const STEP_WAIT = 20sec
 
 # A shell that prints DOT_LOCK and whether the lock is free to a third process.
 def probe [lock: path]: nothing -> list<string> {
+    assert ($lock !~ "'") $"probe: a quote ends the lock's in sh: ($lock)"
     [sh -c $"echo \"$DOT_LOCK\"; if flock --nonblock '($lock)' true; then echo free; else echo held; fi"]
 }
 
 def hold [state: path, argv: list<string>, --held: string]: nothing -> record {
+    assert ($argv | is-not-empty) "hold: nothing to run under the lock"
     let call = $"use reexec.nu [user-locked]; user-locked --argv ($argv | to nuon); print returned"
     let env_extra = {XDG_STATE_HOME: $state} | merge (if $held != null { {DOT_LOCK: $held} } else { {} })
     with-env $env_extra { "" | ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $call | complete }
@@ -25,6 +27,7 @@ def lock-cases [dir: path]: nothing -> nothing {
     assert equal $run.exit_code 0 $run.stderr
     assert equal ($run.stdout | lines) [$lock held] "the argv did not run under run.lock with DOT_LOCK naming it"
     let nested = hold $state (probe $lock) --held $lock
+    assert equal $nested.exit_code 0 $nested.stderr
     assert equal ($nested.stdout | lines) [returned] "a run already holding run.lock re-execed under it again"
 }
 
@@ -36,9 +39,12 @@ def hangup-cases [dir: path]: nothing -> nothing {
     let group = (^bash -c 'setsid bash -c '"'"'"$@"; echo $? > "$0"'"'"' "$0" "$@" > /dev/null 2>&1 < /dev/null & echo $!'
         $code env $"TMPDIR=($dir)" $SUPERVISOR --lock ($dir | path join hangup.lock) bash -c $run | str trim)
 
+    # both go to kill, where an empty or zero one means another group
+    assert ($group =~ '^[1-9]\d+$') $"no process group to hang up: ($group | to nuon)"
     let started = wait-until $STEP_WAIT 50ms { ($step | path exists) and (open --raw $step | str trim) != "" }
     assert $started "the supervised step never started"
     let pid = open --raw $step | str trim
+    assert ($pid =~ '^[1-9]\d+$') $"the step wrote no pid: ($pid | to nuon)"
     ^bash -c 'kill -HUP -- "-$1"' kill $group
     let ended = wait-until $STEP_WAIT 50ms { not (succeeds kill -0 $pid) }
     if not $ended { ^kill -KILL $pid }

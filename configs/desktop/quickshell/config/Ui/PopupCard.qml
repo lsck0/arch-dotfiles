@@ -32,20 +32,30 @@ PopupWindow {
   readonly property real verticalContentInset: (padding + Style.surface.borderWidth) * 2
 
   function fittedContentWidth(width, cap) {
+    console.assert(cap === undefined || cap > 0, "fittedContentWidth: a cap of nothing", cap)
     var desired = Math.max(1, Number(width) || 1)
     var maxWidth = root.availableCardWidth > 0 ? root.availableCardWidth : desired
     if (cap !== undefined && Number(cap) > 0) maxWidth = Math.min(maxWidth, Number(cap))
-    return Math.round(Math.min(desired, maxWidth))
+    const fitted = Math.round(Math.min(desired, maxWidth))
+    console.assert(fitted >= 1, "fittedContentWidth: no width for", width)
+    return fitted
   }
 
   function fittedContentHeight(implicitHeight, cap) {
+    console.assert(cap === undefined || cap > 0, "fittedContentHeight: a cap of nothing", cap)
+    console.assert(!(implicitHeight < 0), "fittedContentHeight: a content less than nothing high", implicitHeight)
     var desired = Math.max(root.verticalContentInset, (Number(implicitHeight) || 0) + root.verticalContentInset)
     var maxHeight = root.availableCardHeight > 0 ? root.availableCardHeight : desired
     if (cap !== undefined && Number(cap) > 0) maxHeight = Math.min(maxHeight, Number(cap))
-    return Math.round(Math.min(desired, maxHeight))
+    const fitted = Math.round(Math.min(desired, maxHeight))
+    console.assert(fitted > 0, "fittedContentHeight: no height for", implicitHeight)
+    return fitted
   }
 
   function close() {
+    console.assert(!owner || owner !== root, "close: closes itself through itself")
+    console.assert(!owner || !("close" in owner) || typeof owner.close === "function",
+      "close: its owner cannot close it")
     if (owner && "close" in owner) owner.close()
     else root.open = false
   }
@@ -87,7 +97,8 @@ PopupWindow {
       if (!window) return
       var popupWidth = root.implicitWidth
       var point = window.contentItem.mapFromItem(target, target.width / 2 - popupWidth / 2, 0) // qmllint disable missing-property
-      root.anchor.rect.x = Math.round(Math.max(root.margin, Math.min(point.x, window.width - popupWidth - root.margin))) // qmllint disable missing-property
+      var rightmost = window.width - popupWidth - root.margin // qmllint disable missing-property
+      root.anchor.rect.x = Math.round(Math.max(root.margin, Math.min(point.x, rightmost))) // qmllint disable missing-property
       root.anchor.rect.y = window.height // qmllint disable missing-property
     }
   }
@@ -99,6 +110,7 @@ PopupWindow {
   }
 
   function focusWalk(forward) {
+    console.assert(typeof forward === "boolean", "focusWalk: forward is no boolean but", forward)
     var next = (keys.Window.activeFocusItem || keys).nextItemInFocusChain(forward)
     if (next) next.forceActiveFocus()
   }

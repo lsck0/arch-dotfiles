@@ -3,10 +3,12 @@ local s, sn, i, t, f, d = ls.snippet, ls.snippet_node, ls.insert_node, ls.text_n
 local fmta = require("luasnip.extras.fmt").fmta
 local rep = require("luasnip.extras").rep
 local line_begin = require("luasnip.extras.expand_conditions").line_begin
+assert(line_begin, "tex: without the condition a statement expands in the middle of a word")
 
 -- pcall: vimtex may not be loaded yet
 local function in_math()
     local ok, res = pcall(vim.fn["vimtex#syntax#in_mathzone"])
+    assert(not ok or res == 0 or res == 1, "in_math: vimtex answers " .. tostring(res))
     return ok and res == 1
 end
 
@@ -15,10 +17,12 @@ local function not_math()
 end
 
 local function math_not_command(line_to_cursor, trigger)
+    assert(vim.endswith(line_to_cursor, trigger), "math_not_command: the trigger is not what was just typed")
     return in_math() and not line_to_cursor:sub(1, -#trigger - 1):match("\\%a*$")
 end
 
 local function cap(n)
+    assert(n >= 1, "cap: captures count from 1, not " .. n)
     return f(function(_, snip)
         return snip.captures[n]
     end)
@@ -54,6 +58,10 @@ local TRANSLIT = {
     y = "ý",
     z = "žźżŽ",
 }
+for base, chars in pairs(TRANSLIT) do
+    assert(base:match("^%l+$"), "tex: a label is lowercase ascii, " .. base .. " is not")
+    assert(not chars:find("[%w%p]"), "tex: a plain letter would be rewritten in every title: " .. chars)
+end
 
 -- The slug header.sty's autolabels makes: commands drop to their argument, accents to the base letter.
 local function slug(title)
@@ -63,12 +71,18 @@ local function slug(title)
             title = title:gsub(char, base)
         end
     end
-    return (title:lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", ""))
+    local made = title:lower():gsub("[^%w]+", "-"):gsub("^%-+", ""):gsub("%-+$", "")
+    assert(not made:find("[^%w%-]"), "slug: cleveref splits labels at anything else, " .. made)
+    assert(not made:find("^%-"), "slug: starts with a dash, " .. made)
+    assert(not made:find("--", 1, true), "slug: header.sty joins the dashes, " .. made)
+    return made
 end
 
 -- A cleveref-namespaced label: the kind written out, then a kebab-case slug of the title.
 local function label(kind)
+    assert(kind:match("^%l+$"), "label: cleveref has no namespace " .. kind)
     return function(args)
+        assert(args[1][1], "label: the title node has no text")
         if autolabels() then
             return sn(nil, t(""))
         end
@@ -78,6 +92,8 @@ end
 
 -- A titled statement; with_proof puts its proof as the last block inside it.
 local function statement(trigger, env, with_proof)
+    assert(not trigger:find("%W"), "statement: a trigger is one word, not " .. trigger)
+    assert(trigger ~= env, "statement: the environment's own name would expand while it is typed, " .. env)
     local nodes = { t("\\begin{" .. env .. "}["), i(1, "title"), t({ "]", "    " }), d(2, label(env), { 1 }) }
     if with_proof then
         vim.list_extend(nodes, {
@@ -94,6 +110,9 @@ end
 
 -- \begin{ENV}, the body lines indented one level, \end{ENV}; ENV may itself be a <> node
 local function environment(context, env, body, nodes, opts)
+    assert(#body > 0, "environment: " .. env .. " without a line to write in")
+    assert(not env:find("[{}]"), "environment: takes the bare name, not " .. env)
+    assert(not opts or opts.condition, "environment: the condition is the only option read")
     local text = "\\begin{" .. env .. "}\n    " .. table.concat(body, "\n    ") .. "\n\\end{" .. env .. "}"
     return s(context, fmta(text, nodes), opts)
 end
@@ -192,5 +211,11 @@ local autosnippets = {
         { condition = in_math }
     ),
 }
+local triggers = {}
+for _, snippet in ipairs(vim.list_extend(vim.list_slice(snippets), autosnippets)) do
+    assert(snippet.trigger, "tex: a snippet nothing expands")
+    assert(not triggers[snippet.trigger], "tex: two snippets on " .. tostring(snippet.trigger))
+    triggers[snippet.trigger] = true
+end
 
 return snippets, autosnippets

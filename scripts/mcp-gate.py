@@ -22,6 +22,7 @@ import socket
 import sys
 
 PROBE_TIMEOUT_S = 0.5
+COMM_LENGTH_MAX = 15
 HTTP_TIMEOUT_S = 600
 REQUESTS_PARALLEL_MAX = 8
 METHOD_NOT_FOUND = -32601
@@ -35,6 +36,8 @@ stdout_lock = _thread.allocate_lock()
 
 
 def running(name: str) -> bool:
+    assert name, "running: a process probe without a name"
+    assert len(name) <= COMM_LENGTH_MAX, f"running: the kernel cuts a comm at {COMM_LENGTH_MAX}, so never {name}"
     for pid in os.listdir("/proc"):
         try:
             with open(f"/proc/{pid}/comm") as comm:
@@ -47,10 +50,13 @@ def running(name: str) -> bool:
 
 # HOST:PORT, a listening port; process:NAME, a running process by its comm, for an app with no port (a fifo outlives it)
 def up(probe: str) -> bool:
-    kind, _, name = probe.partition(":")
+    kind, separator, name = probe.partition(":")
+    assert separator, f"up: {probe} is neither HOST:PORT nor process:NAME"
     if kind == "process":
         return running(name)
     host, _, port = probe.rpartition(":")
+    assert host, f"up: {probe} names no host"
+    assert port.isdigit(), f"up: {probe} names no port"
     try:
         with socket.create_connection((host, int(port)), timeout=PROBE_TIMEOUT_S):
             return True
@@ -59,13 +65,18 @@ def up(probe: str) -> bool:
 
 
 def emit(text: str) -> None:
+    assert text, "emit: a blank line is no message"
     with stdout_lock:
         sys.stdout.write(text + "\n")
         sys.stdout.flush()
 
 
 def reply(request_id, **body) -> None:
-    emit(json.dumps({"jsonrpc": "2.0", "id": request_id} | body))
+    assert len(body) == 1, f"reply: {request_id} gets a result or an error, not {sorted(body)}"
+    assert body.keys() <= {"result", "error"}, f"reply: {sorted(body)} is no answer to {request_id}"
+    line = json.dumps({"jsonrpc": "2.0", "id": request_id} | body)
+    assert "\n" not in line, f"reply: {request_id} would break into two messages"
+    emit(line)
 
 
 def parse(line: str) -> dict:
@@ -79,12 +90,18 @@ def parse(line: str) -> dict:
 def offline(app: str, name: str) -> None:
     note = f"{app} is not running, so this server has no tools. Start {app}, then reconnect this MCP server."
 
+    assert app, "offline: no app to tell the session to start"
+    assert name, "offline: the handshake needs a server name"
+
     empty = {
         "tools/list": {"tools": []},
         "resources/list": {"resources": []},
         "prompts/list": {"prompts": []},
         "ping": {},
     }
+
+    assert "initialize" not in empty, "offline: an empty answer to the handshake"
+    assert "tools/list" in empty, "offline: the tools it says it can list have no answer"
 
     for line in sys.stdin:
         request = parse(line)
@@ -116,12 +133,17 @@ def relay(url: str, headers: dict[str, str]) -> None:
     import urllib.request
     from concurrent.futures import ThreadPoolExecutor
 
+    assert url.startswith(("http://", "https://")), f"relay: {url} is no http url"
+    assert "Mcp-Session-Id" not in headers, "relay: a fixed session id would outlive the app's"
+    assert REQUESTS_PARALLEL_MAX > 1, "relay: one slow call would hold up every other"
+
     base = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"} | headers
     state = {"session": None}
     handshake = []
     renewing = threading.Lock()
 
     def post(line: str, quiet: bool = False) -> None:
+        assert line.strip(), "post: nothing to send"
         session = state["session"]
 
         request = urllib.request.Request(
@@ -143,6 +165,7 @@ def relay(url: str, headers: dict[str, str]) -> None:
                     emit(body)
 
     def renew(stale: str) -> None:
+        assert stale is not None, "renew: no session was open"
         with renewing:
             # another request already opened the new session
             if state["session"] != stale:
@@ -157,6 +180,7 @@ def relay(url: str, headers: dict[str, str]) -> None:
                 raise
 
     def forward(line: str) -> None:
+        assert line.count("\n") <= 1, "forward: two messages in one request"
         stale = state["session"]
         try:
             try:
@@ -175,6 +199,7 @@ def relay(url: str, headers: dict[str, str]) -> None:
                 print(f"mcp-gate: dropped {message.get('method')}: {error}", file=sys.stderr, flush=True)
 
     def logged(future) -> None:
+        assert future.done(), "logged: asking for the exception now would wait for the request"
         # the pool keeps a worker's exception in its future, which nothing reads: name it instead of losing it
         if future.exception() is not None:
             print(f"mcp-gate: relay failed: {future.exception()!r}", file=sys.stderr, flush=True)
@@ -193,6 +218,7 @@ def relay(url: str, headers: dict[str, str]) -> None:
 
 # FLAGS each with a value, then an optional `--` and the command
 def arguments(argv: list[str]) -> tuple[dict[str, str], list[str]]:
+    assert "--" not in FLAGS, "arguments: -- ends the flags, it cannot be one"
     flags = {"--name": "gated"}
     rest = argv
     while len(rest) >= 2 and rest[0] in FLAGS:
@@ -200,11 +226,15 @@ def arguments(argv: list[str]) -> tuple[dict[str, str], list[str]]:
         flags[flag] = value
     if "--probe" not in flags or "--app" not in flags:
         sys.exit(__doc__)
-    return flags, rest[1:] if rest[:1] == ["--"] else rest
+    assert all(flags.values()), f"arguments: a flag without a value in {flags}"
+    command = rest[1:] if rest[:1] == ["--"] else rest
+    assert not command or not command[0].startswith("-"), f"arguments: {command[0]} is an unknown flag, no command"
+    return flags, command
 
 
 def main() -> None:
     flags, command = arguments(sys.argv[1:])
+    assert not (command and "--url" in flags), f"main: {flags['--url']} would win over the command {command[0]}"
 
     if not up(flags["--probe"]):
         offline(flags["--app"], flags["--name"])

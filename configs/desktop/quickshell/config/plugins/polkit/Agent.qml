@@ -23,10 +23,13 @@ Item {
     target: root.flow
 
     function onIsResponseRequiredChanged() {
+      console.assert(root.flow !== null, "onIsResponseRequiredChanged: a prompt without its request")
       Qt.callLater(root.focusInput)
     }
 
     function onFailedChanged() {
+      console.assert(root.flow !== null, "onFailedChanged: a failure without its request")
+      console.assert(!root.flow.failed || !root.flow.isSuccessful, "onFailedChanged: a failed request counts as passed")
       if (root.flow.failed) authShake.play()
     }
   }
@@ -39,8 +42,11 @@ Item {
 
   // the field while pam wants a response, else the key catcher, so Esc still cancels during a touch
   function focusInput() {
+    console.assert(!root.responseRequired || root.opened, "focusInput: pam waits on a prompt nobody sees")
+    console.assert(!root.responseRequired || !root.flow.isCancelled, "focusInput: a cancelled request takes the keyboard")
     if (root.responseRequired) {
       password.text = ""
+      console.assert(password.text === "", "focusInput: an earlier answer is still in the field", password.text.length)
       password.forceActiveFocus()
     } else {
       panel.focusKeys()
@@ -49,8 +55,12 @@ Item {
 
   function submit() {
     if (!root.flow || !root.flow.isResponseRequired) return
+    console.assert(root.opened, "submit: an answer to a prompt nobody sees")
+    console.assert(!root.flow.isCompleted, "submit: an answer to a finished request")
+    console.assert(password.password === !root.flow.responseVisible, "submit: a secret answer is typed in clear")
     root.flow.submit(password.text)
     password.text = ""
+    console.assert(password.text === "", "submit: the secret stays in the field", password.text.length)
   }
 
   function cancel() {

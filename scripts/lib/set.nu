@@ -11,15 +11,19 @@ use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply]
 use run.nu [link-run unlink-run system-part pending-exit pending-add root-prompt-accepted entry-declined]
 use modules.nu [modules-discover]
 use usage.nu [die]
+use std/assert
 
 # --json marks fixed what dot set refuses here: options in root's file, the enable of a module the machine leaves off.
 export def options-list [mod: any, json: bool]: nothing -> any {
     let ctx = pipeline-load $REPO user --only (if $mod == null { null } else { [$mod] })
     let mods = $ctx.modules | where {|m| $mod == null or $m.id == $mod }
+    assert ($mod == null or ($mods | length) == 1) $"options-list: ($mods | length) modules named ($mod)"
 
     if $json {
         let writable = file-writable $ctx.platform.options_file
         let by_root = root-settable $ctx.platform.options_file
+        assert (not ($writable and $by_root)) $"options-list: ($ctx.platform.options_file) is both mine and root's"
+
         let layers = [{name: platform, values: $ctx.platform.options}] ++ (if $ctx.profile == null { [] } else {
             [{name: profile, values: $ctx.profile.options}]
         })
@@ -87,6 +91,7 @@ export def option-target-check [target: string]: nothing -> any {
     let m = $modules | where id == $id | get --optional 0
 
     if $m == null { die --misuse $"no module ($id); dot plan --modules lists them" }
+    assert ($parts != null) $"option-target-check: ($id) is a module and was not listed as one"
 
     let spec = options-schema $m | get --optional $parts.key
     if $spec == null { die --misuse $"($id) has no option ($parts.key); dot set ($id) lists them" }
@@ -95,9 +100,11 @@ export def option-target-check [target: string]: nothing -> any {
 
 # Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
 export def option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
+    assert (not $default or $value == null) $"option-write: ($mod).($key) reset and set to ($value | to nuon) at once"
     # the module's own detect is all a store reads; every module stays in the context, the rest undetected
     let ctx = pipeline-load $REPO user --only [$mod]
     let m = module-get $ctx $mod
+    assert ($m.id == $mod) $"option-write: ($m.id) loaded for ($mod)"
     let file = if $machine { $ctx.platform.options_file } else { $ctx.profile.options_file }
     let below = if $machine { $m.selected } else { enable-machine $ctx $m }
     let spec = option-store-check $m $key $value $default $below {name: (if $machine { "platform" } else { "profile" }), file: $file}
@@ -116,12 +123,17 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
 
     let after = pipeline-load $REPO user --only [$mod]
     let resolved = module-get $after $mod
+    let layer = if $machine { $after.platform } else { $after.profile }
+    let stored = $layer.options | get --optional $mod | get --optional $key
+    assert ($stored == $value) $"option-write: ($mod).($key) reads back as ($stored | to nuon), not ($value | to nuon)"
+
     # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it, a
     # theme-only one too, since link-run themes the modules it is named
     let readers = $after.modules
         | where {|r| $mod in ($r.meta.deps ++ ($r.meta.reads? | default [])) and ("link" in $r.verbs or "theme" in $r.verbs) and $r.cfg.enable }
         | get id
 
+    assert ($mod not-in $readers) $"option-write: ($mod) reads its own options through cfg.deps"
     {
         module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine
         # root's set ran the module's system part in the same entry
@@ -131,6 +143,8 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
 
 # Applies a stored option as its spec's apply says: live through the apply verb, else a relink (enable false unlinks).
 export def option-apply [target: string, set: record]: nothing -> nothing {
+    assert ($set.spec.apply in [live relink relogin reboot]) $"option-apply: ($target) is applied by '($set.spec.apply)'"
+    assert ($target | str starts-with $"($set.module.id).") $"option-apply: ($target) is no option of ($set.module.id)"
     mut results = []
 
     match $set.spec.apply {
@@ -169,26 +183,32 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
 
 # A module's enable below the profile: what the platform's groups select, unless its options turn it off.
 def enable-machine [ctx: record, m: record]: nothing -> bool {
-    $ctx.platform.options | get --optional $m.id | get --optional $OPTION_ENABLE | default $m.selected
+    let enabled = $ctx.platform.options | get --optional $m.id | get --optional $OPTION_ENABLE | default $m.selected
+    assert (($enabled | describe) == "bool") $"enable-machine: ($m.id) is enabled '($enabled)'"
+    $enabled
 }
 
 # What dot set writes itself: a file in the checkout or the profile, never root's under /etc.
 def file-writable [file: any]: nothing -> bool {
+    assert ($file == null or ($file | str starts-with "/")) $"file-writable: ($file) depends on the working directory"
     $file != null and not ($file | str starts-with "/etc/")
 }
 
 # Root's own file an admin sets through root's set entry; never under DOT_SYSTEM=skip, so an agent stays out of root.
 def root-settable [file: any]: nothing -> bool {
+    assert (not (file-writable $ROOT_OPTIONS_DIR)) $"root-settable: ($ROOT_OPTIONS_DIR) would be written without root"
     $file != null and ($file | str starts-with $ROOT_OPTIONS_DIR) and (root-store-allowed) and (admin) and (root-runner) != null
 }
 
 # Whether this run may enter root to store a value: unset outside dot set, where DOT_SYSTEM alone decides.
 def root-store-allowed []: nothing -> bool {
+    assert ($env.DOT_SET_ROOT_STORE? in [null "" yes no]) $"root-store-allowed: DOT_SET_ROOT_STORE is '($env.DOT_SET_ROOT_STORE?)'"
     match ($env.DOT_SET_ROOT_STORE? | default "") { "yes" => true, "no" => false, _ => ($env.DOT_SYSTEM? != "skip") }
 }
 
 # Why file, root's, is not settable from this process.
 def root-unsettable [file: any]: nothing -> string {
+    assert (not (file-writable $file)) $"root-unsettable: ($file) needs no root"
     let where = $"this machine's settings are root's \(($file | default $ROOT_OPTIONS_DIR)\)"
     if $file == null or not ($file | str starts-with $ROOT_OPTIONS_DIR) { return $"($where), not settable from here" }
     if not (root-store-allowed) { return $"($where) and DOT_SYSTEM=skip keeps this run out of root" }
@@ -200,6 +220,9 @@ def root-unsettable [file: any]: nothing -> string {
 # Stores target through root's copy (system-apply.nu set), behind sudo or pkexec's prompt.
 def root-set [target: string, value: any, default: bool]: nothing -> nothing {
     let runner = root-runner
+    assert ($runner != null) $"root-set: no way to root for ($target), root-settable let it through"
+    assert ($target != "") "root-set: no target to store"
+    assert (not $default or $value == null) $"root-set: ($target) reset and set to ($value | to nuon) at once"
     let declined = $"($target): not stored, the ($runner) prompt was dismissed or refused"
     if not (root-prompt-accepted $runner) { error make {msg: $declined} }
     let argv = [($SYSTEM_REPO | path join $ENTRY) set $target] ++ (flag default $default)
@@ -224,6 +247,7 @@ export def platform-list [json: bool]: nothing -> any {
     let rows = platform-rows $REPO $platform | each {|r|
         $r | merge {fixed: ($r.fixed or not ($writable or $by_root)), root: (not $r.fixed and $by_root), scope: machine}
     }
+    assert ($rows | all { not ($in.fixed and $in.root) }) $"platform-list: a key both fixed and set through root in ($platform.file)"
 
     if not $json { return ($rows | select key value source) }
     let label = if $platform.file == null { $PLATFORM_TARGET } else { $platform.file | path parse | get stem }
@@ -232,6 +256,7 @@ export def platform-list [json: bool]: nothing -> any {
 
 # Stores value (null: unset) at the platform key cell, validated like the whole file, only the key's lines rewritten.
 export def platform-write [cell: list<string>, value: any]: nothing -> record {
+    assert ($cell | is-not-empty) "platform-write: no key to store at"
     let target = $cell | prepend $PLATFORM_TARGET | str join "."
     let file = (platform-load $REPO).file
     let writable = file-writable $file
@@ -244,11 +269,14 @@ export def platform-write [cell: list<string>, value: any]: nothing -> record {
     }
 
     let row = platform-rows $REPO (platform-load $REPO) | where key == ($cell | str join ".") | first
+    assert (($row.source == "default") == ($value == null)) $"platform-write: ($target) is ($row.source)'s after storing ($value | to nuon)"
     {spec: $update.spec, value: $row.value, source: $row.source, changed: ($update.updated != $update.text)}
 }
 
 # A stored platform key's apply: an apply key pends until dot apply, a packages key until dot apply --packages.
 export def --env platform-apply [target: string, set: record]: nothing -> nothing {
+    assert ($target | str starts-with $"($PLATFORM_TARGET).") $"platform-apply: ($target) is no platform key"
+    assert ($set.spec.apply in [live apply packages]) $"platform-apply: ($target) is applied by '($set.spec.apply)'"
     if $set.changed {
         match $set.spec.apply {
             "apply" => {

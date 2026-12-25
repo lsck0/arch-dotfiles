@@ -3,8 +3,10 @@ local wal = require("wal_colors")
 local style = require("style")
 
 local function faded(color)
+    assert(color:match("^rgb%(%x%x%x%x%x%x%)$"), "windows: " .. color .. " would stay opaque")
     return (color:gsub("rgb%((%x+)%)", "rgba(%1aa)"))
 end
+assert(type(platform.look.blur_menus) == "boolean", "windows: platform.lua says nothing about blurred menus")
 
 -- the shell's focus colours from style.lua, wal's slots before the first theme writes it: the focused window in accent
 -- to accent2, a locked group in accent2 alone, so a locked group reads apart from an open one

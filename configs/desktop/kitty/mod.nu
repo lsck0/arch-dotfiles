@@ -1,4 +1,5 @@
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/palette.nu [opacity-boost opacity-dim-text opacity-shell]
 use ../../core/wallust/scripts/font.nu [font-load]
 
@@ -12,16 +13,22 @@ const GLASS = path self ../../../scripts/toggles/toggle-glass.nu
 export def link [cfg: record] {
     let dir = xdg config kitty
     let ghostty = $cfg.deps."desktop/ghostty"
-    [
-        (file-render config/kitty.conf ($dir | path join kitty.conf) {
-            CACHE: (xdg cache), STATE: (xdg state), WINDOW_COLUMNS: $ghostty.window_columns, WINDOW_ROWS: $ghostty.window_rows
-        })
-    ]
+    let main = file-render config/kitty.conf ($dir | path join kitty.conf) {
+        CACHE: (xdg cache), STATE: (xdg state), WINDOW_COLUMNS: $ghostty.window_columns, WINDOW_ROWS: $ghostty.window_rows
+    }
+
+    assert ($main.content !~ '@[A-Z_]+@') "kitty: a placeholder of kitty.conf no value fills"
+    # a reload over SIGUSR1 keeps the old opacity without it
+    assert ($main.content =~ '(?m)^dynamic_background_opacity yes$') "kitty: a theme switch would not reach the opacity"
+    [$main]
 }
 
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
     let opacity = opacity-shell (opacity-boost $cfg)
+    let included = open --raw config/kitty.conf | parse --regex '(?m)^include (?<file>dotfiles-\S+)$' | get file | sort
+    assert equal $included [dotfiles-font.conf dotfiles-style.conf] "kitty: kitty.conf includes other files than theme writes"
+    assert ($opacity > 0.0 and $opacity <= 1.0) $"kitty: a background opacity of ($opacity)"
     let dim = opacity-dim-text $DIM_OPACITY_MIN | if $in == null { "" } else { $"dim_opacity ($in)\n" }
 
     [

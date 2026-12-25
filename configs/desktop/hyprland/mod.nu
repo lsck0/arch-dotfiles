@@ -1,6 +1,7 @@
 # hyprland's lua config, plus platform.lua generated each run from the live monitors and keyboard
 
 use module.nu *
+use std/assert
 use ../../core/wallust/scripts/palette.nu [
     ACCENT_RATIO ACCENT_SATURATION_MIN ACCENT_VALUE_MIN RADIUS_PX BORDER_PX OPACITY_WINDOW SHADE_CHROME SHADE_CURRENT
     SHADE_HOVER accent-app accent2-from is-light palette-rgb readable-on shade rgb-to-hex vivify
@@ -388,6 +389,7 @@ const DESKTOP_DIRS = [/var/lib/flatpak/exports/share/applications /usr/local/sha
 
 # A Hyprland instance dir whose lock names a running pid; a dead one keeps its dir and socket file behind.
 def instance-alive [dir: path]: nothing -> bool {
+    assert ($dir != (xdg runtime hypr)) "hyprland: a blank signature names the dir of all instances"
     let pid = try { open --raw ($dir | path join hyprland.lock) | lines | first | str trim } catch { "" }
     $pid != "" and (["/proc" $pid] | path join | path exists) and ($dir | path join .socket.sock | path exists)
 }
@@ -405,6 +407,7 @@ export def --env hyprland-live []: nothing -> bool {
     let display = try { open --raw ($live | path join hyprland.lock) | lines | get 1 | str trim } catch { "" }
 
     $env.HYPRLAND_INSTANCE_SIGNATURE = $live | path basename
+    assert equal ($hypr | path join $env.HYPRLAND_INSTANCE_SIGNATURE) $live "hyprland: hyprctl would look for another instance"
     if $display != "" { $env.WAYLAND_DISPLAY = $display }
 
     true
@@ -422,11 +425,16 @@ def mode-best [modes: list<string>]: nothing -> string {
     let fluid = $parsed | where hz >= $REFRESH_FLUID_HZ
     let best = if ($fluid | is-empty) { $parsed } else { $fluid } | sort-by --reverse {|m| [($m.w * $m.h) $m.hz] } | first
 
-    if $best == null { "preferred" } else { $"($best.w)x($best.h)@($best.hz | math round)" }
+    let mode = if $best == null { "preferred" } else { $"($best.w)x($best.h)@($best.hz | math round)" }
+    assert ($mode =~ '^(preferred|\d+x\d+@\d+)$') $"mode-best: hyprland reads no mode in ($mode)"
+    assert ($best == null or ($parsed | any { $in == $best })) $"mode-best: ($mode) is no mode of the output"
+    $mode
 }
 
 def scale-for [output: record, width: int]: nothing -> float {
     if $output.physicalWidth <= 0 { return 1.0 }
+    assert equal ($SCALES | sort) $SCALES $"scale-for: a tie goes to the smaller scale, the first in ($SCALES)"
+    assert ($SCALES.0 >= 1.0) $"scale-for: ($SCALES.0) makes a pixel smaller than itself"
 
     let target = if $env.FORM_FACTOR == laptop { $TARGET_DPI.laptop } else { $TARGET_DPI.desktop }
     let wanted = $width / ($output.physicalWidth / $MM_PER_INCH) / $target
@@ -434,7 +442,8 @@ def scale-for [output: record, width: int]: nothing -> float {
 }
 
 def monitors-detect []: nothing -> list<record> {
-    outputs-live | reduce --fold {x: 0, rows: []} {|o, acc|
+    let live = outputs-live
+    let rows = $live | reduce --fold {x: 0, rows: []} {|o, acc|
         let mode = mode-best $o.availableModes
         let width = if $mode == "preferred" { $o.width? | default $WIDTH_FALLBACK_PX } else { $mode | split row x | first | into int }
         let scale = scale-for $o $width
@@ -444,6 +453,10 @@ def monitors-detect []: nothing -> list<record> {
             rows: ($acc.rows | append {output: $o.name, mode: $mode, position: $"($acc.x)x0", scale: $scale})
         }
     } | get rows
+
+    assert equal $rows.output? ($live | get --optional name) "monitors-detect: an output got no row"
+    assert equal ($rows.position? | default [] | uniq | length) ($rows | length) $"monitors-detect: two outputs in one place: ($rows | to nuon)"
+    $rows
 }
 
 def workspaces-split [outputs: list<string>, main: any]: nothing -> record {
@@ -451,16 +464,23 @@ def workspaces-split [outputs: list<string>, main: any]: nothing -> record {
 
     let others = $outputs | where $it != $main
     let on_main = $WORKSPACE_COUNT / ($outputs | length) | math ceil
+    assert ($on_main < $WORKSPACE_COUNT) $"workspaces-split: nothing left for ($others)"
     let per_other = ($WORKSPACE_COUNT - $on_main) / ($others | length) | math ceil
+    assert ($per_other > 0) $"workspaces-split: ($others) get ($per_other) workspaces each"
 
-    1..$WORKSPACE_COUNT | each {|ws|
+    let split = 1..$WORKSPACE_COUNT | each {|ws|
         let output = if $ws <= $on_main { $main } else { $others | get (($ws - $on_main - 1) // $per_other) }
         {ws: ($ws | into string), output: $output}
     } | reduce --fold {} {|w, acc| $acc | insert $w.ws $w.output }
+
+    assert equal ($split | columns | length) $WORKSPACE_COUNT $"workspaces-split: a workspace without an output: ($split | to nuon)"
+    assert ($split | values | all { $in == $main or $in in $outputs }) $"workspaces-split: an unknown output: ($split | to nuon)"
+    $split
 }
 
 # the layout core/locale set through localectl: that module owns it, the compositor only follows
 def keyboard-read []: nothing -> record {
+    assert ($KEYBOARD_CONF in $meta.inputs) $"hyprland: a new layout in ($KEYBOARD_CONF) would not re-plan the module"
     let conf = if ($KEYBOARD_CONF | path exists) { open --raw $KEYBOARD_CONF } else { "" }
     let field = {|xkb| $conf | parse --regex ('"' + $xkb + '"\s+"(?<v>[^"]*)"') | get --optional 0.v }
 
@@ -472,7 +492,10 @@ def keyboard-read []: nothing -> record {
 }
 
 def lua-from [value: any]: nothing -> string {
-    match ($value | describe | split row "<" | first) {
+    let type = $value | describe | split row "<" | first
+    # a duration or a filesize would print with its unit, which lua reads as a syntax error
+    assert ($type in [nothing string record list table bool int float]) $"lua-from: ($type) has no lua form: ($value)"
+    match $type {
         "nothing" => "nil"
         "string" => ($value | to json)
         "record" => $"{ ($value | items {|k, v| $'[($k | to json)] = (lua-from $v)' } | str join ', ') }"
@@ -485,11 +508,16 @@ def lua-from [value: any]: nothing -> string {
 export def detect [cfg: record]: nothing -> record {
     let monitors = monitors-detect
     if ($monitors | is-empty) { return {} }
-    {monitors: $monitors, main_monitor: (monitors-main $monitors)}
+    let main = monitors-main $monitors
+    assert ($main in $monitors.output) $"hyprland: the main monitor ($main) is none of ($monitors.output)"
+    {monitors: $monitors, main_monitor: $main}
 }
 
 # A default app's desktop entry and short name: the first installed, as xdg-open walks the list; none, no bind.
 def app-default [entries: list<string>]: nothing -> any {
+    assert ($DESKTOP_DIRS | all { $in in $meta.inputs }) $"hyprland: an app installed into one of ($DESKTOP_DIRS) would get no key"
+    assert ("~/.local/share/applications" in $meta.inputs) "hyprland: an own desktop entry would get no key"
+    assert ("~/.local/share/flatpak/exports/share/applications" in $meta.inputs) "hyprland: a user's flatpak would get no key"
     let dirs = [(xdg data applications) (xdg data flatpak exports share applications) ...$DESKTOP_DIRS]
     let id = $entries | where {|e| $dirs | any {|d| $d | path join $e | path exists } } | get --optional 0
     if $id == null { return null }
@@ -499,6 +527,11 @@ def app-default [entries: list<string>]: nothing -> any {
 
 # Set monitors, else detected, drive main pick, workspace split and X11 scale, so a tty apply renders the session's.
 def platform-lua [cfg: record]: nothing -> string {
+    assert equal ($VRR_MODES | columns) $options.vrr.choices "hyprland: a vrr choice without a mode"
+    assert ("default" in $options.accel_profile.choices) "hyprland: libinput's own profile would be passed by the name default"
+    assert ($FOLLOW_MOUSE.on != $FOLLOW_MOUSE.off) "hyprland: focus_follows_mouse changes nothing"
+    let keys_lua = open --raw config/hyprland_keybindings.lua
+    assert ($keys_lua | str contains $"local WORKSPACE_COUNT = ($WORKSPACE_COUNT)\n") "hyprland: other workspaces on the keys than on the outputs"
     let backlight = glob /sys/class/leds/*kbd_backlight* | path basename | get --optional 0
     let monitors = $cfg.monitors | default []
     let main = $cfg.main_monitor | default (monitors-main $monitors)
@@ -534,7 +567,19 @@ def platform-lua [cfg: record]: nothing -> string {
         kbd_backlight: $backlight
     }
 
+    let missing = lua-reads platform | where $it not-in ($facts | columns)
+    assert equal $missing [] "hyprland: the lua config reads facts platform.lua lacks"
+    assert (($facts.xwayland_scale | into int) >= 1) $"hyprland: GDK_SCALE=($facts.xwayland_scale)"
+    assert ($facts.cursor.size > 0) $"hyprland: a cursor of ($facts.cursor.size) px"
     $"return (lua-from $facts)\n"
+}
+
+# The keys the lua config takes from one of the generated records.
+def lua-reads [record: string]: nothing -> list<string> {
+    let reads = glob config/*.lua | each { open --raw $in | parse --regex ('\b' + $record + '\.(?<key>\w+)') | get key } | flatten | uniq
+    assert ($reads | is-not-empty) $"lua-reads: no config file reads ($record)"
+    # the comments name the file itself
+    $reads | where $it != lua
 }
 
 # Tab strip and title bars: the theme's background, the focused tab one shade off, text raised to TEXT_RATIO on each.
@@ -547,12 +592,16 @@ def bar-colors []: nothing -> record {
     # the shell's focus colours (Commons/Palette.js conditionPalette): the focused window's border, a locked group's
     let accent = $p.c4 | vivify $ACCENT_SATURATION_MIN $ACCENT_VALUE_MIN | readable-on $p.bg --ratio $ACCENT_RATIO
 
-    {
+    let colors = {
         accent: (do $hex $accent), accent2: (do $hex (accent2-from $p $accent $p.bg))
         bar_bg: (do $hex $p.bg), bar_text: (do $hex ($p.fg | readable-on $p.bg))
         tab_active_bg: (do $hex $active), tab_active_text: (do $hex ($p.fg | readable-on $active))
         blur_brightness: (if ($p.bg | is-light) { $BLUR_BRIGHTNESS.light } else { $BLUR_BRIGHTNESS.dark })
     }
+    let unread = $colors | reject blur_brightness | values | where $it !~ '^rgb\([0-9a-fA-F]{6}\)$'
+    assert equal $unread [] "bar-colors: hyprland_windows.lua fades no other form"
+    assert ($BLUR_BRIGHTNESS.dark < $BLUR_BRIGHTNESS.light) "bar-colors: the backdrop is dimmed under dark text"
+    $colors
 }
 
 # hyprlock, the fallback locker, in the bar's colours: text raised on its field, the accent on the background
@@ -565,20 +614,31 @@ def hyprlock-values []: nothing -> record {
     let accent = $p.c4 | accent-app | readable-on $p.bg --ratio $ACCENT_RATIO
     let hex = {|c| $c | rgb-to-hex | $"rgb\(($in)\)" }
 
-    {
+    let values = {
         BACKGROUND: (do $hex $p.bg), SURFACE: (do $hex $surface), FOREGROUND: (do $hex ($p.fg | readable-on $surface))
         ACCENT: (do $hex $accent), CHECK: (do $hex $accent), URGENT: (do $hex ($p.c1 | readable-on $surface --ratio $ACCENT_RATIO))
         ROUNDING: $RADIUS_PX
     } | merge $font
+    let wanted = $HYPRLOCK_FALLBACK | merge $font | columns
+    assert equal ($values | columns) $wanted "hyprlock-values: themed and unthemed fill different placeholders"
+    assert ($values.FONT !~ '\n') $"hyprlock-values: ($values.FONT) breaks its line"
+    $values
 }
 
 def style-record [cfg: record]: nothing -> record {
     let font = font-load
+    assert ($OPACITY_WINDOW <= 1.0) $"style-record: a window opacity of ($OPACITY_WINDOW)"
+    assert ($font.ui_size > 0) $"style-record: tab titles in ($font.ui_size) px"
 
-    {
+    let colors = bar-colors
+    let style = {
         rounding: $RADIUS_PX, border: $cfg.border_px, opacity_window: $OPACITY_WINDOW
         font: $font.family, font_size: $font.ui_size
-    } | merge (bar-colors)
+    } | merge $colors
+    # before the first theme the lua falls back to wal's slots
+    let missing = if $colors == {} { [] } else { lua-reads style | where $it not-in ($style | columns) }
+    assert equal $missing [] "hyprland: the lua config reads styles style.lua lacks"
+    $style
 }
 
 # hypridle.conf: no idle_suspend drops the suspend listeners, no idle_dim_monitors leaves DDC/CI monitors undimmed.
@@ -590,15 +650,33 @@ def hypridle-conf [cfg: record]: nothing -> string {
         DIM_FLAGS: (if $cfg.idle_dim_monitors { "" } else { " --no-ddc" })
     }
 
+    assert ($text !~ '@[A-Z_]+@') "hypridle-conf: a placeholder no option fills"
     if $cfg.idle_suspend { return $text }
 
-    $text | parse --regex '(?ms)(?<block>^listener \{\n.*?^\}\n\n?)' | get block
+    let kept = $text | parse --regex '(?ms)(?<block>^listener \{\n.*?^\}\n\n?)' | get block
         | where $it =~ 'on-timeout = systemctl suspend' | reduce --fold $text {|block, acc| $acc | str replace $block "" }
         | str trim --right | $"($in)\n"
+
+    assert ($kept !~ '(?m)^\s*on-timeout = systemctl suspend') "hypridle-conf: idle still suspends with idle_suspend off"
+    let locks = {|conf| $conf | lines | where $it =~ 'on-timeout = loginctl lock-session' | length }
+    assert ((do $locks $kept) > 0) "hypridle-conf: idle never locks"
+    assert equal (do $locks $kept) (do $locks $text) "hypridle-conf: a lock listener went with the suspend ones"
+    $kept
 }
 
 export def link [cfg: record] {
     let dir = xdg config hypr
+    let config = ls config | where type == file | get name | path basename
+    assert equal ($CONFIG_SKIP | where $it not-in $config) [] "hyprland: a renamed file, now linked beside its rendered form"
+    let entry = open --raw config/hyprland.lua
+    let unloaded = $config | where $it =~ '^hyprland_' | path parse | get stem | where {|stem| $entry !~ $'"($stem)"' }
+    assert equal $unloaded [] "hyprland: hyprland.lua loads no such module"
+    let run = $config | each { open --raw $"config/($in)" | parse --regex '~/\.config/hypr/(?<name>[\w-]+\.nu)' | get name } | flatten | uniq
+    assert equal ($run | where $it not-in $COMMANDS) [] "hyprland: the config runs a script that is not installed"
+    assert equal $options.lock_screen.default quickshell "hyprland: quickshell-lock-launch.nu falls back to the default"
+    assert (open --raw scripts/quickshell-lock-launch.nu | str contains "path join hypr locker") "hyprland: nothing reads the locker file"
+    let uwsm_env = open --raw config/uwsm/env
+    assert ($uwsm_env | str contains 'export DOTFILES="@DOTFILES@"') "hyprland: the session's commands expand an unset DOTFILES"
 
     let files = [
         (files-into $dir ...(ls config | where type == file and ($it.name | path basename) not-in $CONFIG_SKIP | get name))
@@ -611,6 +689,8 @@ export def link [cfg: record] {
         # read by toggle-shader.nu's reapply when this login has picked none
         (if $cfg.screen_shader != null { file-text ($dir | path join shader) $"($cfg.screen_shader)\n" --generated })
     ] | decls-flatten
+    let targets = $files | get --optional target | compact
+    assert equal ($targets | uniq --repeated) [] "hyprland: two files with one target"
 
     # hyprland's own reload on a write drops the shader: one reload after every changed file restores it
     let reload = then-step reload
@@ -643,15 +723,22 @@ export def link [cfg: record] {
 const MISSION_CENTER_SCHEMA = "io.missioncenter.MissionCenter"
 
 def mission-center-first-run []: nothing -> oneof<record, nothing> {
+    assert ("mission-center" in $meta.packages.pacman) "hyprland: the first-run key of an app no package here brings"
     let seen = ^gsettings get $MISSION_CENTER_SCHEMA first-time-running | complete
     # no schema until the package is installed
     if $seen.exit_code != 0 { return null }
     exec mission-center-first-run [gsettings set $MISSION_CENTER_SCHEMA first-time-running "false"] --done=(($seen.stdout | str trim) == "false")
 }
 
-export def plugins-build []: nothing -> nothing { ^$PLUGINS build }
+export def plugins-build []: nothing -> nothing {
+    assert (open --raw $PLUGINS | str contains 'def "main build"') $"hyprland: ($PLUGINS) without a verb would build and load"
+    ^$PLUGINS build
+}
 
-export def plugins-load []: nothing -> nothing { ^$PLUGINS load }
+export def plugins-load []: nothing -> nothing {
+    assert (open --raw $PLUGINS | str contains 'def "main load"') $"hyprland: ($PLUGINS) lost its verb load"
+    ^$PLUGINS load
+}
 
 export def update [cfg: record]: nothing -> nothing { if $cfg.cursor_shake { plugins-build; plugins-load } }
 
@@ -662,19 +749,25 @@ def share-picker-colors []: nothing -> any {
     let p = palette-rgb "share picker"
     if $p == null { return null }
 
-    {mode: (if ($p.bg | is-light) { "light" } else { "dark" })} | merge ({
+    let colors = {
         background: $p.bg, foreground: $p.fg, muted: $p.c8, accent: $p.c4
         lighter_background: ($p.bg | shade $SHADE_CHROME), selection: ($p.bg | shade $SHADE_CURRENT)
-    } | update cells { rgb-to-hex --prefix "#" }) | to toml
+    } | update cells { rgb-to-hex --prefix "#" }
+    assert ($colors | values | all { $in =~ '^#[0-9a-fA-F]{6}$' }) $"share-picker-colors: not #rrggbb: ($colors | to nuon)"
+    {mode: (if ($p.bg | is-light) { "light" } else { "dark" })} | merge $colors | to toml
 }
 
 # style.lua and hyprlock.conf carry the font and the bar colours, both theme inputs
 export def theme [cfg: record, wallpaper: string] {
     let picker = share-picker-colors
+    assert (not ($SHARE_PICKER_COLORS | str starts-with "/")) $"hyprland: ($SHARE_PICKER_COLORS) is not relative to the home"
+    let hyprlock = file-render config/hyprlock.conf (xdg config hypr hyprlock.conf) (hyprlock-values) --generated
+    assert ($hyprlock.content !~ '@[A-Z_]+@') "hyprland: a placeholder of hyprlock.conf no colour fills"
+
     [
         (file-text (xdg config hypr style.lua) $"return (lua-from (style-record $cfg))\n" --generated)
         # hyprlock reads it at every start, no reload
-        (file-render config/hyprlock.conf (xdg config hypr hyprlock.conf) (hyprlock-values) --generated)
+        $hyprlock
         # omarchy-share-picker reads ~/.local/state literally, whatever XDG_STATE_HOME says
         (if $picker != null { file-text ($nu.home-dir | path join $SHARE_PICKER_COLORS) $picker --generated })
         (step reload)

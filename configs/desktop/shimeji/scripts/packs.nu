@@ -2,6 +2,7 @@
 # run at hyprland login: importing a pack starts the overlay, which only a running session can show
 
 use ../../../../scripts/lib/state.nu [file-lines xdg]
+use std/assert
 
 const MARKER = "shimeji-manual-link.done"
 const SETTINGS = {BREEDING: false, WINDOW_INTERACTIONS: true}
@@ -16,6 +17,11 @@ def main []: nothing -> nothing {
     # private packs live in the secrets submodule, present only on an owner checkout
     let packs = [($env.FILE_PWD | path join .. config) ($env.FILE_PWD | path join .. .. .. secrets state shimeji)]
         | each { glob ($in | path join "*.wlshm") } | flatten | where { ($in | path basename) not-in $done }
+
+    let names = $packs | each { path basename }
+    # the marker knows a pack by its name alone
+    assert equal ($names | uniq) $names $"packs: two packs of one name, one would never come in: ($names | str join ' ')"
+    assert ($names | all { $in !~ '\n' }) "packs: a name of two lines never matches the marker"
 
     # imports first: only the started overlay writes the config file the settings edit
     if ($packs | is-not-empty) {

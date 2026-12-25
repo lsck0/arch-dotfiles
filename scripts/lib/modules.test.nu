@@ -23,7 +23,9 @@ def packages-every-check [] {
     let m = {
         id: x/mod, dir: ($repo | path join mod), native: [packages]
         meta: {packages: {pacman: [base-tool], native: [], flatpak: {}, nix: []}}
-        options: {driver: {type: "string?", default: null, choices: [open legacy]}, port: {type: int, default: 1}, audio: {type: "bool?", default: null}}
+        options: {
+            driver: {type: "string?", default: null, choices: [open legacy]}, port: {type: int, default: 1}, audio: {type: "bool?", default: null}
+        }
         cfg: {enable: false, driver: legacy, port: 9, audio: null}
     }
 

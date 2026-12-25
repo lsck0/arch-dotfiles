@@ -30,7 +30,11 @@ PanelWindow {
   // shown again above a newer overlay with the key catcher focused: a card with a field takes the focus back from there
   signal restacked()
 
-  function focusKeys() { keyCatcher.forceActiveFocus() }
+  function focusKeys() {
+    console.assert(keyCatcher.enabled, "focusKeys: the key catcher takes no keys", root.name)
+    keyCatcher.forceActiveFocus()
+    console.assert(keyCatcher.focus, "focusKeys: another item keeps the focus", root.name)
+  }
 
   default property alias content: body.data
   readonly property alias card: card
@@ -59,7 +63,9 @@ PanelWindow {
     enabled: root.stacked && root.open
     function onScrimChanged() {
       if (!Overlays.scrim) return
+      console.assert(Overlays.scrim !== scrim, "onScrimChanged: a stacked overlay took the open one's place", root.name)
       root.remapping = true
+      console.assert(!root.visible, "onScrimChanged: stays mapped, so it never comes back above", root.name)
       Qt.callLater(() => { root.remapping = false; root.focusKeys(); root.restacked() })
     }
   }

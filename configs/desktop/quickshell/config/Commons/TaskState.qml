@@ -57,16 +57,23 @@ Singleton {
   property var tracked: ({})
 
   function twDate(value) {
+    console.assert(value === null || typeof value !== "object", "twDate: takes taskwarrior's text, not a date", value)
     var m = String(value || "").match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/)
     if (!m) return null
-    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))
+    const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))
+    console.assert(!isNaN(date.getTime()), "twDate: no date", value)
+    return date
   }
 
   // a bare day as dd.mm.yy (rc.dateformat), with a time as ISO: the one timed form taskwarrior reads beside d.m.y
   function cmdDate(value) {
     var d = twDate(value)
     if (!d) return ""
-    return Qt.formatDateTime(d, d.getHours() === 0 && d.getMinutes() === 0 ? "dd.MM.yy" : "yyyy-MM-ddTHH:mm")
+    const text = Qt.formatDateTime(d, d.getHours() === 0 && d.getMinutes() === 0 ? "dd.MM.yy" : "yyyy-MM-ddTHH:mm")
+    console.assert(text !== "", "cmdDate: a date without its text", value)
+    console.assert(!text.includes(" "), "cmdDate: reads as two words of a command", text)
+    console.assert(/^\d/.test(text), "cmdDate: no date taskwarrior reads", text)
+    return text
   }
 
   readonly property var editFields: ["project", "priority", "due", "scheduled", "wait", "until", "recur"]
@@ -76,6 +83,10 @@ Singleton {
   // The task as the command that would create it: what the edit line starts from.
   function commandText(task) {
     if (!task) return ""
+    console.assert(Object.keys(task.fields || {}).every(key => root.editFields.includes(key)),
+      "commandText: drops a field of", task.uuid)
+    console.assert(typeof task.desc === "string", "commandText: takes a task of buildTasks, not", task)
+    console.assert(Util.isList(task.tags), "commandText: a task without its tags", task.uuid)
     var out = [task.desc]
 
     for (let i = 0; i < root.editFields.length; i++) {
@@ -85,11 +96,15 @@ Singleton {
 
     for (let i = 0; i < task.tags.length; i++) out.push("+" + task.tags[i])
 
-    return out.join(" ")
+    const line = out.join(" ")
+    console.assert(line.startsWith(task.desc), "commandText: the description moved from the front", line)
+    return line
   }
 
   // A word of the edit line's tail: a field (its key a prefix of an editFields or editFieldsExtra key) or a +tag/-tag.
   function editToken(w) {
+    console.assert(w.length > 0, "editToken: an empty word")
+    console.assert(!/\s/.test(w), "editToken: takes one word, not", w)
     if (w.length > 1 && (w.charAt(0) === "+" || w.charAt(0) === "-")) return true
     var attr = w.match(/^([a-z]+):/)
     return !!attr && root.editFields.concat(root.editFieldsExtra).some(function (f) { return f.indexOf(attr[1]) === 0 })
@@ -102,6 +117,10 @@ Singleton {
     var floor = desc.length <= list.length && desc.every(function (w, i) { return list[i] === w }) ? desc.length : 0
     var end = list.length
     while (end > floor && root.editToken(list[end - 1])) end--
+    console.assert(end >= floor, "editArgs: the description's own words read as fields", end, floor)
+    console.assert(floor === 0 || floor === desc.length, "editArgs: part of the description counts as kept", floor)
+    console.assert(list.slice(end).every(w => root.editToken(w)),
+      "editArgs: a word of the description reads as a field", text)
     var set = {}, tags = {}, untag = []
 
     for (let i = end; i < list.length; i++) {
@@ -129,6 +148,7 @@ Singleton {
     for (let t in tags) if (task.tags.indexOf(t) < 0) args.push("+" + t)
     for (let i = 0; i < task.tags.length; i++) if (!tags[task.tags[i]]) args.push("-" + task.tags[i])
 
+    console.assert(args.every(arg => arg.length > 1), "editArgs: an empty change", args)
     return args.concat(untag)
   }
 
@@ -146,6 +166,8 @@ Singleton {
   }
 
   function dayText(d) {
+    console.assert(!!d, "dayText: no date")
+    console.assert(!isNaN(d.getTime()), "dayText: no valid date")
     var now = new Date()
     if (d.toDateString() === now.toDateString()) return Qt.formatDateTime(d, Util.timeFormat)
     return Qt.formatDateTime(d, d.getTime() - now.getTime() < 6 * root.msPerDay ? "ddd" : "MMM d")
@@ -154,7 +176,9 @@ Singleton {
   // until: the date the task expires and is deleted, shown as "until <day>"
   function untilText(value) {
     var d = twDate(value)
-    return d ? "until " + root.dayText(d) : ""
+    const text = d ? "until " + root.dayText(d) : ""
+    console.assert(text !== "until ", "untilText: no day after until", value)
+    return text
   }
 
   // when a not-yet-ready task is scheduled, with its time past today when it has one; empty once ready
@@ -162,7 +186,9 @@ Singleton {
     var d = twDate(value)
     if (!d || d.getTime() <= Date.now()) return ""
     var timed = d.toDateString() !== new Date().toDateString() && (d.getHours() !== 0 || d.getMinutes() !== 0)
-    return "@" + root.dayText(d) + (timed ? " " + Qt.formatDateTime(d, Util.timeFormat) : "")
+    const text = "@" + root.dayText(d) + (timed ? " " + Qt.formatDateTime(d, Util.timeFormat) : "")
+    console.assert(text.length > 1, "scheduledText: no day after the @", value)
+    return text
   }
 
   // timew sorts exported tags, so the description is the join key; `:day` returns intervals whole: clip at midnight
@@ -187,9 +213,12 @@ Singleton {
       for (let j = 0; j < tags.length; j++) byTag[tags[j]] = (byTag[tags[j]] || 0) + secs
     }
 
+    console.assert(closed >= 0, "buildTracked: less than nothing tracked", closed)
     root.openTags = list.length > 0 && !list[list.length - 1].end ? Array.prototype.slice.call(list[list.length - 1].tags || []) : []
     root.openStartMs = openMs
     root.closedSeconds = closed
+    console.assert(root.openStartMs === 0 || root.openStartMs >= dayStartMs,
+      "buildTracked: counts from before midnight", root.openStartMs)
 
     return byTag
   }
@@ -199,18 +228,24 @@ Singleton {
   property real closedSeconds: 0
 
   function openSeconds() {
+    console.assert(root.openStartMs === 0 || root.openStartMs > 1e12,
+      "openSeconds: seconds in the milliseconds' place", root.openStartMs)
     return root.openStartMs > 0 ? Math.max(0, (root.nowTick - root.openStartMs) / 1000) : 0
   }
 
   function trackedText(desc) {
+    console.assert(typeof desc === "string", "trackedText: takes a description, not", desc)
+    console.assert(!(root.tracked[desc] < 0), "trackedText: less than nothing tracked", desc)
     var open = root.openTags.indexOf(desc) >= 0 ? root.openSeconds() : 0
     return root.durationText((root.tracked[desc] || 0) + open)
   }
 
   function durationText(secs) {
+    console.assert(isFinite(secs), "durationText: no duration", secs)
     if (secs < 60) return ""
     var h = Math.floor(secs / 3600)
     var m = Math.floor((secs % 3600) / 60)
+    console.assert(h * 3600 + m * 60 <= secs, "durationText: rounded up", secs)
     return (h > 0 ? h + "h" : "") + m + "m"
   }
 
@@ -233,12 +268,15 @@ Singleton {
   function activeElapsedText() {
     var t = root.activeTask
     if (!t || !t.startMs) return ""
+    console.assert(t.active, "activeElapsedText: the task does not run", t.uuid)
     return root.durationText(Math.max(0, (root.nowTick - t.startMs) / 1000))
   }
 
   readonly property int trackedTotalSeconds: root.closedSeconds + root.openSeconds()
 
   function totalTrackedText() {
+    console.assert(root.trackedTotalSeconds >= root.closedSeconds,
+      "totalTrackedText: less than what is closed", root.trackedTotalSeconds)
     return root.durationText(root.trackedTotalSeconds)
   }
 
@@ -283,49 +321,73 @@ Singleton {
       return b.urgency - a.urgency
     })
 
+    console.assert(out.length <= list.length, "buildTasks: more tasks than were exported", out.length, list.length)
+    console.assert(out.every(t => !t.overdue || t.dueMs < Infinity), "buildTasks: a task is overdue without a due date")
+    console.assert(out.every((t, i) => i === 0 || !t.overdue || out[i - 1].overdue),
+      "buildTasks: an overdue task below one that is not")
     return out
   }
 
   function refresh() {
+    console.assert(exportProc.command.includes("status:pending"), "refresh: would take closed tasks for open ones")
     exportProc.run()
   }
 
   // item: {op, uuid, desc, text}; op is the task verb, except "undo"
   function run(args, item) {
+    console.assert(args.length > 0, "run: no words")
+    console.assert(args.every(arg => typeof arg === "string"), "run: a word that is no text", args)
+    console.assert(!item || typeof item.op === "string", "run: a change without its verb", args)
     root.mutateQueue.enqueue(Object.assign({ op: "", uuid: "", desc: "", text: "", retried: false }, item || {},
       { argv: root.taskArgv.concat(args) }))
+      console.assert(root.mutateQueue.running, "run: the change waits for nothing", args)
   }
 
   function words(text) {
-    return String(text || "").trim().split(/\s+/).filter(function (w) { return w.length > 0 })
+    const list = String(text || "").trim().split(/\s+/).filter(function (w) { return w.length > 0 })
+    console.assert(list.join(" ").length <= String(text || "").length, "words: longer than the text it came from", list)
+    return list
   }
 
   function add(text) {
+    console.assert(typeof text === "string", "add: takes the typed text, not", text)
     var list = root.withRecurDue(root.words(text), false)
     if (list.length === 0) return
+    console.assert(list.length >= root.words(text).length, "add: a typed word went missing", list)
     run(["add"].concat(list), { op: "add", text: text })
   }
 
   // taskwarrior refuses recur: without a due date; eod, as today's midnight would be overdue at once
   function withRecurDue(list, hasDue) {
+    console.assert(Util.isList(list), "withRecurDue: takes words, not", list)
+    console.assert(typeof hasDue === "boolean", "withRecurDue: hasDue is no boolean but", hasDue)
     var recurs = list.some(function (w) { return /^recur:\S/.test(w) })
     var due = list.some(function (w) { return /^due:\S/.test(w) })
-    return recurs && !due && !hasDue ? list.concat(["due:eod"]) : list
+    const full = recurs && !due && !hasDue ? list.concat(["due:eod"]) : list
+    console.assert(full.length <= list.length + 1, "withRecurDue: more than a due date came", full)
+    return full
   }
 
   // the edit line holds the whole task as a command (commandText): what changed is set, what was deleted is cleared
   function modify(task, text) {
+    console.assert(typeof text === "string", "modify: takes the typed text, not", text)
     if (!task || root.words(text).length === 0) return
     var list = root.editArgs(task, text)
     if (list.length === 0) return
     list = root.withRecurDue(list, task.dueRaw !== "" && list.indexOf("due:") < 0)
+    console.assert(task.uuid !== "", "modify: would change every task")
     run([task.uuid, "modify"].concat(list), { op: "modify", uuid: task.uuid, desc: task.desc, text: text })
   }
 
-  function runVerb(task, op) { run([task.uuid, op], { op: op, uuid: task.uuid, desc: task.desc }) }
+  function runVerb(task, op) {
+    console.assert(["done", "delete", "start", "stop"].includes(op), "runVerb: no verb of a task", op)
+    console.assert(!!task.uuid, "runVerb: would run on every task", op)
+    run([task.uuid, op], { op: op, uuid: task.uuid, desc: task.desc })
+  }
 
   // One task tracks at a time: timew start closes the running interval, so the task that owned it stops too.
   function stopOthers(uuid) {
+    console.assert(!!uuid, "stopOthers: no task to spare")
     for (let i = 0; i < root.tasks.length; i++) if (root.tasks[i].active && root.tasks[i].uuid !== uuid) run([root.tasks[i].uuid, "stop"])
   }
 
@@ -334,6 +396,7 @@ Singleton {
 
   function toggleActive(task) {
     if (!task) return
+    console.assert(typeof task.active === "boolean", "toggleActive: the task does not say whether it runs", task.uuid)
     if (!task.active) root.stopOthers(task.uuid)
     runVerb(task, task.active ? "stop" : "start")
   }
@@ -343,17 +406,24 @@ Singleton {
     var last = root.lastAction
     if (!last) return
     root.undoStack = root.undoStack.slice(0, -1)
+    console.assert(root.undoStack.indexOf(last) < 0, "undoLast: the change could be undone twice", last.op)
+    console.assert(["done", "delete", "start", "stop"].includes(last.op), "undoLast: nothing undoes", last.op)
     if (last.op === "stop") root.stopOthers(last.uuid)
     var args = last.op === "start" ? [last.uuid, "stop"]
       : last.op === "stop" ? [last.uuid, "start"]
       : [last.uuid, "modify", "status:pending"]
+    console.assert(args[0] === last.uuid, "undoLast: would undo on another task", args)
     run(args, { op: "undo", uuid: last.uuid, desc: last.desc, undone: last })
   }
 
   function mutateFinish(item, exitCode, stderr) {
+    console.assert(!!item, "mutateFinish: no change")
+    console.assert(typeof exitCode === "number", "mutateFinish: no exit code but", exitCode)
     if (exitCode !== 0) {
       root.actionError = String(stderr || "").trim().split("\n")[0] || "task exited " + exitCode
+      console.assert(root.actionError !== "", "mutateFinish: a failure without a reason", item.op)
       if (item.op === "add" || item.op === "modify") root.inputFailed(item.op, item.uuid, item.text)
+      console.assert(item.op !== "undo" || !!item.undone, "mutateFinish: an undo that does not say of what")
       if (item.op === "undo") root.undoStack = root.undoStack.concat([item.undone]).slice(-root.undoCountMax)
       return
     }
@@ -361,11 +431,14 @@ Singleton {
     root.actionError = ""
     if (["done", "delete", "start", "stop"].indexOf(item.op) >= 0)
       root.undoStack = root.undoStack.concat([{ uuid: item.uuid, desc: item.desc, op: item.op }]).slice(-root.undoCountMax)
+      console.assert(root.undoStack.length <= root.undoCountMax,
+        "mutateFinish: the undo stack outgrew its limit", root.undoStack.length)
   }
 
   onPanelOpenChanged: if (!panelOpen) root.actionError = ""
 
   function checkDue() {
+    console.assert(Util.isPlainObject(root.notified), "checkDue: what was said is no object", root.notified)
     if (!root.notifiedReady || !root.loaded) return
     var now = Date.now()
     var next = ({})
@@ -381,6 +454,8 @@ Singleton {
       fresh.push(t)
     }
 
+    console.assert(fresh.length <= root.tasks.length, "checkDue: more tasks due than there are", fresh.length)
+    console.assert(Object.keys(next).length >= fresh.length, "checkDue: a due task would be told again", fresh.length)
     var changed = fresh.length > 0 || Object.keys(next).length !== Object.keys(root.notified).length
     root.notified = next
     if (changed) notifiedFile.setText(JSON.stringify(next) + "\n")
@@ -424,8 +499,10 @@ Singleton {
 
   function mutateEnded(exitCode) {
     var item = root.mutateItem
+    console.assert(!!item, "mutateEnded: a change ended that never began", exitCode)
 
     if (exitCode !== 0 && !item.retried && /database is locked/.test(String(mutateProc.errText || ""))) {
+      console.assert(!lockRetry.running, "mutateEnded: a second retry is due", item.op)
       item.retried = true
       lockRetry.start()
       return
@@ -434,6 +511,8 @@ Singleton {
     root.mutateFinish(item, exitCode, mutateProc.errText)
     timewProc.refresh()
     root.mutateQueue.done()
+    console.assert(root.mutateItem !== item || !root.mutateQueue.running,
+      "mutateEnded: the queue runs on without its next change")
     if (!root.mutateQueue.running) root.refresh()
   }
 

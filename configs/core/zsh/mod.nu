@@ -1,5 +1,6 @@
 use module.nu *
 use scripts/shell-path.nu [shell-path-lines]
+use std/assert
 
 export const meta = {
     packages: {pacman: [fzf-tab-git oh-my-zsh-git zsh zsh-autosuggestions zsh-completions zsh-syntax-highlighting]}
@@ -18,6 +19,10 @@ export const options = {
 }
 
 export def link [cfg: record] {
+    let zshrc = open --raw config/zshrc
+    # a comment sign in place of it is how on_shell_start turns the line off
+    assert ($zshrc =~ '(?m)^@FASTFETCH_OFF@\[\[ .* && fastfetch$') "zsh: the switch no longer covers the whole fetch line"
+    assert ($zshrc =~ '(?m)^@SHELL_PATH@$') "zsh: the path lines would land inside another"
     [
         (file-render config/zshrc (xdg config zsh .zshrc) {
             HISTORY_SIZE: $cfg.history_size

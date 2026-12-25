@@ -90,8 +90,16 @@ Item {
 
       var mn = root.valueRange.mn, mx = root.valueRange.mx
       var stepX = n > 1 ? w / (n - 1) : 0
-      function px(i) { return n > 1 ? i * stepX : w }
-      function py(val) { return h - ((val - mn) / (mx - mn)) * h }
+      function px(i) {
+        console.assert(i < n, "px: a point past the last", i)
+        console.assert(stepX >= 0, "px: the line runs backwards", stepX)
+        return n > 1 ? i * stepX : w
+      }
+      function py(val) {
+        console.assert(mx > mn, "py: an empty range", mn, mx)
+        console.assert(val !== undefined, "py: a gap in the values")
+        return h - ((val - mn) / (mx - mn)) * h
+      }
 
       var key = c.toString() + "|" + root.fillAlpha
       if (!cv.gradCache || cv.gradH !== h || cv.gradKey !== key) {

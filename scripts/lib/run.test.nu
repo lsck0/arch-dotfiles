@@ -2,7 +2,11 @@
 # Every apply branch's exit code, FAILURES after each kind of run, when to enter root, and old root copies' argv.
 use state.nu [EXIT_PENDING EXIT_ABORTED]
 use system.nu [ENTRY]
-use run.nu [theme-ids failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined root-prompt-accepted pending-add]
+use run.nu [
+    theme-ids failures-publish failures-system log-tee-argv system-due system-due-line upgrades-due awaited-arrived
+    platform-edited stage-code stage-failures stages-due plan-due entry-enter entry-declined root-prompt-accepted
+    pending-add
+]
 use std/assert
 
 const REPO = path self ../..
@@ -27,7 +31,8 @@ def publish-cases []: nothing -> nothing {
         [name full system_ran results new wants];
         ["partial keeps a passed module's system line" false false $PASSED [] [$SYSTEM_LINE $OTHER_LINE]]
         ["partial with the system layer clears the module" false true $PASSED [] [$OTHER_LINE]]
-        ["partial adds a new failure" false false [{id: c/new, ok: false, pending: null}] ["c/new link/step: new"] [...$earlier "c/new link/step: new"]]
+        ["partial adds a new failure" false false [{id: c/new, ok: false, pending: null}] ["c/new link/step: new"]
+            [...$earlier "c/new link/step: new"]]
         ["full user-only keeps only system lines" true false $PASSED [] [$SYSTEM_LINE]]
         ["full clean run removes the file" true true $PASSED [] null]
     ]
@@ -96,7 +101,8 @@ def due-cases []: nothing -> nothing {
         ["a list that is not empty" $settled ($facts | update waiting [a/mod.key b/mod]) ["waiting: a/mod.key b/mod"]]
         ["a long list" $settled ($facts | update waiting (1..7 | into string)) ["waiting: 1 2 3 4 5 +2 more"]]
         ["a fact that holds" $settled ($facts | update differs true) ["differs"]]
-        ["a text, as of an entry cut short after its unpack" $settled ($facts | update entry (stages-due null)) ["entry: left no report, it did not finish"]]
+        ["a text, as of an entry cut short after its unpack" $settled ($facts | update entry (stages-due null))
+            ["entry: left no report, it did not finish"]]
     ]
 
     for c in $cases {
@@ -111,8 +117,11 @@ def due-cases []: nothing -> nothing {
         ["packages the mirror's next build brings" (do $row packages note "not on the mirror yet: f") [] []]
         ["packages root installs" (do $row packages todo "dot apply --packages pending: g") [] ["packages: dot apply --packages pending: g"]]
         ["a module waiting on the mirror alone" (do $row pending note "fonts/fonts: packages missing: f") [fonts/fonts] []]
-        ["a module waiting on packages root installs" (do $row pending note "a/mod: packages missing: g") [fonts/fonts] ["pending: a/mod: packages missing: g"]]
-        ["one of two waiting on the mirror" ((do $row pending note "fonts/fonts: packages missing: f") | append {level: note, check: pending, text: "a/mod: waits on b (failed)"}) [fonts/fonts] ["pending: a/mod: waits on b (failed)"]]
+        ["a module waiting on packages root installs" (do $row pending note "a/mod: packages missing: g") [fonts/fonts]
+            ["pending: a/mod: packages missing: g"]]
+        ["one of two waiting on the mirror"
+            ((do $row pending note "fonts/fonts: packages missing: f") | append {level: note, check: pending, text: "a/mod: waits on b (failed)"})
+            [fonts/fonts] ["pending: a/mod: waits on b (failed)"]]
     ]
 
     for c in $awaiting {
@@ -234,8 +243,15 @@ def plan-cases []: nothing -> nothing {
 
     ^chmod 700 $closed
     rm --recursive --force $dir
-    assert equal $got ["b/broken: mod.nu does not parse" "a/mod: update /etc/changed" "a/mod: drift /etc/edited" "a/mod: exec missing" "a/mod: exec rekeyed" "a/mod: disable old.service"] $"plan: ($got | to nuon)"
-    assert equal $shown ["s/mod: disable declared.service" "s/mod: update /etc/s/changed" "s/mod: drift /etc/s/edited"] $"plan, secreted: ($shown | to nuon)"
+    let wants = [
+        "b/broken: mod.nu does not parse" "a/mod: update /etc/changed" "a/mod: drift /etc/edited" "a/mod: exec missing"
+        "a/mod: exec rekeyed" "a/mod: disable old.service"
+    ]
+
+    assert equal $got $wants $"plan: ($got | to nuon)"
+    assert equal $shown ["s/mod: disable declared.service" "s/mod: update /etc/s/changed" "s/mod: drift /etc/s/edited"] (
+        $"plan, secreted: ($shown | to nuon)"
+    )
     assert equal ($plain | length) 6 $"plan, not secreted: ($plain | to nuon)"
 }
 
@@ -341,7 +357,7 @@ def declined-cases []: nothing -> nothing {
 [ "$1" = --validate ] && exit ($c.code)
 exit 99
 " | save --force $sudo
-        chmod +x $sudo
+        ^chmod +x $sudo
         let got = with-env {PATH: ($env.PATH | prepend $dir)} { root-prompt-accepted sudo }
         assert equal $got $c.wants $"sudo prompt ($c.name)"
     }
@@ -359,13 +375,17 @@ def stage-cases []: nothing -> nothing {
 
     assert equal (stage-code $reported install) $EXIT_PENDING "stage: install's own code"
     assert equal (stage-code $reported config) 1 "stage: config's own code"
-    assert equal (stage-failures $reported config sudo) ["a/mod system/step: broke" "system layer ledger: disabling dropped units: x"] "stage: root's lines, the layer named"
+    assert equal (stage-failures $reported config sudo) ["a/mod system/step: broke" "system layer ledger: disabling dropped units: x"] (
+        "stage: root's lines, the layer named"
+    )
     let aborted = {code: $EXIT_ABORTED, run: "20261115T204044-abcd", stages: [{stage: install, code: $EXIT_ABORTED, failures: ["pacman: x"]}]}
     assert equal (stage-code $aborted config) null "stage: a step the entry never reached has no code"
     let silent = {code: 1, run: null, stages: []}
     assert equal (stage-code $silent config) 1 "stage: no report, the entry's code"
     let line = stage-failures $silent config sudo | first
-    assert (($line | str contains "exited 1, root recorded no failure") and ($line | str contains "/var/lib/dotfiles/runs")) $"stage: the silent line: ($line)"
+    assert (($line | str contains "exited 1, root recorded no failure") and ($line | str contains "/var/lib/dotfiles/runs")) (
+        $"stage: the silent line: ($line)"
+    )
     let known = stage-failures {code: 1, run: "20261115T204044-abcd", stages: [{stage: config, code: 1, failures: []}]} config sudo | first
     assert ($known | str contains "runs/20261115T204044-abcd.jsonl") $"stage: the line does not name root's run file: ($known)"
 }
@@ -374,8 +394,10 @@ def stage-cases []: nothing -> nothing {
 def due-line-cases []: nothing -> nothing {
     let cases = [
         [name due wants];
-        ["one" ["the system plan: base/ssh: update /etc/ssh/sshd_config"] "system layer: entering root for the system plan: base/ssh: update /etc/ssh/sshd_config"]
-        ["several" ["package upgrades are available" "migrations pending: 0042-x" "config: x"] "system layer: entering root for package upgrades are available, 2 more"]
+        ["one" ["the system plan: base/ssh: update /etc/ssh/sshd_config"]
+            "system layer: entering root for the system plan: base/ssh: update /etc/ssh/sshd_config"]
+        ["several" ["package upgrades are available" "migrations pending: 0042-x" "config: x"]
+            "system layer: entering root for package upgrades are available, 2 more"]
         ["a multi-line reason" ["packages: a\nb"] "system layer: entering root for packages: a"]
     ]
 
@@ -424,12 +446,15 @@ def --env run-failed [] { $env.DOT_SYSTEM_PENDING = true; [{id: t/failed, ok: fa
         [name call wants];
         ["a module held" "guarded apply --read-only { run-held | apply-finish $in }" $EXIT_PENDING]
         ["nothing held" "guarded apply --read-only { run-clean | apply-finish $in }" 0]
-        ["after --packages left something pending" "$env.DOT_SYSTEM_PENDING = true; guarded apply --read-only { run-clean | apply-finish $in }" $EXIT_PENDING]
+        ["after --packages left something pending" "$env.DOT_SYSTEM_PENDING = true; guarded apply --read-only { run-clean | apply-finish $in }"
+            $EXIT_PENDING]
         ["a failure wins over pending" "guarded apply --read-only { run-failed | apply-finish $in }" $EXIT_FAILED]
     ]
 
     for c in $cases {
-        let run = with-env {XDG_STATE_HOME: $state, FAILURES_FILE: null} { ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"($src)($c.call)" | complete }
+        let run = with-env {XDG_STATE_HOME: $state, FAILURES_FILE: null} {
+            ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"($src)($c.call)" | complete
+        }
 
         if $run.exit_code != $c.wants {
             rm --recursive --force $state

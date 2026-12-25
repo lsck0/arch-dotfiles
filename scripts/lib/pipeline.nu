@@ -1,5 +1,6 @@
 # One layer's run: load, plan (unchanged modules skipped), apply in dependency order as parallel jobs.
 
+use std/assert
 use log.nu *
 use state.nu [dir-create LIB_DIR state-dir module-records save-atomic file-lines recorded-hashes]
 use platform.nu [platform-load platform-env]
@@ -50,26 +51,37 @@ const ROW_OUTSIDE = {
     after: [], deps: [], level: 0, serial: false, lock: null, cfg: {}, options: {}, force: false, pending: null, native: true, skipped: false
     input: "", prev: [], actions: [], error: null
 }
+const LAYERS = [user system]
+const SHA256_HEX_LENGTH = 64
+# what a plan may do for a module that declares nothing any more
+const UNDECLARED_KINDS = [remove forget disable unmask unmerge undo drift unreadable]
 
 # A stderr line before a slow phase, recorded at DEBUG only so it stays out of the journal and dot log.
 export def pipeline-progress [message: string]: nothing -> nothing {
+    assert ($message != "") "pipeline-progress: a phase without a name"
+    assert ($message !~ '\n') $"pipeline-progress: more than a line: ($message)"
     let level = $env.DOT_LOG? | default INFO | str uppercase
     # DEBUG and TRACE print it through log-debug, WARN and above print nothing
-    if $level not-in [TRACE DEBUG WARN ERROR PANIC] { print -e $"($env.LOG_TAG? | default dotfiles): ($message)" }
+    if $level not-in [TRACE DEBUG WARN ERROR PANIC] { print --stderr $"($env.LOG_TAG? | default dotfiles): ($message)" }
     log-debug $message {kind: progress}
 }
 
 # Whether input equals the record, or converged {input, root} while root has not rerun it; a user can't hash root input.
 export def input-converged [input: string, recorded: string, converged: any]: nothing -> bool {
+    # an empty hash equals the record of a module that never converged
+    assert ($input != "") "input-converged: a module without an input hash"
     $input == $recorded or ($recorded != "" and $converged == {input: $input, root: $recorded})
 }
 
 def eval-env [ctx: record]: nothing -> record {
+    assert ($ctx.layer in $LAYERS) $"eval-env: no layer '($ctx.layer)'"
+    assert ($ctx.repo | str starts-with "/") $"eval-env: DOTFILES would be ($ctx.repo), which depends on the working directory"
     platform-env $ctx.platform | merge {DOT_LAYER: $ctx.layer, DOTFILES: $ctx.repo}
 }
 
 # Each selected module's detected option values; only: these and their deps.
 def detect [ctx: record, modules: table, only: any]: nothing -> record {
+    assert ($only == null or ($only | all { $in in $modules.id })) $"detect: no module among ($only | to nuon)"
     let root = if $ctx.layer == "system" { modules-root-run $modules } else { null }
 
     let wanted = if $only == null { null } else {
@@ -82,16 +94,21 @@ def detect [ctx: record, modules: table, only: any]: nothing -> record {
 
     if ($probing | is-empty) { return {} }
     let cfgs = $probing | each {|m| [$m.id ($m.options | items {|k, s| [$k $s.default] } | into record)] } | into record
-    with-env (eval-env $ctx) { modules-eval $probing detect $cfgs [] } | each {|r|
+    let detected = with-env (eval-env $ctx) { modules-eval $probing detect $cfgs [] } | each {|r|
         if not $r.ok { log-warn $"($r.id): detect failed, its options stay unset: ($r.error)" }
         [$r.id ($r.decls | get --optional 0 | default {})]
     } | into record
+    assert (($detected | columns | length) == ($probing | length)) "detect: a module without its answer"
+    $detected
 }
 
 # Expands an app-dirs.conf value as environment.d does: ${HOME}, then ${VAR:-default} from the env.
+const APP_DIRS_DEFAULT = '(?<all>\$\{(?<k>[A-Za-z_][A-Za-z0-9_]*):-(?<d>[^}]*)\})'
+
 def app-dirs-expand []: string -> string {
     let text = $in | str replace --all '${HOME}' $nu.home-dir
-    $text | parse --regex '(?<all>\$\{(?<k>[A-Za-z_][A-Za-z0-9_]*):-(?<d>[^}]*)\})'
+    assert (($text | str replace --all --regex $APP_DIRS_DEFAULT "") !~ '\$') $"app-dirs-expand: a form only a shell expands: ($text)"
+    $text | parse --regex $APP_DIRS_DEFAULT
     | reduce --fold $text {|m, acc| $acc | str replace $m.all ($env | get --optional $m.k | default --empty $m.d) }
 }
 
@@ -100,8 +117,11 @@ def --env app-dirs-load [repo: path]: nothing -> nothing {
     let file = $repo | path join configs base xdg config app-dirs.conf
     if not ($file | path exists) { return }
 
-    open --raw $file | lines | parse --regex '^(?<k>[A-Za-z_][A-Za-z0-9_]*)=(?<v>.*)$'
-    | where {|e| ($env | get --optional $e.k) == null }
+    let rows = open --raw $file | lines | parse --regex '^(?<k>[A-Za-z_][A-Za-z0-9_]*)=(?<v>.*)$'
+    assert equal $rows.k ($rows.k | uniq) $"($file) sets a variable twice"
+    assert ($rows.v | all { $in != "" }) $"($file) sets a variable to nothing"
+
+    $rows | where {|e| ($env | get --optional $e.k) == null }
     | each {|e| [$e.k ($e.v | app-dirs-expand)] } | into record
     | load-env
 }
@@ -109,12 +129,14 @@ def --env app-dirs-load [repo: path]: nothing -> nothing {
 # The run context for a layer; --only limits detect to those modules and what they read, the rest stay unset; --found
 # hands in what modules-discover answered.
 export def --env pipeline-load [repo: path, layer: string, --progress, --only: list<string>, --found: table]: nothing -> record {
+    assert ($layer in $LAYERS) $"pipeline-load: no layer '($layer)'"
     if $progress { pipeline-progress $"($layer) layer: reading modules" }
     $env.DOT_LAYER = $layer
     if $layer == "user" { app-dirs-load $repo }
     let platform = span platform {} { platform-load $repo }
     let profile = if $layer == "user" { profile-load } else { null }
     let found = if $found != null { $found } else { span discover {} { modules-discover $repo $platform.groups } }
+    assert equal $found.id ($found.id | uniq) "pipeline-load: a module found twice"
     let base = {repo: $repo, layer: $layer, platform: $platform, profile: $profile}
     let detected = span detect {} { detect $base $found $only }
     let resolved = span resolve {} { options-resolve $found $platform $profile $detected }
@@ -125,6 +147,7 @@ export def --env pipeline-load [repo: path, layer: string, --progress, --only: l
 
     let values = $resolved.rows | each {|r| [$r.id $r] } | into record
     let known = $values | columns
+    assert (($resolved.rows | length) == ($found | length)) $"pipeline-load: options of ($resolved.rows | length) modules for ($found | length)"
 
     let modules = $found | each {|m|
         let row = $values | get $m.id
@@ -143,6 +166,7 @@ export def --env pipeline-load [repo: path, layer: string, --progress, --only: l
 
 # The module id of a loaded context; an unknown id names the command that lists them.
 export def module-get [ctx: record, id: string]: nothing -> record {
+    assert ($ctx.modules | is-not-empty) "module-get: a context without modules"
     let m = $ctx.modules | where id == $id | get --optional 0
     if $m == null { error make {msg: $"no module ($id); dot plan --modules lists them"} }
     $m
@@ -160,6 +184,7 @@ def nix-elements []: nothing -> record {
 
 # What of kind is installed, null when its tool is absent or the listing fails (warned with --read-only).
 export def user-installed [kind: string, --read-only]: nothing -> any {
+    assert ($kind in [flatpak nix]) $"user-installed: ($kind) is no user package manager"
     if (which $kind | is-empty) { return null }
 
     try { match $kind { flatpak => (flatpak-installed), nix => (nix-elements | columns) } } catch {|e|
@@ -171,6 +196,8 @@ export def user-installed [kind: string, --read-only]: nothing -> any {
 
 # The installed nix packages from a nixpkgs commit other than pin.
 export def nix-stale [pin: string]: nothing -> list<string> {
+    # against any other form every package would read as stale
+    assert ($pin | str starts-with "github:NixOS/nixpkgs/") $"nix-stale: ($pin) pins no nixpkgs"
     nix-elements | transpose name element
         | where {|e| let url = $e.element.originalUrl? | default ""; ($url | str starts-with "github:NixOS/nixpkgs/") and $url != $pin }
         | get name
@@ -179,13 +206,17 @@ export def nix-stale [pin: string]: nothing -> list<string> {
 # Each module's packages; flatpak and nix only for the user layer, which installs them.
 def packages-declared [ctx: record, mods: table]: nothing -> table {
     let user = $ctx.layer == "user"
-    with-env (eval-env $ctx) { modules-packages-each $mods $ctx.platform } | each {|p|
+    let declared = with-env (eval-env $ctx) { modules-packages-each $mods $ctx.platform } | each {|p|
         {id: $p.id, pacman: $p.pacman, flatpak: (if $user { $p.flatpak | columns } else { [] }), nix: (if $user { $p.nix } else { [] })}
     }
+    # a module without a row would never be held for its missing packages
+    assert ($mods.id | all { $in in $declared.id }) "packages-declared: a module without its packages"
+    $declared
 }
 
 # The names of one user kind not installed; all when its listing fails (nix-daemon down), so its modules wait.
 def user-kind-absent [kind: string, names: list<string>]: nothing -> list<string> {
+    assert ("" not-in $names) $"user-kind-absent: a blank ($kind) package"
     if ($names | is-empty) { return [] }
     let listed = user-installed $kind --read-only
     if $listed == null { $names } else { $names | where $it not-in $listed }
@@ -193,6 +224,8 @@ def user-kind-absent [kind: string, names: list<string>]: nothing -> list<string
 
 # The names pacman -T finds unmet, a group counting when any member is installed; every name when pacman fails.
 def pacman-absent [names: list<string>]: nothing -> list<string> {
+    assert ($names | is-not-empty) "pacman-absent: no name to ask for"
+    assert ($names | all { $in !~ '^-|^$' }) $"pacman-absent: pacman reads an option in ($names | str join ' ')"
     let run = with-env {LC_ALL: C} { ^pacman -T ...$names | complete }
 
     if $run.exit_code not-in [0 $PACMAN_UNMET] {
@@ -209,6 +242,7 @@ def pacman-absent [names: list<string>]: nothing -> list<string> {
 
 # What of the declared names is not installed, per kind; without pacman none of its names counts as missing.
 export def packages-absent [declared: table]: nothing -> record {
+    assert ([pacman flatpak nix] | all { $in in ($declared | columns) }) "packages-absent: a kind of package nobody declared, not even as none"
     let names = {|kind| $declared | get $kind | flatten | uniq }
     let pacman = do $names pacman
 
@@ -221,11 +255,17 @@ export def packages-absent [declared: table]: nothing -> record {
 
 # The result of a module that ran nothing of its own, fields over RESULT_NONE.
 def result-bare [id: string, fields: record = {}]: nothing -> record {
-    $RESULT_NONE | merge {id: $id, notes: [], ms: 0} | merge $fields
+    let unknown = $fields | columns | where $it not-in ($RESULT_NONE | columns | append [id notes ms])
+    assert ($unknown | is-empty) $"result-bare ($id): nothing reads ($unknown | str join ' ')"
+    let result = $RESULT_NONE | merge {id: $id, notes: [], ms: 0} | merge $fields
+    assert ($result.ok == ($result.error == null)) $"result-bare ($id): ok is ($result.ok) with the error '($result.error)'"
+    $result
 }
 
 # A module's cancel marker in dir, empty without one.
 def cancel-file [dir: string, id: string]: nothing -> string {
+    assert ($id != "") "cancel-file: no module, its marker would be the dir"
+    assert not ($id | str contains "+") $"cancel-file: ($id) could share its marker with another module"
     if $dir == "" { "" } else { $dir | path join ($id | str replace --all "/" "+") }
 }
 
@@ -236,18 +276,23 @@ def outputs-recorded [id: string, verb: string]: nothing -> bool {
 
 # Why each module whose declared packages are not all installed waits: id -> reason, none for the rest.
 export def packages-gate [declared: table, absent: record]: nothing -> record {
+    assert ([pacman flatpak nix] | all { $in in ($absent | columns) }) "packages-gate: a kind nobody looked for reads as installed"
+    assert equal $declared.id ($declared.id | uniq) "packages-gate: a module declared twice"
     let kinds = [pacman flatpak nix] | where {|k| $absent | get $k | is-not-empty }
     if ($kinds | is-empty) { return {} }
 
     # one id/name row per declared package, filtered in one pass per kind rather than per module
-    $kinds | each {|k| $declared | select id $k | flatten $k | rename id name | where name in ($absent | get $k) } | flatten
-    | uniq | group-by id | items {|id, rows| [$id $"($PENDING_PACKAGES)($rows.name | str join ' '); ($PACKAGES_HINT)"] } | into record
+    let gate = $kinds | each {|k| $declared | select id $k | flatten $k | rename id name | where name in ($absent | get $k) } | flatten
+        | uniq | group-by id | items {|id, rows| [$id $"($PENDING_PACKAGES)($rows.name | str join ' '); ($PACKAGES_HINT)"] } | into record
+    assert ($gate | is-not-empty) "packages-gate: packages are missing and hold no module"
+    $gate
 }
 
 # Why a ready module is held back, null when it may run; only meta.deps hold it back, a group's order does not.
 export def module-held [m: record, done: record]: nothing -> any {
     if $m.pending? != null { return $m.pending }
     let blocked = $m.deps? | default [] | where {|d| ($done | get --optional $d) not-in [null ok] }
+    assert ($blocked | all {|d| ($done | get $d) in [pending failed] }) $"module-held: an unknown state among ($done | to nuon)"
     if ($blocked | is-empty) { return null }
     let why = $blocked | each {|d| $"($d) \(($done | get $d)\)" } | str join ", "
 
@@ -270,6 +315,10 @@ def pending-why [line: string]: nothing -> string { $line | split row ": " | ski
 export def pending-lines [
     earlier: list<string>, planned: list<string>, results: table, full: bool, keep: list<string> = []
 ]: nothing -> list<string> {
+    let ids = $results | get --optional id | default []
+    assert equal $ids ($ids | uniq) "pending-lines: a module with two results"
+    let strays = $ids | where $it not-in $planned
+    assert ($strays | is-empty) $"pending-lines: a result nobody planned: ($strays | str join ' ')"
     let ran_ok = $results | where {|r| $r.ok and $r.pending? == null } | get id
 
     let kept = if $full { $earlier | where {|l| let id = pending-id $l; $id in $keep and $id not-in $planned } } else {
@@ -287,10 +336,12 @@ export def pending-save [planned: list<string>, results: table, --full, --keep: 
     let earlier = file-lines $file
     let now = pending-lines $earlier $planned $results $full $keep
     if ($now | is-empty) { rm --force $file } else { $now | to text | save-atomic $file }
+    assert (($file | path exists) == ($now | is-not-empty)) $"pending-save: ($file) does not say that ($now | length) modules wait"
 }
 
 # The pending lines layer's last run left.
 export def pending-layer-lines [layer: string]: nothing -> list<string> {
+    assert ($layer in $LAYERS) $"pending-layer-lines: no layer '($layer)'"
     file-lines (with-env {DOT_LAYER: $layer} { state-dir } | path join $PENDING_FILE)
 }
 
@@ -323,19 +374,29 @@ export def pending-network [lines: list<string>]: nothing -> record {
         $waiting = $waiting ++ $more
     }
 
+    let both = $offline.id | where $it in $waiting
+    assert ($both | is-empty) $"pending-network: waits on the network and on another module at once: ($both | str join ' ')"
+
     {offline: $offline.line, waiting: ($waiting | uniq)}
 }
 
 # Each dir's files with size and mtime, sorted, from one find.
 def stamps [dirs: list<string>]: nothing -> record {
+    # find without a dir walks the working directory
+    assert ($dirs | is-not-empty) "stamps: no dir"
+    assert ($dirs | all { $in starts-with "/" }) "stamps: a dir depends on the working directory"
     let found = ^find ...$dirs -type f -not -name '*.log' -not -name '*.test.nu' -not -name '*.test.sh' -printf $HASH_STAMP | lines
         | split column "\t" dir entry | group-by dir
-    $dirs | each {|d| [$d ($found | get --optional $d | default [] | get --optional entry | default [] | sort | str join "\n")] } | into record
+    let entries = {|d| $found | get --optional $d | default [] | get --optional entry | default [] | sort | str join "\n" }
+    let stamped = $dirs | each {|d| [$d (do $entries $d)] } | into record
+    assert (($stamped | columns | length) == ($dirs | uniq | length)) "stamps: a dir without its stamp"
+    $stamped
 }
 
 # Whether each link source exists, in one bounded probe; on a timeout (a dead mount) each alone, timeout is gone.
 export def links-alive [sources: list<string>]: nothing -> record {
     if ($sources | is-empty) { return {} }
+    assert ("" not-in $sources) "links-alive: a link without a source"
     let batch = do { ^timeout $LINK_PROBE_TIMEOUT_S sh -c $LINK_PROBE probe ...$sources } | complete
     let answers = $batch.stdout | lines
 
@@ -343,19 +404,25 @@ export def links-alive [sources: list<string>]: nothing -> record {
         $sources | each {|s| succeeds timeout $LINK_PROBE_TIMEOUT_S test -e $s }
     }
 
+    # zip drops what has no partner, and a source would read as unknown
+    assert (($alive | length) == ($sources | length)) $"links-alive: ($alive | length) answers for ($sources | length) sources"
     $sources | zip $alive | into record
 }
 
 # The lib's stamp narrowed to what module evaluation loads, so an edit to bench.nu or the cli re-runs no module.
 export def lib-stamp [stamp: string, dirs: list<string>]: nothing -> string {
     let seeds = $EVAL_LIB | each {|f| $LIB_DIR | path join $f }
+    assert ($seeds | all { path exists }) $"lib-stamp: EVAL_LIB names a file that is gone: ($EVAL_LIB | str join ' ')"
     let mods = $dirs | each { path join mod.nu } | where ($it | path exists)
     let loaded = $seeds ++ (imports-walk ($seeds ++ $mods)) | where ($it | str starts-with $"($LIB_DIR)/") | each { path relative-to $LIB_DIR } | uniq
+    assert ("module.nu" in $loaded) "lib-stamp: no module imports module.nu, the walk read nothing"
     $stamp | lines | where {|l| ($l | split row " " | first) in $loaded } | str join "\n"
 }
 
 # The mapped dirs (dir -> true) a file sits under, nearest first.
 def dirs-mapped-over [file: string, mapped: record]: nothing -> list<string> {
+    # its parents would never reach the root
+    assert ($file | str starts-with "/") $"dirs-mapped-over: ($file) is not absolute"
     mut owners = []
     mut dir = $file | path dirname
 
@@ -369,6 +436,7 @@ def dirs-mapped-over [file: string, mapped: record]: nothing -> list<string> {
 
 # The mapped dirs each importing file of the map sits under, nested module dirs all of them: dir -> files.
 def imports-by-dir [map: record, mapped: record]: nothing -> record {
+    assert ($mapped | is-not-empty) "imports-by-dir: no dir to sort the imports by"
     $map | columns | each {|f| dirs-mapped-over $f $mapped | each {|d| {dir: $d, file: $f} } }
     | flatten | group-by dir | items {|d, rows| [$d $rows.file] } | into record
 }
@@ -389,15 +457,19 @@ export def imports-closed [map: record, mapped: record]: nothing -> record {
         if ($todo | is-empty) { break }
         let read = imports-map $todo
         $closed = $closed | merge ($todo | each {|f| [$f ($read | get --optional $f | default [])] } | into record)
+        assert (($closed | columns | length) > ($known | columns | length)) $"imports-closed: reads the same files forever: ($todo | first)"
         $found = $read | values | flatten
     }
 
+    assert (($closed | columns | length) >= ($map | columns | length)) "imports-closed: lost a file of the map"
     $closed
 }
 
 # Imports outside the module's dir, followed transitively, so a change there re-runs the module. by_dir: imports-by-dir;
 # map: imports-closed, a file of a mapped dir missing from it imports nothing.
 export def imports-outside [dir: path, by_dir: record, map: record]: nothing -> list<string> {
+    # it is compared as a prefix with a slash behind it
+    assert ($dir =~ '^/.*[^/]$') $"imports-outside: '($dir)' is no module's dir"
     mut seen = []
     mut todo = $by_dir | get --optional $dir | default []
 
@@ -418,6 +490,8 @@ export def imports-outside [dir: path, by_dir: record, map: record]: nothing -> 
 # Name, size and mtime of each input path or glob match as nuon; an unreadable path (a nas link while the nas is
 # down) counts as missing, never a crash.
 def stat [repo: path, paths: list<string>]: nothing -> string {
+    assert ("" not-in $paths) "stat: a blank input would stand for the whole repo"
+    assert ($repo | str starts-with "/") $"stat: ($repo) depends on the working directory"
     if ($paths | is-empty) { return "" }
 
     # glob walks a literal dir's whole tree (~/projects) to return the one path, so only a pattern is globbed
@@ -429,6 +503,7 @@ def stat [repo: path, paths: list<string>]: nothing -> string {
 }
 
 def outputs-clean [outputs: list<record>, seen: record]: nothing -> bool {
+    assert (("paths" in $seen) and ("units" in $seen)) "outputs-clean: nothing was observed"
     $outputs | all {|o|
         let obs = $seen.paths | get --optional $o.target
 
@@ -446,29 +521,56 @@ def outputs-clean [outputs: list<record>, seen: record]: nothing -> bool {
 # What modules other than except hold, {targets keys}: a planned one's declarations (eval-plan's claims of this run, as
 # {id targets keys}), any other's record (fresh, failed, outside this run).
 export def claims-others [verb: string, planned: list<record>, except: list<string>]: nothing -> record {
+    assert ($except | is-not-empty) "claims-others: every module is another, none asks"
     let alongside = $planned | where id not-in $except
     let records = module-records --verb $verb --except ($except ++ $alongside.id)
         | each {|r| {id: $r.id, outputs: ($r.record.outputs? | default [])} }
 
+    let keys = $alongside | get --optional keys | default [] | append ($records | each {|r| json-claims $r.id $r.outputs }) | flatten
+    let own = $keys | where {|k| $k.id in $except } | get id | uniq
+    assert ($own | is-empty) $"claims-others: ($own | str join ' ') would yield its keys to itself"
     {
         targets: ($alongside | get --optional targets | default []
             | append ($records | each { $in.outputs | get --optional target | default [] }) | flatten | uniq)
-        keys: ($alongside | get --optional keys | default [] | append ($records | each {|r| json-claims $r.id $r.outputs }) | flatten)
+        keys: $keys
     }
 }
 
-# Evaluates verb for mods and plans each against recorded (recorded-hashes); known: what pipeline-plan already observed
-# of the previous outputs; --claims: the claims of modules planned before, so a replan forgets what they now declare.
-export def eval-plan [
-    ctx: record, mods: table, verb: string, args: list, prev: record, force: bool, recorded: record
-    known: record = {paths: {}, units: {}}, --claims: list<record> = []
-]: nothing -> table {
+# prev: each module's recorded outputs by id; recorded: recorded-hashes; known: what pipeline-plan already observed of the
+# previous outputs; claims: those of modules planned before, so a replan forgets what they now declare.
+const EVAL_DEFAULTS = {verb: "", args: [], prev: {}, force: false, recorded: {}, known: {paths: {}, units: {}}, claims: []}
+
+# the user layer's two verbs that own files side by side; apply is none, it repeats theirs
+const VERB_SIBLINGS = {link: theme, theme: link}
+
+# What the other of a module's link and theme verb holds: a file that moved between them stays with the one that has it.
+def sibling-targets [verb: string]: nothing -> list<string> {
+    let sibling = $VERB_SIBLINGS | get --optional $verb
+    assert ($sibling != $verb) $"sibling-targets: ($verb) would never remove what it dropped"
+    if $sibling == null { return [] }
+    let targets = module-records --verb $sibling | each { $in.record.outputs? | default [] | get --optional target | default [] } | flatten | uniq
+    assert ("" not-in $targets) $"sibling-targets: a ($sibling) record holds an output without a target"
+    $targets
+}
+
+# Evaluates options.verb for mods and plans each; options lies over EVAL_DEFAULTS.
+export def eval-plan [ctx: record, mods: table, options: record]: nothing -> table {
+    let unknown = $options | columns | where $it not-in ($EVAL_DEFAULTS | columns)
+    assert ($unknown | is-empty) $"eval-plan: no option ($unknown | str join ', ')"
+    let options = $EVAL_DEFAULTS | merge $options
+    assert ($options.verb | is-not-empty) "eval-plan: no verb"
+    let verb = $options.verb
+    let prev = $options.prev
+    let unread = $mods.id | where $it not-in ($prev | columns)
+    assert ($unread | is-empty) $"eval-plan ($verb): planned without what they own, it would stay on disk: ($unread | str join ' ')"
+    assert equal $mods.id ($mods.id | uniq) $"eval-plan ($verb): a module twice"
+
     let on = $mods | where cfg.enable
     let off = $mods | where not $it.cfg.enable | each {|m| {id: $m.id, ok: true, decls: [], error: null} }
 
     let evaluated = if ($on | is-empty) { [] } else {
         let cfgs = $on | each {|m| [$m.id $m.cfg] } | into record
-        span eval {verb: $verb} { with-env (eval-env $ctx) { modules-eval $on $verb $cfgs $args } }
+        span eval {verb: $verb} { with-env (eval-env $ctx) { modules-eval $on $verb $cfgs $options.args } }
     }
         | append $off
         | each {|e|
@@ -476,6 +578,7 @@ export def eval-plan [
                 try { decls-check $e.id $e.decls; $e } catch {|err| $e | merge {ok: false, decls: [], error: $err.msg} }
             }
         }
+    assert (($evaluated | length) == ($mods | length)) $"eval-plan ($verb): ($evaluated | length) answers for ($mods | length) modules"
 
     let decls = $evaluated | get decls | flatten
     let declared = $evaluated | where ok
@@ -490,17 +593,21 @@ export def eval-plan [
             $o.keys? | default [] | any {|k| $k.path not-in ($c.keys | where target == $o.target | get path) }
         }
     }
-    let others = if ($orphaned | is-empty) and not $dropping { {targets: [], keys: []} } else { claims-others $verb $claims $declared.id }
-    let all_targets = ($own | get --optional targets | default [] | flatten) ++ ($others.targets | where $it in $orphaned) | uniq
+    let others = if ($orphaned | is-empty) and not $dropping { {targets: [], keys: []} } else { claims-others $verb $options.claims $declared.id }
+    let sibling_targets = if ($orphaned | is-empty) { [] } else { sibling-targets $verb }
+    let all_targets = ($own | get --optional targets | default [] | flatten) ++ ($others.targets ++ $sibling_targets | where $it in $orphaned) | uniq
     let claimed_keys = ($own | get --optional keys | default [] | flatten) ++ $others.keys
     let own_by = $own | each {|c| [$c.id $c] } | into record
     let olds = $prev | values | flatten
-    let seen = span observe {} { observe-outputs ($decls ++ $olds) $ctx.layer $known }
+    let seen = span observe {} { observe-outputs ($decls ++ $olds) $ctx.layer $options.known }
 
     $evaluated | each {|r|
         if not $r.ok { return {id: $r.id, actions: [], error: $r.error, claims: null} }
         try {
-            let actions = plan-module $r.id $r.decls ($prev | get $r.id) $seen $recorded $ctx.repo $force $all_targets $claimed_keys
+            let actions = plan-module $r.id $r.decls {
+                prev: ($prev | get $r.id), seen: $seen, recorded: $options.recorded, repo: $ctx.repo, force: $options.force
+                targets: $all_targets, keys: $claimed_keys
+            }
             {id: $r.id, actions: $actions, error: null, claims: ($own_by | get $r.id)}
         } catch {|err| {id: $r.id, actions: [], error: $"plan: ($err.msg)", claims: null} }
     }
@@ -508,6 +615,8 @@ export def eval-plan [
 
 # A hash of every file's name and content under dir; an empty dir (a submodule half set up) globs no files.
 def files-stamp [dir: path]: nothing -> string {
+    # a dir that is missing globs to the same stamp as an empty one
+    assert ($dir | path exists) $"files-stamp: no ($dir)"
     glob ($dir | path join "**" "*") --no-dir | sort
     | each {|f| $"($f | path relative-to $dir) (open --raw $f | hash sha256)" } | str join "\n" | hash sha256
 }
@@ -515,6 +624,7 @@ def files-stamp [dir: path]: nothing -> string {
 # The secrets' stamp: root hashes DOTFILES_SECRETS' content (a fresh dir each run), a user git's index of keys/ (60M,
 # too much to hash).
 export def secrets-stamp [repo: path]: nothing -> string {
+    assert ($repo | str starts-with "/") $"secrets-stamp: ($repo) depends on the working directory"
     let dir = $env.DOTFILES_SECRETS? | default ""
     if $dir != "" and ($dir | path exists) { return (files-stamp $dir) }
     let secrets = $repo | path join configs secrets
@@ -540,6 +650,8 @@ export def secrets-stamp [repo: path]: nothing -> string {
 
 # Modules gone from the repo with outputs in verb's state; a gone group dir (secrets not checked out) is left alone.
 export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
+    assert ($ctx.modules | is-not-empty) "modules-gone: without modules every record would read as gone, and be removed"
+    assert ($verb in $REVERT_VERBS) $"modules-gone: ($verb) has nothing to revert"
     module-records --verb $verb --except $ctx.modules.id
     | where {|r|
         let group = $ctx.repo | path join configs ($r.id | path split | first)
@@ -552,10 +664,17 @@ export def modules-gone [ctx: record, verb: string]: nothing -> list<string> {
 # removed.
 def module-gone-row [ctx: record, id: string, verb: string, force: bool, recorded: record, others: record]: nothing -> record {
     let prev = (state-read $id $verb).outputs
+    assert ($verb in $REVERT_VERBS) $"module-gone-row: ($verb) of ($id) has nothing to revert"
+    assert ($prev | is-not-empty) $"module-gone-row: ($id) left nothing of its ($verb)"
     let seen = observe-outputs $prev $ctx.layer
     let planned = try {
-        {actions: (plan-module $id [] $prev $seen $recorded $ctx.repo $force $others.targets $others.keys), error: null}
+        let options = {
+            prev: $prev, seen: $seen, recorded: $recorded, repo: $ctx.repo, force: $force, targets: $others.targets, keys: $others.keys
+        }
+        {actions: (plan-module $id [] $options), error: null}
     } catch {|e| {actions: [], error: $"plan: ($e.msg)"} }
+    let written = $planned.actions | where kind not-in $UNDECLARED_KINDS | get target
+    assert ($written | is-empty) $"module-gone-row: ($id) is gone, and its plan writes ($written | str join ' ')"
     let dir = $ctx.repo | path join configs $id
     $ROW_OUTSIDE | merge {id: $id, dir: $dir, force: $force, prev: $prev, actions: $planned.actions, error: $planned.error}
 }
@@ -563,6 +682,7 @@ def module-gone-row [ctx: record, id: string, verb: string, force: bool, recorde
 # The installed version of each named package; a group or a package not installed has none.
 def package-versions [names: list<string>]: nothing -> record {
     if ($names | is-empty) or (which pacman | is-empty) { return {} }
+    assert ($names | all { $in !~ '^-|^$' }) $"package-versions: pacman reads an option in ($names | str join ' ')"
     ^pacman -Q ...$names | complete | get stdout | lines | parse "{name} {version}" | each {|p| [$p.name $p.version] } | into record
 }
 
@@ -571,6 +691,9 @@ export def pipeline-plan [
     ctx: record, verb: string, ids: list<string>, force: bool, args: list = []
     --packages-unchecked, --revert-all, --converged: record, --progress
 ]: nothing -> table {
+    assert ($verb != "") "pipeline-plan: no verb"
+    assert ((is-admin) or ($env.DOT_LAYER? | default user) == $ctx.layer) $"pipeline-plan: reads another layer's records than the ($ctx.layer)'s"
+    assert ($ids == ($ids | uniq)) $"pipeline-plan: a module named twice: ($ids | str join ' ')"
     for id in $ids { module-get $ctx $id | ignore }
     let converged = $converged | default {}
     let broken = $ctx.modules | where {|m| $m.broken and (($ids | is-empty) or $m.id in $ids) }
@@ -601,6 +724,8 @@ export def pipeline-plan [
     # the lib's own imports outside it (the wallust palette) count for every module
     let import_dirs = [$LIB_DIR] ++ ($olds | each { $in.m.dir })
     let stamped = stamps $import_dirs
+    let unstamped = $olds | each { $in.m.dir } | where {|d| ($stamped | get $d) == "" }
+    assert ($unstamped | is-empty) $"pipeline-plan: an edit there would re-run nothing: ($unstamped | str join ' ')"
     # a link depends only on its source existing; the probe is bounded, a stat() on a dead autofs mount blocks
     let alive = links-alive ($olds | each { $in.outside } | flatten | where kind == link | get --optional source | default [] | uniq)
     let mapped = $import_dirs | each {|d| [$d true] } | into record
@@ -654,18 +779,23 @@ export def pipeline-plan [
             and (input-converged $n.input $n.prev.input ($converged | get --optional $n.id))
             and (outputs-clean $n.prev.outputs $before))
     } | get id
+    let baseless = $natives | where id in $fresh and prev.input == "" | get id
+    assert ($baseless | is-empty) $"pipeline-plan: skips what never converged: ($baseless | str join ' ')"
 
     let to_eval = $graph | where {|m| $verb in $m.native and $m.id not-in $fresh }
     if $progress and ($to_eval | is-not-empty) { pipeline-progress $"($ctx.layer) layer: evaluating (counted ($to_eval | length) "changed module")" }
     let prev = $natives | each {|n| [$n.id $n.prev.outputs] } | into record
     # nothing writes a record until the apply: one read serves every plan here
     let recorded = recorded-hashes
-    let planned = eval-plan $ctx $to_eval $verb $args $prev $force $recorded $before
+    let planned = eval-plan $ctx $to_eval {verb: $verb, args: $args, prev: $prev, force: $force, recorded: $recorded, known: $before}
+    assert (($planned | length) == ($to_eval | length)) $"pipeline-plan: ($planned | length) plans for ($to_eval | length) modules"
     let gated = $to_eval | where id not-in $retired.id
 
     let waiting = if $verb not-in $GATED_VERBS or $packages_unchecked or ($gated | is-empty) { {} } else {
         span packages {} { let declared = packages-declared $ctx $gated; packages-gate $declared (packages-absent $declared) }
     }
+    let strays = $waiting | columns | where $it not-in $gated.id
+    assert ($strays | is-empty) $"pipeline-plan: holds a module that needs no package now: ($strays | str join ' ')"
 
     let natives_by = $natives | each {|n| [$n.id $n] } | into record
     let planned_by = $planned | each {|p| [$p.id $p] } | into record
@@ -689,6 +819,7 @@ export def pipeline-plan [
             }
         }
     }
+    assert (($rows | length) == ($graph | length)) $"pipeline-plan: ($rows | length) rows for ($graph | length) modules"
 
     # a module still in the repo that no longer has the verb plans its recorded outputs as a gone one does
     let dropped = if not $reverts { [] } else {
@@ -702,17 +833,29 @@ export def pipeline-plan [
 
     let claims = $planned | each { $in.claims } | compact
     # every gone id excepted: one gone module's record never holds a target for another
-    let others = if ($gone | is-empty) { {targets: [], keys: []} } else { claims-others $verb $claims $gone }
+    let others = if ($gone | is-empty) { {targets: [], keys: []} } else {
+        claims-others $verb $claims $gone | update targets {|o| $o.targets ++ (sibling-targets $verb) | uniq }
+    }
 
-    $rows ++ ($gone | each {|id| module-gone-row $ctx $id $verb $force $recorded $others }) ++ ($broken | where selected | each {|m|
-        $ROW_OUTSIDE | merge {id: $m.id, dir: $m.dir, error: "mod.nu does not parse"}
-    })
+    let outside = $gone | each {|id| module-gone-row $ctx $id $verb $force $recorded $others }
+    let unparsed = $broken | where selected | each {|m| $ROW_OUTSIDE | merge {id: $m.id, dir: $m.dir, error: "mod.nu does not parse"} }
+    let plan = $rows ++ $outside ++ $unparsed
+    # pipeline-apply keeps its state by id
+    assert (($plan | get --optional id | uniq | length) == ($plan | length)) $"pipeline-plan ($verb): a module planned twice"
+    $plan
 }
 
 # Applies a module's actions, evaluating it again after an exec created something, up to EXEC_PASSES_MAX passes.
 # claims: every planned module's (eval-plan), so planning it again forgets what another one declares.
 def native-run [ctx: record, m: record, verb: string, args: list, claims: list<record>]: nothing -> record {
-    let replan = {|prev| eval-plan $ctx [$m] $verb $args {$m.id: $prev} ($m.force? | default false) (recorded-hashes) --claims $claims | first }
+    assert $m.native $"native-run: ($m.id) has no ($verb) of its own"
+    assert ($m.pending? == null) $"native-run: ($m.id) is held, ($m.pending?)"
+    let replan = {|prev|
+        let options = {
+            verb: $verb, args: $args, prev: {$m.id: $prev}, force: ($m.force? | default false), recorded: (recorded-hashes), claims: $claims
+        }
+        eval-plan $ctx [$m] $options | first
+    }
 
     # planned before a dependency changed something this run: evaluated again on what that made (d2launcher's LoD base)
     mut actions = if not ($m.replan? | default false) { $m.actions } else {
@@ -767,6 +910,9 @@ def native-run [ctx: record, m: record, verb: string, args: list, claims: list<r
         $actions = $again.actions | each {|a| if $a.kind in [step exec] and $a.target in $through { $a | update kind skip } else { $a } }
     }
 
+    assert ($pass <= $EXEC_PASSES_MAX) $"native-run: ($m.id) ran ($pass) passes, at most ($EXEC_PASSES_MAX)"
+    let strangers = $outcomes | where module != $m.id | get module | uniq
+    assert ($strangers | is-empty) $"native-run: ($m.id) answers for ($strangers | str join ' ')"
     let failed = $outcomes | where not ok
     let waiting = $outcomes | where pending != null | get pending | uniq
     let kept = $actions | where kind == drift | each {|a| $"kept ($a.target): ($a.reason); dot module adopt it or apply --force" }
@@ -784,6 +930,7 @@ def native-run [ctx: record, m: record, verb: string, args: list, claims: list<r
 }
 
 def module-run [ctx: record, m: record, verb: string, args: list, claims: list<record>]: nothing -> record {
+    assert ($m.id != "") "module-run: a module without an id"
     let start = date now
 
     let result = with-env {DOTFILES_MODULE: $m.id, DOT_VERB: $verb} {
@@ -800,6 +947,8 @@ def module-run [ctx: record, m: record, verb: string, args: list, claims: list<r
             }
         }
     }
+    assert (($result | columns | sort) == ($RESULT_NONE | columns | sort)) $"module-run: ($m.id) answered ($result | columns | str join ' ')"
+    assert ($result.ok == ($result.error == null)) $"module-run: ($m.id) is ok: ($result.ok), with the error '($result.error)'"
 
     let notes = $result.log | lines | where ($it | str trim | str starts-with $NOTE_PREFIX)
         | each { str trim | str replace $NOTE_PREFIX "" | str trim }
@@ -811,6 +960,9 @@ def module-run [ctx: record, m: record, verb: string, args: list, claims: list<r
 
 # A failed module's FAILURES line: its first failed declaration as <verb>/<kind> <target>, else <verb>/eval or run.
 export def module-failure [result: record, verb: string, unevaluated: bool]: nothing -> string {
+    # FAILURES is read back as <id> <verb>/<step>
+    assert ($verb =~ '^[a-z-]+$') $"module-failure: ($result.id) failed in '($verb)', no verb"
+    assert ($result.error != null) $"module-failure: ($result.id) did not fail"
     let failed = $result.outcomes | where not ok | get --optional 0
     let step = if $failed != null { $"($failed.kind) ($failed.target | str replace $nu.home-dir '~')" } else if $unevaluated { "eval" } else { "run" }
     let text = (if $failed != null { $failed.error } else { $result.error }) | default "failed"
@@ -819,16 +971,23 @@ export def module-failure [result: record, verb: string, unevaluated: bool]: not
 
 # Each module waiting on ids counts one predecessor fewer per id.
 def waiting-release [waiting: record, dependents: record, ids: list<string>]: nothing -> record {
+    assert equal $ids ($ids | uniq) "waiting-release: one module releases its dependents twice"
     let freed = $ids | each {|id| $dependents | get --optional $id | default [] | get id } | flatten
     if ($freed | is-empty) { return $waiting }
-    $freed | uniq --count | reduce --fold $waiting {|c, acc| $acc | update $c.value { $in - $c.count } }
+    let released = $freed | uniq --count | reduce --fold $waiting {|c, acc| $acc | update $c.value { $in - $c.count } }
+    let early = $freed | uniq | where {|id| ($released | get $id) < 0 }
+    assert ($early | is-empty) $"waiting-release: more predecessors done than there are: ($early | str join ' ')"
+    $released
 }
 
 # Removes the marker dirs killed modules left behind, CANCEL_STALE after their last marker.
 def killed-leftovers-remove []: nothing -> nothing {
     let tmp = $env.TMPDIR? | default /tmp
+    let prefixes = [$CANCEL_PREFIX $BOUND_PREFIX $STREAM_PREFIX]
+    # everything in $TMPDIR behind a prefix goes
+    assert ($prefixes | all { $in =~ '^dot-[a-z]+' }) $"killed-leftovers-remove: not only dot's own: ($prefixes | str join ' ')"
 
-    [$CANCEL_PREFIX $BOUND_PREFIX $STREAM_PREFIX] | each {|prefix| glob ($tmp | path join $"($prefix)*") --no-symlink } | flatten | each {|left|
+    $prefixes | each {|prefix| glob ($tmp | path join $"($prefix)*") --no-symlink } | flatten | each {|left|
         # another run may remove it first; another user's is not ours to remove
         try { if (date now) - (ls --directory $left | get 0.modified) > $CANCEL_STALE { rm --recursive --force $left } }
     } | ignore
@@ -836,6 +995,14 @@ def killed-leftovers-remove []: nothing -> nothing {
 
 # Applies planned rows as parallel jobs; --timeout kills a module still running, which counts as failed.
 export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int, args: list = [], --timeout: duration]: nothing -> table {
+    assert ($verb != "") "pipeline-apply: no verb"
+    assert ($jobs >= 1) $"pipeline-apply: ($jobs) jobs start nothing"
+    assert ((is-admin) or ($env.DOT_LAYER? | default user) == $ctx.layer) $"pipeline-apply: writes the ($ctx.layer) layer's records elsewhere"
+    # another run clears the marker of a module it takes for dead
+    assert ($timeout == null or $timeout < $CANCEL_STALE) $"pipeline-apply: a module may run ($timeout), a marker lives ($CANCEL_STALE)"
+    assert ($timeout == null or $timeout > 0sec) $"pipeline-apply: kills every module after ($timeout)"
+    assert equal ($planned | get --optional id | uniq | length) ($planned | length) "pipeline-apply: a module planned twice"
+    assert ($planned | all {|m| $m.id not-in $m.after }) "pipeline-apply: a module waits for itself"
     mut done = {}
     mut running = {}
     mut started = {}
@@ -857,6 +1024,7 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         let open = $waiting
         let ready = $pending | where {|m| ($open | get $m.id) == 0 }
         let held = $ready | each {|m| let why = module-held $m $finished; if $why != null { {id: $m.id, why: $why} } } | compact
+        assert ($busy <= $jobs) $"pipeline-apply: ($busy) modules run at once, at most ($jobs)"
 
         if ($held | is-not-empty) {
             for h in $held {
@@ -897,8 +1065,10 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
         # a serial module rewrites a shared file (~/.claude.json) unlocked, so nothing else runs beside it
         let running_rows = $planned | where id in ($running | columns)
         let running_serial = $running_rows | any {|m| $m.serial? | default false }
+        assert (not $running_serial or $busy == 1) $"pipeline-apply: a serial module runs beside others: ($running_rows.id | str join ' ')"
         # a lock (rustup's) admits one holder at a time beside everything else, where serial would idle the pool
         let held = $running_rows | each { $in.lock? } | compact
+        assert equal $held ($held | uniq) $"pipeline-apply: a lock held twice: ($held | str join ' ')"
         let lockers = $ready | where {|m| not $m.serial and $m.lock? != null and $m.lock not-in $held } | uniq-by lock | get id
         let free = $ready | where {|m| not $m.serial and ($m.lock? == null or $m.id in $lockers) }
         let startable = if $running_serial { [] } else if $busy == 0 and $serial_wait { $ready | where serial | first 1 } else {
@@ -968,6 +1138,10 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
             if not $result.ok { print $"error: ($result.error)" }
         }
     }
+    let answered = $results | get --optional id | sort
+    assert equal $answered ($planned | get --optional id | sort) "pipeline-apply: not one result per planned module"
+    assert (($done | columns | length) == ($planned | length)) $"pipeline-apply: ($done | columns | length) states for ($planned | length) modules"
+    assert ($waiting | values | all { $in == 0 }) $"pipeline-apply: a predecessor nobody counted: ($waiting | to nuon)"
 
     # a killed job may still be between actions and must keep seeing its marker
     if $cancel_dir != "" and not $killed { rm --recursive --force $cancel_dir }
@@ -977,6 +1151,8 @@ export def pipeline-apply [ctx: record, planned: table, verb: string, jobs: int,
 
 # The content of a barrier's watched paths: every file under each, unreadable ones by name only.
 def watch-hash [paths: list<string>]: nothing -> string {
+    # one that names nothing hashes the same forever, and its barrier would never run
+    assert ($paths | all { $in starts-with "/" }) $"watch-hash: depends on the working directory: ($paths | str join ' ')"
     $paths | each {|p| if $p =~ $GLOB_META { glob $p } else if ($p | path exists) { [$p] } else { [] } } | flatten
     | each {|p| if ($p | path type) == dir { glob ($p | path join "**/*") --no-dir } else { [$p] } } | flatten | uniq | sort
     | each {|f| $"($f) (try { open --raw $f | hash sha256 } catch { "unreadable" })" } | str join "\n" | hash sha256
@@ -985,9 +1161,11 @@ def watch-hash [paths: list<string>]: nothing -> string {
 # Runs each barrier whose watched paths changed, last failed or force; the hash taken after it ignores its own writes.
 export def barriers-run [ctx: record, force: bool]: nothing -> list<record> {
     $ctx.modules | where {|m| $m.cfg.enable and not $m.broken and $m.meta.barrier? != null } | each {|m|
+        assert ($m.meta.barrier.run? | is-not-empty) $"barriers-run: the barrier of ($m.id) runs nothing"
         let file = state-path $m.id barrier
         let last = try { open $file } catch { null }
         let watch = $m.meta.barrier.watch? | default []
+        assert ($watch | is-not-empty) $"barriers-run: the barrier of ($m.id) watches nothing"
         let dirty = $force or $last == null or not $last.ok or $last.hash != (watch-hash $watch)
 
         if not $dirty { return {id: $m.id, ran: false, ok: true, error: null} }
@@ -1003,6 +1181,8 @@ export def barriers-run [ctx: record, force: bool]: nothing -> list<record> {
             built: (if $ok { date now | format date "%+" } else { $last.built? })
         } | to nuon | save-atomic $file
 
-        {id: $m.id, ran: true, ok: $ok, error: ($outcome.error | default $outcome.pending)}
+        let error = $outcome.error | default $outcome.pending
+        assert ($ok == ($error == null)) $"barriers-run: ($m.id) is ok: ($ok), with the error '($error)'"
+        {id: $m.id, ran: true, ok: $ok, error: $error}
     }
 }

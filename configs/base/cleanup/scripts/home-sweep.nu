@@ -1,5 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 
+use std/assert
+
 # spotify_player hardcodes ~/.cache, ignoring XDG_CACHE_HOME
 const SPOTIFY_DIR = ".cache/spotify-player"
 const SPOTIFY_KEEP = 3
@@ -18,10 +20,14 @@ const APP_LOGS = [
 ]
 
 def app-running [pattern: string]: nothing -> bool {
+    assert ($pattern != "") "app-running: an empty pattern matches every process"
     (^pgrep -f -- $pattern | complete).exit_code == 0
 }
 
 def logs-in [dir: path, extensions: list<string>]: nothing -> table {
+    assert (not ($dir | str starts-with "/")) $"logs-in: ($dir) is not under the home"
+    assert (".." not-in ($dir | path split)) $"logs-in: ($dir) leaves the home"
+    assert ("" not-in $extensions) $"logs-in: every file without an extension in ($dir) would count as a log"
     let dir = $nu.home-dir | path join $dir
     if not ($dir | path exists) { return [] }
     ls --all $dir | where type == file and ($it.name | path parse | get extension) in $extensions
@@ -36,10 +42,20 @@ def fluxer-bundles-stale []: nothing -> list<path> {
     # shell_ranges keys every bundle ever seen, so it names nothing about what is in play
     let named = open $state | reject --optional shell_ranges | to json --raw
         | parse --regex $FLUXER_BUNDLE_HASH | get hash
+    # none at all is a state file in a new form, not a set of bundles nobody needs
+    if ($named | is-empty) {
+        print --stderr $"home-sweep: ($state) names no bundle, none removed"
+        return []
+    }
+    assert (($FLUXER_MODULES | path split | length) > 1) $"fluxer-bundles-stale: ($FLUXER_MODULES) is a whole top dir of the home"
     glob ($dir | path join download "*.br") | where ($it | path parse | get stem) not-in $named
 }
 
 def main []: nothing -> nothing {
+    assert ($SPOTIFY_KEEP >= 1) "home-sweep: the newest log, the one a crash is read from, would go"
+    assert ($LOG_AGE_MAX >= 1day) $"home-sweep: ($LOG_AGE_MAX) removes logs of the running day"
+    assert equal ($APP_LOGS.dir | uniq) $APP_LOGS.dir "home-sweep: a dir listed twice, one row's running app would not protect it"
+
     if not (app-running spotify_player) {
         for ext in $SPOTIFY_EXTENSIONS {
             logs-in $SPOTIFY_DIR [$ext] | sort-by modified --reverse | skip $SPOTIFY_KEEP

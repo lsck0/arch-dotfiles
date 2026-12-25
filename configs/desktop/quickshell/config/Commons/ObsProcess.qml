@@ -25,6 +25,9 @@ Singleton {
   signal statusRead(var payload)
 
   function statusApply(payload) {
+    console.assert(Util.isPlainObject(payload), "statusApply: a status is an object, not", payload)
+    console.assert(typeof payload.connected === "boolean",
+      "statusApply: a status that does not say whether it is connected")
     root.errorText = String(payload.error || "")
 
     if (payload.connected !== true) {
@@ -38,6 +41,8 @@ Singleton {
     // outputActive before connected: the other order lifts the censor for a moment on every reconnect mid-stream
     root.outputActive = root.outputFlags.some(key => payload[key] === true)
     root.connected = true
+    console.assert(root.outputActive === root.live,
+      "statusApply: connected, yet what is live does not follow the outputs")
     root.inputMutes = (payload.mutes && typeof payload.mutes === "object") ? payload.mutes : ({})
     root.inputVolumes = (payload.volumes && typeof payload.volumes === "object") ? payload.volumes : ({})
     root.status = payload
@@ -50,15 +55,25 @@ Singleton {
     root.inputVolumes = ({})
     root.inputMutes = ({})
     root.status = ({})
+    console.assert(!root.outputActive, "statusClear: cleared, yet an output counts as active")
+    console.assert(!root.connected, "statusClear: cleared, yet connected")
   }
 
   function send(command) {
+    console.assert(statusProc.stdinEnabled, "send: the helper takes no commands")
+    console.assert(typeof command.cmd === "string", "send: a command without a name", command)
+    console.assert(command.cmd !== "", "send: a command with an empty name")
     if (!statusProc.running) return
     statusProc.write(JSON.stringify(command) + "\n")
   }
 
   function setInputVolume(source, value) {
+    console.assert(typeof source === "string", "setInputVolume: no source's name", source)
+    console.assert(value >= 0, "setInputVolume: a volume below 0", source, value)
+    console.assert(value <= 1, "setInputVolume: a volume above 1", source, value)
     root.inputVolumes = Util.mapSet(root.inputVolumes, source, value)
+    console.assert(root.inputVolumes[source] === value,
+      "setInputVolume: the fader's own copy missed the change", source)
     root.send({ "cmd": "setInputVolume", "source": source, "volume": value })
   }
 
@@ -70,11 +85,14 @@ Singleton {
   }
 
   function listenSet(on) {
+    console.assert(typeof on === "boolean", "listenSet: on is no boolean but", on)
+    console.assert(root.listenScript.startsWith("/"), "listenSet: the toggle's path is relative", root.listenScript)
     if (on !== root.listening) Quickshell.execDetached([root.listenScript, on ? "on" : "off"])
   }
 
   function probe() {
     if (!proc.running) proc.running = true
+    console.assert(proc.command.length > 0, "probe: no command to probe with")
   }
 
   Component.onCompleted: root.probe()
@@ -121,6 +139,8 @@ Singleton {
 
   IpcHandler {
     function toggleListen(): string {
+      console.assert(listenState.active, "toggleListen: the toggle's state is not read")
+      console.assert(root.listenScript.length > 0, "toggleListen: no toggle to call")
       root.listenSet(!root.listening)
       return "ok"
     }
@@ -149,7 +169,9 @@ Singleton {
   property bool windowed: false
 
   function hasWindow() {
-    return ToplevelManager.toplevels.values.some(t => /^(com\.obsproject\.Studio|obs)$/i.test(String(t.appId || "")))
+    const shown = ToplevelManager.toplevels.values.some(t => /^(com\.obsproject\.Studio|obs)$/i.test(String(t.appId || "")))
+    console.assert(!shown || ToplevelManager.toplevels.values.length > 0, "hasWindow: a window without any toplevel")
+    return shown
   }
 
   Connections {

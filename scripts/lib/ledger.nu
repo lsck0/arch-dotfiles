@@ -1,5 +1,6 @@
 # dot's ledger: one '<kind> <name>' line per unit, package, migration or marker it recorded.
 
+use std/assert
 use log.nu *
 use state.nu [dir-create state-dir save-atomic recorded-outputs]
 use preserve.nu [tty-confirm]
@@ -13,6 +14,8 @@ const UNIT_NAME = '[A-Za-z0-9][A-Za-z0-9:_.-]*(@[A-Za-z0-9:_.-]*)?\.(service|soc
 # ledger kind: a declared name [lsck0] lacked, as "<name> <when this machine first asked for it>"
 export const LEDGER_AWAITED = "awaited"
 export const LSCK0_DB = "/var/lib/pacman/sync/lsck0.db"
+# one word: a second would read as part of the name
+const KIND = '^[a-z]+$'
 
 export def ledger-file []: nothing -> path {
     state-dir | path join ledger
@@ -35,18 +38,28 @@ def ledger-lines []: nothing -> list<string> {
 
 # The names of kind in the ledger, sorted.
 export def ledger-get [kind: string]: nothing -> list<string> {
+    assert ($kind =~ $KIND) $"ledger-get: '($kind)' is no ledger kind"
     ledger-lines | where ($it | str starts-with $"($kind) ") | each { str substring (($kind | str length) + 1).. } | sort
 }
 
 export def ledger-set [kind: string, names: list<string>]: nothing -> nothing {
+    assert ($kind =~ $KIND) $"ledger-set: '($kind)' is no ledger kind"
+    # a name with a newline would write a line of another kind
+    assert ($names | all { $in !~ '[\r\n]' }) $"ledger-set ($kind): a name of two lines"
     let file = ledger-file
     dir-create ($file | path dirname)
     let kept = ledger-lines | where not ($it | str starts-with $"($kind) ")
-    $kept | append ($names | where $it != "" | each { $"($kind) ($in)" }) | uniq | sort | to text | save-atomic $file
+    let lines = $kept | append ($names | where $it != "" | each { $"($kind) ($in)" }) | uniq | sort
+    assert (($lines | where not ($it | str starts-with $"($kind) ")) == ($kept | uniq | sort)) $"ledger-set ($kind): touches another kind's lines"
+    $lines | to text | save-atomic $file
 }
 
 # dropped: recorded, installed, undeclared; by_hand: installed, neither recorded nor declared; keep spares both.
 export def ledger-diff [owned: list<string>, declared: list<string>, installed: list<string>, keep: list<string> = []]: nothing -> record {
+    # a blank name would read as a package or unit to drop
+    assert ("" not-in $owned) "ledger-diff: a blank name among the recorded"
+    assert ("" not-in $installed) "ledger-diff: a blank name among the installed"
+    assert ("" not-in $declared) "ledger-diff: a blank name among the declared"
     {
         dropped: ($owned | where {|n| $n in $installed and $n not-in $declared and $n not-in $keep })
         by_hand: ($installed | where {|n| $n not-in $owned and $n not-in $declared and $n not-in $keep })
@@ -83,6 +96,9 @@ export def ledger-remove [
     }
 
     let removing = $dropped ++ $by_hand
+    assert ($removing | all {|n| $n not-in $declared }) $"ledger-remove ($kind): a declared name in ($removing | str join ' ')"
+    assert ($removing | all {|n| $n in $installed }) $"ledger-remove ($kind): a name that is not installed in ($removing | str join ' ')"
+    assert ($removing | all {|n| $n not-in $keep }) $"ledger-remove ($kind): a kept name in ($removing | str join ' ')"
 
     let removed = ($removing | is-not-empty) and (try {
         do $remove $removing
@@ -97,13 +113,18 @@ export def ledger-remove [
 
 # Disables dropped units after a yes; declared also counts units records hold enabled, for names built at eval.
 export def ledger-units [repo: path, modules: table, scope: string]: nothing -> record {
+    assert ($scope in [user system]) $"ledger-units: systemctl has no --($scope)"
     let paths = $modules.dir | append ($repo | path join scripts) | where ($it | path exists)
+    # grep -r without a path reads the working directory
+    assert ($paths | is-not-empty) $"ledger-units: no module dir and no scripts under ($repo)"
     let spelled = ^grep -rhoIE $UNIT_NAME --exclude=*.log -- ...$paths | lines
     let recorded = recorded-outputs $modules.id | where kind == unit and state? == enabled | get target
     let declared = $spelled | append $recorded | uniq
     let owned_before = ledger-get unit | where ($it | str starts-with $"($scope) ") | each { str substring (($scope | str length) + 1).. }
     let names = $declared | append $owned_before | uniq | sort
     let states = unit-states $scope $names
+    # zip drops what has no partner, and a unit would read as not enabled
+    assert (($states | length) == ($names | length)) $"ledger-units: ($states | length) states for ($names | length) units"
 
     # no answer is not "not enabled": the ledger would forget every unit it owns
     if $UNREADABLE in $states {
@@ -113,11 +134,13 @@ export def ledger-units [repo: path, modules: table, scope: string]: nothing -> 
 
     let enabled = $names | zip $states | where $it.1 == "enabled" | each { $in.0 }
     let dropped = $enabled | where $it not-in $declared
+    assert ($dropped | all {|u| $u in $owned_before }) $"ledger-units: would disable a unit dot never enabled: ($dropped | str join ' ')"
     let disable = ($dropped | is-not-empty) and (tty-confirm $"ledger: disable ($dropped | str join ' ')?")
 
     if $disable { ^systemctl $"--($scope)" disable --now ...$dropped }
     let left = if $disable { [] } else { $dropped }
     let owned = $enabled | where $it in $declared | append $left
+    assert (($owned | uniq | length) == ($owned | length)) $"ledger-units: a unit owned twice: ($owned | str join ' ')"
     ledger-set unit ($owned | each { $"($scope) ($in)" } | append (ledger-get unit | where not ($it | str starts-with $"($scope) ")))
 
     let by_hand = ^systemctl $"--($scope)" list-unit-files --state=enabled --no-legend | lines
@@ -131,6 +154,7 @@ export def packages-resolve [declared: list<string>]: nothing -> list<string> {
     # pacman -Q without targets lists every installed package
     if ($declared | is-empty) { return [] }
 
+    assert ($declared | all { $in !~ '^-|^$|\s' }) "packages-resolve: a declared name is blank, or an option to pacman"
     ^pacman -Qq ...$declared | complete | get stdout | lines
         | append (^pacman -Qqg ...$declared | complete | get stdout | lines | each { split row " " | last })
         | uniq
@@ -149,13 +173,19 @@ export def packages-convergence [declared: list<string>, keep: list<string>]: no
     let explicit = $answers.1
     # nothing resolved is no evidence: every explicit package would read as removable (ledger-packages refuses too)
     if ($resolved | is-empty) { return {declared: 0, explicit: ($explicit | length), remove: [], resolved: []} }
+    assert ("" not-in $resolved) "packages-convergence: pacman resolved a blank name"
     # an orphan, a dependency an upgrade stopped requiring, is nobody's, and no removal would reach it
     let extra = $explicit ++ $answers.2 | where $it not-in $resolved and $it not-in $keep and not ($it =~ $PACKAGES_DENY)
+    assert ("" not-in $extra) "packages-convergence: a blank name to remove"
+    assert ($extra | all {|n| $n not-in $declared }) $"packages-convergence: would remove a declared package: ($extra | str join ' ')"
     {declared: ($resolved | length), explicit: ($explicit | length), remove: $extra, resolved: $resolved}
 }
 
 # Removes what of remove is orphaned once marked as deps (resolved explicit, so -s keeps them); returns the rest.
 export def packages-orphans-remove [resolved: list<string>, remove: list<string>]: nothing -> list<string> {
+    assert ($remove | is-not-empty) "packages-orphans-remove: nothing to remove"
+    assert ($remove | all {|n| $n not-in $resolved }) $"packages-orphans-remove: a declared package in ($remove | str join ' ')"
+    assert ($remove | all { $in !~ $PACKAGES_DENY }) $"packages-orphans-remove: the machine needs one of ($remove | str join ' ')"
     if ($resolved | is-not-empty) { ^pacman -D --asexplicit ...$resolved out> /dev/null }
     ^pacman -D --asdeps ...$remove out> /dev/null
     let orphans = ^pacman -Qdttq | complete | get stdout | lines | where $it in $remove
@@ -170,6 +200,9 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     if ($resolved | is-empty) { error make {msg: $"none of the ($declared | length) declared packages is installed, refusing"} }
     let installed = ^pacman -Qq | lines
     let dropped = (ledger-diff (ledger-get pkg) $resolved $installed).dropped | where not ($it =~ $PACKAGES_DENY)
+    # pacman -D stops at the first name it does not know
+    assert ($dropped | all {|n| $n in $installed }) $"ledger-packages: would remove what is not installed: ($dropped | str join ' ')"
+    assert ($dropped | all {|n| $n not-in $declared }) $"ledger-packages: would remove a declared package: ($dropped | str join ' ')"
     let removing = ($dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($dropped | str join ' ')?"))
 
     if $removing { packages-orphans-remove $resolved $dropped | ignore }
@@ -182,7 +215,10 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
 
 # The awaited names first asked for after [lsck0]'s database was built; built null means nothing waits.
 export def awaited-names [recorded: list<string>, built: any]: nothing -> list<string> {
-    $recorded | parse "{name} {asked}" | where {|r| $built != null and $built < ($r.asked | into datetime) } | get name
+    assert ($built == null or ($built | describe) == datetime) $"awaited-names: the database was built at ($built), no time"
+    let awaited = $recorded | parse "{name} {asked}" | where {|r| $built != null and $built < ($r.asked | into datetime) } | get name
+    assert ($built != null or ($awaited | is-empty)) "awaited-names: names wait without a database"
+    $awaited
 }
 
 # When [lsck0]'s database was last synced, null without one.

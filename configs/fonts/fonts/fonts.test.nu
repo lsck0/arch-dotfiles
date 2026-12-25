@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # Han under sans-serif takes Sarasa's Chinese, a lang tag its region, a symbol DejaVu, emoji the colour font.
 
+use std/assert
+
 const DIR = path self .
 
 const CASES = [
@@ -43,6 +45,7 @@ def main [] {
     mkdir ($dir | path join root)
     with-env {FONTCONFIG_FILE: $conf, XDG_CONFIG_HOME: ($dir | path join root)} { ^fc-cache }
 
+    assert ($dir | path join cache | path exists) "fonts.test: fc-cache built nothing, the cases would read the system's cache"
     let failed = with-env {FONTCONFIG_FILE: $conf, XDG_CONFIG_HOME: $dir} {
         $CASES | each {|c|
             let got = ^fc-match $c.pattern family | split row "," | first

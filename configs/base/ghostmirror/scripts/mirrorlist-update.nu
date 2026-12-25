@@ -1,5 +1,7 @@
 #!/usr/bin/nu --no-config-file
 
+use std/assert
+
 const SELF = path self
 const PACMAN_DIR = "/etc/pacman.d"
 export const MIRRORLIST = $"($PACMAN_DIR)/mirrorlist"
@@ -7,6 +9,7 @@ export const HOMELAB_FILE = $"($PACMAN_DIR)/homelab-mirror"
 # bootstrap writes it after ranking on the install iso
 export const COUNTRIES_FILE = $"($PACMAN_DIR)/mirror-countries"
 const COUNTRIES = "Germany,France,Switzerland,Austria,Poland,Denmark,Netherlands"
+export const MODES = [sort rebuild homelab]
 const MIRRORS_MAX = 30
 const MIRRORS_MIN = 10
 const USER_DEFINED = "## Used Defined"
@@ -18,7 +21,16 @@ const HOMELAB_COMMENT = (
     "# homelab mirror: lan-direct at home and over wireguard, the public mirrors below are the away fallback"
 )
 
+# the comment, its Server line and the blank after it
+const HOMELAB_ENTRY_LINES = 3
+
 def rank [mode: string, out: path]: nothing -> list<string> {
+    assert ($mode in [sort rebuild]) $"rank: ($mode) ranks nothing"
+    # a stopped run leaves out half written: the live list only ever changes by a rename
+    assert ($out != $MIRRORLIST) "rank: ghostmirror would write the live list"
+
+    assert ($COUNTRIES !~ '\s') $"rank: ghostmirror takes the countries as one comma list: ($COUNTRIES)"
+
     if $mode == "sort" {
         ^ghostmirror -uml $MIRRORLIST $out -s light -S state,outofdate,morerecent,estimated,speed
     } else {
@@ -29,16 +41,22 @@ def rank [mode: string, out: path]: nothing -> list<string> {
     }
 
     # https only: the databases are unsigned, a plain-http mirror could replay a stale one and hold updates back.
-    open --raw $out | lines | where {|l| not ($l | str starts-with "Server=http://") }
+    let ranked = open --raw $out | lines | where {|l| not ($l | str starts-with "Server=http://") }
+    let plain = $ranked | where $it =~ '^\s*Server\s*=\s*http:'
+    if ($plain | is-not-empty) { error make {msg: $"mirrorlist-update: a plain-http mirror got through: ($plain | first)"} }
+    $ranked
 }
 
 export def mirrorlist-swap [lines: list<string>]: nothing -> nothing {
+    if not ($lines | any { $in =~ '^Server\s*=' }) { error make {msg: "mirrorlist-update: a list without a server, keeping the current one"} }
+    assert (not ($lines | any { str contains "\n" })) "mirrorlist-swap: one entry holds several lines"
     $lines | to text | save --force $"($MIRRORLIST).new"
     mv --force $"($MIRRORLIST).new" $MIRRORLIST
 }
 
 # Whether the mirror of a Server line serves core.db.
 def answers [line: string]: nothing -> bool {
+    assert ($line | str starts-with "Server=") $"answers: ($line) is no Server line"
     let probe = $line | str replace "Server=" "" | str replace '$repo' core | str replace '$arch' x86_64
         | $"($in)/core.db"
 
@@ -52,20 +70,30 @@ def homelab-reachable [line: string]: nothing -> bool {
 }
 
 # Drops every homelab entry (comment, Server line, blank separator) whose Server line is not keep.
-def homelab-drop [lines: list<string>, keep: string]: nothing -> list<string> {
+export def homelab-drop [lines: list<string>, keep: string]: nothing -> list<string> {
+    assert ($keep == "" or ($keep | str starts-with "Server=")) $"homelab-drop: ($keep) is no Server line, it would keep nothing"
     let drop = $lines | enumerate
-        | where {|l| ($l.item | str starts-with "# homelab") and ($lines | get --optional ($l.index + 1)) != $keep }
+        | where {|l| ($l.item | str starts-with "# homelab") and ($keep == "" or ($lines | get --optional ($l.index + 1)) != $keep) }
         | each {|l|
-            let separator = if ($lines | get --optional ($l.index + 2)) == "" { [($l.index + 2)] } else { [] }
-            [$l.index ($l.index + 1)] ++ $separator
+            # a comment cut from its Server line takes nothing of what follows it but the blank
+            let server = $lines | get --optional ($l.index + 1) | default "" | str starts-with "Server"
+            let entry = if $server { [$l.index ($l.index + 1)] } else { [$l.index] }
+            let next = ($entry | last) + 1
+            $entry ++ (if ($lines | get --optional $next) == "" { [$next] } else { [] })
         }
         | flatten
 
-    $lines | enumerate | where index not-in $drop | get item
+    let kept = $lines | enumerate | where index not-in $drop | get item
+    assert ($keep == "" or $keep not-in $lines or $keep in $kept) $"homelab-drop: the entry to keep went: ($keep)"
+    let entries = $lines | where { str starts-with "# homelab" } | length
+    assert (($lines | length) - ($kept | length) <= $entries * $HOMELAB_ENTRY_LINES) "homelab-drop: more than the homelab entries went"
+    $kept
 }
 
 # Puts line first when its mirror is reachable and drops every other homelab entry; an empty line drops them all.
 def homelab-place [line: string]: nothing -> nothing {
+    # homelab-drop finds an entry by this start alone
+    assert ($HOMELAB_COMMENT | str starts-with "# homelab") "homelab-place: an entry placed now is never dropped again"
     let current = open --raw $MIRRORLIST | lines
     let kept = homelab-drop $current $line
     let missing = $line != "" and $line not-in $kept and (homelab-reachable $line)
@@ -75,9 +103,14 @@ def homelab-place [line: string]: nothing -> nothing {
 }
 
 def main [mode: string, line: string = ""]: nothing -> nothing {
-    if $mode not-in [sort rebuild homelab] {
+    assert ($MIRRORS_MIN < $MIRRORS_MAX) "mirrorlist-update: a rebuild could never reach the count it needs"
+    if $mode not-in $MODES {
         print --stderr "usage: mirrorlist-update {sort|rebuild|homelab [Server=<url>]}"
         exit 2
+    }
+
+    if $line !~ '^(Server=\S+)?$' {
+        error make {msg: $"mirrorlist-update: ($line | to nuon) is no Server=<url> line"}
     }
 
     if $env.MIRRORLIST_LOCKED? == null {

@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 # serial: rtk init rewrites the agents' settings whole, outside the json lock; inputs re-plan once an agent appears
@@ -10,11 +11,15 @@ export const meta = {
 
 # the hook's entry in the settings file, not the hook script, tells a patch that never landed
 def hooked [file: path, marker: string]: nothing -> bool {
+    assert ($marker | is-not-empty) $"rtk: every file holds an empty marker, ($file) would count as hooked"
     try { open --raw $file | str contains $marker } catch { false }
 }
 
 export def link [cfg: record] {
     let home = $nu.home-dir
+    assert ([hermes gemini copilot] | all {|agent| $"/usr/bin/($agent)" in $meta.inputs }) "rtk: an agent installed later never gets its hook"
+    assert ("programming/claude" in $meta.deps) "rtk: claude's settings would be merged over the hook rtk writes"
+    assert $meta.serial "rtk: init rewrites whole settings files while another module merges into them"
     let claude = hooked ($home | path join .claude settings.json) "rtk hook claude"
     let gemini = hooked ($home | path join .gemini settings.json) "rtk-hook-gemini"
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
 # The pre-dim levels outlive a crash for the login's restore: a dimmed monitor keeps the low level in its own firmware.
 
+use std/assert
+
 const DDC_LOW = 10
 const BACKLIGHT_LOW_PCT = 10
 const VCP_BRIGHTNESS = "10"
@@ -20,8 +22,6 @@ def state-file []: nothing -> path {
 # `ddc <connector> <level>` lines a restore could not set (monitor unplugged or asleep); later restores retry them.
 def pending-file []: nothing -> path { $"(state-file)-pending" }
 
-def backlight []: nothing -> bool { glob /sys/class/backlight/* | is-not-empty }
-
 # Connector and bus per ddc/ci monitor; under the ddc lock, so ddcutil itself, never the locking monitor-brightness.nu.
 def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bus: string> {
     let mapped = try {
@@ -35,20 +35,31 @@ def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bu
     | select connector bus | where connector !~ $INTERNAL_PANEL
 }
 
-def kbd-lights []: nothing -> list<string> { glob /sys/class/leds/*kbd_backlight* | path basename }
-
 # Written before the levels it holds are lowered: a crash or suspend in between leaves a restore its pre-dim levels.
 # Its lines are `backlight <level>`, `kbd <device> <level>`, `ddc <connector> <level>`; raw levels survive a reboot.
 def state-save [levels: list<string>]: nothing -> nothing {
+    # restore finds a level by its first word; one it cannot read back stays low for good
+    let prefixes = [$BACKLIGHT_LINE $KBD_LINE $DDC_LINE]
+    assert equal ($prefixes | uniq) $prefixes $"screen-dim: two kinds of light behind one word: ($prefixes)"
+    assert ($levels | all { ($in | split row " " | first) in $prefixes }) $"screen-dim: a line restore skips: ($levels)"
+    assert ($levels | all { $in =~ ' \d+$' }) $"screen-dim: a line without a level: ($levels)"
+    assert equal ($levels | uniq) $levels $"screen-dim: one light twice: ($levels)"
     mkdir (state-file | path dirname)
     $levels | str join "\n" | save --force $"(state-file).new"
     mv --force $"(state-file).new" (state-file)
+    assert equal (open --raw (state-file) | lines) $levels $"screen-dim: (state-file) does not hold what was saved"
+    assert (not ($"(state-file).new" | path exists)) "screen-dim: the state was copied, not moved into place"
 }
 
 def dim [ddc: bool]: nothing -> nothing {
     if (state-file | path exists) { return }
+    assert ($BACKLIGHT_LOW_PCT > 0) "screen-dim: a panel at 0 is off, dim is not dpms"
+    assert ($BACKLIGHT_LOW_PCT < 100) $"screen-dim: ($BACKLIGHT_LOW_PCT)% dims nothing"
+    assert ($DDC_LOW > 0) "screen-dim: 0 is too low for an oled"
+    assert ($DDC_LOW < 100) $"screen-dim: a monitor at ($DDC_LOW) is not dimmed"
+    assert ($VCP_BRIGHTNESS =~ '^[0-9A-F]{2}$') $"screen-dim: ($VCP_BRIGHTNESS) is no VCP code"
 
-    let panel = if (backlight) {
+    let panel = if (glob /sys/class/backlight/* | is-not-empty) {
         let fields = ^brightnessctl -m --class=backlight | complete | get stdout | lines | get --optional 0 | default "" | split row ","
         let level = $fields | get --optional 2 | default ""
         let percent = $fields | get --optional 3 | default "" | str trim --right --char "%"
@@ -58,7 +69,7 @@ def dim [ddc: bool]: nothing -> nothing {
         } else { [] }
     } else { [] }
 
-    let keyboards = kbd-lights | each {|device|
+    let keyboards = glob /sys/class/leds/*kbd_backlight* | path basename | each {|device|
         let current = ^brightnessctl --device $device get | complete | get stdout | str trim
         if $current =~ '^[1-9]\d*$' { {device: $device, line: $"($KBD_LINE) ($device) ($current)"} }
     } | compact
@@ -66,6 +77,7 @@ def dim [ddc: bool]: nothing -> nothing {
     # the lights go down before the ddc reads, which take seconds
     let lights = $panel ++ ($keyboards | each { $in.line })
     state-save $lights
+    assert (state-file | path exists) "screen-dim: about to lower lights without their levels saved"
     if ($panel | is-not-empty) { ^brightnessctl --quiet --class=backlight set $"($BACKLIGHT_LOW_PCT)%" | complete | ignore }
     for keyboard in $keyboards { ^brightnessctl --quiet --device $keyboard.device set 0 | complete | ignore }
 
@@ -79,6 +91,9 @@ def dim [ddc: bool]: nothing -> nothing {
 
     if ($bright | is-empty) { return }
     state-save ($lights ++ ($bright | each { $in.line }))
+    let saved = open --raw (state-file) | lines
+    assert ($lights | all { $in in $saved }) "screen-dim: the monitors' levels replaced the lights'"
+    assert ($bright | all { $in.line in $saved }) "screen-dim: about to lower a monitor without its level saved"
     $bright | par-each {|monitor|
         ^ddcutil --bus $monitor.bus setvcp $VCP_BRIGHTNESS ($DDC_LOW | into string) --noverify | complete
     } | ignore
@@ -95,9 +110,10 @@ def restore []: nothing -> nothing {
         ++ ($lines | parse $"($KBD_LINE) {device} {level}" | each {|saved| [--device $saved.device $saved.level] })
     )
 
+    assert (($lights | length) <= ($lines | length)) $"screen-dim: one saved line read as two lights: ($lines)"
     for light in $lights {
         let set = ^brightnessctl --quiet ...($light | drop) set ($light | last) | complete
-        if $set.exit_code != 0 { print -e $"screen-dim: could not restore ($light | str join ' '): ($set.stderr | str trim)" }
+        if $set.exit_code != 0 { print --stderr $"screen-dim: could not restore ($light | str join ' '): ($set.stderr | str trim)" }
     }
 
     let pending = if (pending-file | path exists) { open --raw (pending-file) | lines } else { [] }
@@ -115,14 +131,19 @@ def restore []: nothing -> nothing {
         } | compact
     }
 
+    assert equal ($unset.connector? | default [] | uniq | length) ($unset | length) $"screen-dim: a monitor pending twice: ($unset | to nuon)"
+    assert ($unset | all { $in.connector in $saved_monitors.connector }) $"screen-dim: a level nobody saved: ($unset | to nuon)"
     if ($unset | is-empty) {
         rm --force (pending-file)
     } else {
         $unset | each { $"($DDC_LINE) ($in.connector) ($in.level)" } | str join "\n" | save --force $"(pending-file).new"
         mv --force $"(pending-file).new" (pending-file)
+        assert equal (open --raw (pending-file) | lines | length) ($unset | length) "screen-dim: a pending level was not kept"
     }
 
     rm --force (state-file)
+    assert equal (pending-file | path exists) ($unset | is-not-empty) $"screen-dim: (pending-file) and the unset monitors differ"
+    assert ((pending-file) != (state-file)) "screen-dim: the pending levels go with the state"
 }
 
 # One run at a time: a resume during the slow ddc dim waits, so restore never reads a half-written state.
@@ -133,6 +154,7 @@ def main [
     if $action not-in [dim restore] { error make {msg: $"screen-dim: action is dim or restore, not ($action)"} }
 
     let verb = if $action == dim and $no_ddc { "locked-dim-panel" } else { $"locked-($action)" }
+    assert (open --raw $SELF | str contains $'def "main ($verb)"') $"screen-dim: ($verb) is no verb of ($SELF)"
     ^flock (runtime-dir | path join ddc-i2c.lock) nu --no-config-file $SELF $verb
 }
 

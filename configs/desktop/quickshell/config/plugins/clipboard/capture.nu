@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join ../../scripts/lib/shell.nu) [xdg-path]
 
 const IMAGE_MIMES = [image/png image/jpeg image/webp image/gif image/bmp image/tiff]
@@ -24,6 +25,8 @@ def text-emit []: binary -> nothing {
     let size = $raw | bytes length
     if $size == 0 or $size > $TEXT_BYTES_MAX { return }
     let has_bom = [0x[FFFE] 0x[FEFF]] | any {|bom| $raw | bytes starts-with $bom }
+    assert ($SNIFF_BYTES mod 2 == 0) $"text-emit: a sample of ($SNIFF_BYTES) bytes cuts a utf-16 unit"
+    assert ($NUL_SHARE_OTHER_MAX < $NUL_SHARE_MIN) "text-emit: one sample could read as either byte order"
     let nuls = if not $has_bom and $size mod 2 == 0 and ($raw | bytes index-of 0x[00]) >= 0 {
         let sample = $raw | bytes at 0..<$SNIFF_BYTES
         let pairs = $sample | encode hex | parse -r '(?<even>..)(?<odd>..)'
@@ -43,20 +46,27 @@ def text-emit []: binary -> nothing {
     let utf16 = if $encoding != null { $raw | decode $encoding }
     let text = if $utf16 != null and ($has_bom or $utf16 !~ $CONTROL_CHARS) { $utf16 } else { $raw | decode utf-8 }
 
+    # never the text itself in a message: it may be private, and this reaches the journal
+    assert (($text | describe) == string) $"text-emit: ($size) bytes decoded to a ($text | describe)"
     {type: text, text: $text} | to json -r | print
 }
 
 def image-emit [mime: string, dir: string]: binary -> nothing {
+    assert ($mime =~ '^image/[\w.+-]+$') $"image-emit: ($mime) names no file extension"
+    assert (($dir | path type) == dir) $"image-emit: no dir ($dir)"
     let raw = $in
     if ($raw | bytes length) == 0 { return }
     let path = [$dir $"($raw | hash sha256).($mime | str replace image/ '' | str replace jpeg jpg)"] | path join
     if not ($path | path exists) { $raw | save $path }
+    assert ((ls $path | get 0.size | into int) <= ($raw | bytes length)) $"image-emit: ($path) holds more than the copy it is named after"
     {type: image, mime: $mime, path: $path, capturedAt: (date now | format date "%Y-%m-%d %H:%M")} | to json -r | print
 }
 
 def offer-types []: nothing -> list<string> { ^wl-paste --list-types | complete | get stdout | lines }
 
 def main [mime?: string] {
+    assert ($mime == null or $mime == "text" or ($mime | str starts-with "image/")) $"capture: no watch mode ($mime)"
+    assert ($PASS_SLEEPER_AGE_MAX_S * 1sec > $PASS_SLEEPER_SETTLE) "capture: pass's sleeper outgrows its age limit before the look"
     # only the watch modes get the offer on stdin; the bare call must not wait on it
     let input = if $mime != null { $in | into binary }
     # tmpfs: a copied secret never reaches the disk or a backup

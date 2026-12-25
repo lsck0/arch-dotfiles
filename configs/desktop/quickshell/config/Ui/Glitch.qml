@@ -24,6 +24,8 @@ Item {
     }
 
     effect.u_seed = Math.random() * 100
+    console.assert(root.durationMs > 0, "play: a glitch of no length", root.durationMs)
+    console.assert(root.source !== root, "play: tears itself, not another item")
     anim.restart()
   }
 

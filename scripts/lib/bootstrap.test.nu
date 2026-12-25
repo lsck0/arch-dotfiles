@@ -3,7 +3,7 @@
 use bootstrap.nu [
     bootstrap-profile-resolve bootstrap-platform-resolve answer-groups stage-marker-state pacman-conf-lsck0 pacman-conf-parallel
     timezone-known zram-config-render TUI_WIDTH answer-valid answer-invalid-text question-default questions-with-current
-    meminfo-kib luks-pbkdf-memory-kib ram-short questions-walk
+    meminfo-kib luks-pbkdf-memory-kib ram-short questions-walk questions-check layout-check answers-check SECURE_BOOT_MODES
 ]
 use stage.nu [STAGE_ESP_RUNNING STAGE_ESP_STOPPED]
 use platform.nu [platform-groups-all]
@@ -264,7 +264,10 @@ def walk-cases [repo: path]: nothing -> nothing {
     let text = {kind: text, title: "{id}", text: "?", default: "", pattern: '^[a-z]{1,3}$', invalid: "'{value}': 1 to 3 letters"}
 
     let q = {
-        questions: [($text | merge {id: first, env: BOOTSTRAP_TEST_FIRST}) ($text | merge {id: second, env: BOOTSTRAP_TEST_SECOND})]
+        questions: [
+            ($text | merge {id: first, env: BOOTSTRAP_TEST_FIRST})
+            ($text | merge {id: second, default: w, env: BOOTSTRAP_TEST_SECOND})
+        ]
         messages: (open $QUESTIONS).messages
     }
 
@@ -281,6 +284,42 @@ def walk-cases [repo: path]: nothing -> nothing {
     assert equal ($calls.1 | last) abcd "walk: the refused answer is not kept"
     assert ($q.messages.stopped.back in $calls.3) $"walk: no back after an Esc: ($calls.3)"
     assert equal ($calls.4 | last) x "walk: back does not prefill the answer"
+    assert equal ($calls.5 | last) w "walk: back drops the default of a question not answered yet"
+}
+
+# The checks bootstrap-run makes before its first effect, over the repo's own questions and constants, and what they refuse.
+def check-cases []: nothing -> nothing {
+    let q = open $QUESTIONS
+    questions-check $q
+    layout-check
+
+    let broken = [
+        [name questions];
+        ["a default that is no option" ($q.questions | each {|e| if $e.id? == secure_boot { $e | merge {default: gone} } else { $e } })]
+        ["a kind nothing asks" ($q.questions | each {|e| if $e.id? == locale { $e | merge {kind: slider} } else { $e } })]
+        ["a when on a later answer" ($q.questions | each {|e| if $e.id? == keymap { $e | merge {when: {disk: "/dev/sda"}} } else { $e } })]
+        ["the disk before its checks" ($q.questions | sort-by {|e| $e.step? == "install-checks" })]
+    ]
+
+    for t in $broken { assert (dies {|| questions-check ($q | merge {questions: $t.questions}) }) $"questions-check passed ($t.name)" }
+
+    let c = {
+        repo: $REPO, profile: custom, profile_file: "", capabilities: [], platform: custom, generic: true, server: false, homelab: false
+        machine_wsl: false, host_wsl: false, form_factor: "", target_root: /mnt, disk: /dev/sda, encrypt: true, password: pass
+        user_password: pass, root_password: "", username: ada, hostname: archlinux, keymap: us, locale: en_US.UTF-8, timezone: Europe/Berlin
+        groups: [base core], secure_boot: microsoft, home_network: false, home_gateway: null, home_ssid: "", ssh_key: "", options: {}
+    }
+
+    answers-check $c
+    for mode in $SECURE_BOOT_MODES { answers-check ($c | merge {secure_boot: $mode}) }
+    answers-check ($c | merge {encrypt: false, password: ""})
+
+    let refused = [
+        {password: ""} {password: "pass\n"} {user_password: "a\nroot:b"} {disk: ""} {username: ""} {groups: [core]} {generic: false} {host_wsl: true}
+        {capabilities: [secrets]} {home_gateway: "aa:bb:cc:dd:ee:ff"} {secure_boot: maybe} {homelab: true} {hostname: "a b"}
+    ]
+
+    for change in $refused { assert (dies {|| answers-check ($c | merge $change) }) $"answers-check passed ($change | to nuon)" }
 }
 
 # every repo file the install reads by a literal path: a module moved or merged must take its install path along
@@ -299,7 +338,7 @@ def main [] {
 
     try {
         profile-cases $repo; platform-cases $repo; groups-cases $repo; marker-cases $repo; pacman-conf-cases; timezone-cases $repo; zram-cases
-        hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo; repo-path-cases
+        hostname-cases; secure-boot-cases; memory-cases; walk-cases $repo; check-cases; repo-path-cases
     } catch {|e| rm --recursive --force $repo; error make $e }
 
     rm --recursive --force $repo

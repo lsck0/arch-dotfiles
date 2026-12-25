@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../core/wallust/scripts/palette.nu *
 
@@ -21,6 +22,8 @@ def k9s-skin []: nothing -> any {
     let c = $roles | merge {
         text: $fg, dim: ($fg | dim-toward $roles.bg), cursor: $current, cursor_text: ($fg | readable-on $current)
     } | update cells { rgb-to-hex --prefix "#" }
+    assert ($c.cursor != $c.bg) $"kubernetes: k9s' cursor row in the background's ($c.bg) does not show"
+    assert ($c.cursor_text != $c.cursor) $"kubernetes: k9s' cursor row hides its text, both ($c.cursor)"
 
     let skin = {
         k9s: {
@@ -60,6 +63,9 @@ def k9s-skin []: nothing -> any {
 export def link [cfg: record] {
     let kubeconfig = $env.KUBECONFIG? | default ($nu.home-dir | path join .kube config) | split row ":" | first
     let wanted = ($kubeconfig | path exists) and (command-exists npm)
+    let pinned = open ($MCP_DIR | path join package.json) | get dependencies
+    assert equal ($pinned | columns) [$MCP_BIN] "kubernetes: package.json installs another server than the one registered"
+    assert ($pinned | get $MCP_BIN | $in =~ '^\d+\.\d+\.\d+$') $"kubernetes: the server floats: ($pinned | to nuon)"
 
     [
         (shell-aliases kubernetes)
@@ -72,5 +78,8 @@ export def link [cfg: record] {
 export def theme [cfg: record, wallpaper: string] {
     let skin = k9s-skin
     if $skin == null { return [] }
+    # K9S_SKIN carries the file's stem
+    assert ($K9S_SKIN =~ '^[a-z0-9-]+$') $"kubernetes: k9s finds no skin called ($K9S_SKIN)"
+    assert equal ($skin | from yaml | columns) [k9s] "kubernetes: k9s reads a skin only under its k9s key"
     file-text (xdg config k9s skins $"($K9S_SKIN).yaml") $skin --generated
 }

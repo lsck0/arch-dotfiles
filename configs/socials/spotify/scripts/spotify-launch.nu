@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # spotify's CEF ignores --ozone-platform-hint=auto and lands on XWayland at 1x, so the platform is named outright
 
+use std/assert
 use ../../../../scripts/lib/state.nu [xdg file-trim process-running]
 
 const STOCK = "/usr/bin/spotify"
@@ -11,6 +12,8 @@ const WAYLAND_FLAGS = [--enable-features=UseOzonePlatform --ozone-platform=wayla
 const LOUDNESS = {audio.normalize_v2: "true", audio.loudness.environment: "1"}
 
 def loudness-merge []: nothing -> nothing {
+    assert ($LOUDNESS | columns | all { $in !~ '[=\s]' }) $"spotify-launch: a key does not fit a prefs line: ($LOUDNESS | to nuon)"
+    assert ($LOUDNESS | values | all { $in !~ '\s' }) $"spotify-launch: a value does not fit a prefs line: ($LOUDNESS | to nuon)"
     if (process-running spotify) { return }
     let users = xdg config spotify Users
 
@@ -28,6 +31,8 @@ def --wrapped main [...args]: nothing -> nothing {
     loudness-merge
     let flags = if ($env.WAYLAND_DISPLAY? | is-not-empty) { $WAYLAND_FLAGS } else { [] }
     let copy = xdg data spotify-patched spotify
+    assert ($copy != $STOCK) $"spotify-launch: the patched copy is the stock ($STOCK)"
+    assert ($flags | all { str starts-with "--" }) $"spotify-launch: spotify would take a flag as a url: ($flags | to nuon)"
 
     if ($copy | path exists) {
         if (which aa-exec | is-not-empty) and (^aa-exec -p spotify -- true | complete).exit_code == 0 {

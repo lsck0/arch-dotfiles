@@ -5,6 +5,8 @@ local M = {}
 ---@param on_select fun(value: any?)
 ---@param on_query? { key: string, fn: fun(query: string) } a prompt key acting on the typed text, never the match
 function M.telescope(title, items, on_select, on_query)
+    assert(vim.islist(items), "pick: the finder reads a list, a map shows an empty picker")
+    assert(not on_query or on_query.key:match("^<.+>$"), "pick: a plain letter is typed text, never the query's key")
     local pickers = require("telescope.pickers")
     local finders = require("telescope.finders")
     local conf = require("telescope.config").values

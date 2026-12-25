@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../wireguard/mod.nu [wireguard-config-check]
 
@@ -25,8 +26,17 @@ export def system [cfg: record] {
     let restart = unit-restart $UNIT
     let shims = $SHIMS ++ ($VPN_FORCED | where { $"/usr/bin/($in)" | path exists })
 
+    assert ($SHIMS | all { $in not-in $VPN_FORCED }) "protonvpn-netns: a shim placed twice"
+    assert (open --raw config/sudoers | str contains $"NOPASSWD: ($LIB)/run\n") $"protonvpn-netns: sudoers does not name ($LIB)/run"
+    # ip netns exec binds /etc/netns/<its name> alone: under another name lookups go to the host's resolver
+    let netns = open --raw scripts/netns.nu
+    assert ($netns | str contains $'const NS = "($NS_ETC | path basename)"') $"protonvpn-netns: ($NS_ETC) is another namespace's"
+    assert ($netns | str contains $'const CONF = "($CONF)"') $"protonvpn-netns: the namespace reads another config than ($CONF)"
+
     let nsswitch = open --raw /etc/nsswitch.conf
         | str replace --regex --multiline '^hosts:.*$' "hosts: files myhostname dns"
+
+    if $nsswitch !~ '(?m)^hosts:' { error make {msg: "protonvpn-netns: /etc/nsswitch.conf has no hosts line to pin to dns"} }
 
     [
         (step tunnel)
@@ -52,6 +62,8 @@ export def tunnel []: nothing -> nothing {
     let dns = $text | lines | parse --regex '^\s*DNS\s*=\s*(?<v>.*)$' | get --optional 0.v | default ""
         | split row "," | str trim | where { $in != "" and not ($in | str contains ":") } | get --optional 0
         | default $DNS_DEFAULT
+
+    if $dns !~ '^\d+(\.\d+){3}$' { error make {msg: $"protonvpn-netns: the tunnel's DNS ($dns) is no address"} }
 
     mkdir $NS_ETC
     let resolv = $"nameserver ($dns)\n"

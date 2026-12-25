@@ -1,18 +1,21 @@
 #!/usr/bin/env -S nu --no-config-file
 # Builds the sofle choc firmware from config/sofle_choc into $XDG_CACHE_HOME/dotfiles/keyboard/sofle_choc.uf2.
 
+use std/assert
 use ../../../../scripts/lib/fetch.nu [fetch-git-run]
 use ../../../../scripts/lib/state.nu [cache-dir]
 
 const KEYMAP_DIR = path self ../config/sofle_choc
 const QMK_URL = "https://github.com/qmk/qmk_firmware.git"
-# 2026-09-26
-const QMK_COMMIT = "b1aea2556040c28d58d611c8aef0082b5780bb6d"
+# 2026-12-16
+const QMK_COMMIT = "aae819773be7a98e53e99aaa4a5fcb878fab2c43"
 const KEYBOARD = "sofle_choc"
 const KEYMAP = "luca_sofle_choc"
 const CONVERT_TO = "promicro_rp2040"
 
 def main []: nothing -> nothing {
+    assert ($KEYMAP_DIR | path exists) $"build: no keymap at ($KEYMAP_DIR), qmk would follow a dead link"
+    assert ($QMK_COMMIT =~ '^[0-9a-f]{40}$') $"build: ($QMK_COMMIT) is not a full commit"
     let out = cache-dir keyboard
     let qmk = $out | path join qmk_firmware
     fetch-git-run $QMK_URL $QMK_COMMIT $qmk

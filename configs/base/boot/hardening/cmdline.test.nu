@@ -15,5 +15,7 @@ def main [] {
     for c in $cases {
         let got = $c.words | cmdline-merge $c.tokens
         assert equal $got $c.wants $"cmdline ($c.name): ($got | to nuon), wants ($c.wants | to nuon)"
+        # a second apply must find nothing to change, or every run rebuilds the boot images
+        assert equal ($got | cmdline-merge $c.tokens) $got $"cmdline ($c.name): a second merge changes ($got | to nuon)"
     }
 }

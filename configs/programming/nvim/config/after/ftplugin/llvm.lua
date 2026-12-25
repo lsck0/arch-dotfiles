@@ -6,6 +6,8 @@ vim.bo.errorformat = "opt: %f:%l:%c: %trror: %m,%-G%.%#"
 
 ---@param cmd string[]
 local function scratch(cmd)
+    assert(cmd[1] == "llc" or cmd[1] == "opt", "scratch: runs llc or opt, not " .. cmd[1])
+    assert(vim.tbl_contains(cmd, "-o"), "scratch: without -o - the output goes to a file beside the cwd")
     local result = vim.system(cmd, { stdin = vim.api.nvim_buf_get_lines(0, 0, -1, false) }):wait()
     local out = result.code == 0 and result.stdout or result.stderr
     vim.cmd("vnew")

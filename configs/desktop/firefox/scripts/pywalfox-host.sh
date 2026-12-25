@@ -8,7 +8,8 @@ done
 
 # a second windowed Firefox too: its host cannot bind a live host's socket, yet still deletes it on exit
 socket=${TMPDIR:-/tmp}/pywalfox_socket_$UID
-if [[ -S $socket ]] && /usr/bin/python -I -c 'import socket, sys; socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).connect(sys.argv[1])' "$socket" 2> /dev/null; then
+probe='import socket, sys; socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).connect(sys.argv[1])'
+if [[ -S $socket ]] && /usr/bin/python -I -c "$probe" "$socket" 2> /dev/null; then
     exit 0
 fi
 

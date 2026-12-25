@@ -48,24 +48,55 @@ BarWidget {
   ]
 
   function wmoFor(code) {
+    console.assert(typeof code !== "object" || code === null, "wmoFor: takes a weather code, not", code)
+    console.assert(wmo.length > 0, "wmoFor: no code has a name", code)
     var c = Number(code)
     for (let i = 0; i < wmo.length; i++) if (c >= wmo[i][0] && c <= wmo[i][1]) return wmo[i]
     return [c, c, "\u{f0590}", "\u{f0590}", "--"]
   }
 
-  function iconFor(code, isDay) { return wmoFor(code)[Number(isDay) === 0 ? 3 : 2] }
-  function labelFor(code) { return wmoFor(code)[4] }
+  function iconFor(code, isDay) {
+    const icon = wmoFor(code)[Number(isDay) === 0 ? 3 : 2]
+    console.assert(typeof icon === "string", "iconFor: no glyph for", code)
+    console.assert(icon !== "", "iconFor: an empty glyph for", code)
+    return icon
+  }
+  function labelFor(code) {
+    const label = wmoFor(code)[4]
+    console.assert(typeof label === "string", "labelFor: no name for", code)
+    console.assert(label !== "", "labelFor: an empty name for", code)
+    return label
+  }
 
   function compass(deg) {
+    console.assert(typeof deg !== "object" || deg === null, "compass: takes a bearing, not", deg)
     var pts = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    console.assert(pts.length === 8, "compass: a point per 45 degrees, not", pts.length)
     return pts[Math.round(Number(deg) / 45) % 8]
   }
 
   // a temperature with its unit; the chart axis and the day tiles, under the hero that names it, keep the bare degree
-  function t(v) { return Number(v).toFixed(1) + root.units }
-  function precip(v) { const scale = root.precipUnits === "inch" ? 100 : 10; return Math.round(Number(v) * scale) / scale }
-  function degrees(v) { return Number(v).toFixed(1) + "\u00b0" }
-  function n0(v) { return Math.round(Number(v)) }
+  function t(v) {
+    console.assert(typeof v !== "object" || v === null, "t: takes a temperature, not", v)
+    console.assert(typeof root.units === "string", "t: a temperature without its unit", v)
+    return Number(v).toFixed(1) + root.units
+  }
+  function precip(v) {
+    console.assert(typeof v !== "object" || v === null, "precip: takes an amount, not", v)
+    const scale = root.precipUnits === "inch" ? 100 : 10
+    console.assert(Number.isInteger(Math.log10(scale)), "precip: rounds to no decimal place", scale)
+    return Math.round(Number(v) * scale) / scale
+  }
+  function degrees(v) {
+    console.assert(typeof v !== "object" || v === null, "degrees: takes a temperature, not", v)
+    console.assert(typeof v !== "boolean", "degrees: takes a temperature, not a flag", v)
+    return Number(v).toFixed(1) + "\u00b0"
+  }
+  function n0(v) {
+    console.assert(typeof v !== "object" || v === null, "n0: takes a number, not", v)
+    console.assert(typeof v !== "boolean", "n0: takes a number, not a flag", v)
+    return Math.round(Number(v))
+  }
 
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 
@@ -80,15 +111,27 @@ BarWidget {
   readonly property bool alertProminent: topAlert !== null && Number(topAlert.level) >= 3
 
   function alertColor(level) {
-    return [Colors.warn, Colors.severe, Colors.urgent][Number(level) - 2] || Colors.menu.text
+    console.assert(typeof level !== "object" || level === null,
+      "alertColor: takes a warning's level, not the warning", level)
+    const tint = [Colors.warn, Colors.severe, Colors.urgent][Number(level) - 2] || Colors.menu.text
+    console.assert(tint !== undefined, "alertColor: no color for", level)
+    return tint
   }
 
   function alertTextColor(level) {
     const c = alertColor(level)
+    console.assert(Style.tintFillAlpha < 1, "alertTextColor: the text lies on its own color", level)
+    console.assert(c !== undefined, "alertTextColor: no color for", level)
     return Colors.textOnFill(c, Util.alpha(c, Style.tintFillAlpha))
   }
 
-  function alertLabel(level) { return ["YELLOW", "ORANGE", "RED"][Number(level) - 2] || "MINOR" }
+  function alertLabel(level) {
+    console.assert(typeof level !== "object" || level === null,
+      "alertLabel: takes a warning's level, not the warning", level)
+    const label = ["YELLOW", "ORANGE", "RED"][Number(level) - 2] || "MINOR"
+    console.assert(label !== "", "alertLabel: no name for", level)
+    return label
+  }
 
   property var field: ({})
   readonly property var fieldCells: field.cells || []
@@ -260,7 +303,13 @@ BarWidget {
 
       Connections {
         target: root
-        function onAlertProminentChanged() { if (root.alertProminent && Style.motion.enabled) alertFlash.restart() }
+        function onAlertProminentChanged() {
+          console.assert(!root.alertProminent || root.topAlert !== null,
+            "onAlertProminentChanged: flashes for no warning")
+          console.assert(alertGlyph.flashCount > 0,
+            "onAlertProminentChanged: a flash that does not show", alertGlyph.flashCount)
+          if (root.alertProminent && Style.motion.enabled) alertFlash.restart()
+        }
       }
     }
 
@@ -512,7 +561,11 @@ BarWidget {
         readonly property real gap: 1
         readonly property real slot: (plotWidth + gap) / count
         readonly property real barWidth: slot - gap
-        function slotCenter(i) { return plotX + i * slot + barWidth / 2 }
+        function slotCenter(i) {
+          console.assert(i >= 0, "slotCenter: no hour", i)
+          console.assert(hourlyChart.count >= 1, "slotCenter: a chart without a slot", hourlyChart.count)
+          return plotX + i * slot + barWidth / 2
+        }
 
         Item {
           id: plot
@@ -736,11 +789,23 @@ BarWidget {
 
           Connections {
             target: Colors
-            function onForegroundChanged() { fieldCanvas.requestPaint() }
-            function onAccentChanged() { fieldCanvas.requestPaint() }
+            function onForegroundChanged() {
+              console.assert(Colors.foreground.a > 0,
+                "onForegroundChanged: the field turns invisible", Colors.foreground)
+              console.assert(fieldCanvas.labelFont.includes("px"),
+                "onForegroundChanged: a font without its size", fieldCanvas.labelFont)
+              fieldCanvas.requestPaint()
+            }
+            function onAccentChanged() {
+              console.assert(Colors.accent.a > 0, "onAccentChanged: the marker turns invisible", Colors.accent)
+              console.assert(fieldCanvas.cells !== undefined, "onAccentChanged: no field to paint")
+              fieldCanvas.requestPaint()
+            }
           }
 
           function bilinear(field, n, gx, gy) {
+            console.assert(n > 1, "bilinear: nothing to read between", n)
+            console.assert(field.length >= n * n, "bilinear: a field with a gap", n, field.length)
             var x = Math.max(0, Math.min(n - 1.0001, gx))
             var y = Math.max(0, Math.min(n - 1.0001, gy))
             var x0 = Math.floor(x), y0 = Math.floor(y)
@@ -762,18 +827,39 @@ BarWidget {
 
             var S = radarBox.imgSize
             var oy = radarBox.yOffset
-            function px(u) { return u * S }
-            function py(v) { return oy + v * S }
+            function px(u) {
+              console.assert(u >= 0, "px: left of the radar", u)
+              console.assert(u <= 1, "px: right of the radar", u)
+              return u * S
+            }
+            function py(v) {
+              console.assert(v >= 0, "py: above the radar", v)
+              console.assert(v <= 1, "py: below the radar", v)
+              return oy + v * S
+            }
             var level
-            function lerp(p, q, vp, vq) { return p + (q - p) * ((level - vp) / (vq - vp)) }
-            function seg(p, q) { ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y) }
+            function lerp(p, q, vp, vq) {
+              console.assert(q >= p, "lerp: the edge runs backwards", p, q)
+              console.assert(level !== undefined, "lerp: no isobar to cross it")
+              return p + (q - p) * ((level - vp) / (vq - vp))
+            }
+            function seg(p, q) {
+              console.assert(p !== q, "seg: a line to where it starts")
+              console.assert(p.x !== undefined, "seg: takes a point, not", p)
+              ctx.moveTo(p.x, p.y)
+              ctx.lineTo(q.x, q.y)
+            }
 
             function circle(x, y, radius) {
+              console.assert(radius >= 0, "circle: a circle of less than nothing", radius)
+              console.assert(!isNaN(x), "circle: no centre", x)
               ctx.beginPath()
               ctx.arc(x, y, radius, 0, Math.PI * 2)
             }
 
             function fillPolygon(points) {
+              console.assert(points.length >= 3, "fillPolygon: no area", points)
+              console.assert(points.every(point => point.length === 2), "fillPolygon: a point without a place", points)
               ctx.beginPath()
               ctx.moveTo(points[0][0], points[0][1])
               for (const point of points.slice(1)) ctx.lineTo(point[0], point[1])

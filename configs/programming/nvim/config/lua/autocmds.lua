@@ -11,6 +11,9 @@ autocmd("TextYankPost", {
 
 local PROSE = { "markdown", "text", "gitcommit", "tex", "plaintex", "rst", "org", "typst", "mail" }
 local SPELLED = { markdown = true, gitcommit = true, text = true, tex = true, plaintex = true, org = true }
+for filetype in pairs(SPELLED) do
+    assert(vim.tbl_contains(PROSE, filetype), "autocmds: spell is set with the prose options, never for " .. filetype)
+end
 
 autocmd("FileType", {
     desc = "Prose: hard-wrap at textwidth, soft-wrap what is longer than the window, spell-check",
@@ -46,7 +49,9 @@ autocmd("BufReadPost", {
 -- Unloaded buffers draw nothing here; the BufReadPost below draws them, clamped to the file as read
 for _, name in ipairs({ "signs", "underline", "virtual_text", "virtual_lines" }) do
     local handler = vim.diagnostic.handlers[name]
+    assert(handler, "autocmds: nvim has no diagnostic handler " .. name)
     local show = handler.show
+    assert(show, "autocmds: the handler " .. name .. " shows nothing to guard")
 
     handler.show = function(namespace, bufnr, diagnostics, opts)
         if vim.api.nvim_buf_is_loaded(bufnr) then
@@ -200,6 +205,12 @@ local function no_secret_history()
     if shada ~= "" and not shada:match("^<0,") then
         vim.opt.shada:prepend("<0")
     end
+    assert(
+        vim.o.shada == "" or vim.o.shada:match("^<0,"),
+        "no_secret_history: registers persist, shada=" .. vim.o.shada
+    )
+    assert(not vim.bo.undofile, "no_secret_history: the undo file still holds the text")
+    assert(not vim.bo.swapfile, "no_secret_history: the swap file still holds the text")
 end
 
 local secret_history = group("no-secret-history", { clear = true })
@@ -229,6 +240,7 @@ local BINARY_PROBE_BYTES = 8192
 
 -- the buffer, not the file: gpg and sops buffers hold the decrypted text
 local function buffer_has_nul(buf)
+    assert(vim.api.nvim_buf_is_loaded(buf), "buffer_has_nul: an unloaded buffer has no lines to look at")
     local bytes = 0
     for row = 0, vim.api.nvim_buf_line_count(buf) - 1 do
         local line = vim.api.nvim_buf_get_lines(buf, row, row + 1, true)[1]

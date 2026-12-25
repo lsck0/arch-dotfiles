@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
 
@@ -74,10 +75,13 @@ const PUBLIC_KEY = "configs/secrets/keys/ssh/public.asc"
 
 export def system [cfg: record] {
     if not $cfg.server { return (unit-disable sshd.service --now) }
+    assert ($cfg.port in $options.port.min..$options.port.max) $"ssh: no port ($cfg.port)"
     step sshd ($cfg.port | into string)
 }
 
 def host-keys-pin []: nothing -> bool {
+    assert equal ($SSH_HOST_KEYS | uniq) $SSH_HOST_KEYS "host-keys-pin: two pinned keys land on one name"
+    assert ($DROPIN | str starts-with $"($HOST_KEY_DIR)/") $"host-keys-pin: sshd reads its keys elsewhere than ($HOST_KEY_DIR)"
     # only with the secrets streamed unlocked: locked, a backup would land as plaintext over the git-crypt blobs
     let backup = if (system-secret ssh/public.asc | path exists) { host-file configs/secrets/keys/ssh-host }
 
@@ -101,6 +105,12 @@ export def host-keys-install [dir: path, dest_dir: path, backup: any]: nothing -
         return {rekeyed: false, note: $note}
     }
 
+    assert ($dir != $dest_dir) $"host-keys-install: ($dir) installed onto itself"
+    assert ($pinned | all { str starts-with ssh_host_ }) $"host-keys-install: none of sshd's: ($pinned | str join ' ')"
+    # an unreadable key stops sshd's next start, which locks a remote login out
+    let locked = $pinned | where {|k| not (secret-is-plaintext ($dir | path join $k)) }
+    if ($locked | is-not-empty) { error make {msg: $"ssh: locked host keys, none installed: ($locked | str join ' ')"} }
+
     let rekeyed = $pinned | each {|k|
         let src = $dir | path join $k
         let dest = $dest_dir | path join $k
@@ -116,13 +126,20 @@ export def host-keys-install [dir: path, dest_dir: path, backup: any]: nothing -
 }
 
 export def sshd [port: string]: nothing -> nothing {
+    let rendered = open --raw config/10-hardening.conf | str replace --all "@PORT@" $port
+    assert ($rendered =~ '(?m)^Port \d+$') $"ssh: 10-hardening.conf opens no port with ($port)"
+    assert equal ($rendered | lines | where $it starts-with "Port " | length) 1 "ssh: sshd would listen on every Port line"
+    # sshd keeps the first value it reads, so a line missing here is the distribution's default
+    for line in ["PasswordAuthentication no" "KbdInteractiveAuthentication no" "PermitRootLogin no"] {
+        assert ($line in ($rendered | lines)) $"ssh: 10-hardening.conf lacks ($line)"
+    }
+
     let rekeyed = host-keys-pin
 
     # sshd -t needs host keys, absent before sshd's first start
     ^ssh-keygen -A
 
     let before = if ($DROPIN | path exists) { open --raw $DROPIN } else { null }
-    let rendered = open --raw config/10-hardening.conf | str replace --all "@PORT@" $port
 
     if not (sshd-accepts $rendered) { error make {msg: "ssh: sshd rejects 10-hardening.conf, kept the previous config"} }
 
@@ -143,11 +160,15 @@ export def sshd [port: string]: nothing -> nothing {
 # sshd -t on the live config with dropin in place of the installed drop-in, in a copy: nothing live changes
 def sshd-accepts [dropin: string]: nothing -> bool {
     let conf_d = $DROPIN | path dirname
+    assert ($DROPIN | str ends-with ".conf") $"sshd-accepts: sshd includes no ($DROPIN)"
+    let live = open --raw /etc/ssh/sshd_config
+    # without the include sshd never reads the drop-in, and -t would pass on a config that hardens nothing
+    if $live !~ ('(?mi)^\s*Include\s+' + $conf_d + '/') { error make {msg: $"ssh: /etc/ssh/sshd_config includes no ($conf_d)"} }
 
     let result = tmp-dir-run {|dir|
         glob $"($conf_d)/*.conf" | where {|f| $f != $DROPIN } | each {|f| cp $f $dir } | ignore
         $dropin | save ($dir | path join ($DROPIN | path basename))
-        open --raw /etc/ssh/sshd_config | str replace --all $"($conf_d)/" $"($dir)/" | save ($dir | path join sshd_config)
+        $live | str replace --all $"($conf_d)/" $"($dir)/" | save ($dir | path join sshd_config)
         ^sshd -t -f ($dir | path join sshd_config) | complete
     }
 
@@ -157,6 +178,7 @@ def sshd-accepts [dropin: string]: nothing -> bool {
 }
 
 def ssh-dir [...file: string]: nothing -> path {
+    assert ($file | all { $in !~ '^/' }) $"ssh-dir: ($file | str join ' ') would leave ~/.ssh"
     $nu.home-dir | path join .ssh ...$file
 }
 
@@ -166,6 +188,9 @@ export def link [cfg: record] {
     let bin = $nu.home-dir | path join .local bin
     let knock = $cfg.knock | str join " "
 
+    assert ($cfg.homelab_hosts | all { $in !~ "\n" }) "ssh: a homelab host holds a line of ssh config"
+    # sshk cannot open sshd's port without it
+    if ($cfg.knock | is-empty) { error make {msg: "ssh: knock names no port"} }
     let hosts = if $homelab and ($cfg.homelab_hosts | is-not-empty) {
         [
             $"Host ($cfg.homelab_hosts | str join ' ')" "    User root"
@@ -188,6 +213,8 @@ export def link [cfg: record] {
             let unlock_conf = "../boot/remote-unlock/services/tinysshd.conf"
             let unlock = open --raw $unlock_conf | parse --regex '(?m)^Environment=SSHD_PORT=(?<p>\d+)' | get --optional 0.p
             if $unlock == null { error make {msg: $"ssh: ($unlock_conf) sets no Environment=SSHD_PORT=, wake-pc needs its port"} }
+            # wake-pc would take the initramfs prompt for the booted machine's sshd
+            assert ($unlock != ($cfg.port | into string)) $"ssh: the disk prompt and sshd both listen on ($unlock)"
             let values = {
                 DOTFILES: $env.DOTFILES, ROUTER: $cfg.wake_router, ROUTER_TUNNEL: ($cfg.wake_router_tunnel | default "")
                 HOST: $cfg.wake_host, PORT: $cfg.port, KNOCK: $knock
@@ -199,6 +226,7 @@ export def link [cfg: record] {
 }
 
 def mode-is [file: path, mode: string]: nothing -> bool {
+    assert ($mode =~ '^([r-][w-][x-]){3}$') $"mode-is: ls never prints ($mode)"
     ($file | path exists) and (ls --long --directory $file | get 0.mode) == $mode
 }
 
@@ -207,6 +235,11 @@ def authorized-keys-render []: nothing -> string {
     let pubkey = $env.DOTFILES | path join $PUBLIC_KEY
     let keys = [$pubkey ...(glob ../yubikey/config/ssh-*.pub) (ssh-dir id_ed25519.pub)]
         | where { secret-is-plaintext $in } | each { open --raw $in | str trim } | where $it != "" | uniq
+
+    assert ($MANAGED_BEGIN != $MANAGED_END) "authorized-keys-render: the managed block has one marker"
+    assert ($keys | all { $in !~ 'PRIVATE KEY' }) "authorized-keys-render: a private key among the public ones"
+    # the rebuilt block would drop every login the old one held
+    if (secret-is-plaintext $pubkey) and ($keys | is-empty) { error make {msg: $"ssh: no key in ($pubkey), authorized_keys stays"} }
 
     let file = ssh-dir authorized_keys
     let raw = if ($file | path exists) { open --raw $file } else { "" }
@@ -244,6 +277,10 @@ def authorize-done []: nothing -> bool {
 
 # Installs the secrets' authorized_keys; git-crypt checks it out 0644, which ssh refuses.
 export def authorize []: nothing -> nothing {
+    # before the first change: it stops on a key that does not belong there
+    let out = authorized-keys-render
+    assert ($PRIVATE_KEY != $PUBLIC_KEY) "authorize: the private key is the one it authorizes"
+
     let key = $env.DOTFILES | path join $PRIVATE_KEY
     if (secret-is-plaintext $key) { ^chmod 600 $key }
 
@@ -251,7 +288,6 @@ export def authorize []: nothing -> nothing {
     ^chmod 700 (ssh-dir)
 
     let file = ssh-dir authorized_keys
-    let out = authorized-keys-render
     if not ($file | path exists) { touch $file }
     ^chmod 600 $file
 

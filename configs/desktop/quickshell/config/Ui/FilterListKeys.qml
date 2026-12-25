@@ -17,6 +17,8 @@ QtObject {
   signal filterEdited(string text)
 
   function handle(event) {
+    console.assert(event.modifiers !== undefined, "handle: no key event")
+    console.assert(!!root.cursor.list, "handle: a cursor without its list")
     var key = event.key, modifiers = event.modifiers
 
     if (key === Qt.Key_Escape) root.escaped()

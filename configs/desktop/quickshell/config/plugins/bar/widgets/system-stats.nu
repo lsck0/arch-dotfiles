@@ -1,6 +1,7 @@
 #!/usr/bin/env -S setpriv --pdeathsig TERM nu --no-config-file
 
 const HERE = path self | path expand | path dirname
+use std/assert
 use ($HERE | path join ../../../scripts/lib/shell.nu) [xdg-path]
 
 # a desktop's draw at the wall: cpu and gpu plus the rest of the board, through the psu
@@ -29,6 +30,7 @@ const COMM_LENGTH_MAX = 15
 # Unreadable or absent reads as missing: a throw here respawns the script forever.
 def line-read [path?: string]: nothing -> string {
     if $path == null { return "" }
+    assert ($path | str starts-with "/") $"line-read: ($path) is not absolute, it would read as missing"
     try { open --raw $path | lines | get 0? | default "" } catch { "" }
 }
 
@@ -37,45 +39,61 @@ def int-read [path?: string]: nothing -> int {
 }
 
 def number-or-null [value: string, divisor: number]: nothing -> any {
+    assert ($divisor > 0) $"number-or-null: divided by ($divisor)"
     if $value =~ '^[0-9]+$' { ($value | into int) / $divisor }
 }
 
 def round-or-null [precision: int]: any -> any {
-    if $in != null { math round -p $precision }
+    let value = $in
+    assert ($precision in 0..4) $"round-or-null: ($precision) digits"
+    if $value != null { $value | math round -p $precision }
 }
 
 def meminfo-kib [key: string]: nothing -> int {
+    assert ($key =~ '^\w+$') $"meminfo-kib: key ($key) is a pattern"
     open --raw /proc/meminfo | parse -r ('(?m)^' + $key + ':\s+(?<kb>\d+) kB') | get 0?.kb | default "0" | into int
 }
 
 # user nice system idle iowait irq softirq steal; guest and guest_nice are already folded into user and nice.
 def stat-read []: nothing -> list<int> {
-    open --raw /proc/stat | lines | first | split row -r '\s+' | slice 1..8 | into int
+    let ticks = open --raw /proc/stat | lines | first | split row -r '\s+' | slice 1..8 | into int
+    assert (($ticks | length) == 8) $"stat-read: ($ticks | length) fields, main reads idle and iowait by place"
+    assert ($ticks.3 > 0) $"stat-read: never idle since boot, the fields have moved: ($ticks | to nuon)"
+    $ticks
 }
 
 # The kernel cuts comm at COMM_LENGTH_MAX; argv[0]'s basename gives the whole name when it is the same program.
 def proc-name-full [pid: string, comm: string]: nothing -> string {
+    assert ($pid =~ '^\d+$') $"proc-name-full: pid ($pid)"
     if ($comm | str length) < $COMM_LENGTH_MAX { return $comm }
     let argv0 = try { open --raw $"/proc/($pid)/cmdline" | split row (char nul) | first | path basename } catch { "" }
     if ($argv0 | str starts-with $comm) { $argv0 } else { $comm }
 }
 
 def top-by-name []: table -> list {
-    group-by name | items {|name, rows| {name: $name, pct: ($rows.pct | math sum)} }
+    let top = group-by name | items {|name, rows| {name: $name, pct: ($rows.pct | math sum)} }
         | sort-by pct -r | first $TOP_COUNT | update pct { math round -p 1 }
+    assert (($top | length) <= $TOP_COUNT) $"top-by-name: ($top | length) rows, the panel holds ($TOP_COUNT)"
+    assert ($top | all {|p| $p.pct >= 0 }) $"top-by-name: a negative share: ($top | to nuon)"
+    $top
 }
 
 # One cat reads every stat (9ms vs 45 for nu's glob and open); it skips pids gone since the glob, exit code ignored.
 def proc-ticks []: nothing -> table {
     let self = $nu.pid | into string
-    ^sh -c 'exec cat /proc/[0-9]*/stat 2>/dev/null' | complete | get stdout | parse -r $PROC_STAT
+    let procs = ^sh -c 'exec cat /proc/[0-9]*/stat 2>/dev/null' | complete | get stdout | parse -r $PROC_STAT
         | where pid != $self
         | into int utime stime rss | insert ticks {|p| $p.utime + $p.stime } | select pid name ticks rss
+    assert ($procs | is-not-empty) "proc-ticks: no process read, PROC_STAT matches nothing"
+    assert ($self not-in $procs.pid) "proc-ticks: the sampler counts itself"
+    $procs
 }
 
 # A share of one core since the last sample, like top; ps %cpu is the lifetime average.
 def top-cpu [now: table, before: table, dt_ms: number, tck: int]: nothing -> list {
+    assert ($tck > 0) $"top-cpu: ($tck) ticks a second"
     if $dt_ms <= 0 { return [] }
+    assert ("ticks" in ($before | columns) or ($before | is-empty)) $"top-cpu: the last sample holds ($before | columns | to nuon)"
     # the idle majority is dropped before the per-row closure
     $now | join --left $before pid | where ticks > ($it.ticks_? | default 0) | each {|p|
         {pid: $p.pid, name: (proc-name-full $p.pid $p.name), pct: (($p.ticks - ($p.ticks_? | default 0)) * 100_000 / $tck / $dt_ms)}
@@ -88,6 +106,7 @@ def top-mem [procs: table, total_kib: int]: nothing -> list {
     if $total_kib <= 0 { return [] }
     let groups = $procs | where rss > 0 | group-by name | items {|name, rows| {rows: $rows, rss: ($rows.rss | math sum)} }
         | sort-by rss -r
+    assert (($groups | get rss) == ($groups | get rss | sort --reverse)) "top-mem: groups out of order, the search would stop too early"
     mut named = []
 
     for group in $groups {
@@ -97,10 +116,13 @@ def top-mem [procs: table, total_kib: int]: nothing -> list {
             | group-by name | items {|name, rows| {name: $name, rss: ($rows.rss | math sum)} } | sort-by rss -r
     }
 
+    let rss_all = $groups | get rss | append 0 | math sum
+    assert (($named | get rss | append 0 | math sum) <= $rss_all) $"top-mem: a process counted twice, ($rss_all) pages in all"
     $named | each {|p| {name: $p.name, pct: ($p.rss * $PAGE_KIB * 100 / $total_kib)} } | top-by-name
 }
 
 def vram-mb [device: string, kind: string]: nothing -> any {
+    assert ($kind in [used total]) $"vram-mb: no counter ($kind)"
     number-or-null (line-read $"($device)/mem_info_vram_($kind)") $BYTES_PER_MIB | if $in != null { math round }
 }
 
@@ -109,6 +131,7 @@ def hardware-detect []: nothing -> record {
     let gpu_vendor_raw = $gpu | get 3? | default unknown
     # match the drm card by pci address, card numbering is not stable
     let gpu_pci = ^lspci -Dn | lines | where $it =~ $GPU_CLASSES | get 0? | default "" | split row " " | first
+    assert ($gpu_pci == "" or $gpu_pci =~ '^[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$') $"hardware-detect: pci address ($gpu_pci)"
     let gpu_card = glob /sys/class/drm/card[0-9]* | sort | where {|c|
         let device = $"($c)/device"
         $gpu_pci != "" and ($device | path exists) and ($device | path expand | str ends-with $gpu_pci)
@@ -136,7 +159,7 @@ def hardware-detect []: nothing -> record {
     let field = {|key| $dmi | where key == $key }
     let populated = do $field SIZE | where ($it.value | into int) > 0 | get slot
     let banks = do $field BANK_LOCATOR | where slot in $populated
-    {
+    let hardware = {
         static: {
             cpuName: (open /proc/cpuinfo | lines | where $it starts-with "model name" | get 0? | default ""
                 | str replace -r '^[^:]*:' '' | str trim | default -e unknown)
@@ -155,19 +178,31 @@ def hardware-detect []: nothing -> record {
         gpu_temp: $gpu_temp
         mem_total_kb: (meminfo-kib MemTotal)
     }
+    assert ($hardware.static.cpuCores > 0) $"hardware-detect: ($hardware.static.cpuCores) cores"
+    assert ($hardware.mem_total_kb > 0) "hardware-detect: no memory, every share would divide by 0"
+    let channels = $hardware.static.memChannels
+    assert ($channels <= ($populated | length)) $"hardware-detect: ($channels) channels on ($populated | length) modules"
+    $hardware
 }
 
 # --top adds the top processes by cpu and memory, the costliest part of a tick: only the open panel shows them
 # screen: the bar's screen; each System widget integrates the draw into its own file, a shared one would count it N times
 def main [interval_s: number = 5, --top, --screen: string = ""] {
+    assert ($interval_s > 0) $"system-stats: an interval of ($interval_s)s never sleeps"
+    assert (not ($screen | str contains "/")) $"system-stats: screen ($screen) names a file"
+    assert ($PSU_EFFICIENCY > 0) "system-stats: a psu that delivers nothing"
+    assert ($PSU_EFFICIENCY <= 1) $"system-stats: a psu that delivers ($PSU_EFFICIENCY) of its draw"
     let hw = hardware-detect
     let amd = $hw.static.gpuVendor == amd
     let device = $"($hw.gpu_card)/device"
     let rc6_path = $"($hw.gpu_card)/gt/gt0/rc6_residency_ms"
     let has_rc6 = (line-read $rc6_path) != ""
     let energy_file = xdg-path runtime $"quickshell-energy-wh(if $screen == '' { '' } else { $'-($screen)' })"
+    assert (($energy_file | path dirname | path type) == dir) $"system-stats: no runtime dir for ($energy_file)"
 
     let tck = ^getconf CLK_TCK | into int
+    assert ($tck > 0) $"system-stats: ($tck) ticks a second"
+    assert ($FIRST_SAMPLE / 1sec * $tck > 1) $"system-stats: the first sample ($FIRST_SAMPLE) is under one tick"
     let batteries = glob /sys/class/power_supply/BAT*
     mut prev = {
         stat: (stat-read), rc6: (int-read $rc6_path), procs: (if $top { proc-ticks } else { [] }), time: (date now)
@@ -217,6 +252,7 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
         let vram_used_mb = if $amd { vram-mb $device used }
         let vram_total_mb = if $amd { vram-mb $device total }
         let mem_available_kb = meminfo-kib MemAvailable
+        assert ($mem_available_kb <= $hw.mem_total_kb) $"system-stats: ($mem_available_kb) of ($hw.mem_total_kb) KiB available"
 
         $hw.static | merge {
             cpu: (if $total > 0 { ($total - $idle) * 100 / $total } else { 0 } | math round)

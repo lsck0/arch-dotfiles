@@ -31,13 +31,18 @@ Item {
 
   activeFocusOnTab: true
   function setTo(value) {
+    console.assert(isFinite(value), "setTo: no value", value)
+    console.assert(root.minimum <= root.maximum, "setTo: the range runs backwards", root.minimum, root.maximum)
     var next = Math.max(root.minimum, Math.min(root.maximum, value))
     if (root.integer) next = Math.round(next)
+    console.assert(next <= root.maximum, "setTo: rounded past the end", next)
     root.liveValue = next
     root.moved(next)
     root.released(next)
   }
   function nudge(direction, scale) {
+    console.assert(Math.abs(direction) === 1, "nudge: goes one step down or up, not", direction)
+    console.assert(root.step > 0, "nudge: a step of nothing", root.step)
     var step = root.step * (scale === undefined ? 1 : scale)
     root.setTo(root.liveValue + direction * (root.integer ? Math.max(1, Math.round(step)) : step))
   }
@@ -118,6 +123,7 @@ Item {
     acceptedButtons: Qt.LeftButton | Qt.RightButton
 
     function dragTo(x) {
+      console.assert(track.width > 0, "dragTo: dragged on no track", x)
       var raw = root.minimum + Math.max(0, Math.min(track.width, x)) / track.width * root.range
       if (root.integer) raw = Math.round(raw)
       root.liveValue = Math.max(root.minimum, Math.min(root.maximum, raw))

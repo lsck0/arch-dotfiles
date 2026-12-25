@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 use ../../core/wallust/scripts/font.nu [PX_PER_PT font-load]
 use ../../core/wallust/scripts/palette.nu [SHADE_CHROME hex-to-rgb rgb-to-hex shade]
@@ -12,6 +13,8 @@ def settings [user_dir: path]: nothing -> record {
     let p = palette-load
 
     let theme = if $p == null { {} } else {
+        assert ($p.light in ["0" "1"]) $"vscode: light is ($p.light), every other value reads as dark"
+        assert ($p.fg != $p.bg_conditioned) $"vscode: text and background are both ($p.fg)"
         let chrome = $p.bg_conditioned | hex-to-rgb | shade $SHADE_CHROME | rgb-to-hex --prefix "#"
 
         {
@@ -43,10 +46,21 @@ def settings [user_dir: path]: nothing -> record {
         "workbench.experimental.fontSize": ($font.ui_size * $PX_PER_PT | math round)
     }
 
-    json-merge ($user_dir | path join settings.json) (open config/settings.json | merge $typeface | merge $theme)
+    assert ($typeface."editor.fontSize" > 0) $"vscode: an editor font of ($typeface."editor.fontSize") px"
+    assert ($typeface."workbench.experimental.fontSize" > 0) $"vscode: an interface font of ($typeface."workbench.experimental.fontSize") px"
+
+    let base = open config/settings.json
+    assert ($typeface | merge $theme | columns | all { $in not-in $base }) "vscode: settings.json sets a key the font or the palette replaces"
+    assert equal $base."telemetry.telemetryLevel" off "vscode: its telemetry is on"
+
+    json-merge ($user_dir | path join settings.json) ($base | merge $typeface | merge $theme)
 }
 
-def edition []: nothing -> any { $EDITIONS | where {|e| command-exists $e.bin } | get --optional 0 }
+def edition []: nothing -> any {
+    assert equal ($EDITIONS.bin | uniq) $EDITIONS.bin "vscode: two editions share a command"
+    assert equal ($EDITIONS.config | uniq) $EDITIONS.config "vscode: two editions share a config dir"
+    $EDITIONS | where {|e| command-exists $e.bin } | get --optional 0
+}
 
 export def link [cfg: record] {
     let edition = edition

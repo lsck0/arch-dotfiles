@@ -1,3 +1,4 @@
+use std/assert
 use module.nu *
 
 export const meta = {packages: {pacman: [android-ndk jdk21-openjdk samloader-rs]}}
@@ -29,6 +30,9 @@ const TOR_ROUTER = "tor-router.service"
 const SYSTEM_IMAGE = "system-images;android-35;google_apis;x86_64"
 const SYSTEM_IMAGE_FILE = "system-images/android-35/google_apis/x86_64/system.img"
 
+# 73-seat-late.rules acts on the uaccess tag: a rules file sorting after it gives no seat access
+const SEAT_RULES_PRIORITY = 73
+
 const PACKAGES = [
     [package created];
     [platform-tools platform-tools/adb]
@@ -45,6 +49,14 @@ export def link [cfg: record] {
     # the sdk tools want a jdk; the android dirs come from app-dirs.conf, which the user layer loads
     let env_vars = if ($JAVA_HOME | path exists) { [$"JAVA_HOME=($JAVA_HOME)"] } else { [] }
     let tor = unit-active $TOR_ROUTER
+
+    let created = $PACKAGES | get created
+    let jdk = $JAVA_HOME | parse --regex 'java-(?<major>\d+)' | get 0.major
+    assert ($created | all {|file| not ($file | str starts-with "/") }) $"android: a marker outside the sdk: ($created | str join ' ')"
+    assert equal ($created | uniq) $created "android: two packages share a marker, the second never installs"
+    (assert ($SYSTEM_IMAGE_FILE | str starts-with ($SYSTEM_IMAGE | str replace --all ";" "/"))
+        $"android: ($SYSTEM_IMAGE_FILE) is not of ($SYSTEM_IMAGE)")
+    assert ($"jdk($jdk)-openjdk" in $meta.packages.pacman) $"android: ($JAVA_HOME) is not of the jdk this module installs"
 
     if $tor { log-note "android: the sdk downloads wait for a network off tor, dl.google.com refuses tor exits" }
 
@@ -83,6 +95,12 @@ export def tor-wait []: nothing -> nothing {
 
 # Seat access to Samsung phones for samloader in Download mode and adb when booted, without root or a group.
 export def system [cfg: record] {
+    let rules = "config/71-samsung.rules"
+    let vendor = "04e8"
+    let priority = $rules | path basename | split row "-" | first | into int
+    assert ($priority < $SEAT_RULES_PRIORITY) $"android: ($rules) sorts after ($SEAT_RULES_PRIORITY)-seat-late.rules"
+    assert (open --raw $rules | str contains $'ATTR{idVendor}=="($vendor)"') $"android: ($rules) has no rule for the vendor ($vendor) it triggers"
+
     # a phone already plugged in gets no add event
-    udev-rules config/71-samsung.rules --action=change --attr-match=idVendor=04e8
+    udev-rules $rules --action=change $"--attr-match=idVendor=($vendor)"
 }
