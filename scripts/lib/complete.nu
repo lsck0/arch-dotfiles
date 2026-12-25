@@ -74,7 +74,8 @@ export def theme-names [words: list<string>]: nothing -> list<record> {
 }
 
 export def run-ids [words: list<string>]: nothing -> list<record> {
-    ls (runs-dir) | where name ends-with ".jsonl" | sort-by name --reverse | each { {value: ($in.name | path basename | str replace ".jsonl" ""), description: ""} }
+    ls (runs-dir) | where name ends-with ".jsonl" | sort-by name --reverse
+        | each { {value: ($in.name | path basename | str replace ".jsonl" ""), description: ""} }
 }
 
 def complete-values [completion: any, shape: any, words: list<string>]: nothing -> list<record> {
@@ -133,7 +134,8 @@ export def complete-run [table: table, words: list<string>]: nothing -> nothing 
         let param = if $index < ($fixed | length) { $fixed | get $index } else { $params | where parameter_type == rest | get --optional 0 }
         let values = if $param == null { [] } else { complete-values $param.completion $param.syntax_shape $positionals }
 
-        if ($values | any { $in.value == $COMPLETE_FILES }) and ($subs | is-empty) { $values } else { $subs ++ ($values | where value != $COMPLETE_FILES) }
+        let files_only = ($subs | is-empty) and ($values | any { $in.value == $COMPLETE_FILES })
+        if $files_only { $values } else { $subs ++ ($values | where value != $COMPLETE_FILES) }
     }
 
     $candidates | each { $"($in.value)\t($in.description | str replace --all "\n" ' ')\n" } | str join | print --no-newline

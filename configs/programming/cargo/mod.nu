@@ -17,7 +17,8 @@ export const options = {
     sccache_redis: {
         type: bool
         default: false
-        doc: "Compile through sccache with the homelab's shared redis cache (lab route sccache, password in secret sccache.env); plain rustc whenever it is unreachable"
+        doc: ("Compile through sccache with the homelab's shared redis cache (lab route sccache, password in secret "
+            + "sccache.env); plain rustc whenever it is unreachable")
         label: "Shared sccache"
     }
 }

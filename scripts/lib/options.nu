@@ -15,6 +15,21 @@ export const OPTION_ENABLE = "enable"
 export const ROOT_OPTIONS_DIR = "/etc/dotfiles/"
 # a platform's or profile's option values sit beside its file: <name>.nuon has <name>.options.nuon
 const OPTIONS_SUFFIX = ".options.nuon"
+# what dot set names an option: its module, then the key after the last dot
+export const OPTION_TARGET = '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$'
+const NUON_INDENT = 4
+const NUON_QUOTES = ['"' "'"]
+const NUON_OPEN = ["{" "["]
+const NUON_CLOSE = ["}" "]"]
+# no string value holds one: a newline or other control character would start a line or section of its own in the
+# ini, conf or env file the value lands in
+const OPTION_TEXT_CONTROL = '[\x00-\x1f\x7f]'
+# nor a path value a quote or backslash: a config file holds a path in quotes, where one would end the value early or
+# escape its closing quote, and the rest of the line would be read as options of its own
+const OPTION_PATH_QUOTE = '["\\]'
+const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
+# nan and inf too, so the check names them as no finite number
+const OPTION_FLOAT_TEXT = '^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|^[-+]?inf$|^(?i:nan)$'
 
 # The options file beside a platform or profile file.
 export def options-file-beside [file: path]: nothing -> path {
@@ -46,21 +61,6 @@ export def options-owner [file: path]: nothing -> path {
 export def nuon-files-without-options [dir: path]: nothing -> list<path> {
     glob ($dir | path join *.nuon) | where not ($it | str ends-with $OPTIONS_SUFFIX) | sort
 }
-# what dot set names an option: its module, then the key after the last dot
-export const OPTION_TARGET = '^(?<mod>.+)\.(?<key>[a-z][a-z0-9_]*)$'
-const NUON_INDENT = 4
-const NUON_QUOTES = ['"' "'"]
-const NUON_OPEN = ["{" "["]
-const NUON_CLOSE = ["}" "]"]
-# no string value holds one: a newline or other control character would start a line or section of its own in the
-# ini, conf or env file the value lands in
-const OPTION_TEXT_CONTROL = '[\x00-\x1f\x7f]'
-# nor a path value a quote or backslash: a config file holds a path in quotes, where one would end the value early or
-# escape its closing quote, and the rest of the line would be read as options of its own
-const OPTION_PATH_QUOTE = '["\\]'
-const OPTION_INT_TEXT = '^[-+]?[0-9]+$'
-# nan and inf too, so the check names them as no finite number
-const OPTION_FLOAT_TEXT = '^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$|^[-+]?inf$|^(?i:nan)$'
 
 # A dot set value as typed, read as spec's type before any other reading: a string takes the text itself (a quoted one
 # unquoted), int and float their digits (a negative too), a bool true or false; any other type nuon, then json. Text
@@ -121,7 +121,9 @@ def spec-errors [module: record, name: string, spec: record]: nothing -> list<st
         (if $spec.scope not-in $OPTION_SCOPE { $"($where): scope ($spec.scope) is not one of ($OPTION_SCOPE | str join ', ')" })
         # dot set applies a live option through the apply verb or the toggle; with neither it changes nothing
         (if $spec.apply == "live" and "apply" not-in $module.native { $"($where): apply live needs an apply verb" })
-        (if ($spec.editor? | default "monitors") not-in $OPTION_EDITORS { $"($where): editor ($spec.editor) is not one of ($OPTION_EDITORS | str join ', ')" })
+        (if ($spec.editor? | default "monitors") not-in $OPTION_EDITORS {
+            $"($where): editor ($spec.editor) is not one of ($OPTION_EDITORS | str join ', ')"
+        })
     ] | compact
 
     # a label names a choice the settings window shows by it, so one for no choice is a typo
@@ -279,12 +281,16 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
             option-land $acc $d.name $d.value detected $bad
         }
 
-        let set = $layers | each {|layer| $layer.values | get --optional $module.id | default {} | items {|name, value| {layer: $layer, name: $name, value: $value} } }
+        let set = $layers | each {|layer|
+            $layer.values | get --optional $module.id | default {} | items {|name, value| {layer: $layer, name: $name, value: $value} }
+        }
 
         let resolved = $set | flatten | reduce --fold $detected_in {|e, acc|
             let spec = $schema | get --optional $e.name
 
-            let bad = if $spec == null { [$"($e.layer.file): ($module.id).($e.name) is no option of it"] } else if $e.layer.name == "profile" and $spec.scope == "machine" {
+            let bad = if $spec == null {
+                [$"($e.layer.file): ($module.id).($e.name) is no option of it"]
+            } else if $e.layer.name == "profile" and $spec.scope == "machine" {
                 [$"($e.layer.file): ($module.id).($e.name) is a machine option, set it with dot set --machine"]
             } else if $e.name == $OPTION_ENABLE and $e.value == true and not ($acc.values | get $OPTION_ENABLE) {
                 [(enable-raised $module.id $e.layer)]

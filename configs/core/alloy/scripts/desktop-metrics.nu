@@ -269,7 +269,10 @@ def "main system" []: nothing -> nothing {
     }
     let dumps = ^journalctl $COREDUMP_MESSAGE --since $CRASH_WINDOW -o json $COREDUMP_FIELDS --no-pager | complete
 
-    let crashes = if $dumps.exit_code != 0 { [] } else {
+    let crashes = if $dumps.exit_code != 0 {
+        print --stderr $"desktop-metrics: core dumps not read: ($dumps.stderr | str trim)"
+        []
+    } else {
         $dumps.stdout | lines | each { from json } | crashes-desktop
             | group-by program | items {|program, rows|
                 metric desktop_crash_last_timestamp_seconds gauge {program: $program} ($rows.time | math max)
@@ -311,7 +314,14 @@ def check-rows-cached [cache: path, changed: any]: nothing -> list<record> {
 
 def "main user" []: nothing -> nothing {
     let state = $env.XDG_STATE_HOME? | default ($nu.home-dir | path join .local state)
-    let failed = ^systemctl --user --failed --plain --no-legend | complete | get stdout | lines | where $it != "" | length
+    let listed = ^systemctl --user --failed --plain --no-legend | complete
+
+    let failed = if $listed.exit_code != 0 {
+        print --stderr $"desktop-metrics: failed units not read: ($listed.stderr | str trim)"
+        []
+    } else {
+        [(metric desktop_failed_units gauge {manager: user} ($listed.stdout | lines | where $it != "" | length))]
+    }
     let runtime = $env.XDG_RUNTIME_DIR? | default ($RUNTIME_ROOT | path join (^id -u | str trim))
     let runs = run-metrics ($state | path join dotfiles runs) user
     let ends = $runs | where name == dot_run_last_timestamp_seconds and labels.verb in $VERBS_CHANGING | get value
@@ -320,7 +330,7 @@ def "main user" []: nothing -> nothing {
     (
         $runs
         ++ (check-rows-cached ($runtime | path join $CHECKS_FILE) $changed)
-        ++ [(metric desktop_failed_units gauge {manager: user} $failed)]
+        ++ $failed
         | to json --raw
         | save-atomic ($runtime | path join $USER_FILE) "600"
     )

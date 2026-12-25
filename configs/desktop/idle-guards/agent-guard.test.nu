@@ -23,6 +23,9 @@ def main [] {
     claim-of ($nu.pid | into string) | save ($dir | path join s.pid)
     "1" | save ($dir | path join s.agents)
     assert (session-busy $dir s) "a fresh subagent count is idle"
+    "" | save --force ($dir | path join s.agents)
+    assert (not (session-busy $dir s)) "a count file caught mid-write is busy"
+    "1" | save --force ($dir | path join s.agents)
     ^touch --date "1 hour ago" ($dir | path join s.pid)
     assert (not (session-busy $dir s)) "an orphaned subagent count stays busy"
 

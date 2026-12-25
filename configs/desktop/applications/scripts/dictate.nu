@@ -35,7 +35,10 @@ def recording []: nothing -> bool {
 def start []: nothing -> nothing {
     rm --force (wav)
     # its own unit: the recorder outlives this script, and a SIGINT stop lets pw-record finish the wav header
-    ^systemd-run --user --quiet --collect $"--unit=($UNIT)" -p KillSignal=SIGINT -p OnFailure= -p $"RuntimeMaxSec=($RECORD_MAX_SEC)" pw-record --rate $RATE_HZ --channels 1 --format s16 (wav)
+    let properties = [-p KillSignal=SIGINT -p OnFailure= -p $"RuntimeMaxSec=($RECORD_MAX_SEC)"]
+    let recorder = [pw-record --rate $RATE_HZ --channels 1 --format s16 (wav)]
+    let run = ^systemd-run --user --quiet --collect $"--unit=($UNIT)" ...$properties ...$recorder | complete
+    if $run.exit_code != 0 { return (notify "Dictation failed" $"the recorder did not start: ($run.stderr | str trim)") }
     notify "Dictation" "listening, SUPER+ALT+v again to type it"
 }
 
@@ -65,7 +68,8 @@ def finish []: nothing -> nothing {
         return (notify "Dictation" "heard nothing")
     }
 
-    ^wtype -- $text
+    let typed = ^wtype -- $text | complete
+    if $typed.exit_code != 0 { return (notify "Dictation failed" $"not typed \(($typed.stderr | str trim)\): ($text)") }
     notify "Dictated" $text
 }
 

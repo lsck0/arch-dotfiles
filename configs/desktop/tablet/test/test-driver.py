@@ -3,7 +3,7 @@
 
 The driver reads its two HID nodes with plain os.open/os.read, so a pair of
 FIFOs stands in for the tablet and the whole report-handling path can be
-exercised without the hardware -- including the cases that are awkward to
+exercised without the hardware. That includes cases that are awkward to
 provoke by hand, like the pad waking up in the wrong pen mode.
 
     ./test-driver.py

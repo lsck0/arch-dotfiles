@@ -48,12 +48,11 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
   fw-egress accepts loopback by address (`base/tor/tor-router.test.nu` runs both rulesets). The uids are looked up at
   unit start, so nftables never waits on base/tor (lint: `FAIL_CLOSED` in `scripts/lib/gate.nu`).
 - `nftables` fw-devtools (always on, every network and policy): loopback connections to the ports other modules declare
-  with `devtools-guard` (Chrome DevTools, MCP bridges, local APIs and proxies: blender, comfyui, ollama, vllm, spotify,
-  fluxer, zotero 23119, caido 8080, zaproxy 8081, alloy's UI 12345, portmaster's api 817; one
-  `/etc/nftables.d/devtools.d/<module>.nft` each, from their system verb) get a reset unless their uid is a desktop
-  owner's; the unit fills `owner_uid` at start from `/var/lib/dotfiles/owners`, every login's uid (1000 to 59999) on a
-  machine without an owner. A new owner counts from the next start or reload of `fw-devtools.service`, and a port whose
-  module goes leaves the set then.
+  with `devtools-guard` (Chrome DevTools, MCP bridges, local APIs and proxies; `rg 'devtools-guard ' configs` lists
+  them, each one `/etc/nftables.d/devtools.d/<module>.nft` from its system verb) get a reset unless their uid is a
+  desktop owner's; the unit fills `owner_uid` at start from `/var/lib/dotfiles/owners`, every login's uid (1000
+  to 59999) on a machine without an owner. A new owner counts from the next start or reload of `fw-devtools.service`,
+  and a port whose module goes leaves the set then.
 - `hardware`: `powercap-watts.service` writes the RAPL package draw as whole watts to `/run/powercap/watts` for the bar,
   `energy_uj` stays root-only; a udev rule starts it once `intel_rapl_msr` loads.
 - `xdg`: the `$HOME` rules are the root `AGENTS.md`'s. A `RECLAIM` row names the file that shows its tool is installed

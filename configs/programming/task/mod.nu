@@ -52,7 +52,10 @@ def sync-text [cfg: record]: nothing -> string {
             ...(if $cfg.recurrence { [] } else { [recurrence=off] })
         ] | to text
     } else {
-        if (profile-has secrets) { log-warn $"task: no readable ($id | path relative-to $env.DOTFILES) or ($secret | path relative-to $env.DOTFILES), keeping the sync config as it is" }
+        if (profile-has secrets) {
+            let files = [$id $secret] | path relative-to $env.DOTFILES | str join " or "
+            log-warn $"task: no readable ($files), keeping the sync config as it is"
+        }
         file-raw ($nu.home-dir | path join $SYNC_RC)
     }
 }

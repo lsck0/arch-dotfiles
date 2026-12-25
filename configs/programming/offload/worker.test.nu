@@ -344,9 +344,11 @@ def pack-write [repo: path, commit: string, file: path, --thin, --treeless]: not
     let script = if $thin {
         'printf "%s\n--not\n%s^\n" "$2" "$2" | git -C "$1" pack-objects --stdout --revs --thin --quiet > "$3"'
     } else if $treeless {
-        '{ echo "$2"; git -C "$1" rev-parse "$2^{tree}"; git -C "$1" ls-tree -r -d --format="%(objectname)" "$2"; } | git -C "$1" pack-objects --stdout --quiet > "$3"'
+        ('{ echo "$2"; git -C "$1" rev-parse "$2^{tree}"; git -C "$1" ls-tree -r -d --format="%(objectname)" "$2"; }'
+            + ' | git -C "$1" pack-objects --stdout --quiet > "$3"')
     } else {
-        'd=$(mktemp -d) && git clone --quiet --depth 1 "file://$1" "$d/c" && echo "$2" | git -C "$d/c" pack-objects --stdout --revs --quiet > "$3"; rm -rf "$d"'
+        ('d=$(mktemp -d) && git clone --quiet --depth 1 "file://$1" "$d/c"'
+            + ' && echo "$2" | git -C "$d/c" pack-objects --stdout --revs --quiet > "$3"; rm -rf "$d"')
     }
 
     ^sh -c $script sh $repo $commit $file

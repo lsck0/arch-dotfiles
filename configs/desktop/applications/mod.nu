@@ -109,7 +109,10 @@ def onlyoffice-settings-step [scale: int]: nothing -> record {
 # the file on exit, keeping a non-default tag
 const JOSM_PREFS = "JOSM/preferences.xml"
 const SWING_GTK_LAF = "com.sun.java.swing.plaf.gtk.GTKLookAndFeel"
-const JOSM_PREFS_EMPTY = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<preferences xmlns='http://josm.openstreetmap.de/preferences-1.0'>\n</preferences>\n"
+const JOSM_PREFS_EMPTY = '<?xml version="1.0" encoding="UTF-8"?>
+<preferences xmlns="http://josm.openstreetmap.de/preferences-1.0">
+</preferences>
+'
 
 export def josm-laf [file: path, laf: string]: nothing -> nothing {
     let text = if ($file | path exists) { open --raw $file } else { $JOSM_PREFS_EMPTY }

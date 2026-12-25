@@ -22,6 +22,7 @@ def thumb-of [file: path]: nothing -> path {
         | where { ($in | path basename | str starts-with $"($name).") and ($in | str ends-with .jpg) }
         | each { rm --force $in } | ignore
 
+        # a format vips cannot read previews from the full file below
         do { ^vipsthumbnail $file -s $THUMB_SIZE_PX -o $"($thumb)[Q=80]" } | complete | ignore
     }
 

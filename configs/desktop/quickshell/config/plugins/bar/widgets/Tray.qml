@@ -466,7 +466,8 @@ BarWidget {
               readonly property string rowText: String(modelData.text || "")
               readonly property string activeTitle: root.activeTrayItem ? String(root.activeTrayItem.title || root.activeTrayItem.id || "") : ""
               readonly property bool atRoot: root.submenuDepth === 0
-              readonly property bool rootTitleEntry: atRoot && index === 0 && modelData.hasChildren && rowText.toLowerCase() === activeTitle.toLowerCase()
+              readonly property bool rootTitleEntry: atRoot && index === 0 && modelData.hasChildren
+                && rowText.toLowerCase() === activeTitle.toLowerCase()
               readonly property bool leadingSeparator: atRoot && modelData.isSeparator && index <= 1
               readonly property bool hiddenRow: rootTitleEntry || leadingSeparator
 
@@ -500,7 +501,8 @@ BarWidget {
               Rectangle {
                 visible: !menuRow.modelData.isSeparator
                 anchors.fill: parent
-                color: (rowMouse.containsMouse || menuRow.activeFocus) && menuRow.modelData.enabled ? Style.hoverFillFor(Colors.bar.text, Colors.bar.text) : "transparent"
+                color: (rowMouse.containsMouse || menuRow.activeFocus) && menuRow.modelData.enabled
+                  ? Style.hoverFillFor(Colors.bar.text, Colors.bar.text) : "transparent"
               }
 
               MenuText {

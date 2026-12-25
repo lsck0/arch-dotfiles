@@ -14,7 +14,9 @@ def main [] {
     let keyless = $KEYS | where {|r|
         let path = $REPO | path join $r.present
         let template = $TEMPLATES | path join $r.file
-        ($path | path exists) and (open --raw $path | str contains $r.needle) and not (($template | path exists) and (open --raw $template | str contains $r.key))
+        let uses = ($path | path exists) and (open --raw $path | str contains $r.needle)
+        let has_key = ($template | path exists) and (open --raw $template | str contains $r.key)
+        $uses and not $has_key
     }
     if ($keyless | is-not-empty) {
         let lines = $keyless | each { $"($in.key) in ($in.file) for ($in.reader)" } | str join ", "

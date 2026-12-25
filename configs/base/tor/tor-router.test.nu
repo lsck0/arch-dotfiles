@@ -74,7 +74,9 @@ def main [] {
 
     # the wg0 resolver (the router's tunnel address, the lab dns) keeps its split-horizon answers away from home
     let line = {|rule| $text | lines | enumerate | where ($it.item | str trim) == $rule | get 0.index }
-    assert ((do $line 'oifname "wg0" ip daddr @wg4 return') < (do $line $"udp dport 53 redirect to :((router-consts).DNS_PORT)")) "wg0 dns goes into tor"
+    let wg_return = do $line 'oifname "wg0" ip daddr @wg4 return'
+    let dns_redirect = do $line $"udp dport 53 redirect to :((router-consts).DNS_PORT)"
+    assert ($wg_return < $dns_redirect) "wg0 dns goes into tor"
 
     $text | save $rules
 

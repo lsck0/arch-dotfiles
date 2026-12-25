@@ -1,5 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call cycle-next exclusive-run state-check hyprland-instance failure-raise toggle-log-err]
+use lib.nu [
+    status-record status-print notify notify-failed root-run state-get state-set state-clear state-file shell-call
+    cycle-next exclusive-run state-check hyprland-instance failure-raise toggle-log-err
+]
 use ../lib/platform.nu [platform-load]
 use ../../configs/desktop/hyprland/scripts/reload.nu [hyprland-reload]
 

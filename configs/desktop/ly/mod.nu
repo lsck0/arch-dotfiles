@@ -46,7 +46,9 @@ def lang-render [stock: path]: nothing -> string {
 export def system [cfg: record] {
     let sessions = [config/sessions/hyprland.desktop config/sessions/plasma.desktop]
     let stock = lang-stock $cfg.deps?."core/locale"?.lang?
-    let foreign = if ($SESSIONS | path exists) { ls $SESSIONS | get name | where ($it | path basename) not-in ($sessions | path basename) } else { [] }
+    let foreign = if not ($SESSIONS | path exists) { [] } else {
+        ls $SESSIONS | get name | where ($it | path basename) not-in ($sessions | path basename)
+    }
 
     [
         # ly starts before /home is mounted, so every file is a real one in /etc

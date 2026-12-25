@@ -607,7 +607,8 @@ def virt-install-args [name: string, run: record, net: record]: nothing -> list<
         --connect $CONNECT --name $name --memory $MEMORY_MIB --vcpus $VCPUS --cpu host-passthrough
         --serial $"file,path=($dir | path join serial.log)"
         --channel $"file,path=(channel-file $name),target.type=virtio,target.name=($CHANNEL_NAME)"
-        --osinfo archlinux --network none $"--qemu-commandline=($netdev) -device virtio-net-pci,netdev=($NETDEV),mac=($GUEST_MAC),bus=pcie.0,addr=($NETDEV_SLOT) ($ISO_CMDLINE_EXTRA)"
+        --osinfo archlinux --network none
+        $"--qemu-commandline=($netdev) -device virtio-net-pci,netdev=($NETDEV),mac=($GUEST_MAC),bus=pcie.0,addr=($NETDEV_SLOT) ($ISO_CMDLINE_EXTRA)"
         --graphics "spice,listen=none" --video virtio --noautoconsole
         ...(if $run.usb_redirect { [] } else { [--redirdev none] })
         --features smm.state=on --tpm none --boot $firmware
@@ -699,7 +700,11 @@ def await-chain [name: string, host: record, logs: path]: nothing -> path {
 
     if not ($tgz | path exists) {
         let failed = "chain-fail" in ($seen ++ $verdicts)
-        error make {msg: (if $failed { "the chain failed before uploading its logs, see `dot test shot`" } else { "chain-done without a log upload" })}
+        error make {msg: (if $failed {
+            "the chain failed before uploading its logs, see `dot test shot`"
+        } else {
+            "chain-done without a log upload"
+        })}
     }
 
     rm --recursive --force $logs
@@ -712,7 +717,8 @@ def await-chain [name: string, host: record, logs: path]: nothing -> path {
 # Every problem in the reported logs, plus notes; a chain stopped before config passes only with its online banner, and
 # only with no mirror in reach or under a scenario whose install stage is to stop.
 export def vm-verify [logs: path, run: record]: nothing -> record {
-    let state = open --raw ($logs | path join verify.log) | lines | where ($it | str contains "=") | parse "{key}={value}" | each {|r| [$r.key $r.value] } | into record
+    let state = open --raw ($logs | path join verify.log) | lines | where ($it | str contains "=")
+        | parse "{key}={value}" | each {|r| [$r.key $r.value] } | into record
     let stopped = $state.chain_stopped? == "yes"
     let stop_wanted = ($run.stages | get --optional install) == $STAGE_STOPPED
     let stop_accepted = $stopped and ($stop_wanted or $state.mirror_reachable? != "yes")
@@ -727,10 +733,14 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
 
     let escape = ($state.issue_escape? == "yes")
     let banner = if $stopped and not $escape { ["the chain stopped before config with no banner naming a command to get online"] } else { [] }
-    let stop = if $stopped and not $stop_accepted { ["the chain stopped before config with a package mirror in reach"] } else if $stop_wanted and not $stopped {
+    let stop = if $stopped and not $stop_accepted {
+        ["the chain stopped before config with a package mirror in reach"]
+    } else if $stop_wanted and not $stopped {
         ["the chain did not stop before config, the scenario wants it to"]
     } else { [] }
-    let reach = if $state.mirror_reachable? == "yes" or $escape { [] } else { ["no package mirror reachable and no banner names a command to get online"] }
+    let reach = if $state.mirror_reachable? == "yes" or $escape { [] } else {
+        ["no package mirror reachable and no banner names a command to get online"]
+    }
 
     let lines = glob ($logs | path join "FAILURES.*") | sort | each {|f|
         open --raw $f | lines | where ($it | str trim) != "" | each {|l| {file: ($f | path basename), line: $l} }
@@ -747,7 +757,13 @@ export def vm-verify [logs: path, run: record]: nothing -> record {
     }
 
     let status = try { open ($logs | path join $STATUS_FILE) } catch { null }
-    let errors = if $status == null { [$"no ($STATUS_FILE) from dot status --json"] } else if $status.errors > 0 { [$"dot status: ($status.errors) errors in the last run ($status.last_run)"] } else { [] }
+    let errors = if $status == null {
+        [$"no ($STATUS_FILE) from dot status --json"]
+    } else if $status.errors > 0 {
+        [$"dot status: ($status.errors) errors in the last run ($status.last_run)"]
+    } else {
+        []
+    }
     let errors_allowed = ($allowed | is-not-empty) and ($unexpected | is-empty) and $status != null
     let checks = if $status == null { [] } else { $status.checks | where level == "FAIL" | each { $"dot status: ($in.check): ($in.text)" } }
     let soft = $unexpected ++ (if $errors_allowed { [] } else { $errors })
@@ -816,7 +832,16 @@ def vm-run [name: string, iso: path, run: record, user: string, master: bool, ke
 }
 
 # The runs `scenario` names, one fresh vm each; `master` takes GitHub master, not a snapshot; `dry` prints the plan.
-export def vm-test [name: string, iso: any, scenario: string, platform: any, profile: any, user: string, master: bool, dry: bool]: nothing -> nothing {
+export def vm-test [
+    name: string
+    iso: any
+    scenario: string
+    platform: any
+    profile: any
+    user: string
+    master: bool
+    dry: bool
+]: nothing -> nothing {
     let runs = vm-scenario-plan $scenario $platform $profile
     let edited = $runs | where { ($in.extra_packages | is-not-empty) or ($in.replace | is-not-empty) } | get label
 

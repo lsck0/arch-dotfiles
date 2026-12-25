@@ -33,7 +33,8 @@ def hangup-cases [dir: path]: nothing -> nothing {
     let step = $dir | path join step
     let code = $dir | path join code
     let run = $"setsid sh -c 'echo $$ > ($step); exec sleep 300' & wait"
-    let group = ^bash -c 'setsid bash -c '"'"'"$@"; echo $? > "$0"'"'"' "$0" "$@" > /dev/null 2>&1 < /dev/null & echo $!' $code env $"TMPDIR=($dir)" $SUPERVISOR --lock ($dir | path join hangup.lock) bash -c $run | str trim
+    let group = (^bash -c 'setsid bash -c '"'"'"$@"; echo $? > "$0"'"'"' "$0" "$@" > /dev/null 2>&1 < /dev/null & echo $!'
+        $code env $"TMPDIR=($dir)" $SUPERVISOR --lock ($dir | path join hangup.lock) bash -c $run | str trim)
 
     let started = wait-until $STEP_WAIT 50ms { ($step | path exists) and (open --raw $step | str trim) != "" }
     assert $started "the supervised step never started"

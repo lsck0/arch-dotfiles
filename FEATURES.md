@@ -218,8 +218,8 @@ unset.
 | `base/ssh.server` | `bool` | `true` | Run sshd behind the port-knock, and base/endlessh's tarpit on 22; off keeps the client and ssh-agent (wake-pc and offload need it on the target) |
 | `base/ssh.port` | `int` | `2222` | The port sshd listens on, reached through the port-knock (sshk, wake-pc, nftables) |
 | `base/ssh.knock` | `list<int>` | `[9003, 7001, 8002]` | The three ports knocked in order to open the sshd port to that address (sshk, wake-pc, nftables) |
-| `base/ssh.homelab_hosts` | `list<string>` | `["10.0.0.*", "10.100.0.*", "10.200.0.*", "10.250.0.*", "192.168.178.29", "192.168.178.200"]` | ssh patterns of the homelab's guests, router and hypervisor: root, accept-new host keys from known_hosts.homelab (homelab profiles only); default the lab's zones, router and hypervisor |
-| `base/ssh.wake_router` | `string?` | `"192.168.178.29"` | The always-on homelab router whose `wol-pc` wakes the desktop (wake-pc, homelab profiles only) |
+| `base/ssh.homelab_hosts` | `list<string>` | `["10.0.0.*", "10.100.0.*", "10.200.0.*", "10.250.0.*", "192.168.178.29", "192.168.178.200"]` | ssh patterns of the homelab's guests, router and hypervisor: root, accept-new host keys from known_hosts.homelab (an owner's login on a homelab machine only); default the lab's zones, router and hypervisor |
+| `base/ssh.wake_router` | `string?` | `"192.168.178.29"` | The always-on homelab router whose `wol-pc` wakes the desktop (wake-pc, an owner's login on a homelab machine only) |
 | `base/ssh.wake_router_tunnel` | `string?` | unset | The router's address inside the wireguard tunnel, which wake-pc asks away from home: its lan address is unrouted there, or shadowed by a foreign lan on the same subnet |
 | `base/ssh.wake_host` | `string?` | unset | The desktop wake-pc wakes and then ssh-es into |
 | `base/systemd.mem_sleep` | `string?` | unset | Suspend mode written to /sys/power/mem_sleep; unset, the firmware's default |
@@ -292,7 +292,7 @@ unset.
 | `creating/obs.mic` | `string?` | detected | The pipewire source node the Mic/Aux of the Streaming and Bare collections captures |
 | `creating/obs.webcam` | `string?` | detected | The v4l2 device the VirtualCam collection's Camera captures, by-id so it survives replugging |
 | `creating/obs.monitor_device` | `string?` | detected | The pipewire sink node obs monitors audio on |
-| `creating/obs.record_encoder` | `string?` | detected | The recording encoder of the Recording and Streaming profiles |
+| `creating/obs.record_encoder` | `string?` | detected | The recording encoder of the Recording, Streaming and VirtualCam profiles |
 | `creating/obs.stream_encoder` | `string?` | detected | The streaming encoder; h264 is what every ingest takes |
 | `creating/obs.virtualcam_height` | `int` | `720` | Height cap of the virtual camera's output, scaled from the canvas |
 | `creating/obs.stream_height` | `int` | `1080` | Height cap of the stream's output, scaled from the canvas |

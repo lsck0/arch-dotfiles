@@ -55,7 +55,8 @@ export def link [cfg: record] {
             [
                 (fetch-file $CMDLINE_TOOLS_URL $CMDLINE_TOOLS_SHA256 $tools --extract cmdline-tools)
                 ($PACKAGES | each {|p|
-                    (exec $"sdkmanager ($p.package)" [env ...$env_vars sh -c $'yes | "$0" --licenses >/dev/null; "$0" --install "$1"' $sdkmanager $p.package]
+                    (exec $"sdkmanager ($p.package)"
+                        [env ...$env_vars sh -c $'yes | "$0" --licenses >/dev/null; "$0" --install "$1"' $sdkmanager $p.package]
                         --creates ($sdk | path join $p.created) --requires $sdkmanager --network)
                 })
             ]
@@ -66,7 +67,9 @@ export def link [cfg: record] {
         (if ($cfg.avd | is-not-empty) {
             # the image is sdkmanager's download: offline or failed, the avd waits for it instead of failing on it
             let avdmanager = $tools | path join bin avdmanager
-            (exec $"avd ($cfg.avd)" [env ...$env_vars sh -c 'echo no | "$0" create avd --name "$1" --package "$2" --device "$3"' $avdmanager $cfg.avd $SYSTEM_IMAGE $cfg.avd_device] --creates (xdg data android avd $"($cfg.avd).avd") --requires ($sdk | path join $SYSTEM_IMAGE_FILE)
+            let create = 'echo no | "$0" create avd --name "$1" --package "$2" --device "$3"'
+            (exec $"avd ($cfg.avd)" [env ...$env_vars sh -c $create $avdmanager $cfg.avd $SYSTEM_IMAGE $cfg.avd_device]
+                --creates (xdg data android avd $"($cfg.avd).avd") --requires ($sdk | path join $SYSTEM_IMAGE_FILE)
                 --undo [$avdmanager delete avd --name $cfg.avd])
         })
     ]

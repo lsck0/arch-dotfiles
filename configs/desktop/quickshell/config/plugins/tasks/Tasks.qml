@@ -294,7 +294,8 @@ Item {
 
         Repeater {
           model: [
-            { name: "tasks", label: "tasks [" + TaskState.pendingCount + "]", suffix: TaskState.overdueCount > 0 ? ":: " + TaskState.overdueCount + " overdue" : "" },
+            { name: "tasks", label: "tasks [" + TaskState.pendingCount + "]",
+              suffix: TaskState.overdueCount > 0 ? ":: " + TaskState.overdueCount + " overdue" : "" },
             { name: "notes", label: "notes", suffix: NotesState.conflict ? ":: changed on disk" : "" },
             { name: "inbox", label: "inbox", suffix: "" }
           ]

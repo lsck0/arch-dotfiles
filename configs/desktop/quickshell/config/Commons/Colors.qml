@@ -152,7 +152,8 @@ QtObject {
   function conditionPalette(raw) {
     var parsed = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {})
     var hex = {}
-    for (const role of ["background", "foreground", "accent", "urgent", "muted"]) hex[role] = Palette.rgbToHex([root[role].r, root[role].g, root[role].b], "#")
+    for (const role of ["background", "foreground", "accent", "urgent", "muted"])
+      hex[role] = Palette.rgbToHex([root[role].r, root[role].g, root[role].b], "#")
     var p = Palette.conditionPalette(parsed, hex, Object.assign({}, Theme.values, {
       "urgentRed": Palette.rgbToHex([root.liveBase.r, root.liveBase.g, root.liveBase.b], "#"),
       "accent2Contrast": root.accent2Contrast,

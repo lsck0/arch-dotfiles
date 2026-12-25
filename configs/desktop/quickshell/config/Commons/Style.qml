@@ -187,7 +187,7 @@ QtObject {
   readonly property string fontFamily: Theme.fontFamily
   property string resolvedFontFamily: Theme.fontFamily
   readonly property string iconFontFamily: "0xProto Nerd Font"
-  property string resolvedIconFontFamily: "0xProto Nerd Font"
+  property string resolvedIconFontFamily: iconFontFamily
 
   component FontTokens: QtObject {
     readonly property string family: root.resolvedFontFamily

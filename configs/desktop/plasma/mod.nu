@@ -53,7 +53,11 @@ const KCONF_SEED = "kconf_update.seed"
 const WALLPAPER_STOCK = "alena-aenami-avalanches.jpg"
 const WALLPAPER_SECTION = '^\[(?<s>Containments\]\[\d+\]\[Wallpaper\]\[org\.kde\.image\]\[General)\]$'
 const DRM = "/sys/class/drm"
-const MODERNCLOCK = {id: com.github.prayag2.modernclock, url: "https://github.com/prayag2/kde_modernclock", commit: 5c86f0f23d2646be7e9872fc5e769bdce259af92} # committed 2024-03-07
+const MODERNCLOCK = {
+    id: com.github.prayag2.modernclock
+    url: "https://github.com/prayag2/kde_modernclock"
+    commit: 5c86f0f23d2646be7e9872fc5e769bdce259af92 # committed 2024-03-07
+}
 const KDE_FONT_KEYS = [
     [group key];
     [General font] [General fixed] [General menuFont] [General smallestReadableFont] [General toolBarFont] [WM activeFont]
@@ -154,7 +158,11 @@ export def link [cfg: record] {
         # only seeded: dolphin rewrites its dock sizes on close; kiosk hides it only via shell_access=false (no exec)
         (ini-merge (xdg state dolphinstaterc) {State: {State: (open --raw ($DIR | path join $DOLPHIN_DOCK) | str trim)}} --missing-only)
         (rc-files | where $it not-in [$SHELLRC $KCMINPUTRC] | each {|f| file-copy ($DIR | path join $f) (xdg config $f) })
-        (file-text (xdg config $KCMINPUTRC) (open --raw ($DIR | path join $KCMINPUTRC) | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?) | ini-apply (kcminput-scroll ($cfg.deps?."desktop/hyprland"?.natural_scroll? | default false)) false))
+        (file-text (xdg config $KCMINPUTRC) (
+            open --raw ($DIR | path join $KCMINPUTRC)
+            | kcminput-cursor (cursor-name ($cfg.deps?."desktop/cursor"?.active? | default false)) (cursor-size $cfg.deps?."desktop/cursor"?)
+            | ini-apply (kcminput-scroll ($cfg.deps?."desktop/hyprland"?.natural_scroll? | default false)) false
+        ))
         (file-text (xdg config $SHELLRC) (open --raw ($DIR | path join $SHELLRC) | ini-apply (shell-updates-done) true))
         # kconf_update's done record: rerunning plasma6.0-remove-old-shortcuts would drop shortcuts the repo keeps
         (ini-seed ($DIR | path join $KCONF_SEED) (xdg config $KCONF_UPDATERC))
@@ -233,7 +241,8 @@ def kde-colors [p: record]: nothing -> record {
         "Colors:Selection": (do $set $sel.0 $sel.0 $sel.1 $sel.1 $sel_text)
         WM: {
             activeBackground: (do $kde_from_rgb $surface.base) activeBlend: (do $kde_from_rgb $surface.base) activeForeground: $title.fg
-            inactiveBackground: (do $kde_from_rgb $surface.alt) inactiveBlend: (do $kde_from_rgb $surface.alt) inactiveForeground: $title_inactive.inactive
+            inactiveBackground: (do $kde_from_rgb $surface.alt) inactiveBlend: (do $kde_from_rgb $surface.alt)
+            inactiveForeground: $title_inactive.inactive
         }
         General: {ColorScheme: pywal, AccentColor: $accent}
     }
@@ -272,7 +281,8 @@ def kde-fonts [template: string]: nothing -> record {
         let pt = if $k.key == smallestReadableFont { $size - $KDE_SMALLEST_OFFSET } else { $size }
         let family = if $k.key == fixed { $font.mono } else { $font.family }
 
-        $acc | upsert $k.group {|r| $r | get --optional $k.group | default {} | insert $k.key ($fields | update 0 $family | update 1 ($pt | into string) | str join ",") }
+        let value = $fields | update 0 $family | update 1 ($pt | into string) | str join ","
+        $acc | upsert $k.group {|r| $r | get --optional $k.group | default {} | insert $k.key $value }
     }
 }
 

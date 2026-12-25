@@ -114,7 +114,11 @@ export def command-stream [tag: string, argv: list, timeout: duration]: nothing 
 # Falls back to the run's own failures file: a crash here must not take down the run.
 export def fail [message: string, fields: record = {}]: nothing -> nothing {
     log-err $message ($fields | merge {kind: failure})
-    let target = if ($env.FAILURES_FILE? | is-not-empty) { $env.FAILURES_FILE } else { $env.DOT_RUN_FILE? | default "" | str replace ".jsonl" ".failures" }
+    let target = if ($env.FAILURES_FILE? | is-not-empty) {
+        $env.FAILURES_FILE
+    } else {
+        $env.DOT_RUN_FILE? | default "" | str replace ".jsonl" ".failures"
+    }
     if $target != "" { $"($message)\n" | save --append $target }
 }
 
@@ -134,7 +138,11 @@ export def --env failures-take []: nothing -> string {
 
 def runs-list []: nothing -> record {
     let files = glob (runs-dir | path join "*.jsonl") | sort
-    let read_only = if ($files | is-empty) { [] } else { ^grep --files-with-matches --fixed-strings $RUN_READ_ONLY_MARK ...$files | complete | get stdout | lines }
+    let read_only = if ($files | is-empty) {
+        []
+    } else {
+        ^grep --files-with-matches --fixed-strings $RUN_READ_ONLY_MARK ...$files | complete | get stdout | lines
+    }
     {files: $files, read_only: $read_only}
 }
 
@@ -203,7 +211,8 @@ export def span [name: string, fields: record, body: closure]: nothing -> any {
 # One line from a rendered nushell error: the first file:line it points at, then its message.
 export def error-brief [rendered: string, --root: path]: nothing -> string {
     let rows = $rendered | lines | str trim | where $it != ""
-    let message = $rows | where $it =~ $ERROR_MARK | get --optional 0 | default ($rows | get --optional 0 | default "unknown error") | str replace --regex $ERROR_MARK "" | str trim --right --char "."
+    let message = $rows | where $it =~ $ERROR_MARK | get --optional 0
+        | default ($rows | get --optional 0 | default "unknown error") | str replace --regex $ERROR_MARK "" | str trim --right --char "."
     let at = $rendered | parse --regex $ERROR_AT | where file != "<commandline>" | get --optional 0
 
     if $at == null { return $message }

@@ -21,7 +21,10 @@ use ($REPO | path join configs base yubikey scripts yubikey.nu) [yubikey-init yu
 use ($REPO | path join configs base yubikey scripts audit.nu) [audit-run audit-rotated audit-drilled]
 use ($REPO | path join configs core wallust scripts wallpaper.nu) [theme-set wallpaper-random wallpaper-pick]
 use ($LIB | path join sync.nu) [sync-commit sync-can-sign sync-pull]
-use ($LIB | path join run.nu) [failures-publish finish config-banner-clear pending-banner-clear system-allowed system-skipped pending-exit user-locked unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI]
+use ($LIB | path join run.nu) [
+    failures-publish finish config-banner-clear pending-banner-clear system-allowed system-skipped pending-exit user-locked
+    unlink-run system-part update-run log-tee INTERNAL PIPELINE_CLI
+]
 use ($LIB | path join system.nu) [RUN_ID]
 
 const USAGE = "dot: this machine as code. `dot sync` brings it to what the repo
@@ -204,7 +207,8 @@ def "main module adopt" [file: path]: nothing -> nothing {
         let ctx = pipeline-load $REPO user
         let planned = pipeline-plan $ctx link [] true
         let matches = $planned | get actions | flatten | where target == $target and decl.kind == file
-        let found = $matches | where {|a| $a.kind not-in [remove forget] and not ($a.reason | str starts-with "no longer declared") } | get --optional 0
+        let found = $matches | where {|a| $a.kind not-in [remove forget] and not ($a.reason | str starts-with "no longer declared") }
+            | get --optional 0
 
         if $found == null and ($matches | is-not-empty) {
             error make {msg: $"($target) is no longer declared by ($matches.0.module), there is nothing to adopt it into; delete or keep it by hand"}
@@ -370,7 +374,11 @@ def "main log" [
         return
     }
 
-    if not ($file | path exists) { die $"dot log: no run ($run) in (runs-dir); the newest: (ls (runs-dir) | where name ends-with '.jsonl' | sort-by name | last 3 | get name | path parse | get stem | str join ' ')" }
+    if not ($file | path exists) {
+        let newest = ls (runs-dir) | where name ends-with ".jsonl" | sort-by name | last 3 | get name | path parse | get stem
+        die $"dot log: no run ($run) in (runs-dir); the newest: ($newest | str join ' ')"
+    }
+
     let own = run-records $file
 
     # root's side of the run: its entries' own files, world-readable, named by the records system-run left
@@ -418,7 +426,8 @@ def "main explain" [thing: string]: nothing -> nothing {
         # both layers' records: root's are world-readable, a file the system layer writes has its writer there
         let owners = [(state-dir) $SYSTEM_STATE] | uniq | each { module-records $in } | flatten | each {|r|
             # a barrier's record carries no outputs
-            $r.record.outputs? | default [] | where target == $target | each { {module: $r.id, verb: $r.verb, output: $in, run: $r.record.run?, time: $r.record.time?} }
+            $r.record.outputs? | default [] | where target == $target
+                | each { {module: $r.id, verb: $r.verb, output: $in, run: $r.record.run?, time: $r.record.time?} }
         } | flatten
 
         # meta and packages hooks alike (under the system layer, as doctor reads them), plus the platform's extras

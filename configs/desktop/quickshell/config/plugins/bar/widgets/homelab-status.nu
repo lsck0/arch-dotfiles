@@ -18,6 +18,9 @@ const FETCH_TIMEOUT = 5sec
 const PROBE_TIMEOUT = 3sec
 const QUERIES_PARALLEL = 8
 const GIB = 1073741824
+const NODE_EXPORTER_PORT = 9100
+const S_PER_MIN = 60
+const S_PER_HOUR = 3600
 # mc-gate and mc-metrics on the minecraft guest (the one the route of this name reaches): one series per server label,
 # the phase series also for parked servers
 const MC_ROUTE = "minecraft"
@@ -78,10 +81,15 @@ export def source-load [lab: record]: nothing -> record {
     }
     # a vm's link is a page at a route's root; a narrower path is an api or a door (registry-api /v2, ntfy-api /v1),
     # and a route lab.json marks page: false is a feed, api or sync endpoint (cal, tasks): absent counts as a page
-    let urls = $lab.routes | transpose route r | where r.protocol == http and ($it.r.path? | default "/") == "/" and ($it.r.page? | default true) | each {|route|
+    let pages = $lab.routes | transpose route r
+        | where r.protocol == http and ($it.r.path? | default "/") == "/" and ($it.r.page? | default true)
+    let urls = $pages | each {|route|
         let vm = $guests | where id == $route.r.vmid | get 0?
         if $vm != null {
-            {id: $vm.id, named: ($route.route != $vm.name), web: ($route.r.port not-in $WEB_PORTS), route: $route.route, host: $route.r.host}
+            {
+                id: $vm.id, named: ($route.route != $vm.name), web: ($route.r.port not-in $WEB_PORTS)
+                route: $route.route, host: $route.r.host
+            }
         }
     } | sort-by named web route | uniq-by id | each {|r| {id: $r.id, url: $"https://($r.host)"} }
     let monitoring = $lab.monitoring
@@ -163,7 +171,10 @@ def count-human []: number -> string {
 def bars [scale?: number]: list<any> -> list<any> {
     let rows = $in
     let top = $scale | default ($rows.count | append 0 | math max)
-    $rows | each {|r| {name: $r.name, count: ($r.count | count-human), pct: (if $top > 0 { 100 * $r.count / $top | math round | into int } else { 0 })} }
+    $rows | each {|r|
+        let pct = if $top > 0 { 100 * $r.count / $top | math round | into int } else { 0 }
+        {name: $r.name, count: ($r.count | count-human), pct: $pct}
+    }
 }
 
 def clients [src: record]: nothing -> record {
@@ -178,20 +189,23 @@ def clients [src: record]: nothing -> record {
         | sort-by count --reverse | first $CLIENT_ROWS | bars
     }
     let countries = do $ranked $"topk\(($CLIENT_ROWS), sum by \(country) \(count_over_time\(($stream)[($CLIENT_WINDOW)])))" country direct
+    let agent_stream = $"($stream) | json ua=`[\"request_User-Agent\"]` | label_format agent=`($AGENT_FAMILY)`"
     let agents = (do $ranked
-        $"topk\(($CLIENT_ROWS), sum by \(agent) \(count_over_time\(($stream) | json ua=`[\"request_User-Agent\"]` | label_format agent=`($AGENT_FAMILY)` [($CLIENT_WINDOW)])))"
-        agent other)
+        $"topk\(($CLIENT_ROWS), sum by \(agent) \(count_over_time\(($agent_stream) [($CLIENT_WINDOW)])))" agent other)
     let suffix = if ($src.domain | is-empty) { "" } else { $".($src.domain)" }
     let hosts = do $ranked $"topk\(($CLIENT_ROWS), sum by \(h) \(count_over_time\(($stream) | json h=\"RequestHost\" [($CLIENT_WINDOW)])))" h direct
     | update name {|h|
-        if $suffix != "" and ($h.name | str ends-with $suffix) { $h.name | str replace $suffix "" } else if $h.name =~ '^\d' { "by address" } else { $h.name }
+        if $suffix != "" and ($h.name | str ends-with $suffix) {
+            $h.name | str replace $suffix ""
+        } else if $h.name =~ '^\d' { "by address" } else { $h.name }
     }
     let by_status = do $instant $"sum by \(status) \(count_over_time\(($stream)[($CLIENT_WINDOW)]))" | each {|r|
         let code = $r.metric.status? | default ""
         {class: (if $code =~ '^\d' { $"($code | str substring 0..0)xx" } else { "?" }), count: ($r.value.1 | into float)}
     } | group-by class | transpose class rows | each {|g| [$g.class ($g.rows.count | math sum)] } | into record
     let total = $by_status | values | append 0.0 | math sum
-    let visitors = do $instant $"count\(count by \(ip) \(count_over_time\(($stream) | json ip=\"ClientHost\" [($CLIENT_WINDOW)])))" | get 0?.value.1 | default 0 | into float
+    let visitor_count = $"count\(count by \(ip) \(count_over_time\(($stream) | json ip=\"ClientHost\" [($CLIENT_WINDOW)])))"
+    let visitors = do $instant $visitor_count | get 0?.value.1 | default 0 | into float
     let traffic = [[name count]; [requests $total] [visitors $visitors]]
     | append ($STATUS_CLASSES | each {|c| {name: $c, count: ($by_status | get -o $c | default 0.0)} })
     | bars $total
@@ -210,7 +224,9 @@ export def minecraft-from [series: record]: nothing -> list<record> {
         let server = $row.metric.server? | default ""
         if $server == "" { return $acc }
         let current = $acc | get -o $server
-        if $row.value == 1 { $acc | upsert $server ($row.metric.phase? | default unknown) } else if $current == null { $acc | upsert $server unknown } else { $acc }
+        if $row.value == 1 {
+            $acc | upsert $server ($row.metric.phase? | default unknown)
+        } else if $current == null { $acc | upsert $server unknown } else { $acc }
     }
     # every other series as server -> value
     let by = $series | reject phase | items {|name, rows| {$name: ($rows | by-server)} } | into record
@@ -218,9 +234,9 @@ export def minecraft-from [series: record]: nothing -> list<record> {
         let running = $phase == running
         let measured = $running and ($by.metricsUp | get -o $server) == 1
         let tick_ms = $by.tickMean | get -o $server
-        let tps = if not $measured { null } else if $server in $by.dimensionTps { $by.dimensionTps | get $server } else if $tick_ms != null and $tick_ms > 0 {
-            [$MC_TICKS_PER_S ($MS_PER_S / $tick_ms)] | math min
-        }
+        let tps = if not $measured { null } else if $server in $by.dimensionTps {
+            $by.dimensionTps | get $server
+        } else if $tick_ms != null and $tick_ms > 0 { [$MC_TICKS_PER_S ($MS_PER_S / $tick_ms)] | math min }
         {
             name: $server
             phase: $phase
@@ -234,7 +250,7 @@ export def minecraft-from [series: record]: nothing -> list<record> {
 }
 
 # Each expression's series under its name, asked side by side; one failed fetch fails them all.
-def query-all [base: string, expressions: record]: nothing -> record {
+export def query-all [base: string, expressions: record]: nothing -> record {
     $expressions | transpose name expr | par-each --threads $QUERIES_PARALLEL {|query|
         let rows = fetch $base /api/v1/query $query.expr | get -o data.result | default []
         [$query.name ($rows | each {|row| {metric: $row.metric, value: ($row.value.1 | into float)} })]
@@ -250,14 +266,27 @@ def sample [src: record]: nothing -> record {
     let now_s = epoch-now
     let up = $'up{job="($src.node_job)"}'
     let seen = $"($up) and on\(instance) max_over_time\(($up)[($SEEN)]) > 0"
-    let host = $'instance="($src.host_ip):9100"'
-    let nas = $'instance="($src.nas_ip):9100",mountpoint="/"'
+    let host = $'instance="($src.host_ip):($NODE_EXPORTER_PORT)"'
+    let nas = $'instance="($src.nas_ip):($NODE_EXPORTER_PORT)",mountpoint="/"'
     let requests = {|zone|
         let pattern = ($src.subnets | get -o $zone | default "" | str replace -a '.' '\\.') + '\\..*'
         $"sum\(rate\(traefik_entrypoint_requests_total{instance=~\"($pattern)\"}[5m]))"
     }
-    let series = query-all $src.prometheus {
+    let mc_queries = if $src.mc_selector == null { {} } else {
+        {
+            phase: $"homelab_mc_phase($src.mc_selector)"
+            players: $"homelab_mc_players($src.mc_selector)"
+            dimensionTps: $"min by \(server) \(homelab_mc_dimension_tps($src.mc_selector))"
+            tickMean: $"homelab_mc_tick_mean_ms($src.mc_selector)"
+            memUsed: $"homelab_mc_container_memory_bytes($src.mc_selector)"
+            memLimit: $"homelab_mc_container_memory_limit_bytes($src.mc_selector)"
+            metricsUp: $"homelab_mc_metrics_up($src.mc_selector)"
+            startFailures: $"sum by \(server) \(increase\(homelab_mc_start_failures_total($src.mc_selector)[($MC_FAILURE_WINDOW)]))"
+        }
+    }
+    let series = query-all $src.prometheus ({
         services: $seen
+        firing: homelab_alert_firing
         cpu: $"100 * \(1 - avg\(rate\(node_cpu_seconds_total{mode=\"idle\",($host)}[5m])))"
         memTotal: $"node_memory_MemTotal_bytes{($host)}"
         memAvailable: $"node_memory_MemAvailable_bytes{($host)}"
@@ -272,13 +301,14 @@ def sample [src: record]: nothing -> record {
         internal: (do $requests internal)
         external: (do $requests external)
         errors: 'sum(rate(traefik_entrypoint_requests_total{code=~"5.."}[5m]))'
-    }
+    } | merge $mc_queries)
     let services = $series.services | reduce --fold {} {|row, acc|
         let vm = vm-for ($row.metric.instance? | default "") $src
         if $vm.powered? == false or ($row.value != 1 and $vm.id == $UNKNOWN_VM_ID) { return $acc }
         let key = $"($vm.id)/($vm.name)"
         let up = ($acc | get -o $key | get -o up | default false) or $row.value == 1
-        $acc | upsert $key ($vm | select id name url onDemand | insert group (if $vm.type? == router { "infra" } else { $vm.type? | default -e internal }) | insert up $up)
+        let group = if $vm.type? == router { "infra" } else { $vm.type? | default -e internal }
+        $acc | upsert $key ($vm | select id name url onDemand | insert group $group | insert up $up)
     }
     let services = $src.infra | enumerate | reduce --fold $services {|item, acc|
         let infra = $item.item
@@ -303,25 +333,15 @@ def sample [src: record]: nothing -> record {
         } else if $target =~ '^\d+\.\d+\.\d+\.\d+' { vm-for $target $src }
         if $vm == null { {name: $target, disabled: false} } else { {name: $vm.name, disabled: ($vm.powered? == false)} }
     }
-    let alerts = try { query-all $src.prometheus {firing: homelab_alert_firing} | get firing } catch { [] } | each {|alert|
+    let alerts = $series.firing | each {|alert|
         let target = if ($alert.metric.target? | is-empty) { {name: "", disabled: false} } else { do $target_name $alert.metric.target }
         if not $target.disabled {
-            {name: ($alert.metric.alertname? | default alert), target: $target.name, minutes: ([0 (($now_s - $alert.value) / 60 | into int)] | math max)}
+            let minutes = [0 (($now_s - $alert.value) / $S_PER_MIN | into int)] | math max
+            {name: ($alert.metric.alertname? | default alert), target: $target.name, minutes: $minutes}
         }
     } | sort-by minutes
     let services = $services | values | sort-by {|s| $s.order? | default $ORDER_UNLISTED } id name
-    let minecraft = if $src.mc_selector == null { [] } else { try {
-        minecraft-from (query-all $src.prometheus {
-            phase: $"homelab_mc_phase($src.mc_selector)"
-            players: $"homelab_mc_players($src.mc_selector)"
-            dimensionTps: $"min by \(server) \(homelab_mc_dimension_tps($src.mc_selector))"
-            tickMean: $"homelab_mc_tick_mean_ms($src.mc_selector)"
-            memUsed: $"homelab_mc_container_memory_bytes($src.mc_selector)"
-            memLimit: $"homelab_mc_container_memory_limit_bytes($src.mc_selector)"
-            metricsUp: $"homelab_mc_metrics_up($src.mc_selector)"
-            startFailures: $"sum by \(server) \(increase\(homelab_mc_start_failures_total($src.mc_selector)[($MC_FAILURE_WINDOW)]))"
-        })
-    } catch { [] } }
+    let minecraft = if $src.mc_selector == null { [] } else { minecraft-from ($series | select ...($mc_queries | columns)) }
 
     let reading = {|name| $series | get $name | get 0?.value }
     # a reading prometheus has no series for stays null
@@ -340,7 +360,7 @@ def sample [src: record]: nothing -> record {
             memUsedGb: (if $mem_total != 0 and $mem_available != null { do $scaled ($mem_total - $mem_available) $GIB 1 })
             memTotalGb: (if $mem_total != 0 { do $scaled $mem_total $GIB 0 })
             tempC: (do $scaled (do $reading temperature) 1 0)
-            uptimeH: (do $scaled (do $reading uptime) 3600 0)
+            uptimeH: (do $scaled (do $reading uptime) $S_PER_HOUR 0)
         }
         storage: {
             nasFreeGb: (do $scaled (do $reading nasFree) $GIB 0)
@@ -348,7 +368,7 @@ def sample [src: record]: nothing -> record {
             disksHealthy: (do $scaled (do $reading disksHealthy) 1 0)
             disksTotal: (do $scaled (do $reading disksTotal) 1 0)
             nvmeWearPct: (do $scaled (do $reading nvmeWear) 0.01 0)
-            backupAgeMin: (if $backup != 0 { ($now_s - $backup) / 60 | into int })
+            backupAgeMin: (if $backup != 0 { ($now_s - $backup) / $S_PER_MIN | into int })
         }
         traffic: {
             internalRps: (if internal in $src.subnets { do $scaled (do $reading internal | default 0) 1 2 })
@@ -392,7 +412,11 @@ def main [interval_s: int = 30, --clients, --clients-age-s: int] {
         let line = try { sample $src } catch {|error| {ok: false, error: $error.msg} }
         let line = if $clients and $line.ok {
             if $breakdown_at == null or (date now) - $breakdown_at >= $CLIENT_REFRESH {
-                $breakdown = try { clients $src } catch { {} }
+                let fresh = try { clients $src } catch {|error|
+                    ^logger --tag homelab-status --priority user.warning $"clients: ($error.msg)"
+                    null
+                }
+                if $fresh != null { $breakdown = $fresh }
                 $breakdown_at = date now
             }
             if $breakdown == null { $line } else { $line | insert clients $breakdown }

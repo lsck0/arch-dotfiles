@@ -217,7 +217,7 @@ PanelWindow {
       return "ok"
     }
 
-    function close(): void { root.panelHide() }
+    function close(): string { root.panelHide(); return "ok" }
 
     function toggle(panel: string): string {
       if (root.panelNames.indexOf(panel) === -1) return root.panelUnknown(panel)

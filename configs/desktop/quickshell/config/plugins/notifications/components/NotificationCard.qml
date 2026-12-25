@@ -15,7 +15,7 @@ BorderSurface {
   property string body: ""
   property string image: ""
   property string glyph: ""
-  property int urgency: 1
+  property int urgency: NotificationLogic.URGENCY_NORMAL
   property double timestamp: 0
 
   property string variant: "toast"
@@ -166,7 +166,8 @@ BorderSurface {
         Layout.preferredWidth: visible ? (root.isRow ? Style.space(24) : Style.space(32)) : 0
         Layout.preferredHeight: visible ? (root.isRow ? Style.space(24) : Style.space(32)) : 0
         Layout.alignment: Qt.AlignTop
-        visible: root.isRow || (!root.collapseRedundantIcon && !root.compactGlyph && (root.hasSmallIcon || root.hasGlyph) && (root.hasGlyph || smallIconImage.status !== Image.Error))
+        visible: root.isRow || (!root.collapseRedundantIcon && !root.compactGlyph
+          && (root.hasSmallIcon || root.hasGlyph) && (root.hasGlyph || smallIconImage.status !== Image.Error))
 
         Image {
           id: smallIconImage
@@ -253,7 +254,9 @@ BorderSurface {
           visible: root.sanitizedBody.length > 0
           // Qt elides a cut at a line end only when what follows the last shown line is wider than a line: a cut
           // body gets a wide transparent tail past it, so every cut shows Qt's one ellipsis
-          text: bodyFit.truncated ? root.styledBody + "<br/><font color=\"#00000000\">" + "M".repeat(root.elideTailChars) + "</font>" : root.styledBody
+          text: bodyFit.truncated
+            ? root.styledBody + "<br/><font color=\"#00000000\">" + "M".repeat(root.elideTailChars) + "</font>"
+            : root.styledBody
           textFormat: Text.StyledText
           color: Colors.notifications.text
           linkColor: Colors.accentText
@@ -321,7 +324,10 @@ BorderSurface {
         height: gauge.height
         color: root.critical ? Colors.urgent : Colors.accent
         opacity: Style.emphasis.dim
-        Behavior on width { enabled: !root.gaugeSmooth; NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
+        Behavior on width {
+          enabled: !root.gaugeSmooth
+          NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
+        }
       }
     }
   }

@@ -48,7 +48,8 @@ export def signature-signer [key: path, verify: list<string>, --as: string]: not
         if ($status | get --optional error) != null { error make $status.error }
         if $status.exit_code != 0 { return "" }
 
-        $"($status.stdout)\n($status.stderr)" | lines | parse --regex '^\[GNUPG:\] VALIDSIG .* (?<primary>[0-9A-F]{40})$' | get --optional 0.primary | default ""
+        $"($status.stdout)\n($status.stderr)" | lines | parse --regex '^\[GNUPG:\] VALIDSIG .* (?<primary>[0-9A-F]{40})$'
+        | get --optional 0.primary | default ""
     }
 }
 

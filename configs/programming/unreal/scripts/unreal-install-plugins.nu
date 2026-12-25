@@ -12,7 +12,7 @@ def main []: nothing -> nothing {
 
     if not ($engine | path exists) { return }
     let vendor = nas-vendor-dir
-    if $vendor == null { print -e "unreal: the NAS vendor dir is not reachable, plugins unchanged"; return }
+    if $vendor == null { print --stderr "unreal: the NAS vendor dir is not reachable, plugins unchanged"; return }
     mkdir $stamps
 
     for plugin in $PLUGINS {
@@ -20,7 +20,7 @@ def main []: nothing -> nothing {
         if $zip == null { continue }
         let stamp = $stamps | path join $plugin
         if (file-trim $stamp) == ($zip | path basename) and ($engine | path join Engine Plugins $plugin | path exists) { continue }
-        print -e $"unreal: installing ($plugin) from ($zip | path basename)"
+        print --stderr $"unreal: installing ($plugin) from ($zip | path basename)"
         ^unzip -oq $zip -d $engine
 
         $"($zip | path basename)\n" | save --force $stamp

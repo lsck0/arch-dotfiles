@@ -68,7 +68,8 @@ Item {
 
         // a Row neither resizes nor clips its children, so the caption itself is capped to elide before the value
         Label {
-          width: Math.max(0, Math.min(implicitWidth, root.width - (root.valueBeside ? beside.implicitWidth + Style.spacing.sm : 0) - (glyphLabel.visible ? glyphLabel.width + captionRow.spacing : 0)))
+          width: Math.max(0, Math.min(implicitWidth, root.width - (root.valueBeside ? beside.implicitWidth + Style.spacing.sm : 0)
+            - (glyphLabel.visible ? glyphLabel.width + captionRow.spacing : 0)))
           text: root.label
           elide: Text.ElideRight
           color: root.valueBeside ? root.textColor : Colors.menu.text

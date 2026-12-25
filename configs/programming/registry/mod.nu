@@ -24,7 +24,8 @@ export def link [cfg: record] {
             if $unlocked {
                 # the undo names the url: it may run while locked, and sourcing the ciphertext would log out of docker hub
                 let key = open --raw $secret | hash sha256 | $"($in)-($LOGIN_VERSION)"
-                let login = 'set -a; . "$0"; printf %s "$REGISTRY_PASSWORD" | docker login --username "$REGISTRY_USER" --password-stdin "$REGISTRY_URL" >/dev/null'
+                let login = ('set -a; . "$0"; printf %s "$REGISTRY_PASSWORD"'
+                    + ' | docker login --username "$REGISTRY_USER" --password-stdin "$REGISTRY_URL" >/dev/null')
                 (exec "docker login" [sh -c $login $secret] --key $key --network --undo [docker logout $r.REGISTRY_URL])
             } else {
                 # still declared while locked, so it is no orphan whose undo logs out

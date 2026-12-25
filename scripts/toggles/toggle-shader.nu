@@ -2,7 +2,10 @@
 # Each .frag carries @label, @doc, @cost (scanout: no direct scanout, frame: also a redraw every frame), and optional
 # @variants, @tool (folded under the Display panel's tools) and @themed (the theme's colours replace its own).
 
-use lib.nu [status-record status-print notify notify-failed state-get state-set session-state-get session-state-set shell-call hyprland-instance latest-run latest-superseded latest-want]
+use lib.nu [
+    status-record status-print notify notify-failed state-get state-set session-state-get session-state-set shell-call
+    hyprland-instance latest-run latest-superseded latest-want
+]
 use ../lib/state.nu [xdg save-atomic]
 
 const DAMAGE_FULL = 2

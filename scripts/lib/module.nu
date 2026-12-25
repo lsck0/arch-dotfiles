@@ -4,12 +4,19 @@ export use log.nu [log-info log-note log-warn log-err log-debug]
 export use profile.nu [profile-has profile-load profile-owner]
 export use platform.nu [platform-has display-xwayland-scale gpu-list monitors-live monitors-main monitors-xwayland-scale]
 export use json.nu [json-set json-delete]
-export use secrets.nu [secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked system-secret]
+export use secrets.nu [
+    secret-file-generate secret-is-plaintext secret-path secret-seed-guard secret-seed-mark SECRET_SEED_MARKER owner-unlocked
+    system-secret
+]
 use fetch.nu [fetch-file-done fetch-file-cached fetch-git-done]
 use proc.nu [succeeds]
 use state.nu [nu-bin flag layer-system LIB_DIR HOOK_WATCH_PREFIX HOOK_RUN_PREFIX ADMIN_GROUP]
 # what a module may read of the engine's state, and the text and file primitives
-export use state.nu [dir-create xdg command-exists home python-minor open-or-empty tmp-dir-run cache-dir env-file-load file-trim file-raw file-lines text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING SECRETS_ISSUE save-atomic]
+export use state.nu [
+    dir-create xdg command-exists home python-minor open-or-empty tmp-dir-run cache-dir env-file-load file-trim file-raw file-lines
+    text-render sqlite-snapshot process-running unit-active group-exists recorded-hashes SYSTEM_STATE SYSTEM_REPO EXIT_PENDING
+    SECRETS_ISSUE save-atomic
+]
 export use ../../configs/core/wallust/scripts/palette.nu [palette-load]
 export use preserve.nu [preserve-once]
 
@@ -33,6 +40,7 @@ const HOOK_BRAKE = "StartLimitIntervalSec=1min\nStartLimitBurst=20\n"
 const HOOK_SETTLE = "ExecStartPre=/usr/bin/sleep 2\n"
 const MCP_GATE = path self ../mcp-gate.py
 const MCP_LOCK_KEY_LENGTH = 16
+const MCP_COMPAT_FROZEN = "2026-11-20"
 const UDEV_RULES_DIR = "/etc/udev/rules.d"
 const SUDOERS_DIR = "/etc/sudoers.d"
 const AC_RULES_PRIORITY = "99"
@@ -105,12 +113,16 @@ export def root-decides [path: path]: nothing -> record {
 }
 
 # --generated is overwritten without a drift check whenever its module runs; --in-place keeps the inode for watchers.
-export def file-text [dest: path, content: string, --mode: string = $MODE_FILE, --generated, --in-place, --then: list<string> = []]: nothing -> record {
+export def file-text [
+    dest: path, content: string, --mode: string = $MODE_FILE, --generated, --in-place, --then: list<string> = []
+]: nothing -> record {
     decl file $dest {content: $content, mode: $mode, generated: $generated, inplace: $in_place, then: $then}
 }
 
 # Writes src to dest with each @key@ replaced by its value (text-render).
-export def file-render [src: path, dest: path, values: record, --mode: string = $MODE_FILE, --generated, --then: list<string> = []]: nothing -> record {
+export def file-render [
+    src: path, dest: path, values: record, --mode: string = $MODE_FILE, --generated, --then: list<string> = []
+]: nothing -> record {
     decl file $dest {content: (open --raw $src | text-render $values), mode: $mode, generated: $generated, then: $then}
 }
 
@@ -320,7 +332,13 @@ export def mcp-npm [
 
 # $0 the venv, $1 the cutoff date, $2 "system" for the system python's site-packages, $3 uv venv's --python, $4 a module
 # that must import, $5 its python -W filter, $6 a command bin/ must hold ("" skips each), the rest the packages
-const VENV_BUILD = 'venv=$0 cutoff=$1 system=$2 python=$3 module=$4 warnings=$5 entry=$6 && shift 6 && rm -rf "$venv.new" && uv venv --quiet --relocatable ${system:+--system-site-packages --python /usr/bin/python3} ${python:+--python "$python"} "$venv.new" && uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" && { [ -z "$module" ] || "$venv.new/bin/python" ${warnings:+-W "$warnings"} -c "import $module"; } && { [ -z "$entry" ] || test -x "$venv.new/bin/$entry"; } && rm -rf "$venv" && mv "$venv.new" "$venv"'
+const VENV_BUILD = 'venv=$0 cutoff=$1 system=$2 python=$3 module=$4 warnings=$5 entry=$6 && shift 6 &&
+    rm -rf "$venv.new" &&
+    uv venv --quiet --relocatable ${system:+--system-site-packages --python /usr/bin/python3} ${python:+--python "$python"} "$venv.new" &&
+    uv pip install --quiet --python "$venv.new/bin/python" --exclude-newer "$cutoff" "$@" &&
+    { [ -z "$module" ] || "$venv.new/bin/python" ${warnings:+-W "$warnings"} -c "import $module"; } &&
+    { [ -z "$entry" ] || test -x "$venv.new/bin/$entry"; } &&
+    rm -rf "$venv" && mv "$venv.new" "$venv"'
 
 # A uv venv in dir with packages, deps frozen at <frozen>; a rebuild swaps in only when whole, a failed one keeps it.
 # Without --python it runs the system python, never the newest uv-managed one a third tool happened to fetch; that and
@@ -336,7 +354,8 @@ export def venv-frozen [
     let system = if $system_site { "system" } else { "" }
     # --system-site names /usr/bin/python3 itself in VENV_BUILD
     let python = if $python == null and not $system_site { "/usr/bin/python3" } else { $python | default "" }
-    let argv = [sh -c $VENV_BUILD $dir $frozen $system $python ($import | default "") ($warning_filter | default "") ($entry | default "") ...$packages]
+    let checks = [($import | default "") ($warning_filter | default "") ($entry | default "")]
+    let argv = [sh -c $VENV_BUILD $dir $frozen $system $python ...$checks ...$packages]
 
     exec $name $argv --creates ($dir | path join bin python) --key $key --undo [rm -rf $dir] --network
 }
@@ -353,8 +372,6 @@ export def mcp-uvx [
     [(venv-frozen $"($name) venv" $dir $frozen [$pkg] --python $python --import $module --entry $argv.0)]
     | append (mcp-servers {$name: $spec})
 }
-
-const MCP_COMPAT_FROZEN = "2026-11-20"
 
 # A venv over system site-packages with pins, for servers Arch's python-mcp 2.x broke; returns {python, decl}.
 export def mcp-compat [name: string, pins: list<string>]: nothing -> record {
@@ -377,7 +394,9 @@ export def unit-file [src: path, --name: string, --values: record, --enable, --n
 # The udev rule stopping units on battery and starting them at the plug-in: <priority>-<name>-ac.rules, system only.
 export def ac-power-rules [name: string, ...units: string]: nothing -> record {
     if not (layer-system) { error make {msg: $"ac-power-rules ($name): udev rules are system layer only"} }
-    let rule = {|online: int, verb: string| $"($AC_SUPPLY_MATCH), ATTR{online}==\"($online)\", RUN+=\"($AC_SYSTEMCTL) ($verb) ($units | str join ' ')\"" }
+    let rule = {|online: int, verb: string|
+        $"($AC_SUPPLY_MATCH), ATTR{online}==\"($online)\", RUN+=\"($AC_SYSTEMCTL) ($verb) ($units | str join ' ')\""
+    }
 
     let text = [
         $"# ($units | str join ' ') on mains only \(ConditionACPower\): stopped on battery, started again at the plug-in"
@@ -524,16 +543,22 @@ def --wrapped internal [...args: string]: nothing -> list<string> {
 }
 
 # Downloads url to dest checked against sha256; --extract a member or . for all; --in-place as file-text.
-export def fetch-file [url: string, sha256: string, dest: path, --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration]: nothing -> list<record> {
+export def fetch-file [
+    url: string, sha256: string, dest: path
+    --mode: string = $MODE_FILE, --extract: string, --in-place, --timeout: duration
+]: nothing -> list<record> {
     let extract = if $extract == null { [] } else { [--extract $extract] }
     let done = fetch-file-done $sha256 $dest
-    [(exec $"fetch ($dest)" (internal fetch file $url $sha256 $dest --mode $mode ...$extract ...(flag in-place $in_place)) --creates $dest --key (fetch-key $sha256 $done) --done=$done --network=(not $done and not (fetch-file-cached $sha256)) --timeout $timeout)]
+    let argv = internal fetch file $url $sha256 $dest --mode $mode ...$extract ...(flag in-place $in_place)
+    let network = not $done and not (fetch-file-cached $sha256)
+    [(exec $"fetch ($dest)" $argv --creates $dest --key (fetch-key $sha256 $done) --done=$done --network=$network --timeout $timeout)]
 }
 
 # Checks out url at a pinned commit into dir.
 export def fetch-git [url: string, commit: string, dir: path]: nothing -> list<record> {
     let done = fetch-git-done $commit $dir
-    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --creates $dir --key (fetch-key $commit $done) --done=$done --network=(not $done))]
+    [(exec $"fetch ($dir) at ($commit | str substring 0..11)" (internal fetch git $url $commit $dir) --creates $dir
+        --key (fetch-key $commit $done) --done=$done --network=(not $done))]
 }
 
 # A fetch is declared even when done: --creates records dest, so a dest deleted later re-evaluates its module. Only

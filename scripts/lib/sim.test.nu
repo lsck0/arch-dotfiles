@@ -17,7 +17,7 @@ const STEP_BOUND = 1sec
 # cause.nu's hint for the timeout class, on the FAILURES line
 const TIMEOUT_HINT = "fix: hung past its bound"
 const EVAL_BOUND = 2sec
-# a hung step: its bound, TERM's grace, the scheduler's poll; a hung evaluation: the batch, then itself alone
+# a hung step: its bound and TERM's grace; a hung evaluation: the batch, then itself alone
 const BOUNDS_WAIT_MAX = 14sec
 # the work beside those waits, in ordinary applies timed just before it: a loaded machine slows both
 const BOUNDS_WORK_MAX = 5

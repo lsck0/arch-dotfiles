@@ -33,8 +33,16 @@ Item {
   readonly property string mode: prefixes[filterText.charAt(0)] || "apps"
   readonly property string modeQuery: mode === "apps" ? filterText : filterText.substring(1).trim()
 
-  readonly property var modeTitles: ({ apps: "applications", calc: "calculator", run: "run", windows: "windows", keys: "keybinds", task: "new task", remind: "reminder", note: "note", screen: "screen capture" })
-  readonly property var modePlaceholders: ({ apps: "search applications", calc: "enter an expression", run: "command to run", windows: "search windows", keys: "search keybinds", task: "Dino letter project:dino due:fri +uni", remind: "10m tea, 15:00 dentist", note: "a thought for " + Paths.tilde(Paths.inbox), screen: "region, window, output, record" })
+  readonly property var modeTitles: ({
+    apps: "applications", calc: "calculator", run: "run", windows: "windows",
+    keys: "keybinds", task: "new task", remind: "reminder", note: "note", screen: "screen capture"
+  })
+  readonly property var modePlaceholders: ({
+    apps: "search applications", calc: "enter an expression", run: "command to run",
+    windows: "search windows", keys: "search keybinds",
+    task: "Dino letter project:dino due:fri +uni", remind: "10m tea, 15:00 dentist",
+    note: "a thought for " + Paths.tilde(Paths.inbox), screen: "region, window, output, record"
+  })
   readonly property var modeHints: ({
     apps: [["ENTER", "open"], ["=", "calc"], [">", "run"], ["@", "windows"], [":", "clipboard"], ["?", "keys"], ["+ ! #", "capture"], ["*", "screen"]],
     task: [["ENTER", "add"]],
@@ -49,7 +57,10 @@ Item {
   // ESC clears back to the home prefix, then closes
   readonly property bool escClears: filterText !== "" && filterText.trim() !== homeText.trim()
   // what an empty list says while nothing is typed
-  readonly property var modeEmpty: ({ apps: "> NO APPS", calc: "> TYPE AN EXPRESSION", run: "> TYPE A COMMAND", windows: "> NO WINDOWS", keys: "> NO KEYBINDS", task: "> TYPE A TASK", remind: "> TYPE A REMINDER", note: "> TYPE A NOTE", screen: "> NO MATCH" })
+  readonly property var modeEmpty: ({
+    apps: "> NO APPS", calc: "> TYPE AN EXPRESSION", run: "> TYPE A COMMAND", windows: "> NO WINDOWS",
+    keys: "> NO KEYBINDS", task: "> TYPE A TASK", remind: "> TYPE A REMINDER", note: "> TYPE A NOTE", screen: "> NO MATCH"
+  })
 
   readonly property var modifierBits: [[64, "SUPER"], [4, "CTRL"], [8, "ALT"], [1, "SHIFT"]]
   // hyprctl names that the hint grammar spells differently; every other key name is shown upper case
@@ -219,7 +230,8 @@ Item {
       return [root.row("capture", "\u{f0f3}", "x " + ReminderFlowModel.WHEN_HINT, "reminder", null)]
     const at = clock || new Date(now.getTime() + minutes * 60000)
     const name = words.slice(1).join(" ") || (clock ? "reminder at " + Qt.formatDateTime(at, Util.timeFormat) : minutes + "m reminder")
-    const sub = "at " + Qt.formatDateTime(at, Util.timeFormat) + (clock ? " (in " + TimerState.remainingText((at.getTime() - now.getTime()) / 1000) + ")" : "")
+    const sub = "at " + Qt.formatDateTime(at, Util.timeFormat)
+      + (clock ? " (in " + TimerState.remainingText((at.getTime() - now.getTime()) / 1000) + ")" : "")
 
     return [root.row("capture", "\u{f0f3}", name, sub, [script, "remind"].concat(words))]
   }
@@ -227,7 +239,8 @@ Item {
   // what is already set, so a duplicate is seen and cancelled (DEL) without the overlay
   function reminderPendingRows() {
     return TimerState.reminders.map(function(r) {
-      return root.row("reminder", "\u{f009c}", r.label, reminderArm.armed && r.unit === reminderArm.target ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
+      return root.row("reminder", "\u{f009c}", r.label,
+        reminderArm.armed && r.unit === reminderArm.target ? "> CANCEL?" : "pending, at " + r.atTime, r.unit)
     })
   }
 
@@ -517,7 +530,8 @@ Item {
       : ((root.mode === "remind" && TimerState.reminders.length > 0) || (root.mode === "run" && root.rows.length > 1)
             ? [["^/v", "select"]] : [])
       .concat(root.modeHints[root.mode])
-      .concat(root.mode === "remind" && TimerState.reminders.length > 0 ? [["DEL", "cancel pending"]] : []).concat([["ESC", root.escClears ? "clear" : "close"]])
+      .concat(root.mode === "remind" && TimerState.reminders.length > 0 ? [["DEL", "cancel pending"]] : [])
+      .concat([["ESC", root.escClears ? "clear" : "close"]])
     onDismissed: root.close()
 
     onKeyPressed: function(event) {

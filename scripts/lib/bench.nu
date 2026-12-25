@@ -20,7 +20,11 @@ const WALLPAPERS_DIR = path self ../../wallpapers
 # a theme with its wallpaper in the repo, so the render reads the same files on every machine
 const THEME_BENCH = "kanagawa"
 # the calculator as AppSearch.qml's calcDebounce runs it per query: a verbose run for warnings, then the terse answer
-const QALC_SCRIPT = "command -v qalc >/dev/null 2>&1 || exit 127; timeout 5 qalc -s 'upxrates 0' -s 'assumptions real' \" $1\" </dev/null | grep -E '^(warning|error): ' | grep -v 'exchange rates' >&2; exec timeout 5 qalc -t -s 'unicode off' \" $1\" </dev/null"
+const QALC_SCRIPT = [
+    "command -v qalc >/dev/null 2>&1 || exit 127"
+    "timeout 5 qalc -s 'upxrates 0' -s 'assumptions real' \" $1\" </dev/null | grep -E '^(warning|error): ' | grep -v 'exchange rates' >&2"
+    "exec timeout 5 qalc -t -s 'unicode off' \" $1\" </dev/null"
+] | str join "; "
 # a unit conversion, so qalc loads its unit definitions as a typical query does
 const QALC_QUERY = "5 km/h to m/s"
 const RESULTS_PARTS = [dotfiles bench]

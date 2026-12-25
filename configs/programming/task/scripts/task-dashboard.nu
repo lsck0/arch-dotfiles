@@ -224,7 +224,10 @@ def lines-agent-flow [projects: list]: nothing -> list {
     } | flatten
 }
 
-def heading [text: string]: nothing -> string { if (command-exists gum) { capture gum style --bold --foreground 6 $">> ($text)" } else { $">> ($text)" } }
+def heading [text: string]: nothing -> string {
+    let line = $">> ($text)"
+    if (command-exists gum) { capture gum style --bold --foreground 6 $line } else { $line }
+}
 
 def section [title: string, body: string]: nothing -> list<string> {
     [(heading $title) (if ($body | str trim) == "" { "  (none)" } else { $body })]
@@ -232,7 +235,9 @@ def section [title: string, body: string]: nothing -> list<string> {
 
 def page []: nothing -> string {
     let title = $"TASK DASHBOARD // (date now | format date '%Y-%m-%d %H:%M')"
-    let banner = if (command-exists gum) { capture gum style --border double --border-foreground 5 --padding "0 2" --bold --foreground 6 $title } else { $title }
+    let banner = if (command-exists gum) {
+        capture gum style --border double --border-foreground 5 --padding "0 2" --bold --foreground 6 $title
+    } else { $title }
 
     if not (command-exists task) { return ([$banner "  taskwarrior not installed"] | str join "\n") }
 
@@ -281,9 +286,9 @@ def elapsed [start: any]: nothing -> string {
     let secs = (date now) - ($start | into datetime) | $in / 1sec | into int
     let days = $secs // $SECONDS_PER_DAY
     let pad = {|n| $n | fill -a r -c 0 -w 2 }
-    let clock = (
-        $"($secs mod $SECONDS_PER_DAY // $SECONDS_PER_HOUR):(do $pad ($secs mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE)):(do $pad ($secs mod $SECONDS_PER_MINUTE))"
-    )
+    let hours = $secs mod $SECONDS_PER_DAY // $SECONDS_PER_HOUR
+    let minutes = $secs mod $SECONDS_PER_HOUR // $SECONDS_PER_MINUTE
+    let clock = $"($hours):(do $pad $minutes):(do $pad ($secs mod $SECONDS_PER_MINUTE))"
 
     match $days { 0 => $clock, 1 => $"1 day, ($clock)", _ => $"($days) days, ($clock)" }
 }

@@ -12,8 +12,9 @@ const PERSONA_CGROUP = "user.slice/user-1000.slice/user@1000.service/app.slice/a
 
 # Every argv ends in usage or a parse error, so none reaches a verb's commands.
 def injections [marker: path]: nothing -> list<list<string>> {
-    hostile $marker | where { $in | str contains $marker } | each {|form| [[$form] [tlp $form] [$form tlp balanced] [anonsocks persona-on "64" $form] [guard-stop $form]] }
-    | flatten
+    hostile $marker | where { $in | str contains $marker } | each {|form|
+        [[$form] [tlp $form] [$form tlp balanced] [anonsocks persona-on "64" $form] [guard-stop $form]]
+    } | flatten
 }
 
 def helper-refuses []: nothing -> nothing {

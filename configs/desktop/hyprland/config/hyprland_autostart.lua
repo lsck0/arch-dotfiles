@@ -121,7 +121,8 @@ hl.on("hyprland.start", function()
 
     -- Qt image copies offer image/jxr, whose encoder segfaults; -f must match every offered type, hence the prefixes
     hl.exec_cmd(
-        "uwsm-app -s b -- wl-clip-persist --clipboard regular -f '^((text|application|chromium|x-special)/.*|[^/]*|image/(png|jpeg|gif|webp|bmp|tiff|avif|svg\\+xml))$'"
+        "uwsm-app -s b -- wl-clip-persist --clipboard regular"
+            .. " -f '^((text|application|chromium|x-special)/.*|[^/]*|image/(png|jpeg|gif|webp|bmp|tiff|avif|svg\\+xml))$'"
     )
 
     -- the shell expands $DOTFILES: an unset getenv would abort this hook
@@ -154,7 +155,8 @@ hl.on("hyprland.start", function()
     if platform.monitor_speaker_volume then
         -- the shared ddc lock: ddcutil's own i2c flock does not wait, and a bus lost to the bar drops the monitor
         hl.exec_cmd(
-            [[flock "$XDG_RUNTIME_DIR/ddc-i2c.lock" sh -c 'for d in $(ddcutil detect --terse 2>/dev/null | sed -n "s/^Display \([0-9]*\)$/\1/p"); do ddcutil --display "$d" setvcp 62 "$0"; done' ]]
+            [[flock "$XDG_RUNTIME_DIR/ddc-i2c.lock" sh -c 'for d in $(ddcutil detect --terse 2>/dev/null |]]
+                .. [[ sed -n "s/^Display \([0-9]*\)$/\1/p"); do ddcutil --display "$d" setvcp 62 "$0"; done' ]]
                 .. platform.monitor_speaker_volume
         )
     end

@@ -10,6 +10,9 @@ Singleton {
   IpcHandler {
     target: "toggles"
 
-    function changed(script: string): void { root.changed(script) }
+    function changed(script: string): string {
+      root.changed(script)
+      return "ok"
+    }
   }
 }

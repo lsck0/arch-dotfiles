@@ -33,8 +33,10 @@ def alive [claim: string]: nothing -> bool {
     $pid != "" and (try { (claim-of $pid) == $claim } catch { false })
 }
 
+# Empty reads as missing too: a hook's `save --force` truncates the file before it writes.
 def read-or [file: path, fallback: string]: nothing -> string {
-    if ($file | path exists) { open --raw $file | str trim } else { $fallback }
+    let text = if ($file | path exists) { open --raw $file | str trim } else { "" }
+    if $text == "" { $fallback } else { $text }
 }
 
 def session-id []: string -> string {

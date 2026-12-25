@@ -265,7 +265,8 @@ Item {
 
   function sweepImageFiles() {
     Quickshell.execDetached(["bash", "-c",
-      'dir=$1; shift; shopt -s nullglob; declare -A keep; for p in "$@"; do keep[$p]=1; done; for f in "$dir"/*; do [ -n "${keep[$f]:-}" ] || rm -f -- "$f"; done',
+      'dir=$1; shift; shopt -s nullglob; declare -A keep; for p in "$@"; do keep[$p]=1; done; '
+        + 'for f in "$dir"/*; do [ -n "${keep[$f]:-}" ] || rm -f -- "$f"; done',
       "clipboard-sweep", root.imagesDir].concat(root.imagePaths()))
   }
 
@@ -573,7 +574,8 @@ Item {
       : root.gpgMode ? [["ESC", "back"]]
       : [["ENTER", "copy"], ["SHIFT+ENTER", "paste"]]
         .concat(root.openTarget(root.rowAt(root.selectedIndex)) ? [["ALT+ENTER", "open"]] : [])
-        .concat([["DEL", "forget"], ["SHIFT+DEL", "clear"], ["CTRL+E", "encrypt"], ["CTRL+D", "decrypt"], ["ESC", root.filterText ? "clear" : "close"]])
+        .concat([["DEL", "forget"], ["SHIFT+DEL", "clear"], ["CTRL+E", "encrypt"], ["CTRL+D", "decrypt"],
+          ["ESC", root.filterText ? "clear" : "close"]])
     keyboard: !root.gpgBusy
     cardWidth: Style.space(700)
     onDismissed: root.close()
@@ -813,7 +815,6 @@ Item {
               visible: root.gpgMode === "encrypt"
 
               FadedList {
-                id: keyList
                 anchors.fill: parent
                 anchors.rightMargin: gutter
                 model: root.gpgKeys

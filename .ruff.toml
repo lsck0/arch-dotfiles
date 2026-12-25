@@ -6,4 +6,5 @@ cache-dir = "~/.cache/ruff"
 
 [lint]
 select = ["F", "I", "E9", "UP", "B"]
+# UP031: percent formatting stays for fixed-width numbers
 ignore = ["UP031"]

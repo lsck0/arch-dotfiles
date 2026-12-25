@@ -276,7 +276,8 @@ def secrets-pull-with-account []: nothing -> nothing {
 
     let ssh = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
     if not (do $pull [-c $"core.sshCommand=($ssh)" -c $GITHUB_OVER_SSH]) {
-        error make {msg: "yubikey: cannot fetch the private secrets submodule: log in with `gh auth login`, or add an ssh key with access to github.com/lsck0/secrets, then rerun"}
+        error make {msg: ("yubikey: cannot fetch the private secrets submodule: log in with `gh auth login`, or add an "
+            + "ssh key with access to github.com/lsck0/secrets, then rerun")}
     }
 }
 

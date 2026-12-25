@@ -30,7 +30,8 @@ const CONNECT_TIMEOUT_S = 3
 # bash's /dev/tcp: one tcp connect, no client of its own needed; $0 the address, $1 the port
 const CONNECT = 'exec 3<>"/dev/tcp/$0/$1"'
 # one length-prefixed tcp DNS query ($2) answered NOERROR with QR set: a router with its uplink down says SERVFAIL
-const LOOKUP = 'exec 3<>"/dev/tcp/$0/$1" && printf "$2" >&3 && r=$(head -c 6 <&3 | od -An -tx1 | tr -d " \n") && [ "${#r}" = 12 ] && [ $((0x${r:8:4} & 0x800f)) = $((0x8000)) ]'
+const LOOKUP = ('exec 3<>"/dev/tcp/$0/$1" && printf "$2" >&3 && r=$(head -c 6 <&3 | od -An -tx1 | tr -d " \n") '
+    + '&& [ "${#r}" = 12 ] && [ $((0x${r:8:4} & 0x800f)) = $((0x8000)) ]')
 # header: id 1, RD, one question; question: type A, class IN
 const QUERY_HEADER = 0x[0001 0100 0001 0000 0000 0000]
 const QUERY_TAIL = 0x[00 0001 0001]
@@ -42,7 +43,8 @@ const CURL_RESOLVE_TIMEOUT = '(?i)resolving timed out'
 # a remote's outage, rate limit, unresolved name or timeout or stall, as curl, git, rust, uv, wget, go, docker word it
 const REMOTE_STATUS = '(?:returned error:|http status:|status code:?|ERROR) (?<code>5\d\d|429)\b'
 const REMOTE_UNRESOLVED = '(?<code2>could not resolve host|temporary failure in name resolution)'
-const REMOTE_TIMEOUT = '(?<code3>context deadline exceeded|client\.timeout exceeded|operation timed out|connection timed out|i/o timeout|operation too slow)'
+const REMOTE_TIMEOUT = ('(?<code3>context deadline exceeded|client\.timeout exceeded'
+    + '|operation timed out|connection timed out|i/o timeout|operation too slow)')
 const REMOTE_TRANSIENT = $"\(?i\)($REMOTE_STATUS)|($REMOTE_UNRESOLVED)|($REMOTE_TIMEOUT)"
 
 def probe [url: string]: nothing -> record {

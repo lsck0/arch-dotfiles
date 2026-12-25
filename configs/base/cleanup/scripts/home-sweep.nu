@@ -63,5 +63,8 @@ def main []: nothing -> nothing {
     # only units whose file is gone: a real failure stays visible to dot status and the doctor
     let gone = ^systemctl --user list-units --state=failed --all --output=json | from json
         | where load == not-found | get unit
-    if ($gone | is-not-empty) { ^systemctl --user reset-failed ...$gone | complete | ignore }
+    if ($gone | is-not-empty) {
+        let reset = ^systemctl --user reset-failed ...$gone | complete
+        if $reset.exit_code != 0 { print --stderr $"reset-failed ($gone | str join ' ') failed: ($reset.stderr | str trim)" }
+    }
 }

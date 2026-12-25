@@ -59,7 +59,8 @@ def main [] {
         ^7z a -bd -y (do $archive corrupt.7z) ($src | path join dir f1) | ignore
         let bytes = open --raw (do $archive corrupt.7z) | into binary
         let flipped = if ($bytes | bytes at $CORRUPT_OFFSET..$CORRUPT_OFFSET) == 0x[00] { 0x[01] } else { 0x[00] }
-        ($bytes | bytes at 0..<$CORRUPT_OFFSET) ++ $flipped ++ ($bytes | bytes at ($CORRUPT_OFFSET + 1)..) | save --force --raw (do $archive corrupt.7z)
+        ($bytes | bytes at 0..<$CORRUPT_OFFSET) ++ $flipped ++ ($bytes | bytes at ($CORRUPT_OFFSET + 1)..)
+            | save --force --raw (do $archive corrupt.7z)
         refused-check $work corrupt (do $archive corrupt.7z)
 
         let missing = extract-run (do $archive good.tar) ($work | path join missing)

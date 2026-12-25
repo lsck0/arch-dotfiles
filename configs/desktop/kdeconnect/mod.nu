@@ -46,7 +46,8 @@ const DEVICES_PATH = "/modules/kdeconnect/devices"
 # a running daemon keeps a device's plugins loaded until told to reload them; a stopped one reads the config on start.
 # The id is the phone's own, so it reaches sh as an argument, never as script text.
 def device-plugins-reload [id: string]: nothing -> list<string> {
-    let script = '! busctl --user --auto-start=no status org.kde.kdeconnect >/dev/null 2>&1 || exec busctl --user --auto-start=no call org.kde.kdeconnect "$0" org.kde.kdeconnect.device reloadPlugins'
+    let script = '! busctl --user --auto-start=no status org.kde.kdeconnect >/dev/null 2>&1 ||
+        exec busctl --user --auto-start=no call org.kde.kdeconnect "$0" org.kde.kdeconnect.device reloadPlugins'
     [sh -c $script $"($DEVICES_PATH)/($id)"]
 }
 

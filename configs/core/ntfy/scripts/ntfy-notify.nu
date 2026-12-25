@@ -56,7 +56,8 @@ def lab-reason-report [reason: any, reported: any]: nothing -> any {
     print --stderr $"ntfy-notify: lab.json not read \(($reason)\), using the committed ($HOMELAB.ntfy.url) topics"
 
     if not ($reason starts-with "absent:") {
-        notify-send ntfy-notify $GLYPH_NTFY normal "homelab lab.json not read" $"($reason)\nalerts follow the committed topics; pull the homelab checkout or update the dotfiles" "" | ignore
+        let body = $"($reason)\nalerts follow the committed topics; pull the homelab checkout or update the dotfiles"
+        notify-send ntfy-notify $GLYPH_NTFY normal "homelab lab.json not read" $body "" | ignore
     }
 
     $reason
@@ -156,6 +157,7 @@ def notify [msg: record]: nothing -> nothing {
             let id = notify-send homelab $GLYPH_HOMELAB $summary.urgency $summary.title $summary.body $summary.click $previous
             if $id != 0 { $opened | insert $key $id } else { $opened }
         } else {
+            # an alert I already dismissed has no notification left to close
             if $previous != 0 { do { ^gdbus call ...$NOTIFICATIONS ($previous | into string) } | complete | ignore }
             notify-send homelab $GLYPH_HOMELAB normal $summary.title $summary.body $summary.click | ignore
             $opened

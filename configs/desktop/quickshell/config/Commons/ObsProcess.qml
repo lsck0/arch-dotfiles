@@ -120,8 +120,9 @@ Singleton {
   }
 
   IpcHandler {
-    function toggleListen(): void {
+    function toggleListen(): string {
       root.listenSet(!root.listening)
+      return "ok"
     }
 
     target: "obs"

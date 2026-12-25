@@ -202,7 +202,10 @@ def startpage-colors []: nothing -> record {
         FG: ($p.fg | readable-on $surface --ratio $knobs.foregroundContrast)
         MUTED: ($p.c8 | readable-on $surface --ratio $knobs.textContrast)
         ACCENT: ($accent | readable-on $surface --ratio $knobs.textContrast)
-        ACCENT2: (accent2-from $p $accent $bg --saturation $knobs.accentMinSaturation --value $knobs.accentMinValue | readable-on $surface --ratio $knobs.textContrast)
+        ACCENT2: (
+            accent2-from $p $accent $bg --saturation $knobs.accentMinSaturation --value $knobs.accentMinValue
+            | readable-on $surface --ratio $knobs.textContrast
+        )
         # the urgent slot, a lab service's down dot
         URGENT: ($p.c1 | readable-on $surface --ratio $knobs.textContrast)
     } | update cells { rgb-to-hex --prefix "#" }

@@ -1251,8 +1251,8 @@ def apparmor-family []: nothing -> list<string> {
             ["profile x /usr/bin/x flags=(attach_disconnected) {" complain "profile x /usr/bin/x flags=(complain,attach_disconnected) {"]
             ["profile x /usr/bin/x flags=(complain,attach_disconnected) {" enforce "profile x /usr/bin/x flags=(attach_disconnected) {"]
             ["profile x /usr/bin/x flags=(complain) {" enforce "profile x /usr/bin/x {"]
-        ["profile x /usr/bin/x flags=(complain) {" unconfined "profile x /usr/bin/x flags=(unconfined) {"]
-        ["profile x /usr/bin/x {" enforce "profile x /usr/bin/x {"]
+            ["profile x /usr/bin/x flags=(complain) {" unconfined "profile x /usr/bin/x flags=(unconfined) {"]
+            ["profile x /usr/bin/x {" enforce "profile x /usr/bin/x {"]
             ["profile x /usr/bin/x flags=(unconfined,mediate_deleted) {" complain "profile x /usr/bin/x flags=(complain,mediate_deleted) {"]
         ] {|c| [(law (($c.0 | profile-mode $c.1) == $c.2) $"got ($c.0 | profile-mode $c.1)")] })
     ] | flatten

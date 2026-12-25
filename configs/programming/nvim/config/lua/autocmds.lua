@@ -127,6 +127,8 @@ autocmd("FileType", {
     end,
 })
 
+local EXPLORER_FOCUS_DELAY_MS = 100
+
 local function open_explorer_keep_focus()
     local main = vim.api.nvim_get_current_win()
     require("lib.explorer").open()
@@ -134,7 +136,7 @@ local function open_explorer_keep_focus()
         if vim.api.nvim_win_is_valid(main) then
             vim.api.nvim_set_current_win(main)
         end
-    end, 100)
+    end, EXPLORER_FOCUS_DELAY_MS)
 end
 
 autocmd("VimEnter", {
@@ -171,12 +173,15 @@ autocmd("VimEnter", {
     end,
 })
 
+-- the lines searched for jupytext's header, which opens the file
+local JUPYTEXT_HEAD_LINES = 12
+
 autocmd("FileType", {
     desc = "Detect jupytext notebook buffers",
     group = group("jupytext-detect", { clear = true }),
     pattern = "python",
     callback = function(args)
-        local head = vim.api.nvim_buf_get_lines(args.buf, 0, 12, false)
+        local head = vim.api.nvim_buf_get_lines(args.buf, 0, JUPYTEXT_HEAD_LINES, false)
         for _, line in ipairs(head) do
             if line:match("^#%s*jupytext:") or line:match("format_name:%s*percent") then
                 vim.b[args.buf].is_jupytext = true

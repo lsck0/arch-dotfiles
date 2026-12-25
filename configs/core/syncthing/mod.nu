@@ -181,7 +181,10 @@ export def api-config [paired: string, versions_max_age_s: string, nas: string =
     for f in ($backups | from nuon) {
         if $nas_id == null { error make {msg: $"syncthing: no NAS device paired, backup folder ($f.id) not added"} }
         if $f.id in $folders { continue }
-        let folder = {id: $f.id, label: $f.id, path: $f.path, type: sendonly, fsWatcherEnabled: true, ignorePerms: true, devices: [{deviceID: $nas_id}]}
+        let folder = {
+            id: $f.id, label: $f.id, path: $f.path, type: sendonly
+            fsWatcherEnabled: true, ignorePerms: true, devices: [{deviceID: $nas_id}]
+        }
         st config folders add-json ($folder | to json --raw)
     }
 
@@ -207,7 +210,10 @@ export def link [cfg: record] {
     # a new identity replaces config.xml, so its secrets are part of what api-config last set
     let identity = if $paired { $IDENTITY.file | each {|f| open --raw ($secrets | path join $f) | hash sha256 } } else { [] }
     let backups = backup-folders | to nuon
-    let api_key = [(gui-version) $nas ($paired | into string) $versions_max_age_s ($RECONNECT_INTERVAL_S | into string) $backups ...$identity] | str join "\n" | hash sha256
+    let api_key = [
+        (gui-version) $nas ($paired | into string) $versions_max_age_s ($RECONNECT_INTERVAL_S | into string) $backups
+        ...$identity
+    ] | str join "\n" | hash sha256
 
     [
         (step stignore --done=($STIGNORE_LINES | all {|l| $l in (stignore-lines) }))

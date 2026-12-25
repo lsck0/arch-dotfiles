@@ -1,7 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
-use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan]
+use pipeline.nu [packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan pipeline-apply]
 use modules.nu [modules-eval imports-map]
+use converge.nu [plan-module]
+use module.nu [exec]
 use online.nu [DNS_TLS_PENDING remote-pending]
 use std/assert
 use checks.nu [stubs-save]
@@ -9,6 +11,10 @@ use checks.nu [stubs-save]
 const MISSING_HINT = "dot apply --packages"
 # any commit id: the gitlink an enclosing repo records for a submodule checkout
 const SUBMODULE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+const TIMEOUT_JOBS = 4
+const TIMEOUT_BOUND = 2sec
+# far under the hung module's 30 s, far over what killing it costs on a loaded machine
+const TIMEOUT_TOOK_MAX = 15sec
 
 def gate-cases []: nothing -> nothing {
     let declared = [
@@ -142,12 +148,13 @@ def tools-fake [dir: path, scripts: record]: nothing -> path {
     $dir
 }
 
-# pacman -T answers the names not installed, -Qg "<group> <member>" for each group with a member installed
+# pacman -T answers the names not installed and exits 127, -Qg "<group> <member>" for each group with a member installed
 const PACMAN_FAKE = 'case "$1" in
--T) shift; for n; do case "$n" in bash|base-devel) ;; *) echo "$n" ;; esac; done ;;
+-T) shift; code=0; for n; do case "$n" in bash|base-devel) ;; *) echo "$n"; code=127 ;; esac; done; exit $code ;;
 -Qg) shift; for n; do [ "$n" = xorg ] && echo "xorg xorg-server" || echo "error: group $n was not found" >&2; done ;;
 *) exit 2 ;;
 esac'
+const PACMAN_BROKEN = 'echo "error: config file /etc/pacman.conf could not be read: No such file or directory" >&2; exit 1'
 
 def absent-cases [work: path]: nothing -> nothing {
     let declared = [
@@ -168,6 +175,9 @@ def absent-cases [work: path]: nothing -> nothing {
         [name tools wants];
         ["a group counts when any member is installed" $listing {pacman: [sbctl gnome], flatpak: [org.example.Gone], nix: [ripgrep]}]
         ["a failing listing misses every name of its kind" $failing {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
+        ["a failing pacman misses every declared name" ($listing | update pacman $PACMAN_BROKEN) {
+            pacman: [bash sbctl xorg gnome base-devel], flatpak: [org.example.Gone], nix: [ripgrep]
+        }]
         ["a missing tool misses every name of its kind" {pacman: $PACMAN_FAKE} {pacman: [sbctl gnome], flatpak: [org.example.Here org.example.Gone], nix: [devenv ripgrep]}]
     ]
 
@@ -296,7 +306,6 @@ def secrets-stamp-cases [work: path]: nothing -> nothing {
     assert equal (with-env {DOTFILES_SECRETS: ""} { secrets-stamp ($work | path join stamp-none) }) "" "stamp: no keys/, empty stamp"
 }
 
-# Only what a module's evaluation loads counts: an edit to bench.nu re-evaluates nothing, one to state.nu all.
 # A module's imports outside its dir, followed through a shared file into one that imports nothing, read once.
 def imports-closed-cases [work: path]: nothing -> nothing {
     let root = $work | path join imports-closed
@@ -320,6 +329,7 @@ def imports-closed-cases [work: path]: nothing -> nothing {
     assert equal $outside ([$x $y] | sort) "imports-outside: followed through the shared file"
 }
 
+# Only what a module's evaluation loads counts: an edit to bench.nu re-evaluates nothing, one to state.nu all.
 def lib-stamp-cases [work: path]: nothing -> nothing {
     let dir = $work | path join lib-stamp-module
     mkdir $dir
@@ -370,6 +380,35 @@ def barrier-cases [work: path]: nothing -> nothing {
         barriers-run $off true | ignore
         assert equal (do $runs) 4 "a disabled owner's barrier ran"
     }
+}
+
+# A module past --timeout is killed at its bound and fails, one beside it goes through, its dependent waits.
+def timeout-cases [work: path]: nothing -> nothing {
+    let ctx = {repo: $work, modules: [], platform: {facts: {dot_test: true}}, layer: user}
+    let seen = {paths: {}, units: {}}
+
+    let row = {|id: string, seconds: string, deps: list<string>|
+        let actions = plan-module $id [(exec sleep [sleep $seconds])] [] $seen {} $work false
+
+        {
+            id: $id, dir: $work, meta: {}, after: $deps, deps: $deps, serial: false, lock: null, force: false, pending: null
+            native: true, skipped: false, input: x, prev: [], actions: $actions, error: null
+        }
+    }
+
+    let planned = [(do $row test/hung "30" []) (do $row test/quick "0" []) (do $row test/after "0" [test/hung])]
+
+    let ran = with-env {XDG_STATE_HOME: ($work | path join timeout-state), TMPDIR: $work, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} {
+        let start = date now
+        let results = pipeline-apply $ctx $planned theme $TIMEOUT_JOBS --timeout $TIMEOUT_BOUND
+        {results: $results, took: ((date now) - $start)}
+    }
+
+    let result = {|id| $ran.results | where id == $id | first }
+    assert equal ((do $result test/hung) | select ok error) {ok: false, error: $"timed out after ($TIMEOUT_BOUND)"} "timeout: the hung module"
+    assert ((do $result test/quick).ok) "timeout: the module beside the hung one failed"
+    assert equal (do $result test/after).pending "waits on test/hung (failed)" "timeout: the dependent of the hung module"
+    assert ($ran.took >= $TIMEOUT_BOUND and $ran.took < $TIMEOUT_TOOK_MAX) $"timeout: took ($ran.took) at a bound of ($TIMEOUT_BOUND)"
 }
 
 # A file another module's record holds is forgotten, not removed, when its old module drops it and that one is not evaluated.
@@ -480,6 +519,7 @@ def main [] {
     lib-stamp-cases $work
     imports-closed-cases $work
     barrier-cases $work
+    timeout-cases $work
     orphan-claim-cases $work
     converged-cases
     progress-cases $work

@@ -43,12 +43,15 @@ const MOUNT = "/mnt"
 # the system CA store, which lsck0-install names as an enterprise network's CA
 const CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 const NM_CERTS = "/etc/NetworkManager/certs"
+# a psk this long is the raw key in hex, which sae does not take
+const WPA_PSK_HEX_LENGTH = 64
 const BTRFS_OPTS = "noatime,compress=zstd"
 const SUBVOLS = [
     [name mount]; ["@" "/"] ["@home" "/home"] ["@log" "/var/log"] ["@pkg" "/var/cache/pacman/pkg"]
     ["@libvirt" "/var/lib/libvirt/images"] ["@ollama" "/var/lib/ollama"] ["@docker" "/var/lib/docker"]
 ]
-const LUKS_FORMAT = [--type luks2 --cipher aes-xts-plain64 --key-size 512 --sector-size 4096 --pbkdf argon2id]
+const LUKS_SECTOR_SIZE = 4096
+const LUKS_FORMAT = [--type luks2 --cipher aes-xts-plain64 --key-size 512 --sector-size $LUKS_SECTOR_SIZE --pbkdf argon2id]
 # argon2id memory: LUKS2's default, at most a quarter of MemAvailable, or luksFormat beside the live tmpfs is OOM-killed
 const LUKS_PBKDF_MEMORY_MAX_KIB = 1048576
 const LUKS_PBKDF_MEMORY_SHARE = 4
@@ -58,16 +61,22 @@ const RAM_RESERVED_PERCENT = 10
 const MEMINFO = "/proc/meminfo"
 const LUKS_OPEN = [--allow-discards --perf-no_read_workqueue --perf-no_write_workqueue --persistent]
 # kernel-modules-hook from the start, else the install stage's kernel move deletes running modules (no nft) till reboot
-const PACSTRAP = [base linux linux-firmware kernel-modules-hook mkinitcpio btrfs-progs cryptsetup binutils networkmanager sudo git git-lfs zsh zram-generator libfido2 nushell]
+const PACSTRAP = [
+    base linux linux-firmware kernel-modules-hook mkinitcpio btrfs-progs cryptsetup binutils
+    networkmanager sudo git git-lfs zsh zram-generator libfido2 nushell
+]
 const HOOKS = [base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck]
 # the initrd's systemd reads /etc/hostname, which mkinitcpio's systemd hook leaves out (it boots as archlinux)
 const HOSTNAME_DROPIN = "/etc/mkinitcpio.conf.d/hostname.conf"
 # base/boot/luks's sd-encrypt module list before the first build, else each build warns about qat_6xxx's firmware
 const LUKS_CRYPTO_DROPIN = "/etc/mkinitcpio.conf.d/luks-crypto-modules.conf"
+# one literal: props.test.nu reads it from this text
 const CMDLINE_TAIL = "rw zswap.enabled=0 nmi_watchdog=0 slab_nomerge init_on_alloc=1 init_on_free=1 randomize_kstack_offset=on vsyscall=none page_alloc.shuffle=1"
 # openssh rides along, so ssh-sk-helper matches the libfido2 and openssl this -Sy brings
 const SECRETS_TOOLS = [age age-plugin-yubikey git-crypt pcsclite ccid libfido2 yubikey-manager openssh]
 const STAGE_KEY_BYTES = 64
+# the least cryptsetup takes: a random key gains nothing from stretching
+const STAGE_KEY_ITERATIONS = 1000
 const ISO_LOG_TARGET = "/var/log/lsck0-install.log"
 const SETUP_MODE_VAR = "/sys/firmware/efi/efivars/SetupMode-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 const REBOOT_DELAY = 10sec
@@ -89,6 +98,8 @@ const HOME_GATEWAYS = ["/etc/NetworkManager/home-gateways.local" "/etc/NetworkMa
 const MAC_PATTERN = '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
 const NETWORKD_LEASES = "/run/systemd/netif/leases"
 export const TUI_WIDTH = 72
+const TUI_WIDTH_MIN = 40
+const TUI_MARGIN = 4
 const TUI_BOX_ROWS = 4
 const TUI_INPUT_ROWS = 7
 const TUI_TEXT_MARGIN = 6
@@ -131,7 +142,11 @@ def online []: nothing -> bool {
         open --raw $MIRRORLIST | lines | parse --regex '^\s*Server\s*=\s*(?<url>\S+)' | get --optional 0.url
     }
 
-    let probes = [(if $mirror == null { "https://archlinux.org" } else { $mirror | str replace '$repo' core | str replace '$arch' x86_64 | $"($in)/core.db" }) https://github.com]
+    let core = if $mirror == null { "https://archlinux.org" } else {
+        $"($mirror | str replace '$repo' core | str replace '$arch' x86_64)/core.db"
+    }
+
+    let probes = [$core https://github.com]
 
     retry $NETWORK_TRIES $NETWORK_BACKOFF { $probes | all {|u| succeeds curl -fsI -m $NETWORK_TIMEOUT_S $u } }
 }
@@ -153,11 +168,11 @@ def --wrapped dlg [...args: string]: nothing -> string {
     try { ^dialog --backtitle $TUI_BACKTITLE --cr-wrap --stdout ...$args | collect } catch { die (open $QUESTIONS).messages.aborted }
 }
 
-# Box width clamped to the terminal so a narrow console does not abort the install; floor 40, cap TUI_WIDTH.
+# Box width clamped to the terminal so a narrow console does not abort the install; TUI_WIDTH_MIN to TUI_WIDTH.
 def tui-width []: nothing -> string {
     let cols = try { term size | get columns } catch { 0 }
     if $cols < 1 { return ($TUI_WIDTH | into string) }
-    [([($cols - 4) $TUI_WIDTH] | math min) 40] | math max | into string
+    [([($cols - $TUI_MARGIN) $TUI_WIDTH] | math min) $TUI_WIDTH_MIN] | math max | into string
 }
 
 def height [text: string, rows: int]: nothing -> string {
@@ -179,7 +194,11 @@ def ask [check: closure, invalid: closure, label: string, text: string, default:
     mut prefill = $default
 
     loop {
-        let answer = if (tui) { screen $label inputbox $"($note)($text)" $prefill } else { input $"($label) [($default)]: " | default --empty $default }
+        let answer = if (tui) {
+            screen $label inputbox $"($note)($text)" $prefill
+        } else {
+            input $"($label) [($default)]: " | default --empty $default
+        }
         if (do $check $answer) { return $answer }
         $note = $"(do $invalid $answer)\n\n"
         $prefill = $answer
@@ -198,7 +217,8 @@ def yes [title: string, text: string, --default-yes]: nothing -> bool {
     if (tui) {
         let default = if $default_yes { [] } else { [--defaultno] }
         # --stdout: else dialog draws into complete's pipe and the next enter answers a box never shown
-        let status = (^dialog --backtitle $TUI_BACKTITLE --stdout --cr-wrap --title $title ...$default --yesno $text (height $text $TUI_BOX_ROWS) (tui-width) | complete).exit_code
+        let status = (^dialog --backtitle $TUI_BACKTITLE --stdout --cr-wrap --title $title ...$default
+            --yesno $text (height $text $TUI_BOX_ROWS) (tui-width) | complete).exit_code
 
         if $status > 1 { die (open $QUESTIONS).messages.aborted }
         $status == 0
@@ -283,7 +303,10 @@ def mirrors-rank []: nothing -> nothing {
 
     for scope in ([$country worldwide] | where $it != "") {
         let where = if $scope == "worldwide" { [] } else { [--country $scope] }
-        let run = command-stream reflector [reflector --verbose --protocol https --age $MIRROR_AGE_H --latest $MIRROR_CANDIDATES --fastest $MIRROR_KEEP --connection-timeout $GEO_TIMEOUT_S --download-timeout $MIRROR_DOWNLOAD_TIMEOUT_S ...$where --save ($tmp | path join list)] $REFLECTOR_TIMEOUT
+        let run = command-stream reflector [
+            reflector --verbose --protocol https --age $MIRROR_AGE_H --latest $MIRROR_CANDIDATES --fastest $MIRROR_KEEP
+            --connection-timeout $GEO_TIMEOUT_S --download-timeout $MIRROR_DOWNLOAD_TIMEOUT_S ...$where --save ($tmp | path join list)
+        ] $REFLECTOR_TIMEOUT
 
         if $run.exit_code != 0 { continue }
         let rates = $run.output | lines | parse --regex '(?<url>\S+)\s+(?<rate>[\d.]+) KiB/s' | where {|r| ($r.rate | into float) > 0 }
@@ -322,7 +345,9 @@ def mirrors-rank []: nothing -> nothing {
 
     let order = $urls | each {|u| $info | where url == $u | get --optional 0.country } | compact | uniq
     if ($order | is-not-empty) { $"($order | str join ',')\n" | save --force $MIRROR_COUNTRIES }
-    $ranked.servers | each {|s| log-info $"  ($s.rate | math round | fill --alignment right --width 8) KiB/s  ($s.server | str substring 9..)" } | ignore
+    $ranked.servers | each {|s|
+        log-info $"  ($s.rate | math round | fill --alignment right --width 8) KiB/s  ($s.server | str substring 9..)"
+    } | ignore
     log-info $"($ranked.servers | length) mirrors ranked \(($ranked.scope)\), countries: ($order | str join ',')"
 }
 
@@ -387,7 +412,11 @@ def user-setup [c: record]: nothing -> nothing {
         ^chmod 600 $keys
     }
 
-    try { system-pack $c.repo | system-unpack $"($root)($SYSTEM_REPO)" (^git -C $c.repo rev-parse HEAD | str trim) } catch {|e| die $"cannot seed the root copy ($root)($SYSTEM_REPO): ($e.msg)" }
+    try {
+        system-pack $c.repo | system-unpack $"($root)($SYSTEM_REPO)" (^git -C $c.repo rev-parse HEAD | str trim)
+    } catch {|e|
+        die $"cannot seed the root copy ($root)($SYSTEM_REPO): ($e.msg)"
+    }
     login-seed $home $c.username
     in-target $root chown -R $"($c.username):($c.username)" $"/home/($c.username)"
 }
@@ -417,7 +446,9 @@ def --wrapped in-target-input [root: string, ...cmd: string]: string -> nothing 
 
 def iwd-get [text: string, section: string, key: string]: nothing -> string {
     $text | lines | reduce --fold {in: false, value: ""} {|l, acc|
-        if ($l | str starts-with "[") { $acc | update in (($l | str trim) == $"[($section)]") } else if $acc.in and ($l | str starts-with $"($key)=") {
+        if ($l | str starts-with "[") {
+            $acc | update in (($l | str trim) == $"[($section)]")
+        } else if $acc.in and ($l | str starts-with $"($key)=") {
             $acc | update value ($l | str substring ($key | str length | $in + 1)..)
         } else { $acc }
     } | get value
@@ -489,7 +520,7 @@ def wifi-carry [c: record]: nothing -> nothing {
         let security = if $open { [] } else if $enterprise {
             ["" "[wifi-security]" "key-mgmt=wpa-eap"] ++ $eap
         } else {
-            let mgmt = if $ssid in $sae_only and ($psk | str length) != 64 { "sae" } else { "wpa-psk" }
+            let mgmt = if $ssid in $sae_only and ($psk | str length) != $WPA_PSK_HEX_LENGTH { "sae" } else { "wpa-psk" }
             ["" "[wifi-security]" $"key-mgmt=($mgmt)" $"psk=(keyfile-escape $psk)"]
         }
 
@@ -543,8 +574,10 @@ def target-system [c: record, root_uuid: string]: nothing -> nothing {
 
     for preset in (glob (do $t /etc/mkinitcpio.d/*.preset)) {
         let pkgbase = $preset | path parse | get stem
-        open --raw $preset | lines | where not ($it =~ '^#?default_(image|uki|cmdline)=') | each { str replace --regex '^PRESETS=.*' "PRESETS=('default')" }
-        | append [$"default_uki=\"/boot/EFI/Linux/arch-($pkgbase).efi\"" 'default_cmdline="/etc/kernel/cmdline"'] | collect | to text | save --force $preset
+        open --raw $preset | lines | where not ($it =~ '^#?default_(image|uki|cmdline)=')
+        | each { str replace --regex '^PRESETS=.*' "PRESETS=('default')" }
+        | append [$"default_uki=\"/boot/EFI/Linux/arch-($pkgbase).efi\"" 'default_cmdline="/etc/kernel/cmdline"']
+        | collect | to text | save --force $preset
         rm --force (do $t $"/boot/initramfs-($pkgbase).img") (do $t $"/boot/initramfs-($pkgbase)-fallback.img")
     }
 
@@ -679,7 +712,8 @@ export def answer-valid [e: record, value: string, c: record]: nothing -> bool {
 }
 
 export def answer-invalid-text [m: record, e: record, value: string, c: record, choices: list<string> = []]: nothing -> string {
-    text-fill (if $e.invalid? != null { $e.invalid } else { $m.not_valid }) ($c | merge {value: $value, choices: $choices, pattern: ($e.pattern? | default "")})
+    let filled = {value: $value, choices: $choices, pattern: ($e.pattern? | default "")}
+    text-fill (if $e.invalid? != null { $e.invalid } else { $m.not_valid }) ($c | merge $filled)
 }
 
 def answer-invalid [e: record, value: string, c: record, choices: list<string> = []]: nothing -> nothing {
@@ -784,7 +818,11 @@ export def answer-groups [e: record, c: record]: nothing -> list<string> {
     let chosen = if $c.server { $c.groups } else if (env-or $e.env | is-not-empty) {
         env-or $e.env | split row --regex '\s+' | where $it != ""
     } else if (assume) { $preset } else if (tui) {
-        let items = $universe | where $it != $e.required | each {|g| let on = if $g in $preset { "on" } else { "off" }; [$g ($e.options | where value == $g | get --optional 0.label | default "") $on] } | flatten
+        let items = $universe | where $it != $e.required | each {|g|
+            let label = $e.options | where value == $g | get --optional 0.label | default ""
+            [$g $label (if $g in $preset { "on" } else { "off" })]
+        } | flatten
+
         dlg --title $e.title --separate-output --checklist (text-fill $e.text $required) "0" (tui-width) "0" ...$items | lines
     } else {
         print -e (text-fill $e.plain $required)
@@ -804,7 +842,11 @@ export def answer-groups [e: record, c: record]: nothing -> list<string> {
 # The live pacman.conf: its Required [lsck0] fails every sync with the lab down, so it goes; a homelab one dies.
 export def pacman-conf-lsck0 [conf: string, homelab: bool, reachable: closure]: nothing -> string {
     if not ($conf | str contains $"\n($LSCK0_SECTION)") or (do $reachable) { return $conf }
-    if $homelab { die "the homelab mirror (mirror.lsck0.dev) does not answer: this machine's install needs its [lsck0] repo; retry once the lab is up" }
+    if $homelab {
+        die ("the homelab mirror (mirror.lsck0.dev) does not answer: this machine's install needs its [lsck0] repo; "
+            + "retry once the lab is up")
+    }
+
     log-warn "the homelab mirror does not answer: installing without its [lsck0] repo"
     $conf | lsck0-drop
 }
@@ -812,7 +854,11 @@ export def pacman-conf-lsck0 [conf: string, homelab: bool, reachable: closure]: 
 # The live pacman.conf with the installed system's ParallelDownloads (an iso ships 5), for pacstrap.
 export def pacman-conf-parallel [conf: string, repo: path]: nothing -> string {
     let line = open --raw ($repo | path join $PACMAN_CONF_REPO) | lines | where $it =~ '^ParallelDownloads\s*=' | first
-    if ($conf =~ $PARALLEL_DOWNLOADS) { $conf | str replace --regex $PARALLEL_DOWNLOADS $line } else { $conf | str replace --regex '(?m)^\[options\]$' $"[options]\n($line)" }
+    if ($conf =~ $PARALLEL_DOWNLOADS) {
+        $conf | str replace --regex $PARALLEL_DOWNLOADS $line
+    } else {
+        $conf | str replace --regex '(?m)^\[options\]$' $"[options]\n($line)"
+    }
 }
 
 # The install chain's state an ESP marker records: "" for none, "running", or "stopped" once it stopped and was disarmed.
@@ -857,7 +903,8 @@ def disk-model [disk: string]: nothing -> string {
 }
 
 def answer-disk [m: record, e: record, c: record]: nothing -> record {
-    let disks = ^lsblk -J -dnpo NAME,TYPE,RM | from json | get blockdevices | where type == disk and rm == false and not ($it.name =~ 'zram|loop') | get name
+    let disks = ^lsblk -J -dnpo NAME,TYPE,RM | from json | get blockdevices
+        | where type == disk and rm == false and not ($it.name =~ 'zram|loop') | get name
 
     let disk = env-or $e.env | if ($in | is-not-empty) { $in } else if ($disks | is-empty) {
         die $e.none
@@ -882,7 +929,12 @@ def answer-disk [m: record, e: record, c: record]: nothing -> record {
 
     let layout = ^lsblk -o NAME,SIZE,MODEL,FSTYPE,LABEL $disk
     let erase = text-fill $e.confirm.text {disk: $disk}
-    let typed = if (assume) { $disk } else if (tui) { screen $e.confirm.title inputbox $"($layout)\n\n($erase)" } else { print $layout; input $"($erase) " }
+    let typed = if (assume) { $disk } else if (tui) {
+        screen $e.confirm.title inputbox $"($layout)\n\n($erase)"
+    } else {
+        print $layout
+        input $"($erase) "
+    }
 
     if $typed != $disk { die $m.aborted }
     {disk: $disk, disk_model: (disk-model $disk)}
@@ -920,9 +972,19 @@ def step-platform-load [q: record, c: record]: nothing -> record {
         if ($p.hostname? | is-empty) { die $"($file) sets no hostname" }
         let all = platform-groups-all $c.repo
         let options = platform-options-read $c.repo $c.platform
-        let secure_boot = if ($options | get --optional $SBCTL_MODULE | get --optional enable) == false { "off" } else if ($p.facts?.secure_boot_own_keys? | default false) { "own" } else { "microsoft" }
 
-        $c | merge {hostname: $p.hostname, groups: ($p.groups? | default $all), form_factor: ($p.form_factor? | default ""), homelab: ($p.facts?.homelab? | default false), secure_boot: $secure_boot, options: $options}
+        let secure_boot = if ($options | get --optional $SBCTL_MODULE | get --optional enable) == false { "off" } else if (
+            $p.facts?.secure_boot_own_keys? | default false
+        ) { "own" } else { "microsoft" }
+
+        $c | merge {
+            hostname: $p.hostname
+            groups: ($p.groups? | default $all)
+            form_factor: ($p.form_factor? | default "")
+            homelab: ($p.facts?.homelab? | default false)
+            secure_boot: $secure_boot
+            options: $options
+        }
     } else if $c.server {
         let template = $c.repo | path join platforms $"($SERVER).nuon"
         $c | merge {form_factor: $SERVER, groups: (open $template | get groups), options: (platform-options-read $c.repo $SERVER)}
@@ -1058,7 +1120,9 @@ def summary-render [q: record, c: record]: nothing -> string {
                 $"(text-fill $s.home_router {router: ($c.home_gateway | default $s.home_router_none)})($wifi)"
             })
             "disk" => (text-fill $s.disk {disk: $c.disk, model: $c.disk_model, encryption: (if $c.encrypt { $s.encrypted } else { $s.unencrypted })})
-            "secure_boot" => (if $c.secure_boot == "off" { $s.secure_boot_off } else if $c.setup_mode { $c.secure_boot } else { text-fill $s.secure_boot_no_setup_mode $c })
+            "secure_boot" => (if $c.secure_boot == "off" { $s.secure_boot_off } else if $c.setup_mode { $c.secure_boot } else {
+                text-fill $s.secure_boot_no_setup_mode $c
+            })
             "root" => (if ($c.root_password | is-empty) { $s.root_locked } else { $s.root_set })
             "ssh_key" => (if ($c.ssh_key | is-not-empty) { $c.ssh_key | split row " " | first } else if $c.server { $s.ssh_key_none } else { null })
             _ => (error make {msg: $"($QUESTIONS): summary row ($row), not one bootstrap.nu fills"})
@@ -1073,7 +1137,8 @@ def wsl-install [q: record, c: record]: nothing -> nothing {
     if (tui) { ^clear }
     user-setup ($c | merge {target_root: ""})
     $"($c.hostname)\n" | save --force /etc/hostname
-    open --raw ($c.repo | path join scripts lib bootstrap wsl.conf) | str replace --all "@USER@" $c.username | str replace --all "@HOSTNAME@" $c.hostname | save --force /etc/wsl.conf
+    open --raw ($c.repo | path join scripts lib bootstrap wsl.conf)
+        | str replace --all "@USER@" $c.username | str replace --all "@HOSTNAME@" $c.hostname | save --force /etc/wsl.conf
     log-info $q.messages.wsl_done
 }
 
@@ -1119,7 +1184,11 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
             let items = [install $q.summary.install review $q.summary.review quit $q.summary.quit]
 
             # clamped box height (not auto "0") so a long summary on a short console scrolls instead of aborting
-            let choice = try { dlg --title $q.summary.title --no-tags --default-item install --menu $text (height $text ($TUI_BOX_ROWS + 3)) (tui-width) "0" ...$items } catch {|err|
+            let rows = height $text ($TUI_BOX_ROWS + ($items | length) // 2)
+
+            let choice = try {
+                dlg --title $q.summary.title --no-tags --default-item install --menu $text $rows (tui-width) "0" ...$items
+            } catch {|err|
                 if $err.msg != $m.aborted { error make $err }
                 question-stop $m false
             }
@@ -1162,7 +1231,7 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         ^wipefs -af $disk
         ^sgdisk --zap-all $disk
         ^sgdisk -n $"1:0:+($ESP_SIZE_MIB)M" -t $"1:($PART_TYPE_ESP)" -c 1:ESP $disk
-        let per_4k = 4096 // (^blockdev --getss $disk | into int)
+        let per_4k = $LUKS_SECTOR_SIZE // (^blockdev --getss $disk | into int)
         let first = ^sgdisk -F $disk | into int
         let last = ^sgdisk -E $disk | into int
         let kind = if $c.encrypt { {type: $PART_TYPE_LUKS, name: cryptroot} } else { {type: $PART_TYPE_ROOT, name: root} }
@@ -1194,7 +1263,8 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
 
         mkdir $"($MOUNT)/boot"
         ^mount -o umask=0077 $parts.0 $"($MOUNT)/boot"
-        {esp: $parts.0, root: $parts.1, uuid: (if $c.encrypt { ^cryptsetup luksUUID $parts.1 } else { ^blkid -p -s UUID -o value $parts.1 } | str trim)}
+        let uuid = if $c.encrypt { ^cryptsetup luksUUID $parts.1 } else { ^blkid -p -s UUID -o value $parts.1 } | str trim
+        {esp: $parts.0, root: $parts.1, uuid: $uuid}
     }
 
     span pacstrap {} {
@@ -1206,7 +1276,9 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
         let ucode = if (open --raw /proc/cpuinfo | str contains GenuineIntel) { "intel-ucode" } else { "amd-ucode" }
         let base = $HOMELAB_MIRROR | split row '$' | first
 
-        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (succeeds curl -fs -m $MIRROR_PROBE_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE) {
+        if $c.homelab and not (open --raw $MIRRORLIST | str contains $base) and (
+            succeeds curl -fs -m $MIRROR_PROBE_TIMEOUT_S -r 0-0 -o /dev/null $HOMELAB_MIRROR_PROBE
+        ) {
             $"Server = ($HOMELAB_MIRROR)\n(open --raw $MIRRORLIST)" | save --force $MIRRORLIST
         }
 
@@ -1230,7 +1302,7 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
             ^chmod 700 ($key | path dirname)
             ^head -c $STAGE_KEY_BYTES /dev/urandom | save --force --raw $key
             ^chmod 600 $key
-            $luks | ^cryptsetup luksAddKey --key-file - --pbkdf pbkdf2 --pbkdf-force-iterations 1000 $parts.root $key
+            $luks | ^cryptsetup luksAddKey --key-file - --pbkdf pbkdf2 --pbkdf-force-iterations $STAGE_KEY_ITERATIONS $parts.root $key
             $"FILES+=\(($STAGE_KEY_FILE)\)\n" | save --force $"($MOUNT)($STAGE_MKINITCPIO_DROPIN)"
         }
 
@@ -1239,12 +1311,23 @@ export def bootstrap-run [repo: path, platform_arg: string]: nothing -> nothing 
 
     wifi-carry $c
     # 600 as base/networkmanager writes them: the home gateway's mac is no other account's
-    if $c.home_gateway != null { for f in $HOME_GATEWAYS { $"($c.home_gateway)\n" | save-atomic $"($MOUNT)($f)" --mode 600 } }
+    if $c.home_gateway != null {
+        for f in $HOME_GATEWAYS { $"($c.home_gateway)\n" | save-atomic $"($MOUNT)($f)" --mode 600 }
+    }
 
     if "secrets" in $c.capabilities {
-        if not (try { ^pacman -Sy --noconfirm --needed ...$SECRETS_TOOLS; true } catch { false }) { log-warn "secrets tools did not install, the config stage unlocks instead" }
+        let installed = try { ^pacman -Sy --noconfirm --needed ...$SECRETS_TOOLS; true } catch { false }
+        if not $installed { log-warn "secrets tools did not install, the config stage unlocks instead" }
         ^systemctl start pcscd.socket | complete | ignore
-        let unlocked = try { with-env {DOTFILES: $repo, PROFILE_FILE: $c.profile_file} { ^nu --no-config-file ($repo | path join scripts dot.nu) secrets unlock }; true } catch { false }
+
+        let unlocked = try {
+            with-env {DOTFILES: $repo, PROFILE_FILE: $c.profile_file} {
+                ^nu --no-config-file ($repo | path join scripts dot.nu) secrets unlock
+            }
+
+            true
+        } catch { false }
+
         if not $unlocked { log-warn "secrets stay locked for now" }
     }
 

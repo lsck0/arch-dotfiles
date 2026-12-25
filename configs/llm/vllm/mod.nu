@@ -43,7 +43,8 @@ export const options = {
     context: {
         type: int
         default: 65536
-        doc: "The context window vllm serves; Hermes needs 64000. Past 40960, the model config's max_position_embeddings, it switches on YaRN rope scaling"
+        doc: ("The context window vllm serves; Hermes needs 64000. Past 40960, the model config's "
+            + "max_position_embeddings, it switches on YaRN rope scaling")
         label: "Context window"
         min: 4096
         max: 131072

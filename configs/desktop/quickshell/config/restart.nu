@@ -38,7 +38,7 @@ def "main prepare" [] {
             if ($baked | path exists) and (ls $baked | get 0.modified) > (ls $frag | get 0.modified) { continue }
             try { ^$qsb --qt6 -o $baked $frag } catch { print -e $"qsb failed: ($frag)" }
         }
-    }
+    } else { print -e "qsb is missing (qt6-shadertools): the shaders stay as last baked" }
 
     # only a killed instance needs time to drop its layers
     if ($pids | is-not-empty) { sleep $SETTLE }

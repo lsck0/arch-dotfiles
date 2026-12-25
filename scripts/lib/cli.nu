@@ -78,7 +78,9 @@ def crash-resolves [c: record, name: string, read_only: bool]: nothing -> bool {
 export def crash-retire [name: string, --read-only]: nothing -> nothing {
     let crash = crash-file ($env.DOT_RUN_FILE | path dirname)
     let crashes = crash-list (crash-read $crash)
-    if ($crashes | any {|c| crash-resolves $c $name $read_only }) { crash-save $crash ($crashes | where {|c| not (crash-resolves $c $name $read_only) }) }
+    if ($crashes | any {|c| crash-resolves $c $name $read_only }) {
+        crash-save $crash ($crashes | where {|c| not (crash-resolves $c $name $read_only) })
+    }
 }
 
 # One logged run, crash.json on error until a later run goes through; --read-only, --background keep the last apply.
@@ -115,8 +117,23 @@ export def crash-capture [name: string, err: record, --read-only]: nothing -> re
     let run = $env.DOT_RUN_FILE
     let tail = if ($run | path exists) { open --raw $run | lines | last $CRASH_LOG_LINES } else { [] }
     let cause = cause-from-error $err
-    let brief = if $cause.command != null or $cause.at != null or $cause.exit_code != null { cause-text $cause } else { error-brief $err.rendered --root $REPO }
-    let record = {run: $env.DOT_RUN_ID, command: $name, read_only: $read_only, error: $err.msg, cause: $cause, debug: ($err.debug | ansi strip), rendered: ($err.rendered | ansi strip), build: (build), log: $tail}
+    let brief = if $cause.command != null or $cause.at != null or $cause.exit_code != null {
+        cause-text $cause
+    } else {
+        error-brief $err.rendered --root $REPO
+    }
+
+    let record = {
+        run: $env.DOT_RUN_ID
+        command: $name
+        read_only: $read_only
+        error: $err.msg
+        cause: $cause
+        debug: ($err.debug | ansi strip)
+        rendered: ($err.rendered | ansi strip)
+        build: (build)
+        log: $tail
+    }
 
     # one file per layer: a crash of one command must not overwrite another's that is still unresolved
     crash-save $crash ([$record] ++ (crash-list (crash-read $crash) | where {|c| not (crash-resolves $c $name $read_only) }))

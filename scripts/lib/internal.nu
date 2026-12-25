@@ -102,7 +102,13 @@ def options-table [ctx: record]: nothing -> string {
         } else { "" }
 
         $m.options | items {|name, spec|
-            let default = if $spec.default != null { $"`($spec.default | to nuon)`" } else if ($detects =~ $"\\b($name):") { "detected" } else { "unset" }
+            let default = if $spec.default != null {
+                $"`($spec.default | to nuon)`"
+            } else if ($detects =~ $"\\b($name):") {
+                "detected"
+            } else {
+                "unset"
+            }
             $"| `($m.id).($name)` | `($spec.type)` | (do $cell $default) | (do $cell ($spec.doc? | default '')) |"
         }
     } | flatten
@@ -123,7 +129,7 @@ def modules-table [ctx: record]: nothing -> string {
 }
 
 def section-replace [text: string, begin: string, end: string, body: string]: nothing -> string {
-    if not ($text | str contains $begin) or not ($text | str contains $end) { error make {msg: $"FEATURES.md lacks ($begin) or ($end)"} }
+    if not ($text | str contains $begin) or not ($text | str contains $end) { error make {msg: $"($FEATURES) lacks ($begin) or ($end)"} }
     let head = $text | split row $begin | first
     let tail = $text | split row $end | last
     $"($head)($begin)\n($body)\n($end)($tail)"
@@ -150,7 +156,9 @@ def "main gen" [--check]: nothing -> nothing {
         let outputs = [[file text]; [$MIRROR_LIST (mirror-list $ctx)] [$FEATURES (features-render $ctx)]]
 
         if $check {
-            let stale = $outputs | where {|o| not ($REPO | path join $o.file | path exists) or (open --raw ($REPO | path join $o.file)) != $o.text } | get file
+            let stale = $outputs | where {|o|
+                not ($REPO | path join $o.file | path exists) or (open --raw ($REPO | path join $o.file)) != $o.text
+            } | get file
             if ($stale | is-not-empty) { error make {msg: $"($stale | str join ', ') stale, run dot internal gen"} }
             return
         }
@@ -173,7 +181,8 @@ def "main packages" [kind: string@[pacman flatpak nix] = "pacman", --groups: str
 
         # another machine's modules run at their enable default, its selection: this machine's enable answers are not its
         let mods = if ($chosen | is-empty) { $ctx.modules } else {
-            $ctx.modules | update selected {|m| $m.group == "" or $m.group in $chosen or $m.id in $chosen } | update cfg {|m| $m.cfg | upsert enable $m.selected }
+            $ctx.modules | update selected {|m| $m.group == "" or $m.group in $chosen or $m.id in $chosen }
+                | update cfg {|m| $m.cfg | upsert enable $m.selected }
         }
 
         let platform = if ($chosen | is-empty) { $ctx.platform } else { $ctx.platform | update extra_packages [] }
@@ -236,7 +245,8 @@ def "main theme apply" [wallpaper: path, ...mods: string@module-ids]: nothing ->
 def "main theme serve" []: nothing -> nothing { theme-serve }
 
 def module-hash [dir: path]: nothing -> string {
-    glob $"($dir)/**/*" --no-dir | where not ($it | str ends-with ".log") | sort | each {|f| $"($f) (open --raw $f | hash sha256)" } | str join "\n" | hash sha256
+    glob $"($dir)/**/*" --no-dir | where not ($it | str ends-with ".log") | sort
+        | each {|f| $"($f) (open --raw $f | hash sha256)" } | str join "\n" | hash sha256
 }
 
 def backup-native [m: record]: nothing -> record {
@@ -286,7 +296,8 @@ def "main backup" [--roundtrip]: nothing -> nothing {
                 let trip = tmp-dir-run {|home|
                     # its failures stay in the scratch home, out of the checkout's FAILURES.config
                     let env_home = {
-                        HOME: $home, XDG_CONFIG_HOME: $"($home)/.config", XDG_DATA_HOME: $"($home)/.local/share", XDG_STATE_HOME: $"($home)/.local/state"
+                        HOME: $home, XDG_CONFIG_HOME: $"($home)/.config",
+                        XDG_DATA_HOME: $"($home)/.local/share", XDG_STATE_HOME: $"($home)/.local/state"
                         XDG_CACHE_HOME: $"($home)/.cache", FAILURES_FILE: $"($home)/failures"
                     }
 
@@ -299,7 +310,9 @@ def "main backup" [--roundtrip]: nothing -> nothing {
                     {restored: $restored, again: (with-env $env_home { backup-native $m })}
                 }
 
-                if not ($trip.restored and $trip.again.ok and (module-hash $m.dir) == $before) { error make {msg: $"backup: ($m.id) round trip changed the module or failed"} }
+                if not ($trip.restored and $trip.again.ok and (module-hash $m.dir) == $before) {
+                    error make {msg: $"backup: ($m.id) round trip changed the module or failed"}
+                }
                 log-info $"backup: ($m.id) round trip ok"
             }
         }

@@ -9,7 +9,8 @@ const TIPS = '<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name
 const VERSION_KEY = 'oor:name="ooSetupLastVersion"'
 const XCU_HEAD = [
     '<?xml version="1.0" encoding="UTF-8"?>'
-    '<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+    ('<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema"'
+        + ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">')
 ]
 const XCU_TAIL = "</oor:items>"
 

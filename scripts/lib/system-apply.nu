@@ -2,17 +2,26 @@
 # Root's one entry: re-execs under one flock and interruptible.sh, only from the root-owned copy.
 
 use log.nu *
-use state.nu [SYSTEM_REPO SYSTEM_STATE NU_ROOT EMPTY_SKEL EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE process-running tmp-dir-run files-under group-exists save-atomic file-lines ADMIN_GROUP]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
+use state.nu [
+    SYSTEM_REPO SYSTEM_STATE NU_ROOT EMPTY_SKEL EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE ADMIN_GROUP
+    process-running tmp-dir-run files-under group-exists save-atomic file-lines
+]
+use pipeline.nu [PACMAN_UNMET module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
 use options.nu [ROOT_OPTIONS_DIR option-target-parse option-store-check options-file-set]
 use platform.nu [platform-load platform-target platform-update]
 use modules.nu [modules-packages]
-use ledger.nu [packages-convergence packages-orphans-remove ledger-get ledger-set ledger-packages ledger-units awaited-names lsck0-built LEDGER_AWAITED LSCK0_DB]
+use ledger.nu [
+    packages-convergence packages-orphans-remove ledger-get ledger-set ledger-packages ledger-units awaited-names lsck0-built
+    LEDGER_AWAITED LSCK0_DB
+]
 use preserve.nu [tty-confirm]
 use migrate.nu [migrations-run]
-use system.nu [system-unpack system-secrets secrets-digest bootstrap-const signature-signer ENTRY FINGERPRINT_VALUE SYSTEM_STAGES SYSTEM_SECRETS_DIGEST RUN_ID]
+use system.nu [
+    system-unpack system-secrets secrets-digest bootstrap-const signature-signer ENTRY FINGERPRINT_VALUE SYSTEM_STAGES
+    SYSTEM_SECRETS_DIGEST RUN_ID
+]
 use cli.nu [supervise self-argv crash-capture crash-retire]
-use cause.nu [cause-from-output cause-text failure-line argv-text]
+use cause.nu [cause-from-error cause-from-output cause-text failure-line argv-text]
 use profile.nu [PROFILE_CUSTOM profile-names profile-file profile-file-capabilities profile-owner-grant profile-copy]
 use ../../platforms/homelab.nu [HOMELAB]
 use homelab.nu [LSCK0_SECTION LSCK0_DB_URL LSCK0_PROBE_TIMEOUT_S]
@@ -21,6 +30,8 @@ const EXIT_FAILURES = 1
 const OFFLINE_WAIT_S = 120
 # the mirror answers 429 past its per-ip budget: the wait grows 5s per try up to a minute, about 35 minutes in all
 const DOWNLOAD_TRIES = 40
+const LOGIN_UID_MIN = 1000
+const USERNAME_PATTERN = '^[a-z_][a-z0-9_-]{0,31}$'
 const OFFLINE_TRIES = 3
 const DOWNLOAD_BACKOFF_STEP = 5sec
 const DOWNLOAD_BACKOFF_MAX = 1min
@@ -100,7 +111,13 @@ def packages-wanted [names: list<string>]: nothing -> list<string> {
     let groups = ^pacman -Sgg | lines | parse "{group} {name}" | where group in $names
     let installed = ^pacman -Qq | lines
     let plain = $names | where $it not-in $groups.group
-    let missing = if ($plain | is-empty) { [] } else { ^pacman -T ...$plain | complete | get stdout | lines }
+    let unmet = if ($plain | is-empty) { {exit_code: 0, stdout: ""} } else { ^pacman -T ...$plain | complete }
+
+    if $unmet.exit_code not-in [0 $PACMAN_UNMET] {
+        error make {msg: (cause-text (cause-from-output "pacman -T" $unmet.exit_code $unmet.stderr))}
+    }
+
+    let missing = $unmet.stdout | lines
     let provided = $plain | where $it not-in $installed and $it not-in $missing
 
     $missing ++ (provides-dropped $provided) ++ ($groups | where name not-in $installed | get name | uniq)
@@ -143,7 +160,10 @@ def --wrapped pacman-try [...args: string]: nothing -> record {
             | where $it =~ "breaks dependency|unable to satisfy dependency"
         [$text ...$why] | str join "\n"
     }
-    {ok: $ok, code: $code, text: $text, download: (not $ok and $text =~ $DOWNLOAD_ERRORS), refused: (not $ok and $text =~ 'returned error: (403|429)')}
+    {
+        ok: $ok, code: $code, text: $text
+        download: (not $ok and $text =~ $DOWNLOAD_ERRORS), refused: (not $ok and $text =~ 'returned error: (403|429)')
+    }
 }
 
 # The FAILURES line of a pacman run that failed: the command, its exit code and its last stderr lines.
@@ -215,7 +235,9 @@ def stages-run [stage: string, secrets: path, unattended: bool, force: bool, yes
 
         let code = span $"stage ($step)" {} {
             try {
-                if $step == "config" { open --raw $secrets | ^$NU_ROOT --no-config-file $entry $step ...$flags } else { ^$NU_ROOT --no-config-file $entry $step ...$flags }
+                if $step == "config" { open --raw $secrets | ^$NU_ROOT --no-config-file $entry $step ...$flags } else {
+                    ^$NU_ROOT --no-config-file $entry $step ...$flags
+                }
                 0
             } catch {|e| $e.exit_code? | default 1 }
         }
@@ -292,7 +314,7 @@ def module-system [ctx: record, id: string, --packages-unchecked]: nothing -> bo
 
 # Never --wrapped: nu evaluates a wrapped main's `--flag=(expr)` arguments before its body runs, as root here.
 def main [] {
-    error make {msg: $"system-apply.nu <apply|install|config|packages|module|migrate|set|adduser|banner-clear|banner-pending-clear>"}
+    error make {msg: "system-apply.nu <apply|install|config|packages|module|migrate|set|adduser|banner-clear|banner-pending-clear>"}
 }
 
 # apply <sha> <install|config|sync> [run id]: unpack repo and secrets from stdin, run the stage's steps, report in
@@ -457,11 +479,11 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     if ($declared.incomplete | is-not-empty) {
         fail $"ledger: not removing dropped packages, these modules declare none: ($declared.incomplete | str join ' ')"
     } else {
-        try { ledger-packages $declared.pacman $yes } catch {|e| fail $"ledger: removing dropped packages: ($e.msg)" }
+        try { ledger-packages $declared.pacman $yes } catch {|e| fail $"ledger: removing dropped packages: (cause-text (cause-from-error $e))" }
     }
 
     if ($declared.nix | is-not-empty) and (which nix | is-not-empty) {
-        try { ^systemctl enable --now nix-daemon.socket } catch { fail "nix-daemon.socket" }
+        try { ^systemctl enable --now nix-daemon.socket } catch {|e| fail $"nix-daemon.socket: (cause-text (cause-from-error $e))" }
         # nix ships no /nix/store and a user's first call fails on it
         if not ("/nix/store" | path exists) { ^install -d -o root -g nixbld -m 1775 /nix/store }
     }
@@ -516,7 +538,9 @@ def config-run [repo: path, force: bool]: nothing -> nothing {
     }
 
     adduser-wrapper $NU_ROOT ($SYSTEM_REPO | path join $ENTRY) | save-atomic $ADDUSER_BIN --mode 755
-    try { ledger-units $repo ($ctx.modules | where cfg.enable) system | ignore } catch {|e| fail $"ledger: disabling dropped units: ($e.msg)" }
+    try { ledger-units $repo ($ctx.modules | where cfg.enable) system | ignore } catch {|e|
+        fail $"ledger: disabling dropped units: (cause-text (cause-from-error $e))"
+    }
     # last, so every initramfs and cmdline change of this run is rebuilt once, then signed and verified
     for b in (barriers-run $ctx $force | where not ok) { fail $"barrier of ($b.id): ($b.error)" }
     failures-end config
@@ -570,9 +594,6 @@ def "main banner-pending-clear" []: nothing -> nothing {
     rm --force $PENDING_ISSUE
 }
 
-const LOGIN_UID_MIN = 1000
-const USERNAME_PATTERN = '^[a-z_][a-z0-9_-]{0,31}$'
-
 # adduser-dotfiles <name> [--profile <p>]: sh turns the flag into the entry's positional, so nu never parses its value
 export def adduser-wrapper [nu_bin: path, entry: path]: nothing -> string {
     $ADDUSER_WRAPPER | str replace --all "@NU@" $nu_bin | str replace --all "@ENTRY@" $entry
@@ -625,5 +646,6 @@ def "main adduser" [name: string, profile?: string]: nothing -> nothing {
 
     # root's copy: the login can write its own checkout
     profile-owner-grant $name (profile-file-capabilities (profile-file $repo $picked))
-    ^systemd-run --quiet --wait --pipe --collect $"--uid=($name)" -p PAMName=login -p $"WorkingDirectory=($checkout)" nu --no-config-file scripts/dot.nu apply --packages --user
+    (^systemd-run --quiet --wait --pipe --collect $"--uid=($name)" -p PAMName=login -p $"WorkingDirectory=($checkout)"
+        nu --no-config-file scripts/dot.nu apply --packages --user)
 }

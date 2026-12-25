@@ -49,7 +49,9 @@ export def options-list [mod: any, json: bool]: nothing -> any {
         return ({modules: $modules, machine_store: $machine_store} | merge $platform | to json --raw)
     }
 
-    $mods | each {|m| options-schema $m | items {|key, spec| {module: $m.id, option: $key, value: ($m.cfg | get $key), source: ($m.sources | get $key)} } }
+    $mods | each {|m| options-schema $m | items {|key, spec|
+        {module: $m.id, option: $key, value: ($m.cfg | get $key), source: ($m.sources | get $key)}
+    } }
     | flatten | where {|r| $mod != null or $r.option != $OPTION_ENABLE or not $r.value }
 }
 
@@ -100,7 +102,9 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
     let below = if $machine { $m.selected } else { enable-machine $ctx $m }
     let spec = option-store-check $m $key $value $default $below {name: (if $machine { "platform" } else { "profile" }), file: $file}
 
-    if $spec.scope == "machine" and not $machine { error make {msg: $"($mod).($key) is a machine option, set it with dot set --machine ($mod).($key) <value>"} }
+    if $spec.scope == "machine" and not $machine {
+        error make {msg: $"($mod).($key) is a machine option, set it with dot set --machine ($mod).($key) <value>"}
+    }
     let writable = file-writable $file
     if not $writable and not ($machine and (root-settable $file)) { error make {msg: (root-unsettable $file)} }
 
@@ -146,7 +150,9 @@ export def option-apply [target: string, set: record]: nothing -> nothing {
                 if ($ids | is-not-empty) { $results = link-run $ids false }
             }
 
-            if ($set.spec.scope == "machine" or $set.machine) and "system" in $set.module.verbs and (admin) and not ($set.system_done? | default false) {
+            let machine_wide = $set.spec.scope == "machine" or $set.machine
+
+            if $machine_wide and "system" in $set.module.verbs and (admin) and not ($set.system_done? | default false) {
                 system-part $target
             }
 
@@ -203,7 +209,9 @@ def root-set [target: string, value: any, default: bool]: nothing -> nothing {
 
     if $ran.exit_code != 0 {
         let why = $ran.stderr | str trim | lines | where $it != "" | last 1 | str join ""
-        error make {msg: $"($target): root's set failed, storing it or running its system part \(($runner) exited ($ran.exit_code)\)(if $why != '' { ': ' + $why } else { '' })"}
+        let detail = if $why == "" { "" } else { $": ($why)" }
+        let ran_as = $"($runner) exited ($ran.exit_code)"
+        error make {msg: $"($target): root's set failed, storing it or running its system part \(($ran_as)\)($detail)"}
     }
 }
 

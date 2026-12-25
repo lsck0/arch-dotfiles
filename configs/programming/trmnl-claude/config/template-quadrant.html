@@ -3,7 +3,7 @@
       <table class="w--full" style="border-collapse:collapse;">
         <tr>
           <td class="title title--small lg:title--large" style="letter-spacing:1px;"><b>CLAUDE CODE</b></td>
-          <td class="title title--small lg:title--large text--right"><b>{{ sub }}</b> {{ tier }}{% if active > 0 %} ● {{ active }}{% endif %}</td>
+          <td class="title title--small lg:title--large text--right"><b>{{ sub }}</b> {{ tier }}{% if active > 0 %} &#9679; {{ active }}{% endif %}</td>
         </tr>
       </table>
 
@@ -26,13 +26,13 @@
           <td class="value value--xsmall lg:value--base text--right"><b>{{ t_total }}</b></td>
         </tr>
         <tr>
-          <td class="title title--small lg:title--large" colspan="2">~{{ t_cost }} · {{ t_messages }} msgs</td>
+          <td class="title title--small lg:title--large" colspan="2">~{{ t_cost }} &middot; {{ t_messages }} msgs</td>
         </tr>
       </table>
 
       <table class="w--full mt--0.5" style="border-collapse:collapse;">
         <tr>
-          <td class="title title--small lg:title--large">Week: <b>{{ w_tokens }}</b> · ~{{ w_cost }}</td>
+          <td class="title title--small lg:title--large">Week: <b>{{ w_tokens }}</b> &middot; ~{{ w_cost }}</td>
         </tr>
       </table>
       <table class="w--full mt--0.5" style="border-collapse:collapse;">

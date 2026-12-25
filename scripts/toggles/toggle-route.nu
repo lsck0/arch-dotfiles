@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # direct, proton, tor or offline; wg0 and the SOCKS pool are not routes. Offline also cycles wg0.
-use lib.nu [notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file root-run unit-active exclusive-run state-check failure-raise]
+use lib.nu [
+    notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file
+    root-run unit-active exclusive-run state-check failure-raise
+]
 use ../lib/state.nu [xdg file-lines flag]
 
 const ROUTES = {direct: Direct, proton: ProtonVPN, tor: Tor, offline: Offline}

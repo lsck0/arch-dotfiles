@@ -49,7 +49,8 @@ export def theme [cfg: record, wallpaper: string] {
     # the x11 build sizes text from xwayland's 96 dpi and GDK_SCALE reaches only its gtk widgets: fold the scale in
     let size = ($font.size * (xwayland-scale-for $cfg) | math round)
     let reload = if (process-running emacs) { step theme-reload }
-    let font_el = file-text (xdg cache $FONT) $"($LEXICAL)\n\(setq doom-font \(font-spec :family ($font.mono | to json) :size ($size).0\)\)\n" --generated
+    let font_spec = $"\(font-spec :family ($font.mono | to json) :size ($size).0\)"
+    let font_el = file-text (xdg cache $FONT) $"($LEXICAL)\n\(setq doom-font ($font_spec)\)\n" --generated
     let p = palette-load
 
     if $p == null { return [$font_el $reload] }
@@ -61,8 +62,10 @@ export def theme [cfg: record, wallpaper: string] {
     let roles = palette-rgb emacs | editor-roles $bg | reject light | rename --block { $"r_($in)" }
     let shade = if $p.light == "1" { {mode: light, darken: lighten, lighten: darken} } else { {mode: dark, darken: darken, lighten: lighten} }
 
+    let colours = $p | merge $accents | merge $roles | merge $shade | rename --block { str uppercase }
+
     [
-        (file-render config/doom-pywal-theme.el.in (xdg cache $THEME) ($p | merge $accents | merge $roles | merge $shade | rename --block { str uppercase }) --generated)
+        (file-render config/doom-pywal-theme.el.in (xdg cache $THEME) $colours --generated)
         $font_el
         $reload
     ]

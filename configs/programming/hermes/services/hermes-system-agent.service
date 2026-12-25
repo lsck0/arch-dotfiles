@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 [Service]
 # hermes exiting ends the tmux server; the restart continues the profile's last session
 Type=forking
-# default tmux.conf: Luca's keys, and the colours core/tmux re-sources into every server on a theme switch
+# default tmux.conf: my keys, and the colours core/tmux re-sources into every server on a theme switch
 ExecStart=/usr/bin/tmux -L system-agent new-session -d -s agent -x 160 -y 48 -c %h "%h/.local/bin/hermes-system-agent"
 # voice is per session, not config; a missing prompt only logs: failing would kill a pane a dialog waits in, forever
 ExecStartPost=/bin/sh -c 'for i in $(seq 60); do /usr/bin/tmux -L system-agent capture-pane -p -t agent 2>/dev/null | grep -q "^ system [^ ]" && exec /usr/bin/tmux -L system-agent send-keys -t agent "/voice on" Enter; sleep 1; done; echo "<4>no hermes prompt after 60 s, voice stays off: a dialog blocks the pane (tmux -L system-agent attach)"'

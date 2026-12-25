@@ -612,7 +612,8 @@ Item {
     if (root.expandedId === row.id && option.type !== "multi" && option.type !== "sequence") root.expandedId = ""
     if (option.parentId) {
       root.errors = Util.mapWithout(root.errors, row.id)
-      if (!Schema.equal(value, root.valueOf(row))) root.change(root.ownerRow(row), Schema.monitorsWith(root.valueOf(root.ownerRow(row)), option, value))
+      const owner = root.ownerRow(row)
+      if (!Schema.equal(value, root.valueOf(row))) root.change(owner, Schema.monitorsWith(root.valueOf(owner), option, value))
       return
     }
     if (Schema.equal(value, root.valueOf(row)) && !(row.id in root.errors)) return

@@ -1,5 +1,8 @@
 #!/usr/bin/env -S nu --no-config-file
-use lib.nu [DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value latest-run latest-superseded latest-want]
+use lib.nu [
+    DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value
+    latest-run latest-superseded latest-want
+]
 use ../lib/platform.nu [monitors-live]
 
 const HYPRLAND = "desktop/hyprland"

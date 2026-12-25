@@ -2,7 +2,10 @@
 # Glass or solid for every translucent surface at once. The shell reads the state itself (Commons/Style.qml); each
 # terminal includes an overlay after its generated style, carrying solid's opacity or power saver's lift on the glass;
 # the browsers' chrome takes it from their theme verbs (palette.nu opacity-boost --toggled), rerun here.
-use lib.nu [notify status-record status-print state-get state-set state-file cycle-next latest-run latest-superseded latest-want state-check toggle-log-err]
+use lib.nu [
+    notify status-record status-print state-get state-set state-file cycle-next latest-run latest-superseded
+    latest-want state-check toggle-log-err
+]
 use ../lib/state.nu [xdg file-trim process-running save-atomic]
 use ../../configs/core/wallust/scripts/palette.nu [OPACITY_SAVER_LIFT]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get]
@@ -13,8 +16,10 @@ const INTERNAL = path self ../lib/internal.nu
 const THEMED = [desktop/firefox desktop/qutebrowser]
 # the generated style each terminal's theme verb writes, its opacity key, the overlay its config includes after it
 const TERMINALS = [
-    {process: ghostty, style: [dotfiles ghostty-style.conf], key: "background-opacity", assign: " = ", overlay: ghostty-glass.conf, reload: [ghostty-reload]}
-    {process: kitty, style: [kitty dotfiles-style.conf], key: background_opacity, assign: " ", overlay: kitty-glass.conf, reload: [pkill -USR1 -x kitty]}
+    {process: ghostty, style: [dotfiles ghostty-style.conf], key: "background-opacity", assign: " = ",
+        overlay: ghostty-glass.conf, reload: [ghostty-reload]}
+    {process: kitty, style: [kitty dotfiles-style.conf], key: background_opacity, assign: " ",
+        overlay: kitty-glass.conf, reload: [pkill -USR1 -x kitty]}
 ]
 
 def current []: nothing -> string { if (state-get glass) == solid { "solid" } else { "glass" } }

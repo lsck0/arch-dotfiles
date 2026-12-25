@@ -6,7 +6,13 @@ use ../../../../scripts/lib/state.nu [xdg]
 use reload.nu [hyprland-reload]
 
 const PLUGINS = [
-    {name: "dynamic-cursors", url: "https://github.com/virtcode/hypr-dynamic-cursors", commit: "2a8d0b735328d874a78ca93b2f201649f712a74a", dir: "", output: "out/dynamic-cursors.so"} # committed 2026-10-05
+    {
+        name: "dynamic-cursors"
+        url: "https://github.com/virtcode/hypr-dynamic-cursors"
+        commit: "2a8d0b735328d874a78ca93b2f201649f712a74a" # committed 2026-10-05
+        dir: ""
+        output: "out/dynamic-cursors.so"
+    }
 ]
 const VERSION_H = "/usr/include/hyprland/src/version.h"
 const SELF = path self

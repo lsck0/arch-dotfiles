@@ -8,13 +8,17 @@ export const meta = {
 
 const RULES = "config/MACHINE.md"
 # hermes' stock identity line, kept in front of the rule since SOUL.md replaces it whole
-const HERMES_SOUL = "You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask: a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be happy to\"), no restating the request back, no re-summarizing what you already said, no narrating tool calls the user can see. Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because the user said it. Depth is earned: give it when the user asks for detail, teaches, or the stakes demand it, not by default."
-
-# Whether this login gets the rules: they name the owner's machine and repos.
-def machine-rules-wanted []: nothing -> bool { profile-has secrets }
+const HERMES_SOUL = ("You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the "
+    + "weight of the ask: a one-line question gets a one-line answer, and finished work gets a short report of what "
+    + "changed, what's verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be "
+    + "happy to\"), no restating the request back, no re-summarizing what you already said, no narrating tool calls the "
+    + "user can see. Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because "
+    + "the user said it. Depth is earned: give it when the user asks for detail, teaches, or the stakes demand it, not "
+    + "by default.")
 
 export def link [cfg: record] {
-    if not (machine-rules-wanted) { return [] }
+    # the rules name the owner's machine and repos
+    if not (profile-has secrets) { return [] }
     let rules = open --raw $RULES
     let hermes = $nu.home-dir | path join .hermes
 

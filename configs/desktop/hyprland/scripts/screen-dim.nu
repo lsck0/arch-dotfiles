@@ -37,7 +37,14 @@ def monitors [wanted: list<string> = []]: nothing -> table<connector: string, bu
 
 def kbd-lights []: nothing -> list<string> { glob /sys/class/leds/*kbd_backlight* | path basename }
 
-# State file: `backlight <level>`, `kbd <device> <level>`, `ddc <connector> <level>`; raw levels survive a reboot.
+# Written before the levels it holds are lowered: a crash or suspend in between leaves a restore its pre-dim levels.
+# Its lines are `backlight <level>`, `kbd <device> <level>`, `ddc <connector> <level>`; raw levels survive a reboot.
+def state-save [levels: list<string>]: nothing -> nothing {
+    mkdir (state-file | path dirname)
+    $levels | str join "\n" | save --force $"(state-file).new"
+    mv --force $"(state-file).new" (state-file)
+}
+
 def dim [ddc: bool]: nothing -> nothing {
     if (state-file | path exists) { return }
 
@@ -47,30 +54,34 @@ def dim [ddc: bool]: nothing -> nothing {
         let percent = $fields | get --optional 3 | default "" | str trim --right --char "%"
 
         if $level =~ '^\d+$' and $percent =~ '^\d+$' and ($percent | into int) > $BACKLIGHT_LOW_PCT {
-            ^brightnessctl --quiet --class=backlight set $"($BACKLIGHT_LOW_PCT)%" | complete | ignore
             [$"($BACKLIGHT_LINE) ($level)"]
         } else { [] }
     } else { [] }
 
     let keyboards = kbd-lights | each {|device|
         let current = ^brightnessctl --device $device get | complete | get stdout | str trim
-        if $current !~ '^[1-9]\d*$' { return null }
-        ^brightnessctl --quiet --device $device set 0 | complete | ignore
-        $"($KBD_LINE) ($device) ($current)"
+        if $current =~ '^[1-9]\d*$' { {device: $device, line: $"($KBD_LINE) ($device) ($current)"} }
     } | compact
 
-    let ddc_levels = if not $ddc or (which ddcutil | is-empty) { [] } else {
-        monitors | par-each {|monitor|
-            let current = ^ddcutil --bus $monitor.bus getvcp $VCP_BRIGHTNESS --terse | complete | get stdout | split row " " | get --optional 3
-            if $current == null or $current !~ '^\d+$' or ($current | into int) <= $DDC_LOW { return null }
-            ^ddcutil --bus $monitor.bus setvcp $VCP_BRIGHTNESS ($DDC_LOW | into string) --noverify | complete | ignore
-            $"($DDC_LINE) ($monitor.connector) ($current)"
-        } | compact
-    }
+    # the lights go down before the ddc reads, which take seconds
+    let lights = $panel ++ ($keyboards | each { $in.line })
+    state-save $lights
+    if ($panel | is-not-empty) { ^brightnessctl --quiet --class=backlight set $"($BACKLIGHT_LOW_PCT)%" | complete | ignore }
+    for keyboard in $keyboards { ^brightnessctl --quiet --device $keyboard.device set 0 | complete | ignore }
 
-    mkdir (state-file | path dirname)
-    $panel ++ $keyboards ++ $ddc_levels | str join "\n" | save --force $"(state-file).new"
-    mv --force $"(state-file).new" (state-file)
+    if not $ddc or (which ddcutil | is-empty) { return }
+
+    let bright = monitors | par-each {|monitor|
+        let current = ^ddcutil --bus $monitor.bus getvcp $VCP_BRIGHTNESS --terse | complete | get stdout | split row " " | get --optional 3
+        if $current == null or $current !~ '^\d+$' or ($current | into int) <= $DDC_LOW { return null }
+        {bus: $monitor.bus, line: $"($DDC_LINE) ($monitor.connector) ($current)"}
+    } | compact
+
+    if ($bright | is-empty) { return }
+    state-save ($lights ++ ($bright | each { $in.line }))
+    $bright | par-each {|monitor|
+        ^ddcutil --bus $monitor.bus setvcp $VCP_BRIGHTNESS ($DDC_LOW | into string) --noverify | complete
+    } | ignore
 }
 
 def restore []: nothing -> nothing {

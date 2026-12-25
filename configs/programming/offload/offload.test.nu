@@ -167,7 +167,8 @@ def repo-state [repo: path]: nothing -> record {
 def flow-check [scratch: path, repo: path, role: string] {
     config-write $scratch $role
     let before = repo-state $repo
-    let started = offload-run $scratch $repo [--detach -- sh -c 'cat tracked.txt staged.txt; test ! -e untracked.txt && echo clean; echo made > result.txt; exit 3']
+    let script = 'cat tracked.txt staged.txt; test ! -e untracked.txt && echo clean; echo made > result.txt; exit 3'
+    let started = offload-run $scratch $repo [--detach -- sh -c $script]
     assert equal $started.exit_code 0 $"($role): start: ($started.stderr)"
     let job = $started.stdout | str trim
 

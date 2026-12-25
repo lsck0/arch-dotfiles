@@ -110,7 +110,8 @@ export def tty-confirm [question: string]: nothing -> bool {
         return false
     }
 
-    let asked = ^bash -c 'exec 3<>/dev/tty 2>/dev/null || exit 1; printf "%s [y/N] " "$1" >&3; read -r a <&3 && printf %s "$a"' confirm $question | complete
+    let ask = 'exec 3<>/dev/tty 2>/dev/null || exit 1; printf "%s [y/N] " "$1" >&3; read -r a <&3 && printf %s "$a"'
+    let asked = ^bash -c $ask confirm $question | complete
     if $asked.exit_code != 0 { log-warn $"($question) no terminal to ask on, nothing done" }
     ($asked.stdout | str trim | str lowercase) in ["y" "yes"]
 }

@@ -189,7 +189,9 @@ for dev in /sys/class/net/*; do
     gateway=$(ip -4 route show default dev "$link" 2> /dev/null | awk '{print $3; exit}')
     [[ -n $gateway ]] && run links ip neigh show "$gateway" dev "$link"
     profile=$(nmcli -g GENERAL.CONNECTION device show "$link" 2> /dev/null)
-    [[ -n $profile ]] && run links nmcli -f connection.id,connection.type,802-11-wireless.ssid,802-11-wireless.cloned-mac-address,802-3-ethernet.cloned-mac-address,ipv4.method,ipv4.dns,ipv4.ignore-auto-dns,ipv6.method connection show "$profile"
+    fields=connection.id,connection.type,802-11-wireless.ssid,802-11-wireless.cloned-mac-address,802-3-ethernet.cloned-mac-address
+    fields+=,ipv4.method,ipv4.dns,ipv4.ignore-auto-dns,ipv6.method
+    [[ -n $profile ]] && run links nmcli -f "$fields" connection show "$profile"
 done
 run links nmcli -f GENERAL.DEVICE,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.DNS device show
 grab /run/home-network /etc/NetworkManager/homelab.env

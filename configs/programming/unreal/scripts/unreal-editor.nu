@@ -16,12 +16,12 @@ def --wrapped main [...args]: nothing -> nothing {
     let engine = [$env.UE_ROOT? (xdg data unreal-engine)] | compact --empty
         | where { $in | path join $EDITOR | path exists } | get --optional 0
 
-    if $engine == null { print -e "unreal-editor: no engine (set UE_ROOT)"; exit 1 }
+    if $engine == null { print --stderr "unreal-editor: no engine (set UE_ROOT)"; exit 1 }
 
     let toolsets = try {
         open --raw ($engine | path join $ALL_TOOLSETS) | from json
         | get Plugins.Name | where $it not-in $TOOLSETS_SKIPPED | str join ","
-    } catch {|err| print -e $"unreal-editor: no toolsets enabled: ($err.msg)"; "" }
+    } catch {|err| print --stderr $"unreal-editor: no toolsets enabled: ($err.msg)"; "" }
 
     let enable_plugins = if ($toolsets | is-empty) { "ModelContextProtocol" } else { $"ModelContextProtocol,($toolsets)" }
 
@@ -29,7 +29,7 @@ def --wrapped main [...args]: nothing -> nothing {
         open --raw ($engine | path join Engine/Config/BaseEngine.ini) | lines
         | skip until { $in == "[Zen.AutoLaunch]" } | skip 1 | take until { str starts-with "[" }
         | where { str starts-with "ExtraArgs=" } | each { str substring 10.. } | str join "\n"
-    } catch {|err| print -e $"unreal-editor: zen's own launch args dropped: ($err.msg)"; "" }
+    } catch {|err| print --stderr $"unreal-editor: zen's own launch args dropped: ($err.msg)"; "" }
 
     (exec ($engine | path join $EDITOR) ...$args
         $"-EnablePlugins=($enable_plugins)"

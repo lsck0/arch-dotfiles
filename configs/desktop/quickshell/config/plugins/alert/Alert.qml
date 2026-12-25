@@ -131,7 +131,8 @@ Item {
     anchors { top: true }
     margins { top: Style.bar.sizeHorizontal + Style.gapsOut } // qmllint disable missing-property
     implicitWidth: Style.space(440)
-    implicitHeight: Math.min(Math.max(stack.contentHeight, root.heldHeight), (screen ? screen.height : stack.contentHeight) - Style.bar.sizeHorizontal - Style.gapsOut * 2) // qmllint disable missing-property
+    implicitHeight: Math.min(Math.max(stack.contentHeight, root.heldHeight),
+      (screen ? screen.height : stack.contentHeight) - Style.bar.sizeHorizontal - Style.gapsOut * 2) // qmllint disable missing-property
     color: "transparent"
     WlrLayershell.namespace: "quickshell-alert"
     WlrLayershell.layer: WlrLayer.Overlay

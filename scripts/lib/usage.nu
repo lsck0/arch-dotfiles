@@ -21,7 +21,8 @@ export def command-table [prefix: string = ""]: nothing -> table {
         {
             name: ($c.name | str replace --regex '^main ' $prefix)
             description: ($c.description | lines | get --optional 0 | default "")
-            params: ($c.signatures | values | first | where parameter_type not-in [input output] | select parameter_name parameter_type syntax_shape is_optional short_flag description completion)
+            params: ($c.signatures | values | first | where parameter_type not-in [input output]
+                | select parameter_name parameter_type syntax_shape is_optional short_flag description completion)
         }
     }
 }
@@ -30,7 +31,8 @@ export def command-table [prefix: string = ""]: nothing -> table {
 export def flag-find [params: table, word: string]: nothing -> any {
     let long = $word | parse --regex '^--(?<name>[^=]+)$' | get --optional 0.name
     let short = $word | parse --regex '^-(?<name>[^-])$' | get --optional 0.name
-    $params | where parameter_type in [switch named] | where {|p| $p.parameter_name == $long or ($short != null and $p.short_flag == $short) } | get --optional 0
+    $params | where parameter_type in [switch named]
+        | where {|p| $p.parameter_name == $long or ($short != null and $p.short_flag == $short) } | get --optional 0
 }
 
 # The command the words name as {name, depth}, its word count; null for none or an open one.

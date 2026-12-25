@@ -117,8 +117,11 @@ def group-acls []: nothing -> string {
     | str join
 }
 
+const KIB_PER_MIB = 1024
+
+# In MiB.
 def memory-half []: nothing -> int {
-    open /proc/meminfo | parse --regex '(?m)^MemTotal:\s+(?<kb>\d+) kB' | get 0.kb | into int | $in // 2048
+    open /proc/meminfo | parse --regex '(?m)^MemTotal:\s+(?<kb>\d+) kB' | get 0.kb | into int | $in // $KIB_PER_MIB // 2
 }
 
 def subids-done []: nothing -> bool {
@@ -148,7 +151,8 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
         (exec "offload labworker linger" [loginctl enable-linger $LABWORKER] --done=($linger | path exists)
             --undo [loginctl disable-linger $LABWORKER] --requires $LAB_HOME)
         # linger starts the manager without waiting for it; starting its unit blocks until its bus is up
-        (exec "offload labworker enforce" [sh -c $"systemctl start user@$\(id -u ($LABWORKER)\).service && exec \"$@\"" sh ...$manager enable --now $ENFORCE]
+        (exec "offload labworker enforce"
+            [sh -c $"systemctl start user@$\(id -u ($LABWORKER)\).service && exec \"$@\"" sh ...$manager enable --now $ENFORCE]
             --creates ($LAB_HOME | path join .config systemd user default.target.wants $ENFORCE)
             --undo [...$manager disable --now $ENFORCE] --requires $linger)
         # takes effect on the manager's next start (boot); a restart would kill a running job. --creates under the uid as

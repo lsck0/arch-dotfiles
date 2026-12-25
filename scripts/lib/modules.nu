@@ -28,7 +28,10 @@ export const ROOT_MODULES = [scripts]
 export const SECRETS_GROUP = "secrets"
 export const SECRETS_DATA = ["secrets/keys/**" "secrets/state/**"]
 # owner_packages: installed only where an owner logs in (profile-owner), for the owner's lab or the [lsck0] mirror
-const META_DEFAULT = {deps: [], packages: {pacman: [], native: [], flatpak: {}, nix: []}, owner_packages: {pacman: [], native: []}, serial: false, lock: null}
+const META_DEFAULT = {
+    deps: [], packages: {pacman: [], native: [], flatpak: {}, nix: []}, owner_packages: {pacman: [], native: []}
+    serial: false, lock: null
+}
 # the lib files modules-eval's child loads beside the module dirs; keep in step with its script
 export const EVAL_LIB = [module.nu cause.nu]
 # a verb or hook evaluated in a child nu is killed past this; a whole layer's batch takes seconds
@@ -65,7 +68,8 @@ def modules-markers [repo: path]: nothing -> list<string> {
     let listed = $dirs | each {|d|
         if not ($d | path join .git | path exists) { return null }
         let within = if $d == $repo { "configs/" } else { "" }
-        let found = ^git -C $d ls-files -z --cached --others --exclude-standard --deduplicate -- $":\(glob\)($within)**/($MARKER)" $":\(glob\)($within)**/($DEPENDENCIES)" | complete
+        let globs = [$MARKER $DEPENDENCIES] | each { $":\(glob\)($within)**/($in)" }
+        let found = ^git -C $d ls-files -z --cached --others --exclude-standard --deduplicate -- ...$globs | complete
 
         if $found.exit_code != 0 { return null }
 
@@ -83,7 +87,10 @@ def modules-markers [repo: path]: nothing -> list<string> {
 }
 
 def native-script [mods: list<record>, body: string]: nothing -> string {
-    let uses = $mods | enumerate | each {|m| $"module m($m.index) { export use ($m.item.dir | to nuon) *; export const DOT_MODULE = true }\nuse m($m.index)" }
+    let uses = $mods | enumerate | each {|m|
+        $"module m($m.index) { export use ($m.item.dir | to nuon) *; export const DOT_MODULE = true }\nuse m($m.index)"
+    }
+
     $uses | append $body | str join "\n"
 }
 
@@ -126,7 +133,9 @@ def native-read-child [dirs: list<path>]: nothing -> list<record> {
     rm --force $out_file
     if $read != null { return $read }
 
-    let broken = $dirs | each {|dir| {dir: $dir, check: (^(nu-bin) --no-config-file -I $LIB_DIR -c $"use ($dir | to nuon)" | complete)} }
+    let broken = $dirs | par-each --keep-order {|dir|
+        {dir: $dir, check: (^(nu-bin) --no-config-file -I $LIB_DIR -c $"use ($dir | to nuon)" | complete)}
+    }
         | where check.exit_code != 0
 
     if ($broken | is-empty) { error make {msg: $"reading the modules failed: ($found.stderr)"} }
@@ -386,7 +395,8 @@ export def modules-eval [modules: table, verb: string, cfgs: record, args: list,
 
     # meta.native_only: the verbs a module declares nothing from on WSL, never evaluated there
     if $env.FORM_FACTOR? == "wsl" and ($modules | any {|m| $verb in ($m.meta?.native_only? | default []) }) {
-        let evaluated = modules-eval ($modules | where {|m| $verb not-in ($m.meta?.native_only? | default []) }) $verb $cfgs $args --private=$private --timeout=$timeout
+        let evaluable = $modules | where {|m| $verb not-in ($m.meta?.native_only? | default []) }
+        let evaluated = modules-eval $evaluable $verb $cfgs $args --private=$private --timeout=$timeout
         let by_id = $evaluated | each {|r| [$r.id $r] } | into record
         return ($modules | each {|m| $by_id | get --optional $m.id | default {id: $m.id, ok: true, decls: [], error: null} })
     }
@@ -406,7 +416,8 @@ def modules-eval-child [modules: table, verb: string, cfgs: record, args: list, 
     }
 
     let body = $"[($calls | str join ' ')] | par-each --keep-order {|c| try { {id: $c.id, ok: true, decls: \(do $c.run | decls-flatten\), error: null} } catch {|e| {id: $c.id, ok: false, decls: [], error: \(cause-text \(cause-from-error $e\)\)} } } | to nuon | save --force $env.DOT_EVAL_OUT"
-    let run = [(nu-bin) --no-config-file -I $LIB_DIR -c (native-script ($modules | select dir) $"use module.nu *\nuse cause.nu [cause-from-error cause-text]\n($body)")]
+    let script = native-script ($modules | select dir) $"use module.nu *\nuse cause.nu [cause-from-error cause-text]\n($body)"
+    let run = [(nu-bin) --no-config-file -I $LIB_DIR -c $script]
     let out_file = mktemp --tmpdir
 
     let bounded_run = bounded $timeout {
@@ -484,7 +495,9 @@ export def modules-packages [modules: table, platform: record]: nothing -> recor
 
 # The envs a packages hook is evaluated under to learn every package: each profile and none, each option value.
 export def packages-every-context [repo: path]: nothing -> record {
-    let profiles = profile-names $repo | each { profile-file $repo $in } | append "" | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
+    let profiles = profile-names $repo | each { profile-file $repo $in } | append ""
+        | each {|f| {PROFILE_FILE: $f, XDG_CONFIG_HOME: $PROFILE_HOME_NONE} }
+
     let options_files = options-files ($repo | path join platforms) | append (options-files ($repo | path join profiles))
 
     let values = $options_files | sort | each {|f|
@@ -496,7 +509,8 @@ export def packages-every-context [repo: path]: nothing -> record {
 
 # Every package a module can declare: meta, flatpak and nix managers, and its hook under every profile and option.
 export def module-packages-every [m: record, every: record]: nothing -> list<string> {
-    let own = $m.meta.packages.pacman ++ $m.meta.packages.native ++ (package-managers $m.meta.packages) ++ ($m.meta.owner_packages? | default {} | values | flatten)
+    let owner = $m.meta.owner_packages? | default {} | values | flatten
+    let own = $m.meta.packages.pacman ++ $m.meta.packages.native ++ (package-managers $m.meta.packages) ++ $owner
     if "packages" not-in $m.native { return $own }
     let defaults = $m.cfg | upsert enable true | merge ($m.options | items {|name, spec| [$name $spec.default] } | into record)
 
@@ -514,7 +528,8 @@ export def module-packages-every [m: record, every: record]: nothing -> list<str
     let runs = $every.profiles | each {|p| $variants | each {|cfg| {env: $p, cfg: $cfg} } } | flatten
 
     let hooked = $runs | par-each {|r|
-        with-env $r.env { modules-eval [$m] packages {$m.id: $r.cfg} [] } | get 0.decls | get --optional 0 | default {} | select --optional pacman native | values | flatten | compact
+        with-env $r.env { modules-eval [$m] packages {$m.id: $r.cfg} [] } | get 0.decls | get --optional 0 | default {}
+        | select --optional pacman native | values | flatten | compact
     } | flatten
 
     $own ++ ($hooked | sort) | compact | uniq

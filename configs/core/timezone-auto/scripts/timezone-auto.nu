@@ -76,7 +76,8 @@ def apply []: nothing -> nothing {
     let current = tz-current
     let want = tz-detect
 
-    if $want == null or not (tz-valid $want) or $want == $current { return }
+    if $want == null or $want == $current { return }
+    if not (tz-valid $want) { error make {msg: $"timezone-auto: ipinfo.io named an unknown timezone '($want)'"} }
     ^timedatectl --no-ask-password set-timezone $want
     notify timezone "Timezone updated" $"($current) -> ($want)" | ignore
     shell-refresh

@@ -541,8 +541,11 @@ Item {
   Process {
     id: fileJobProc
     stdout: StdioCollector { id: fileJobOut; waitForEnd: true }
+    stderr: StdioCollector { id: fileJobErr; waitForEnd: true }
 
-    onExited: {
+    onExited: function(exitCode) {
+      if (exitCode !== 0) console.warn("notifications: file job failed (exit " + exitCode + "):", fileJobErr.text.trim())
+
       var done = service.fileJob.done
       var touchedFiles = !service.fileJob.quiet && service.fileJob.command.some(function(arg) {
         return String(arg).indexOf(service.popupStateDir) === 0
@@ -562,10 +565,11 @@ Item {
     enqueueFileJob(["bash", "-c", "awk 1 \"$1\"/*.json 2>/dev/null || true", "--", dir], done)
   }
 
+  readonly property int imageBytesMax: 5 * 1024 * 1024
   readonly property string copyImagesScript:
     "while (( $# >= 2 )); do\n" +
-    "  if [[ -f $1 ]] && timeout 5 head -c 5242881 -- \"$1\" > \"$2.tmp\" 2>/dev/null &&\n" +
-    "     (( $(stat -c%s -- \"$2.tmp\") <= 5242880 )) && [[ $(file -b --mime-type -- \"$2.tmp\") == image/* ]]; then\n" +
+    "  if [[ -f $1 ]] && timeout 5 head -c " + (imageBytesMax + 1) + " -- \"$1\" > \"$2.tmp\" 2>/dev/null &&\n" +
+    "     (( $(stat -c%s -- \"$2.tmp\") <= " + imageBytesMax + " )) && [[ $(file -b --mime-type -- \"$2.tmp\") == image/* ]]; then\n" +
     "    mv -f -- \"$2.tmp\" \"$2\"\n" +
     "  else rm -f -- \"$2.tmp\"; [[ -f $2 ]] || json=${json//\"\\\"file://$2\\\"\"/'\"\"'}; fi\n" +
     "  shift 2\n" +
@@ -579,9 +583,9 @@ Item {
     var command = ["bash", "-c",
       "dir=\"$1\" keep=\"$2\" name=\"$3\" json=\"$4\" imgs=\"$5\"\n" +
       "shift 5\n" +
-      "mkdir -p \"$dir\" \"$imgs\" || exit 0\n" +
+      "mkdir -p \"$dir\" \"$imgs\" || exit 1\n" +
       copyImagesScript +
-      "printf '%s\\n' \"$json\" > \"$dir/$name\" || exit 0\n" +
+      "printf '%s\\n' \"$json\" > \"$dir/$name\" || exit 1\n" +
       (dir === historyDir ? trimScript : ""), "--",
       dir,
       String(historyLimit),
@@ -698,7 +702,9 @@ Item {
   function archivePopupFileFor(row) {
     enqueueFileJob(["bash", "-c",
       "dir=\"$1\" keep=\"$2\" imgs=\"$5\"\n" +
-      "mkdir -p \"$dir\" && mv -f \"$4/$3\" \"$dir/$3\" 2>/dev/null || exit 0\n" +
+      // no file: the entry was cleared or removed, or its image is still being grabbed
+      "[[ -e $4/$3 ]] || exit 0\n" +
+      "mkdir -p \"$dir\" && mv -f \"$4/$3\" \"$dir/$3\" || exit 1\n" +
       trimScript, "--",
       historyDir,
       String(historyLimit),

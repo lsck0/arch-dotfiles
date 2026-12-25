@@ -121,12 +121,14 @@ module.exports = class QuickshellVoiceStatus {
     if (!this._fs) return;
     const text = JSON.stringify(payload);
     if (text === this._lastPayload) return;
-    this._lastPayload = text;
     try {
       const tmp = this._statePath + ".tmp";
       this._fs.writeFileSync(tmp, text);
       this._fs.renameSync(tmp, this._statePath);
-    } catch (e) {}
+      this._lastPayload = text;
+    } catch (e) {
+      console.error("[QuickshellVoiceStatus] state write failed", e);
+    }
   }
 
   _runCommand(cmd) {
@@ -193,7 +195,9 @@ module.exports = class QuickshellVoiceStatus {
   _pollStreamerTools() {
     try {
       this._reportStreamerTools(this._streamerToolsRunning());
-    } catch (e) {}
+    } catch (e) {
+      console.error("[QuickshellVoiceStatus] process scan failed", e);
+    }
   }
 
   _pollCommands() {

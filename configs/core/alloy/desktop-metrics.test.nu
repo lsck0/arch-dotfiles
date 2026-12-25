@@ -24,7 +24,8 @@ def crash-cases []: nothing -> nothing {
     let entries = [
         (do $dump /usr/bin/firefox "/usr/bin/firefox" $"($app)/app-firefox.scope")
         (do $dump /usr/bin/magick "magick w.ppm -trim +repage w.png" $"($app)/app-com.anthropic.Claude-175706.scope")
-        (do $dump /usr/bin/zsh "/usr/bin/zsh -c source /home/luca/.claude/shell-snapshots/snapshot-zsh-1.sh" $"($app)/app-graphical.slice/app-Hyprland-ghostty-1.scope")
+        (do $dump /usr/bin/zsh "/usr/bin/zsh -c source /home/luca/.claude/shell-snapshots/snapshot-zsh-1.sh"
+            $"($app)/app-graphical.slice/app-Hyprland-ghostty-1.scope")
         (do $dump /usr/bin/convert "convert /tmp/claude-1000/x/a.png b.png" $"($app)/app-ghostty.scope")
         (do $dump /home/luca/projects/nyangine/build "./build run test" $"($app)/run-p1.scope")
         (do $dump /usr/bin/clang-tidy "clang-tidy ./src/main.c" $"($app)/run-p3198359-i11561959.scope")

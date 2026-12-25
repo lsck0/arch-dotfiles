@@ -41,7 +41,7 @@ def main []: nothing -> nothing {
     let servers = glob (xdg data pgedge-postgres-mcp * pgedge-postgres-mcp)
         | sort-by {|p| $p | path dirname | path basename | split row . | each { into int } }
 
-    if ($servers | is-empty) { print -e "postgres-mcp: no server installed, run dot apply"; exit 1 }
+    if ($servers | is-empty) { print --stderr "postgres-mcp: no server installed, run dot apply"; exit 1 }
 
     exec ($servers | last) -config /dev/null
 }

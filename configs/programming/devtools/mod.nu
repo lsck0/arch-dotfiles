@@ -59,7 +59,8 @@ def bat-theme [roles: record]: nothing -> string {
     }
 
     let rules = $BAT_SCOPES | each {|r|
-        $"<dict><key>scope</key><string>($r.scope)</string><key>settings</key><dict>(tm-dict {foreground: ($roles | get $r.role)})(if $r.role == comment { '<key>fontStyle</key><string>italic</string>' } else { '' })</dict></dict>"
+        let style = {foreground: ($roles | get $r.role)} | merge (if $r.role == comment { {fontStyle: italic} } else { {} })
+        $"<dict><key>scope</key><string>($r.scope)</string><key>settings</key><dict>(tm-dict $style)</dict></dict>"
     } | str join "\n"
 
     [

@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Scenario plans and refusals, the network and teardown they plan, a dry run writing nothing, and vm-verify by logs.
-use vm.nu [vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command vm-processes vm-plan-lines vm-pool-target vm-pools-owned vm-pools-stale]
+use vm.nu [
+    vm-scenario-plan vm-snapshot-edits vm-verify vm-homelab vm-network vm-network-command
+    vm-processes vm-plan-lines vm-pool-target vm-pools-owned vm-pools-stale
+]
 use ../../platforms/homelab.nu [HOMELAB]
 use state.nu [xdg]
 use invariants.nu [invariants-load]
@@ -51,17 +54,20 @@ def verify-cases []: nothing -> nothing {
     let home_vm = (vm-scenario-plan home null null).0
     let home_pc = (vm-scenario-plan home luca-pc null).0
     let home_laptop = (vm-scenario-plan home luca-notebook null).0
-    let unresolvable = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-unresolvable (a name new since the last weekly build arrives with the next one)"]}
-    let no_tor_failures = {"FAILURES.install": ["not on the mirror: lsck0-vm-test-no-tor (a name new since the last weekly build arrives with the next one)"]}
+    let new_name = "(a name new since the last weekly build arrives with the next one)"
+    let unresolvable = {"FAILURES.install": [$"not on the mirror: lsck0-vm-test-unresolvable ($new_name)"]}
+    let no_tor_failures = {"FAILURES.install": [$"not on the mirror: lsck0-vm-test-no-tor ($new_name)"]}
 
     let cases = [
         [name run facts failures stage errors problems];
         [finished $off_home $away {} $STAGES_OK 0 0]
         [stopped $off_home $stopped $stopped_failures $STAGES_STOPPED 2 0]
         [stopped-unwanted $off_home ($stopped | merge {mirror_reachable: yes}) {} $STAGES_STOPPED 0 1]
-        [stopped-wanted ($off_home | merge {stages: {install: stopped}}) ($stopped | merge {mirror_reachable: yes}) $stopped_failures $STAGES_STOPPED 2 0]
+        [stopped-wanted ($off_home | merge {stages: {install: stopped}}) ($stopped | merge {mirror_reachable: yes})
+            $stopped_failures $STAGES_STOPPED 2 0]
         [not-stopped-wanted ($off_home | merge {stages: {install: stopped}}) $away {} $STAGES_OK 0 1]
-        [stopped-still-armed $off_home ($stopped | merge {stage_armed: yes, sudo_passwordless: yes, keyfile_present: yes, luks_keyslots: 2}) $stopped_failures $STAGES_STOPPED 2 4]
+        [stopped-still-armed $off_home ($stopped | merge {stage_armed: yes, sudo_passwordless: yes, keyfile_present: yes, luks_keyslots: 2})
+            $stopped_failures $STAGES_STOPPED 2 4]
         [stopped-unmarked $off_home ($stopped | merge {chain_stopped: no}) $stopped_failures $STAGES_STOPPED 2 8]
         [stopped-no-banner $off_home ($stopped | merge {issue_escape: no}) $stopped_failures $STAGES_STOPPED 2 2]
         [offline $off_home {home_network: no, mirror_reachable: no, issue_escape: no} {} $STAGES_OK 0 1]
@@ -75,7 +81,8 @@ def verify-cases []: nothing -> nothing {
         [no-config $off_home $away {} "install: ok\n" 0 1]
         [pkg-fail $pkg_fail $planted $unresolvable $STAGES_PLANTED 1 0]
         [pkg-fail-not-planted $pkg_fail ($planted | merge {planted_dropped: no}) {} "install: ok\nconfig: ok\n" 0 2]
-        [pkg-fail-other-failure $pkg_fail $planted {"FAILURES.install": ($unresolvable."FAILURES.install" | append "base/sshd: unit sshd.service failed")} $STAGES_PLANTED 1 2]
+        [pkg-fail-other-failure $pkg_fail $planted
+            {"FAILURES.install": ($unresolvable."FAILURES.install" | append "base/sshd: unit sshd.service failed")} $STAGES_PLANTED 1 2]
         [pkg-fail-config-failed $pkg_fail $planted $unresolvable "install: failed, see install.log\nconfig: failed, see config.log\n" 1 1]
         [no-tor $no_tor ($planted | merge {tor_installed: no}) $no_tor_failures $STAGES_PLANTED 1 0]
         [no-tor-installed $no_tor ($planted | merge {tor_installed: yes}) $no_tor_failures $STAGES_PLANTED 1 1]
@@ -227,7 +234,8 @@ def main [] {
     }
 
     let planted = (vm-scenario-plan "pkg-fail,no-tor" null null).0
-    if $planted.stages != {install: failed} or ($planted.failures_allowed | length) != 3 { fail $"pkg-fail,no-tor: ($planted | select stages failures_allowed | to nuon)" }
+    assert equal $planted.stages {install: failed} $"pkg-fail,no-tor: stages ($planted.stages | to nuon)"
+    assert equal ($planted.failures_allowed | length) 3 $"pkg-fail,no-tor: allows ($planted.failures_allowed | to nuon)"
     assert equal (vm-scenario-plan home null null).0.stages {} "home expects stages other than ok"
 
     let read = {|p| let f = $REPO | path join $p; if ($f | path exists) { open --raw $f } else { null } }

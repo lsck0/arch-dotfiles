@@ -131,7 +131,9 @@ def channels-255 []: list<float> -> list<int> {
 }
 
 export def rgb-to-hex [--prefix: string = ""]: list<float> -> string {
-    $prefix + ($in | channels-255 | each { format number | get upperhex | str substring 2.. | fill --alignment right --character "0" --width 2 } | str join)
+    $prefix + ($in | channels-255 | each {
+        format number | get upperhex | str substring 2.. | fill --alignment right --character "0" --width 2
+    } | str join)
 }
 
 export def rgb-to-hsv []: list<float> -> list<float> {
@@ -140,7 +142,16 @@ export def rgb-to-hsv []: list<float> -> list<float> {
     let b = $in.2
     let hi = max2 (max2 $r $g) $b
     let d = $hi - (min2 (min2 $r $g) $b)
-    let h = if (cmp $d 0) == 0 { 0.0 } else if (cmp $hi $r) == 0 { (($g - $b) / $d) mod 6 } else if (cmp $hi $g) == 0 { ($b - $r) / $d + 2 } else { ($r - $g) / $d + 4 }
+
+    let h = if (cmp $d 0) == 0 {
+        0.0
+    } else if (cmp $hi $r) == 0 {
+        (($g - $b) / $d) mod 6
+    } else if (cmp $hi $g) == 0 {
+        ($b - $r) / $d + 2
+    } else {
+        ($r - $g) / $d + 4
+    }
 
     [($h / 6) (if (cmp $hi 0) == 0 { 0.0 } else { $d / $hi }) $hi]
 }
@@ -332,7 +343,9 @@ export def semantic-clear []: list<float> -> bool {
 export def accent2-fallback [urgent: list<float>, --apart: float = $URGENT_APART_MIN_DEG]: list<float> -> list<float> {
     let accent = $in
     let from = ($accent | rgb-to-hsv).0 * 360 + 180
-    let turns = 0..((180 / $ACCENT2_FALLBACK_STEP_DEG) | into int) | each {|i| [-1 1] | each {|sign| $from + $sign * $i * $ACCENT2_FALLBACK_STEP_DEG } } | flatten
+    let turns = 0..((180 / $ACCENT2_FALLBACK_STEP_DEG) | into int) | each {|i|
+        [-1 1] | each {|sign| $from + $sign * $i * $ACCENT2_FALLBACK_STEP_DEG }
+    } | flatten
     let clear = $turns | each {|deg| hsv-apply $accent {|h, s, v| [($deg mod 360 / 360) $s $v] } }
         | where {|c| (cmp (hue-apart $urgent $c) $apart) >= 0 and ($c | semantic-clear) } | get --optional 0
 
@@ -360,7 +373,11 @@ export def accent2-from [
     let pool = [$p.c2 $p.c3 $p.c5 $p.c6] | each { vivify $saturation $value }
         | where {|c| (cmp (hue-apart $p.c1 $c) $URGENT_APART_MIN_DEG) >= 0 and ($c | semantic-clear) }
 
-    if ($pool | is-empty) { $accent | accent2-fallback $p.c1 | readable-on $bg --ratio $ACCENT2_RATIO } else { accent2-pick $pool $accent $bg $ACCENT2_RATIO }
+    if ($pool | is-empty) {
+        $accent | accent2-fallback $p.c1 | readable-on $bg --ratio $ACCENT2_RATIO
+    } else {
+        accent2-pick $pool $accent $bg $ACCENT2_RATIO
+    }
 }
 
 # The contrast every palette keeps on its background, a theme by `themes.test.nu`, a derived one by `condition-derived`.

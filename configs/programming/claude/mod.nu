@@ -25,7 +25,8 @@ export const options = {
     remote_control: {
         type: bool
         default: false
-        doc: "Every session registers with the remote-control relay at start. It needs Claude's feature flags, so on, DO_NOT_TRACK is lifted for claude and usage telemetry is sent; off, telemetry is off"
+        doc: ("Every session registers with the remote-control relay at start. It needs Claude's feature flags, so on, "
+            + "DO_NOT_TRACK is lifted for claude and usage telemetry is sent; off, telemetry is off")
         label: "Remote control"
     }
 }
@@ -107,12 +108,14 @@ export def link [cfg: record] {
     let backup = backup-dir
     let restore = (secret-is-plaintext ($backup | path join credentials.json)) and not ($creds | path exists)
 
+    let machine_import = if (home .claude MACHINE.md | path exists) { "@MACHINE.md\n\n" } else { "" }
+
     [
         # the wrapper that drops the session's DO_NOT_TRACK, only where remote control wants the feature flags
         (if $cfg.remote_control { shell-aliases claude })
         # MACHINE.md's import only while programming/agent-rules has written it: off, its group dropped or a login
         # without the secrets capability leaves no dangling import
-        (file-text (home .claude CLAUDE.md) ([(if (home .claude MACHINE.md | path exists) { "@MACHINE.md\n\n" }) (open --raw config/CLAUDE.md)] | str join))
+        (file-text (home .claude CLAUDE.md) $"($machine_import)(open --raw config/CLAUDE.md)")
         (files-into (home .claude) config/RTK.md config/keybindings.json)
         (look-files | each {|f| file-copy ($LOOK_MOD | path join $f) (look-dir | path join $f) })
         (json-merge $settings [
@@ -170,7 +173,7 @@ export def theme [cfg: record, wallpaper: string] {
     [
         # the ansi themes paint panels in a text slot, mid-grey on some palettes: both take Claude's own rgb theme
         (json-merge (home .claude settings.json) [(json-set [theme] (if $p.light == "1" { "light" } else { "dark" }))])
-        # what the look mod reads at each session start: wal's own background, foreground and sixteen colours
+        # what the look mod paints from, at session start and on each rewrite: wal's own background, foreground and sixteen colours
         (file-text (look-dir | path join palette.json) $"(open $wal | select special colors | to json --indent 2)\n" --generated)
     ]
 }

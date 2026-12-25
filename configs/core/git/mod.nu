@@ -2,7 +2,11 @@ use module.nu *
 use ../wallust/scripts/editor.nu [editor-roles]
 use ../wallust/scripts/palette.nu [palette-rgb]
 
-export const meta = {deps: [core/cli core/tmux core/wallust], packages: {pacman: [git git-delta git-lfs]}, inputs: [/usr/bin/mergiraf /usr/bin/jj /usr/bin/gh]}
+export const meta = {
+    deps: [core/cli core/tmux core/wallust]
+    packages: {pacman: [git git-delta git-lfs]}
+    inputs: [/usr/bin/mergiraf /usr/bin/jj /usr/bin/gh]
+}
 
 export const options = {
     default_branch: {

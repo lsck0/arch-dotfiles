@@ -107,7 +107,8 @@ def stage-plan-check [] {
     assert equal $pa.sources $want_a $"stage plan: sources ($pa.sources | to nuon), wants ($want_a | to nuon)"
     assert equal ($pb.sources | get from) [/media/b/iso/repo.bundle] $"stage plan: a url is staged or the bundle missed: ($pb.sources | to nuon)"
     # checkout-bundle looks where staging put it
-    assert equal (answers-source-staged ($pb.copy | path dirname) repo.bundle) ($pb.sources.0.to) "stage plan: checkout looks elsewhere than staging puts"
+    let staged = answers-source-staged ($pb.copy | path dirname) repo.bundle
+    assert equal $staged $pb.sources.0.to "stage plan: checkout looks elsewhere than staging puts"
     let none = answers-stage-plan (picked lsck0.nuon "{disk: /dev/vda}") /run/lsck0 /media/a
     assert equal $none.sources [] $"stage plan: sources without a source ($none.sources | to nuon)"
 }

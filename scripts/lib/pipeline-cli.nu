@@ -15,7 +15,10 @@ use state.nu [admin ADMIN_GROUP]
 use platform.nu [PLATFORM_TARGET platform-target platform-load]
 use options.nu [option-target-parse option-value-parse]
 use set.nu [options-list option-target-check option-write option-apply platform-list platform-write platform-apply]
-use run.nu [plan-print theme-plan log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared pending-read managed-drift]
+use run.nu [
+    plan-print theme-plan log-tee-pipeline apply-finish apply-run user-locked install-run link-run user-packages-undeclared
+    pending-read managed-drift
+]
 
 # the job message tags of dot plan's package reports: the other layer's and the planned layer's
 const PLAN_OTHER_TAG = 1
@@ -59,7 +62,9 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
                 | update after {|row| if $json { $row.after } else { after-short $row.after $groups } | str join " " }
             } else {
                 $ctx.modules | each {|m|
-                    {id: $m.id, kind: (if ($m.native | is-empty) { "packages" } else { "native" }), verbs: ($m.verbs | str join " "), enabled: $m.cfg.enable, packages: ($m.meta.packages.pacman | length)}
+                    let kind = if ($m.native | is-empty) { "packages" } else { "native" }
+                    let packages = $m.meta.packages.pacman | length
+                    {id: $m.id, kind: $kind, verbs: ($m.verbs | str join " "), enabled: $m.cfg.enable, packages: $packages}
                 }
             }
 
@@ -77,7 +82,8 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         let other = if $system { "user" } else { "system" }
 
         job spawn {
-            try { {report: (packages-report (pipeline-load $REPO $other --found $found))} } catch {|e| {error: $e.msg} } | job send 0 --tag $PLAN_OTHER_TAG
+            try { {report: (packages-report (pipeline-load $REPO $other --found $found))} } catch {|e| {error: $e.msg} }
+            | job send 0 --tag $PLAN_OTHER_TAG
         } | ignore
 
         let planned_ctx = pipeline-load $REPO $layer --found $found
@@ -106,7 +112,8 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
         let extra = do $report (if $system { $PLAN_OWN_TAG } else { $PLAN_OTHER_TAG })
 
         if ($extra.remove | is-not-empty) {
-            print $"installed, declared by no module \(($extra.remove | length)\): ($extra.remove | str join ' ')\n  dot apply --packages removes them after a yes"
+            print $"installed, declared by no module \(($extra.remove | length)\): ($extra.remove | str join ' ')"
+            print "  dot apply --packages removes them after a yes"
         }
 
         let user = do $report (if $system { $PLAN_OTHER_TAG } else { $PLAN_OWN_TAG })
@@ -120,10 +127,14 @@ def "main plan" [...mods: string, --system, --force, --order, --modules, --json]
 
         for kind in [flatpak nix] {
             let diff = $undeclared | get $kind
-            if ($diff.dropped | is-not-empty) { print $"($kind), declared by no module any more: ($diff.dropped | str join ' ')\n  dot apply --packages removes them after a yes" }
+            if ($diff.dropped | is-not-empty) {
+                print $"($kind), declared by no module any more: ($diff.dropped | str join ' ')"
+                print "  dot apply --packages removes them after a yes"
+            }
 
             if ($diff.by_hand | is-not-empty) {
-                print $"($kind), installed by hand, declared by no module \(($diff.by_hand | length)\): ($diff.by_hand | str join ' ')\n  dot apply --packages removes them after a yes, ($kind)_keep in the platform spares them"
+                print $"($kind), installed by hand, declared by no module \(($diff.by_hand | length)\): ($diff.by_hand | str join ' ')"
+                print $"  dot apply --packages removes them after a yes, ($kind)_keep in the platform spares them"
             }
         }
 
@@ -202,7 +213,12 @@ def "main status" [--brief, --json]: nothing -> nothing {
 
         if $json {
             let checks = doctor-checks
-            print ($head | merge {drift: ($drift | where not pending | reject pending), pending_apply: ($drift | where pending | reject pending), checks: $checks} | to json)
+            let split = {
+                drift: ($drift | where not pending | reject pending)
+                pending_apply: ($drift | where pending | reject pending), checks: $checks
+            }
+
+            print ($head | merge $split | to json)
             return ($checks | any { $in.level == "FAIL" })
         }
 
@@ -211,7 +227,9 @@ def "main status" [--brief, --json]: nothing -> nothing {
         if ($head.migrations_pending | is-not-empty) { print $"migrations pending: ($head.migrations_pending | str join ' ')" }
         if ($head.system_pending | is-not-empty) { print $"system part pending: ($head.system_pending | str join ' '); dot apply runs it" }
         $drift | where pending | each { print $"pending apply: ($in.target) \(($in.module), ($in.drift)\); dot apply puts it back" } | ignore
-        $drift | where not pending | each { print $"changed since its apply: ($in.target) \(($in.module), ($in.drift)\); dot module adopt or apply --force" } | ignore
+        $drift | where not pending | each {
+            print $"changed since its apply: ($in.target) \(($in.module), ($in.drift)\); dot module adopt or apply --force"
+        } | ignore
         print ""
         doctor-run
     }

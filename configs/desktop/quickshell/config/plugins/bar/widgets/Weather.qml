@@ -174,7 +174,8 @@ BarWidget {
   }
 
   // ticks each minute, and at the next warning's end so it drops on time
-  readonly property real alertsNextEndMs: alertsFetched.reduce((m, a) => a.expiresAtMs !== null && a.expiresAtMs > alertsNowMs ? Math.min(m, a.expiresAtMs) : m, Infinity)
+  readonly property real alertsNextEndMs: Math.min(...alertsFetched.map(a => a.expiresAtMs)
+    .filter(endMs => endMs !== null && endMs > alertsNowMs), Infinity)
 
   Timer {
     interval: Math.max(1000, Math.min(root.alertsTickMs, root.alertsNextEndMs - root.alertsNowMs))
@@ -379,7 +380,8 @@ BarWidget {
                   var bits = []
                   const startsAtMs = alertItem.modelData.startsAtMs
                   const expiresAtMs = alertItem.modelData.expiresAtMs
-                  if (startsAtMs !== null && startsAtMs > root.alertsNowMs) bits.push("starts in " + Util.span((startsAtMs - root.alertsNowMs) / 60000))
+                  if (startsAtMs !== null && startsAtMs > root.alertsNowMs)
+                    bits.push("starts in " + Util.span((startsAtMs - root.alertsNowMs) / 60000))
                   if (expiresAtMs !== null) bits.push("ends in " + Util.span((expiresAtMs - root.alertsNowMs) / 60000))
                   bits.push(alertItem.modelData.scope === "here" ? "your area" : "your region")
                   if (alertItem.modelData.certainty) bits.push(String(alertItem.modelData.certainty).toLowerCase())
@@ -518,7 +520,12 @@ BarWidget {
           height: Style.space(64)
 
           AxisLabel { id: tempMaxLabel; anchors.top: parent.top; x: hourlyChart.axisWidth - implicitWidth; text: root.degrees(root.hourlyTempMax) }
-          AxisLabel { id: tempMinLabel; anchors.bottom: parent.bottom; x: hourlyChart.axisWidth - implicitWidth; text: root.degrees(root.hourlyTempMin) }
+          AxisLabel {
+            id: tempMinLabel
+            anchors.bottom: parent.bottom
+            x: hourlyChart.axisWidth - implicitWidth
+            text: root.degrees(root.hourlyTempMin)
+          }
           AxisLabel { id: rainMaxLabel; anchors.top: parent.top; anchors.right: parent.right; text: "100%" }
           AxisLabel { id: rainMinLabel; anchors.bottom: parent.bottom; anchors.right: parent.right; text: "0%" }
 
@@ -595,7 +602,7 @@ BarWidget {
       }
 
       PanelSeparator { visible: root.forecast.length > 0 }
-      PanelSectionHeader { visible: root.forecast.length > 0; text: "3-DAY FORECAST" }
+      PanelSectionHeader { visible: root.forecast.length > 0; text: "3-day forecast" }
 
       Row {
         width: parent.width

@@ -71,7 +71,8 @@ def timezone-coords []: nothing -> any {
             | where ($it.zones | split row "," | any { $in == $zone }) | get coord.0?
     } | compact | get 0?
 
-    let parts = $coord | default "" | parse --regex '^(?<lat>[+-]\d{2})(?<lat_min>\d{2})(?<lat_sec>\d{2})?(?<lon>[+-]\d{3})(?<lon_min>\d{2})(?<lon_sec>\d{2})?$' | get 0?
+    let parts = $coord | default "" | parse --regex ('^(?<lat>[+-]\d{2})(?<lat_min>\d{2})(?<lat_sec>\d{2})?'
+        + '(?<lon>[+-]\d{3})(?<lon_min>\d{2})(?<lon_sec>\d{2})?$') | get 0?
     if $parts == null { return null }
 
     let degrees = {|deg, min, sec|

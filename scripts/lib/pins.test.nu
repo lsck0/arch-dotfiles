@@ -18,11 +18,13 @@ const SKIPPED = ["**/configs/secrets/**" "**/node_modules/**" "**/*.test.nu"]
 const FLOATING = [
     [rule pattern unless why];
     [npx '\bnpx\b' '' "npx resolves the package's dependencies at run time: mcp-npm on a committed package-lock.json"]
-    [python '(?:^|[^\w-])uvx\b|\b(?:uv tool|uv pip|pip) install\b' '--exclude-newer|--constraints|--no-index' "python dependencies with no cutoff date, constraints file or local index"]
+    [python '(?:^|[^\w-])uvx\b|\b(?:uv tool|uv pip|pip) install\b' '--exclude-newer|--constraints|--no-index'
+        "python dependencies with no cutoff date, constraints file or local index"]
     [npm '\bnpm (?:install|i)\b' '' "npm install resolves dependencies as it runs: npm ci on a committed lock"]
     [cargo '\bcargo install\b' '--locked' "cargo install without --locked resolves dependencies as it runs"]
     [go '\bgo install\b' '' "go install fetches whatever the version query names today: an own pkgbuild at a commit"]
-    [rustup '\brustup (?:-{1,2}[\w-]+ )*(?:update|default stable|toolchain install (?:stable|beta|nightly))\b' '' "a rustup channel is whatever is current that day"]
+    [rustup '\brustup (?:-{1,2}[\w-]+ )*(?:update|default stable|toolchain install (?:stable|beta|nightly))\b' ''
+        "a rustup channel is whatever is current that day"]
     [clone '\bgit clone\b' '' "a clone lands on the default branch: fetch-git at a commit"]
     [latest 'downloads/latest/|releases/latest\b|@latest\b' '' "a url or version that names the latest release"]
     [extension '--install-extension\b|clients2\.google\.com/service/update2' '' "a store extension at its current version"]
@@ -134,8 +136,10 @@ def cases-check [] {
         ["a flag line is no comment" $"--hash=sha256:($commit)" [[n date]; [1 null]]]
         ["date above" $"# v1.0.3, 2026-09-11; bump with constraints.txt\nconst COMMIT = \"($commit)\"" [[n date]; [2 "2026-09-11"]]]
         ["no date" $"const COMMIT = \"($commit)\"" [[n date]; [1 null]]]
-        ["a run shares the date above it" $"# 2026-10-28\n    commit: ($commit)\n    sha256: ($commit)($commit | str substring 0..<24)" [[n date]; [2 "2026-10-28"]]]
-        ["rows with their own" $"[a ($commit)] # 2026-01-01\n[b ($commit)] # 2026-02-02\n[c ($commit)]" [[n date]; [1 "2026-01-01"] [2 "2026-02-02"] [3 null]]]
+        ["a run shares the date above it" $"# 2026-10-28\n    commit: ($commit)\n    sha256: ($commit)($commit | str substring 0..<24)"
+            [[n date]; [2 "2026-10-28"]]]
+        ["rows with their own" $"[a ($commit)] # 2026-01-01\n[b ($commit)] # 2026-02-02\n[c ($commit)]"
+            [[n date]; [1 "2026-01-01"] [2 "2026-02-02"] [3 null]]]
         ["a blank line ends the reach" $"# 2026-10-28\n\nconst COMMIT = \"($commit)\"" [[n date]; [3 null]]]
         ["zeros are no pin" $"const INITIAL = \"('' | fill --character 0 --width 64)\"" []]
     ]
@@ -165,7 +169,9 @@ def main [] {
         $"($f.file):($f.n): ($FLOATING | where rule == $f.rule | get 0.why)"
     }
 
-    let locks = $files | where lock | each {|l| {file: $l.file, n: 1, date: ($l.text | parse --regex $UPLOAD_TIME | get date | sort | last 1 | get --optional 0)} }
+    let locks = $files | where lock | each {|l|
+        {file: $l.file, n: 1, date: ($l.text | parse --regex $UPLOAD_TIME | get date | sort | last 1 | get --optional 0)}
+    }
     let pins = ($sources | each {|s| pins-find $s.text | insert file $s.file } | flatten) ++ $locks
     let today = date now
 
@@ -182,6 +188,7 @@ def main [] {
     }
 
     if ($failures | is-not-empty) {
-        error make {msg: $"pins.test: a third-party source with no pin \(pin it, or list it in the package skill and in EXCEPTIONS\):\n($failures | str join "\n")"}
+        error make {msg: ("pins.test: a third-party source with no pin (pin it, or list it in the package skill and in "
+            + $"EXCEPTIONS\):\n($failures | str join "\n")")}
     }
 }

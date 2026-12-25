@@ -31,7 +31,8 @@ export def art-accent-pick [file: path]: nothing -> string {
     let coder = image-coder $file
     if $coder == "" { return "" }
 
-    let histogram = ^magick $"($coder):($file)[0]" -alpha off -sample $"($SAMPLE_PX)x($SAMPLE_PX)!" +dither -colors $COLOR_COUNT -depth 8 -format "%c" histogram:info:- | complete
+    let histogram = (^magick $"($coder):($file)[0]" -alpha off -sample $"($SAMPLE_PX)x($SAMPLE_PX)!" +dither
+        -colors $COLOR_COUNT -depth 8 -format "%c" histogram:info:- | complete)
     if $histogram.exit_code != 0 { return "" }
 
     let colors = $histogram.stdout | lines | parse --regex $HISTOGRAM_LINE

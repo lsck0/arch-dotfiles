@@ -12,7 +12,9 @@
         {ssid: "home", psk: "passphrase"}
     ]
 
-    unattended: false                 # true: no summary and no erase confirmation, missing keys take their defaults, required ones must be set here or in the environment
+    # true: no summary and no erase confirmation; a missing key takes its default, a required one must be set here or in
+    # the environment
+    unattended: false
 
     # a server or custom platform also takes (defaults shown):
     # hostname: "archlinux"            # letters, digits and dashes; a server defaults to "server"
@@ -20,7 +22,7 @@
     # timezone: "Europe/Berlin"
     # locale: "en_US.UTF-8"
     # ssh_key: ""                      # one ssh public key line; empty leaves just the console
-    # secure_boot: "microsoft"         # "own", "microsoft" or "off"
+    # secure_boot: "microsoft"         # "own", "microsoft" or "off"; defaults to "off" when the firmware is not in Setup Mode
     # root_password: "ask"             # empty keeps root locked
     # user_password: "ask"             # login and sudo; empty reuses the disk password
 

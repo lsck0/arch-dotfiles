@@ -109,5 +109,3 @@ END
     # Built by GTK 4, shared with GTK 2/3
     rm "$pkgdir/usr/bin/gtk-update-icon-cache"
 }
-
-# vim:set sw=2 sts=-1 et:

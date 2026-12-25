@@ -3,7 +3,7 @@
       <table class="w--full pb--0.5" style="border-collapse:collapse;">
         <tr>
           <td class="title lg:title--large" style="letter-spacing:1.5px;">CLAUDE CODE</td>
-          <td class="title title--small lg:title--large text--right"><b>{{ sub }}</b> {{ tier }}{% if active > 0 %} ● {{ active }}{% endif %}</td>
+          <td class="title title--small lg:title--large text--right"><b>{{ sub }}</b> {{ tier }}{% if active > 0 %} &#9679; {{ active }}{% endif %}</td>
         </tr>
         <tr>
           <td colspan="2" class="description lg:description--large text--right">Updated {{ updated }}</td>
@@ -29,7 +29,7 @@
             <b>Today {% if trend == "up" %}&#8599;{% elsif trend == "down" %}&#8600;{% endif %}</b>
           </p>
           <span class="value value--small lg:value--large"><b>{{ t_total }}</b></span>
-          <div class="title title--small lg:title--large mt--0.5">~{{ t_cost }} · {{ t_sessions }}s · {{ t_messages }}m</div>
+          <div class="title title--small lg:title--large mt--0.5">~{{ t_cost }} &middot; {{ t_sessions }}s &middot; {{ t_messages }}m</div>
         </div>
         <div class="px--3" style="width:34%; border-left:1px solid #ddd;">
           {% if m1_name != "" %}
@@ -65,7 +65,7 @@
             <b>Week</b>
           </p>
           <span class="value value--xsmall lg:value--base"><b>{{ w_tokens }}</b></span>
-          <div class="title title--small lg:title--large">~{{ w_cost }} · {{ w_sessions }}s</div>
+          <div class="title title--small lg:title--large">~{{ w_cost }} &middot; {{ w_sessions }}s</div>
           <div class="mt--0.5">
             <span class="title title--small lg:title--large" style="letter-spacing:2px;">{{ spark }}</span>
           </div>

@@ -19,7 +19,9 @@ const LAB = {
         external: {subnet: "10.8.0.0/24", router: "10.8.0.1", ingress: null}
     }
     wireguard: {subnet: "10.7.0.0/24"}
-    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share", syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor", syncthingFolders: [{id: pc-documents, device: pc, label: "pc documents", path: devices/pc/documents}]}
+    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share",
+        syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor",
+        syncthingFolders: [{id: pc-documents, device: pc, label: "pc documents", path: devices/pc/documents}]}
     mirror: {
         arch: "http://10.9.0.5:8090/archlinux/$repo/os/$arch"
         lsck0: "https://mirror.lab.test/$arch"
@@ -40,7 +42,9 @@ const WANT = {
     hypervisor: "192.0.2.2"
     subnets: ["10.7.0.0/24" "10.8.0.0/24" "10.9.0.0/24"]
     ssh_hosts: ["10.7.0.*" "10.8.0.*" "10.9.0.*" "192.0.2.1" "192.0.2.2"]
-    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share", tokens: null, syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor", syncthing_folders: [{id: pc-documents, device: pc, path: devices/pc/documents}]}
+    nas: {ip: "10.9.0.5", smb: "//10.9.0.5/share", tokens: null,
+        syncthing: "tcp://10.9.0.5:22000", vendor: "bulk/vendor",
+        syncthing_folders: [{id: pc-documents, device: pc, path: devices/pc/documents}]}
     mirror: {
         arch: "http://10.9.0.5:8090/archlinux/$repo/os/$arch"
         lsck0: "https://mirror.lab.test/$arch"

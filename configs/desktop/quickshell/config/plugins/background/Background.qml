@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
-import QtQuick.Effects
 import qs.Commons
 import qs.Ui
 
@@ -119,8 +118,10 @@ Item {
   IpcHandler {
     target: "background"
 
-    function set(path: string): void {
+    function set(path: string): string {
+      if (!path.trim()) return "no path"
       root.setBackground(path)
+      return "ok"
     }
   }
 
@@ -226,12 +227,7 @@ Item {
           visible: root.incomingBackground !== "" && incomingFrame.status === Image.Ready && (root.revealProgress >= 1 || panel.maskReady)
           layer.enabled: root.revealing
           layer.smooth: true
-          layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: revealMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1
-          }
+          layer.effect: FadeMask { maskSource: revealMask }
 
           Wallpaper {
             id: incomingFrame

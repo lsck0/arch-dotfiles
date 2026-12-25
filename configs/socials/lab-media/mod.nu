@@ -59,7 +59,8 @@ def feishin-theme [stylesheet: string]: nothing -> any {
         }
         app: {
             overlay-header: $"linear-gradient\(transparent 0%, ($c.main | hex-alpha 85) 100%\), var\(--theme-background-noise\)"
-            overlay-subheader: $"linear-gradient\(180deg, ($c.main | hex-alpha 5) 0%, var\(--theme-colors-background\) 100%\), var\(--theme-background-noise\)"
+            overlay-subheader: ($"linear-gradient\(180deg, ($c.main | hex-alpha 5) 0%,"
+                + " var(--theme-colors-background) 100%), var(--theme-background-noise)")
             scrollbar-handle-background: ($c.misc | hex-alpha 40)
             scrollbar-handle-hover-background: ($c.misc | hex-alpha 70)
             scrollbar-handle-active-background: ($c.misc | hex-alpha 90)

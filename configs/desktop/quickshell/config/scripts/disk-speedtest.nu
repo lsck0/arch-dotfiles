@@ -52,7 +52,9 @@ def phase-run [phase: string, chunk: path, files: list<path>, stat: path] {
     if (jobs-stop $workers) < $PARALLEL { json-fail $"Disk ($phase) test failed before finishing" }
     if $samples > 1 {
         let seconds = ($end_time - $baseline.time) / 1sec
-        let rate = if $seconds <= 0 or $before < $baseline.sectors { 0.0 } else { ($before - $baseline.sectors) * $SECTOR_BYTES / $BYTES_PER_MB / $seconds }
+        let rate = if $seconds <= 0 or $before < $baseline.sectors { 0.0 } else {
+            ($before - $baseline.sectors) * $SECTOR_BYTES / $BYTES_PER_MB / $seconds
+        }
         json-emit {$phase: ($rate | math round --precision 1)}
     }
 }

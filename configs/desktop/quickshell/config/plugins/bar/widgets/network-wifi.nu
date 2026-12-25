@@ -64,7 +64,8 @@ def main [] {}
 
 def "main scan" [--rescan] {
     if $rescan {
-        ^nmcli dev wifi rescan | complete
+        # refused while the last scan is recent, whose results the list then shows
+        ^nmcli dev wifi rescan | complete | ignore
         sleep $RESCAN_SETTLE
     }
 
@@ -100,7 +101,10 @@ def --wrapped "main connect" [...words] {
 
     let secrets_wifi = dotfiles-repo | path join configs secrets keys wifi
     let saved = if $typed == "" and ($secrets_wifi | path exists) and (secret-is-plaintext $secrets_wifi) and (profile-uuid $ssid) == null {
-        try { open --raw $secrets_wifi | decode utf-8 | lines | parse "{ssid}\t{password}" | where ssid == $ssid and password != "" | get password.0? } catch { null }
+        try {
+            open --raw $secrets_wifi | decode utf-8 | lines | parse "{ssid}\t{password}"
+                | where ssid == $ssid and password != "" | get password.0?
+        } catch { null }
     }
     let password = $saved | default $typed
 

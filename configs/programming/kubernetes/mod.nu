@@ -11,7 +11,7 @@ const MCP_BIN = "kubernetes-mcp-server"
 # k9s watches its skins dir and repaints an open session when the skin K9S_SKIN names changes
 const K9S_SKIN = "wallust"
 
-# "default" keeps the terminal's own background, which kitty already takes from the palette
+# "default" keeps the terminal's own background, which already comes from the palette
 def k9s-skin []: nothing -> any {
     let p = palette-rgb "k9s skin"
     if $p == null { return null }

@@ -38,9 +38,11 @@ def crash-cases [dir: path]: nothing -> nothing {
     assert equal ($got | get level) [note] $"crash: ($got | to nuon)"
     assert ($got.0.text | str contains "dot sync crashed in run 20261113T000849-q7jb and has not gone through since: first line;") $got.0.text
     # another command's crash rides along under others: both are reported
-    {run: "20261113T010000-aaaa", command: apply, error: "boom", others: [{run: "20261113T000849-q7jb", command: sync, error: "first line"}]} | to json | save --force $file
+    let earlier = {run: "20261113T000849-q7jb", command: sync, error: "first line"}
+    {run: "20261113T010000-aaaa", command: apply, error: "boom", others: [$earlier]} | to json | save --force $file
     let both = crash-reports [$file] | get text
-    assert (($both | length) == 2 and ($both | any { str contains "dot apply crashed" }) and ($both | any { str contains "dot sync crashed" })) $"crash: ($both | to nuon)"
+    assert equal ($both | length) 2 $"crash: ($both | to nuon)"
+    for command in [apply sync] { assert ($both | any { str contains $"dot ($command) crashed" }) $"crash: ($both | to nuon)" }
 }
 
 def packages-cases []: nothing -> nothing {
@@ -63,7 +65,8 @@ def packages-cases []: nothing -> nothing {
     }
 
     let mixed = packages-reports [htop new-tool] (awaited-names [$after] $built)
-    assert (($mixed.0.text | str contains htop) and not ($mixed.0.text | str contains new-tool)) $"packages: the todo names an awaited package: ($mixed.0.text)"
+    assert ($mixed.0.text | str contains htop) $"packages: the todo lacks the missing name: ($mixed.0.text)"
+    assert not ($mixed.0.text | str contains new-tool) $"packages: the todo names an awaited package: ($mixed.0.text)"
     assert ($mixed.1.text | str contains new-tool) $"packages: the note lacks the awaited name: ($mixed.1.text)"
 }
 
@@ -130,7 +133,8 @@ def pending-cases []: nothing -> nothing {
     assert not ($blocked.text | any { str contains "untrusted_policy" }) $"pending dot blocked names the policy: ($blocked | to nuon)"
     let filtered = pending-reports [$"desktop/obsidian: ($PORTMASTER_PENDING)" $"desktop/plasma: ($PORTMASTER_PENDING)"]
     assert equal ($filtered | get level) [note note note] $"pending portmaster: ($filtered | to nuon)"
-    assert ($filtered | last | get text | str contains "sudo systemctl stop portmaster.service && dot apply") $"pending portmaster, no way through: ($filtered | to nuon)"
+    let way = $filtered | last | get text
+    assert ($way | str contains "sudo systemctl stop portmaster.service && dot apply") $"pending portmaster, no way through: ($way)"
 }
 
 def main []: nothing -> nothing {

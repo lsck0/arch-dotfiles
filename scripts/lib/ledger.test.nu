@@ -68,6 +68,10 @@ for u in "$@"; do echo enabled; done
         assert equal $got.owned [bar.timer foo.service hook-x.service] $"ledger-units: owned ($got.owned | to nuon)"
         assert equal $got.dropped [] $"ledger-units: dropped ($got.dropped | to nuon)"
         assert equal (ledger-get unit) ["user bar.timer" "user foo.service" "user hook-x.service"] "ledger-units: ledger written"
+
+        "#!/bin/sh\necho 'Failed to connect to user scope bus' >&2\nexit 1\n" | save --force ($dir | path join bin systemctl)
+        assert equal (ledger-units $repo $modules user) {owned: $got.owned, dropped: [], by_hand: []} "ledger-units without a bus"
+        assert equal (ledger-get unit | length) 3 "ledger-units without a bus: the ledger lost units"
     }
 
     rm --recursive --force $dir

@@ -4,7 +4,10 @@ use ../../../platforms/homelab.nu [HOMELAB]
 # its system verb pins the host keys from keys/ssh-host/<host>/
 export const meta = {
     packages: {pacman: [knockd openbsd-netcat openssh]}
-    secrets: ["ssh-host/{host}/ssh_host_ed25519_key" "ssh-host/{host}/ssh_host_mldsa44_ed25519_key" "ssh-host/{host}/ssh_host_ecdsa_key" "ssh-host/{host}/ssh_host_rsa_key"]
+    secrets: [
+        "ssh-host/{host}/ssh_host_ed25519_key" "ssh-host/{host}/ssh_host_mldsa44_ed25519_key"
+        "ssh-host/{host}/ssh_host_ecdsa_key" "ssh-host/{host}/ssh_host_rsa_key"
+    ]
     native_only: [system]
     # wake-pc renders the initramfs unlock port from there
     inputs: [configs/base/boot/remote-unlock/services/tinysshd.conf]
@@ -40,13 +43,14 @@ export const options = {
         type: list<string>
         default: $HOMELAB.ssh_hosts
         doc: ("ssh patterns of the homelab's guests, router and hypervisor: root, accept-new host keys from "
-            + "known_hosts.homelab (homelab profiles only); default the lab's zones, router and hypervisor")
+            + "known_hosts.homelab (an owner's login on a homelab machine only); default the lab's zones, router and hypervisor")
         label: "Homelab ssh hosts"
     }
     wake_router: {
         type: string?
         default: $HOMELAB.router
-        doc: "The always-on homelab router whose `wol-pc` wakes the desktop (wake-pc, homelab profiles only)"
+        doc: ("The always-on homelab router whose `wol-pc` wakes the desktop (wake-pc, an owner's login on a homelab "
+            + "machine only)")
     }
     wake_router_tunnel: {
         type: string?

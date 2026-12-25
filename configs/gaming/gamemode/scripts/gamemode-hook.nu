@@ -23,6 +23,12 @@ def manager [user: bool]: nothing -> list<string> {
     if $user { [--user --no-ask-password] } else { [--no-ask-password] }
 }
 
+# Starts or stops one unit. A refusal is only logged: the hook's later steps still have to run.
+def unit-switch [verb: string, unit: string, flags: list<string>]: nothing -> nothing {
+    let run = do { ^systemctl ...$flags $verb $unit } | complete
+    if $run.exit_code != 0 { print --stderr $"gamemode-hook: ($verb) ($unit) failed: ($run.stderr | str trim)" }
+}
+
 # Stops the units, idle sockets included, and records the active ones in mark.
 def units-stop [mark: path, units: list<string>, --user]: nothing -> nothing {
     let active = $units | where {|u| succeeds systemctl ...(manager $user) is-active -q $u }
@@ -30,7 +36,7 @@ def units-stop [mark: path, units: list<string>, --user]: nothing -> nothing {
     mkdir ($mark | path dirname)
     $active | str join "\n" | save --force $mark
     # one unit per call: for several, systemctl asks EnqueueUnitJobMany, which systemd's bus policy denies a user
-    for u in $units { succeeds systemctl ...(manager $user) stop $u | ignore }
+    for u in $units { unit-switch stop $u (manager $user) }
 }
 
 # The units units-stop recorded, consuming the mark; none when socket was disabled mid-game, so it stays down.
@@ -44,7 +50,7 @@ def units-recorded [mark: path, socket: string, --user]: nothing -> list<string>
 # Socket activation only; the next request brings the service back on demand.
 def socket-restore [mark: path, socket: string, --user]: nothing -> nothing {
     if (units-recorded $mark $socket --user=$user | is-not-empty) {
-        succeeds systemctl ...(manager $user) start $socket | ignore
+        unit-switch start $socket (manager $user)
     }
 }
 
@@ -54,7 +60,7 @@ def main []: nothing -> nothing {
 }
 
 def "main start" []: nothing -> nothing {
-    if (succeeds systemctl --user is-enabled -q $TRMNL_TIMER) { succeeds systemctl --user stop $TRMNL_TIMER | ignore }
+    if (succeeds systemctl --user is-enabled -q $TRMNL_TIMER) { unit-switch stop $TRMNL_TIMER (manager true) }
     # an idle socket's next request would load the weights onto the gpu mid-game
     units-stop (mark vllm) [$VLLM_SOCKET $VLLM_PROXY]
     units-stop (mark ollama) [$OLLAMA_SOCKET $OLLAMA]
@@ -69,11 +75,11 @@ def "main start" []: nothing -> nothing {
 }
 
 def "main end" []: nothing -> nothing {
-    if (succeeds systemctl --user is-enabled -q $TRMNL_TIMER) { succeeds systemctl --user start $TRMNL_TIMER | ignore }
+    if (succeeds systemctl --user is-enabled -q $TRMNL_TIMER) { unit-switch start $TRMNL_TIMER (manager true) }
     socket-restore (mark ollama) $OLLAMA_SOCKET
     socket-restore (mark comfyui) $COMFYUI_SOCKET --user
     # --no-block: the proxy's start waits minutes for the model, gamemoded kills a hook after 10s
-    for u in (units-recorded (mark vllm) $VLLM_SOCKET) { succeeds systemctl --no-ask-password --no-block start $u | ignore }
+    for u in (units-recorded (mark vllm) $VLLM_SOCKET) { unit-switch start $u [--no-ask-password --no-block] }
     # split lock last: a denied pkexec must not skip the restores above
     if (admin) and (split-lock-detect) and not (succeeds pkexec $SPLIT_LOCK_MITIGATE on) {
         print --stderr "gamemode-hook: pkexec refused, split lock mitigation stays off until a reboot"

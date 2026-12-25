@@ -12,7 +12,13 @@ def trust-file []: nothing -> path { xdg state herdr create-allowed }
 # Runs argv once the pane shows a prompt: herdr pane run drops keystrokes typed before direnv/devenv is ready.
 def pane-run [pane: string, ...argv: string]: nothing -> nothing {
     let ready = do { ^herdr pane wait-output --regex $PROMPT --timeout $PROMPT_TIMEOUT_MS $pane } | complete
-    if $ready.exit_code == 0 { ^herdr pane run $pane ...$argv | ignore }
+
+    if $ready.exit_code != 0 {
+        print --stderr $"herdr-open: no prompt in pane ($pane), not started: ($argv | str join ' ')"
+        return
+    }
+
+    ^herdr pane run $pane ...$argv | ignore
 }
 
 def create-line [create: path]: nothing -> string { $"(open --raw $create | hash sha256)  ($create)" }

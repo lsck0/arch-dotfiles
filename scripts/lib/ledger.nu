@@ -3,9 +3,12 @@
 use log.nu *
 use state.nu [dir-create state-dir save-atomic recorded-outputs]
 use preserve.nu [tty-confirm]
-use converge.nu [unit-states]
+use converge.nu [unit-states UNREADABLE]
 
-export const PACKAGES_DENY = '^(base|base-devel|linux.*|.*-firmware|.*-ucode|binutils|sbctl|cryptsetup|btrfs-progs|mkinitcpio|systemd.*|networkmanager|sudo|pacman|git|gnupg|yay|nix|nushell|libfido2|openssh|age|age-plugin-yubikey|git-crypt|pcsclite|zsh)$'
+export const PACKAGES_DENY = [
+    '^(base|base-devel|linux.*|.*-firmware|.*-ucode|binutils|sbctl|cryptsetup|btrfs-progs|mkinitcpio|systemd.*'
+    '|networkmanager|sudo|pacman|git|gnupg|yay|nix|nushell|libfido2|openssh|age|age-plugin-yubikey|git-crypt|pcsclite|zsh)$'
+] | str join
 const UNIT_NAME = '[A-Za-z0-9][A-Za-z0-9:_.-]*(@[A-Za-z0-9:_.-]*)?\.(service|socket|timer|path|mount|automount|target)'
 # ledger kind: a declared name [lsck0] lacked, as "<name> <when this machine first asked for it>"
 export const LEDGER_AWAITED = "awaited"
@@ -51,12 +54,25 @@ export def ledger-diff [owned: list<string>, declared: list<string>, installed: 
 }
 
 # Removes recorded, undeclared names of kind after a yes; --offer-by-hand also asks for by-hand ones, even with yes.
-export def ledger-remove [kind: string, declared: list<string>, installed: list<string>, keep: list<string>, yes: bool, remove: closure, --offer-by-hand, --incomplete]: nothing -> nothing {
+export def ledger-remove [
+    kind: string
+    declared: list<string>
+    installed: list<string>
+    keep: list<string>
+    yes: bool
+    remove: closure
+    --offer-by-hand
+    --incomplete
+]: nothing -> nothing {
     # an incomplete run removes nothing but still records what it installed, so undeclaring it later counts as dropped
     if $incomplete { ledger-set $kind (ledger-get $kind | append ($declared | where $it in $installed)); return }
 
     let diff = ledger-diff (ledger-get $kind) $declared $installed $keep
-    let dropped = if ($diff.dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($kind) ($diff.dropped | str join ' ')?")) { $diff.dropped } else { [] }
+    let dropped = if ($diff.dropped | is-not-empty) and ($yes or (tty-confirm $"ledger: remove ($kind) ($diff.dropped | str join ' ')?")) {
+        $diff.dropped
+    } else {
+        []
+    }
 
     let by_hand = if ($diff.by_hand | is-empty) { [] } else if not $offer_by_hand {
         log-info $"($kind) installed by hand, not managed: ($diff.by_hand | str join ' ')"
@@ -67,7 +83,14 @@ export def ledger-remove [kind: string, declared: list<string>, installed: list<
     }
 
     let removing = $dropped ++ $by_hand
-    let removed = ($removing | is-not-empty) and (try { do $remove $removing; true } catch {|e| fail $"ledger: removing ($kind) ($removing | str join ' '): ($e.msg)"; false })
+
+    let removed = ($removing | is-not-empty) and (try {
+        do $remove $removing
+        true
+    } catch {|e|
+        fail $"ledger: removing ($kind) ($removing | str join ' '): ($e.msg)"
+        false
+    })
 
     ledger-set $kind ($declared | where $it in $installed | append ($diff.dropped | where {|n| not $removed or $n not-in $removing }))
 }
@@ -82,8 +105,10 @@ export def ledger-units [repo: path, modules: table, scope: string]: nothing -> 
     let names = $declared | append $owned_before | uniq | sort
     let states = unit-states $scope $names
 
-    if ($states | length) != ($names | length) {
-        error make {msg: $"systemctl --($scope) is-enabled answered ($states | length) of ($names | length) units"}
+    # no answer is not "not enabled": the ledger would forget every unit it owns
+    if $UNREADABLE in $states {
+        log-warn $"ledger: systemctl --($scope) is-enabled gave no state, the units stay as recorded"
+        return {owned: $owned_before, dropped: [], by_hand: []}
     }
 
     let enabled = $names | zip $states | where $it.1 == "enabled" | each { $in.0 }

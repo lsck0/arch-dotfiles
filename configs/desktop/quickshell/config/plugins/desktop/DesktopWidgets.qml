@@ -236,7 +236,9 @@ Item {
 
             Rectangle {
               height: parent.height
-              width: parent.width * (TimerState.pomoTotalSeconds > 0 ? Math.max(0, Math.min(1, 1 - TimerState.pomoRemainingSeconds / TimerState.pomoTotalSeconds)) : 0)
+              width: parent.width * (TimerState.pomoTotalSeconds > 0
+                ? Math.max(0, Math.min(1, 1 - TimerState.pomoRemainingSeconds / TimerState.pomoTotalSeconds))
+                : 0)
               color: TimerState.pomo.phase === "work" ? Colors.accent : Colors.ok
             }
           }

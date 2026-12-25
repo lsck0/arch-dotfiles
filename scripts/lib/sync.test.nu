@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Root runs what a pull brings, so a head or secrets revision moves only onto one a pinned key's generation signed.
-use sync.nu [secrets-stray secrets-changed secrets-staged-clear secrets-push secrets-catch-up sync-pull generation-commit generation-publish tree-stage]
+use sync.nu [
+    secrets-stray secrets-changed secrets-staged-clear secrets-push secrets-catch-up
+    sync-pull generation-commit generation-publish tree-stage
+]
 use std/assert
 
 const KEY_FILE = "signing.pub.asc"
@@ -406,7 +409,12 @@ def main []: nothing -> nothing {
         let profile = $work | path join profile.nuon
         "{capabilities: [secrets]}\n" | save $profile
 
-        with-env ({PROFILE_FILE: $profile, GNUPGHOME: $gnupg, GIT_CONFIG_GLOBAL: /dev/null, GIT_CONFIG_SYSTEM: /dev/null, DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_LOG: ERROR} | merge $identity) {
+        let env_test = {
+            PROFILE_FILE: $profile, GNUPGHOME: $gnupg, GIT_CONFIG_GLOBAL: /dev/null, GIT_CONFIG_SYSTEM: /dev/null
+            DOT_RUN_FILE: "", FAILURES_FILE: "", DOT_LOG: ERROR
+        } | merge $identity
+
+        with-env $env_test {
             let checked = try {
                 backup-cases $work
                 let owner = key-create owner

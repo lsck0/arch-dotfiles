@@ -205,7 +205,9 @@ export def prefetch [...restore: string]: nothing -> nothing {
 
     if ($missing | is-not-empty) {
         let names = $missing | each { $'($in.kind)/($in.name)' } | str join ' '
-        error make {msg: $"($missing | length) tools are not installed after the restore \(:checkhealth nvim-treesitter\): ($names)(mason-errors ($missing | where kind == mason | get name))"}
+        let reasons = mason-errors ($missing | where kind == mason | get name)
+        let summary = $"($missing | length) tools are not installed after the restore \(:checkhealth nvim-treesitter\)"
+        error make {msg: $"($summary): ($names)($reasons)"}
     }
 }
 

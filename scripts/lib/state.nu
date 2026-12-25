@@ -172,7 +172,7 @@ export def files-under [dir: path, --every-kind]: nothing -> list<path> {
     ^find $dir -mindepth 1 ...$kind -print0 | split row (char nul) | where $it != ""
 }
 
-# mkdir -p for the engine, never nu's builtin: nu 0.117's mkdir and cp read the umask by setting it to 0 and back
+# mkdir -p for the engine, never nu's builtin: nu's mkdir and cp read the umask by setting it to 0 and back
 # (uucore before 0.13), so two job threads racing there leave the process and every child it starts at umask 0.
 export def dir-create [...dirs: path]: nothing -> nothing {
     let missing = $dirs | where { (path-kind $in) != dir }

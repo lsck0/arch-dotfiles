@@ -71,9 +71,12 @@ def main [] {
         [oldest-dropped {wallpapers: [/w/a /w/b /w/c /w/d]} /w/e $DERIVED {wallpapers: [/w/e /w/a /w/b /w/c]}]
     ]
 
+    let histogram = ("       627: (11.0786,17.3222,23.2836) #0000FF srgb(4.3%,6.8%,9.1%)\n"
+        + "        13: (126,172,197.5) #FF0000 srgb(49%,67%,77%)\n")
+
     let pictures = [
         [name text colours];
-        [two-colours "       627: (11.0786,17.3222,23.2836) #0000FF srgb(4.3%,6.8%,9.1%)\n        13: (126,172,197.5) #FF0000 srgb(49%,67%,77%)\n" [{rgb: [0.0 0.0 1.0], count: 627} {rgb: [1.0 0.0 0.0], count: 13}]]
+        [two-colours $histogram [{rgb: [0.0 0.0 1.0], count: 627} {rgb: [1.0 0.0 0.0], count: 13}]]
         [with-alpha "  4096: (0,255,0,255) #00FF00FF srgba(0,255,0,1)\n" [{rgb: [0.0 1.0 0.0], count: 4096}]]
         [no-histogram "magick: no decode delegate for this image format\n" []]
         [empty "" []]

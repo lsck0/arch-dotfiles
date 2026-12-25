@@ -16,8 +16,10 @@ export const PLATFORM_FACTS = {
     homelab: {type: bool, default: false, label: "Homelab", doc: "On the homelab: its DNS, mirror and services"}
     wireguard: {type: "string?", default: null, label: "WireGuard", doc: "The tunnel config in configs/secrets/keys, as wireguard/<name>.conf"}
     secure_boot_own_keys: {type: bool, default: false, label: "Own secure boot keys", doc: "Signs the boot chain with its own enrolled keys"}
-    lsck0_snapshot: {type: "string?", default: null, pattern: '^\d{4}-\d{2}-\d{2}$', label: "lsck0 snapshot", doc: "Pins [lsck0] to a dated snapshot, YYYY-MM-DD"}
-    offload: {type: "string?", default: null, choices: [target client], label: "Offload role", doc: "Runs offloaded jobs (target) or sends them (client)"}
+    lsck0_snapshot: {type: "string?", default: null, pattern: '^\d{4}-\d{2}-\d{2}$',
+        label: "lsck0 snapshot", doc: "Pins [lsck0] to a dated snapshot, YYYY-MM-DD"}
+    offload: {type: "string?", default: null, choices: [target client],
+        label: "Offload role", doc: "Runs offloaded jobs (target) or sends them (client)"}
 }
 
 # Every key of a platform file but facts, typed like module options. hostname names the platform and stays fixed.
@@ -25,11 +27,16 @@ const PLATFORM_KEYS = {
     hostname: {type: string, default: null, label: "Hostname", doc: "Set at install, /etc/hostname when unset", fixed: true}
     label: {type: "string?", default: null, label: "Label", doc: "The installer's menu entry", apply: live}
     form_factor: {type: "string?", default: null, choices: $FORM_FACTORS, label: "Form factor", doc: "Probed when unset", apply: apply}
-    groups: {type: "list<string>", default: [], nonempty: true, label: "Groups", doc: "Groups or group/module; unset means all, never secrets", apply: apply}
-    extra_packages: {type: "list<string>", default: [], label: "Extra packages", doc: "pacman packages beside the modules'", group: packages, apply: packages}
-    packages_keep: {type: "list<string>", default: [], label: "Keep pacman", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
-    flatpak_keep: {type: "list<string>", default: [], label: "Keep flatpak", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
-    nix_keep: {type: "list<string>", default: [], label: "Keep nix", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
+    groups: {type: "list<string>", default: [], nonempty: true,
+        label: "Groups", doc: "Groups or group/module; unset means all, never secrets", apply: apply}
+    extra_packages: {type: "list<string>", default: [],
+        label: "Extra packages", doc: "pacman packages beside the modules'", group: packages, apply: packages}
+    packages_keep: {type: "list<string>", default: [],
+        label: "Keep pacman", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
+    flatpak_keep: {type: "list<string>", default: [],
+        label: "Keep flatpak", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
+    nix_keep: {type: "list<string>", default: [],
+        label: "Keep nix", doc: "Installed by hand, never removed as undeclared", group: packages, apply: packages}
 }
 const PLATFORM_FACTS_KEY = "facts"
 const PLATFORM_FACTS_GROUP = "facts"
@@ -63,7 +70,8 @@ export def platform-file [repo: path]: nothing -> any {
 
     if $found == null and $named != null {
         let known = platform-files $repo | each { path parse | get stem } | str join ', '
-        error make {msg: $"($PLATFORM_NAME_FILE) names '($name)', but there is no ($named) \(platforms: ($known)\); fix it with: echo <platform> | sudo tee ($PLATFORM_NAME_FILE)"}
+        error make {msg: ($"($PLATFORM_NAME_FILE) names '($name)', but there is no ($named) \(platforms: ($known)\); "
+            + $"fix it with: echo <platform> | sudo tee ($PLATFORM_NAME_FILE)")}
     }
 
     $found
@@ -175,7 +183,9 @@ export def platform-load [repo: path]: nothing -> record {
         | default --empty { platform-probe-form-factor }
 
     let source = if ($env.FORM_FACTOR? | is-not-empty) { "FORM_FACTOR" } else { $file | default "platform" }
-    if $form_factor not-in $FORM_FACTORS { error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"} }
+    if $form_factor not-in $FORM_FACTORS {
+        error make {msg: $"($source): form_factor '($form_factor)' is not one of ($FORM_FACTORS | str join ', ')"}
+    }
     let facts = $raw | get --optional $PLATFORM_FACTS_KEY | default {}
     let options_file = if $file != null { options-file-beside $file }
 

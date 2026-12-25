@@ -16,7 +16,8 @@ export const options = {
         type: int
         # a working day: the lock and suspend hook (desktop/hyprland's quickshell-lock-launch.nu) empties it sooner
         default: 28800
-        doc: "Seconds gpg-agent caches a passphrase after use before re-asking, gpg-agent.conf(5) default-cache-ttl; a screen lock or suspend empties the cache"
+        doc: ("Seconds gpg-agent caches a passphrase after use before re-asking, gpg-agent.conf(5) default-cache-ttl; "
+            + "a screen lock or suspend empties the cache")
         label: "Passphrase cache (s)"
         min: 0
         scope: user

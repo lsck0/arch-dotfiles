@@ -14,7 +14,8 @@ export def ini-apply [values: record, missing_only: bool]: string -> string {
         let end = $lines | enumerate | skip $begin | where ($it.item | str trim) =~ '^\[.*\]$' | get --optional 0.index | default ($lines | length)
 
         $s.keys | items {|key, value| {key: $key, value: ($value | into string)} } | reduce --fold {lines: $lines, end: $end} {|kv, acc|
-            let at = $acc.lines | enumerate | skip $begin | first ($acc.end - $begin) | where {|l| ($l.item | split row "=" | first | str trim) == $kv.key and ($l.item | str contains "=") } | get --optional 0.index
+            let at = $acc.lines | enumerate | skip $begin | first ($acc.end - $begin)
+                | where {|l| ($l.item | split row "=" | first | str trim) == $kv.key and ($l.item | str contains "=") } | get --optional 0.index
 
             if $at == null {
                 {lines: ($acc.lines | insert $acc.end $"($kv.key)=($kv.value)"), end: ($acc.end + 1)}
@@ -33,6 +34,14 @@ export def ini-rows [text: string]: nothing -> table<section: string, key: any, 
     $text | lines | reduce --fold {section: "", rows: []} {|line, acc|
         let section = $line | str trim | parse --regex '^\[(?<s>.*)\]$' | get --optional 0.s | default $acc.section
         let kv = if ($line =~ '^\s*[#;\[]') { null } else { $line | parse --regex '^(?<key>[^=]+?)=(?<value>.*)$' | get --optional 0 }
-        {section: $section, rows: ($acc.rows | append {section: $section, key: ($kv.key? | if $in == null { null } else { str trim }), value: ($kv.value? | if $in == null { null } else { str trim }), line: $line})}
+
+        let entry = {
+            section: $section
+            key: ($kv.key? | if $in == null { null } else { str trim })
+            value: ($kv.value? | if $in == null { null } else { str trim })
+            line: $line
+        }
+
+        {section: $section, rows: ($acc.rows | append $entry)}
     } | get rows
 }

@@ -6,8 +6,14 @@ use mod.nu [luks-unlisted unlock-plan]
 
 const PART = "nvme0n1p2"
 const BASE = "tpm2-measure-pcr=yes,tries=0"
-const TPM2 = '{"type":"systemd-tpm2","keyslots":["0"],"tpm2-blob":"AAAA","tpm2-pcrs":[7,15],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00","tpm2-pin":@PIN@}'
-const FIDO2 = '{"type":"systemd-fido2","keyslots":["0"],"fido2-credential":"AAAA","fido2-salt":"AAAA","fido2-rp":"io.systemd.cryptsetup","fido2-clientPin-required":false,"fido2-up-required":true,"fido2-uv-required":false}'
+const TPM2 = (
+    '{"type":"systemd-tpm2","keyslots":["0"],"tpm2-blob":"AAAA","tpm2-pcrs":[7,15],"tpm2-pcr-bank":"sha256",'
+    + '"tpm2-primary-alg":"ecc","tpm2-policy-hash":"00","tpm2-pin":@PIN@}'
+)
+const FIDO2 = (
+    '{"type":"systemd-fido2","keyslots":["0"],"fido2-credential":"AAAA","fido2-salt":"AAAA","fido2-rp":"io.systemd.cryptsetup",'
+    + '"fido2-clientPin-required":false,"fido2-up-required":true,"fido2-uv-required":false}'
+)
 const NOTE_FIDO = "no yubikey enrolled"
 const NOTE_TPM2 = "no TPM2 seal enrolled"
 const NOTE_PINLESS = "TPM2 seal without a pin"
@@ -16,10 +22,10 @@ const NOTE_HEADER = "back up the header"
 # The image's tokens, exactly these, as root-unlock reads them from the json metadata.
 def dump [image: path, tokens: list<string>]: nothing -> list<record> {
     for id in (^cryptsetup luksDump --dump-json-metadata $image | from json | get tokens | columns) {
-        ^cryptsetup token remove --token-id $id $image | complete | ignore
+        ^cryptsetup token remove --token-id $id $image
     }
 
-    for t in $tokens { $t | ^cryptsetup token import $image | complete | ignore }
+    for t in $tokens { $t | ^cryptsetup token import $image }
 
     ^cryptsetup luksDump --dump-json-metadata $image | from json | get tokens | values
 }
@@ -32,7 +38,8 @@ def main [] {
     let image = $dir | path join root.img
     ^truncate -s 20M $image
 
-    "pw" | ^cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - $image | complete | ignore
+    "pw" | (^cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file -
+        $image)
 
     let pin = $TPM2 | str replace "@PIN@" "true"
     let pinless = $TPM2 | str replace "@PIN@" "false"

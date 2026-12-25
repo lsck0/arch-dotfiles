@@ -59,6 +59,8 @@ local DOTFILES_PRETTIER_SKIP = {
     "^configs/creating/obs/config/profiles/",
     "^configs/desktop/plasma/config/kwinoutputconfig%.json$",
 }
+-- scripts/lib/gate.nu's template check: a file with @KEY@ placeholders is not yet the format its extension names
+local TEMPLATE_PLACEHOLDER = "@[%a_]+@"
 -- lazy writes it one entry per line and rewrites it on every update
 local FORMAT_SKIP_NAMES = { ["lazy-lock.json"] = true }
 -- latexindent takes seconds on a long chapter: formatted after the write, so a save never waits or times out
@@ -81,6 +83,10 @@ local function project_config_find(names, dir)
     return vim.fs.find(names, { path = dir, upward = true })[1]
 end
 
+local function is_template(bufnr)
+    return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n"):find(TEMPLATE_PLACEHOLDER) ~= nil
+end
+
 local function dotfiles_gate_formats(bufnr, name)
     local root = vim.uv.fs_realpath(require("lib.dotfiles"))
     local path = root and vim.fs.relpath(root, vim.uv.fs_realpath(name) or name)
@@ -92,8 +98,7 @@ local function dotfiles_gate_formats(bufnr, name)
             return false
         end
     end
-    -- the gate's template check: a file with @KEY@ placeholders keeps its layout
-    return not table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n"):find("@[%a_]+@")
+    return not is_template(bufnr)
 end
 
 return {
@@ -531,10 +536,10 @@ return {
             formatters.ruff_organize_imports = { prepend_args = ruff }
             -- fmt rewraps lines past 120 and never joins short ones, so lists, tables and hand-broken lines survive
             formatters.fmt_text = { command = "fmt", args = { "--split-only", "--width=120", "--goal=120" } }
-            -- a @NAME@ template is not toml yet: taplo refuses it on every save, so it is skipped as the gate does
+            -- taplo refuses a template on every save
             formatters.taplo = {
                 condition = function(_, ctx)
-                    return not table.concat(vim.api.nvim_buf_get_lines(ctx.buf, 0, -1, false), "\n"):find("@[A-Z_]+@")
+                    return not is_template(ctx.buf)
                 end,
             }
             -- scalafmt refuses to run without a config naming its version

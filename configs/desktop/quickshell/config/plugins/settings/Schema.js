@@ -282,7 +282,8 @@ function matchScore(needle, list, level) {
 // an enum's values, as stored and as shown
 function valueWords(option) {
   if (option.type !== "enum") return []
-  return (option.choices || []).map(function (c) { return String(c) }).concat((option.choices || []).map(function (c) { return choiceLabel(option, c) }))
+  var choices = option.choices || []
+  return choices.map(function (c) { return String(c) }).concat(choices.map(function (c) { return choiceLabel(option, c) }))
 }
 
 function optionScore(needle, module, option, level) {
@@ -436,10 +437,13 @@ function sections(modules, toggles, query, status, machine, found) {
   add(togglesId, togglesLabel, togglesJoined(found.open, needle ? found.toggles : toggleEntries(toggles, "")).filter(entry).length, "")
   var order = modulesOrdered(modules)
   var appearance = appearancePairs(modules, order).filter(function (p) { return !needle || found.modules[p[0]][p[1]] >= 0 })
-  add(appearanceId, appearanceLabel, appearance.length, "", appearance.map(function (p) { return optionId(modules[p[0]], modules[p[0]].options[p[1]]) }))
+  add(appearanceId, appearanceLabel, appearance.length, "",
+    appearance.map(function (p) { return optionId(modules[p[0]], modules[p[0]].options[p[1]]) }))
   if (status) add(systemId, systemLabel, (needle ? found.system : systemEntries(status, "")).filter(entry).length, "")
   var count = function (i) {
-    return (modules[i].options || []).filter(function (option, o) { return !appearanceOption(option) && (!needle || found.modules[i][o] >= 0) }).length
+    return (modules[i].options || []).filter(function (option, o) {
+      return !appearanceOption(option) && (!needle || found.modules[i][o] >= 0)
+    }).length
   }
   var folds = {}
   order.forEach(function (i) {
@@ -622,9 +626,9 @@ function systemEntries(status, needle, level) {
   // dot status's own order: failing, then pending work, then notes, then passing
   var rank = function (c) { return c.level === "FAIL" ? 0 : c.level === "todo" ? 1 : c.level === "ok" ? 3 : 2 }
   checks.sort(function (a, b) { return rank(a) - rank(b) })
-  var groups = [["actions", actions], ["edited since apply", drift],
-    ["status", [{ kind: "check", id: systemId + ".generation", level: "info", name: "generation", text: String(status.generation || "").replace(/^Generation:\s*/, "") }]
-      .concat(pending, checks)]]
+  var generation = { kind: "check", id: systemId + ".generation", level: "info", name: "generation",
+    text: String(status.generation || "").replace(/^Generation:\s*/, "") }
+  var groups = [["actions", actions], ["edited since apply", drift], ["status", [generation].concat(pending, checks)]]
   for (let g = 0; g < groups.length; g++) {
     let found = groups[g][1].filter(scored)
     if (found.length === 0) continue

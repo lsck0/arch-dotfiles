@@ -18,17 +18,19 @@ const STUBS = {
     lpstat: '
 def --wrapped main [...args] {
     let queues = open --raw ($env.STUB_STATE | path join queues) | lines | where $it != "" | split column " " name uri
-    let default = $env.STUB_STATE | path join default
+    let file = $env.STUB_STATE | path join default
+    let default = if ($file | path exists) { open --raw $file | str trim } else { "" }
     match $args.0 {
         "-v" => { $queues | each {|q| print $"device for ($q.name): ($q.uri)" } | ignore }
-        "-d" => { if ($default | path exists) and (open --raw $default | str trim | is-not-empty) { print $"system default destination: (open --raw $default | str trim)" } else { print "no system default destination" } }
+        "-d" => { print (if $default != "" { $"system default destination: ($default)" } else { "no system default destination" }) }
     }
 }'
     # answers the uuid in hosts ("<uri> <uuid>" lines) for a host that is up, fails like an unresolvable name otherwise
     ipptool: '
 def --wrapped main [...args] {
     let uri = $args | where $it =~ "://" | first
-    let host = open --raw ($env.STUB_STATE | path join hosts) | lines | where $it != "" | split column " " uri uuid | where uri == $uri | get --optional 0
+    let hosts = open --raw ($env.STUB_STATE | path join hosts) | lines | where $it != "" | split column " " uri uuid
+    let host = $hosts | where uri == $uri | get --optional 0
     if $host == null { print --stderr "ipptool: Unable to connect - Name or service not known"; exit 1 }
     print $"        printer-uuid \(uri\) = urn:uuid:($host.uuid)"
 }'
@@ -45,7 +47,8 @@ def --wrapped main [...args] {
         let uri = if "everywhere" in $args { "ipp://EXAMPLE0A0B0C.local:631/ipp/print" } else { $args | get ($v + 1) }
         let name = $args | get ($p + 1)
         let queues = $env.STUB_STATE | path join queues
-        open --raw $queues | lines | where $it != "" and not ($it | str starts-with $"($name) ") | append $"($name) ($uri)" | collect | to text | save --force $queues
+        let others = open --raw $queues | lines | where $it != "" and not ($it | str starts-with $"($name) ")
+        $others | append $"($name) ($uri)" | to text | save --force $queues
     }
 }'
 }
@@ -107,6 +110,11 @@ def main [] {
         "PDF\n" | save --force ($work | path join default)
         do $ok "run with a default"
         assert equal (do $file default) "PDF" "a set default was replaced"
+
+        # cupsd down: a failed discovery is not "no printers found"
+        $"#!/bin/sh\necho 'lpinfo: Bad file descriptor' >&2\nexit 1\n" | save --force ($work | path join bin lpinfo)
+        let run = sync-run $work
+        assert ($run.exit_code != 0 and ($run.stderr | str contains "Bad file descriptor")) $"a failed lpinfo passed: ($run)"
     } catch {|e|
         rm --recursive --permanent $work
         print --stderr $e.msg

@@ -21,7 +21,8 @@ export const options = {
     search_url: {
         type: string?
         default: null
-        doc: $"Every browser's default search engine, ($SEARCH_QUERY) is the query; unset, the homelab's searxng on a homelab machine, else duckduckgo"
+        doc: ($"Every browser's default search engine, ($SEARCH_QUERY) is the query; unset, the homelab's searxng on a "
+            + "homelab machine, else duckduckgo")
         label: "Search engine URL"
         group: apps
         # an http(s) url with a host and the query; a browser names the engine after the host
@@ -206,7 +207,7 @@ def places-retired [text: string, marks: list<record>]: nothing -> string {
 # The live places file (kio rewrites it on every change) with the marks in their order and titles, so an apply writes
 # only when one is gone, out of place or renamed. A mark kio holds keeps its own xml (kio adds an id) under the mark's
 # title; other bookmarks stay where they are, but a device backup mark no longer among the marks goes.
-def places-xbel [file: path, marks: list<record>]: nothing -> string {
+export def places-xbel [file: path, marks: list<record>]: nothing -> string {
     let live = if ($file | path exists) { places-retired (open --raw $file) $marks } else { "" }
 
     if not ($live | str contains $XBEL_END) {
@@ -335,6 +336,7 @@ def home-dirs-done []: nothing -> bool {
 export def home-dirs []: nothing -> nothing {
     mkdir ...($DIRS | each { home $in })
 
+    # rmdir refuses one that is missing or holds files, which stays
     for dir in $CAPITALIZED { ^rmdir (home $dir) | complete | ignore }
 
     for r in $RECLAIM {

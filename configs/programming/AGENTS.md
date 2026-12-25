@@ -22,7 +22,8 @@
   the names (`l-dotfiles-secrets-access`).
 - `programming/claude` themes Claude Desktop through its own mod, `config/mods/wallust-look`: copied to
   `$XDG_DATA_HOME/claude/mods/wallust-look`, loaded by every session through `CLAUDE_CODE_PLUGIN_DIRS`, and painted at
-  session start from the `palette.json` the theme verb writes beside it. `look.test.nu` checks every theme paints.
+  session start and on a theme switch from the `palette.json` the theme verb writes beside it. `look.test.nu` checks
+  every theme paints.
 - Editors in use are nvim, Doom Emacs and Zed. VSCodium (vim keys, theme, settings) and JetBrains (toolbox only) are
   backups: no language extensions, LSPs or theme parity are owed to them.
 - `offload` (platform fact `offload`: `target` luca-pc, `client` luca-notebook) sends the repo's HEAD and working
@@ -32,7 +33,7 @@
     - On the target `worker.nu` (installed to `/usr/local/lib/offload`) is the one protocol every client goes through:
       offer, submit (job JSON; stdin a header line, a streamed image archive pinned by its id, the commit's pack,
       shallow), status, get, cancel, gc, with a per-repo cache keyed by the worker. The lab's builder reaches it as the
-      locked-down `labworker` (key and address from `HOMELAB.builder`, forced command `serve`), Luca's devices as Luca
+      locked-down `labworker` (key and address from `HOMELAB.builder`, forced command `serve`), my devices as my login
       (`offload worker`, and `offload host start` admits through it).
     - Admission is idle-only (`gate.nu`: gamemode, obs output; power) and per-device consent (`consent.nu`'s
       notification, trusted devices revoked from the bar's homelab panel).

@@ -5,6 +5,14 @@ import { makeColors } from './make-colors.js'
 // written by programming/claude's theme verb, repainted when the engine's watch reports it changed; a missing palette
 // leaves the app's own look
 const PALETTE = 'palette.json'
+// core/wallust palette.nu's
+const LIGHT_LUMINANCE = 0.4
+const MIX_STEPS = 50
+const PRIMARY_RATIO = 7
+const SECONDARY_RATIO = 5.5
+const MUTED_RATIO = 4.5
+// how makeColors opens the problem that makes Desktop refuse the whole look
+const UNPAINTED = "Desktop won't paint"
 
 type Rgb = [number, number, number]
 
@@ -33,8 +41,8 @@ const contrast = (a: string, b: string): number => {
 // walked toward black or white until it reaches ratio on every surface, else Desktop refuses the whole look
 const readable = (color: string, surfaces: string[], ratio: number, light: boolean): string => {
   const end = light ? '#000000' : '#ffffff'
-  for (let t = 0; t <= 1.0001; t += 0.02) {
-    const c = mix(color, end, t)
+  for (let step = 0; step <= MIX_STEPS; step++) {
+    const c = mix(color, end, step / MIX_STEPS)
     if (surfaces.every(s => contrast(c, s) >= ratio)) return c
   }
   return end
@@ -53,12 +61,11 @@ export function look(palette: Palette): {
   const bg = palette.special.background.toLowerCase()
   const fg = palette.special.foreground.toLowerCase()
   const c = palette.colors
-  // palette.nu's LIGHT_LUMINANCE
-  const light = luminance(bg) >= 0.4
+  const light = luminance(bg) >= LIGHT_LUMINANCE
   const surfaces: [string, string, string, string] = light
     ? [mix(bg, fg, 0.06), mix(bg, fg, 0.03), bg, bg]
     : [bg, mix(bg, fg, 0.03), mix(bg, fg, 0.05), mix(bg, fg, 0.07)]
-  const primary = readable(fg, surfaces, 7, light)
+  const primary = readable(fg, surfaces, PRIMARY_RATIO, light)
   const mode = {
     gray: {
       anchors: {
@@ -67,8 +74,8 @@ export function look(palette: Palette): {
         'surface-2': surfaces[2],
         'surface-3': surfaces[3],
         'text-primary': primary,
-        'text-secondary': readable(mix(primary, bg, 0.2), surfaces, 5.5, light),
-        'text-muted': readable(mix(primary, bg, 0.35), surfaces, 4.5, light),
+        'text-secondary': readable(mix(primary, bg, 0.2), surfaces, SECONDARY_RATIO, light),
+        'text-muted': readable(mix(primary, bg, 0.35), surfaces, MUTED_RATIO, light),
       },
     },
     git: { added: c.color2, removed: c.color1, modified: c.color3 },
@@ -83,7 +90,7 @@ export function look(palette: Palette): {
       roles: { accent: c.color4, danger: c.color1, success: c.color2, warning: { seed: c.color3, fillShade }, pro: c.color5 },
       ...(light ? { light: mode } : { dark: mode }),
     })
-    if (!made.problems.some(line => line.startsWith("Desktop won't paint"))) break
+    if (!made.problems.some(line => line.startsWith(UNPAINTED))) break
   }
   return { args: { colors: made.theme }, problems: made.problems }
 }
@@ -96,7 +103,7 @@ function palettePath($: EngineInterface): string {
 async function paint($: EngineInterface): Promise<void> {
   try {
     const { args, problems } = look(JSON.parse(await $.fs.read(palettePath($))) as Palette)
-    const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
+    const unpainted = problems.find(line => line.startsWith(UNPAINTED))
     if (unpainted !== undefined) $.ui.log(`wallust-look: ${unpainted}`)
     else await $.theme.set(args)
   } catch (error) {

@@ -17,7 +17,8 @@ def main [] {
         let app = $old | path join "Proton Pass" Partitions app
 
         mkdir ($app | path join "Local Storage" leveldb)
-        ^sqlite3 ($app | path join Cookies) "create table cookies (host_key text, name text); insert into cookies values ('pass.proton.me', 'REFRESH-x');"
+        ^sqlite3 ($app | path join Cookies) ("create table cookies (host_key text, name text);"
+            + " insert into cookies values ('pass.proton.me', 'REFRESH-x');")
         "ps-1" | save ($app | path join "Local Storage" leveldb 000003.log)
         "" | save ($app | path join "Local Storage" leveldb LOCK)
 

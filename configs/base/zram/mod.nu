@@ -21,7 +21,8 @@ export const options = {
     swappiness: {
         type: int
         default: 150
-        doc: "How aggressively the kernel swaps to zram versus reclaiming page cache, sysctl(8) vm.swappiness (a zram swap favors higher than disk swap's usual 60)"
+        doc: ("How aggressively the kernel swaps to zram versus reclaiming page cache, sysctl(8) vm.swappiness (a zram "
+            + "swap favors higher than disk swap's usual 60)")
         min: 0
         max: 200
     }

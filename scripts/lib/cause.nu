@@ -106,7 +106,9 @@ def rendered-parse [colored: string]: nothing -> record {
     let rendered = $colored | ansi strip
     let rows = $rendered | lines
     let at = $rendered | parse --regex $ERROR_AT | where file not-in $SOURCES_UNNAMED | get --optional 0
-    let code = if $at == null { null } else { $rows | parse --regex ('^\s*' + $at.line + ' ' + $ERROR_GUTTER + ' (?<code>.*)$') | get --optional 0.code }
+    let code = if $at == null { null } else {
+        $rows | parse --regex ('^\s*' + $at.line + ' ' + $ERROR_GUTTER + ' (?<code>.*)$') | get --optional 0.code
+    }
 
     let call = if $code == null { null } else {
         $code | str substring ([(($at.col | into int) - 1) 0] | math max).. | parse --regex $CALL | get 0.call
@@ -304,7 +306,9 @@ export def failures-group [lines: list<string>]: nothing -> list<string> {
         let hint = cause-hint $p.text
         # modules group with modules, a phase (the secrets unlock) with its own kind, a line with no text with itself
         let kind = if $p.where != null { "modules" } else { $p.subject }
-        let key = if $hint != null { $"class ($hint.class) ($kind)" } else if ($p.text | is-empty) { $"line ($l.item)" } else { $"text ($p.text)($p.fix) ($kind)" }
+        let key = if $hint != null { $"class ($hint.class) ($kind)" } else if ($p.text | is-empty) { $"line ($l.item)" } else {
+            $"text ($p.text)($p.fix) ($kind)"
+        }
 
         $p | merge {index: $l.index, line: $l.item, key: $key, hint: $hint, wrapper: ($p.subject | str starts-with $SYSTEM_SUBJECT)}
     }
@@ -319,7 +323,8 @@ export def failures-group [lines: list<string>]: nothing -> list<string> {
 
         let text = if $hint == null { $g.0.text } else {
             let details = $g.hint.detail | where ($it | is-not-empty) | uniq
-            if ($details | is-empty) { $hint.label } else { $"($hint.label): ($details | first $GROUP_DETAILS_SHOWN | str join ', ')(if ($details | length) > $GROUP_DETAILS_SHOWN { ', ...' } else { '' })" }
+            let more = if ($details | length) > $GROUP_DETAILS_SHOWN { ", ..." } else { "" }
+            if ($details | is-empty) { $hint.label } else { $"($hint.label): ($details | first $GROUP_DETAILS_SHOWN | str join ', ')($more)" }
         }
 
         let fixes = $g.fix | compact | uniq

@@ -46,7 +46,9 @@ def keys-of [listing: string]: nothing -> list<record> {
         let uid = $rows | where { $in.0 == uid and $in.1 not-in [r e] } | get --optional 0.9
         let fpr = $rows | where { $in.0 == fpr } | get --optional 0.9
         let validity = $rows.0.1
-        if $uid != null and $fpr != null and $validity not-in [r e] and not ($rows.0.11 =~ D) { {fpr: $fpr, uid: $uid, caps: $rows.0.11, validity: $validity} }
+        if $uid != null and $fpr != null and $validity not-in [r e] and not ($rows.0.11 =~ D) {
+            {fpr: $fpr, uid: $uid, caps: $rows.0.11, validity: $validity}
+        }
     }
     | compact
 }

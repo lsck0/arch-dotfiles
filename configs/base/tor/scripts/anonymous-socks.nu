@@ -146,7 +146,9 @@ export def anonymous-socks-down []: nothing -> nothing {
     try { root-netfilter persona-off } catch { err "the persona marks stay in place" }
 
     rm --force $s.PC_CONF $s.VERIFIED
+    # a unit that is not loaded fails the stop too, so its state decides
     do { ^systemctl --user stop $TOR_UNIT } | complete | ignore
+    if (unit-active --user $TOR_UNIT) { err $"($TOR_UNIT) did not stop, its ports stay open" }
 }
 
 def start [s: record]: nothing -> nothing {

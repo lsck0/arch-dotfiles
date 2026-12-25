@@ -2,6 +2,8 @@
   <h1>Arch Dotfiles</h1>
 </div>
 
+This is my Arch Linux setup. The `dot` command builds a whole machine from this repo and keeps it that way.
+
 The easiest way in is the ISO. Write [Arch Linux-LSCK0](https://mirror.lsck0.dev/iso/archlinux-lsck0-latest-x86_64.iso)
 to a stick and boot it, the installer starts on its own. An answer file skips its questions, the example is
 `mirror/iso/lsck0.example.nuon`.

@@ -25,7 +25,9 @@ def device-uuid [uri: string]: nothing -> string {
 def main []: nothing -> nothing {
     # lpstat translates the lines parsed here
     $env.LC_ALL = "C"
-    let discovered = ^lpinfo --timeout $DISCOVERY_TIMEOUT_S --include-schemes dnssd -v | complete | get stdout | lines
+    let discovery = ^lpinfo --timeout $DISCOVERY_TIMEOUT_S --include-schemes dnssd -v | complete
+    if $discovery.exit_code != 0 { error make {msg: $"printers-sync: lpinfo failed: ($discovery.stderr | str trim)"} }
+    let discovered = $discovery.stdout | lines
     let existing = ^lpstat -v | complete | get stdout
 
     mut seen = []

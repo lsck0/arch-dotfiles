@@ -27,7 +27,8 @@ def sun-times [noon: datetime, lat: float, lon: float]: nothing -> record {
     let longitude = $anomaly + $center + 180 + 102.9372 | $in mod 360
     let transit = $JULIAN_J2000 + $mean + 0.0053 * ($anomaly | math sin --degrees) - 0.0069 * (2 * $longitude | math sin --degrees)
     let declination = ($longitude | math sin --degrees) * ($EARTH_TILT_DEG | math sin --degrees) | math arcsin --degrees
-    let hour_cos = (($SUN_HORIZON_DEG | math sin --degrees) - ($lat | math sin --degrees) * ($declination | math sin --degrees)) / (($lat | math cos --degrees) * ($declination | math cos --degrees))
+    let overhead = ($lat | math sin --degrees) * ($declination | math sin --degrees)
+    let hour_cos = (($SUN_HORIZON_DEG | math sin --degrees) - $overhead) / (($lat | math cos --degrees) * ($declination | math cos --degrees))
 
     if $hour_cos > 1 { return {rise: null, set: null, up: false} }
     if $hour_cos < -1 { return {rise: null, set: null, up: true} }
@@ -90,7 +91,8 @@ def "main schedule" [--now: string, --coords: string, --plan] {
     # armed before the switch, whose failure ends the script: the next change still comes. The timer elapsed or is
     # replaced; RemainAfterElapse=no unloads the next one once it fired
     ^systemctl --user stop $"($SCHEDULE_UNIT).timer" | complete | ignore
-    (^systemd-run --user --quiet $"--unit=($SCHEDULE_UNIT)" $"--on-calendar=($planned.next | date to-timezone local | format date '%Y-%m-%d %H:%M:%S')"
+    (^systemd-run --user --quiet $"--unit=($SCHEDULE_UNIT)"
+        $"--on-calendar=($planned.next | date to-timezone local | format date '%Y-%m-%d %H:%M:%S')"
         --timer-property=RemainAfterElapse=no | complete | failure-raise systemd-run)
 
     # only a change switches: a login whose state already matches gets no "Already off" toast

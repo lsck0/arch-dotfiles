@@ -9,7 +9,7 @@ use checks.nu [check checks-exit stubs-save]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
 use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
 use ../../base/tlp/mod.nu [UPOWER_LEVELS]
-use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from source-load]
+use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from query-all source-load]
 use config/plugins/bar/widgets/weather.nu [
     alerts-current area-tokens-map base-current base-for base-ink base-plan place-current place-key radar-bbox radar-extent
     radar-plan-dwd reply-current windy-threshold
@@ -441,6 +441,10 @@ def homelab-checks [root: path]: nothing -> list<record> {
         [no-current-phase ($MC_EMPTY | merge {phase: [{metric: {server: atm, phase: running}, value: 0.0}]}) [((do $asleep atm) | update phase unknown)]]
     ] | each {|c| check $"minecraft: ($c.name)" $c.want (minecraft-from $c.series) }
 
+    # port 1 refuses: a query that fails must not read as "no alerts"
+    let unanswered = try { query-all "http://127.0.0.1:1" {firing: homelab_alert_firing}; "answered" } catch { "failed" }
+    let refused = check "homelab: a failed query fails the sample" failed $unanswered
+
     # the lab's read login (core/alloy's host:password copy): basic auth once it exists, no header before
     let login = $root | path join read-login
     let https = "https://prometheus.lab.test"
@@ -452,7 +456,7 @@ def homelab-checks [root: path]: nothing -> list<record> {
         (check "homelab: no read login over plain http" {} (auth-headers $login "http://10.9.0.100:9090"))
     ]
 
-    $sources ++ $auth ++ [(check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
+    $sources ++ $auth ++ [$refused (check "homelab: onDemand of an always-on and an idle-window guest" [false true] (["10.9.0.7" "10.9.0.9"] | each {|ip| $by_ip | get $ip | get onDemand }))] ++ $minecraft
 }
 
 const NOW = 1_800_000_000

@@ -41,7 +41,10 @@ export const options = {
     monitors: {
         type: list<record>?
         default: null
-        doc: "One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale"
+        doc: (
+            "One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: "
+            + "the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale"
+        )
         label: "Monitors"
         group: display
         editor: monitors
@@ -49,7 +52,10 @@ export const options = {
     main_monitor: {
         type: string?
         default: null
-        doc: "The output holding workspace 1, the bar's notifications, steam's toasts and the tablet; detected: the internal panel, else the largest, leftmost on a tie"
+        doc: (
+            "The output holding workspace 1, the bar's notifications, steam's toasts and the tablet; detected: the internal panel, "
+            + "else the largest, leftmost on a tie"
+        )
         label: "Main monitor"
         group: display
         editor: outputs
@@ -98,7 +104,10 @@ export const options = {
     monitor_speaker_volume: {
         type: int?
         default: null
-        doc: "Every DDC monitor's built-in speaker volume (VCP 0x62), set at session start; 0 silences speakers fed by DisplayPort audio, which can pop on wake"
+        doc: (
+            "Every DDC monitor's built-in speaker volume (VCP 0x62), set at session start; 0 silences speakers fed by DisplayPort "
+            + "audio, which can pop on wake"
+        )
         label: "Monitor speaker volume"
         group: display
         min: 0
@@ -109,7 +118,10 @@ export const options = {
     autostart: {
         type: list<record>
         default: []
-        doc: "Apps started once per login: {cmd, workspace?, float?, after?}; workspace and float apply to the window the command's own process opens; after names a window class whose first window starts this one (an order on a shared workspace)"
+        doc: (
+            "Apps started once per login: {cmd, workspace?, float?, after?}; workspace and float apply to the window the command's "
+            + "own process opens; after names a window class whose first window starts this one (an order on a shared workspace)"
+        )
         label: "Autostart"
         group: session
         scope: user
@@ -136,7 +148,14 @@ export const options = {
         group: input
         scope: user
     }
-    focus_follows_mouse: {type: bool, default: true, doc: "Focus moves to the window under the pointer; off, a click focuses", label: "Focus follows mouse", group: input, scope: user}
+    focus_follows_mouse: {
+        type: bool
+        default: true
+        doc: "Focus moves to the window under the pointer; off, a click focuses"
+        label: "Focus follows mouse"
+        group: input
+        scope: user
+    }
     cursor_shake: {
         type: bool
         default: true
@@ -146,15 +165,71 @@ export const options = {
         scope: user
         apply: relogin
     }
-    repeat_rate_hz: {type: int, default: 30, doc: "Key repeats per second while held", label: "Key repeat rate", group: input, min: 1, max: 100, scope: user}
-    repeat_delay_ms: {type: int, default: 400, doc: "Hold time before a key repeats", label: "Key repeat delay", group: input, min: 100, max: 2000, step: 50, scope: user}
+    repeat_rate_hz: {
+        type: int
+        default: 30
+        doc: "Key repeats per second while held"
+        label: "Key repeat rate"
+        group: input
+        min: 1
+        max: 100
+        scope: user
+    }
+    repeat_delay_ms: {
+        type: int
+        default: 400
+        doc: "Hold time before a key repeats"
+        label: "Key repeat delay"
+        group: input
+        min: 100
+        max: 2000
+        step: 50
+        scope: user
+    }
     numlock: {type: bool, default: true, doc: "Num lock on at login", label: "Num lock", group: input, scope: user}
     tap_to_click: {type: bool, default: true, doc: "A touchpad tap clicks", label: "Tap to click", group: input, scope: user}
-    touchpad_scroll_factor: {type: float, default: 0.5, doc: "Touchpad scroll distance multiplier", label: "Touchpad scroll speed", group: input, min: 0.1, max: 3.0, step: 0.05, scope: user}
-    cursor_hide_s: {type: int, default: 10, doc: "Idle seconds until the cursor hides, 0 never", label: "Hide cursor after", group: input, min: 0, max: 600, scope: user}
+    touchpad_scroll_factor: {
+        type: float
+        default: 0.5
+        doc: "Touchpad scroll distance multiplier"
+        label: "Touchpad scroll speed"
+        group: input
+        min: 0.1
+        max: 3.0
+        step: 0.05
+        scope: user
+    }
+    cursor_hide_s: {
+        type: int
+        default: 10
+        doc: "Idle seconds until the cursor hides, 0 never"
+        label: "Hide cursor after"
+        group: input
+        min: 0
+        max: 600
+        scope: user
+    }
     gaps_in_px: {type: int, default: 4, doc: "Gap between tiled windows", label: "Inner gaps", group: layout, min: 0, max: 64, scope: user}
-    border_px: {type: int, default: $BORDER_PX, doc: "Window border width, the focused window's in the accent gradient", label: "Border width", group: layout, min: 0, max: 16, scope: user}
-    gaps_out_px: {type: int, default: 8, doc: "Gap between tiled windows and the screen edge", label: "Outer gaps", group: layout, min: 0, max: 64, scope: user}
+    border_px: {
+        type: int
+        default: $BORDER_PX
+        doc: "Window border width, the focused window's in the accent gradient"
+        label: "Border width"
+        group: layout
+        min: 0
+        max: 16
+        scope: user
+    }
+    gaps_out_px: {
+        type: int
+        default: 8
+        doc: "Gap between tiled windows and the screen edge"
+        label: "Outer gaps"
+        group: layout
+        min: 0
+        max: 64
+        scope: user
+    }
     glass_opacity: {
         type: float
         default: 0.1
@@ -186,7 +261,14 @@ export const options = {
         scope: user
     }
     shadows: {type: bool, default: true, doc: "Drop shadows under windows", label: "Shadows", group: appearance, scope: user}
-    animations: {type: bool, default: true, doc: "Window, layer and workspace animations; power saver turns them off regardless", label: "Animations", group: appearance, scope: user}
+    animations: {
+        type: bool
+        default: true
+        doc: "Window, layer and workspace animations; power saver turns them off regardless"
+        label: "Animations"
+        group: appearance
+        scope: user
+    }
     vrr: {
         type: string
         default: off
@@ -197,14 +279,76 @@ export const options = {
     }
     idle_dim_s: {type: int, default: 900, doc: "Idle seconds until the screens dim", label: "Dim after", group: idle, min: 60, scope: user}
     idle_lock_s: {type: int, default: 1200, doc: "Idle seconds until the session locks", label: "Lock after", group: idle, min: 60, scope: user}
-    idle_dpms_s: {type: int, default: 2100, doc: "Idle seconds until the screens go off", label: "Screens off after", group: idle, min: 60, scope: user}
-    idle_suspend: {type: bool, default: true, doc: "Suspend after the idle times below; off, idle never suspends", label: "Suspend when idle", group: idle, scope: user}
-    idle_dim_monitors: {type: bool, default: true, doc: "Idle dim also lowers external monitors over DDC/CI; off, only the panel backlight and keyboard light dim", label: "Dim external monitors", group: idle, scope: machine}
-    idle_suspend_s: {type: int, default: 2400, doc: "Idle seconds until suspend, unless an agent works or an inhibitor holds", label: "Suspend after", group: idle, min: 60, scope: user}
-    idle_dim_saver_s: {type: int, default: 300, doc: "Idle seconds until the screens dim in power saver (a laptop on battery)", label: "Dim in power saver after", group: idle, min: 60, scope: user}
-    idle_lock_saver_s: {type: int, default: 600, doc: "Idle seconds until the session locks in power saver", label: "Lock in power saver after", group: idle, min: 60, scope: user}
-    idle_dpms_saver_s: {type: int, default: 660, doc: "Idle seconds until the screens go off in power saver", label: "Screens off in power saver after", group: idle, min: 60, scope: user}
-    idle_suspend_saver_s: {type: int, default: 1800, doc: "Idle seconds until suspend in power saver", label: "Suspend in power saver after", group: idle, min: 60, scope: user}
+    idle_dpms_s: {
+        type: int
+        default: 2100
+        doc: "Idle seconds until the screens go off"
+        label: "Screens off after"
+        group: idle
+        min: 60
+        scope: user
+    }
+    idle_suspend: {
+        type: bool
+        default: true
+        doc: "Suspend after the idle times below; off, idle never suspends"
+        label: "Suspend when idle"
+        group: idle
+        scope: user
+    }
+    idle_dim_monitors: {
+        type: bool
+        default: true
+        doc: "Idle dim also lowers external monitors over DDC/CI; off, only the panel backlight and keyboard light dim"
+        label: "Dim external monitors"
+        group: idle
+        scope: machine
+    }
+    idle_suspend_s: {
+        type: int
+        default: 2400
+        doc: "Idle seconds until suspend, unless an agent works or an inhibitor holds"
+        label: "Suspend after"
+        group: idle
+        min: 60
+        scope: user
+    }
+    idle_dim_saver_s: {
+        type: int
+        default: 300
+        doc: "Idle seconds until the screens dim in power saver (a laptop on battery)"
+        label: "Dim in power saver after"
+        group: idle
+        min: 60
+        scope: user
+    }
+    idle_lock_saver_s: {
+        type: int
+        default: 600
+        doc: "Idle seconds until the session locks in power saver"
+        label: "Lock in power saver after"
+        group: idle
+        min: 60
+        scope: user
+    }
+    idle_dpms_saver_s: {
+        type: int
+        default: 660
+        doc: "Idle seconds until the screens go off in power saver"
+        label: "Screens off in power saver after"
+        group: idle
+        min: 60
+        scope: user
+    }
+    idle_suspend_saver_s: {
+        type: int
+        default: 1800
+        doc: "Idle seconds until suspend in power saver"
+        label: "Suspend in power saver after"
+        group: idle
+        min: 60
+        scope: user
+    }
     screen_shader: {
         type: string?
         default: null
@@ -381,7 +525,10 @@ def platform-lua [cfg: record]: nothing -> string {
             repeat_rate: $cfg.repeat_rate_hz, repeat_delay: $cfg.repeat_delay_ms, numlock: $cfg.numlock
             tap_to_click: $cfg.tap_to_click, scroll_factor: $cfg.touchpad_scroll_factor, cursor_hide_s: $cfg.cursor_hide_s
         }
-        look: {gaps_in: $cfg.gaps_in_px, gaps_out: $cfg.gaps_out_px, blur: $cfg.blur, blur_menus: $cfg.blur_menus, shadows: $cfg.shadows, animations: $cfg.animations}
+        look: {
+            gaps_in: $cfg.gaps_in_px, gaps_out: $cfg.gaps_out_px, blur: $cfg.blur, blur_menus: $cfg.blur_menus
+            shadows: $cfg.shadows, animations: $cfg.animations
+        }
         vrr: ($VRR_MODES | get $cfg.vrr)
         apps: {browser: (app-default $xdg.browser), file_manager: (app-default $xdg.file_manager), editor: (app-default $xdg.editor)}
         kbd_backlight: $backlight

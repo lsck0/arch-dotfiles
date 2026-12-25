@@ -33,14 +33,17 @@ if [[ -d /run/archiso ]]; then
     pacman --config "$conf" -S --noconfirm --needed glibc openssl openssl-3 curl nushell git git-lfs gnupg
     [[ "$conf" == /etc/pacman.conf ]] || { rm -f "$conf" && trap - EXIT; }
 else
-    pacman-key --init && pacman-key --populate archlinux
+    pacman-key --init
+    pacman-key --populate archlinux
     pacman -Sy --noconfirm --needed archlinux-keyring
     pacman -Su --noconfirm --needed nushell git git-lfs gnupg sudo zsh
 fi
 
 repo=$(dirname "$(readlink -f "${BASH_SOURCE[0]:-/}")")
 if [[ ! -f "$repo/scripts/dot.nu" ]]; then
-    rm -rf "$CLONE_DIR" && git clone --filter=blob:none "$DOTFILES_URL" "$CLONE_DIR" && repo=$CLONE_DIR
+    rm -rf "$CLONE_DIR"
+    git clone --filter=blob:none "$DOTFILES_URL" "$CLONE_DIR"
+    repo=$CLONE_DIR
     if [[ "${BOOTSTRAP_INSECURE:-0}" != 1 ]]; then
         gnupg=$(mktemp -d)
         gnupg_drop() {

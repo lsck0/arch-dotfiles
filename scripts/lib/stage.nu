@@ -65,11 +65,13 @@ export const REPORT_CHANNEL = "/dev/virtio-ports/lsck0.report"
 # as root, from the root copy: sh -c's $1 the copy, $2 the user, $3 the checkout, $4 set when the chain stopped
 const REPORT_RUN = 'nu --no-config-file "$1/scripts/lib/stage-report.nu" "$2" "$3" ${4:+--stopped}; '
 # as root: no stage, no unit, no passwordless sudo; the attempts go too, so a resume (stage-rearm) counts from zero
-const STOP_DISARM = $"rm -f ($STAGE_NEXT) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); echo install > ($STAGE_STOPPED); systemctl disable dotfiles-stage.service; rm -f ($STAGE_SUDOERS_DROPIN); "
+const STOP_DISARM = ($"rm -f ($STAGE_NEXT) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); echo install > ($STAGE_STOPPED); "
+    + $"systemctl disable dotfiles-stage.service; rm -f ($STAGE_SUDOERS_DROPIN); ")
 # as root: the ESP marker of a chain disarmed for good, the disk key gone too
 const STOP_MARK = $"echo ($STAGE_ESP_STOPPED) > ($STAGE_ESP_MARKER); "
 # as root: sh -c's $1 sudoers rule, $2 drop-in, $3 next file, $4 stopped marker, $5 banner, $6 ESP marker, $7 its text
-const STAGE_REARM = 'set -e; printf "%s" "$1" > "$2.new"; chmod 440 "$2.new"; visudo -cqf "$2.new"; mv -f "$2.new" "$2"; echo install > "$3"; rm -f "$4" "$5"; echo "$7" > "$6"; systemctl enable dotfiles-stage.service'
+const STAGE_REARM = ('set -e; printf "%s" "$1" > "$2.new"; chmod 440 "$2.new"; visudo -cqf "$2.new"; mv -f "$2.new" "$2"; '
+    + 'echo install > "$3"; rm -f "$4" "$5"; echo "$7" > "$6"; systemctl enable dotfiles-stage.service')
 
 def note [message: string]: nothing -> nothing {
     log-info $message
@@ -238,13 +240,17 @@ def install-stop [repo: path, attempts: int]: nothing -> nothing {
 
     # a kept disk key still unlocks the disk: the marker keeps calling the chain running, never safely stopped
     let mark = if $key_kept { "" } else { $STOP_MARK }
-    let stopped = $"install: failed ($attempts) times, the chain stops before config and is disarmed(if $key_kept { ' but for its disk key' } else { '' }), see the login banner"
+    let but_key = if $key_kept { " but for its disk key" } else { "" }
+    let stopped = $"install: failed ($attempts) times, the chain stops before config and is disarmed($but_key), see the login banner"
     let kept = $"removing ($STAGE_SUDOERS_DROPIN) failed: passwordless sudo may remain, remove it as root"
     let stamp = date now | format date '%+'
     # one root shell: sudo stops being passwordless within it, so the outcome's log and banner lines are written there
     # too; the report sees the disarmed chain. $5 and $6 the log lines, $7 the banner's warning
-    let outcome = $"if test ! -e ($STAGE_SUDOERS_DROPIN); then printf '%s\\n' \"$5\" >> ($STAGE_STATE_DIR)/log; else printf '%s\\n' \"$6\" >> ($STAGE_STATE_DIR)/log; printf '%s\\n\\n' \"$7\" >> ($ISSUE); exit 1; fi"
-    let ran = ^sudo sh -c $"($STOP_DISARM)($mark)($report)($outcome)" sh $SYSTEM_REPO $env.USER $repo stopped $"($stamp) ($stopped)" $"($stamp) install: ($kept)" $kept | complete
+    let outcome = ($"if test ! -e ($STAGE_SUDOERS_DROPIN); then printf '%s\\n' \"$5\" >> ($STAGE_STATE_DIR)/log; "
+        + $"else printf '%s\\n' \"$6\" >> ($STAGE_STATE_DIR)/log; printf '%s\\n\\n' \"$7\" >> ($ISSUE); exit 1; fi")
+
+    let ran = (^sudo sh -c $"($STOP_DISARM)($mark)($report)($outcome)" sh $SYSTEM_REPO $env.USER $repo stopped
+        $"($stamp) ($stopped)" $"($stamp) install: ($kept)" $kept | complete)
 
     if $ran.exit_code == 0 {
         log-info $stopped
@@ -329,7 +335,11 @@ export def stage-run [repo: path]: nothing -> nothing {
     # config runs after a partial pass, its modules without packages pending; after no pass it would disarm a bare system
     let decided = stage-next $stage $status ($INSTALL_PASS_FILE | path exists) $attempts
     # pending modules wait on packages a later dot apply --packages brings; the stage itself went through
-    note (if $decided.ok { $"($stage): ok(if $status == $EXIT_PENDING { ', some modules pending, see dot status' })" } else { $"($stage): failed, see ($stage).log" })
+    note (if $decided.ok {
+        $"($stage): ok(if $status == $EXIT_PENDING { ', some modules pending, see dot status' })"
+    } else {
+        $"($stage): failed, see ($stage).log"
+    })
     report-beacon $"($stage)-(if $decided.ok { 'ok' } else { 'failed' })"
 
     if $decided.next == $STAGE_STOP {
@@ -373,7 +383,8 @@ export def stage-run [repo: path]: nothing -> nothing {
     }
 
     if (profile-has secrets) and not (secret-is-plaintext $WITNESS) {
-        let message = "dotfiles secrets are still locked: the YubiKey was not recognized during the install chain.\nPlug it in and run `dot apply` (or `dot secrets unlock`) to pull it in; this banner clears itself once unlocked."
+        let message = ("dotfiles secrets are still locked: the YubiKey was not recognized during the install chain.\n"
+            + "Plug it in and run `dot apply` (or `dot secrets unlock`) to pull it in; this banner clears itself once unlocked.")
         note "secrets still locked, see the login banner"
         banner-write $SECRETS_ISSUE $message
     }
@@ -381,7 +392,8 @@ export def stage-run [repo: path]: nothing -> nothing {
     boot-next-here
     # the report runs as root from the root copy, after the chain is disarmed, so it sees the finished system
     let report = if ($STAGE_REPORT | path exists) { $REPORT_RUN } else { "" }
-    let disarm = $"rm -f ($STAGE_SUDOERS_DROPIN); systemctl disable dotfiles-stage.service; rm -f ($STAGE_UNIT) ($STAGE_NEXT) ($STAGE_ESP_MARKER) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); "
+    let disarm = ($"rm -f ($STAGE_SUDOERS_DROPIN); systemctl disable dotfiles-stage.service; "
+        + $"rm -f ($STAGE_UNIT) ($STAGE_NEXT) ($STAGE_ESP_MARKER) ($ATTEMPTS_INSTALL) ($ATTEMPTS_CONFIG); ")
 
     ^sudo sh -c $"($disarm)($report)systemctl reboot" sh $SYSTEM_REPO $env.USER $repo
 }

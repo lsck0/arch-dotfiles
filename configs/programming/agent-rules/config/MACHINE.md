@@ -1,3 +1,21 @@
+# Instructions are requirements
+
+Everything I ask for, and every rule in a spec, skill or instruction file, is a given. It is met in full from the first
+version. Only what I explicitly call a goal may be missed, and then the report says how close it came.
+
+- Take the words literally. "Zero allocations" means zero, "multi-threaded" means the work runs on several threads.
+- Never deliver something simpler instead, leave a part for later, or drop a requirement because the project is small or
+  the result seems fast enough.
+- Tests and tooling I did not ask for stay in proportion to the code. A 2000 line project does not get 10,000 lines of
+  them. Requirements, code style and architecture never scale down.
+- An exception is mine to give, or is named in the rule itself. Never infer one.
+- When a requirement cannot be met or contradicts another, stop that part, show why with evidence and ask. Continue with
+  what does not depend on it.
+- Write my requirements down word for word at once, where the project keeps them, and in every brief to another agent.
+  One left out of the spec is still a requirement.
+- Before reporting done, check every requirement one by one and measure what can be measured, like allocations and
+  threads in use. With one unmet the work is not done, and the report opens with it.
+
 # Machine changes go through the dotfiles
 
 This machine is rebuilt from `~/projects/arch-dotfiles`, and a fresh install must end up identical to it, so nothing on

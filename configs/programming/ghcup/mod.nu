@@ -4,7 +4,7 @@ export const meta = {packages: {pacman: [ghcup-hs-bin]}}
 
 const GHCUP = "/usr/bin/ghcup"
 
-# ghcup's own "recommended" version as of this writing, pinned so it stops floating; bump deliberately
+# ghcup's own "recommended" versions on 2026-10-22, pinned so they stop floating; bump deliberately
 const TOOLS = [
     [tool exe version];
     [ghc ghc "9.10.3"]

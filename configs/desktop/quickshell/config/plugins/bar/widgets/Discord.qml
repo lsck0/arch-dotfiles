@@ -209,14 +209,18 @@ BarWidget {
       mipmap: true
       visible: avatar.loaded
       opacity: avatar.imageOpacity
-      Behavior on opacity { NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
+      Behavior on opacity {
+        NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
+      }
     }
   }
 
   component Ring: Rectangle {
     height: width
     color: "transparent"
-    Behavior on border.color { ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
+    Behavior on border.color {
+      ColorAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
+    }
   }
 
   component StatusIcon: Label {

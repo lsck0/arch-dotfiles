@@ -22,6 +22,5 @@ FloatingWindow {
   property Margins margins: Margins { }
   property int exclusiveZone
   property int exclusionMode
-  property bool aboveWindows
   property bool focusable
 }

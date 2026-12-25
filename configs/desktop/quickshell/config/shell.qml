@@ -162,12 +162,14 @@ ShellRoot {
       return JSON.stringify(out)
     }
 
-    function reloadPowerMode(): void {
+    function reloadPowerMode(): string {
       Power.reload()
+      return "ok"
     }
 
-    function reloadTimezone(): void {
+    function reloadTimezone(): string {
       CalendarState.timezoneReload()
+      return "ok"
     }
 
     function summon(id: string, payloadJson: string): string {
@@ -178,7 +180,12 @@ ShellRoot {
   }
 
   Background { id: background }
-  DesktopWidgets { mainScreenName: shell.mainScreenName; shellHost: shell; wallpaper: background.displayedBackground; wallpaperChanging: background.incomingBackground !== "" }
+  DesktopWidgets {
+    mainScreenName: shell.mainScreenName
+    shellHost: shell
+    wallpaper: background.displayedBackground
+    wallpaperChanging: background.incomingBackground !== ""
+  }
   Osd {}
   ScrimLayer {}
   Clipboard { id: clipboard }

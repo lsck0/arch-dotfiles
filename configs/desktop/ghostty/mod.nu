@@ -5,11 +5,35 @@ use ../../core/wallust/scripts/font.nu [font-load]
 export const meta = {deps: [desktop/kitty], reads: [core/wallust desktop/hyprland], packages: {pacman: [ghostty xdg-terminal-exec]}}
 
 export const options = {
-    cursor_style: {type: string, default: block, choices: [block bar underline block_hollow], doc: "Text cursor shape", label: "Cursor style", scope: user}
+    cursor_style: {
+        type: string
+        default: block
+        choices: [block bar underline block_hollow]
+        doc: "Text cursor shape"
+        label: "Cursor style"
+        scope: user
+    }
     cursor_blink: {type: bool, default: true, doc: "Text cursor blinks", label: "Cursor blink", scope: user}
-    window_columns: {type: int, default: 115, doc: "A new window's width in cells, kitty's too", label: "Window columns", min: 20, max: 500, scope: user}
+    window_columns: {
+        type: int
+        default: 115
+        doc: "A new window's width in cells, kitty's too"
+        label: "Window columns"
+        min: 20
+        max: 500
+        scope: user
+    }
     window_rows: {type: int, default: 35, doc: "A new window's height in cells, kitty's too", label: "Window rows", min: 5, max: 200, scope: user}
-    scroll_multiplier: {type: float, default: 1.5, doc: "Mouse and touchpad scroll distance multiplier", label: "Scroll speed", min: 0.1, max: 10.0, step: 0.1, scope: user}
+    scroll_multiplier: {
+        type: float
+        default: 1.5
+        doc: "Mouse and touchpad scroll distance multiplier"
+        label: "Scroll speed"
+        min: 0.1
+        max: 10.0
+        step: 0.1
+        scope: user
+    }
 }
 
 const SERVICE = "app-com.mitchellh.ghostty.service"

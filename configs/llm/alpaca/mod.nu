@@ -86,7 +86,10 @@ export def seed [ollama_on: string, ollama_model: string, vllm_model: string, ke
     let ollama_on = $ollama_on == "true"
     mkdir (db | path dirname)
     let ollama = ollama-instance $ollama_model ($keep_alive_s | into int)
-    let vllm = {name: vLLM, url: $"http://127.0.0.1:($VLLM_PORT)/v1", api: EMPTY, max_tokens: 2048, override_parameters: true, temperature: 0.7, seed: 0, default_model: $vllm_model, title_model: $vllm_model}
+    let vllm = {
+        name: vLLM, url: $"http://127.0.0.1:($VLLM_PORT)/v1", api: EMPTY, max_tokens: 2048, override_parameters: true
+        temperature: 0.7, seed: 0, default_model: $vllm_model, title_model: $vllm_model
+    }
 
     let rows = [["dotfiles-ollama" ollama $ollama] ["dotfiles-vllm" "openai:generic" $vllm]]
         | where {|r| ($r.0 != "dotfiles-ollama" or $ollama_on) and ($r.0 != "dotfiles-vllm" or $vllm_model != "") }
@@ -102,7 +105,8 @@ export def seed [ollama_on: string, ollama_model: string, vllm_model: string, ke
     let vllm_follow = if $vllm_model == "" { " DELETE FROM instance WHERE id = 'dotfiles-vllm';" } else {
         let model = sql-escape $vllm_model
         # an openai instance offers only the models in its added list (its "add" button), empty until one is added
-        ($" UPDATE instance SET properties = json_set\(properties, '$.default_model', '($model)', '$.title_model', '($model)'\) WHERE id = 'dotfiles-vllm';"
+        ($" UPDATE instance SET properties = json_set\(properties, '$.default_model', '($model)',"
+            + $" '$.title_model', '($model)'\) WHERE id = 'dotfiles-vllm';"
             + " INSERT OR IGNORE INTO online_instance_model_list (id, list) VALUES ('dotfiles-vllm', '[]');"
             + $" UPDATE online_instance_model_list SET list = json_insert\(list, '$[#]', '($model)'\) WHERE id = 'dotfiles-vllm'"
             + $" AND NOT EXISTS \(SELECT 1 FROM json_each\(list\) WHERE value = '($model)'\);")

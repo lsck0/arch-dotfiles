@@ -30,7 +30,8 @@ Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
 
 ## UI language
 
-One look for every surface; the shared component owns it, a caller never restyles one.
+One look for every surface; the shared component owns it, a caller never restyles one. `l-style-ui` exempts this look
+(caps, separators, monospace, glow, borders, weight on selection); its other rules hold here too.
 
 - Material: colors from `Colors.qml`/`Theme.qml` tokens only; `Ui/GlassCard.qml` the one card, `Ui/ScrimLayer.qml` the
   one dim behind every overlay, one at a time: an overlay opening dismisses the open one (`Overlays`), a `stacked` one

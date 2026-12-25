@@ -7,6 +7,10 @@ local function cargo_test_binaries(root)
         { cwd = root, text = true }
     )
         :wait()
+    if out.code ~= 0 then
+        local reason = vim.trim(out.stderr or ""):match("[^\n]*$")
+        vim.notify(("neotest: cargo test --no-run exited %d: %s"):format(out.code, reason), vim.log.levels.ERROR)
+    end
     local found = {}
     for line in (out.stdout or ""):gmatch("[^\n]+") do
         local ok, msg = pcall(vim.json.decode, line)

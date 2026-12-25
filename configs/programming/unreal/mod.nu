@@ -38,7 +38,7 @@ def desktop-text [version: string]: nothing -> string {
 # Drops the half-unpacked staging dir and exits 1.
 def fail [staging: path, message: string]: nothing -> nothing {
     rm --recursive --force $staging
-    print -e $"unreal: ($message)"
+    print --stderr $"unreal: ($message)"
     exit 1
 }
 
@@ -89,7 +89,7 @@ export def unreal-install [zip: string]: nothing -> nothing {
     rm --recursive --force $engine
     mv $root $engine
     rm --recursive --force $staging
-    try { ^$PLUGINS_INSTALL } catch { print -e "unreal: plugins not installed, rerun unreal-install-plugins" }
+    try { ^$PLUGINS_INSTALL } catch { print --stderr "unreal: plugins not installed, rerun unreal-install-plugins" }
 
     ^notify-send -a unreal "Unreal Engine installed" $"Version (zip-version $name) in ($engine)" | complete | ignore
 }

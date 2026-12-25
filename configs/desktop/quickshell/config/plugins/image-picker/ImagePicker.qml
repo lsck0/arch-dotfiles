@@ -218,7 +218,9 @@ Item {
   // a later batch of the same scan keeps the image the user moved to; the first one preselects what is in effect
   function loadRows(rows) {
     var newImages = ImagePickerModel.loadRows(rows)
-    var pick = root.imagesLoaded && root.imageArray[root.selectedIndex] ? ImagePickerModel.pickFor(root.imageArray[root.selectedIndex]) : root.current[root.mode]
+    var pick = root.imagesLoaded && root.imageArray[root.selectedIndex]
+      ? ImagePickerModel.pickFor(root.imageArray[root.selectedIndex])
+      : root.current[root.mode]
     root.selectedIndex = ImagePickerModel.indexOfPick(newImages, pick)
     root.imageArray = newImages
     root.rebuildFilterCache()
@@ -237,7 +239,8 @@ Item {
 
     loadImagesProc.activeSerial = serial
     loadImagesProc.queuedSerial = 0
-    loadImagesProc.command = [root.pluginDir + "/list.nu"].concat(root.mode === 1 ? ["themes", Paths.themes] : [], [Paths.wallpaperList, root.credits])
+    loadImagesProc.command = [root.pluginDir + "/list.nu"]
+      .concat(root.mode === 1 ? ["themes", Paths.themes] : [], [Paths.wallpaperList, root.credits])
     loadImagesProc.running = true
   }
 
@@ -336,7 +339,10 @@ Item {
     SequentialAnimation {
       loops: root.lotteryDings
 
-      NumberAnimation { target: root; property: "lotteryStroke"; to: Style.emphasis.disabled; duration: root.lotteryDingMs / 2; easing.type: Style.motion.ambientEasing }
+      NumberAnimation {
+        target: root; property: "lotteryStroke"; to: Style.emphasis.disabled
+        duration: root.lotteryDingMs / 2; easing.type: Style.motion.ambientEasing
+      }
       NumberAnimation { target: root; property: "lotteryStroke"; to: 1; duration: root.lotteryDingMs / 2; easing.type: Style.motion.ambientEasing }
     }
 
@@ -401,7 +407,8 @@ Item {
       if (activeSerial === root.requestSerial && (streamBuffer !== loadedBuffer || !root.imagesLoaded)) root.loadRows(streamBuffer)
       if (activeSerial === root.requestSerial && (exitCode !== 0 || streamBuffer === "")) {
         const reason = String(loadImagesErr.text || "").trim().split("\n").pop()
-        Util.actionNotify("", root.modeNames[root.mode] || "Image picker", reason || (exitCode !== 0 ? "list.nu exited with " + exitCode : "no images"))
+        Util.actionNotify("", root.modeNames[root.mode] || "Image picker",
+          reason || (exitCode !== 0 ? "list.nu exited with " + exitCode : "no images"))
       }
       if (activeSerial === root.requestSerial && root.lotteryPending) {
         root.lotteryPending = false
@@ -528,7 +535,9 @@ Item {
             readonly property bool previewSized: selected && (!root.lotteryRunning || index === root.lotteryTarget)
 
             visible: nearby
-            x: selected ? carousel.previewX : (relativeIndex < 0 ? carousel.previewX + relativeIndex * carousel.itemStep : carousel.previewX + root.expandedWidth + root.sliceSpacing + (relativeIndex - 1) * carousel.itemStep)
+            x: selected ? carousel.previewX
+              : (relativeIndex < 0 ? carousel.previewX + relativeIndex * carousel.itemStep
+              : carousel.previewX + root.expandedWidth + root.sliceSpacing + (relativeIndex - 1) * carousel.itemStep)
             width: selected ? root.expandedWidth : root.sliceWidth
             height: selected ? root.expandedHeight : root.sliceHeight
             y: selected ? 0 : (root.expandedHeight - root.sliceHeight) / 2
@@ -577,7 +586,8 @@ Item {
                   Image {
                     anchors.fill: parent
                     // a lottery loads no preview but the one it lands on, from its start
-                    source: slice.filePath && (root.lotteryRunning ? slice.index === root.lotteryTarget : slice.selected) ? Util.fileUrl(slice.filePath) : ""
+                    source: slice.filePath && (root.lotteryRunning ? slice.index === root.lotteryTarget : slice.selected)
+                      ? Util.fileUrl(slice.filePath) : ""
                     sourceSize.width: Math.ceil(root.expandedWidth * Screen.devicePixelRatio)
                     sourceSize.height: Math.ceil(root.expandedHeight * Screen.devicePixelRatio)
                     fillMode: Image.PreserveAspectCrop
@@ -585,7 +595,9 @@ Item {
                     cache: false
                     opacity: status === Image.Ready ? 1 : 0
 
-                    Behavior on opacity { NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter } }
+                    Behavior on opacity {
+                      NumberAnimation { duration: Style.motion.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Style.motion.enter }
+                    }
                   }
 
                   Rectangle {
@@ -726,7 +738,8 @@ Item {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
-              onContainsMouseChanged: root.recentHovered = containsMouse ? tile.modelData.slot : root.recentHovered === tile.modelData.slot ? -1 : root.recentHovered
+              onContainsMouseChanged: root.recentHovered = containsMouse ? tile.modelData.slot
+                : root.recentHovered === tile.modelData.slot ? -1 : root.recentHovered
               onClicked: root.apply(tile.modelData.pick)
             }
           }
@@ -834,7 +847,8 @@ Item {
             if (text) clear()
             else root.cancel()
           } else if (enter) root.applySelected()
-          else if (direction !== 0) root.selectAt(root.selectedPosition + direction * Math.min(root.heldStepMax, 1 + Math.floor(root.heldRepeats / root.heldPerStep)), true)
+          else if (direction !== 0)
+            root.selectAt(root.selectedPosition + direction * Math.min(root.heldStepMax, 1 + Math.floor(root.heldRepeats / root.heldPerStep)), true)
           else if (key === Qt.Key_PageUp || key === Qt.Key_PageDown)
             root.selectAt(root.selectedPosition + (key === Qt.Key_PageDown ? root.pageStep : -root.pageStep), false)
           else if (key === Qt.Key_Home) root.selectAt(0, false)
@@ -894,7 +908,8 @@ Item {
         hints: root.lotteryRunning || root.lotteryPending ? [["ESC", "stop"]]
           : [["</>", "select"], ["PGUP/PGDN", "ten"], ["TAB", root.mode === 1 ? "wallpapers" : "themes"]]
             .concat(recentGroups.visible ? [["CTRL+</>", "recent"]] : [],
-              [["TYPE", "filter"], ["CTRL+R", "lottery"], ["CTRL+T", "theme lottery"], ["ENTER", "apply"], ["ESC", root.recentIndex >= 0 ? "back" : root.filterText ? "clear" : "close"]])
+              [["TYPE", "filter"], ["CTRL+R", "lottery"], ["CTRL+T", "theme lottery"], ["ENTER", "apply"],
+                ["ESC", root.recentIndex >= 0 ? "back" : root.filterText ? "clear" : "close"]])
       }
 
       HudFrame {

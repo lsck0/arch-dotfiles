@@ -10,7 +10,8 @@ const DATA = "/var/lib/postgres/data"
 
 export def system [cfg: record] {
     let admins = group-members wheel | where $it =~ '^[a-z_][a-z0-9_-]*$'
-    let init = $"cd / && install -d -o postgres -g postgres -m 700 ($DATA) && runuser -u postgres -- initdb -D ($DATA) --encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256 > /dev/null"
+    let init = ($"cd / && install -d -o postgres -g postgres -m 700 ($DATA) && runuser -u postgres -- initdb -D ($DATA)"
+        + " --encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256 > /dev/null")
 
     [
         (exec initdb [sh -c $init] --creates ($DATA | path join PG_VERSION))

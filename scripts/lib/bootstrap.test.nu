@@ -11,7 +11,8 @@ use std/assert
 
 const QUESTIONS = path self bootstrap/questions.nuon
 const REPO = path self ../..
-const PACMAN_LSCK0 = "[options]\nArchitecture = auto\n\n[lsck0]\nServer = https://mirror.example/lsck0\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n"
+const PACMAN_LSCK0 = ("[options]\nArchitecture = auto\n\n[lsck0]\nServer = https://mirror.example/lsck0\n\n"
+    + "[core]\nInclude = /etc/pacman.d/mirrorlist\n")
 const PACMAN_PLAIN = "[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n"
 # dialog's checklist inside a TUI_WIDTH box: its borders and margins, then "[ ] " before the tag
 const CHECKLIST_FRAME = 12
@@ -85,7 +86,12 @@ def groups-cases [repo: path]: nothing -> nothing {
     assert (dies $unknown) "groups: an unknown group must die"
     # a question without its own invalid text falls back to the shared not_valid message
     let plain = $e | reject invalid
-    let refused = try { with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_GROUPS: "nonexistent"} { answer-groups $plain $c }; "" } catch {|err| $err.msg }
+
+    let refused = try {
+        with-env {BOOTSTRAP_ASSUME_YES: "1", BOOTSTRAP_GROUPS: "nonexistent"} { answer-groups $plain $c }
+        ""
+    } catch {|err| $err.msg }
+
     assert equal $refused "'nonexistent' is not valid." "groups: no invalid text must fall back to messages.not_valid"
     let universe = platform-groups-all $REPO
     let stale = $e.default | where $it not-in $universe
@@ -268,7 +274,8 @@ def walk-cases [repo: path]: nothing -> nothing {
     let got = with-env $env_test { questions-walk $q {first: "", second: ""} }
 
     assert equal ($got | select first second) {first: y, second: z} $"walk: got ($got | to nuon)"
-    let calls = open --raw ($dir | path join calls) | split row (char record_sep) | where $it != "" | each { split row (char unit_sep) | where $it != "" }
+    let calls = open --raw ($dir | path join calls) | split row (char record_sep) | where $it != ""
+        | each { split row (char unit_sep) | where $it != "" }
     assert equal ($calls | length) 6 $"walk: dialog calls ($calls | to nuon)"
     assert ($calls.1 | any { str contains "1 to 3 letters" }) $"walk: the refusal names no rule: ($calls.1)"
     assert equal ($calls.1 | last) abcd "walk: the refused answer is not kept"
@@ -279,7 +286,8 @@ def walk-cases [repo: path]: nothing -> nothing {
 # every repo file the install reads by a literal path: a module moved or merged must take its install path along
 def repo-path-cases []: nothing -> nothing {
     let source = open --raw ($REPO | path join scripts lib bootstrap.nu)
-    let joined = $source | parse --regex 'path join configs (?<parts>[\w./ -]+?)\)' | get parts | each { $"configs/($in | str replace --all ' ' '/')" }
+    let joined = $source | parse --regex 'path join configs (?<parts>[\w./ -]+?)\)'
+        | get parts | each { $"configs/($in | str replace --all ' ' '/')" }
     let quoted = $source | parse --regex '"(?<path>configs/[\w./-]+)"' | get path
     let missing = $joined ++ $quoted | where {|p| not ($REPO | path join $p | path exists) }
     assert ($joined | is-not-empty) "bootstrap.test: found no repo path the install reads"

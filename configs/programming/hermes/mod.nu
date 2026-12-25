@@ -10,10 +10,9 @@ use ../../llm/vllm/mod.nu [served SOCKET_UNIT VLLM_PORT]
 export const meta = {
     deps: [programming/caveman programming/rtk desktop/idle-guards desktop/hyprland llm/vllm llm/ollama]
     packages: {pacman: [herdr-bin hermes-agent hermes-agent-desktop]}
-    # inputs re-plan the hooks when the guard appears after planning, pick up servers merged after this module ran, and
-    # add the vllm provider once vllm's system part writes its socket (a user layer can run before it)
-    # and an ollama gpu backend arriving, which changes whether ollama serves the long-context model; a profile's
-    # profile.yaml, so its files are declared once its clone went through
+    # each may appear after this module was planned: the idle guard its hooks call, servers other modules merge, vllm's
+    # socket (its system part can run after this user layer), an ollama gpu backend, which decides whether ollama serves
+    # the long-context model, and a profile's profile.yaml, whose files are declared once its clone went through
     inputs: [$AGENT_GUARD_INPUT ~/.hermes/mcp-servers.json $SOCKET_UNIT ...$BACKEND_INPUTS ~/.hermes/profiles/*/profile.yaml]
 }
 
@@ -21,7 +20,8 @@ export const options = {
     system_agent: {
         type: bool
         default: false
-        doc: "An always-on Hermes session (profile system, unit hermes-system-agent) that drives the desktop and talks: SUPER+grave shows it, SUPER+ALT+a talks to it"
+        doc: ("An always-on Hermes session (profile system, unit hermes-system-agent) that drives the desktop and talks: "
+            + "SUPER+grave shows it, SUPER+ALT+a talks to it")
         label: "System agent"
         scope: machine
     }
@@ -157,7 +157,9 @@ def configure [home: path, settings: record, remove: list<string>, mcp: record]:
     let mcp = $gone | each {|name| {$name: null} } | into record | merge $mcp
     let want = {settings: $settings, remove: $remove, skin: $SKIN, hooks: $hooks, mcp: $mcp}
     let set = $settings | items {|key, value| ($have | get --optional ($key | split row "." | into cell-path)) == $value }
-    let hooked = $hooks | items {|event, command| $command in ($have.hooks? | get --optional $event | default [] | get --optional command | default []) }
+    let hooked = $hooks | items {|event, command|
+        $command in ($have.hooks? | get --optional $event | default [] | get --optional command | default [])
+    }
 
     # a guard hook left from when the guard existed keeps hermes calling a deleted script
     let stale = $have.hooks? | default {} | values | compact | flatten

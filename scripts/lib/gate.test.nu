@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each pattern flags its cases and leaves the lines it must leave alone; simulation knobs stay out of the engine.
-use gate.nu [interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED linked-scripts test-warnings platform-options-errors lint-sim-knobs wrapped-typed-find umask-racers-find]
+use gate.nu [
+    interpolation-words-find patterns-find NU_PITFALLS LINKED_RELATIVE shebang fail-closed-find FAIL_CLOSED
+    linked-scripts test-warnings platform-options-errors lint-sim-knobs wrapped-typed-find umask-racers-find
+]
 use std/assert
 
 const REPO = path self ../..
@@ -45,7 +48,8 @@ def shebang-check [] {
 }
 
 def fail-closed-check [] {
-    let old = "let tor = $TOR | path exists\n(if $policy == lockdown-tor and $tor {\n    unit-enable fw-egress.service\n} else {\n    unit-disable fw-egress.service --now\n})"
+    let old = ("let tor = $TOR | path exists\n(if $policy == lockdown-tor and $tor {\n    unit-enable fw-egress.service\n"
+        + "} else {\n    unit-disable fw-egress.service --now\n})")
 
     let cases = [
         [name code wants];
@@ -53,10 +57,14 @@ def fail-closed-check [] {
         ["enabled, never off" "(unit-enable fw-egress.service)" 0]
         ["off on the path" "const TOR = \"/usr/bin/tor\"\nif not ($TOR | path exists) {\n    ok systemctl stop fw-egress.service\n}" 1]
         ["off through a let and an else" $"const TOR = \"/usr/bin/tor\"\n($old)" 1]
-        ["const list on one line" "const UNITS = [fw-lockdown.service fw-egress.service]\nif (which tor | is-empty) { $UNITS | each {|u| unit-disable $u } }" 1]
-        ["const list over lines" "const UNITS = [fw-egress.service]\nif (which tor | is-empty) {\n    $UNITS | each {|u|\n        unit-mask $u\n    }\n}" 1]
-        ["gate only in comments" "# fw-egress stays on without /usr/bin/tor\nif $policy != lockdown-tor { unit-disable fw-egress.service } # not on which tor" 0]
-        ["gate elsewhere in the file" "const TOR = \"/usr/bin/tor\"\nif ($TOR | path exists) { start-tor }\nif $policy == off { unit-disable fw-egress.service }" 0]
+        ["const list on one line"
+            "const UNITS = [fw-lockdown.service fw-egress.service]\nif (which tor | is-empty) { $UNITS | each {|u| unit-disable $u } }" 1]
+        ["const list over lines"
+            "const UNITS = [fw-egress.service]\nif (which tor | is-empty) {\n    $UNITS | each {|u|\n        unit-mask $u\n    }\n}" 1]
+        ["gate only in comments"
+            "# fw-egress stays on without /usr/bin/tor\nif $policy != lockdown-tor { unit-disable fw-egress.service } # not on which tor" 0]
+        ["gate elsewhere in the file"
+            "const TOR = \"/usr/bin/tor\"\nif ($TOR | path exists) { start-tor }\nif $policy == off { unit-disable fw-egress.service }" 0]
         ["another unit off" "if (which tor | is-empty) { unit-disable fw-inbound.service }\n(unit-enable fw-egress.service)" 0]
     ]
 
@@ -102,7 +110,8 @@ def test-warnings-check [] {
     let cases = [
         [name stderr wants];
         ["silent" "" []]
-        ["a warning among other output" "starting\npins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old\ndone\n" ["pins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old"]]
+        ["a warning among other output" "starting\npins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old\ndone\n"
+            ["pins.test: warn: a/mod.nu:8: pinned 2025-01-29, 656 days old"]]
         ["the word alone" "this would warn: nothing" []]
     ]
 
@@ -126,7 +135,8 @@ def platform-options-check [] {
         ["no option" {"base/x": {gone: 1}} ["f: base/x.gone is no option of it"]]
         ["outside the choices" {"base/x": {mode: c}} ['f: base/x.mode: "c" is not one of [a, b]']]
         ["the wrong type" {"base/x": {mode: 1}} ["f: base/x.mode: 1 is int, wants string"]]
-        ["on outside the groups" {"base/out": {enable: true}} ["f: base/out.enable is true where the machine leaves it off; add its group to the platform's groups"]]
+        ["on outside the groups" {"base/out": {enable: true}}
+            ["f: base/out.enable is true where the machine leaves it off; add its group to the platform's groups"]]
     ]
 
     cases-check "platform options" $cases {|c| platform-options-errors $modules f $c.options }

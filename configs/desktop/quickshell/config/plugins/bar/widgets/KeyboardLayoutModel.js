@@ -35,6 +35,7 @@ function eventKeyboardName(event) {
   try {
     if (event && event.parse) parts = event.parse(2)
   } catch (error) {
+    // an event parse() refuses still has its raw data, split below
   }
 
   if (!parts) parts = String(event && event.data ? event.data : "").split(",")
@@ -43,7 +44,10 @@ function eventKeyboardName(event) {
   return isTypedKeyboard(name) ? name : ""
 }
 
-var UNTYPED_KEYBOARDS = /^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus)|-(consumer|system)-control|mouse|microphone|speaker|headset|yubikey|hotkeys|extra-buttons/
+var UNTYPED_KEYBOARDS = new RegExp([
+  "^(hl-virtual-keyboard|power-button|sleep-button|lid-switch|video-bus)", "-(consumer|system)-control",
+  "mouse", "microphone", "speaker", "headset", "yubikey", "hotkeys", "extra-buttons"
+].join("|"))
 
 function isTypedKeyboard(name) {
   return !UNTYPED_KEYBOARDS.test(String(name || ""))

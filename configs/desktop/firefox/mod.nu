@@ -1,6 +1,9 @@
 use module.nu *
 use secrets.nu [owner-system-unlocked]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME WHITE EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT TEXT_RATIO opacity-boost opacity-lift ACCENT2_RATIO hex-to-rgb rgb-to-hex is-light mix passes quantize readable-on shade wal-colors-file]
+use ../../core/wallust/scripts/palette.nu [
+    ACCENT2_RATIO EDGE_ALPHA OPACITY_SHELL OPACITY_SHELL_LIGHT RADIUS_PX SHADE_CHROME TEXT_RATIO WHITE
+    hex-to-rgb is-light mix opacity-boost opacity-lift passes quantize readable-on rgb-to-hex shade wal-colors-file
+]
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../base/xdg/mod.nu [search-engine]
 
@@ -59,7 +62,12 @@ export const options = {
         choices: $FORCED_EXTENSIONS
         choice_labels: $EXTENSION_NAMES
     }
-    save_logins: {type: bool, default: false, doc: "Firefox offers to save passwords; off for a separate password manager", label: "Offer to save logins"}
+    save_logins: {
+        type: bool
+        default: false
+        doc: "Firefox offers to save passwords; off for a separate password manager"
+        label: "Offer to save logins"
+    }
     safe_browsing: {type: bool, default: false, doc: "Google Safe Browsing warnings for phishing, malware and downloads", label: "Safe Browsing"}
 }
 
@@ -94,7 +102,18 @@ def tor-profiles []: nothing -> list<path> {
 
 def chrome-style [boost: float]: nothing -> string {
     let percent = {|opacity| $"($opacity * 100 | math round)%" }
-    $":root {\n    --rtk-radius: ($RADIUS_PX)px;\n    --rtk-edge-alpha: (do $percent $EDGE_ALPHA);\n    --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL_LIGHT $boost));\n}\n@media \(prefers-color-scheme: dark\) {\n    :root {\n        --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL $boost));\n    }\n}\n"
+    [
+        ":root {"
+        $"    --rtk-radius: ($RADIUS_PX)px;"
+        $"    --rtk-edge-alpha: (do $percent $EDGE_ALPHA);"
+        $"    --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL_LIGHT $boost));"
+        "}"
+        "@media (prefers-color-scheme: dark) {"
+        "    :root {"
+        $"        --appshell-opacity: (do $percent (opacity-lift $OPACITY_SHELL $boost));"
+        "    }"
+        "}"
+    ] | to text
 }
 
 # A native messaging host: the script rendered into the data dir and the user manifest firefox finds it by.
@@ -192,7 +211,12 @@ export def profile-create [] {
 # The chrome's font, imported by userChrome.css; firefox and thunderbird read it at their next start.
 export def mozilla-chrome-font []: nothing -> string {
     let font = font-load
-    $":root {\n    --rtk-chrome-font: \"($font.family)\", \"JetBrainsMono Nerd Font\", monospace, sans-serif;\n    --rtk-chrome-font-size: ($font.ui_size)pt;\n}\n"
+    [
+        ":root {"
+        $"    --rtk-chrome-font: \"($font.family)\", \"JetBrainsMono Nerd Font\", monospace, sans-serif;"
+        $"    --rtk-chrome-font-size: ($font.ui_size)pt;"
+        "}"
+    ] | to text
 }
 
 # pywalfox brightens fixed slots into its surfaces, so the slots are solved backwards until each surface holds contrast

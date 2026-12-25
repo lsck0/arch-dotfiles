@@ -1,6 +1,9 @@
 use module.nu *
 use ini.nu [ini-rows]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX SHADE_CHROME SHADE_CURRENT accent-app condition-bg dim-toward lift palette-rgb readable-on rgb-to-hex selection-pair semantic shade]
+use ../../core/wallust/scripts/palette.nu [
+    RADIUS_PX SHADE_CHROME SHADE_CURRENT accent-app condition-bg dim-toward lift palette-rgb readable-on rgb-to-hex
+    selection-pair semantic shade
+]
 use ../../core/wallust/scripts/font.nu [font-load]
 use scripts/hook/spicetify-apply.nu [apply-pending]
 use scripts/spotify-reload.nu [DEVTOOLS_PORT]

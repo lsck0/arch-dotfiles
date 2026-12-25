@@ -238,7 +238,10 @@ def plugins-start [root: path]: nothing -> list<record> {
         fixtures: $fixtures
         marker_scheme: ($schemes | get $MARKER_THEME)
         wal_colors: ($marker | path dirname | path join colors.json)
-        themes: (theme-names | each {|t| {name: $t, scheme: ($schemes | get --optional $t | default $FALLBACK_SCHEME), colors: ($THEMES | path join $"($t).json")} })
+        themes: (theme-names | each {|t|
+            let scheme = $schemes | get --optional $t | default $FALLBACK_SCHEME
+            {name: $t, scheme: $scheme, colors: ($THEMES | path join $"($t).json")}
+        })
         push: {
             theme: $PUSH_THEME
             scheme: ($schemes | get $PUSH_THEME)
@@ -250,7 +253,8 @@ def plugins-start [root: path]: nothing -> list<record> {
         results: $results
     } | to json | save $input
 
-    let run = bound ($sandbox | insert DOT_TEST_INPUT $input) $root [timeout $"($SESSION_WAIT_MAX / 1sec)" nvim --headless --cmd $"luafile ($HOOK_LUA)" -c $"luafile ($SESSION_LUA)"]
+    let session = [nvim --headless --cmd $"luafile ($HOOK_LUA)" -c $"luafile ($SESSION_LUA)"]
+    let run = bound ($sandbox | insert DOT_TEST_INPUT $input) $root [timeout $"($SESSION_WAIT_MAX / 1sec)" ...$session]
     let rows = if ($results | path exists) { open $results } else { [] }
 
     [

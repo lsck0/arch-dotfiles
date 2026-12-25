@@ -431,8 +431,8 @@ export def base-for [lat: float, lon: float]: nothing -> record {
     let relief = $stage | path join relief.png
     let lines = $stage | path join lines.png
     let file = $radar_dir | path join $"base-($plan.extent | str substring 0..<16)-($plan.recipe | str substring 0..<8).png"
-    let made = ((png-fetch $plan.relief $relief $BASE_TIMEOUT) and (png-fetch $plan.lines $lines $BASE_TIMEOUT)
-        and (base-ink $relief $lines $file))
+    let fetched = [[url file]; [$plan.relief $relief] [$plan.lines $lines]] | par-each {|part| png-fetch $part.url $part.file $BASE_TIMEOUT }
+    let made = ($fetched | all { $in }) and (base-ink $relief $lines $file)
     rm -rf $stage
     if not $made { return (failure "no topography") }
     let reply = reply-publish {
@@ -616,7 +616,9 @@ def alerts-get []: nothing -> record {
 
     if (cache-load $feed_cache $FEED_MAX_AGE) == null {
         let body = http-fetch ({slug: $slug} | format pattern $FEED_URL) $FEED_TIMEOUT
-        if not ($body | is-empty) { $body | file-save-atomic $feed_cache }
+        # http-fetch hands on an error's body too: only a warnings list, empty when all is calm, counts as the feed
+        let warnings = try { $body | from json | get warnings } catch { null }
+        if ($warnings | describe -d | get type) == list { $body | file-save-atomic $feed_cache }
     }
 
     let feed = try { open --raw $feed_cache | from json } catch { null }
@@ -675,7 +677,11 @@ def radar-all []: nothing -> record {
     if $location == null { return {radar: (failure "no location"), field: (failure "no location"), base: (failure "no location")} }
     let lat = $location.lat | into float
     let lon = $location.lon | into float
-    {radar: (radar-get $lat $lon), field: (field-get $lat $lon), base: (base-for $lat $lon)}
+    [
+        {|| {radar: (radar-get $lat $lon)} }
+        {|| {field: (field-get $lat $lon)} }
+        {|| {base: (base-for $lat $lon)} }
+    ] | par-each {|part| do $part } | into record
 }
 
 def main [command?: string] {

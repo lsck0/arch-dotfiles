@@ -41,7 +41,8 @@ def banner-cases []: nothing -> nothing {
     let named = install-banner 1 [] --options-file /home/u/arch-dotfiles/platforms/pc.options.nuon
     assert ($named | str contains $ESCAPE) $"banner of a repo platform lacks dot set:\n($named)"
     let kept = install-banner 3 [] --key-kept
-    assert (($kept | str contains "unlocks without its passphrase") and not ($kept | str contains "is disarmed")) $"banner with the disk key kept:\n($kept)"
+    (assert (($kept | str contains "unlocks without its passphrase") and not ($kept | str contains "is disarmed"))
+        $"banner with the disk key kept:\n($kept)")
     let config = config-banner (["base/x link/step y: z" ""] ++ (1..20 | each { $"m/($in) link/eval: e" })) 1
 
     for want in ["config stage failed" "base/x link/step y: z" "dot apply" "FAILURES.config"] {
@@ -81,10 +82,13 @@ def pending-cases []: nothing -> nothing {
     let blocked_root = pending-banner {offline: [$"core/cli: ($DNS_TLS_PENDING)"], waiting: []} --options-file $OPTIONS_ROOT
     let generic = ["untrusted_policy" $ESCAPE_ROOT "Offline or on an untrusted network"] | where {|w| $blocked_root | str contains $w }
 
-    assert (($blocked_root | str contains "allow tcp 853 out") and ($generic | is-empty)) $"pending banner of root's options, dot blocked:\n($blocked_root)"
+    (assert (($blocked_root | str contains "allow tcp 853 out") and ($generic | is-empty))
+        $"pending banner of root's options, dot blocked:\n($blocked_root)")
     # VM runs l2, l3: portmaster up, every desktop module offline behind it; the banner names it and how to stop it
     let filtered = pending-banner {offline: [$"core/cli: ($PORTMASTER_PENDING)" $"desktop/obsidian: ($PORTMASTER_PENDING)"], waiting: [core/tmux]}
-    assert (($filtered | str contains $PORTMASTER_BLOCKED) and ($filtered | str contains "sudo systemctl stop portmaster.service && dot apply")) $"pending banner, portmaster:\n($filtered)"
+    assert ($filtered | str contains $PORTMASTER_BLOCKED) $"pending banner, portmaster:\n($filtered)"
+    let stop_line = "sudo systemctl stop portmaster.service && dot apply"
+    assert ($filtered | str contains $stop_line) $"pending banner, portmaster:\n($filtered)"
     assert not ($filtered | str contains $ESCAPE) $"pending banner, portmaster, names the firewall escape:\n($filtered)"
     assert (($filtered | lines | length) <= $TTY_LINES) $"pending banner, portmaster, is ($filtered | lines | length) lines"
     let stopped = install-banner 3 [] --offline $PORTMASTER_PENDING

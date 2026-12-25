@@ -10,6 +10,10 @@ const ISSUE_DIR = "/etc/issue.d"
 # stage.nu's own, private there
 const STAGE_ISSUE = "/etc/issue.d/dotfiles-stage.issue"
 const SHELL = "/usr/bin/sh -c '"
+const BANNER = [
+    "dotfiles install chain finished, but these modules wait on the network it could not reach:"
+    "  core/cli: offline"
+]
 
 let rows = ini-rows (open --raw $UNIT) | where key != null
 let glob = $rows | where key == ConditionPathExistsGlob | get 0.value
@@ -29,7 +33,7 @@ let sent = $dir | path join sent
 
 "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$SENT\"\n" | save ($dir | path join bin notify-send)
 ^chmod +x ($dir | path join bin notify-send)
-"\ndotfiles install chain finished, but these modules wait on the network it could not reach:\n  core/cli: offline\n\n" | save ($issues | path join dotfiles-pending.issue)
+$"\n($BANNER | str join "\n")\n\n" | save ($issues | path join dotfiles-pending.issue)
 
 # systemd's $$ is one $
 let script = $exec | str substring ($SHELL | str length)..<(-1) | str replace --all '$$' '$' | str replace --all $ISSUE_DIR $issues
@@ -39,5 +43,5 @@ let args = if ($sent | path exists) { open --raw $sent | lines } else { [] }
 rm --recursive --force $dir
 assert equal $run.exit_code 0 $"the command failed: ($run.stderr)"
 
-let want = [--transient -u critical -a dotfiles "Dotfiles install unfinished" "dotfiles install chain finished, but these modules wait on the network it could not reach:" "  core/cli: offline"]
+let want = [--transient -u critical -a dotfiles "Dotfiles install unfinished"] ++ $BANNER
 assert equal $args $want "notify-send's arguments"

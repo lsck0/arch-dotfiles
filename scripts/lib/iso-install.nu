@@ -82,7 +82,13 @@ def answers-problems [spec: record, a: record]: nothing -> list<string> {
 
 def cmdline-value [spec: record, key: string, raw: string]: nothing -> any {
     let leaf = $key | split row "." | last
-    let type = if ($key | str starts-with "wifi.") { $spec.wifi.keys | get --optional $leaf } else if ($key | str starts-with "source.") { $spec.source.keys | get --optional $leaf } else { $spec | get --optional $key | get --optional type }
+    let type = if ($key | str starts-with "wifi.") {
+        $spec.wifi.keys | get --optional $leaf
+    } else if ($key | str starts-with "source.") {
+        $spec.source.keys | get --optional $leaf
+    } else {
+        $spec | get --optional $key | get --optional type
+    }
 
     match $type {
         "bool" => (match ($raw | str lowercase) { "1" | "true" | "yes" => true, "0" | "false" | "no" => false, _ => $raw })
@@ -99,7 +105,11 @@ def answers-cmdline [spec: record, cmdline: string]: nothing -> record {
         if $p.key in $STUB_PARAMS { return $acc }
         let path = if ($p.key | str starts-with "wifi.") { $p.key | str replace "wifi." "wifi.0." } else { $p.key }
         let cells = $path | split row "." | each {|c| if $c =~ '^\d+$' { $c | into int } else { $c } } | into cell-path
-        let overrides = if ($p.key | str starts-with "wifi.") and ($acc.overrides.wifi? == null) { $acc.overrides | insert wifi [{}] } else { $acc.overrides }
+        let overrides = if ($p.key | str starts-with "wifi.") and ($acc.overrides.wifi? == null) {
+            $acc.overrides | insert wifi [{}]
+        } else {
+            $acc.overrides
+        }
 
         $acc | update overrides ($overrides | upsert $cells (cmdline-value $spec $p.key $raw))
     }
@@ -216,7 +226,9 @@ def answers-unused [questions: record, a: record]: nothing -> list<string> {
 def answers-ask [questions: record, a: record]: nothing -> record {
     let asks = $questions.questions | where {|e| $e.kind? == "password" } | get id | uniq | where {|k| ($a | get --optional $k) == $PASSWORD_ASK }
     if ($asks | is-empty) { return $a }
-    if not (is-terminal --stdin) { error make {msg: $"answers: ($asks | str join ', ') \"($PASSWORD_ASK)\" with unattended, and no console to ask on"} }
+    if not (is-terminal --stdin) {
+        error make {msg: $"answers: ($asks | str join ', ') \"($PASSWORD_ASK)\" with unattended, and no console to ask on"}
+    }
 
     # the keymap the bootstrap installs, so a disk password reads the same at the LUKS prompt as typed here
     let keymap = $a.keymap? | default $env.BOOTSTRAP_KEYMAP_DEFAULT? | default "" | if ($in | is-empty) {
@@ -264,7 +276,9 @@ export def iso-install-run []: nothing -> nothing {
     let answers = answers-or-die $spec (($media | default {} | reject --optional origin) | merge deep $fetched | merge deep $cmdline.overrides)
     let origins = [$media.origin? $cmdline.answers] | compact
 
-    log-info $"second stage from (^git -C ($DOT | path dirname | path dirname) rev-parse --short HEAD | str trim), answers from (if ($origins | is-empty) { 'nowhere, every question is asked' } else { $origins | str join ' and ' })"
+    let revision = ^git -C ($DOT | path dirname | path dirname) rev-parse --short HEAD | str trim
+    let answered = if ($origins | is-empty) { "nowhere, every question is asked" } else { $origins | str join " and " }
+    log-info $"second stage from ($revision), answers from ($answered)"
 
     for k in (answers-unused $questions $answers) {
         log-warn $"answers: ($k) is not asked for this platform, its value is ignored"

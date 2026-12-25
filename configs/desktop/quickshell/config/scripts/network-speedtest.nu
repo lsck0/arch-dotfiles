@@ -4,6 +4,7 @@
 const PARALLEL = 8
 const PHASE_SECONDS = 5
 const UPLOAD_MB = 64
+# the token fast.com serves to every visitor in its own page, no credential
 const FAST_API_URL = "https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=3"
 const CURL_ARGS = [--fail --silent --show-error --connect-timeout 3 --max-time 20 --ipv4 -o /dev/null]
 

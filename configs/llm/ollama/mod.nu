@@ -30,7 +30,8 @@ export const options = {
     vram_percent: {
         type: int
         default: 80
-        doc: "Share of the largest gpu's vram ollama may fill; the rest stays free for the desktop, and a model that does not fit runs partly on the cpu"
+        doc: ("Share of the largest gpu's vram ollama may fill; the rest stays free for the desktop, and a model that "
+            + "does not fit runs partly on the cpu")
         label: "VRAM share (%)"
         min: 0
         max: 100
@@ -89,7 +90,8 @@ export def link [cfg: record] {
     for gpu in ($gpus | where {|gpu| $gpu.vram >= $VRAM_MIN and not (gpu-backed $gpu) }) {
         let package = {amd: "ollama-rocm (rocm/compute's rocm option) or ollama-vulkan", nvidia: "ollama-cuda or ollama-vulkan"}
             | get --optional $gpu.vendor | default "ollama-vulkan"
-        log-note $"llm/ollama: no backend for the ($gpu.vendor) gpu, so it runs on the cpu and pulls no models; ($package) in the platform's extra_packages adds it"
+        log-note ($"llm/ollama: no backend for the ($gpu.vendor) gpu, so it runs on the cpu and pulls no models;"
+            + $" ($package) in the platform's extra_packages adds it")
     }
 
     [

@@ -109,20 +109,26 @@ def hardware-detect []: nothing -> record {
     let gpu_vendor_raw = $gpu | get 3? | default unknown
     # match the drm card by pci address, card numbering is not stable
     let gpu_pci = ^lspci -Dn | lines | where $it =~ $GPU_CLASSES | get 0? | default "" | split row " " | first
-    let gpu_card = glob /sys/class/drm/card[0-9]* | sort | where {|c| $gpu_pci != "" and ($"($c)/device" | path exists) and ($"($c)/device" | path expand | str ends-with $gpu_pci) } | get 0?
+    let gpu_card = glob /sys/class/drm/card[0-9]* | sort | where {|c|
+        let device = $"($c)/device"
+        $gpu_pci != "" and ($device | path exists) and ($device | path expand | str ends-with $gpu_pci)
+    } | get 0?
     let gpu_vendor = match $gpu_vendor_raw {
         $v if $v =~ Intel => "intel"
         $v if $v =~ 'AMD|ATI|Advanced Micro' => "amd"
         $v if $v =~ NVIDIA => "nvidia"
         _ => "unknown"
     }
-    let amdgpu_hwmon = if $gpu_vendor == amd { glob $"($gpu_card)/device/hwmon/hwmon*" | sort | where { line-read $"($in)/name" | $in == amdgpu } | get 0? }
+    let amdgpu_hwmon = if $gpu_vendor == amd {
+        glob $"($gpu_card)/device/hwmon/hwmon*" | sort | where { line-read $"($in)/name" | $in == amdgpu } | get 0?
+    }
     let gpu_temp = if $amdgpu_hwmon == null { null } else {
         glob $"($amdgpu_hwmon)/temp*_label" | sort | where { line-read $in | $in == $GPU_TEMP_LABEL }
             | each { str replace -r '_label$' '_input' } | where { path exists } | get 0?
     }
     let cpu_temp = glob /sys/class/hwmon/hwmon* | sort | where { line-read $"($in)/name" | $in in $CPU_TEMP_DRIVERS } | each {|h|
-        glob $"($h)/temp*_label" | sort | where { line-read $in | $in =~ $CPU_TEMP_LABEL } | each { str replace -r '_label$' '_input' } | append $"($h)/temp1_input"
+        glob $"($h)/temp*_label" | sort | where { line-read $in | $in =~ $CPU_TEMP_LABEL }
+            | each { str replace -r '_label$' '_input' } | append $"($h)/temp1_input"
     } | flatten | where { path exists } | get 0?
 
     # udev's dmi_memory_id import (70-memory.rules) is readable without root, unlike dmidecode
@@ -132,7 +138,8 @@ def hardware-detect []: nothing -> record {
     let banks = do $field BANK_LOCATOR | where slot in $populated
     {
         static: {
-            cpuName: (open /proc/cpuinfo | lines | where $it starts-with "model name" | get 0? | default "" | str replace -r '^[^:]*:' '' | str trim | default -e unknown)
+            cpuName: (open /proc/cpuinfo | lines | where $it starts-with "model name" | get 0? | default ""
+                | str replace -r '^[^:]*:' '' | str trim | default -e unknown)
             cpuCores: (^nproc | into int)
             gpuName: ($gpu | get 5? | default unknown)
             gpuVendor: $gpu_vendor

@@ -1,7 +1,10 @@
 # Plan and apply for native modules; the per-verb records are the one record of what a module wrote.
 
 use log.nu *
-use state.nu [dir-create state-dir state-locked path-kind file-replace-in-place nu-bin save-atomic clock-now bound-env recorded-hashes flag LIB_DIR SYSTEM_STATE EXIT_PENDING]
+use state.nu [
+    dir-create state-dir state-locked path-kind file-replace-in-place nu-bin save-atomic clock-now bound-env recorded-hashes flag
+    LIB_DIR SYSTEM_STATE EXIT_PENDING
+]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
 use json.nu [json-edits-apply json-keys-restore]
 use module.nu [DECL_KEYS DECL_KINDS unit-dir]
@@ -10,7 +13,8 @@ use cause.nu [cause-from-error cause-from-output cause-text argv-text]
 use online.nu [network-offline remote-pending]
 use proc.nu [succeeds]
 
-const UNREADABLE = "unreadable"
+export const UNREADABLE = "unreadable"
+const UNFINISHED_REASON = "its --then or daemon-reload failed last time"
 const UNREADABLE_REASON = "unreadable as this user, checked at apply"
 # a step or exec past this is killed with its whole tree; a declaration's --timeout overrides it
 export const STEP_TIMEOUT = 20min
@@ -42,15 +46,18 @@ export def decls-check [id: string, decls: list]: nothing -> nothing {
         }
 
         if $decl.kind not-in $DECL_KINDS { error make {msg: $"($id) declares a ($decl.kind), not one of ($DECL_KINDS | str join ' ')"} }
-        if ($decl.target | describe) != "string" { error make {msg: $"($id) declares a ($decl.kind) with target ($decl.target | to nuon), not a path"} }
+        if ($decl.target | describe) != "string" {
+            error make {msg: $"($id) declares a ($decl.kind) with target ($decl.target | to nuon), not a path"}
+        }
     }
 }
 
+# Each unit's is-enabled answer, not-found included; UNREADABLE when systemctl reaches no manager (no user bus).
 export def unit-states [scope: string, units: list<string>]: nothing -> list<string> {
-    # a unit systemd does not know answers on stderr only, so the batch falls back to asking each
+    # an error leaves a unit without a line, so a short batch falls back to asking each
     let batch = ^systemctl $"--($scope)" is-enabled ...$units | complete | get stdout | lines
     if ($batch | length) == ($units | length) { return $batch }
-    $units | each {|u| ^systemctl $"--($scope)" is-enabled $u | complete | get stdout | str trim | default --empty "not-found" }
+    $units | each {|u| ^systemctl $"--($scope)" is-enabled $u | complete | get stdout | str trim | default --empty $UNREADABLE }
 }
 
 # One external call for every path, its NUL-ended answers in order; an answer short (a path gone meanwhile) asks each.
@@ -65,8 +72,10 @@ export def ask-batch [paths: list<string>, batch: closure, each_path: closure]: 
 
 # Whether what is in dir cannot be looked up: its nearest existing ancestor is not searchable by this user.
 export def dir-hidden [dir: path]: nothing -> bool {
-    if (path-kind $dir) == "" and ($dir | path dirname) != $dir { return (dir-hidden ($dir | path dirname)) }
-    succeeds test -e $dir -a ! -x $dir
+    mut nearest = $dir
+
+    while (path-kind $nearest) == "" and ($nearest | path dirname) != $nearest { $nearest = $nearest | path dirname }
+    succeeds test -e $nearest -a ! -x $nearest
 }
 
 # What is on disk now for each target (UNREADABLE when it cannot be looked at) and each unit's state; known: reused.
@@ -78,13 +87,17 @@ export def observe [targets: list<string>, units: list<string>, scope: string, k
     # one stat and one readlink for all, not one each: a plan observes a few thousand targets
     let files = $kinds | where type == file | get target
     let modes = ask-batch $files {|ps| ^stat --printf '%a\0' ...$ps } {|p| try { ^stat -c "%a" $p | str trim } catch { null } }
-    let links = ask-batch ($kinds | where type == symlink | get target) {|ps| ^readlink -z ...$ps } {|p| try { ^readlink $p | str trim --right --char "\n" } catch { null } }
+    let links = ask-batch ($kinds | where type == symlink | get target) {|ps| ^readlink -z ...$ps } {|p|
+        try { ^readlink $p | str trim --right --char "\n" } catch { null }
+    }
 
     let paths = $kinds | par-each --keep-order {|k|
         {
             target: $k.target
             type: $k.type
-            hash: (if $k.type == file { try { open --raw $k.target | hash sha256 } catch { $UNREADABLE } } else if $k.type == $UNREADABLE { $UNREADABLE } else { null })
+            hash: (if $k.type == file {
+                try { open --raw $k.target | hash sha256 } catch { $UNREADABLE }
+            } else if $k.type == $UNREADABLE { $UNREADABLE } else { null })
             link: ($links | get --optional $k.target)
             mode: ($modes | get --optional $k.target)
         }
@@ -122,7 +135,8 @@ def action [module: string, kind: string, target: string, reason: string, decl: 
 def fold-merges [decls: list<record>]: nothing -> list<record> {
     let dup = $decls | where kind in [json ini] | group-by target | items {|t, g| if ($g | length) > 1 { $t } } | compact
     if ($dup | is-empty) { return $decls }
-    let first = $decls | enumerate | where item.kind in [json ini] and item.target in $dup | group-by {|r| $r.item.target } | items {|_, g| $g.0.index }
+    let first = $decls | enumerate | where item.kind in [json ini] and item.target in $dup
+        | group-by {|r| $r.item.target } | items {|_, g| $g.0.index }
 
     $decls | enumerate | each {|r|
         let d = $r.item
@@ -207,11 +221,16 @@ def action-done [d: record, last: any]: nothing -> bool {
 
 # The json keys a module sets, {id target path}: from its declarations' edits or its recorded outputs' keys.
 export def json-claims [id: string, items: list<record>]: nothing -> list<record> {
-    $items | where kind? == json | each {|i| $i.edits? | default ($i.keys? | default []) | each {|k| {id: $id, target: $i.target, path: $k.path} } } | flatten
+    $items | where kind? == json | each {|i|
+        $i.edits? | default ($i.keys? | default []) | each {|k| {id: $id, target: $i.target, path: $k.path} }
+    } | flatten
 }
 
 # Undos of orphaned actions, declarations against disk, then the other orphans (disables and unmasks first).
-export def plan-module [id: string, decls: list<record>, prev: list<record>, seen: record, recorded: record, repo: string, force: bool, all_targets: list<string> = [], claimed_keys: list<record> = []]: nothing -> list<record> {
+export def plan-module [
+    id: string, decls: list<record>, prev: list<record>, seen: record, recorded: record, repo: string, force: bool
+    all_targets: list<string> = [], claimed_keys: list<record> = []
+]: nothing -> list<record> {
     let hidden = $decls | where kind == unreadable
 
     if ($hidden | is-not-empty) {
@@ -238,12 +257,13 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 let c = file-classify $obs $want $rec $d.generated (link-stale $obs $d.target $repo) $force $d.mode
                 let before = match $obs.type { "" => null, "symlink" => $obs.link, _ => $obs.hash }
 
-                let c = if $c.kind == "skip" and $unfinished { {kind: record, reason: "its --then or daemon-reload failed last time", preserve: false} } else { $c }
+                let c = if $c.kind != "skip" or not $unfinished { $c } else { {kind: record, reason: $UNFINISHED_REASON, preserve: false} }
                 action $id $c.kind $d.target $c.reason (if $c.preserve { $d | insert preserve true } else { $d }) $before $want
             }
             "link" => {
                 if $obs.type == symlink and $obs.link == $d.source {
-                    action $id (if $unfinished { "record" } else { "skip" }) $d.target (if $unfinished { "its --then or daemon-reload failed last time" } else { "" }) $d $obs.link $d.source
+                    let kind = if $unfinished { "record" } else { "skip" }
+                    action $id $kind $d.target (if $unfinished { $UNFINISHED_REASON } else { "" }) $d $obs.link $d.source
                 } else if $obs.type == "" or (link-stale $obs $d.target $repo) {
                     action $id create $d.target "missing" $d $obs.link $d.source
                 } else if $obs.type == file and ($d.source | path exists) and $obs.hash == (open --raw $d.source | hash sha256) {
@@ -275,20 +295,24 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 let merged = $current | json-keys-restore $drop | json-edits-apply $d.edits
 
                 if $then_failed { action $id merge $d.target "its --then failed last time" $d $obs.hash null
-                } else if $merged == $current and ($raw | is-not-empty) { action $id skip $d.target "" $d null null } else { action $id merge $d.target "keys differ" $d $obs.hash null }
+                } else if $merged == $current and ($raw | is-not-empty) { action $id skip $d.target "" $d null null
+                } else { action $id merge $d.target "keys differ" $d $obs.hash null }
             }
             "ini" => {
                 let raw = merge-read $obs $d.target
                 let merged = $d.edits | reduce --fold $raw {|e, text| $text | ini-apply $e.values $e.missing_only }
 
                 if $merged == $raw and not $then_failed { action $id skip $d.target "" $d null null } else {
-                    action $id merge $d.target (if $merged == $raw { "its --then failed last time" } else { "keys differ" }) ($d | update content $merged) $obs.hash null
+                    let reason = if $merged == $raw { "its --then failed last time" } else { "keys differ" }
+                    action $id merge $d.target $reason ($d | update content $merged) $obs.hash null
                 }
             }
             "unit" => {
                 let state = $seen.units | get --optional $d.target | default "not-found"
                 let verb = match $d.state { "enabled" => "enable", "disabled" => "disable", "masked" => "mask" }
-                if (unit-state-holds $d.state $state) { action $id skip $d.target "" $d $state $state } else { action $id $verb $d.target $state $d $state $d.state }
+                if (unit-state-holds $d.state $state) { action $id skip $d.target "" $d $state $state } else {
+                    action $id $verb $d.target $state $d $state $d.state
+                }
             }
             "exec" | "step" => {
                 let last = prev-of $prev $d.kind $d.target
@@ -327,8 +351,13 @@ export def plan-module [id: string, decls: list<record>, prev: list<record>, see
                 # systemctl disable and unmask fail on a unit gone with its package: nothing is left to undo
                 let state = $seen.units | get --optional $o.target | default "not-found"
 
+                # an unknown state keeps the record: forgetting it would leave the unit enabled for good
+                if $state == $UNREADABLE { return (action $id unreadable $o.target "systemctl could not say its state" $o null null) }
+
                 match $o.state {
-                    "enabled" if $state not-in [not-found disabled] => (action $id disable $o.target "no longer declared" ($o | insert now true) enabled null)
+                    "enabled" if $state not-in [not-found disabled] => {
+                        action $id disable $o.target "no longer declared" ($o | insert now true) enabled null
+                    }
                     "masked" if $state in [masked masked-runtime] => (action $id unmask $o.target "no longer declared" $o masked null)
                     _ => (action $id forget $o.target $"no longer declared, ($state) now" $o null null)
                 }
@@ -373,15 +402,22 @@ def write-file [a: record]: nothing -> nothing {
     # the pid in the name: a second run writing the same target must not take over a half-written temp
     let tmp = $"($d.target).dot-new.($nu.pid)"
     if (path-kind $tmp) != "" { rm $tmp }
-    # 600 before any content: save and cp keep an existing file's mode, so a secret never sits umask-readable
-    ^install -m 600 /dev/null $tmp
-    if $d.content != null { $d.content | save --force --raw $tmp } else { ^cp $d.source $tmp }
-    ^chmod $d.mode $tmp
 
-    if ($d.inplace? | default false) and (path-kind $d.target) == "file" {
-        file-replace-in-place $tmp $d.target $d.mode
-    } else {
-        ^mv -fT $tmp $d.target
+    try {
+        # 600 before any content: save and cp keep an existing file's mode, so a secret never sits umask-readable
+        ^install -m 600 /dev/null $tmp
+        if $d.content != null { $d.content | save --force --raw $tmp } else { ^cp $d.source $tmp }
+        ^chmod $d.mode $tmp
+
+        if ($d.inplace? | default false) and (path-kind $d.target) == "file" {
+            file-replace-in-place $tmp $d.target $d.mode
+        } else {
+            ^mv -fT $tmp $d.target
+        }
+    } catch {|e|
+        # its name holds this run's pid, so no later run would clear it
+        rm --force $tmp
+        $e.raw
     }
 }
 
@@ -406,8 +442,10 @@ def action-command [a: record, dir: path, what: string, argv: list<string>, time
 
 # nu -c ends on a failed external with its exit code alone: the step prints the error, its call and line, itself.
 def run-step [a: record, dir: path]: nothing -> record {
-    let call = $"use ($dir | to nuon) [($a.target)]; try { ($a.target) ($a.decl.argv | each { to nuon } | str join ' ') } catch {|e| print -e $e.rendered; exit \($e.exit_code? | default 1\) }"
-    action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] ($a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)) --pending
+    let step = $"($a.target) ($a.decl.argv | each { to nuon } | str join ' ')"
+    let call = $"use ($dir | to nuon) [($a.target)]; try { ($step) } catch {|e| print -e $e.rendered; exit \($e.exit_code? | default 1\) }"
+    let timeout = $a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)
+    action-command $a $dir $"step ($a.target)" [(nu-bin) --no-config-file -I $LIB_DIR -c $call] $timeout --pending
 }
 
 # A unit verb retried once: a sibling module's daemon-reload running at the same moment fails it.
@@ -421,13 +459,20 @@ def systemctl-retry [scope: string, ...args: string]: nothing -> nothing {
 # Each distinct --then once per module run, after every action, a removal's too unless its argv names the removed
 # file; a failed one fails its actions so the next apply reruns.
 def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
-    let candidates = $outcomes | where {|o| $o.ok and $o.pending? == null and ($o.decl.then? | default [] | is-not-empty) and $o.kind in [create update record merge exec remove] and not ($o.kind == "remove" and $o.target in $o.decl.then) }
+    let candidates = $outcomes | where {|o|
+        ($o.ok and $o.pending? == null and ($o.decl.then? | default [] | is-not-empty)
+            and $o.kind in [create update record merge exec remove]
+            and not ($o.kind == "remove" and $o.target in $o.decl.then))
+    }
+
     # a removed module's own dir is gone, and its removals' --then runs from the state dir like an undo; one that loads
     # that dir (then-step) can never run again, so it is dropped with a note instead of failing every apply
     let gone = not ($dir | path exists)
     let loads_gone = {|then| $gone and ($then | any {|arg| $arg | str contains ($dir | to nuon) }) }
     for then in ($candidates | get decl.then | uniq | where {|then| do $loads_gone $then }) {
-        log-note $"then (argv-text $then) skipped: it loads the removed module's dir" {module: ($candidates | first | get module), target: (argv-text $then)}
+        log-note $"then (argv-text $then) skipped: it loads the removed module's dir" {
+            module: ($candidates | first | get module), target: (argv-text $then)
+        }
     }
     let hooked = $candidates | where {|o| not (do $loads_gone $o.decl.then) }
     let thens = $hooked | get decl.then | uniq
@@ -435,14 +480,20 @@ def then-run [outcomes: list<record>, dir: path]: nothing -> list<record> {
 
     $thens | reduce --fold $outcomes {|then, acc|
         let a = $hooked | where decl.then == $then | last
-        let result = try { {output: (action-command $a $dir (argv-text $then) $then $THEN_TIMEOUT).output, error: null} } catch {|e| {output: "", error: (cause-text (cause-from-error $e))} }
+        let result = try {
+            {output: (action-command $a $dir (argv-text $then) $then $THEN_TIMEOUT).output, error: null}
+        } catch {|e| {output: "", error: (cause-text (cause-from-error $e))} }
 
-        log-record (if $result.error == null { "DEBUG" } else { "ERROR" }) $"then (argv-text $then)" {module: $a.module, kind: then, target: (argv-text $then), ms: 0, outcome: ($result.error | default ok)}
+        log-record (if $result.error == null { "DEBUG" } else { "ERROR" }) $"then (argv-text $then)" {
+            module: $a.module, kind: then, target: (argv-text $then), ms: 0, outcome: ($result.error | default ok)
+        }
 
         $acc | each {|o|
             if $o not-in $hooked or $o.decl.then != $then { $o } else if $result.error != null {
                 $o | merge {ok: false, error: $"its --then failed: ($result.error)", then_failed: true}
-            } else if $o.target == $a.target and $o.kind == $a.kind { $o | update output {|x| [$x.output $result.output] | where { is-not-empty } | str join "\n" } } else { $o }
+            } else if $o.target == $a.target and $o.kind == $a.kind {
+                $o | update output {|x| [$x.output $result.output] | where { is-not-empty } | str join "\n" }
+            } else { $o }
         }
     }
 }
@@ -500,7 +551,9 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
             let error = try { systemctl-retry $scope daemon-reload; null } catch {|e| cause-text (cause-from-error $e) }
             let outcomes = if $error == null { $acc.outcomes } else {
                 $acc.outcomes | each {|o|
-                    if $o.ok and (do $unit_change $o) and $o.target in $acc.unreloaded { $o | merge {ok: false, error: $"daemon-reload failed: ($error)", then_failed: true} } else { $o }
+                    if $o.ok and (do $unit_change $o) and $o.target in $acc.unreloaded {
+                        $o | merge {ok: false, error: $"daemon-reload failed: ($error)", then_failed: true}
+                    } else { $o }
                 }
             }
             $acc | merge {outcomes: $outcomes, unreloaded: []}
@@ -542,12 +595,18 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                     let last = $acc.written | get --optional $a.target
 
                     let args = if $a.decl.kind == "ini" { {file: $a.target, edits: $a.decl.edits} } else {
-                        {file: $a.target, edits: $a.decl.edits, recorded_sum: ($last | default ""), known: ($a.decl.known? | default []), drop: ($a.decl.drop? | default [])}
+                        {
+                            file: $a.target, edits: $a.decl.edits, recorded_sum: ($last | default "")
+                            known: ($a.decl.known? | default []), drop: ($a.decl.drop? | default [])
+                        }
                     }
 
                     let out = locked-update $a.decl.kind merge $args
                     let json = if $a.decl.kind == "json" { $out.stdout | lines | last | from json } else { null }
-                    let owned = if $json != null { $json.owned } else { $a.before != null and $a.before == $last and ($out.stdout | str contains changed) }
+                    let owned = if $json != null { $json.owned } else {
+                        $a.before != null and $a.before == $last and ($out.stdout | str contains changed)
+                    }
+
                     let keys = if $json != null { {keys: $json.keys} } else { {} }
 
                     if $owned { {hash: (open --raw $a.target | hash sha256), at: (now-ns)} | merge $keys } else { $keys }
@@ -573,7 +632,12 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "step" => (run-step $a $dir)
                 "remove" => {
                     let kind = path-kind $a.target
-                    let current = if $kind == file { open --raw $a.target | hash sha256 } else if $kind == symlink { ^readlink $a.target | str trim --right --char "\n" } else { null }
+
+                    let current = match $kind {
+                        "file" => (open --raw $a.target | hash sha256)
+                        "symlink" => (^readlink $a.target | str trim --right --char "\n")
+                        _ => null
+                    }
 
                     # a target that is no longer what dot wrote (the original put back before a failed --then) stays
                     if ($a.decl.kind == "file" or $kind != "") and $current != $a.before {
@@ -595,7 +659,10 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                     }
                 }
                 "forget" => { {} }
-                "exec" => (action-command $a $dir (argv-text $a.decl.argv) $a.decl.argv ($a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)))
+                "exec" => {
+                    let timeout = $a.decl.timeout? | default (bound-env $STEP_TIMEOUT_ENV $STEP_TIMEOUT)
+                    action-command $a $dir (argv-text $a.decl.argv) $a.decl.argv $timeout
+                }
                 # from the state dir: the module's own dir may be gone; with its tool gone too there is nothing to undo
                 "undo" => {
                     if (which ($a.decl.undo | first) | is-empty) { {output: $"($a.decl.undo | first) is gone, nothing to undo"} } else {
@@ -613,7 +680,9 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
         let ms = since-ms $start
         let outcome = if not $result.ok { $result.error } else if $result.pending != null { $"pending, ($result.pending)" } else { "ok" }
 
-        log-record (if $result.ok { "DEBUG" } else { "ERROR" }) $"($a.kind) ($a.target)" {module: $a.module, kind: $a.kind, target: $a.target, ms: $ms, outcome: $outcome}
+        log-record (if $result.ok { "DEBUG" } else { "ERROR" }) $"($a.kind) ($a.target)" {
+            module: $a.module, kind: $a.kind, target: $a.target, ms: $ms, outcome: $outcome
+        }
 
         {
             written: (if $result.hash != null { $acc.written | upsert $a.target $result.hash } else { $acc.written })
@@ -638,11 +707,23 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
 }
 
 # A failed action keeps its previous output and clears the input hash, so it is planned again; a pending one too.
-export def state-write [id: string, verb: string, input: string, actions: list<record>, outcomes: list<record>, prev: list<record>]: nothing -> nothing {
+export def state-write [
+    id: string, verb: string, input: string, actions: list<record>, outcomes: list<record>, prev: list<record>
+]: nothing -> nothing {
     let done = $outcomes | where {|o| $o.ok and $o.pending? == null } | each {|o| [(out-key $o.decl.kind $o.target) $o] } | into record
     let failed = $outcomes | where not ok | get target
     let removals_unhooked = $outcomes | where {|o| $o.kind == "remove" and ($o.then_failed? | default false) } | get target
-    let kept = {|a| ($a.decl.kind in [exec step] and (action-recorded $a.decl) and $a.kind in [skip exec step]) or ($a.decl.kind in [file link unit] and $a.kind not-in [remove forget unmask] and not ($a.kind == "disable" and $a.decl.state? != "disabled")) or ($a.decl.kind in [json ini] and $a.kind in [merge skip]) }
+
+    let kept = {|a|
+        match $a.decl.kind {
+            "exec" | "step" => ((action-recorded $a.decl) and $a.kind in [skip exec step])
+            "file" | "link" | "unit" => {
+                $a.kind not-in [remove forget unmask] and not ($a.kind == "disable" and $a.decl.state? != "disabled")
+            }
+            "json" | "ini" => ($a.kind in [merge skip])
+            _ => false
+        }
+    }
 
     let owned = $actions | where {|a| do $kept $a } | each {|a|
         let before = prev-of $prev $a.decl.kind $a.target

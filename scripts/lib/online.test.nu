@@ -1,6 +1,9 @@
 #!/usr/bin/env -S nu --no-config-file
 # A failed probe blames DNS-over-TLS or portmaster only when it can tell (VM runs l2, l3), never falsely.
-use online.nu [resolved-tls-server resolved-link-servers offline-pending offline-escape pending-is-network remote-pending OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING]
+use online.nu [
+    resolved-tls-server resolved-link-servers offline-pending offline-escape pending-is-network remote-pending
+    OFFLINE_PENDING DNS_TLS_PENDING PORTMASTER_PENDING
+]
 use std/assert
 
 const STRICT = "Global
@@ -88,7 +91,8 @@ def pending-cases []: nothing -> nothing {
     # VM runs l2, l3: portmaster's drop-in turned resolved's DoT off and it eats the dhcp resolver's answers too
     let filtering = {|| true }
     assert equal (offline-pending $RESOLVE_TIMEOUT $PLAIN $none $silent $filtering) $PORTMASTER_PENDING "portmaster up, no name resolves"
-    assert equal (offline-pending $UNRESOLVED $STRICT $only_853 $silent $filtering) $PORTMASTER_PENDING "portmaster up under strict dot: portmaster first"
+    (assert equal (offline-pending $UNRESOLVED $STRICT $only_853 $silent $filtering) $PORTMASTER_PENDING
+        "portmaster up under strict dot: portmaster first")
     assert equal (offline-pending $CONNECT_TIMEOUT $PLAIN $none $silent $filtering) $OFFLINE_PENDING "portmaster up, names resolved: not its doing"
     let asked = {|| error make {msg: "asked portmaster"} }
     assert equal (offline-pending $REFUSED $PLAIN $none $silent $asked) $OFFLINE_PENDING "portmaster asked for a failure that was no lookup"
@@ -96,7 +100,8 @@ def pending-cases []: nothing -> nothing {
     let refused = {|address, port| error make {msg: "connected"} }
     let looked = {|address| error make {msg: "looked up"} }
 
-    assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked $unfiltered) $OFFLINE_PENDING "a connect asked for a failure that was no lookup"
+    (assert equal (offline-pending $CONNECT_TIMEOUT $VM_DHCP $refused $looked $unfiltered) $OFFLINE_PENDING
+        "a connect asked for a failure that was no lookup")
     assert equal (offline-pending $UNRESOLVED $VM_DHCP $all $looked $unfiltered) $OFFLINE_PENDING "a lookup asked with 853 open"
 }
 
@@ -112,7 +117,9 @@ def escape-cases []: nothing -> nothing {
 }
 
 def network-cases []: nothing -> nothing {
-    for text in [$OFFLINE_PENDING $DNS_TLS_PENDING $PORTMASTER_PENDING (remote-pending "returned error: 503") (remote-pending "Could not resolve host: x")] {
+    let remote = [(remote-pending "returned error: 503") (remote-pending "Could not resolve host: x")]
+
+    for text in ([$OFFLINE_PENDING $DNS_TLS_PENDING $PORTMASTER_PENDING] ++ $remote) {
         assert (pending-is-network $text) $"not the network's: ($text)"
     }
 

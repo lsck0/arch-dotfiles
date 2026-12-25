@@ -814,7 +814,8 @@ BarWidget {
         toggles: ["wifi", "ethernet", "mobile", "bluetooth"]
       }
 
-      // one chip per radio, lit while it is on; a radio the machine lacks has none. Wi-Fi keeps its casing (AGENTS.md), so the row of radios keeps theirs alike
+      // one chip per radio, lit while it is on; a radio the machine lacks has none. Wi-Fi keeps its casing (AGENTS.md),
+      // so the row of radios keeps theirs alike
       Flow {
         id: radios
         width: content.width

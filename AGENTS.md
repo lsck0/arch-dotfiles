@@ -146,7 +146,7 @@ One home per kind of data, no catch-all: config in git; app state in `configs/se
   `file-text --generated` outputs are overwritten without a drift check whenever their module runs; `dot explain <path>`
   names the writer.
 - GUI testing stays on the agent's own headless output (`l-dotfiles-gui-testing`).
-- nu 0.117's `mkdir` and `cp` read the umask by setting it to 0 and back, so two job threads racing there leave the
+- nu's own `mkdir` and `cp` read the umask by setting it to 0 and back, so two job threads racing there leave the
   process and all it starts at umask 0. The engine (`scripts/lib`) uses `dir-create` and `^cp`; `lint-umask-race`
-  enforces it, `dot status` notes world-writable files where code runs (`writable`).
+  enforces it, `dot status` fails on world-writable files where code runs (`writable`).
 - A module runs only when its group is in the platform's `groups` and its `enable` option is true.

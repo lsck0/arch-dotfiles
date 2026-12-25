@@ -237,7 +237,7 @@ def main():
     os.close(fd)
 
     if len(xs) < 50:
-        sys.exit(f"\nonly {len(xs)} samples - was the pen moved on the tablet?")
+        sys.exit(f"\nonly {len(xs)} samples, was the pen moved on the tablet?")
     print(f"samples  : {len(xs)}")
 
     okx = summarise("horizontal", xmin, xmax, tx0, tx1, xs)

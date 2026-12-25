@@ -50,7 +50,7 @@
           <td class="title title--small lg:title--large text--right"><b>~{{ t_cost }}</b></td>
         </tr>
         <tr>
-          <td class="title title--small lg:title--large" colspan="5">{{ t_sessions }} sessions · {{ t_messages }} msgs</td>
+          <td class="title title--small lg:title--large" colspan="5">{{ t_sessions }} sessions &middot; {{ t_messages }} msgs</td>
         </tr>
       </table>
 
@@ -62,7 +62,7 @@
       <div class="mb--1">
         <div class="flex flex--between mb--0.5">
           <span class="title title--small lg:title--large"><b>{{ m1_name }}</b></span>
-          <span class="title title--small lg:title--large">{{ m1_tokens }} · {{ m1_pct }}%</span>
+          <span class="title title--small lg:title--large">{{ m1_tokens }} &middot; {{ m1_pct }}%</span>
         </div>
         <div class="progress-bar progress-bar--xsmall lg:progress-bar--base"><div class="track"><div class="fill" style="width:{{ m1_pct }}%"></div></div></div>
       </div>
@@ -71,7 +71,7 @@
       <div class="mb--1">
         <div class="flex flex--between mb--0.5">
           <span class="title title--small lg:title--large"><b>{{ m2_name }}</b></span>
-          <span class="title title--small lg:title--large">{{ m2_tokens }} · {{ m2_pct }}%</span>
+          <span class="title title--small lg:title--large">{{ m2_tokens }} &middot; {{ m2_pct }}%</span>
         </div>
         <div class="progress-bar progress-bar--xsmall lg:progress-bar--base"><div class="track"><div class="fill" style="width:{{ m2_pct }}%"></div></div></div>
       </div>
@@ -80,7 +80,7 @@
       <p class="title title--small lg:title--large mt--1 mb--1 pb--0.5" style="letter-spacing:1px; border-bottom:1px solid #000;">
         <b>This Week</b>
       </p>
-      <span class="title title--small lg:title--large"><b>{{ w_tokens }}</b> · ~{{ w_cost }} · {{ w_sessions }}s</span>
+      <span class="title title--small lg:title--large"><b>{{ w_tokens }}</b> &middot; ~{{ w_cost }} &middot; {{ w_sessions }}s</span>
       <table class="w--full mt--0.5" style="border-collapse:collapse;">
         <tr>
           <td class="title title--small lg:title--large" style="letter-spacing:2px;">{{ spark }}</td>
@@ -89,7 +89,7 @@
       </table>
 
       <div class="flex flex--between mt--0.5">
-        {% if active > 0 %}<span class="title title--small lg:title--large">● {{ active }} active</span>{% endif %}
+        {% if active > 0 %}<span class="title title--small lg:title--large">&#9679; {{ active }} active</span>{% endif %}
         <span class="title title--small lg:title--large">{{ updated }}</span>
       </div>
     </div>

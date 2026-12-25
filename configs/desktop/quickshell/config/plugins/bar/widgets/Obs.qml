@@ -22,10 +22,15 @@ BarWidget {
   readonly property bool active: session.streaming || session.recording
   property var bitrateHist: []
   property var dropHist: []
-  readonly property color stateColor: (degraded || faulted) ? Colors.warn : (session.streaming ? Colors.live : (session.recording ? Colors.capturing : Colors.muted))
+  readonly property color stateColor: degraded || faulted ? Colors.warn
+    : session.streaming ? Colors.live : session.recording ? Colors.capturing : Colors.muted
   // stateColor is a stroke colour at 3:1; labels take its text form
   readonly property color stateText: Colors.textFor(stateColor)
-  readonly property bool degraded: session.streamReconnecting || session.dropPct >= 1 || session.congestion >= 0.3
+  readonly property real dropPctWarn: 1
+  readonly property real congestionWarn: 0.3
+  readonly property int diskSecondsWarn: 60 * 60
+  readonly property int diskSecondsUrgent: 10 * 60
+  readonly property bool degraded: session.streamReconnecting || session.dropPct >= dropPctWarn || session.congestion >= congestionWarn
   readonly property bool faulted: obsSeen && !connected && errorText !== ""
   readonly property bool obsSeen: ObsProcess.running
   // the inputs obs-status.nu reports, in its order: Mic, Desktop, Game, then each app capture by name
@@ -169,7 +174,8 @@ BarWidget {
           id: obsHero
           anchors.left: parent.left
           anchors.verticalCenter: parent.verticalCenter
-          value: String(root.session.streaming ? Math.round(root.bitrateKbps) : (root.session.recording ? Math.round(root.recordKbps) : root.session.fps.toFixed(0)))
+          value: String(root.session.streaming ? Math.round(root.bitrateKbps)
+            : root.session.recording ? Math.round(root.recordKbps) : root.session.fps.toFixed(0))
           unit: root.active ? "kbps" : "fps"
           color: root.active ? root.stateColor : Colors.accent
           live: true
@@ -360,14 +366,14 @@ BarWidget {
           visible: root.session.streaming
           label: "Dropped frames"
           value: root.session.droppedFrames + " (" + root.session.dropPct.toFixed(2) + "%)"
-          valueColor: root.session.dropPct >= 1 ? Colors.warnText : Colors.menu.text
+          valueColor: root.session.dropPct >= root.dropPctWarn ? Colors.warnText : Colors.menu.text
         }
 
         StatRow {
           visible: root.session.streaming
           label: "Congestion"
           value: Math.round(root.session.congestion * 100) + "%"
-          valueColor: root.session.congestion >= 0.3 ? Colors.warnText : Colors.menu.text
+          valueColor: root.session.congestion >= root.congestionWarn ? Colors.warnText : Colors.menu.text
         }
 
         Sparkline {
@@ -391,7 +397,8 @@ BarWidget {
           visible: root.session.recording && root.diskSecondsLeft > 0
           label: "Disk headroom"
           value: root.clock(root.diskSecondsLeft) + " at this rate"
-          valueColor: root.diskSecondsLeft < 600 ? Colors.urgentText : (root.diskSecondsLeft < 3600 ? Colors.warnText : Colors.menu.text)
+          valueColor: root.diskSecondsLeft < root.diskSecondsUrgent ? Colors.urgentText
+            : root.diskSecondsLeft < root.diskSecondsWarn ? Colors.warnText : Colors.menu.text
         }
 
         PanelSeparator {}

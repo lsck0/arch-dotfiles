@@ -220,8 +220,12 @@ export def packages-reports [missing: list<string>, awaits: list<string>]: nothi
     let pending = $missing | where $it not-in $awaited
 
     [
-        (if ($pending | is-not-empty) { report $TODO packages $"dot apply --packages pending, declared but not installed: (names-shown $pending $SHOWN_MAX)" })
-        (if ($awaited | is-not-empty) { report note packages $"not on the mirror yet, its next build brings them, then dot sync: (names-shown $awaited $SHOWN_MAX)" })
+        (if ($pending | is-not-empty) {
+            report $TODO packages $"dot apply --packages pending, declared but not installed: (names-shown $pending $SHOWN_MAX)"
+        })
+        (if ($awaited | is-not-empty) {
+            report note packages $"not on the mirror yet, its next build brings them, then dot sync: (names-shown $awaited $SHOWN_MAX)"
+        })
     ] | compact
 }
 
@@ -395,7 +399,9 @@ def luks []: nothing -> list<record> {
 export def crash-reports [files: list<path>]: nothing -> list<record> {
     let found = $files | each {|file|
         crash-list (crash-read $file) | each {|crash|
-            report note crash $"dot ($crash.command) crashed in run ($crash.run) and has not gone through since: ($crash.error | lines | get --optional 0 | default ''); dot log ($crash.run) --trace, the whole error in ($file)"
+            let cause = $crash.error | lines | get --optional 0 | default ""
+            report note crash ($"dot ($crash.command) crashed in run ($crash.run) and has not gone through since: ($cause); "
+                + $"dot log ($crash.run) --trace, the whole error in ($file)")
         }
     } | flatten
 
@@ -460,7 +466,8 @@ def preserved []: nothing -> list<record> {
 def checks-run [system: any = null]: nothing -> list<record> {
     [
         {|| failures} {|| crashes} {|| config-pending} {|| pending-reports (pending-recorded)} {|| reboot} {|| invariants} {|| apparmor} {|| snapshot}
-        {|| packages $system} {|| pacnew} {|| stuck} {|| firewall} {|| luks} {|| units} {|| hooks} {|| cores} {|| vault} {|| reclaim} {|| writable} {|| secrets} {|| preserved}
+        {|| packages $system} {|| pacnew} {|| stuck} {|| firewall} {|| luks} {|| units}
+        {|| hooks} {|| cores} {|| vault} {|| reclaim} {|| writable} {|| secrets} {|| preserved}
     ] | par-each --keep-order {|c| do $c } | flatten
 }
 

@@ -31,14 +31,22 @@ def --wrapped as-root [...argv: string]: nothing -> nothing {
 def trust-write [dir: path]: nothing -> nothing {
     mkdir $dir
     cp ($REPO | path join (bootstrap-const $REPO SIGNING_KEY_FILE)) ($dir | path join signing-key.asc)
-    {url: (bootstrap-const $REPO DOTFILES_URL), fingerprint: (bootstrap-const $REPO SIGNING_KEY_FINGERPRINT $FINGERPRINT_VALUE)} | to nuon | save --force ($dir | path join trust.nuon)
+
+    {
+        url: (bootstrap-const $REPO DOTFILES_URL)
+        fingerprint: (bootstrap-const $REPO SIGNING_KEY_FINGERPRINT $FINGERPRINT_VALUE)
+    } | to nuon | save --force ($dir | path join trust.nuon)
 }
 
 def keyring-write [dir: path]: nothing -> nothing {
     let key = $REPO | path join $LSCK0_KEY
-    let fingerprint = tmp-dir-run {|gnupg| ^gpg --homedir $gnupg --show-keys --with-colons $key | lines | parse "fpr:{rest}" | get 0.rest | split row ":" | get 8 }
+    let fingerprint = tmp-dir-run {|gnupg|
+        ^gpg --homedir $gnupg --show-keys --with-colons $key | lines | parse "fpr:{rest}" | get 0.rest | split row ":" | get 8
+    }
 
-    if $fingerprint != $HOMELAB.mirror.isoSigner { error make {msg: $"iso: ($LSCK0_KEY) is ($fingerprint), the lab's signer is ($HOMELAB.mirror.isoSigner)"} }
+    if $fingerprint != $HOMELAB.mirror.isoSigner {
+        error make {msg: $"iso: ($LSCK0_KEY) is ($fingerprint), the lab's signer is ($HOMELAB.mirror.isoSigner)"}
+    }
     mkdir $dir
     cp $key ($dir | path join lsck0.gpg)
     $"($fingerprint):4:\n" | save --force ($dir | path join lsck0-trusted)
@@ -81,7 +89,8 @@ def profile-write [profile: path, mirror: any]: nothing -> nothing {
     if $mirror != null {
         let list = $profile | path join mirrorlist
         $"Server = ($mirror)\n" | save --force $list
-        open --raw ($profile | path join pacman.conf) | str replace --all "/etc/pacman.d/mirrorlist" $list | save --force ($profile | path join pacman.conf)
+        open --raw ($profile | path join pacman.conf) | str replace --all "/etc/pacman.d/mirrorlist" $list
+            | save --force ($profile | path join pacman.conf)
     }
 }
 

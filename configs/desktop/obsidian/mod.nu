@@ -30,7 +30,8 @@ def json-read [file: path]: nothing -> any {
 # Enables the plugin in the vault's community-plugins.json, a json array json-merge cannot address.
 export def plugin-enable [vault: path]: nothing -> nothing {
     let list = $vault | path join .obsidian community-plugins.json
-    let enabled = json-read $list | default [] | where $it != $REST_ID
+    # a corrupt list fails the step: written over, it would drop every other plugin
+    let enabled = if ($list | path exists) { open $list | default [] | where $it != $REST_ID } else { [] }
 
     mkdir ($list | path dirname)
     $enabled | append $REST_ID | to json | save --force $list

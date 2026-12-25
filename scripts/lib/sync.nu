@@ -60,10 +60,15 @@ def secrets-follow-recorded [repo: path, secrets: path]: nothing -> nothing {
     if $recorded == null or $recorded == $current { return }
 
     if not (succeeds git -C $secrets cat-file -e $"($recorded)^{commit}") {
-        try { ^git -C $secrets fetch --quiet origin } catch { error make {msg: "secrets: fetch failed, the pulled generation names a revision this checkout lacks"} }
+        try {
+            ^git -C $secrets fetch --quiet origin
+        } catch {
+            error make {msg: "secrets: fetch failed, the pulled generation names a revision this checkout lacks"}
+        }
 
         if not (succeeds git -C $secrets cat-file -e $"($recorded)^{commit}") {
-            error make {msg: $"secrets: the pulled generation names ($recorded), which the secrets origin does not hold: dot sync, with the secrets unlocked, on the machine that signed it pushes it"}
+            error make {msg: ($"secrets: the pulled generation names ($recorded), which the secrets origin does not hold: "
+                + "dot sync, with the secrets unlocked, on the machine that signed it pushes it")}
         }
     }
 
@@ -125,7 +130,8 @@ def secrets-plaintext-guard [secrets: path]: nothing -> nothing {
     let stray = secrets-stray $changed $modules
 
     if ($stray | is-not-empty) {
-        error make {msg: $"secrets: ($stray | str join ' ') would be committed unencrypted: move it under configs/secrets/keys/ \(a credential\) or state/"}
+        error make {msg: ($"secrets: ($stray | str join ' ') would be committed unencrypted: "
+            + $"move it under configs/secrets/keys/ \(a credential\) or state/")}
     }
 }
 
@@ -138,13 +144,15 @@ def secrets-commit [secrets: path, gitleaks_config: path, --no-verify]: nothing 
 
     if ($clear | is-not-empty) {
         ^git -C $secrets reset --quiet
-        error make {msg: $"secrets: ($clear | str join ' ') would be committed in clear, nothing committed: check ($secrets)/.gitattributes and git -C ($secrets) crypt status"}
+        error make {msg: ($"secrets: ($clear | str join ' ') would be committed in clear, nothing committed: "
+            + $"check ($secrets)/.gitattributes and git -C ($secrets) crypt status")}
     }
 
     if not $no_verify {
         try { do { cd $secrets; ^gitleaks git --staged --redact --no-banner --config $gitleaks_config } } catch {
             ^git -C $secrets reset --quiet
-            error make {msg: "secrets: gitleaks found a credential outside keys/, nothing committed: move it under configs/secrets/keys/ (dot sync --no-verify overrides)"}
+            error make {msg: ("secrets: gitleaks found a credential outside keys/, nothing committed: "
+                + "move it under configs/secrets/keys/ (dot sync --no-verify overrides)")}
         }
     }
 
@@ -204,7 +212,8 @@ export def secrets-push [repo: path, secrets: path]: nothing -> bool {
     if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) { return true }
 
     if (succeeds git -C $secrets merge-base --is-ancestor $named HEAD) {
-        error make {msg: $"secrets origin holds commits no signed generation names, nothing adopted: finish the dot sync that pushed them, or inspect git -C ($secrets) log origin/($BRANCH)"}
+        error make {msg: ("secrets origin holds commits no signed generation names, nothing adopted: "
+            + $"finish the dot sync that pushed them, or inspect git -C ($secrets) log origin/($BRANCH)")}
     }
 
     false
@@ -218,7 +227,8 @@ export def secrets-catch-up [repo: path, secrets: path]: nothing -> nothing {
 
     if (succeeds git -C $secrets merge-base --is-ancestor HEAD $named) {
         if (succeeds git -C $secrets merge --ff-only --quiet $named) { return }
-        error make {msg: $"secrets: local edits in ($secrets) conflict with origin's ($named), nothing committed; reconcile them, then dot sync again"}
+        error make {msg: ($"secrets: local edits in ($secrets) conflict with origin's ($named), nothing committed; "
+            + "reconcile them, then dot sync again")}
     }
 
     if not (succeeds git -C $secrets rebase $named) {
@@ -254,12 +264,21 @@ export def sync-commit [repo: path, --no-verify]: nothing -> nothing {
     if not $changed {
         log-info "sync: nothing changed, no new generation"
     } else {
-        let broken = ^git -C $repo ls-files -z '*.sh' | split row (char nul) | where $it != "" | par-each {|f| if not (succeeds bash -n ($repo | path join $f)) { $f } } | compact
+        let broken = ^git -C $repo ls-files -z '*.sh' | split row (char nul) | where $it != ""
+            | par-each {|f| if not (succeeds bash -n ($repo | path join $f)) { $f } } | compact
         if ($broken | is-not-empty) { error make {msg: $"does not parse, nothing committed: ($broken | str join ' ')"} }
 
         if not $no_verify {
-            try { ^nu --no-config-file ($repo | path join scripts dot.nu) test check } catch { error make {msg: "dot test check found a problem, nothing committed (dot sync --no-verify overrides)"} }
-            try { do { cd $repo; ^gitleaks git --staged --redact --no-banner } } catch { error make {msg: "gitleaks found a secret in the staged tree, nothing committed (dot sync --no-verify overrides)"} }
+            try {
+                ^nu --no-config-file ($repo | path join scripts dot.nu) test check
+            } catch {
+                error make {msg: "dot test check found a problem, nothing committed (dot sync --no-verify overrides)"}
+            }
+            try {
+                do { cd $repo; ^gitleaks git --staged --redact --no-banner }
+            } catch {
+                error make {msg: "gitleaks found a secret in the staged tree, nothing committed (dot sync --no-verify overrides)"}
+            }
         }
     }
 
@@ -304,7 +323,8 @@ export def generation-publish [repo: path, fpr: string, --changed, --secrets-bac
         }
 
         if $stashed and not (succeeds git -C $repo stash pop --quiet) {
-            error make {msg: $"the stashed changes conflict with origin's generation; they stay in `git -C ($repo) stash list`, resolve them, then dot sync again"}
+            error make {msg: ("the stashed changes conflict with origin's generation; "
+                + $"they stay in `git -C ($repo) stash list`, resolve them, then dot sync again")}
         }
 
         generated-refresh $repo
@@ -343,8 +363,10 @@ export def generation-commit [repo: path, fpr: string]: nothing -> bool {
 
     print --raw $run.stdout
     if $run.exit_code == 0 { return true }
-    let why = $run.stderr | lines | where $it =~ '^gpg: ' | uniq | str join " / " | default --empty ($run.stderr | str trim | lines | last 2 | str join " / ")
-    log-warn $"sync: Generation ($last + 1) not signed \(($why)\): applied, but nothing committed or pushed; the tree stays staged for the next dot sync"
+    let why = $run.stderr | lines | where $it =~ '^gpg: ' | uniq | str join " / "
+        | default --empty ($run.stderr | str trim | lines | last 2 | str join " / ")
+    log-warn ($"sync: Generation ($last + 1) not signed \(($why)\): applied, but nothing committed or pushed; "
+        + "the tree stays staged for the next dot sync")
     false
 }
 
@@ -402,7 +424,8 @@ def head-signed-check [repo: path, fpr: string]: nothing -> nothing {
 
     if (signature-signer $key [git -C $repo verify-commit --raw HEAD]) != $fpr {
         let head = ^git -C $repo log -1 --format='%h "%s" by %an' | str trim
-        error make {msg: $"HEAD, ($head), is not signed by ($fpr), nothing pushed: sign it with git -C ($repo) commit --amend --no-edit --gpg-sign=($fpr), then dot sync again"}
+        error make {msg: ($"HEAD, ($head), is not signed by ($fpr), nothing pushed: "
+            + $"sign it with git -C ($repo) commit --amend --no-edit --gpg-sign=($fpr), then dot sync again")}
     }
 }
 
@@ -416,6 +439,7 @@ def origin-merge [repo: path, diverged: string]: nothing -> nothing {
     let conflicted = ^git -C $repo diff --name-only --diff-filter=U | lines
 
     if ($conflicted | is-not-empty) {
-        error make {msg: $"origin's generation and this machine's changes conflict in ($conflicted | str join ', '), nothing committed; resolve them in ($repo) \(the stash is kept\), then dot sync again"}
+        error make {msg: ($"origin's generation and this machine's changes conflict in ($conflicted | str join ', '), nothing committed; "
+            + $"resolve them in ($repo) \(the stash is kept\), then dot sync again")}
     }
 }

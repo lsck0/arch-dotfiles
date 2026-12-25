@@ -22,7 +22,8 @@ export def link [cfg: record] {
         {
             # proactiveAuth: the token goes with the first request, as Authelia redirects an anonymous one to its login
             inc: (if $lab {
-                $"[credential \"($f.FORGEJO_URL)\"]\n\thelper =\n\thelper = ($helper)\n\tusername = ($f.FORGEJO_USER)\n[http \"($f.FORGEJO_URL)\"]\n\tproactiveAuth = basic\n"
+                [$"[credential \"($f.FORGEJO_URL)\"]" "\thelper =" $"\thelper = ($helper)" $"\tusername = ($f.FORGEJO_USER)"
+                    $"[http \"($f.FORGEJO_URL)\"]" "\tproactiveAuth = basic"] | to text
             } else { "" })
             ssh: ([$"Host ($host)" $"    HostName ($ssh_url.host)" $"    Port ($ssh_url.port)" "    User git"
                 "    UserKnownHostsFile ~/.ssh/known_hosts.forgejo" "    StrictHostKeyChecking yes"] | to text)
@@ -79,7 +80,8 @@ export def keys-register []: nothing -> nothing {
         let title = $parts | get --optional 2 | default $parts.0
 
         try {
-            http post --max-time 10sec --content-type application/json --headers $auth $api {title: $"($title) (sys host | get hostname)", key: $key} | ignore
+            let body = {title: $"($title) (sys host | get hostname)", key: $key}
+            http post --max-time 10sec --content-type application/json --headers $auth $api $body | ignore
             true
         } catch {|e| print $"note: forgejo: ssh key ($title) not added: ($e.msg)"; false }
     }

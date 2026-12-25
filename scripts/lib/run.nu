@@ -4,12 +4,19 @@ const REPO = path self ../..
 use log.nu *
 use cli.nu [flag jobs root-runner]
 export use reexec.nu [user-locked]
-use state.nu [dir-create SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes]
+use state.nu [
+    dir-create SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE
+    PENDING_ISSUE file-trim file-lines admin nu-bin recorded-hashes outputs-hashes
+]
 use doctor.nu [doctor-checks]
 use platform.nu [platform-load PLATFORM_NAME_FILE]
 use profile.nu [profile-has]
 use modules.nu [modules-packages modules-packages-each]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply claims-others pending-save pipeline-progress pending-recorded pending-network pending-id pending-user-only pending-layer-lines user-installed nix-stale packages-absent THEME_VERB_TIMEOUT NIX_FLAGS]
+use pipeline.nu [
+    module-get pipeline-load pipeline-plan pipeline-apply claims-others pending-save pipeline-progress pending-recorded
+    pending-network pending-id pending-user-only pending-layer-lines user-installed nix-stale packages-absent THEME_VERB_TIMEOUT
+    NIX_FLAGS
+]
 use converge.nu [state-read observe-outputs plan-module apply-module state-write output-file-state unit-state-holds action-recorded dir-hidden]
 use ledger.nu [ledger-units ledger-get ledger-diff ledger-remove packages-convergence mirror-awaits]
 use migrate.nu [migrations-fresh migrations-run migrations-pending]
@@ -82,7 +89,9 @@ def summary [results: table]: nothing -> nothing {
     let held = if ($waiting | is-empty) { "" } else { $", ($waiting | length) pending" }
 
     log-info $"(counted $total module), ($skipped) unchanged($held)(if ($counts | is-empty) { '' } else { $', ($counts)' })" {kind: summary}
-    let slow = $results | sort-by ms --reverse | first $SLOWEST_SHOWN | each { $"($in.ms / 1000 | math round --precision 1)s ($in.id)" } | str join ", "
+    let slow = $results | sort-by ms --reverse | first $SLOWEST_SHOWN
+        | each { $"($in.ms / 1000 | math round --precision 1)s ($in.id)" } | str join ", "
+
     log-debug $"slowest: ($slow)"
 }
 
@@ -96,7 +105,9 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
             print $"($m.id): error: ($m.error)"
         } else {
             print ($m.label? | default $m.id)
-            $m.actions | where kind != skip | each {|a| print $"  ($a.kind | fill --width 8) ($a.target)(if ($a.reason | is-empty) { '' } else { $'  (($a.reason))' })" } | ignore
+            $m.actions | where kind != skip | each {|a|
+                print $"  ($a.kind | fill --width 8) ($a.target)(if ($a.reason | is-empty) { '' } else { $'  (($a.reason))' })"
+            } | ignore
         }
     }
 
@@ -132,7 +143,9 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
 
     if $full {
         for dir in [$nu.home-dir ($nu.home-dir | path join .local bin)] {
-            ls -a $dir | where type == symlink | where {|l| not ($l.name | path exists) and ((^readlink $l.name) | str starts-with $"($REPO)/") } | each { rm $in.name } | ignore
+            ls -a $dir | where type == symlink
+            | where {|l| not ($l.name | path exists) and ((^readlink $l.name) | str starts-with $"($REPO)/") }
+            | each { rm $in.name } | ignore
         }
 
         # a failure here is one more line of this run's failures, never a throw past the summary that publishes them
@@ -235,7 +248,9 @@ export def failures-publish [results: table, published: path = $FAILURES_PUBLISH
     if ($results | any { not $in.ok }) { return false }
 
     if $owned and not $full and ($published | path exists) {
-        if ($earlier | is-empty) { rm --force $published } else if ($earlier | length) != ($lines | length) { $earlier | to text | save-atomic $published }
+        if ($earlier | is-empty) { rm --force $published } else if ($earlier | length) != ($lines | length) {
+            $earlier | to text | save-atomic $published
+        }
         return true
     }
 
@@ -515,7 +530,9 @@ export def user-packages-undeclared [declared: record, platform: record]: nothin
         let nix = user-installed nix --read-only
 
         {
-            flatpak: (if $flatpaks == null { $none } else { ledger-diff (ledger-get flatpak) ($declared.flatpak | columns) $flatpaks $platform.flatpak_keep })
+            flatpak: (if $flatpaks == null { $none } else {
+                ledger-diff (ledger-get flatpak) ($declared.flatpak | columns) $flatpaks $platform.flatpak_keep
+            })
             nix: (if $nix == null { $none } else { ledger-diff (ledger-get nix) $declared.nix $nix $platform.nix_keep })
         }
     }
@@ -528,14 +545,18 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
 
     if (which rustup | is-not-empty) {
         if $online {
-            try { ^rustup default stable } catch { fail "rustup default stable" }
+            try { ^rustup default stable } catch {|e| fail $"rustup default stable: (cause-text (cause-from-error $e))" }
         } else if not (^rustup toolchain list | str contains "stable") {
             $waiting = $waiting | append "rustup stable"
         }
     }
 
     let complete = $declared.incomplete | is-empty
-    if not $complete { fail $"ledger: not removing undeclared flatpak and nix packages, these modules declare none: ($declared.incomplete | str join ' ')" }
+
+    if not $complete {
+        fail $"ledger: not removing undeclared flatpak and nix packages, these modules declare none: ($declared.incomplete | str join ' ')"
+    }
+
     let apps = $declared.flatpak | transpose app commit
 
     if (which flatpak | is-not-empty) {
@@ -557,11 +578,18 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
 
                         if $now != $a.commit {
                             if $a.app in (^flatpak mask --user | lines | str trim) { ^flatpak mask --user --remove $a.app }
-                            if $now == "" and (try { ^flatpak install --user --noninteractive flathub $a.app; false } catch { true }) { fail $"flatpak install --user ($a.app)"; continue }
-                            try { ^flatpak update --user --noninteractive $"--commit=($a.commit)" $a.app } catch { fail $"flatpak update --user --commit=($a.commit) ($a.app)" }
+
+                            if $now == "" {
+                                let refused = try { ^flatpak install --user --noninteractive flathub $a.app; null } catch {|e| $e }
+                                if $refused != null { fail $"flatpak install --user ($a.app): (cause-text (cause-from-error $refused))"; continue }
+                            }
+
+                            try { ^flatpak update --user --noninteractive $"--commit=($a.commit)" $a.app } catch {|e|
+                                fail $"flatpak update --user --commit=($a.commit) ($a.app): (cause-text (cause-from-error $e))"
+                            }
                         }
 
-                        try { ^flatpak mask --user $a.app } catch { fail $"flatpak mask --user ($a.app)" }
+                        try { ^flatpak mask --user $a.app } catch {|e| fail $"flatpak mask --user ($a.app): (cause-text (cause-from-error $e))" }
                     }
                 }
             }
@@ -569,7 +597,10 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
             let installed = user-installed flatpak
 
             if $installed != null {
-                ledger-remove flatpak ($declared.flatpak | columns) $installed $platform.flatpak_keep $yes --offer-by-hand=$offer_by_hand --incomplete=(not $complete) {|dropped|
+                let declared_apps = $declared.flatpak | columns
+                let keep = $platform.flatpak_keep
+
+                ledger-remove flatpak $declared_apps $installed $keep $yes --offer-by-hand=$offer_by_hand --incomplete=(not $complete) {|dropped|
                     let masked = ^flatpak mask --user | lines | str trim
                     $dropped | where $it in $masked | each { ^flatpak mask --user --remove $in } | ignore
                     ^flatpak uninstall --user --noninteractive ...$dropped
@@ -586,11 +617,18 @@ def install-user [declared: record, platform: record, yes: bool, offer_by_hand: 
         if ($missing | is-not-empty) and not $online { $waiting = $waiting | append $"nix ($missing | str join ' ')" }
 
         if ($missing | is-not-empty) and $online {
-            try { nix-profile add ...($missing | each { $"($NIXPKGS)#($in)" }) } catch {|e| fail $"nix profile add ($missing | str join ' '): (cause-text (cause-from-error $e))" }
+            try { nix-profile add ...($missing | each { $"($NIXPKGS)#($in)" }) } catch {|e|
+                fail $"nix profile add ($missing | str join ' '): (cause-text (cause-from-error $e))"
+            }
         }
 
         # a pin bump re-adds from the new commit; one that fails to add is missing next run, which adds it again
-        let stale = if $online { try { nix-stale $NIXPKGS | where $it in $declared.nix } catch {|e| log-warn $"nix pin check: (cause-text (cause-from-error $e))"; [] } } else { [] }
+        let stale = if not $online { [] } else {
+            try { nix-stale $NIXPKGS | where $it in $declared.nix } catch {|e|
+                log-warn $"nix pin check: (cause-text (cause-from-error $e))"
+                []
+            }
+        }
 
         if ($stale | is-not-empty) {
             try {
@@ -640,7 +678,7 @@ def --env install-end [status: int = 0]: nothing -> int {
     let published = $REPO | path join $FAILURES_INSTALL
 
     if ($failed | is-empty) and $status != $EXIT_ABORTED { rm --force $published; return 0 }
-    $"($failed)\n" | save --force $published
+    $"($failed)\n" | save-atomic $published
     if $status == $EXIT_ABORTED { return $EXIT_ABORTED }
     print $"=== FAILED ===\n($failed)"
     1

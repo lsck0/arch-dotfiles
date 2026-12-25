@@ -6,6 +6,7 @@ export const meta = {deps: [latex/sioyek], packages: {pacman: [zathura zathura-p
 
 # gdbus on a window closed since the names were listed
 const CLOSED = 'ServiceUnknown|NoReply'
+const SOURCE_TIMEOUT_S = 5
 
 export def theme [cfg: record, wallpaper: string] {
     let font = font-load
@@ -18,11 +19,15 @@ export def theme [cfg: record, wallpaper: string] {
 }
 
 export def config-source []: nothing -> nothing {
-    let names = ^gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.ListNames | complete
+    let bus = [--session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus]
+    let names = ^gdbus call ...$bus --method org.freedesktop.DBus.ListNames | complete
     if $names.exit_code != 0 { return }
 
     $names.stdout | parse --regex "'(?<name>org\\.pwmt\\.zathura\\.PID-[0-9]+)'" | get name | each {|name|
-        ^timeout 5 gdbus call --session --dest $name --object-path /org/pwmt/zathura --method org.pwmt.zathura.SourceConfig | complete
-        | if $in.exit_code != 0 and $in.stderr !~ $CLOSED { log-warn $"zathura: ($name) kept its colours, exit ($in.exit_code): ($in.stderr | str trim)" }
+        let window = [--session --dest $name --object-path /org/pwmt/zathura]
+        let run = ^timeout $SOURCE_TIMEOUT_S gdbus call ...$window --method org.pwmt.zathura.SourceConfig | complete
+        if $run.exit_code != 0 and $run.stderr !~ $CLOSED {
+            log-warn $"zathura: ($name) kept its colours, exit ($run.exit_code): ($run.stderr | str trim)"
+        }
     } | ignore
 }

@@ -32,7 +32,8 @@ export const CLASSES = [
     [glob class];
     ["wireguard/*.conf" wireguard] ["wireguard/*.png" -] [ssh/private.asc ssh] [ssh/passphrase ssh]
     ["initramfs-ssh/*/sshkeydir/.ed25519.sk" ssh] ["yubikey/ssh-*" ssh] ["gh/*/token" api] [googleapi api] [sdd_github api] [de-arrow-key api]
-    [ntfy-desktop-token api] [ntfy-phone-token api] [trmnl-claude.env api] ["calendar/*" api] [hermes-anthropic.env api] [protonvpn-netns.conf api] ["taskwarrior-*" api]
+    [ntfy-desktop-token api] [ntfy-phone-token api] [trmnl-claude.env api] ["calendar/*" api]
+    [hermes-anthropic.env api] [protonvpn-netns.conf api] ["taskwarrior-*" api]
     [forgejo.env api] [registry.env api] [sccache.env api] ["alloy/*" api] [claude-oauth-token api]
     [samba-homelab password] [wifi password] [syncthing/gui-password password] [pgp/private.asc identity]
     [pgp/vorrh-private.asc identity] [age.txt identity] [age-recovery-key.txt identity] ["syncthing/*/key.pem" identity]
@@ -116,7 +117,8 @@ export def declared-findings [declared: list<record>, hosts: list<string>, held:
     }
 
     let notes = $missing | where unbacked != null | group-by unbacked --to-table | each {|g|
-        finding note $"configs/secrets/keys/($g.unbacked) \(($g.items.module | uniq | str join ' ') meta.secrets\) not backed up yet: ($g.items | length) files"
+        let modules = $g.items.module | uniq | str join ' '
+        finding note $"configs/secrets/keys/($g.unbacked) \(($modules) meta.secrets\) not backed up yet: ($g.items | length) files"
     }
 
     $fails ++ $notes

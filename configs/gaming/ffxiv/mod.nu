@@ -133,6 +133,7 @@ def dalamud-backup [p: record]: nothing -> nothing {
 
         if $newest == null { continue }
         let manifest = $newest | path join $"($name).json"
-        if ($manifest | path exists) and (manifest-changed $manifest ($dalamud.manifests | path join $"($name).json")) { cp --force $manifest $dalamud.manifests }
+        let saved = $dalamud.manifests | path join $"($name).json"
+        if ($manifest | path exists) and (manifest-changed $manifest $saved) { cp --force $manifest $dalamud.manifests }
     }
 }

@@ -44,7 +44,7 @@ export const options = {
     record_encoder: {
         type: string?
         default: null
-        doc: "The recording encoder of the Recording and Streaming profiles"
+        doc: "The recording encoder of the Recording, Streaming and VirtualCam profiles"
         label: "Recording encoder"
         choices: [
             av1_ffmpeg_vaapi_tex hevc_ffmpeg_vaapi_tex ffmpeg_vaapi_tex obs_nvenc_av1_tex obs_nvenc_h264_tex obs_x264

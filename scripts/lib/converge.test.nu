@@ -97,7 +97,7 @@ def orphan-cases []: nothing -> nothing {
     # a unit gone with its package has nothing to disable or unmask: systemctl fails on it every run
     let unit = {kind: unit, target: dot-test.service, hash: null, state: enabled}
 
-    for c in [[enabled enabled disable] [enabled not-found forget] [enabled disabled forget] [masked masked unmask] [masked not-found forget]] {
+    for c in [[enabled enabled disable] [enabled not-found forget] [enabled disabled forget] [enabled unreadable unreadable] [masked masked unmask] [masked not-found forget] [masked unreadable unreadable]] {
         let a = plan-module $ID [] [($unit | update state $c.0)] {paths: {}, units: {dot-test.service: $c.1}} {} $REPO false | first
         assert equal $a.kind $c.2 $"orphan unit ($c.0), ($c.1) now: planned ($a.kind), wants ($c.2)"
     }
@@ -454,6 +454,28 @@ def hidden-cases [work: path]: nothing -> nothing {
     assert equal $orphan.kind unreadable $"orphan under a closed directory: ($orphan.kind) ($orphan.reason)"
 }
 
+# A write that fails midway leaves neither a target nor its temp.
+def write-failed-cases [work: path]: nothing -> nothing {
+    let dir = $work | path join write-failed
+    let target = $dir | path join file
+    let actions = plan-module $ID [(file-text $target $CONTENT --mode "no-mode")] [] (observe [$target] [] user) {} $REPO false
+    let outcome = apply-module $actions $work user | first
+
+    assert not $outcome.ok "a file with an invalid mode was written"
+    assert str contains $outcome.error "chmod" $"a failed write names no cause: ($outcome.error)"
+    assert equal (glob ($dir | path join "*")) [] "a failed write left a file behind"
+}
+
+# systemctl without a manager to ask prints no state: the unit is unreadable, never taken as gone.
+def unit-unanswered-cases [work: path]: nothing -> nothing {
+    let bin = $work | path join no-bus-bin
+    mkdir $bin
+    "#!/bin/sh\necho 'Failed to connect to user scope bus' >&2\nexit 1\n" | save ($bin | path join systemctl)
+    ^chmod +x ($bin | path join systemctl)
+    let seen = with-env {PATH: ($env.PATH | prepend $bin)} { observe [] [a.service b.service] user }
+    assert equal $seen.units {a.service: unreadable, b.service: unreadable} $"units without a bus: ($seen.units | to nuon)"
+}
+
 # Declarations root alone can read plan unreadable and keep the record, never a removal; as root it is an error.
 def root-decides-cases []: nothing -> nothing {
     let prev = [{kind: file, target: $TARGET, hash: (sha $CONTENT), source: null}]
@@ -555,6 +577,8 @@ def main [] {
             takeover-then-cases $work
             merge-keys-cases $work
             hidden-cases $work
+            write-failed-cases $work
+            unit-unanswered-cases $work
             root-decides-cases
             unmask-cases $work
             reload-batch-cases $work

@@ -18,6 +18,9 @@ const PUSH_STALE = 300min
 const DAYS_SCANNED = 7
 const SPARK_BLOCKS = [" " "\u{2581}" "\u{2582}" "\u{2583}" "\u{2584}" "\u{2585}" "\u{2586}" "\u{2587}" "\u{2588}"]
 const MODEL_SLOTS = 3
+# today against yesterday: within a tenth either way the trend is flat
+const TREND_UP_RATIO = 1.1
+const TREND_DOWN_RATIO = 0.9
 const NONE = "\u{2014}"
 const PROJECT_MARKERS = [github gitlab bitbucket repos projects]
 
@@ -298,8 +301,8 @@ def payload-build [include_other: bool, strict_activity: bool, scrape: bool]: no
     let today_total = $today_rows.total | sum
     let yesterday_total = do $day_total (do $day_key 1) false
 
-    let trend = if $yesterday_total == 0 { "new" } else if $today_total > $yesterday_total * 1.1 { "up" } else if (
-        $today_total < $yesterday_total * 0.9
+    let trend = if $yesterday_total == 0 { "new" } else if $today_total > $yesterday_total * $TREND_UP_RATIO { "up" } else if (
+        $today_total < $yesterday_total * $TREND_DOWN_RATIO
     ) { "down" } else { "flat" }
 
     let week_start = $today_start - (($now | format date "%u" | into int) - 1) * 1day | format date "%Y-%m-%d"

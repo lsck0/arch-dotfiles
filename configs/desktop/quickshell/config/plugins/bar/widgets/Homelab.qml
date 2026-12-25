@@ -39,11 +39,9 @@ BarWidget {
   readonly property int problemCount: lab.alerts.length + downServices.length + mcFailingCount
   readonly property bool memKnown: (Number(lab.host.memTotalGb) || 0) > 0
   readonly property real memFraction: memKnown ? (Number(lab.host.memUsedGb) || 0) / Number(lab.host.memTotalGb) : 0
-  // the host's gauges take the System widget's load ramp, so a busy lab reads like a busy desktop
   readonly property bool nasKnown: (Number(lab.storage.nasTotalGb) || 0) > 0
-  // the NAS gauge fills by used share like every other gauge; its value stays the free size the label names
-  readonly property real nasUsedFraction: nasKnown
-    ? Math.max(0, 1 - (Number(lab.storage.nasFreeGb) || 0) / Number(lab.storage.nasTotalGb)) : 0
+  readonly property real nasFreeFraction: nasKnown
+    ? Math.min(1, (Number(lab.storage.nasFreeGb) || 0) / Number(lab.storage.nasTotalGb)) : 0
   readonly property real nasFreeAlertBelow: 0.1
   // alerts and client lists past this many rows wait behind an expand row
   readonly property int rowsShownMax: 3
@@ -52,7 +50,8 @@ BarWidget {
   readonly property var alertsShown: alertsShowAll ? lab.alerts : lab.alerts.slice(0, rowsShownMax)
   readonly property int clientRowsMax: Math.max((lab.clients.countries || []).length, (lab.clients.agents || []).length,
     (lab.clients.hosts || []).length, (lab.clients.traffic || []).length)
-  readonly property bool backupStale: !known(lab.storage.backupAgeMin) || lab.storage.backupAgeMin > 26 * 60
+  readonly property int backupStaleAfterMin: 26 * 60
+  readonly property bool backupStale: !known(lab.storage.backupAgeMin) || lab.storage.backupAgeMin > backupStaleAfterMin
 
   // web links only: the urls come over the network, and xdg-open would hand any other scheme to its handler
   function open(url) {
@@ -429,6 +428,7 @@ BarWidget {
           value: root.num(root.lab.host.cpuPct, "%")
           note: root.num(root.lab.host.tempC, "\u00b0C")
           fraction: (Number(root.lab.host.cpuPct) || 0) / 100
+          // the System widget's load ramp, so a busy lab reads like a busy desktop
           tint: Util.level(Number(root.lab.host.cpuPct) || 0, Util.loadThresholds)
           url: root.lab.links.proxmox
         }
@@ -448,15 +448,16 @@ BarWidget {
         GaugeRow {
           label: "NAS free"
           value: root.sizeOf(root.lab.storage.nasFreeGb, root.lab.storage.nasTotalGb)
-          fraction: root.nasKnown ? 1 - root.nasUsedFraction : 0
-          alert: root.nasKnown && 1 - root.nasUsedFraction < root.nasFreeAlertBelow
+          fraction: root.nasFreeFraction
+          alert: root.nasKnown && root.nasFreeFraction < root.nasFreeAlertBelow
           url: root.lab.links.nas
         }
 
         GaugeRow {
           label: "Disks OK"
           value: root.num(root.lab.storage.disksHealthy) + "/" + root.num(root.lab.storage.disksTotal)
-          fraction: (Number(root.lab.storage.disksTotal) || 0) > 0 ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
+          fraction: (Number(root.lab.storage.disksTotal) || 0) > 0
+            ? (Number(root.lab.storage.disksHealthy) || 0) / Number(root.lab.storage.disksTotal) : 0
           note: root.known(root.lab.storage.nvmeWearPct) ? "NVMe wear " + root.lab.storage.nvmeWearPct + "%" : ""
           alert: root.lab.storage.disksHealthy < root.lab.storage.disksTotal
           url: root.lab.links.dashboard
@@ -498,7 +499,12 @@ BarWidget {
             readonly property real cellWidth:
               (width - columnSpacing * (columns - 1)) / columns
 
-            ClientList { width: clientGrid.cellWidth; title: "From"; suffix: root.lab.clients.window ? ":: " + root.lab.clients.window : ""; rows: root.lab.clients.countries || [] }
+            ClientList {
+              width: clientGrid.cellWidth
+              title: "From"
+              suffix: root.lab.clients.window ? ":: " + root.lab.clients.window : ""
+              rows: root.lab.clients.countries || []
+            }
             ClientList { width: clientGrid.cellWidth; title: "Clients"; rows: root.lab.clients.agents || [] }
             ClientList { width: clientGrid.cellWidth; title: "Asking for"; rows: root.lab.clients.hosts || [] }
             ClientList { width: clientGrid.cellWidth; title: "How it went"; rows: root.lab.clients.traffic || [] }

@@ -134,7 +134,9 @@
   <body>
     <main>
       <header><span class="head">&gt; home</span><span id="clock"></span></header>
-      <form id="prompt"><span>&gt;</span><input id="q" name="q" autocomplete="off" autofocus placeholder="filter, url or search" /><span id="hint"></span></form>
+      <form id="prompt">
+        <span>&gt;</span><input id="q" name="q" autocomplete="off" autofocus placeholder="filter, url or search" /><span id="hint"></span>
+      </form>
       <div id="browse">
         <div id="top" hidden><h2 class="head">&gt; frequent</h2></div>
         <div id="groups"></div>
@@ -152,7 +154,10 @@
       const TOP_MAX = 9;
       const HALF_LIFE_DAYS = 14;
       const OPENS_KEY = "startpage.opens";
+      const DAY_MS = 86400000;
       const STATUS_EVERY_MS = 60000;
+      const CLOCK_EVERY_MS = 15000;
+      const SOURCE_EVERY_MS = 5000;
       // the "<base>?<param>={}" template as a form target and field
       const sm = SEARCH.match(/^([^?]*)\?([^=&]+)=\{\}$/);
       const SEARCH_ACTION = sm ? sm[1] : SEARCH;
@@ -268,7 +273,7 @@
       }
 
       function weight(entry, now) {
-        return entry.n * Math.pow(0.5, (now - entry.t) / (HALF_LIFE_DAYS * 86400000));
+        return entry.n * Math.pow(0.5, (now - entry.t) / (HALF_LIFE_DAYS * DAY_MS));
       }
 
       // only the page's own links count: a typed url or a search is never stored, and an old one is dropped
@@ -427,10 +432,11 @@
         const d = new Date();
         const two = (n) => String(n).padStart(2, "0");
         document.getElementById("clock").textContent =
-          d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) + " :: " + two(d.getHours()) + ":" + two(d.getMinutes());
+          d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) +
+          " :: " + two(d.getHours()) + ":" + two(d.getMinutes());
       }
       tick();
-      setInterval(tick, 15000);
+      setInterval(tick, CLOCK_EVERY_MS);
       render();
       status();
       setInterval(status, STATUS_EVERY_MS);
@@ -438,7 +444,7 @@
       document.addEventListener("visibilitychange", () => { if (!document.hidden) { status(); sourceCheck(); } });
       addEventListener("focus", sourceCheck);
       // a keybind theme switch changes no focus or visibility: a cheap re-read of this file catches it while shown
-      setInterval(() => { if (!document.hidden) sourceCheck(); }, 5000);
+      setInterval(() => { if (!document.hidden) sourceCheck(); }, SOURCE_EVERY_MS);
       matchMedia("(prefers-color-scheme: dark)").addEventListener("change", sourceCheck);
       q.focus();
     </script>

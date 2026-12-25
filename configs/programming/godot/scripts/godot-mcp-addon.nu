@@ -25,10 +25,10 @@ def main [project: path = "."]: nothing -> nothing {
     let conf = $project | path join project.godot
     let addon = xdg data godot-mcp addons godot_mcp
 
-    if not ($conf | path exists) { print -e $"godot-mcp-addon: no project.godot in ($project)"; exit 1 }
+    if not ($conf | path exists) { print --stderr $"godot-mcp-addon: no project.godot in ($project)"; exit 1 }
 
     if not ($addon | path join plugin.cfg | path exists) {
-        print -e $"godot-mcp-addon: no addon at ($addon) \(dot apply --user programming/godot\)"
+        print --stderr $"godot-mcp-addon: no addon at ($addon) \(dot apply --user programming/godot\)"
         exit 1
     }
 
