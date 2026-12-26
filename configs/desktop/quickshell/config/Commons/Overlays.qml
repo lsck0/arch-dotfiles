@@ -25,7 +25,8 @@ QtObject {
 
   function dismiss() {
     console.assert(shown.every(scrim => !!scrim), "dismiss: an overlay is gone without having been removed")
-    const top = shown.findLast(scrim => scrim.interactive)
+    // Qt's JS engine has no findLast
+    const top = shown.filter(scrim => scrim.interactive).pop()
     if (top) top.dismissed()
   }
 }

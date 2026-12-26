@@ -17,6 +17,8 @@ profile lpr {
 }
 
 @{run}/mount/utab r,
+# temp files named by the pid in hex and 8 digits more; apparmor.d's rule fits 5 digit pids only
+owner @{tmp}/@{hex12}{,@{h}@{h}} rw,
 # the file dialog sniffs the type of every extensionless dotfile in home, symlink targets included
 deny owner @{HOME}/.* r,
 deny owner @{HOME}/.steam/steam.pid r,

@@ -7,8 +7,8 @@ ConditionACPower=true
 Type=oneshot
 # oneshot has no start timeout: a hung run would hold the unit activating and stop the timer
 TimeoutStartSec=1min
+# no CPUWeight=idle: under a full build it starves the run past the timeout
 Nice=10
-CPUWeight=idle
 IOSchedulingClass=idle
 # a dot status recount peaks above a gigabyte, mostly page cache: High reclaims it, a Max would kill the run and notify
 MemoryHigh=512M
