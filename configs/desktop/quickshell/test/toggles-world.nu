@@ -119,7 +119,7 @@ case $1 in up) mkdir -p /sys/class/net/$2 ;; down) rmdir /sys/class/net/$2 ;; es
     protonvpn: '
 case $1 in
   connect) mkdir -p /sys/class/net/proton0; echo Connected ;;
-  disconnect) rmdir /sys/class/net/proton0 2>/dev/null; echo Disconnected ;;
+  disconnect) rmdir /sys/class/net/proton0 2>/dev/null; [ ! -e $W/proton-offline ] || exit 1; echo Disconnected ;;
 esac'
     nm-online: ''
     bluetoothctl: '
@@ -858,6 +858,25 @@ def tunnel-cases [w: path]: nothing -> nothing {
     expect $w "proton takes the homelab down" [(do $up wg0) (do $up proton0)] [false true]
     switched $w on vpn on
     expect $w "homelab takes proton down" [(do $up wg0) (do $up proton0)] [true false]
+    take $w toasts | ignore
+
+    # the cli loses its last request with the tunnel it took down and exits 1 without a word: the switch went through
+    switched $w proton route set proton
+    take $w toasts | ignore
+    touch (world $w proton-offline)
+    let r = toggle $w vpn on
+    rm (world $w proton-offline)
+    expect $w "proton down but exit 1" [$r.exit_code (do $up wg0) (do $up proton0)] [0 true false]
+    expect $w "proton down but exit 1: toast" (take $w toasts) ["normal\tHomelab VPN\tTurned on"]
+
+    # a proton that stays up is a failure
+    switched $w proton route set proton
+    take $w toasts | ignore
+    let r = failing $w protonvpn '^disconnect' 1 "no reply" vpn on
+    expect $w "proton stays up" $r [1 ["critical\tHomelab VPN\tSwitch to on failed: no reply"]]
+    assert equal (toggle $w vpn off).exit_code 0 "tunnel-cases: vpn off beside proton"
+    switched $w on vpn on
+
     let r = failing $w protonvpn '^connect' 1 "Connection failed: no server" route set proton
     expect $w "failed proton: homelab back" [$r.0 (do $up wg0) (do $up proton0)] [1 true false]
     assert equal (toggle $w vpn off).exit_code 0 "tunnel-cases: vpn off"

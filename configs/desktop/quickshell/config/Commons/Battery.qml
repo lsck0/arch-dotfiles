@@ -9,7 +9,8 @@ Singleton {
   id: root
 
   readonly property var device: UPower.displayDevice
-  readonly property bool present: !!device && device.isPresent === true
+  // the display device exists before UPower answered, its properties then arrive one by one: 0% until ready
+  readonly property bool present: !!device && device.ready && device.isPresent === true
   readonly property bool onBattery: UPower.onBattery === true
   readonly property real fraction: present ? Math.max(0, Math.min(1, device.percentage)) : 0
   readonly property int percent: Math.round(fraction * 100)

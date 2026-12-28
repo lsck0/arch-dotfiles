@@ -1,13 +1,12 @@
 #!/usr/bin/env -S nu --no-config-file
 use std/assert
-use lib.nu [switch-run root-run failure-raise]
+use lib.nu [switch-run root-run proton-down]
 use ../lib/profile.nu [profile-has]
 use ../lib/platform.nu [platform-load]
 use ../lib/network.nu [WG_IFACE]
 
 const REPO = path self ../..
 const LINKS = "/sys/class/net"
-const PROTON_IFACE = "proton0"
 
 # Homelab VPN: get [--json] prints the state, on, off or toggle switches it, a bare call toggles.
 def main [action: string = "toggle", --json] {
@@ -22,7 +21,7 @@ def main [action: string = "toggle", --json] {
         # one tunnel at a time: proton's kill switch cuts wg0. wg0 first, so the link is never bare in between
         on: {||
             root-run wg up
-            if ($LINKS | path join $PROTON_IFACE | path exists) { ^protonvpn disconnect | complete | failure-raise protonvpn }
+            proton-down
         }
         off: {|| root-run wg down }
     } $action --json=$json

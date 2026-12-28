@@ -3,7 +3,7 @@
 use std/assert
 use lib.nu [
     notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file
-    root-run unit-active exclusive-run state-check failure-raise
+    root-run unit-active exclusive-run state-check failure-raise PROTON_LINK proton-up proton-down
 ]
 use ../lib/state.nu [xdg file-lines flag]
 use ../lib/network.nu [WG_IFACE]
@@ -17,7 +17,6 @@ const DISPATCHER_TOR = "/run/persona-tor"
 const PORTMASTER_UNIT = "portmaster.service"
 # all toggle-root's guard-stop takes
 const GUARDS = [$TOR_UNIT $PORTMASTER_UNIT]
-const PROTON_LINK = "/sys/class/net/proton0"
 const HOMELAB_LINK = $"/sys/class/net/($WG_IFACE)"
 # protonvpn refreshes a stale server list and still fails that connect; the next one has the list
 const SERVERS_STALE = "Server list is outdated"
@@ -37,11 +36,6 @@ def radios []: nothing -> table {
 
 # networking off alone: a radio unblocked meanwhile (bluetooth for headphones) leaves the machine offline
 def offline []: nothing -> bool { (^nmcli networking | complete).stdout == "disabled\n" }
-
-def proton-up []: nothing -> bool {
-    assert ($PROTON_LINK =~ '^/sys/class/net/[^/]+$') $"proton-up: ($PROTON_LINK) is no link, it would always or never be up"
-    $PROTON_LINK | path exists
-}
 
 def current []: nothing -> string {
     let route = if (offline) { "offline" } else if (proton-up) { "proton" } else if (unit-active $TOR_UNIT) { "tor" } else { "direct" }
@@ -97,9 +91,7 @@ def proton-connect []: nothing -> nothing {
 
 def proton-disconnect []: nothing -> nothing {
     if not (proton-up) { return }
-    let run = ^protonvpn disconnect | complete
-    # the cli can exit 1 without a word after its tunnel is down (its location fetch after disconnect): proton0 decides
-    if (proton-up) { $run | failure-raise protonvpn }
+    proton-down
     portmaster-restore
 }
 

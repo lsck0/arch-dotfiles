@@ -23,6 +23,7 @@ const RERUN_VARS = [TOGGLE_LOCK_HELD TOGGLE_LATEST]
 const SWITCH_KEYS = [label is-on on off]
 const SWITCH_KEYS_OPTIONAL = [available missing text]
 const RADIOS = [wifi wwan]
+export const PROTON_LINK = "/sys/class/net/proton0"
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
 export def state-file [name: string, --volatile]: nothing -> path {
@@ -57,6 +58,20 @@ export def failure-raise [what: string]: record -> nothing {
         let cause = $run.stderr | str trim | lines | last 1 | str join ""
         error make {msg: (if $cause != "" { $cause } else { $"($what) exited ($run.exit_code)" })}
     }
+}
+
+export def proton-up []: nothing -> bool {
+    assert ($PROTON_LINK =~ '^/sys/class/net/[^/]+$') $"proton-up: ($PROTON_LINK) is no link, it would always or never be up"
+    $PROTON_LINK | path exists
+}
+
+# Takes proton's tunnel down, a no-op without one.
+export def proton-down []: nothing -> nothing {
+    if not (proton-up) { return }
+    assert (which protonvpn | is-not-empty) $"proton-down: ($PROTON_LINK) is up without the cli that takes it down"
+    let run = ^protonvpn disconnect | complete
+    # the cli can exit 1 without a word after its tunnel is down (its location fetch after disconnect): proton0 decides
+    if (proton-up) { $run | failure-raise protonvpn }
 }
 
 # Passes a completed external's output on, then raises its failure.
