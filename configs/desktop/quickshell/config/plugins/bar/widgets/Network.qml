@@ -14,11 +14,11 @@ BarWidget {
     stateMarker: glyph === ""
   }
 
-  // one network toggle as a row, its state the marker; a trailing "..." while it runs, as in the Settings rows
+  // one network toggle as a row, its state the marker; it takes the state a press asks for at once, a spinner while it runs
   component SwitchRow: ToggleRow {
     property string toggle: ""
     on: root.toggleOn(toggle)
-    trailing: root.busyLabel(toggle, "")
+    busy: root.toggleBusy(toggle)
     onActivated: root.runToggle(toggle)
   }
 
@@ -31,19 +31,16 @@ BarWidget {
     foreground: failed ? Colors.urgentText : Colors.accentText
   }
 
-  // a toggle's modes as one group of chips, the active one lit, the one being set marked "..." while it runs
+  // a toggle's modes as one group of chips: the one pressed is lit at once and spins while it is set
   component ModeGroup: ButtonGroup {
     property string toggle: ""
     property var modes: []
-    property string pending: ""
     fill: true
     spacing: Style.spacing.xs
     value: root.toggleState(toggle)
-    options: modes.map(mode => mode.value !== pending ? mode
-      : Object.assign({}, mode, { label: root.busyLabel(toggle, mode.label) }))
+    options: modes.map(mode => Object.assign({}, mode, { busy: mode.value === value && root.toggleBusy(toggle) }))
     onChanged: function(state) {
       if (state === value || root.toggleBusy(toggle)) return
-      pending = state
       root.runToggle(toggle, "set", state)
     }
   }
@@ -53,7 +50,8 @@ BarWidget {
     property string label: ""
     variant: "chip"
     focusable: true
-    text: root.busyLabel(toggle, label)
+    text: label
+    busy: root.toggleBusy(toggle)
     selected: root.toggleOn(toggle)
     onClicked: root.runToggle(toggle)
   }
@@ -68,9 +66,12 @@ BarWidget {
   property var toggles: ({})
   property real togglesUpdatedMs: 0
   property string togglesError: ""
+  // name -> the state a press asked for, shown until the toggle's own read lands: the press never waits for the script
+  property var expected: ({})
   function toggleState(name) {
     console.assert(typeof name === "string", "toggleState: takes a toggle's name, not", name)
     console.assert(!name.startsWith("toggle-"), "toggleState: takes the short name, not the script's", name)
+    if (expected[name] !== undefined) return expected[name]
     return toggles[name] ? toggles[name].state : ""
   }
   function toggleOn(name) {
@@ -127,6 +128,9 @@ BarWidget {
   property string connectSsid: ""
   readonly property string connectingSsid: connectProc.running ? connectSsid : ""
   property string connectError: ""
+  property string forgetSsid: ""
+  readonly property string forgettingSsid: forgetProc.running ? forgetSsid : ""
+  property string forgetError: ""
 
   // bluez through Quickshell.Bluetooth; the section shows only while the default adapter is powered
   readonly property BluetoothAdapter btAdapter: Bluetooth.defaultAdapter // qmllint disable unresolved-type
@@ -282,6 +286,7 @@ BarWidget {
     if (connectProc.running) return
     root.connectSsid = ssid
     root.connectError = ""
+    root.forgetError = ""
     connectProc.command = [Paths.barWidget("network-wifi.nu"), "connect", "--", ssid]
     connectProc.stdinEnabled = true
     connectProc.running = true
@@ -289,7 +294,17 @@ BarWidget {
     connectProc.stdinEnabled = false
   }
 
-  // started here, not reported back yet: marked "...", presses ignored so it never flips twice; freed after busyMaxMs
+  function forgetWifi(ssid) {
+    console.assert(typeof ssid === "string", "forgetWifi: takes a network's name, not", ssid)
+    console.assert(ssid !== "", "forgetWifi: no network")
+    if (forgetProc.running) return
+    root.forgetSsid = ssid
+    root.forgetError = ""
+    forgetProc.command = [Paths.barWidget("network-wifi.nu"), "forget", "--", ssid]
+    forgetProc.running = true
+  }
+
+  // started here, not settled yet: spinning, presses ignored so it never flips twice; freed after busyMaxMs
   property var busyToggles: ({})
   readonly property int busyMaxMs: 5 * 60 * 1000
   function toggleBusy(name) {
@@ -297,12 +312,16 @@ BarWidget {
     console.assert(Util.isPlainObject(busyToggles), "toggleBusy: the busy ones are no map", busyToggles)
     return busyToggles[name] === true
   }
-  // Settings' toggle rows show the same while their toggle runs
-  readonly property string busyMark: "..."
-  function busyLabel(name, label) {
-    console.assert(typeof label === "string", "busyLabel: takes a label, not", label)
-    console.assert(!label.endsWith(busyMark), "busyLabel: the label is marked already", label)
-    return label + (toggleBusy(name) ? busyMark : "")
+
+  // the state a press leads to: a named one, or the other side of an on/off toggle; "" for what cannot be told
+  function wantedState(name, args) {
+    console.assert(Array.isArray(args), "wantedState: the arguments are no list", args)
+    console.assert(typeof name === "string", "wantedState: takes a toggle's name, not", name)
+    if (args[0] === "set" && args.length === 2) return args[1]
+    if (args[0] === "on" || args[0] === "off") return args[0]
+    if (args.length > 0 && args[0] !== "toggle") return ""
+    const now = toggleState(name)
+    return now === "on" ? "off" : now === "off" ? "on" : ""
   }
 
   // scripts/toggles/toggle-<name>.nu, "toggle" unless a verb and value are given
@@ -310,15 +329,55 @@ BarWidget {
     console.assert(!!name, "runToggle: no toggle")
     console.assert(args.every(arg => typeof arg === "string"), "runToggle: an argument that is no text", name, args)
     if (toggleBusy(name)) return
+    const want = wantedState(name, args)
+    if (want !== "") expected = Util.mapSet(expected, name, want)
     busyToggles = Util.mapSet(busyToggles, name, true)
     busyExpiry.restart()
     Quickshell.execDetached([Paths.toggle("toggle-" + name + ".nu")].concat(args.length ? args : ["toggle"]))
   }
 
+  // the script ended, well or not: its own state is read once, and the press's guess gives way to it
+  property var settling: []
+  function settle(name) {
+    console.assert(typeof name === "string", "settle: takes a toggle's name, not", name)
+    if (settling.indexOf(name) < 0) settling = settling.concat([name])
+    settleNext()
+  }
+  function settleNext() {
+    if (settleProc.running || settling.length === 0) return
+    console.assert(typeof settling[0] === "string", "settleNext: waits for no toggle", settling)
+    settleProc.command = [Paths.toggle("status.nu"), settling[0]]
+    console.assert(settleProc.command.length === 2, "settleNext: reads more than the one toggle", settleProc.command)
+    settleProc.run()
+  }
+  function settled(data) {
+    console.assert(settling.length > 0, "settled: a read nobody waited for", data)
+    const name = settling[0]
+    console.assert(typeof name === "string", "settled: the read belongs to no toggle", settling)
+    settling = settling.slice(1)
+    if (Util.isList(data)) {
+      const next = Object.assign({}, toggles)
+      for (let i = 0; i < data.length; i++) if (data[i] && data[i].name) next[data[i].name] = data[i]
+      toggles = next
+    }
+    expected = Util.mapWithout(expected, name)
+    busyToggles = Util.mapWithout(busyToggles, name)
+    settleNext()
+  }
+
   Timer {
     id: busyExpiry
     interval: root.busyMaxMs
-    onTriggered: root.busyToggles = ({})
+    onTriggered: {
+      root.busyToggles = ({})
+      root.expected = ({})
+    }
+  }
+
+  JsonProcess {
+    id: settleProc
+    onParsed: function (data) { root.settled(data) }
+    onFailed: root.settled(null)
   }
 
   readonly property var routeModes: [
@@ -378,6 +437,14 @@ BarWidget {
     }
   }
 
+  CollectedProcess {
+    id: forgetProc
+    onExited: function(exitCode) {
+      if (exitCode !== 0) root.forgetError = forgetProc.errText.trim() || "forget failed (exit " + exitCode + ")"
+      Qt.callLater(function() { root.refreshWifiList(false) })
+    }
+  }
+
   EventWatcher {
     id: nmMonitor
     command: ["nmcli", "monitor"]
@@ -391,7 +458,7 @@ BarWidget {
       var name = script.replace(/^toggle-(.*)\.nu$/, "$1")
       console.assert(!name.startsWith("toggle-"), "onChanged: the script's name is not cut", script)
       console.assert(name !== "", "onChanged: no toggle", script)
-      if (root.toggleBusy(name)) root.busyToggles = Util.mapWithout(root.busyToggles, name)
+      if (root.toggleBusy(name)) root.settle(name)
       if (root.toggleNames.indexOf(name) >= 0) nmMonitor.queue()
     }
   }
@@ -609,10 +676,31 @@ BarWidget {
               upper: false
               glyph: wifiNet.modelData.active ? "*" : (wifiNet.modelData.secure ? "\u{f023}" : "\u{f1eb}")
               label: wifiNet.modelData.ssid
-              trailing: connecting ? "connecting"
-                : (wifiNet.modelData.known && !wifiNet.modelData.active ? "saved :: " : "") + wifiNet.modelData.signal + "%"
-              activeFocusOnTab: !wifiNet.modelData.active
+              trailing: confirming ? "forget" : connecting ? "connecting"
+                : (wifiNet.modelData.known && !wifiNet.modelData.active ? "saved :: " : "")
+                  + (wifiNet.modelData.near ? wifiNet.modelData.signal + "%" : "out of range")
+              busy: root.forgettingSsid === wifiNet.modelData.ssid
+              confirming: forgetArm.armed
+              controlHovered: netForget.hot
+              activeFocusOnTab: !wifiNet.modelData.active || wifiNet.modelData.known
               onActivated: activate()
+              onSecondaryActivated: askForget()
+              onActiveFocusChanged: if (!activeFocus) forgetArm.disarm()
+              Keys.onDeletePressed: askForget()
+              Keys.onPressed: function(event) { forgetArm.answer(event) }
+
+              readonly property ConfirmArm forgetArm: ConfirmArm {
+                onConfirmed: function(ssid) { root.forgetWifi(ssid) }
+              }
+
+              // arms only: a held key or a second right click never confirms
+              function askForget() {
+                console.assert(wifiNet.modelData.ssid !== "", "askForget: no network")
+                if (!wifiNet.modelData.known || root.forgettingSsid !== "") return
+                netRow.forceActiveFocus()
+                forgetArm.arm(wifiNet.modelData.ssid)
+                console.assert(netRow.confirming, "askForget: the row does not ask", wifiNet.modelData.ssid)
+              }
 
               function submit() {
                 console.assert(wifiNet.modelData.ssid !== undefined, "submit: no network")
@@ -623,6 +711,10 @@ BarWidget {
 
               function activate() {
                 console.assert(wifiNet.modelData.ssid !== undefined, "activate: no network")
+                if (forgetArm.armed) {
+                  forgetArm.press(false, forgetArm.target)
+                  return
+                }
                 if (wifiNet.modelData.active) return
                 // open or saved: the profile's own secret; a wrong one fails into connectError, then the field shows
                 if (!wifiNet.modelData.secure || (wifiNet.modelData.known && !netRow.pendingConnect && !netRow.connectFailed)) {
@@ -633,6 +725,15 @@ BarWidget {
                   "activate: asks an open network's password", wifiNet.modelData.ssid)
                 netRow.pendingConnect = !netRow.pendingConnect
                 if (netRow.pendingConnect) Qt.callLater(wifiNet.modelData.enterprise ? idInput.forceActiveFocus : pwInput.forceActiveFocus)
+              }
+
+              Button {
+                id: netForget
+                visible: wifiNet.modelData.known
+                variant: "icon"
+                iconText: "\u{f0156}"
+                tooltipText: "Forget"
+                onClicked: if (netRow.confirming) netRow.activate(); else netRow.askForget()
               }
             }
 
@@ -691,10 +792,10 @@ BarWidget {
         }
 
         Label {
-          visible: root.connectError !== ""
+          visible: text !== ""
           width: content.width
           wrapMode: Text.Wrap
-          text: root.connectError
+          text: root.connectError || root.forgetError
           color: Colors.urgentText
           caption: true
         }
@@ -775,7 +876,8 @@ BarWidget {
             id: btRow
             required property BluetoothDevice modelData
             readonly property int deviceState: modelData.state // qmllint disable unresolved-type
-            readonly property bool busy: modelData.pairing || deviceState === BluetoothDeviceState.Connecting
+            // not the row's own busy: its spinner would hide which step runs
+            readonly property bool changing: modelData.pairing || deviceState === BluetoothDeviceState.Connecting
               || deviceState === BluetoothDeviceState.Disconnecting
             width: content.width
             on: modelData.connected
@@ -797,7 +899,7 @@ BarWidget {
             }
             Keys.onDeletePressed: btRow.forget()
             onActivated: {
-              if (busy) return
+              if (changing) return
               if (modelData.connected) modelData.disconnect()
               else if (modelData.paired) modelData.connect()
               else root.btPair(modelData)

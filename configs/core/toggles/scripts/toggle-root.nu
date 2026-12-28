@@ -7,6 +7,12 @@ const WG_INTERFACE = "wg0"
 const WG_CONFIG = "/etc/wireguard/wg0.conf"
 const PERSONA_DISPATCHER = "/etc/NetworkManager/dispatcher.d/90-anonymous-persona"
 const TRUSTED_NETWORK = "/run/trusted-network"
+const HOME_NETWORK = "/run/home-network"
+const TRUSTED_GATEWAYS = "/etc/NetworkManager/trusted-gateways"
+# the ssids of home profiles, which keep the hardware mac when a network is untrusted
+const HOME_SSIDS = "/etc/NetworkManager/home-ssids.secret"
+const MAC_PATTERN = '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+const UUID_PATTERN = '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 const PORTAL_UNIT = "persona-portal"
 # one table for every login, a chain per caller uid in it: one login's verbs never flush or drop another's guard
 const NFT_TABLE = "anonymous_socks"
@@ -43,6 +49,7 @@ def usage []: nothing -> nothing {
         "       toggle-root wg up|down"
         "       toggle-root vllm|ollama|portal on|off"
         $"       toggle-root firewall ($FIREWALL_STATES | append raise-default | str join '|')"
+        "       toggle-root trust on|off"
         "       toggle-root portmaster-restore|tor-start"
         "       toggle-root guard-stop UNIT..."
         "       toggle-root anonsocks VERB..."
@@ -143,6 +150,65 @@ def portal [direction: string]: nothing -> nothing {
         }
         _ => { usage }
     }
+}
+
+# The default route's physical link and its gateway's mac, read here: the caller names neither.
+def uplink []: nothing -> record<dev: string, mac: string> {
+    let route = ^ip -j -4 route show default | from json
+        | where {|r| $r.gateway? != null and ($"/sys/class/net/($r.dev)/device" | path exists) }
+        | sort-by {|r| $r.metric? | default 0 } | get --optional 0
+    if $route == null { die "no wired or wifi link with a gateway" }
+
+    let mac = ^ip -j neigh show $route.gateway dev $route.dev | from json | get --optional 0.lladdr | default "" | str lowercase
+    if $mac !~ $MAC_PATTERN { die $"($route.dev)'s gateway answered no mac" }
+
+    {dev: $route.dev, mac: $mac}
+}
+
+def lines-of [file: path]: nothing -> list<string> {
+    if not ($file | path exists) { return [] }
+    open --raw $file | lines | str trim | where $it != ""
+}
+
+# The list the dispatcher reads, renamed in whole, so it never sees half of it.
+def trusted-gateways-save [macs: list<string>]: nothing -> nothing {
+    assert ($macs | all { $in =~ $MAC_PATTERN }) $"trust: ($macs | str join ' ') are not all macs"
+    let new = $"($TRUSTED_GATEWAYS).new"
+    ^install -m 600 /dev/null $new
+    $macs | each { $"($in)\n" } | str join | save --force $new
+    ^mv --force $new $TRUSTED_GATEWAYS
+}
+
+# Trusts or forgets the default route's gateway now, as the next `dot apply` would: the list gets its mac, a wifi
+# profile the hardware mac (random again once forgotten, unless it is a home ssid), and the link is rejoined, so
+# NetworkManager runs every dispatcher as on any join. Persisting the choice is the caller's.
+def trust [direction: string]: nothing -> nothing {
+    if $direction not-in [on off] { usage }
+    let link = uplink
+    if $link.dev in (lines-of $HOME_NETWORK) { die $"($link.dev) is home, set by home_gateways" }
+
+    let listed = lines-of $TRUSTED_GATEWAYS
+    if $direction == on {
+        if $link.mac not-in $listed { trusted-gateways-save ($listed | append $link.mac) }
+    } else {
+        trusted-gateways-save ($listed | where $it != $link.mac)
+    }
+
+    let uuid = ^nmcli -g GENERAL.CON-UUID device show $link.dev | str trim
+    if $uuid !~ $UUID_PATTERN { die $"($link.dev) has no connection to rejoin" }
+
+    if (^nmcli -g connection.type connection show $uuid | str trim) == "802-11-wireless" {
+        if $direction == on {
+            ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent
+            # a link that was foreign had ipv6 taken from it; trusted, it gets it back
+            if (^nmcli -g ipv6.method connection show $uuid | str trim) == disabled { ^nmcli connection modify $uuid ipv6.method auto }
+        } else if (^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim) not-in (lines-of $HOME_SSIDS) {
+            ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address ""
+        }
+    }
+
+    ^nmcli connection up $uuid
+    if $direction == on { approval-record }
 }
 
 # The caller's own chain of the table: egress (the slice's guard) or out (the rate cap).
@@ -274,7 +340,8 @@ def constants-check []: nothing -> nothing {
     assert ("start" not-in ($TLP_MODES ++ $TLP_CHARGE)) "toggle-root: tlp start runs without output, a mode would lose its own"
     assert ("raise-default" not-in $FIREWALL_STATES) "toggle-root: raise-default would skip its check for restrictive"
     assert ($MODEL_SERVERS | values | all { $in.0 | str ends-with .socket }) "toggle-root: a model server is started by its socket"
-    assert ($MODEL_SERVERS | columns | all { $in not-in [tlp wg firewall portal guard-stop anonsocks] }) "toggle-root: a model server hides a verb"
+    let verbs = [tlp wg firewall portal guard-stop anonsocks trust]
+    assert ($MODEL_SERVERS | columns | all { $in not-in $verbs }) "toggle-root: a model server hides a verb"
     assert equal ($MODEL_SERVERS | values | flatten | uniq --repeated) [] "toggle-root: one model server's off would stop another"
     assert ($PERSONA_TTLS | all { ($in | into int) in 1..255 }) "toggle-root: a ttl is one byte"
     assert ($POOL_SIZE_MAX < $PORT_MAX) "toggle-root: a port pool larger than the ports"
@@ -311,6 +378,12 @@ def main [...args: string] {
             let direction = $args.1
             if $direction not-in [up down] { usage }
             ^wg-quick $direction $WG_INTERFACE
+            # wg-quick sets the fwmark a step after the first handshake left unmarked: tor-router redirected that flow
+            # into tor and conntrack keeps the redirect for every retry. A new source port is a new flow, marked from
+            # its first packet.
+            if $direction == up and (^systemctl is-active --quiet $TOR_UNIT | complete).exit_code == 0 {
+                ^wg set $WG_INTERFACE listen-port 0
+            }
             # NetworkManager may not dispatch a link wg-quick made
             if ($PERSONA_DISPATCHER | path exists) {
                 try { ^$PERSONA_DISPATCHER $WG_INTERFACE $direction } catch {|e|
@@ -349,6 +422,7 @@ def main [...args: string] {
             rm --force $PERSONA_LOCKDOWN
             if $state != restrictive { approval-record }
         }
+        [2, "trust"] => { trust $args.1 }
         [1, "portmaster-restore"] => { portmaster-decide }
         [2, "portal"] => {
             portal $args.1

@@ -1,0 +1,14 @@
+[Unit]
+Description=Sync the local RFC mirror once it is @AGE_DAYS@ days old
+ConditionACPower=true
+# half a gigabyte the first time: never over a foreign network, where it would go through tor
+ConditionFileNotEmpty=/run/trusted-network
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/rfc sync --age-days @AGE_DAYS@
+TimeoutStartSec=2h
+Slice=background.slice
+Nice=19
+CPUSchedulingPolicy=batch
+IOSchedulingClass=idle

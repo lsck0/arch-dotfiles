@@ -159,7 +159,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | `latex` | `latex`, `sioyek`, `zotero` |
 | `llm` | `alpaca`, `comfyui`, `ollama`, `vllm` |
 | `pentesting` | `caido`, `ghidra`, `metasploit`, `pentest`, `toolkit`, `wireshark`, `zaproxy` |
-| `programming` | `act`, `agent-rules`, `android`, `boards`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `docker`, `elan`, `emacs`, `forgejo`, `formatting`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kubernetes`, `math`, `nix`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
+| `programming` | `act`, `agent-rules`, `android`, `boards`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `docker`, `elan`, `emacs`, `forgejo`, `formatting`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kubernetes`, `math`, `nix`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `rfc`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
 | `qemu` | `libvirt`, `waydroid` |
 | `rocm` | `compute` |
 | `socials` | `apps`, `discord`, `fluxer`, `lab-media`, `spotify`, `telegram` |
@@ -474,6 +474,7 @@ unset.
 | `programming/offload.memory_cap_mib` | `int?` | unset | MiB the offload jobs of one user may use together (offload.slice), a job's memoryMiB at most this; none: half the RAM |
 | `programming/offload.cpus_cap` | `int?` | unset | CPUs the offload jobs of one user may use together, a job's cpus at most this; none: half the cores |
 | `programming/playwright.headless` | `bool` | `true` | The agents' browsers run without a window |
+| `programming/rfc.sync_age_days` | `int` | `30` | Age past which the local RFC mirror is synced again |
 | `programming/task.sync_url` | `string?` | unset | The taskchampion server every replica syncs with as the one client of configs/secrets/keys/taskwarrior-*; none: no sync |
 | `programming/task.recurrence` | `bool` | `true` | This replica creates the instances of recurring tasks; one per sync, or each adds its own copy (task-sync(5)) |
 | `programming/task.sync_interval_min` | `int` | `30` | Minutes between the timer's syncs; a divisor of 60, so the steps within each hour are even |

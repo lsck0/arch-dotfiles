@@ -398,9 +398,10 @@ BarWidget {
           active: panel.visible
         }
 
-        // offered while a charge threshold holds the battery below full, and while a full charge runs
+        // offered while a charge threshold below full holds the battery, and while a full charge runs; the firmware also
+        // waits with no threshold set, where there is nothing to lift
         PanelRow {
-          visible: fullCharge.state === "on" || Battery.held
+          visible: fullCharge.available && (fullCharge.state === "on" || Battery.held)
           width: parent.width
           label: "Full charge once"
           stateMarker: true

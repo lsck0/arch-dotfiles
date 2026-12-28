@@ -1,11 +1,15 @@
 #!/usr/bin/env -S nu --no-config-file -I /var/lib/dotfiles/repo/scripts/lib
-# NM dispatcher: trust by hardware mac plus a known gateway, never the ssid, which a foreign network can copy.
+# NM dispatcher: trust by hardware mac plus a known gateway, never the ssid alone, which a foreign network can copy; a
+# phone's hotspot, whose mac changes, by its ssid on a profile with a password, which the network has to know as well.
 
 use std/assert
 use lib/dispatch.nu [HOME_NETWORK TOR_ROUTER TRUSTED_NETWORK file-lines link-physical ok out route-gateway untrusted-policy save-atomic]
 
 const GATEWAYS = "/etc/NetworkManager/home-gateways"
 const TRUSTED_GATEWAYS = "/etc/NetworkManager/trusted-gateways"
+const TRUSTED_WIFI = "/etc/NetworkManager/trusted-wifi"
+# the key managements where a network without the profile's password cannot complete the join
+const KEYED = [wpa-psk sae]
 const TABLES = [fw_egress fw portmaster_bypass]
 const NO_MAC = "00:00:00:00:00:00"
 export const TIER_HOME = "home"
@@ -32,8 +36,17 @@ export def dhcp-server [options: string]: nothing -> any {
     $options | parse --regex '(?m):dhcp_server_identifier = (?<id>\S+)$' | get --optional 0.id
 }
 
+# Whether a profile, `nmcli -g` of its ssid and key management, is a listed wifi that proves itself by a password.
+export def wifi-vouched [profile: string, ssids: list<string>]: nothing -> bool {
+    assert ("" not-in $ssids) "wifi-vouched: an empty line trusts every hidden network"
+    assert ("" not-in $KEYED) "wifi-vouched: an open network would count as one with a password"
+    let fields = $profile | lines
+    ($fields | length) == 2 and $fields.0 in $ssids and $fields.1 in $KEYED
+}
+
 # Home needs all three fields of a line (a known mac cannot be rotated); a mac a full line names is not even trusted.
-export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all]: nothing -> string {
+# --vouched: the link's own wifi profile stands in for a trusted mac.
+export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all, --vouched]: nothing -> string {
     # macs compare as text, and link-seen gives them in lower case
     assert equal ($trusted | str lowercase) $trusted "link-tier: a trusted mac in upper case never matches"
     assert ($home | all { $in.mac == ($in.mac | str lowercase) }) "link-tier: a home mac in upper case never matches"
@@ -45,10 +58,10 @@ export def link-tier [home: table, trusted: list<string>, seen: any, --trust-all
     let named = $home | where mac == $seen.mac
     let full = $named | where gateway != null
     if ($full | any {|l| $l.gateway == $seen.gateway and $l.dhcp_server == $seen.dhcp_server }) { return $TIER_HOME }
-    let vouched = $seen.mac in $trusted or (($full | is-empty) and ($named | is-not-empty))
+    let vouched = $vouched or $seen.mac in $trusted or (($full | is-empty) and ($named | is-not-empty))
 
     let tier = if $vouched or $trust_all { $TIER_TRUSTED } else { $TIER_NONE }
-    assert ($tier == $TIER_NONE or $trust_all or $seen.mac != "") "link-tier: a gateway that never answered is trusted"
+    assert ($tier == $TIER_NONE or $trust_all or $vouched or $seen.mac != "") "link-tier: a gateway that never answered is trusted"
     $tier
 }
 
@@ -108,6 +121,15 @@ export def link-seen [link: string, gateway: string]: nothing -> record {
     {mac: $mac, gateway: $gateway, dhcp_server: (dhcp-server (out nmcli -t -f DHCP4.OPTION device show $link))}
 }
 
+# The wifi profile a link is on, as wifi-vouched reads it; "" without one.
+def link-profile [link: string]: nothing -> string {
+    assert ($link != "") "link-profile: no link, nmcli would list every device"
+    let uuid = out nmcli -g GENERAL.CON-UUID device show $link | str trim
+    assert ($uuid !~ '\s') $"link-profile: ($link) is on more than one profile: ($uuid)"
+    if $uuid == "" { return "" }
+    out nmcli --escape no -g 802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show $uuid
+}
+
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
     if $action not-in [up down] { return }
     if not (link-physical $iface) and $iface not-in (file-lines $TRUSTED_NETWORK) { return }
@@ -116,13 +138,15 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
     assert equal ($TABLES | uniq) $TABLES "home-network: a table set twice"
     let home_gateways = gateways-parse (file-lines $GATEWAYS)
     let trusted_gateways = file-lines $TRUSTED_GATEWAYS | str lowercase
+    let trusted_wifi = file-lines $TRUSTED_WIFI
     let trust_all = (untrusted-policy) == off
 
-    let tiers = if ($home_gateways | is-empty) and ($trusted_gateways | is-empty) and not $trust_all { [] } else {
+    let tiers = if ([$home_gateways $trusted_gateways $trusted_wifi] | all { is-empty }) and not $trust_all { [] } else {
         glob /sys/class/net/* | path basename
         | where {|link| (link-physical $link) and not ($action == down and $link == $iface) }
         | each {|link|
-            {link: $link, tier: (link-tier $home_gateways $trusted_gateways (link-observe $link) --trust-all=$trust_all)}
+            let vouched = ($trusted_wifi | is-not-empty) and (wifi-vouched (link-profile $link) $trusted_wifi)
+            {link: $link, tier: (link-tier $home_gateways $trusted_gateways (link-observe $link) --trust-all=$trust_all --vouched=$vouched)}
         }
     }
 

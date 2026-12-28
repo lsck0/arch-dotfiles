@@ -15,4 +15,7 @@
     "desktop/quickshell": {
         fx_glow: 0.22
     }
+    "programming/hermes": {
+        model: claude-opus-5-6
+    }
 }

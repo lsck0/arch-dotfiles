@@ -63,6 +63,15 @@ case "$*" in
   "radio wifi off") sed -i "s/^wlan .*/wlan blocked/" $W/rfkill ;;
   "device connect "*) sed -i "s/^$3:\([^:]*\):.*/$3:\1:connected/" $W/devices ;;
   "device disconnect "*) sed -i "s/^$3:\([^:]*\):.*/$3:\1:disconnected/" $W/devices ;;
+  "-g GENERAL.CON-UUID device show "*) echo 00000000-0000-0000-0000-000000000001 ;;
+  "-g connection.type connection show "*) cat $W/con-type ;;
+  "-g ipv6.method connection show "*) echo disabled ;;
+  "-g 802-11-wireless.ssid connection show "*) echo hotspot ;;
+  "connection modify "*) ;;
+  # the rejoin: the dispatcher trusts the link when its gateway is on the list, and drops it otherwise
+  "connection up "*)
+    grep -qix "$(cat $W/gateway-mac)" /etc/NetworkManager/trusted-gateways 2>/dev/null \
+      && echo enp16s0 > /run/trusted-network || rm -f /run/trusted-network ;;
   *) echo "nmcli stub: unhandled $*" >&2; exit 64 ;;
 esac'
     rfkill: '
@@ -101,6 +110,7 @@ case $1 in
   *) exit 64 ;;
 esac
 mkdir -p /run/tlp; echo $c > /run/tlp/manual_mode'
+    wg: ''
     wg-quick: '
 case $1 in up) mkdir -p /sys/class/net/$2 ;; down) rmdir /sys/class/net/$2 ;; esac'
     protonvpn: '
@@ -221,6 +231,8 @@ export def world-init [w: path]: nothing -> nothing {
         world/preset: off
         world/bt-power: yes
         world/option.nuon: "[]"
+        world/con-type: "802-3-ethernet"
+        world/gateway-mac: $MAC
         dot.nu: $DOT_STUB
         toggle-root.nu: ($helper | str replace "@APPROVAL_DIR@" "/run/toggle-auth" | str replace "@APPROVAL_MINUTES@" "5")
     }
@@ -231,7 +243,8 @@ export def world-init [w: path]: nothing -> nothing {
         $f.text | save --force $path
     }
 
-    dir-create (runtime $w) (world $w fail) (world $w units system) (world $w units user) ($w | path join bin) ($w | path join dispatcher)
+    dir-create (runtime $w) (world $w fail) (world $w units system) (world $w units user) ($w | path join bin)
+    dir-create ($w | path join dispatcher) ($w | path join nm dispatcher.d)
     dir-create ($w | path join bt hci0) ($w | path join net enp16s0 device) ($w | path join net wlan0 device)
     dir-create ($w | path join home .cache) ($w | path join home .local state) ($w | path join secrets)
 
@@ -252,6 +265,7 @@ def --wrapped sb [w: path, ...argv: string]: nothing -> record {
         --bind ($w | path join run) /run --bind ($w | path join net) /sys/class/net --bind ($w | path join bt) /sys/class/bluetooth
         --bind ($w | path join power) /sys/class/power_supply
         --bind ($w | path join etc-dotfiles) /etc/dotfiles --bind ($w | path join etc-wg) /etc/wireguard
+        --bind ($w | path join nm) /etc/NetworkManager
         --bind ($w | path join dispatcher) /etc/NetworkManager/dispatcher.d
         --proc /proc --unshare-user --unshare-pid --unshare-ipc --unshare-net --die-with-parent --clearenv
         --setenv PATH $"($w | path join bin):/usr/bin" --setenv HOME $home --setenv LANG C.UTF-8
@@ -381,12 +395,25 @@ def burst [w: path, name: string, presses: int, ...args: string]: nothing -> not
     await $"($name) burst done" { (ls $done | length) == $presses }
 }
 
+def vpn-tor-cases [w: path]: nothing -> nothing {
+    assert (not (world $w units system tor-router.service | path exists)) "vpn-tor-cases: tor-router runs, there is no case without it"
+    touch (world $w units system tor-router.service)
+    assert equal (toggle $w vpn on).exit_code 0 "vpn-tor-cases: vpn on"
+    expect $w "vpn on behind tor-router: a new source port" (peek $w calls | lines | where $it starts-with "wg set") ["wg set wg0 listen-port 0"]
+    expect $w "vpn on behind tor-router: after wg-quick" (peek $w calls | lines | where $it =~ '^wg(-quick)? ' | first) "wg-quick up wg0"
+    take $w calls | ignore
+    assert equal (toggle $w vpn off).exit_code 0 "vpn-tor-cases: vpn off"
+    expect $w "vpn off leaves the port alone" (take $w calls | any { $in starts-with "wg set" }) false
+}
+
 def route-cases [w: path]: nothing -> nothing {
     expect $w "route starts direct" (rec $w route | select state on available) {state: direct, on: false, available: true}
     # wg0 up before offline: offline takes it down and leaving brings it back
     assert equal (toggle $w vpn on).exit_code 0 "route-cases: vpn on"
     expect $w "vpn on" (rec $w vpn).state on
     assert equal (take $w toasts) ["normal\tHomelab VPN\tTurned on"] "route-cases: vpn on"
+    # no tor-router, no redirect to dodge: wg0 keeps its source port
+    expect $w "vpn on without tor keeps the port" (peek $w calls | lines | any { $in starts-with "wg set" }) false
     take $w events | ignore
 
     switched $w offline route set offline
@@ -752,6 +779,40 @@ def nightlight-cases [w: path]: nothing -> nothing {
     expect $w "schedule off leaves the state" (rec $w nightlight).state on
 }
 
+# what the root helper does to the profile, and a rejoin that fails; a login without secrets, nothing trusted yet
+def trust-rejoin-cases [w: path]: nothing -> nothing {
+    assert (($w | path join nm | path type) == dir) "trust-rejoin-cases: no /etc/NetworkManager in the world, the helper would write the real one"
+    assert ((peek $w con-type) == "802-3-ethernet") "trust-rejoin-cases: starts from the wired profile the world begins with"
+    # a wifi profile takes the hardware mac while trusted and a random one again once forgotten
+    put $w con-type 802-11-wireless
+    take $w calls | ignore
+    expect $w "wifi trust exit" (toggle $w trust-network on).exit_code 0
+    let modifies = take $w calls | where $it starts-with "nmcli connection modify"
+    expect $w "wifi trust: hardware mac, ipv6 back" ($modifies | each { str trim --right }) [
+        "nmcli connection modify 00000000-0000-0000-0000-000000000001 802-11-wireless.cloned-mac-address permanent"
+        "nmcli connection modify 00000000-0000-0000-0000-000000000001 ipv6.method auto"
+    ]
+    expect $w "wifi untrust exit" (toggle $w trust-network off).exit_code 0
+    let modifies = take $w calls | where $it starts-with "nmcli connection modify"
+    expect $w "wifi untrust: a random mac again" ($modifies | each { str trim --right }) [
+        "nmcli connection modify 00000000-0000-0000-0000-000000000001 802-11-wireless.cloned-mac-address"
+    ]
+    put $w con-type 802-3-ethernet
+    take $w toasts | ignore
+
+    # a failed rejoin stores nothing: the option keeps its list
+    inject $w nmcli "^connection up" 1 "Error: Connection activation failed"
+    let r = toggle $w trust-network on
+    expect $w "failed rejoin: exit" $r.exit_code 1
+    expect $w "failed rejoin: nothing stored" (open (world $w option.nuon)) []
+    rm --force (world $w fail nmcli)
+    take $w toasts | ignore
+    # the failed rejoin left the mac on the dispatcher's list: forgotten again
+    expect $w "failed rejoin: cleanup" (toggle $w trust-network on).exit_code 0
+    expect $w "failed rejoin: cleanup off" (toggle $w trust-network off).exit_code 0
+    take $w toasts | ignore
+}
+
 def trust-cases [w: path]: nothing -> nothing {
     expect $w "away: offered, off" (rec $w trust-network | select state available) {state: off, available: true}
     # an owner's locked secrets: the mac never goes to the option, the public repo's platform file
@@ -766,18 +827,25 @@ def trust-cases [w: path]: nothing -> nothing {
     let r = toggle $w trust-network on
     expect $w "trust exit" $r.exit_code 0
     expect $w "trust stores the gateway" (open (world $w option.nuon)) [$MAC]
-    let pending = ["normal\tTrusted network\tSaved; the network changes with the next dot apply --system"]
-    expect $w "trust toast says pending" (take $w toasts) $pending
-    # the system apply marks the link
-    "enp16s0\n" | save --force ($w | path join run trusted-network)
+    # the root helper's half is live: the list and the rejoin, no apply
+    expect $w "trust lists it for the dispatcher" (open --raw ($w | path join nm trusted-gateways)) $"($MAC)\n"
+    let calls = take $w calls
+    expect $w "trust rejoins the link" ($calls | any { $in starts-with "nmcli connection up 00000000-0000-0000-0000-000000000001" }) true
+    expect $w "trust runs no dot apply" ($calls | any { $in starts-with "dot apply" }) false
+    let said = ["normal\tTrusted network\tTrusted enp16s0, gateway aa:bb:cc:00:11:22"]
+    expect $w "trust toast" (take $w toasts) $said
+    # the rejoin's dispatchers marked the link
     expect $w "trusted: on" (rec $w trust-network).state on
     let r = toggle $w trust-network off
     expect $w "untrust exit" $r.exit_code 0
     expect $w "untrust drops the gateway" (open (world $w option.nuon)) []
-    rm ($w | path join run trusted-network)
+    expect $w "untrust empties the dispatcher's list" (open --raw ($w | path join nm trusted-gateways)) ""
+    expect $w "untrusted: off" (rec $w trust-network).state off
     assert equal (take $w toasts) [
-        "normal\tTrusted network\tSaved; the network changes with the next dot apply --system"
+        "normal\tTrusted network\tForgot enp16s0, gateway aa:bb:cc:00:11:22"
     ] "trust-cases: the gateway dropped"
+
+    trust-rejoin-cases $w
 
     # a gateway trusted by home_gateways is home: not offered, and on refuses
     "enp16s0\n" | save --force ($w | path join run home-network)
@@ -796,7 +864,7 @@ def trust-cases [w: path]: nothing -> nothing {
     expect $w "unlisted off toast" (take $w toasts | last) $toast
     rm ($w | path join run trusted-network)
 
-    # unlocked: the secret takes the list and the system apply follows, the option stays empty
+    # unlocked: the secret takes the list, the option stays empty, and no apply is needed
     let keys = $w | path join secrets keys
     dir-create ($keys | path join pgp)
     "plaintext key\n" | save --force ($keys | path join pgp private.asc)
@@ -804,15 +872,14 @@ def trust-cases [w: path]: nothing -> nothing {
     let r = toggle $w trust-network on
     expect $w "unlocked trust exit" $r.exit_code 0
     expect $w "unlocked trust stores the secret" [(open --raw ($keys | path join trusted-gateways)) (open (world $w option.nuon))] [$"($MAC)\n" []]
-    expect $w "unlocked trust applies" (take $w calls | where $it starts-with "dot ") ["dot apply --system"]
-    expect $w "unlocked trust toast says pending" (take $w toasts) $pending
-    "enp16s0\n" | save --force ($w | path join run trusted-network)
+    expect $w "unlocked trust runs no dot" (take $w calls | where $it starts-with "dot ") []
+    expect $w "unlocked trust toast" (take $w toasts) $said
     let r = toggle $w trust-network off
     expect $w "unlocked untrust exit" $r.exit_code 0
     expect $w "unlocked untrust empties the secret" (open --raw ($keys | path join trusted-gateways)) ""
-    rm --recursive $keys ($w | path join run trusted-network)
+    rm --recursive $keys
     assert equal (take $w toasts) [
-        "normal\tTrusted network\tSaved; the network changes with the next dot apply --system"
+        "normal\tTrusted network\tForgot enp16s0, gateway aa:bb:cc:00:11:22"
     ] "trust-cases: the secret emptied"
 
     # no default route (offline): nothing to trust
@@ -943,6 +1010,7 @@ def groups []: nothing -> list<record> {
         [name cases];
         [status {|w| status-cases $w }]
         [route {|w| route-cases $w }]
+        [vpn-tor {|w| vpn-tor-cases $w }]
         [route-failure {|w| route-failure-cases $w }]
         [focus {|w| focus-cases $w }]
         [focus-stuck {|w| focus-stuck-cases $w }]

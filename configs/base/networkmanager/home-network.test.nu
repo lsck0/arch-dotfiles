@@ -2,7 +2,7 @@
 # A mac NM set back after a scan (addr_assign_type 3) is home, a random one never; virtio's (type 0) only as it came.
 
 const HOME_NETWORK = path self scripts/home-network.nu
-use $HOME_NETWORK [hardware-mac-in-use gateways-parse dhcp-server link-tier TIER_HOME TIER_TRUSTED TIER_NONE]
+use $HOME_NETWORK [hardware-mac-in-use gateways-parse dhcp-server link-tier wifi-vouched TIER_HOME TIER_TRUSTED TIER_NONE]
 use std/assert
 use scripts/lib/dispatch.nu [route-gateway]
 use ini.nu [ini-rows]
@@ -71,6 +71,27 @@ def tier-check [c: record, --trust-all]: nothing -> nothing {
 
 for c in $TIERS { tier-check $c }
 for c in $TRUST_ALL { tier-check $c --trust-all }
+
+# A hotspot by its profile: the listed name, and a password the network had to prove.
+const PROFILES = [
+    [name profile vouched];
+    ["listed, wpa2" "Phone A\nwpa-psk\n" true]
+    ["listed, wpa3" "Phone A\nsae\n" true]
+    ["listed name, open" "Phone A\n\n" false]
+    ["listed name, owe" "Phone A\nowe\n" false]
+    ["listed name, wep" "Phone A\nnone\n" false]
+    ["listed name, 802.1x" "Phone A\nwpa-eap\n" false]
+    ["other case" "phone a\nwpa-psk\n" false]
+    ["a name of two lines" "Phone A\nwpa-psk\nwpa-psk\n" false]
+    ["wired or no profile" "" false]
+]
+for c in $PROFILES { assert equal (wifi-vouched $c.profile ["Phone A"]) $c.vouched $c.name }
+
+let seen = {mac: "", gateway: "192.0.2.1", dhcp_server: null}
+assert equal (link-tier [] [] $seen --vouched) $TIER_TRUSTED "a vouched hotspot on a random mac"
+assert equal (link-tier [] [] null --vouched) $TIER_NONE "a vouched wifi without a route"
+let home = {mac: $ROUTER, gateway: "192.0.2.1", dhcp_server: "192.0.2.1"}
+assert equal (link-tier (gateways-parse ($FULL | lines)) [] $home --vouched) $TIER_HOME "a vouched wifi at home"
 
 # A foreign network sees one MAC per network and boot, never the hardware one; only home_wired keeps ethernet's.
 const NM_CONF = path self config/NetworkManager.conf

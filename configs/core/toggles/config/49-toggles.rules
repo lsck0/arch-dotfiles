@@ -48,6 +48,7 @@ var VERBS_UNPROMPTED = new RegExp("^(" + [
     "vllm (on|off)",
     "ollama (on|off)",
     "firewall (restrictive|raise-default)",
+    "trust off",
     "portal off",
     "portmaster-restore",
     "tor-start",
@@ -59,6 +60,7 @@ var VERBS_UNPROMPTED = new RegExp("^(" + [
 // these lower the firewall, stop portmaster or tor, or open a captive portal window on a foreign link
 var VERBS_LOWERING = new RegExp("^(" + [
     "firewall (default|permissive)",
+    "trust on",
     "portal on",
     "guard-stop( (portmaster|tor-router)\\.service){1,2}"
 ].join("|") + ")$");

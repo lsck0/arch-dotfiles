@@ -7,12 +7,12 @@ use scripts/home-network.nu [TIER_NONE gateways-parse link-seen link-tier links-
 export const meta = {
     packages: {native: [ethtool modemmanager networkmanager wpa_supplicant]}
     volatile: true
-    secrets: [home-gateways trusted-gateways wifi]
+    secrets: [home-gateways trusted-gateways trusted-wifi wifi]
     native_only: [system]
     # the home step merges them from the secrets, .local and options
     writes: [
         /etc/NetworkManager/home-gateways /etc/NetworkManager/trusted-gateways /etc/NetworkManager/home-gateways.secret
-        /etc/NetworkManager/trusted-gateways.secret /etc/NetworkManager/home-ssids.secret
+        /etc/NetworkManager/trusted-gateways.secret /etc/NetworkManager/home-ssids.secret /etc/NetworkManager/trusted-wifi
     ]
 }
 
@@ -267,6 +267,12 @@ export def home [home_wired: string, trusted: string, ...gateways: string]: noth
     let wifi = system-secret wifi
     if ($wifi | path exists) {
         links-save $secret_ssids (open --raw $wifi | lines | each { split row "\t" | first } | where $it != "") --mode $PRIVATE_MODE
+    }
+
+    # ssids, one per line, as they are: neither case nor spaces are junk in one; kept while locked, like the lists above
+    let trusted_wifi = system-secret trusted-wifi
+    if ($trusted_wifi | path exists) {
+        links-save $"($NM)/trusted-wifi" (open --raw $trusted_wifi | lines | where $it != "") --mode $PRIVATE_MODE
     }
 
     let local = lines-of $"($NM)/home-gateways.local" $HOME_LINE

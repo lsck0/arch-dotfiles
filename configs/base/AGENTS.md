@@ -18,13 +18,15 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
       activation), kept as `.pre-homed.bak` until homed is on.
     - `faillock.conf` (6 failures, 120 s) is one tally for sudo, polkit, the lock screen and ly. The lock screen's
       fingerprint service exists only where `has-fprint`.
-- `networkmanager`, two tiers by gateway MAC:
+- `networkmanager`, two tiers by gateway MAC (a phone's hotspot, whose MAC changes, by its wifi profile):
     - Home (`home_gateways`, secrets, the install answer) is the homelab's network: homelab routes and split DNS, the
       homelab mirror put back first, the NAS, printers. NM's connectivity probe resolves through the lab DNS. A home
       line is `<mac> <gateway address> <dhcp server identifier>` and needs all three (the MACs were public once); a MAC
       alone only counts as trusted, and not at all once a full line names it.
     - Trusted (`trusted_gateways`, secrets' `keys/trusted-gateways` where `toggle-trust-network` writes while unlocked,
-      plus home) only lifts the untrusted-network persona (`untrusted_policy`, whose `off` trusts every routed link).
+      plus home) only lifts the untrusted-network persona (`untrusted_policy`, whose `off` trusts every routed link). An
+      SSID in secrets' `keys/trusted-wifi` is trusted too where the joined profile has a password (WPA-PSK or SAE),
+      never an open network of that name; it keeps the random MAC, and `toggle-trust-network` cannot take it back.
     - `/run/trusted-network` feeds the firewall's `trusted_links` sets, tor-router and the persona; `/run/home-network`
       the homelab wiring. The homelab mirror also comes back first on wg0.
     - `toggle-portal` opens a captive portal window for `portal_window_s` (default 300) on every foreign link (the

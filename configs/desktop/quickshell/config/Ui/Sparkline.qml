@@ -79,6 +79,8 @@ Item {
       var n = v.length
       var w = width, h = height
       var c = root.color
+      // a panel opening paints before its layout: a width worked out from a parent still at 0 is negative
+      if (w <= 0 || h <= 0) return
 
       ctx.strokeStyle = Util.alpha(c, 0.10)
       ctx.lineWidth = 1

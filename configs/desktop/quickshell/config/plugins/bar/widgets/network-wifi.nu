@@ -1,6 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file --stdin
-# The network panel's Wi-Fi: `scan` lists what is in range, `connect` joins one. connect reads the password on stdin
-# line one, never argv (/proc); an identity on line two marks wpa-eap, which gets its own profile
+# The network panel's Wi-Fi: `scan` lists what is in range or saved, `connect` joins one, `forget` deletes its saved
+# profiles. connect reads the password on stdin line one, never argv (/proc); an identity on line two marks wpa-eap,
+# which gets its own profile
 
 const HERE = path self | path expand | path dirname
 use std/assert
@@ -92,12 +93,26 @@ def "main scan" [--rescan] {
             # wpa-eap (eduroam): asks for an identity next to the password
             enterprise: ($n.security =~ "802\\.1X")
             known: ($n.ssid in $known)
+            near: true
         } }
         | sort-by --reverse active signal
         | uniq-by ssid
+    # a saved network out of range has no row of nmcli's, and could not be forgotten
+    let away = $known | uniq | where $it not-in ($networks | each { $in.ssid })
+        | each {|ssid| {active: false ssid: $ssid signal: 0 secure: false enterprise: false known: true near: false} }
     assert ($networks | all {|n| $n.signal in 0..100 }) $"scan: a signal that is no percent: ($networks | get signal | to nuon)"
     assert ($networks | all {|n| $n.secure or not $n.enterprise }) "scan: a network that asks for an identity and is open"
-    $networks | to json -r | print
+    $networks ++ $away | to json -r | print
+}
+
+# every profile of the ssid, a second one would keep it saved; --wrapped and `--` as in connect
+def --wrapped "main forget" [...words] {
+    let ssid = $words | skip (if ($words | get --optional 0) == "--" { 1 } else { 0 }) | get 0 | into string
+    assert ($ssid != "") "forget: no ssid"
+    let uuids = wifi-profiles | where ssid == $ssid | get uuid
+    if ($uuids | is-empty) { error make {msg: $"wifi: ($ssid) is not saved"} }
+    assert ($uuids | all { $in =~ $UUID }) $"forget: ($uuids | to nuon) names more than profiles"
+    for uuid in $uuids { ^nmcli connection delete uuid $uuid }
 }
 
 # --wrapped: a typed main evals an ssid like `--x=(cmd)` after `--` as nu code; the caller ends the flags with `--`

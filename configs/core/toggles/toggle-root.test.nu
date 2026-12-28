@@ -15,7 +15,7 @@ def injections [marker: path]: nothing -> list<list<string>> {
     let forms = hostile $marker | where { $in | str contains $marker }
     assert ($forms | is-not-empty) "no hostile argument would leave the marker"
     $forms | each {|form|
-        [[$form] [tlp $form] [$form tlp balanced] [anonsocks persona-on "64" $form] [guard-stop $form]]
+        [[$form] [tlp $form] [$form tlp balanced] [anonsocks persona-on "64" $form] [guard-stop $form] [trust $form]]
     } | flatten
 }
 
@@ -58,6 +58,8 @@ def rule-allowlist []: nothing -> nothing {
         ["tlp balanced" true false] ["tlp start" true false] ["tlp fullcharge" true false] ["tlp setcharge" true false]
         ["wg down" true false] ["vllm on" true false] ["ollama off" true false]
         ["firewall restrictive" true false] ["firewall raise-default" true false] ["portal off" true false]
+        ["trust off" true false] ["trust on" false true] ["trust" false false] ["trust on " false false]
+        ["trust on --x=(id)" false false] ["trust forever" false false]
         ["portmaster-restore" true false] ["tor-start" true false]
         ["anonsocks nft-off" true false] ["anonsocks rate-on 9061 10 5" true false]
         [$"anonsocks persona-on 128 ($PERSONA_CGROUP)" true false]

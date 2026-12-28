@@ -92,6 +92,7 @@ Flow {
       suffix: root.optionSuffix(modelData)
       upper: root.upper
       selected: root.optionValue(modelData) === root.value
+      busy: !!modelData && typeof modelData === "object" && modelData.busy === true
       hasCursor: focused
       focused: root.activeFocus && root.focusedIndex === index
       onClicked: {

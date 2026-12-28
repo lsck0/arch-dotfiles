@@ -41,7 +41,8 @@ export const CLASSES = [
     [samba-homelab password] [wifi password] [syncthing/gui-password password] [pgp/private.asc identity]
     [pgp/vorrh-private.asc identity] [age.txt identity] [age-recovery-key.txt identity] ["syncthing/*/key.pem" identity]
     ["*.pub*" -] ["*/public.asc" -] ["pgp/*-public.asc" -] ["syncthing/*" -] ["initramfs-ssh/*" -] ["ssh-host/*" -]
-    ["luks-headers/*" -] [rotation.txt -] [home-gateways -] [trusted-gateways -] [diablo2/cd-keys -]
+    ["luks-headers/*" -] [rotation.txt -] [home-gateways -] [trusted-gateways -] [trusted-wifi -]
+    [diablo2/cd-keys -]
     [weather-location.coords -]
     ["claude/*" -] ["caido/*" -] ["modrinth/*" -] ["obs/*" -] ["proton/*" -]
     # the lab rotates it in its sops; this is a copy

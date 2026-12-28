@@ -5,6 +5,7 @@ const REPO = path self | path expand | path dirname --num-levels 6
 const TOGGLE = $REPO | path join scripts toggles toggle-route.nu
 # trusted, not only home: a trusted network needs no vpn either
 use ($REPO | path join scripts toggles lib.nu) [trusted-links]
+use ($REPO | path join scripts lib network.nu) [WG_IFACE]
 use std/assert
 const LAST_TRUSTED = "trusted"
 const LINK_TYPES = [ethernet wifi gsm bt]
@@ -27,6 +28,13 @@ def vpn-on [route: string]: nothing -> bool { $route == "proton" }
 # a tor route the user picked stays: auto-vpn neither adds proton beside it nor ends it on a trusted network
 def user-tor [route: string]: nothing -> bool { $route == "tor" and not ($DISPATCHER_TOR | path exists) }
 
+# the homelab's tunnel carrying the default route, not only the lab's subnets
+def tunnel-full []: nothing -> bool {
+    assert ($WG_IFACE != "") "tunnel-full: no tunnel named, the bare link's default would count as one"
+    assert ($WG_IFACE !~ '^proton') $"tunnel-full: ($WG_IFACE) is proton's own link, it would never be dialed"
+    do { ^ip -4 route show table all default dev $WG_IFACE } | complete | get stdout | str trim | is-not-empty
+}
+
 def decide [state: record]: nothing -> record {
     assert ($state.attempts <= $RETRY_ATTEMPTS) $"auto-vpn: ($state.attempts) attempts on ($state.last)"
     # DEVICE last: a bluetooth one is an address, its escaped colons stay in the remainder
@@ -46,6 +54,9 @@ def decide [state: record]: nothing -> record {
         }
         return ($state | merge {last: $LAST_TRUSTED, retry_at: null})
     }
+
+    # proton's kill switch would cut the tunnel on every try; its tries start over once the tunnel is gone
+    if (tunnel-full) { return ($state | merge {attempts: 0, retry_at: null}) }
 
     let net = $links.path | str join " "
     # NetworkManager's paths start with a slash, so no network is ever taken for the trusted mark

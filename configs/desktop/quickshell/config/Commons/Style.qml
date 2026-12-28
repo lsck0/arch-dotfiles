@@ -211,9 +211,11 @@ QtObject {
     // hover and press fills, focus rings, list selection, knob size
     readonly property int fast: enabled ? 140 : 0
     // every surface's enter and every value change
-    readonly property int base: enabled ? 260 : 0
+    readonly property int base: enabled ? baseMs : 0
     // every exit and every fade that gives way to a surface
-    readonly property int exit: enabled ? 200 : 0
+    readonly property int exit: enabled ? exitMs : 0
+    readonly property int baseMs: 260
+    readonly property int exitMs: 200
     // content travelling a distance: a pill's trailing edge, a carousel, a workspace
     readonly property int slow: enabled ? 380 : 0
     // palette fade, wallpaper reveal, pulses, sweeps
@@ -230,13 +232,14 @@ QtObject {
     readonly property var enter: [0.05, 0.7, 0.1, 1, 1, 1]
     readonly property var leave: [0.38, 0.04, 1, 0.07, 1, 1]
 
-    // a fade's duration and curve by its direction: base on enter, exit on the way out
+    // a fade's duration and curve by its direction: base on enter, exit on the way out; not read from base and exit,
+    // which follow a power saver switch one after the other
     function fadeMs(entering) {
       console.assert(typeof entering === "boolean", "fadeMs: entering is no boolean but", entering)
-      console.assert(exit <= base, "fadeMs: an exit takes longer than its enter", exit, base)
-      console.assert((exit > 0) === (base > 0), "fadeMs: motion is off one way only", exit, base)
-      const ms = entering ? base : exit
-      console.assert(ms >= 0, "fadeMs: a negative fade", ms)
+      console.assert(exitMs > 0, "fadeMs: motion is off one way only", exitMs)
+      console.assert(exitMs <= baseMs, "fadeMs: an exit takes longer than its enter", exitMs, baseMs)
+      const ms = !enabled ? 0 : entering ? baseMs : exitMs
+      console.assert(ms <= baseMs, "fadeMs: longer than any fade", ms)
       return ms
     }
     function curve(entering) {

@@ -7,6 +7,7 @@ const EGRESS = $HERE | path join .. nftables config fw-egress.nft
 const UPLINK = "d0"
 const UPLINK_ADDRESS = "10.9.9.2/24"
 const UPLINK_GATEWAY = "10.9.9.1"
+const VPN_ADDRESS = "10.2.0.2/32"
 const REMOTE = "9.9.9.9"
 const SEND_TIMEOUT = "2"
 
@@ -16,7 +17,8 @@ use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
 
 def router-consts []: nothing -> record {
     let consts = open --raw $ROUTER | parse --regex '(?m)^const (?<k>[A-Z_]+) = "?(?<v>[^"\n]*)"?$' | transpose --header-row --as-record
-    assert ([TABLE TRANS_PORT DNS_PORT TUNNEL_MARKS] | all { $in in $consts }) $"tor-router.nu's constants read as ($consts | columns | str join ' ')"
+    let read = [TABLE TRANS_PORT DNS_PORT TUNNEL_MARKS PROTON_AGENT PROTON_AGENT_PORT]
+    assert ($read | all { $in in $consts }) $"tor-router.nu's constants read as ($consts | columns | str join ' ')"
     $consts
 }
 
@@ -28,22 +30,32 @@ def ruleset []: nothing -> string {
     $text
 }
 
-# One tcp connect per port and one udp datagram out, then the packets lo received per port and those the uplink sent.
+# One tcp connect per port, two of them to proton's agent, and one udp datagram out, then the packets lo received and
+# those the uplink and the vpn sent.
 const PROBE = 'set -e
 ip link set lo up
 ip link add @UPLINK@ type dummy
+# no link-local address: its router solicitation, let out by fw-egress, would count as a leak
+ip link set @UPLINK@ addrgenmode none
 ip addr add @ADDRESS@ dev @UPLINK@
 ip link set @UPLINK@ up
 ip route add default via @GATEWAY@
+ip link add @VPN@ type dummy
+ip addr add @VPN_ADDRESS@ dev @VPN@
+ip link set @VPN@ up
+ip route add @AGENT@ dev @VPN@
 nft -f @EGRESS@
 nft -f @RULES@
 nft -f - <<EOF
 table inet probe {
 	chain input { type filter hook input priority -300; iifname "lo" meta l4proto { tcp, udp } th dport { @TRANS@, @DNS@ } counter; }
 	chain post { type filter hook postrouting priority 300; oifname "@UPLINK@" counter; }
+	chain agent { type filter hook postrouting priority 300; oifname "@VPN@" ip daddr @AGENT@ tcp dport @AGENT_PORT@ counter; }
+	chain vpn { type filter hook postrouting priority 300; oifname "@VPN@" tcp dport != @AGENT_PORT@ counter; }
 }
 EOF
 set +e
+for p in @AGENT_PORT@ 443; do timeout @T@ bash -c "echo > /dev/tcp/@AGENT@/$p" 2>/dev/null; done
 for p in 443 853 53; do timeout @T@ bash -c "echo > /dev/tcp/@REMOTE@/$p" 2>/dev/null; done
 timeout @T@ bash -c "echo q > /dev/udp/@REMOTE@/53" 2>/dev/null
 nft -j list table inet probe'
@@ -54,6 +66,7 @@ def probe [egress: path, rules: path]: nothing -> record {
     let script = $PROBE | text-render {
         UPLINK: $UPLINK ADDRESS: $UPLINK_ADDRESS GATEWAY: $UPLINK_GATEWAY EGRESS: $egress RULES: $rules
         TRANS: $consts.TRANS_PORT DNS: $consts.DNS_PORT REMOTE: $REMOTE T: $SEND_TIMEOUT
+        VPN: $VPN_IFACE VPN_ADDRESS: $VPN_ADDRESS AGENT: $consts.PROTON_AGENT AGENT_PORT: $consts.PROTON_AGENT_PORT
     }
 
     let r = ^unshare -rn bash -c $script | complete
@@ -62,7 +75,7 @@ def probe [egress: path, rules: path]: nothing -> record {
     let rules = $r.stdout | from json | get nftables | where { $in.rule? != null } | get rule
     let count = {|chain| $rules | where chain == $chain | get 0.expr | where { $in.counter? != null } | get 0.counter.packets }
 
-    {loopback: (do $count input), uplink: (do $count post)}
+    {loopback: (do $count input), uplink: (do $count post), agent: (do $count agent), vpn: (do $count vpn)}
 }
 
 def main [] {
@@ -99,7 +112,11 @@ def main [] {
     rm --recursive --force $dir
     assert equal $alone.uplink 0 "packets left by the uplink with fw-egress alone"
 
-    # three tcp syns (443, dot on 853, dns over tcp) and one udp lookup, each redirected into tor
-    assert ($r.loopback >= 4) $"($r.loopback) of 4 redirected packets reached tor's ports past fw-egress"
+    # redirected, the agent's handshake ends in tor and no proton connect under the router succeeds
+    assert ($r.agent >= 1) "proton's local agent is out of reach while tor-router is up"
+    assert equal $r.vpn 0 "more than the local agent's port left by proton0 around tor"
+
+    # four tcp syns (443 twice, dot on 853, dns over tcp) and one udp lookup, each redirected into tor
+    assert ($r.loopback >= 5) $"($r.loopback) of 5 redirected packets reached tor's ports past fw-egress"
     assert equal $r.uplink 0 "packets left by the uplink around tor"
 }

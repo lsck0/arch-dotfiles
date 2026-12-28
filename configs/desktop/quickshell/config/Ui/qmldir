@@ -10,6 +10,7 @@ BarWidget 1.0 BarWidget.qml
 BlinkCaret 1.0 BlinkCaret.qml
 BootIn 1.0 BootIn.qml
 BorderSurface 1.0 BorderSurface.qml
+BusyMark 1.0 BusyMark.qml
 Button 1.0 Button.qml
 ButtonGroup 1.0 ButtonGroup.qml
 ConfirmArm 1.0 ConfirmArm.qml

@@ -86,17 +86,24 @@ Item {
       required property var modelData
       readonly property var bar: root.shellHost ? root.shellHost.barFor(modelData) : null
       // toasts draw above in the same corner (overlay layer); the widgets stay, hiding them per toast disrupts more
-      readonly property bool widgetsHidden: panelOver(widgetColumn)
-      readonly property bool panelOverQuote: panelOver(quoteCard)
+      readonly property bool widgetsHidden: panelOver(widgetColumn, false)
+      readonly property bool panelOverQuote: panelOver(quoteCard, true)
+      // the window spans its screen, so these are its size without reading the window: that size resets to a
+      // placeholder while unmapped, and the fade below decides the mapping
+      readonly property real screenWidth: modelData.width
+      readonly property real screenHeight: modelData.height
 
-      // the bar's open panel drops from the top, so it covers an item it overlaps sideways and reaches down to
-      function panelOver(item) {
-        var panel = bar ? bar.activePanelWindow : null
-        if (!panel || !panel.visible) return false
-        var rect = panel.screenRect
+      // the bar's open panel drops from the top, so it covers an item it overlaps sideways and reaches down to; the
+      // item's place comes from its margins in the screen's corner, never from its x and y, which follow the window
+      function panelOver(item, fromBottom) {
+        var open = bar ? bar.activePanelWindow : null
+        if (!open || !open.visible) return false
+        var rect = open.screenRect
         console.assert(rect.width > 0, "panelOver: an open panel without a width", rect.width)
         console.assert(rect.height > 0, "panelOver: an open panel without a height", rect.height)
-        return rect.x < item.x + item.width && rect.x + rect.width > item.x && rect.y + rect.height > item.y
+        var itemX = panel.screenWidth - item.anchors.rightMargin - item.width
+        var itemY = fromBottom ? panel.screenHeight - item.anchors.bottomMargin - item.height : item.anchors.topMargin
+        return rect.x < itemX + item.width && rect.x + rect.width > itemX && rect.y + rect.height > itemY
       }
 
       // under the xray blur, a layer with nothing drawn shows a shifted crop of the cached wallpaper blur; it unmaps.
@@ -129,9 +136,10 @@ Item {
       // on the wallpaper, not the theme: light outlined text in a wide dark halo stays readable on any wallpaper
       Column {
         id: quoteCard
-        readonly property int measure: Math.min(root.quoteWidth, panel.width - root.quoteMargin * 2)
+        readonly property int measure: Math.min(root.quoteWidth, panel.screenWidth - root.quoteMargin * 2)
         // shown unless it does not fit; the window maps on this, sizes only count once mapped
         readonly property bool wanted: Prefs.desktopQuote && !screenGuard.remapping
+        readonly property real topEdge: panel.screenHeight - anchors.bottomMargin - height
 
         anchors.bottom: parent.bottom
         anchors.right: parent.right
@@ -140,7 +148,7 @@ Item {
         width: measure
         spacing: Style.spacing.sm
         visible: wanted && measure >= root.quoteMinWidth
-          && (!widgetColumn.visible || widgetColumn.y + widgetColumn.height < y)
+          && (!widgetColumn.visible || widgetColumn.anchors.topMargin + widgetColumn.height < topEdge)
         opacity: panel.panelOverQuote || root.wallpaperChanging ? 0 : 1
         layer.enabled: true
 
@@ -253,7 +261,7 @@ Item {
           heading: "Agenda"
           visible: !root.agendaEmpty
           // a busy day on a short screen: the agenda gives way, so the notes card below stays on screen and clickable
-          height: Math.max(0, Math.min(implicitHeight, panel.height - widgetColumn.y - Style.spacing.lg
+          height: Math.max(0, Math.min(implicitHeight, panel.screenHeight - widgetColumn.anchors.topMargin - Style.spacing.lg
             - (pomoCard.visible ? pomoCard.height + widgetColumn.spacing : 0)
             - (notesCard.visible ? notesCard.height + widgetColumn.spacing : 0)))
           clip: true
@@ -389,7 +397,7 @@ Item {
             id: notesView
             width: parent.width
             // a long note scrolls: the agenda above keeps its room
-            height: Math.min(contentHeight, panel.height * root.notesShareMax)
+            height: Math.min(contentHeight, panel.screenHeight * root.notesShareMax)
             contentHeight: notesEdit.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds

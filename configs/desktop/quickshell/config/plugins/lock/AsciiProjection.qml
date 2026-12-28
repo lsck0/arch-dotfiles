@@ -23,8 +23,9 @@ Item {
 
   readonly property real cellH: Math.max(height / maxRows, Style.font.caption)
   readonly property real cellW: Math.max(width / maxCols, cellH * glyphAspect)
-  readonly property int cols: Math.max(1, Math.floor(width / cellW))
-  readonly property int rows: Math.max(1, Math.floor(height / cellH))
+  // capped: while the screen's size arrives, cellW and cellH still belong to the old one
+  readonly property int cols: Math.max(1, Math.min(maxCols, Math.floor(width / cellW)))
+  readonly property int rows: Math.max(1, Math.min(maxRows, Math.floor(height / cellH)))
   readonly property string fontFamily: Style.font.family
 
   property var glyphs: null

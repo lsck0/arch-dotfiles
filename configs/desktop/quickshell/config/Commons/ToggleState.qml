@@ -8,6 +8,8 @@ QtObject {
   required property string script
   property bool active: true
   property string state: ""
+  // whether the switch has anything to do on this machine now
+  property bool available: false
   readonly property string path: Paths.toggle(script)
   // a refresh asked for while a get runs, which may have read the old state: run once more after it
   property bool again: false
@@ -35,7 +37,9 @@ QtObject {
     if (!exited || !streamed) return
     console.assert(!proc.running, "finish: reads the state of a run that goes on", root.script)
     console.assert(output.waitForEnd, "finish: the state may be half an answer", root.script)
-    state = (output.text || "").trim()
+    const record = Util.parseObject(output.text)
+    available = record.available === true
+    state = typeof record.state === "string" ? record.state : ""
 
     if (again) {
       again = false
@@ -48,7 +52,7 @@ QtObject {
 
   property Process process: Process {
     id: proc
-    command: [root.path, "get"]
+    command: [root.path, "get", "--json"]
     stdout: StdioCollector {
       id: output
       waitForEnd: true

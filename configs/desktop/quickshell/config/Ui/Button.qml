@@ -20,6 +20,8 @@ BorderSurface {
   property bool active: false
   property bool danger: false
   property bool hasCursor: false
+  // the action this button started still runs: a spinner leads the label
+  property bool busy: false
   property bool focusable: false
   property bool focused: activeFocus
   property bool bordered: false
@@ -167,11 +169,20 @@ BorderSurface {
       layer.effect: Glow {}
     }
 
+    BusyMark {
+      id: busyMark
+      visible: root.busy
+      anchors.verticalCenter: parent.verticalCenter
+      color: root._textColor
+      font.pixelSize: root.fontSize
+    }
+
     Label {
       visible: root.text !== ""
       anchors.verticalCenter: parent.verticalCenter
       width: root.isChip
-        ? Math.min(implicitWidth, root.width - Style.spacing.xs * 2 - (suffixLabel.visible ? suffixLabel.implicitWidth + row.spacing : 0))
+        ? Math.min(implicitWidth, root.width - Style.spacing.xs * 2 - (suffixLabel.visible ? suffixLabel.implicitWidth + row.spacing : 0)
+          - (root.busy ? busyMark.implicitWidth + row.spacing : 0))
         : implicitWidth
       horizontalAlignment: Text.AlignHCenter
       elide: root.isChip ? Text.ElideRight : Text.ElideNone

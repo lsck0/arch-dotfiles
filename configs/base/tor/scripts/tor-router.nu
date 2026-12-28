@@ -9,6 +9,9 @@ const TABLE = "tor_router"
 const TRANS_PORT = 9040
 const DNS_PORT = 6669
 const TUNNEL_MARKS = "0x0ea13b2c, 0x0000ca6c"
+# proton's local agent (LOCAL_AGENT_SERVER_ADDR in its client), asked through the tunnel before a connect counts as up
+const PROTON_AGENT = "10.2.0.1"
+const PROTON_AGENT_PORT = 65432
 # base/ssh's router and desktop: a full tunnel routes the house lan through table 51820, so the main table lacks them
 const WG_HOSTS = "@WG_HOSTS@"
 const RULESET = r#'add table inet @TABLE@
@@ -30,6 +33,7 @@ table inet @TABLE@ {
 		meta skuid @TOR_UID@ return
 		# a vpn's handshake goes out as itself, so the persona dispatcher's tor can hand over to protonvpn
 		meta l4proto udp meta mark { @TUNNEL_MARKS@ } return
+		oifname "proton0" ip daddr @PROTON_AGENT@ tcp dport @PROTON_AGENT_PORT@ return
 		# the dhcp client's unicast renew and broadcast rebind; redirected, the lease runs out
 		udp sport 68 udp dport 67 return
 		# the homelab's split-horizon dns stays plain out a home link or wg0, before the redirect below
@@ -55,6 +59,7 @@ table inet @TABLE@ {
 		ip6 daddr @direct6 accept
 		meta skuid @TOR_UID@ accept
 		meta l4proto udp meta mark { @TUNNEL_MARKS@ } accept
+		oifname "proton0" ip daddr @PROTON_AGENT@ tcp dport @PROTON_AGENT_PORT@ accept
 		udp sport 68 udp dport 67 accept
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
 		# connections opened before start fail fast instead of continuing in the clear
@@ -134,6 +139,7 @@ def "main start" []: nothing -> nothing {
 
     let rules = $RULESET | text-render {
         TABLE: $TABLE TRANS_PORT: $TRANS_PORT DNS_PORT: $DNS_PORT TUNNEL_MARKS: $TUNNEL_MARKS
+        PROTON_AGENT: $PROTON_AGENT PROTON_AGENT_PORT: $PROTON_AGENT_PORT
         TOR_UID: $uid LAB_DNS: (if $dns == "" { "" } else { $"elements = { ($dns) }" })
     }
     assert ($rules !~ '@[A-Z_]+@') "tor-router: a placeholder left in the ruleset"

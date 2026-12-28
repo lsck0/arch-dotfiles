@@ -10,6 +10,8 @@ Rectangle {
   property string label: ""
   property string glyph: ""
   property string trailing: ""
+  // the row's action still runs: a spinner stands in the trailing text's place
+  property bool busy: false
 
   property bool stateMarker: false
   // labels read like the stat rows beside them; a name (a player, a module) opts out
@@ -28,6 +30,8 @@ Rectangle {
   // destructive: activated fires only once a press armed it and Y/ENTER or a second click confirmed (ConfirmArm)
   property bool confirm: false
   readonly property bool armed: arm.armed
+  // a confirm waiting for its answer, its own (armed) or a caller's: the trailing text asks it
+  property bool confirming: armed
 
   signal activated()
   signal secondaryActivated()
@@ -104,6 +108,7 @@ Rectangle {
         - (glyphText.visible ? glyphText.implicitWidth + content.spacing : 0)
         - (markerText.visible ? markerText.implicitWidth + content.spacing : 0)
         - (trailingText.visible ? trailingText.implicitWidth + Style.spacing.xs : 0)
+        - (busyMark.visible ? busyMark.implicitWidth + Style.spacing.xs : 0)
         - (controlRow.width > 0 ? controlRow.width + Style.spacing.xs : 0)))
       text: root.label
       color: root._text
@@ -113,14 +118,22 @@ Rectangle {
     }
   }
 
-  Label {
-    id: trailingText
-    visible: root.trailing !== ""
+  BusyMark {
+    id: busyMark
+    visible: root.busy
     anchors.right: controlRow.left
     anchors.rightMargin: Style.spacing.sm
     anchors.verticalCenter: parent.verticalCenter
-    text: root.armed ? "> " + root.trailing.toUpperCase() + "?" : root.trailing
-    color: root.armed ? Colors.warnText : root.failed ? Colors.urgentText : root.highlighted ? Colors.foreground : Colors.textDim
+  }
+
+  Label {
+    id: trailingText
+    visible: root.trailing !== "" && !root.busy
+    anchors.right: controlRow.left
+    anchors.rightMargin: Style.spacing.sm
+    anchors.verticalCenter: parent.verticalCenter
+    text: root.confirming ? "> " + root.trailing.toUpperCase() + "?" : root.trailing
+    color: root.confirming ? Colors.warnText : root.failed ? Colors.urgentText : root.highlighted ? Colors.foreground : Colors.textDim
     caption: true
   }
 

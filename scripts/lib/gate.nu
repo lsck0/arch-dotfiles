@@ -23,6 +23,7 @@ const FMT_DIR = path self ../../configs/programming/formatting/config
 const WALK_EXCLUDE = "configs/core/wallust/config/templates/"
 const SUBMODULE = "configs/secrets"
 const QMLLINT = "/usr/lib/qt6/bin/qmllint"
+const TEST_TMP = "/tmp"
 const QML_DIR = "/usr/lib/qt6/qml"
 # one qmllint works through its files on one core, but every further process loads the imported modules again
 const QMLLINT_CHUNK = 25
@@ -797,9 +798,10 @@ export def test-warnings [stderr: string]: nothing -> list<string> {
 
 # Each test gets its own temp dir and the run's own cache dir, so tests run side by side and never touch the user's.
 def unit-tests []: nothing -> record<findings: list<string>, notes: list<string>> {
-    let cache = mktemp --directory --tmpdir dot-test-cache-XXXXXX
+    # not the caller's TMPDIR: an agent's lies where apparmor denies 7z and magick, too deep for a unix socket's path
+    let cache = mktemp --directory --tmpdir-path $TEST_TMP dot-test-cache-XXXXXX
     # the tests' own temp files: a child a test kills on purpose (a timeout case) never removes its mktemp
-    let tmp = mktemp --directory --tmpdir dot-test-tmp-XXXXXX
+    let tmp = mktemp --directory --tmpdir-path $TEST_TMP dot-test-tmp-XXXXXX
 
     let tests = glob $"($REPO)/{configs,themes,scripts}/**/*.test.{sh,nu}" --exclude ($SECRETS_DATA | each { $"configs/($in)" }) | sort
     assert ($tests | is-not-empty) $"unit-tests: no test in ($REPO)"
