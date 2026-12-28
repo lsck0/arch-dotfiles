@@ -46,7 +46,9 @@ export def system [cfg: record] {
         (file-text /etc/pacman.conf $conf)
         (files-into /etc/pacman.d/hooks ...(glob config/hooks/*.hook))
         # pacman -F's database, which names the package of a missing command (cause.nu)
-        (if ($FILESDB_TIMER_FILE | path exists) { unit-enable $FILESDB_TIMER --now })
+        (if ($FILESDB_TIMER_FILE | path exists) {
+            [(dropin pacman-filesdb-refresh.service services/filesdb-retry.conf) (unit-enable $FILESDB_TIMER --now)]
+        })
         # the weekly timer's first run is up to a week out; until then a fresh install names no package
         (exec filesdb [pacman -Fy] --creates /var/lib/pacman/sync/core.files --network)
     ]

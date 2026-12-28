@@ -76,11 +76,15 @@ BarWidget {
   }
 
   readonly property string gradingCli: Paths.dotfiles + "/configs/desktop/color-grading/scripts/color-grading.py"
+  readonly property string gradingScript: Paths.toggle("toggle-color-grading.nu")
+  readonly property string nightlightScript: Paths.toggle("toggle-nightlight.nu")
   readonly property string shaderScript: Paths.toggle("toggle-shader.nu")
   readonly property string glassScript: Paths.toggle("toggle-glass.nu")
   property var grading: ({ preset: "", default: "", nightlight: false, kelvin: 0, kelvinMin: 0, kelvinMax: 0, schedule: "off", presets: [] })
   property var shaders: ({ current: "off", shaders: [] })
   readonly property int kelvinStep: 100
+  // one column for every row's caption, so the chips of the whole panel line up
+  readonly property real captionWidth: Style.space(72)
   // the warmth a drag shows before its release sets it, -1 between drags
   property int kelvinDragged: -1
   property bool toolsExpanded: false
@@ -90,6 +94,32 @@ BarWidget {
   readonly property var shadersTools: (root.shaders.shaders || []).filter(s => s.tool)
   // a running tool stays in sight with its row
   readonly property bool toolsShown: root.toolsExpanded || (root.shaderActive !== null && root.shaderActive.tool)
+
+  // a full redraw every frame costs battery: said where it is picked
+  function shaderOption(shader) {
+    console.assert(!!shader.name, "shaderOption: no shader", shader)
+    console.assert(shader.name !== "off", "shaderOption: a shader called like the choice for none")
+    return { value: shader.name, label: String(shader.label), tooltip: String(shader.doc || ""),
+      suffix: shader.cost === "frame" ? "every frame" : "" }
+  }
+
+  readonly property string shaderPicked: root.shaderActive !== null ? root.shaderActive.name : "off"
+
+  function pickShader(name) {
+    console.assert(name !== "", "pickShader: no shader named")
+    console.assert(name === "off" || root.shaders.shaders.some(s => s.name === name), "pickShader: unknown shader", name)
+    if (name === root.shaderPicked) return
+    colorQueue.enqueue(name === "off" ? [root.shaderScript, "off"] : [root.shaderScript, "set", name])
+  }
+
+  function resetLook() {
+    console.assert(root.lookEffects.length > 0, "resetLook: nothing to undo")
+    console.assert(root.grading.default !== undefined, "resetLook: no preset to go back to")
+    if (root.shaderActive !== null) colorQueue.enqueue([root.shaderScript, "off"])
+    if (root.grading.nightlight === true) colorQueue.enqueue([root.nightlightScript, "off"])
+    if (root.grading.preset && root.grading.preset !== "off" && root.grading.preset !== root.grading.default)
+      colorQueue.enqueue([root.gradingScript, "set", root.grading.default])
+  }
 
   function presetLabel(name) {
     console.assert(!!name, "presetLabel: no preset")
@@ -349,14 +379,22 @@ BarWidget {
     root.refreshColor()
   }
 
+  // read with the panel closed too: the bar's glyph marks it, a forgotten one empties the battery
+  ToggleState {
+    id: keepAwake
+    script: "toggle-keep-awake.nu"
+  }
+  readonly property bool keptAwake: keepAwake.state === "on"
+
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: "\u{f0379}"
-    active: root.lookEffects.length > 0
+    active: root.lookEffects.length > 0 || root.keptAwake
     tooltipText: "Brightness " + (root.brightnessKnown ? Math.round(root.brightnessPct) + "%" : "--")
-      + (root.lookEffects.length > 0 ? " :: " + root.lookEffects.join(", ") : "") + " :: scroll +-" + root.brightnessStepPct
+      + (root.lookEffects.length > 0 ? " :: " + root.lookEffects.join(", ") : "")
+      + (root.keptAwake ? " :: kept on" : "") + " :: scroll +-" + root.brightnessStepPct
     onWheelMoved: function(delta) {
       if (root.brightnessKnown && delta !== 0) root.applyBrightnessAll(root.brightnessPct + (delta > 0 ? 1 : -1) * root.brightnessStepPct)
     }
@@ -511,33 +549,41 @@ BarWidget {
         }
       }
 
+      // the toggle's systemd inhibitor holds sleep and hypridle's dim, lock and screens off; a closed lid still suspends
+      PanelRow {
+        width: parent.width
+        label: "Keep on"
+        trailing: root.keptAwake ? "until turned off" : "no dim, lock or sleep"
+        stateMarker: true
+        on: root.keptAwake
+        onActivated: Quickshell.execDetached([keepAwake.path, "toggle"])
+      }
+
       PanelSeparator {}
       PanelSectionHeader { text: "Look" }
 
-      // the everyday choices first: one preset at a time as a segmented row, night light, glass, the everyday shaders
-      ButtonGroup {
+      // one choice a row, each caption naming what its chips change; the everyday effects first, the tools on demand
+      ChoiceRow {
         visible: options.length > 0
-        width: parent.width
-        fill: true
-        spacing: Style.spacing.xs
-        options: (root.grading.presets || []).map(function(p) { return { value: p.name, label: String(p.label) } })
+        caption: "Color"
+        options: (root.grading.presets || []).map(p => ({ value: p.name, label: String(p.label) }))
         value: root.grading.preset
-        onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([Paths.toggle("toggle-color-grading.nu"), "set", v]) }
+        onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([root.gradingScript, "set", v]) }
       }
 
-      PanelRow {
-        width: parent.width
-        stateMarker: true
-        on: root.grading.nightlight === true
-        label: "Night light"
-        trailing: root.grading.schedule && root.grading.schedule !== "off" ? root.grading.schedule : ""
-        onActivated: colorQueue.enqueue([Paths.toggle("toggle-nightlight.nu"), "toggle"])
+      ChoiceRow {
+        caption: "Night"
+        options: [{ value: "off", label: "Off" }, { value: "on", label: "On",
+          suffix: root.grading.schedule && root.grading.schedule !== "off" ? String(root.grading.schedule) : "" }]
+        value: root.grading.nightlight === true ? "on" : "off"
+        onChanged: function(v) { if (v !== value) colorQueue.enqueue([root.nightlightScript, v]) }
       }
 
       // lower is warmer; set on release, the whitepoint is the warmer of this and the preset's
       Fader {
         visible: root.grading.nightlight === true && root.grading.kelvinMax > root.grading.kelvinMin
-        width: parent.width
+        x: root.captionWidth
+        width: parent.width - x
         muteable: false
         glyph: "\u{f050f}"
         minimum: root.grading.kelvinMin
@@ -557,19 +603,37 @@ BarWidget {
         }
       }
 
+      // the screen runs one shader at a time, a tool included
+      ChoiceRow {
+        caption: "Effect"
+        value: root.shaderPicked
+        onChanged: function(v) { root.pickShader(v) }
+        options: [{ value: "off", label: "Off" }].concat(root.shadersEveryday.map(root.shaderOption))
+      }
+
+      ChoiceRow {
+        visible: root.toolsShown && options.length > 0
+        caption: "Tools"
+        value: root.shaderPicked
+        onChanged: function(v) { root.pickShader(v) }
+        options: root.shadersTools.map(root.shaderOption)
+      }
+
+      ChoiceRow {
+        visible: options.length > 0
+        caption: "Type"
+        options: root.shaderActive !== null ? root.shaderActive.variants : []
+        value: root.shaderVariant(root.shaders.current)
+        onChanged: function(v) { if (v !== value) colorQueue.enqueue([root.shaderScript, "set", root.shaderActive.name + ":" + v]) }
+      }
+
       ChoiceRow {
         caption: "Surfaces"
         options: [{ value: "glass", label: "Glass" }, { value: "solid", label: "Solid" }]
         value: Style.translucency.solid ? "solid" : "glass"
-        onChanged: function(v) { if (v !== (Style.translucency.solid ? "solid" : "glass")) Quickshell.execDetached([root.glassScript, "set", v]) }
+        onChanged: function(v) { if (v !== value) Quickshell.execDetached([root.glassScript, "set", v]) }
       }
 
-      Repeater {
-        model: root.shadersEveryday
-        ShaderItem {}
-      }
-
-      // false color, the grid, simulation, cyberpunk: tools, folded until asked for
       PanelRow {
         visible: root.shadersTools.length > 0 && !(root.shaderActive !== null && root.shaderActive.tool)
         width: parent.width
@@ -578,38 +642,15 @@ BarWidget {
         onActivated: root.toolsExpanded = !root.toolsExpanded
       }
 
-      Repeater {
-        model: root.toolsShown ? root.shadersTools : []
-        ShaderItem {}
+      // what the bar's glyph marks, undone at once
+      PanelRow {
+        visible: root.lookEffects.length > 0
+        width: parent.width
+        label: "Reset look"
+        // a count: the names would push the label out, and the chips above mark them
+        trailing: String(root.lookEffects.length)
+        onActivated: root.resetLook()
       }
-    }
-  }
-
-  // a shader's row: its own row turns it off, its variants open under it while it runs; a full-redraw one says so
-  component ShaderItem: Column {
-    id: shaderItem
-    required property var modelData
-    readonly property bool active: root.shaderName(root.shaders.current) === modelData.name
-    width: parent ? parent.width : 0
-    spacing: Style.spacing.xxs
-
-    PanelRow {
-      width: parent.width
-      stateMarker: true
-      on: shaderItem.active
-      label: shaderItem.modelData.label
-      trailing: shaderItem.modelData.cost === "frame" ? "[every frame]" : ""
-      onActivated: colorQueue.enqueue(shaderItem.active ? [root.shaderScript, "off"] : [root.shaderScript, "set", shaderItem.modelData.name])
-    }
-
-    ButtonGroup {
-      visible: shaderItem.active && shaderItem.modelData.variants.length > 0
-      width: parent.width
-      fill: true
-      spacing: Style.spacing.xs
-      options: shaderItem.modelData.variants
-      value: shaderItem.active ? root.shaderVariant(root.shaders.current) : ""
-      onChanged: function(v) { colorQueue.enqueue([root.shaderScript, "set", shaderItem.modelData.name + ":" + v]) }
     }
   }
 
@@ -646,10 +687,12 @@ BarWidget {
 
     Label {
       id: choiceCaption
-      // a caption past the column keeps a gap to its chips
-      width: Math.max(Style.space(52), implicitWidth + Style.spacing.sm)
+      // a caption past the column keeps a gap to its chips; beside the first line where they wrap
+      width: Math.max(root.captionWidth, implicitWidth + Style.spacing.sm)
+      height: Style.row.control
+      verticalAlignment: Text.AlignVCenter
       anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
+      anchors.top: parent.top
       text: choice.caption
       dim: true
       caption: true

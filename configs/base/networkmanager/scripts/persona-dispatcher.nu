@@ -156,6 +156,24 @@ def vpn-event [policy: string, action: string]: nothing -> nothing {
     }
 }
 
+# wg-quick hands wg0 every name, but the lab's resolver speaks no dot and resolved asks nothing else: each query failed
+# over to a public resolver, which knows no internal service. The lab's own names go to it in the clear, inside the
+# tunnel; every other name stays with the global dot servers.
+def lab-dns [lab: record]: nothing -> nothing {
+    let dns = $lab.HOMELAB_DNS? | default ""
+    let domain = $lab.HOMELAB_DOMAIN? | default ""
+    if $dns == "" or $domain == "" { return }
+    assert ($dns !~ '[\s-]') $"lab-dns: ($dns) is no single address"
+    assert ($domain =~ '^[a-z0-9][a-z0-9.-]*$') $"lab-dns: ($domain) would claim more than the lab's names"
+
+    ok resolvectl dns $WG_IFACE $dns | ignore
+    ok resolvectl domain $WG_IFACE $"~($domain)" | ignore
+    ok resolvectl default-route $WG_IFACE no | ignore
+    ok resolvectl dnsovertls $WG_IFACE no | ignore
+    # its split-horizon answers are not the ones the public zone signs
+    ok resolvectl dnssec $WG_IFACE no | ignore
+}
+
 def wg-event [policy: string, action: string]: nothing -> nothing {
     assert ($WG_IFACE != $NETNS_IFACE) "wg-event: the namespace's tunnel has the lab tunnel's name"
     assert ($policy in $POLICIES) $"wg-event: no policy ($policy)"
@@ -167,6 +185,7 @@ def wg-event [policy: string, action: string]: nothing -> nothing {
             tor-off
             # the fallback sits above wg-quick's suppress_prefixlength rule and would shadow the tunnel
             for net in (lab-nets $lab) { ok ip route del unreachable $net metric $metric | ignore }
+            lab-dns $lab
         }
         "down" => {
             if (foreign $policy) { tor-on $policy $WG_IFACE }

@@ -139,6 +139,15 @@ def main [] {
     let calls = event $dir $script off false [$IFACE portal-end]
     assert ($"resolvectl dnsovertls ($IFACE) no" in $calls) $"home, portal end: dot probed ($calls | to nuon)"
 
+    # wg0 asks the lab for the lab's names alone, in the clear; without a domain it keeps wg-quick's settings
+    let calls = event $dir $script lockdown-tor false [wg0 up]
+    assert not ($calls | any { $in starts-with "resolvectl domain wg0" }) $"wg0 without a lab domain: ($calls | to nuon)"
+    "HOMELAB_DNS=192.0.2.53\nHOMELAB_DOMAIN=lab.example\n" | save --force ($root | path join etc NetworkManager homelab.env)
+    let calls = event $dir $script lockdown-tor false [wg0 up]
+    for want in ["dns wg0 192.0.2.53" "domain wg0 ~lab.example" "default-route wg0 no" "dnsovertls wg0 no" "dnssec wg0 no"] {
+        assert ($"resolvectl ($want)" in $calls) $"wg0 up: no resolvectl ($want): ($calls | to nuon)"
+    }
+
     rm ($root | path join etc NetworkManager homelab.env)
     let calls = event $dir $script lockdown-tor true
     assert ($"resolvectl dnsovertls ($IFACE) opportunistic" in $calls) $"home without a lab: ($calls | to nuon)"

@@ -91,6 +91,7 @@ Flow {
       text: root.optionLabel(modelData)
       suffix: root.optionSuffix(modelData)
       upper: root.upper
+      tooltipText: modelData && typeof modelData === "object" && modelData.tooltip ? String(modelData.tooltip) : ""
       selected: root.optionValue(modelData) === root.value
       busy: !!modelData && typeof modelData === "object" && modelData.busy === true
       hasCursor: focused

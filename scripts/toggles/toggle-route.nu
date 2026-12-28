@@ -6,6 +6,7 @@ use lib.nu [
     root-run unit-active exclusive-run state-check failure-raise
 ]
 use ../lib/state.nu [xdg file-lines flag]
+use ../lib/network.nu [WG_IFACE]
 
 const ROUTES = {direct: Direct, proton: ProtonVPN, tor: Tor, offline: Offline}
 const COUNTRY = "CH"
@@ -17,6 +18,9 @@ const PORTMASTER_UNIT = "portmaster.service"
 # all toggle-root's guard-stop takes
 const GUARDS = [$TOR_UNIT $PORTMASTER_UNIT]
 const PROTON_LINK = "/sys/class/net/proton0"
+const HOMELAB_LINK = $"/sys/class/net/($WG_IFACE)"
+# protonvpn refreshes a stale server list and still fails that connect; the next one has the list
+const SERVERS_STALE = "Server list is outdated"
 const RFKILL_FIELDS = "TYPE,SOFT"
 const RFKILL_ROW = "{type} {soft}"
 # what offline cut, for the way back
@@ -77,8 +81,9 @@ def proton-connect []: nothing -> nothing {
 
     if not ($DISPATCHER_PRE_UP | path exists) { guards-stop $PORTMASTER_UNIT }
 
-    let connect = ^protonvpn connect --country $COUNTRY | complete
-    let output = $connect.stdout + $connect.stderr
+    let dial = {|| ^protonvpn connect --country $COUNTRY | complete | $in.stdout + $in.stderr }
+    let first = do $dial
+    let output = if not (proton-up) and ($first | str contains $SERVERS_STALE) { do $dial } else { $first }
 
     if $output =~ '(?i)authentication required' {
         notify ProtonVPN "Not signed in, run 'protonvpn signin' in a terminal first" --critical
@@ -148,6 +153,13 @@ def offline-leave []: nothing -> nothing {
     assert ((state-get $RECORD_VPN) == off) "offline-leave: the next way back would raise the vpn again"
 }
 
+# quiet: the route's own toast speaks for the switch
+def homelab-switch [state: string]: nothing -> nothing {
+    assert ($state in [on off]) $"homelab-switch: the vpn is on or off, not ($state)"
+    assert ($WG_IFACE not-in $PROTON_LINK) "homelab-switch: proton's own link would be taken down"
+    with-env {TOGGLES_QUIET: "1"} { toggle-run vpn $state } | ignore
+}
+
 # only a user-chosen tor stops, after proton0 is up; the dispatcher stops its own
 def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
     assert ($route in $ROUTES) $"route: ($route) is none of ($ROUTES | columns | str join ', ')"
@@ -165,10 +177,13 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
         return
     }
 
-    let dispatcher_tor = $DISPATCHER_TOR | path exists
+    # one tunnel at a time: proton's kill switch cuts wg0. Down first, the dispatcher covers a foreign link with tor
+    let homelab = $route == proton and not $blocked and ($HOMELAB_LINK | path exists)
 
     try {
         if $blocked { offline-leave }
+        if $homelab { homelab-switch off }
+        let dispatcher_tor = $DISPATCHER_TOR | path exists
         match $route {
             direct => { proton-disconnect; tor-stop }
             proton => {
@@ -184,6 +199,8 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
         }
     } catch {|err|
         let cause = $err.msg | str trim | lines | first
+        # a failed proton leaves the machine as it was, the homelab included
+        if $homelab and not (proton-up) { try { homelab-switch on } catch { print --stderr "route: the homelab vpn did not come back" } }
         notify-failed Route $cause --to ($ROUTES | get $route) --now ($ROUTES | get (current))
         print --stderr $err.msg
         exit 1

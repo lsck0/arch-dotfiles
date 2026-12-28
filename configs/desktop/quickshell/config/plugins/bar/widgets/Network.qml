@@ -952,9 +952,13 @@ BarWidget {
       ModeGroup { width: content.width; modes: root.firewallModes; toggle: "firewall" }
 
       // trusting lifts the lockdown on this link: the gateway joins networkmanager's trusted_gateways (home stays home)
+      // always in its place: where there is nothing to switch (home, no network) it says so
       SwitchRow {
-        visible: root.toggleAvailable("trust-network")
+        readonly property var status: root.toggles["trust-network"] || null
+        enabled: status !== null && status.available
+        on: root.toggleOn("trust-network") || (status !== null && status.text === "home")
         label: root.toggleLabel("trust-network", "Trusted network")
+        trailing: status !== null && !status.available ? status.text : ""
         toggle: "trust-network"
       }
 

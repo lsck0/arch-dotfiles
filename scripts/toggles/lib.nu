@@ -21,7 +21,7 @@ const EXIT_CODES_FREE = 3..125
 # what a flip reruns itself with: TOGGLE_LOCK_HELD names a lock never waited for, TOGGLE_LATEST a press that may be stale
 const RERUN_VARS = [TOGGLE_LOCK_HELD TOGGLE_LATEST]
 const SWITCH_KEYS = [label is-on on off]
-const SWITCH_KEYS_OPTIONAL = [available missing]
+const SWITCH_KEYS_OPTIONAL = [available missing text]
 const RADIOS = [wifi wwan]
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
@@ -218,14 +218,15 @@ export def session-state-set [name: string, value: string]: nothing -> nothing {
     state-set $name $"(hyprland-instance) ($value)" --volatile
 }
 
-# Also pings the bar, so nothing polls; TOGGLES_QUIET=1 (a combined toggle's parts) drops only the success toast.
+# Also pings the bar, so nothing polls; TOGGLES_QUIET=1 (a combined toggle's parts) drops only the success toast,
+# TOGGLES_SILENT=1 (a background retry that goes on by itself) the failure's too.
 export def notify [summary: string, body: string, --critical]: nothing -> nothing {
     assert ($summary != "") $"notify: a toast without a title: ($body)"
     assert ($body != "") $"notify: a toast that says only ($summary)"
     assert ($summary !~ "\n") $"notify: a toast's title is one line, not ($summary)"
     shell-call toggles changed ($env.PROCESS_PATH | path basename) | complete | ignore
 
-    if not $critical and $env.TOGGLES_QUIET? == "1" { return }
+    if $env.TOGGLES_SILENT? == "1" or (not $critical and $env.TOGGLES_QUIET? == "1") { return }
 
     let urgency = if $critical { [-u critical] } else { [] }
     ^timeout $IPC_TIMEOUT_S notify-send -a toggles ...$urgency $summary $body | complete | ignore
@@ -288,6 +289,7 @@ export def status-print [status: record, json: bool]: nothing -> any {
 }
 
 # get/on/off/toggle for a switch, one flip at a time; an on/off closure may return {said: <body>} to replace the toast.
+# `text` says in a word why the switch is where it is (home, no network), null for the plain state.
 # A switch with `missing` fails a flip with that text while `available` says false, before on or off runs.
 export def switch-run [switch: record, action: string, --json]: nothing -> any {
     let known = $SWITCH_KEYS ++ $SWITCH_KEYS_OPTIONAL
@@ -305,7 +307,8 @@ export def switch-run [switch: record, action: string, --json]: nothing -> any {
         get => {
             let status = try {
                 let available = do $available_get
-                status-record $switch.label (do $state_get $available) --states [off on] --available=$available
+                let text = if "text" in $switch { do $switch.text }
+                status-record $switch.label (do $state_get $available) --text $text --states [off on] --available=$available
             } catch {
                 # a probe that fails cannot say the switch is missing: shown, as an error
                 status-record $switch.label error --available=(try { do $available_get } catch { true })

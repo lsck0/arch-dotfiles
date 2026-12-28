@@ -1,14 +1,16 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls as Controls
 import qs.Commons
 
-TextField {
+Controls.TextField {
   id: root
 
   property color foreground: Colors.foreground
   property color accent: Colors.accent
   readonly property color selectionTint: Style.selectionFillFor(foreground, accent)
   property bool password: false
+  // a password shown as typed; hidden again with its field, so a reopened one never starts readable
+  property bool revealed: false
   property real horizontalPadding: Style.spacing.controlPaddingX
   property real verticalPadding: Style.spacing.inputPaddingY
 
@@ -19,7 +21,8 @@ TextField {
   readonly property color _fill: Style.controlFill(_focused, _hot, foreground, accent)
   readonly property var _borderSpec: Border.controlSpec(_focused ? "focus" : (_hot ? "hover-cursor" : "normal"), root.foreground, root.accent)
 
-  echoMode: password ? TextInput.Password : TextInput.Normal
+  echoMode: password && !revealed ? TextInput.Password : TextInput.Normal
+  onVisibleChanged: if (!visible) revealed = false
   font.family: Style.font.family
   font.pixelSize: Style.font.body
   color: foreground
@@ -36,9 +39,26 @@ TextField {
   }
 
   leftPadding: horizontalPadding + Border.width(_borderSpec)
-  rightPadding: horizontalPadding + Border.width(_borderSpec)
+  rightPadding: horizontalPadding + Border.width(_borderSpec) + (password ? reveal.width : 0)
   topPadding: verticalPadding + Border.width(_borderSpec)
   bottomPadding: verticalPadding + Border.width(_borderSpec)
+
+  Button {
+    id: reveal
+    visible: root.password
+    anchors.right: parent.right
+    anchors.rightMargin: Border.width(root._borderSpec)
+    anchors.verticalCenter: parent.verticalCenter
+    variant: "icon"
+    focusable: true
+    iconText: root.revealed ? "\u{f0209}" : "\u{f0208}"
+    tooltipText: root.revealed ? "Hide password" : "Show password"
+    // back to the field: the next key types on
+    onClicked: {
+      root.revealed = !root.revealed
+      root.forceActiveFocus()
+    }
+  }
 
   background: BorderSurface {
     color: root._fill

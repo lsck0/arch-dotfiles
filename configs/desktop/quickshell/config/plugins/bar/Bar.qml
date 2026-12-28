@@ -82,10 +82,11 @@ PanelWindow {
   function panelShow(id, pinned, keyboard) {
     console.assert(id !== "", "panelShow: a panel without a name")
     console.assert(pinned || !keyboard, "panelShow: a panel shown by hover takes the keyboard", id)
-    hoverCloseTimer.stop()
-    switchIntent.stop()
     pinnedPanel = pinned ? id : ""
     keyboardPanel = keyboard
+    // after the pin: letting one go makes its panel start the close timer (HoverPanel.held)
+    hoverCloseTimer.stop()
+    switchIntent.stop()
     console.assert(!hoverCloseTimer.running, "panelShow: the panel closes under its reader", id)
     if (activePanel === id) return
     panelSwitching = activePanel !== ""
@@ -95,12 +96,13 @@ PanelWindow {
   }
 
   function panelHide() {
-    hoverCloseTimer.stop()
-    switchIntent.stop()
     pendingPanel = ""
     pinnedPanel = ""
     keyboardPanel = false
     activePanel = ""
+    // last: letting the pin go makes its panel start the close timer (HoverPanel.held)
+    hoverCloseTimer.stop()
+    switchIntent.stop()
     console.assert(!switchIntent.running, "panelHide: the next panel is still due")
     console.assert(!hoverCloseTimer.running, "panelHide: a second close is due")
   }

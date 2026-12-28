@@ -28,6 +28,8 @@ BarWidget {
   readonly property int tightPct: 80
   readonly property bool tight: worstPct >= tightPct
   readonly property bool hasUsage: usage.t_total !== undefined && usage.t_total !== ""
+  // a machine that runs no agent has nothing to show: no limit touched and no message this week
+  readonly property bool used: hasUsage && (worstPct > 0 || usage.t_messages > 0 || usage.w_messages > 0)
   readonly property var models: ["m1", "m2", "m3"].filter(rank => usage[rank + "_name"])
     .map(rank => ({ name: usage[rank + "_name"], tokens: usage[rank + "_tokens"], cost: usage[rank + "_cost"] }))
 
@@ -45,7 +47,7 @@ BarWidget {
   }
 
   // off the stream: hidden while OBS is live or its state unknown, like the desktop's agenda and notes
-  visible: (hasUsage || errorText !== "") && !ObsProcess.live
+  visible: used && !ObsProcess.live
 
   implicitWidth: trigger.implicitWidth + Style.bar.itemPaddingX * 2
 

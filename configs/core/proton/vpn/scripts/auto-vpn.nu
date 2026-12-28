@@ -69,11 +69,13 @@ def decide [state: record]: nothing -> record {
     if $state.attempts >= $RETRY_ATTEMPTS { return ($state | update retry_at null) }
     if not $due { return $state }
 
-    if (vpn-on $route) or (try { ^$TOGGLE proton --keep-tor; true } catch { false }) {
+    let attempts = $state.attempts + 1
+    # tor covers the link meanwhile and the next try is due by itself: only the last failure is worth a toast
+    let silent = if $attempts < $RETRY_ATTEMPTS { {TOGGLES_SILENT: "1"} } else { {} }
+    if (vpn-on $route) or (try { with-env $silent { ^$TOGGLE proton --keep-tor }; true } catch { false }) {
         return ($state | merge {attempts: $RETRY_ATTEMPTS, retry_at: null})
     }
 
-    let attempts = $state.attempts + 1
     let delay = [($RETRY_FIRST * (2 ** ($attempts - 1))) $RETRY_MAX] | math min
     assert ($delay >= $RETRY_FIRST) $"auto-vpn: a wait of ($delay) before the next try"
 

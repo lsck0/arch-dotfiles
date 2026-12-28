@@ -22,6 +22,8 @@ PanelWindow {
   property bool keyboard: true
   // never dismissed by another overlay and kept above one that opens after it (the polkit prompt)
   property bool stacked: false
+  // a click outside the card leaves it open: a stray one must not answer for the user
+  property bool modal: false
   property bool remapping: false
 
   signal dismissed()
@@ -98,7 +100,7 @@ PanelWindow {
   MouseArea {
     anchors.fill: parent
     enabled: root.open
-    onClicked: root.dismissed()
+    onClicked: if (!root.modal) root.dismissed()
   }
 
   GlassCard {

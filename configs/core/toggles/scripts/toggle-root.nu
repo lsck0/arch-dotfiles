@@ -9,6 +9,11 @@ const PERSONA_DISPATCHER = "/etc/NetworkManager/dispatcher.d/90-anonymous-person
 const TRUSTED_NETWORK = "/run/trusted-network"
 const HOME_NETWORK = "/run/home-network"
 const TRUSTED_GATEWAYS = "/etc/NetworkManager/trusted-gateways"
+# ssids trusted by their profile's password (home-network.nu, whose KEYED this repeats: the helper is installed alone)
+const TRUSTED_WIFI = "/etc/NetworkManager/trusted-wifi"
+const KEYED = [wpa-psk sae]
+# a locally administered mac, as a phone's hotspot draws a new one each time
+const MAC_RANDOM = '^[0-9a-f][26ae]:'
 # the ssids of home profiles, which keep the hardware mac when a network is untrusted
 const HOME_SSIDS = "/etc/NetworkManager/home-ssids.secret"
 const MAC_PATTERN = '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
@@ -159,7 +164,12 @@ def uplink []: nothing -> record<dev: string, mac: string> {
         | sort-by {|r| $r.metric? | default 0 } | get --optional 0
     if $route == null { die "no wired or wifi link with a gateway" }
 
-    let mac = ^ip -j neigh show $route.gateway dev $route.dev | from json | get --optional 0.lladdr | default "" | str lowercase
+    let known = ^ip -j neigh show $route.gateway dev $route.dev | from json | get --optional 0.lladdr
+    # not asked yet, or long ago; arp sits below the firewall that holds a foreign link
+    let mac = if $known != null { $known } else {
+        ^arping -c1 -w2 -I $route.dev $route.gateway | complete | get stdout
+        | parse --regex 'reply from \S+ \[(?<mac>[0-9A-Fa-f:]+)\]' | get --optional 0.mac | default ""
+    } | str lowercase
     if $mac !~ $MAC_PATTERN { die $"($route.dev)'s gateway answered no mac" }
 
     {dev: $route.dev, mac: $mac}
@@ -170,36 +180,59 @@ def lines-of [file: path]: nothing -> list<string> {
     open --raw $file | lines | str trim | where $it != ""
 }
 
-# The list the dispatcher reads, renamed in whole, so it never sees half of it.
-def trusted-gateways-save [macs: list<string>]: nothing -> nothing {
-    assert ($macs | all { $in =~ $MAC_PATTERN }) $"trust: ($macs | str join ' ') are not all macs"
-    let new = $"($TRUSTED_GATEWAYS).new"
+# A list the dispatcher reads, renamed in whole, so it never sees half of it.
+def trusted-save [file: path, entries: list<string>]: nothing -> nothing {
+    assert ($file in [$TRUSTED_GATEWAYS $TRUSTED_WIFI]) $"trust: ($file) is no trust list"
+    assert ($file != $TRUSTED_GATEWAYS or ($entries | all { $in =~ $MAC_PATTERN })) $"trust: ($entries | str join ' ') are not all macs"
+    assert ($entries | all { $in != "" and $in !~ "\n" }) "trust: a blank entry would trust every hidden network"
+    let new = $"($file).new"
     ^install -m 600 /dev/null $new
-    $macs | each { $"($in)\n" } | str join | save --force $new
-    ^mv --force $new $TRUSTED_GATEWAYS
+    $entries | each { $"($in)\n" } | str join | save --force $new
+    ^mv --force $new $file
+}
+
+# Ssids as they are: neither case nor spaces are junk in one.
+def wifi-listed []: nothing -> list<string> {
+    if ($TRUSTED_WIFI | path exists) { open --raw $TRUSTED_WIFI | lines | where $it != "" } else { [] }
+}
+
+# The ssid of a profile whose password vouches for the network, null for an open, an enterprise or a wired one.
+def keyed-ssid [uuid: string]: nothing -> any {
+    assert ($uuid =~ $UUID_PATTERN) $"trust: ($uuid) is no connection"
+    let profile = ^nmcli --escape no -g 802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show $uuid | complete | get stdout | lines
+    if ($profile | length) == 2 and $profile.0 != "" and $profile.1 in $KEYED { $profile.0 }
 }
 
 # Trusts or forgets the default route's gateway now, as the next `dot apply` would: the list gets its mac, a wifi
 # profile the hardware mac (random again once forgotten, unless it is a home ssid), and the link is rejoined, so
-# NetworkManager runs every dispatcher as on any join. Persisting the choice is the caller's.
+# NetworkManager runs every dispatcher as on any join. A gateway with a random mac behind a wifi password, a phone's
+# hotspot, is listed by its ssid instead: its mac is another one tomorrow. Persisting the choice is the caller's.
 def trust [direction: string]: nothing -> nothing {
     if $direction not-in [on off] { usage }
     let link = uplink
     if $link.dev in (lines-of $HOME_NETWORK) { die $"($link.dev) is home, set by home_gateways" }
 
-    let listed = lines-of $TRUSTED_GATEWAYS
-    if $direction == on {
-        if $link.mac not-in $listed { trusted-gateways-save ($listed | append $link.mac) }
-    } else {
-        trusted-gateways-save ($listed | where $it != $link.mac)
-    }
-
     let uuid = ^nmcli -g GENERAL.CON-UUID device show $link.dev | str trim
     if $uuid !~ $UUID_PATTERN { die $"($link.dev) has no connection to rejoin" }
 
-    if (^nmcli -g connection.type connection show $uuid | str trim) == "802-11-wireless" {
+    let wifi = (^nmcli -g connection.type connection show $uuid | str trim) == "802-11-wireless"
+    let ssid = if $wifi { keyed-ssid $uuid }
+    let hotspot = $ssid != null and $link.mac =~ $MAC_RANDOM
+    let macs = lines-of $TRUSTED_GATEWAYS
+    let ssids = wifi-listed
+
+    if $direction == off {
+        trusted-save $TRUSTED_GATEWAYS ($macs | where $it != $link.mac)
+        if $ssid in $ssids { trusted-save $TRUSTED_WIFI ($ssids | where $it != $ssid) }
+    } else if $hotspot {
+        trusted-save $TRUSTED_WIFI ($ssids | append $ssid | uniq)
+    } else {
+        trusted-save $TRUSTED_GATEWAYS ($macs | append $link.mac | uniq)
+    }
+
+    if $wifi {
         if $direction == on {
-            ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent
+            if not $hotspot { ^nmcli connection modify $uuid 802-11-wireless.cloned-mac-address permanent }
             # a link that was foreign had ipv6 taken from it; trusted, it gets it back
             if (^nmcli -g ipv6.method connection show $uuid | str trim) == disabled { ^nmcli connection modify $uuid ipv6.method auto }
         } else if (^nmcli -g 802-11-wireless.ssid connection show $uuid | str trim) not-in (lines-of $HOME_SSIDS) {

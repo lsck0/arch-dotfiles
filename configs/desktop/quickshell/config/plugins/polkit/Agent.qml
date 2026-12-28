@@ -76,6 +76,7 @@ Item {
     scanlines: false
     // a password a panel's own run asks for (a dot set from settings) must not close that panel
     stacked: true
+    modal: true
     cardWidth: Style.space(480)
     cardHeight: authBody.implicitHeight + chromeHeight
     onDismissed: root.cancel()
@@ -112,10 +113,9 @@ Item {
       Label {
         Layout.fillWidth: true
         visible: text !== ""
-        text: root.flow ? root.flow.supplementaryMessage || (root.flow.failed ? "> AUTHENTICATION FAILED"
-          : !root.responseRequired ? "> WAITING FOR TOUCH" : "") : ""
-        color: root.flow && (root.flow.supplementaryIsError || root.flow.failed) ? Colors.urgentText : Colors.textDim
-        caption: true
+        text: root.flow ? root.flow.supplementaryMessage || (root.flow.failed ? "Authentication failed"
+          : !root.responseRequired ? "Touch the key or the fingerprint reader" : "") : ""
+        color: root.flow && (root.flow.supplementaryIsError || root.flow.failed) ? Colors.urgentText : Colors.accentText
         wrapMode: Text.WordWrap
       }
 

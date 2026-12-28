@@ -67,10 +67,12 @@ case "$*" in
   "-g connection.type connection show "*) cat $W/con-type ;;
   "-g ipv6.method connection show "*) echo disabled ;;
   "-g 802-11-wireless.ssid connection show "*) echo hotspot ;;
+  "--escape no -g 802-11-wireless.ssid,802-11-wireless-security.key-mgmt connection show "*) cat $W/con-keyed ;;
   "connection modify "*) ;;
-  # the rejoin: the dispatcher trusts the link when its gateway is on the list, and drops it otherwise
+  # the rejoin: the dispatcher trusts the link when its gateway or its ssid is on a list, and drops it otherwise
   "connection up "*)
-    grep -qix "$(cat $W/gateway-mac)" /etc/NetworkManager/trusted-gateways 2>/dev/null \
+    { grep -qix "$(cat $W/gateway-mac)" /etc/NetworkManager/trusted-gateways 2>/dev/null \
+      || { [ -s $W/con-keyed ] && grep -qxF "$(head -n1 $W/con-keyed)" /etc/NetworkManager/trusted-wifi 2>/dev/null; }; } \
       && echo enp16s0 > /run/trusted-network || rm -f /run/trusted-network ;;
   *) echo "nmcli stub: unhandled $*" >&2; exit 64 ;;
 esac'
@@ -232,6 +234,7 @@ export def world-init [w: path]: nothing -> nothing {
         world/bt-power: yes
         world/option.nuon: "[]"
         world/con-type: "802-3-ethernet"
+        world/con-keyed: ""
         world/gateway-mac: $MAC
         dot.nu: $DOT_STUB
         toggle-root.nu: ($helper | str replace "@APPROVAL_DIR@" "/run/toggle-auth" | str replace "@APPROVAL_MINUTES@" "5")
@@ -813,6 +816,62 @@ def trust-rejoin-cases [w: path]: nothing -> nothing {
     take $w toasts | ignore
 }
 
+# a phone's hotspot (a password, a random gateway mac) is trusted by its ssid, an open network of that name by its mac
+def trust-hotspot-cases [w: path, keys: path]: nothing -> nothing {
+    assert ($keys | path join pgp private.asc | path exists) "trust-hotspot-cases: the secrets are locked, no ssid can be stored"
+    assert ($MAC =~ '^.[26ae]:') "trust-hotspot-cases: the gateway's mac is no random one"
+    let secret = $keys | path join trusted-wifi
+    let live = $w | path join nm trusted-wifi
+    put $w con-type 802-11-wireless
+    put $w con-keyed "my phone\nwpa-psk\n"
+
+    expect $w "hotspot trust exit" (toggle $w trust-network on).exit_code 0
+    expect $w "hotspot trust stores the ssid" [(open --raw $secret) (open --raw $live)] ["my phone\n" "my phone\n"]
+    expect $w "hotspot trust lists no mac" (open --raw ($w | path join nm trusted-gateways)) ""
+    expect $w "hotspot keeps its random mac" (take $w calls | any { $in =~ 'cloned-mac-address permanent' }) false
+    expect $w "hotspot trusted: on" (rec $w trust-network).state on
+    expect $w "hotspot untrust exit" (toggle $w trust-network off).exit_code 0
+    expect $w "hotspot untrust empties both lists" [(open --raw $secret) (open --raw $live)] ["" ""]
+    expect $w "hotspot untrusted: off" (rec $w trust-network).state off
+    assert equal (take $w toasts) [
+        "normal\tTrusted network\tTrusted my phone by its password" "normal\tTrusted network\tForgot my phone"
+    ] "trust-hotspot-cases: toasts"
+
+    put $w con-keyed "my phone\n\n"
+    expect $w "open network trust exit" (toggle $w trust-network on).exit_code 0
+    expect $w "open network: no ssid listed" [(open --raw $secret) (open --raw $live)] ["" ""]
+    expect $w "open network untrust exit" (toggle $w trust-network off).exit_code 0
+    put $w con-keyed ""
+    put $w con-type 802-3-ethernet
+    take $w toasts | ignore
+    take $w calls | ignore
+}
+
+# homelab and proton hand over to each other; a proton that fails gives the homelab back
+def tunnel-cases [w: path]: nothing -> nothing {
+    let up = {|link| $w | path join net $link | path exists }
+    assert not (do $up wg0) "tunnel-cases: starts with the homelab up"
+    assert not (do $up proton0) "tunnel-cases: starts with proton up"
+    assert equal (toggle $w vpn on).exit_code 0 "tunnel-cases: vpn on"
+    switched $w proton route set proton
+    expect $w "proton takes the homelab down" [(do $up wg0) (do $up proton0)] [false true]
+    switched $w on vpn on
+    expect $w "homelab takes proton down" [(do $up wg0) (do $up proton0)] [true false]
+    let r = failing $w protonvpn '^connect' 1 "Connection failed: no server" route set proton
+    expect $w "failed proton: homelab back" [$r.0 (do $up wg0) (do $up proton0)] [1 true false]
+    assert equal (toggle $w vpn off).exit_code 0 "tunnel-cases: vpn off"
+    touch (world $w units system portmaster.service)
+    take $w toasts | ignore
+
+    # a background retry: the failure exits as ever, without a toast
+    inject $w protonvpn "^connect" 1 "Connection failed: no server"
+    # through env: the sandbox clears the caller's
+    let r = sb $w env TOGGLES_SILENT=1 ($TOGGLES | path join toggle-route.nu) set proton
+    heal $w protonvpn
+    expect $w "silent failure" [$r.exit_code (take $w toasts)] [1 []]
+    touch (world $w units system portmaster.service)
+}
+
 def trust-cases [w: path]: nothing -> nothing {
     expect $w "away: offered, off" (rec $w trust-network | select state available) {state: off, available: true}
     # an owner's locked secrets: the mac never goes to the option, the public repo's platform file
@@ -850,7 +909,7 @@ def trust-cases [w: path]: nothing -> nothing {
     # a gateway trusted by home_gateways is home: not offered, and on refuses
     "enp16s0\n" | save --force ($w | path join run home-network)
     "enp16s0\n" | save --force ($w | path join run trusted-network)
-    expect $w "home: hidden" (rec $w trust-network | select state available) {state: off, available: false}
+    expect $w "home: says so" (rec $w trust-network | select state text available) {state: off, text: home, available: false}
     let r = toggle $w trust-network off
     expect $w "home: off refused" [$r.exit_code (open (world $w option.nuon))] [0 []]
     rm ($w | path join run home-network) ($w | path join run trusted-network)
@@ -877,14 +936,15 @@ def trust-cases [w: path]: nothing -> nothing {
     let r = toggle $w trust-network off
     expect $w "unlocked untrust exit" $r.exit_code 0
     expect $w "unlocked untrust empties the secret" (open --raw ($keys | path join trusted-gateways)) ""
-    rm --recursive $keys
     assert equal (take $w toasts) [
         "normal\tTrusted network\tForgot enp16s0, gateway aa:bb:cc:00:11:22"
     ] "trust-cases: the secret emptied"
+    trust-hotspot-cases $w $keys
+    rm --recursive $keys
 
     # no default route (offline): nothing to trust
     put $w networking disabled
-    expect $w "no uplink: hidden" (rec $w trust-network | select state available) {state: off, available: false}
+    expect $w "no uplink: says so" (rec $w trust-network | select state text available) {state: off, text: "no network", available: false}
     put $w networking enabled
     "{capabilities: [secrets]}" | save --force $profile
 }
@@ -1011,6 +1071,7 @@ def groups []: nothing -> list<record> {
         [status {|w| status-cases $w }]
         [route {|w| route-cases $w }]
         [vpn-tor {|w| vpn-tor-cases $w }]
+        [tunnels {|w| tunnel-cases $w }]
         [route-failure {|w| route-failure-cases $w }]
         [focus {|w| focus-cases $w }]
         [focus-stuck {|w| focus-stuck-cases $w }]
