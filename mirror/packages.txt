@@ -350,6 +350,7 @@ kernel-modules-hook
 kismet
 kiterunner-bin
 kitty
+kiwix-tools
 kleopatra
 kmon
 knockd
@@ -591,6 +592,7 @@ playwright-mcp
 podman
 polkit
 polkit-kde-agent
+poppler
 portmaster-bin
 postgresql
 postgresql-libs

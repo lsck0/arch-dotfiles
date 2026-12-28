@@ -33,6 +33,8 @@ table inet portmaster_bypass {
         oifname "lo" meta l4proto { tcp, udp } th dport != { 53, 853 } ct mark set $portmaster_bypass_mark
         oifname "lo" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 ct mark set $portmaster_bypass_mark
         oifname @trusted_links ip daddr @lab_dns meta l4proto { tcp, udp } th dport 53 ct mark set $portmaster_bypass_mark
+        # the lab's resolver inside its tunnel: portmaster drops plain dns to any server but its own
+        oifname "wg0" ip daddr $lab_v4 meta l4proto { tcp, udp } th dport 53 ct mark set $portmaster_bypass_mark
         oifname $lab_ifaces ip daddr $lab_v4 ct mark set $portmaster_bypass_mark
         oifname $lab_ifaces ip6 daddr $lab_v6 ct mark set $portmaster_bypass_mark
         meta skgid @gids ct mark set $portmaster_bypass_mark

@@ -14,7 +14,7 @@ optdepends=("krb5: For Kerberos authentication")
 source=("$pkgname-$pkgver.tar.gz::https://github.com/CravateRouge/bloodyAD/archive/v$pkgver.tar.gz"
     requirements.txt)
 sha256sums=(3d33e20ce3e21002709ccbf33d007af359a7eb6bf9c6d1c516eaf877ee97f319 # v2.5.7, 2026-10-25
-    6af5bb6cd07a821ec39eac16f6330d1591305c311118d3a42d02c287b0dea816)        # requirements.txt, resolved 2026-10-25
+    6af5bb6cd07a821ec39eac16f6330d1591305c311118d3a42d02c287b0dea816) # requirements.txt, resolved 2026-10-25
 
 # requirements.txt's resolve date; its hashes pin the files, this bounds what uv considers
 _exclude_newer="2026-10-25"

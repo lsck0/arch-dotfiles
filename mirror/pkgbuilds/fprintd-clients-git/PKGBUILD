@@ -1,0 +1,59 @@
+# Maintainer: Luca Sandrock <luca.sandrock@proton.me>
+# Reason for custom package: the AUR one installs the d-bus service and policy of the daemon it leaves out
+# open-fprintd owns both files, for the daemon that runs instead, so pacman refused the whole system upgrade
+# Based on the AUR recipe by:
+# Maintainer: marcool04
+# Contributor: j.r <j.r@jugendhacker.de>
+# Contributor: Matthew Murray <matt@mattmurr.xyz>
+
+pkgname=fprintd-clients-git
+pkgver=1.90.1.r3.ga6ec9a2
+pkgrel=2
+pkgdesc="Fprintd without the daemon (debian/clients-only git branch)"
+arch=(x86_64)
+url="https://gitlab.freedesktop.org/uunicorn/fprintd"
+license=(GPL-2.0-or-later)
+depends=(
+    dbus
+    dbus-glib
+    glib2
+    glibc
+    libfprint
+    libsystemd
+    pam
+    polkit
+)
+makedepends=(
+    git
+    glib2-devel
+    meson
+    pam_wrapper
+    python-cairo
+    python-dbus
+    python-dbusmock
+)
+provides=(fprintd-clients)
+conflicts=(fprintd fprintd-clients)
+# debian/clients-only, 2025-06-10
+source=("$pkgname::git+$url.git#commit=a6ec9a2a")
+sha256sums=(SKIP)
+
+pkgver() {
+    cd "$pkgname"
+    git describe --long | sed 's/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+build() {
+    arch-meson "$pkgname" build -D pam_modules_dir=/usr/lib/security
+    meson compile -C build
+}
+
+check() {
+    meson test -C build
+}
+
+package() {
+    DESTDIR="$pkgdir" meson install -C build
+    install -dm700 "$pkgdir/var/lib/fprint"
+    rm -r "$pkgdir"/usr/share/dbus-1/{system-services,system.d}
+}

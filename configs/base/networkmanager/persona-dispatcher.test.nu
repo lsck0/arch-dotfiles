@@ -25,7 +25,7 @@ def stage [dir: path]: nothing -> path {
         systemctl: 'case "$1" in is-active|list-units) exit 3;; esac'
         ip: 'exit 1'
         nmcli: $'[ "$1" = -t ] && echo "ethernet:connected:($IFACE)"; exit 0'
-        resolvectl: $'[ "$1" = domain ] && [ $# = 2 ] && echo "($domains)"; exit 0'
+        resolvectl: $'[ "$1" = dns ] && [ "$2" = wg0 ] && echo "Link 9: 192.0.2.1"; [ "$1" = domain ] && [ $# = 2 ] && echo "($domains)"; exit 0'
     }
 
     let stubs = $STUBS | each {|s| {$s: ($bodies | get --optional $s | default 'exit 0')} } | into record
@@ -144,7 +144,9 @@ def main [] {
     assert not ($calls | any { $in starts-with "resolvectl domain wg0" }) $"wg0 without a lab domain: ($calls | to nuon)"
     "HOMELAB_DNS=192.0.2.53\nHOMELAB_DOMAIN=lab.example\n" | save --force ($root | path join etc NetworkManager homelab.env)
     let calls = event $dir $script lockdown-tor false [wg0 up]
-    for want in ["dns wg0 192.0.2.53" "domain wg0 ~lab.example" "default-route wg0 no" "dnsovertls wg0 no" "dnssec wg0 no"] {
+    # the house's address of the resolver is out of the tunnel's reach
+    assert not ($calls | any { $in starts-with "resolvectl dns wg0 " }) $"wg0 up: its resolver replaced: ($calls | to nuon)"
+    for want in ["domain wg0 ~lab.example" "default-route wg0 no" "dnsovertls wg0 no" "dnssec wg0 no"] {
         assert ($"resolvectl ($want)" in $calls) $"wg0 up: no resolvectl ($want): ($calls | to nuon)"
     }
 

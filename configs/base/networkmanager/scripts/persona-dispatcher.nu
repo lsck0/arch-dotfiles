@@ -22,6 +22,9 @@ const PORTAL_FILE = "/etc/NetworkManager/portal-seconds"
 const PORTAL_S = 300
 const PORTAL_S_MAX = 900
 const PORTAL_UNIT = "persona-portal"
+# wg-quick's resolver on wg0 is awaited for these many polls
+const WG_DNS_POLLS = 25
+const WG_DNS_POLL = 200ms
 # portal-end's saved link domains, as json
 const PORTAL_DOMAINS_ENV = "PERSONA_PORTAL_DOMAINS"
 const POLICIES = [lockdown-tor firewall-only off]
@@ -156,17 +159,22 @@ def vpn-event [policy: string, action: string]: nothing -> nothing {
     }
 }
 
-# wg-quick hands wg0 every name, but the lab's resolver speaks no dot and resolved asks nothing else: each query failed
-# over to a public resolver, which knows no internal service. The lab's own names go to it in the clear, inside the
-# tunnel; every other name stays with the global dot servers.
+# wg-quick gives wg0 the lab's resolver inside the tunnel, and every name; that resolver speaks no dot and resolved asks
+# nothing else, so each query failed over to a public resolver, which knows no internal service. The lab's own names go
+# to it in the clear, inside the tunnel; every other name stays with the global dot servers. Never homelab_dns: the
+# router's address in the house answers no one who comes in through the tunnel.
 def lab-dns [lab: record]: nothing -> nothing {
-    let dns = $lab.HOMELAB_DNS? | default ""
     let domain = $lab.HOMELAB_DOMAIN? | default ""
-    if $dns == "" or $domain == "" { return }
-    assert ($dns !~ '[\s-]') $"lab-dns: ($dns) is no single address"
+    if $domain == "" { return }
     assert ($domain =~ '^[a-z0-9][a-z0-9.-]*$') $"lab-dns: ($domain) would claim more than the lab's names"
+    assert ($WG_DNS_POLLS > 0) "lab-dns: wg-quick's own settings would land on top of these"
 
-    ok resolvectl dns $WG_IFACE $dns | ignore
+    # the link is up before wg-quick hands over its resolver, which sets the domain again
+    for _ in 1..$WG_DNS_POLLS {
+        if (out resolvectl dns $WG_IFACE | str replace --regex '^[^:]*:' "" | str trim) != "" { break }
+        sleep $WG_DNS_POLL
+    }
+
     ok resolvectl domain $WG_IFACE $"~($domain)" | ignore
     ok resolvectl default-route $WG_IFACE no | ignore
     ok resolvectl dnsovertls $WG_IFACE no | ignore

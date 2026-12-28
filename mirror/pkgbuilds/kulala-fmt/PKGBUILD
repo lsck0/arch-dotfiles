@@ -16,7 +16,7 @@ options=(!debug)
 source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@mistweaverco/kulala-fmt/-/kulala-fmt-$pkgver.tgz"
     package-lock.json)
 sha256sums=(081f8e4192cfe46fcdbec66fc447f3e33d5f5fa766a4ce6863fc6848a9e53ed8 # 2.11.0, 2025-11-24
-    497a40c42fabac8f1cf9b79a0c053491b8f1308ea9742b951d1fbed13ef04306)        # package-lock.json, resolved 2025-11-24
+    497a40c42fabac8f1cf9b79a0c053491b8f1308ea9742b951d1fbed13ef04306) # package-lock.json, resolved 2025-11-24
 
 # only the two native bindings build; npm ci itself runs no lifecycle script
 build() {
