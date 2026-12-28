@@ -456,7 +456,7 @@ unset.
 | `programming/android.avd_device` | `string` | `"pixel_6"` | Hardware profile of a new emulator image (avdmanager list device) |
 | `programming/cargo.sccache_redis` | `bool` | `false` | Compile through sccache with the homelab's shared redis cache (lab route sccache, password in secret sccache.env); plain rustc whenever it is unreachable |
 | `programming/caveman.default_mode` | `string` | `"caveman"` | Voice every agent session starts in: off for normal replies, manual for only after /caveman |
-| `programming/claude.model` | `string` | `"claude-opus-5-5"` | The model every session starts on |
+| `programming/claude.model` | `string` | `"claude-opus-5-6"` | The model every session starts on |
 | `programming/claude.effort` | `string` | `"medium"` | Reasoning effort of that model |
 | `programming/claude.voice` | `bool` | `true` | Voice dictation, hold to talk |
 | `programming/claude.remote_control` | `bool` | `false` | Every session registers with the remote-control relay at start. It needs Claude's feature flags, so on, DO_NOT_TRACK is lifted for claude and usage telemetry is sent; off, telemetry is off |

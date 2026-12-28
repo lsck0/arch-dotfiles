@@ -94,6 +94,7 @@ case $verb in
   cat) grep -qx "$1" $W/known-units ;;
   start|enable) for u; do touch "$dir/$u"; done ;;
   stop|disable) for u; do rm -f "$dir/$u"; done ;;
+  list-jobs) ;;
   list-units) eval "pat=\${$#}"; for u in $(ls $dir); do case $u in $pat) echo "$u loaded active waiting x" ;; esac; done ;;
   *) echo "systemctl stub: unhandled $verb $*" >&2; exit 64 ;;
 esac'

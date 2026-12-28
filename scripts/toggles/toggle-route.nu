@@ -97,7 +97,9 @@ def proton-connect []: nothing -> nothing {
 
 def proton-disconnect []: nothing -> nothing {
     if not (proton-up) { return }
-    ^protonvpn disconnect | complete | failure-raise protonvpn
+    let run = ^protonvpn disconnect | complete
+    # the cli can exit 1 without a word after its tunnel is down (its location fetch after disconnect): proton0 decides
+    if (proton-up) { $run | failure-raise protonvpn }
     portmaster-restore
 }
 

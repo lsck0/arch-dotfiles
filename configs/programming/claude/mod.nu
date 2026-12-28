@@ -13,7 +13,7 @@ export const meta = {
 }
 
 export const options = {
-    model: {type: string, default: "claude-opus-5-5", doc: "The model every session starts on", label: "Model", scope: user}
+    model: {type: string, default: "claude-opus-5-6", doc: "The model every session starts on", label: "Model", scope: user}
     effort: {
         type: string
         default: medium

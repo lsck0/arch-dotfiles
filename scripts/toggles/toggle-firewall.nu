@@ -20,7 +20,12 @@ def current []: nothing -> string {
     assert ("permissive" not-in $UNITS) "current: permissive runs nothing, a unit of its own would never be looked at"
     assert ($UNITS | columns | all { $in in $STATES }) $"current: a unit for a state there is not: ($UNITS | columns | str join ', ')"
     assert ($UNITS.restrictive != $UNITS.default) $"current: ($UNITS.default) means two states"
-    if (unit-active $UNITS.restrictive) { "restrictive" } else if (unit-active $UNITS.default) { "default" } else { "permissive" }
+    # a swap (Conflicts=) stops the old unit before the new one runs: a unit with a start job queued is already the state
+    let starting = ^systemctl list-jobs --no-legend --plain | complete | get stdout | lines
+        | parse --regex '^\s*\d+\s+(?<unit>\S+)\s+(?<type>\S+)' | where type in [start restart reload-or-start] | get unit
+    if $UNITS.restrictive in $starting { "restrictive" } else if $UNITS.default in $starting { "default" } else if (
+        unit-active $UNITS.restrictive
+    ) { "restrictive" } else if (unit-active $UNITS.default) { "default" } else { "permissive" }
 }
 
 # one root call, one prompt at most; default from permissive only tightens: an unprompted verb (49-toggles.rules)
