@@ -14,6 +14,7 @@
     }
     "desktop/quickshell": {
         fx_glow: 0.22
+        desktop_agenda: false
     }
     "programming/hermes": {
         model: claude-opus-5-6

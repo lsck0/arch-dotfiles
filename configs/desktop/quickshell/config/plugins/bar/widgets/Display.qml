@@ -87,13 +87,10 @@ BarWidget {
   readonly property real captionWidth: Style.space(72)
   // the warmth a drag shows before its release sets it, -1 between drags
   property int kelvinDragged: -1
-  property bool toolsExpanded: false
 
   readonly property var shaderActive: (root.shaders.shaders || []).find(s => s.name === root.shaderName(root.shaders.current)) || null
   readonly property var shadersEveryday: (root.shaders.shaders || []).filter(s => !s.tool)
   readonly property var shadersTools: (root.shaders.shaders || []).filter(s => s.tool)
-  // a running tool stays in sight with its row
-  readonly property bool toolsShown: root.toolsExpanded || (root.shaderActive !== null && root.shaderActive.tool)
 
   // a full redraw every frame costs battery: said where it is picked
   function shaderOption(shader) {
@@ -562,7 +559,7 @@ BarWidget {
       PanelSeparator {}
       PanelSectionHeader { text: "Look" }
 
-      // one choice a row, each caption naming what its chips change; the everyday effects first, the tools on demand
+      // one choice a row, each caption naming what its chips change; the everyday effects first, then the tools
       ChoiceRow {
         visible: options.length > 0
         caption: "Color"
@@ -612,7 +609,7 @@ BarWidget {
       }
 
       ChoiceRow {
-        visible: root.toolsShown && options.length > 0
+        visible: options.length > 0
         caption: "Tools"
         value: root.shaderPicked
         onChanged: function(v) { root.pickShader(v) }
@@ -632,14 +629,6 @@ BarWidget {
         options: [{ value: "glass", label: "Glass" }, { value: "solid", label: "Solid" }]
         value: Style.translucency.solid ? "solid" : "glass"
         onChanged: function(v) { if (v !== value) Quickshell.execDetached([root.glassScript, "set", v]) }
-      }
-
-      PanelRow {
-        visible: root.shadersTools.length > 0 && !(root.shaderActive !== null && root.shaderActive.tool)
-        width: parent.width
-        label: "Tools"
-        trailing: root.toolsExpanded ? "^" : "+" + root.shadersTools.length
-        onActivated: root.toolsExpanded = !root.toolsExpanded
       }
 
       // what the bar's glyph marks, undone at once
