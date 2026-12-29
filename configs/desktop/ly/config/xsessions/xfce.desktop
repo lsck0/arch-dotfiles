@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=XFCE
+Comment=XFCE on X11
+Exec=startxfce4
+Type=Application
+DesktopNames=XFCE

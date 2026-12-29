@@ -19,6 +19,8 @@ export const options = {
 
 const ETC = "/etc/ly"
 const SESSIONS = $ETC | path join sessions
+# ly lists these after the wayland ones, so save-defaults' indexes hold
+const XSESSIONS = $ETC | path join xsessions
 const SAVE = $ETC | path join save.txt
 const LANG_DIR = $ETC | path join lang
 const LANG_FALLBACK = "en"
@@ -58,6 +60,7 @@ export def system [cfg: record] {
     let config = open --raw config/config.ini
     assert ($config =~ '(?m)^lang = lsck0$') "ly: config.ini reads another lang file than lsck0.ini"
     assert ($config =~ $"\(?m\)^waylandsessions = ($SESSIONS)$") $"ly: config.ini reads its sessions outside ($SESSIONS)"
+    assert ($config =~ $"\(?m\)^xsessions = ($XSESSIONS)$") $"ly: config.ini reads its X11 sessions outside ($XSESSIONS)"
     let stock = lang-stock $cfg.deps?."core/locale"?.lang?
     let foreign = if not ($SESSIONS | path exists) { [] } else {
         ls $SESSIONS | get name | where ($it | path basename) not-in ($sessions | path basename)
@@ -69,6 +72,7 @@ export def system [cfg: record] {
         (if ($stock | path exists) { file-text ($LANG_DIR | path join lsck0.ini) (lang-render $stock) })
         (if ($foreign | is-not-empty) { exec "foreign sessions" [rm --force ...$foreign] })
         (files-into $SESSIONS ...$sessions)
+        (files-into $XSESSIONS config/xsessions/xfce.desktop)
         (step save-defaults $cfg.session)
         (file-text ($ETC | path join vtrgb) (palette-channels $CONSOLE_PALETTE | to text))
         (unit-file services/ly.service)

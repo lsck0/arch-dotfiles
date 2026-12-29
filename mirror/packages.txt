@@ -1016,9 +1016,14 @@ xdg-terminal-exec
 xdg-user-dirs
 xdg-user-dirs-gtk
 xdg-utils
+xfce4-panel
+xfce4-session
+xfce4-settings
+xfwm4
 xh
 xivlauncher-bin
 xorg-fonts-misc
+xorg-server
 xorg-server-xvfb
 xorg-xcursorgen
 xorg-xeyes
