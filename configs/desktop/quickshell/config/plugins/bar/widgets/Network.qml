@@ -107,7 +107,7 @@ BarWidget {
   readonly property bool portalOpen: toggleOn("portal")
 
   // network-details.nu's answer; offline it leaves the device's keys out, which take the values here
-  readonly property var detailsEmpty: ({ connected: false, connectivity: "unknown", device: "", connection: "", ip4: "", mac: "" })
+  readonly property var detailsEmpty: ({ connected: false, connectivity: "unknown", device: "", connection: "", ip4: "" })
   property var details: detailsEmpty
   readonly property string connectivity: details.connectivity
   // limited, behind a portal or offline without the offline route chosen: warn in the bar and the panel
@@ -611,8 +611,6 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.xs
 
-      PanelSectionHeader { visible: root.details.connected; text: "Details" }
-
       Column {
         width: content.width
         spacing: Style.spacing.xs
@@ -631,7 +629,6 @@ BarWidget {
         }
 
         StatRow { label: "IP"; value: root.details.ip4 || "--" }
-        StatRow { label: "MAC"; value: root.details.mac || "--" }
       }
 
       PanelSeparator { visible: root.details.connected }

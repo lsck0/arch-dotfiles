@@ -15,8 +15,8 @@ BarWidget {
 
   // one system-stats.nu line; a key it leaves out or null takes the value here
   readonly property var statsEmpty: ({
-    "cpuName": "", "cpuCores": 0, "gpuName": "", "gpuVendor": "", "cpu": 0, "freqMhz": 0, "tempC": 0,
-    "memUsedGb": 0, "memTotalGb": 0, "memType": "", "memSpeedMts": 0, "memChannels": 0, "gpuPct": null,
+    "gpuVendor": "", "cpu": 0, "freqMhz": 0, "tempC": 0,
+    "memUsedGb": 0, "memTotalGb": 0, "gpuPct": null,
     "gpuFreqMhz": 0, "gpuTempC": null, "powerW": null, "cpuPowerW": null, "gpuPowerW": null, "energyKwh": 0,
     "vramUsedMb": null, "vramTotalMb": null, "top": null
   })
@@ -52,10 +52,6 @@ BarWidget {
     statsProc.running = true
   }
 
-  // the board's memory as one line: size, type, speed and channels
-  readonly property string memSpec: stats.memTotalGb > 0 ? [stats.memTotalGb.toFixed(0) + "G", stats.memType,
-    stats.memSpeedMts > 0 ? stats.memSpeedMts + " MT/s" : "", stats.memChannels > 0 ? stats.memChannels + "-CH" : ""]
-    .filter(function(v) { return v }).join(" :: ") : ""
   // system-stats.nu's TOP_COUNT: the rows the top lists hold their place with until the first --top sample
   readonly property int topCount: 2
   readonly property var topPending: Array(topCount).fill({ name: "--", pct: null })
@@ -185,8 +181,7 @@ BarWidget {
     // temperature and a low battery carry their panel tint in the bar too
     Stat {
       glyph: "\u{f050f}"
-      // with the mark a warm reading takes, so crossing the threshold moves nothing
-      widest: "99\u00b0C !"
+      widest: "99\u00b0C"
       value: root.reading(root.stats.tempC, "\u00b0C")
       tint: root.statsReceived ? root.critTemp(root.stats.tempC) : Colors.bar.text
     }
@@ -292,29 +287,16 @@ BarWidget {
         }
       }
 
-      PanelSeparator {}
+      PanelSeparator { visible: powerStats.visible }
 
-      PanelSectionHeader { text: "Hardware" }
-
-      HardwareLine {
-        visible: root.stats.cpuName.length > 0
-        text: root.stats.cpuName + (root.stats.cpuCores > 0 ? " (" + root.stats.cpuCores + " threads)" : "")
-      }
-
-      HardwareLine {
-        visible: root.stats.gpuName.length > 0
-        text: root.stats.gpuName + (root.stats.gpuVendor === "intel" ? " (shared memory)" : "")
-      }
-
-      HardwareLine {
-        visible: root.memSpec.length > 0
-        text: root.memSpec
-      }
+      PanelSectionHeader { text: "Power"; visible: powerStats.visible }
 
       Grid {
+        id: powerStats
         width: parent.width
         columns: 2
         spacing: Style.spacing.sm
+        visible: visibleChildren.length > 0
 
         // the clocks, the cpu temperature, memory and vram are in the meters above; these are what they leave out
         HudStat {
@@ -343,14 +325,14 @@ BarWidget {
         }
 
         HudStat {
-          visible: root.stats.powerW !== null
-          label: "Power (est.)"
+          visible: root.stats.powerW !== null && !Battery.onBattery
+          label: "Total (est.)"
           value: Math.round(root.stats.powerW) + " W"
           note: (root.stats.powerW / 1000 * root.pricePerKwh * 100).toFixed(1) + " ct/h"
         }
 
         HudStat {
-          visible: root.stats.powerW !== null
+          visible: root.stats.powerW !== null && !Battery.onBattery
           label: "Since login"
           value: root.stats.energyKwh.toFixed(3) + " kWh"
           note: (root.stats.energyKwh * root.pricePerKwh).toFixed(2) + " \u20ac"
@@ -555,13 +537,6 @@ BarWidget {
         font.features: { "tnum": 1 }
       }
     }
-  }
-
-  component HardwareLine: Label {
-    width: parent.width
-    color: Colors.menu.text
-    caption: true
-    wrapMode: Text.WordWrap
   }
 
   component HudStat: MetricRow {

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- the lid stays logind's, as in every other session; suspend locks first -->
+<channel name="xfce4-power-manager" version="1.0">
+  <property name="xfce4-power-manager" type="empty">
+    <property name="logind-handle-lid-switch" type="bool" value="true"/>
+    <property name="lock-screen-suspend-hibernate" type="bool" value="true"/>
+  </property>
+</channel>

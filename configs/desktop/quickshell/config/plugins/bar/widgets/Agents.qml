@@ -153,12 +153,6 @@ BarWidget {
         // the bar's worst figure is the larger of these two rows
         PanelSectionHeader { text: "Limits" }
 
-        StatRow {
-          visible: !!root.usage.sub
-          label: "Plan"
-          value: root.usage.sub ? root.usage.sub + " " + (root.usage.tier || "") : ""
-        }
-
         MetricRow {
           visible: root.hasSession
           valueBeside: true
@@ -178,50 +172,15 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "Today" }
-        StatRow { label: "Tokens"; value: root.usage.t_total || "--"; note: root.usage.t_cost || "" }
-        StatRow { label: "In / out"; value: (root.usage.t_input || "--") + " / " + (root.usage.t_output || "--") }
-        StatRow { label: "Cache r/w"; value: (root.usage.t_cache_r || "--") + " / " + (root.usage.t_cache_w || "--") }
-
-        StatRow {
-          label: "Messages"
-          value: String(root.usage.t_messages === undefined ? "--" : root.usage.t_messages)
-          note: Util.count(root.usage.t_sessions || 0, "session")
-        }
-
-        StatRow {
-          visible: (root.usage.active || 0) > 0
-          label: "Active now"
-          value: String(root.usage.active)
-        }
+        PanelSectionHeader { text: "Tokens" }
+        StatRow { label: "Today"; value: root.usage.t_total || "--"; note: root.usage.t_cost || "" }
 
         // the week reads apart from today only once it holds another day
-        Column {
-          width: parent.width
+        StatRow {
           visible: root.usage.w_messages !== root.usage.t_messages
-          spacing: Style.spacing.sm
-          PanelSeparator {}
-          PanelSectionHeader { text: "Week" }
-          StatRow { label: "Tokens"; value: root.usage.w_tokens || "--"; note: root.usage.w_cost || "" }
-
-          StatRow {
-            label: "Messages"
-            value: String(root.usage.w_messages === undefined ? "--" : root.usage.w_messages)
-            note: Util.count(root.usage.w_sessions || 0, "session")
-          }
-
-          StatRow {
-            visible: String(root.usage.spark || "").length > 1
-            label: "Daily"
-            value: root.usage.spark || ""
-            note: (root.usage.streak || 0) + "d streak"
-          }
-
-          StatRow {
-            visible: !!root.usage.top_project
-            label: "Top project"
-            value: root.usage.top_project || ""
-          }
+          label: "Week"
+          value: root.usage.w_tokens || "--"
+          note: root.usage.w_cost || ""
         }
 
         Column {

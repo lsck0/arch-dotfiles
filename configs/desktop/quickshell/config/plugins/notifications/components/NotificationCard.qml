@@ -127,17 +127,16 @@ BorderSurface {
     visible: !root.isRow
     anchors.fill: parent
     z: -1
+    strokeColor: root.critical ? Colors.urgent : Colors.edge
+    bracketColor: root.critical ? Colors.urgent : Colors.accent
   }
 
-  // critical is an urgent mark on the left; a toast's sits inside its hairline, clear of the corner brackets
   Rectangle {
-    visible: root.critical
-    anchors.left: parent.left
-    anchors.leftMargin: root.edge
-    anchors.verticalCenter: parent.verticalCenter
-    width: Style.space(2)
-    height: parent.height - (root.isRow ? Style.space(8) : (root.edge + Style.fx.bracketLen + Style.spacing.xs) * 2)
-    color: Colors.urgent
+    visible: root.critical && root.isRow
+    anchors.fill: parent
+    color: "transparent"
+    border.width: Style.normalBorderWidth
+    border.color: Colors.urgent
   }
 
   MouseArea {

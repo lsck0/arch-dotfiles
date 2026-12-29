@@ -26,8 +26,7 @@ def main [] {
         return
     }
 
-    let mac = open $"/sys/class/net/($device)/address" | str trim
-    assert ($mac =~ '^[0-9a-f]{2}(:[0-9a-f]{2}){5}$') $"network-details: ($device) with address ($mac)"
+    assert ($device =~ '^[^/\s]+$') $"network-details: ($device) is no device's name"
     assert ($connectivity != "") "network-details: no connectivity state"
     let show = ^nmcli -t -e no -f GENERAL.CONNECTION,IP4.ADDRESS dev show $device | lines | split column -n 2 ":" key value
     {
@@ -36,6 +35,5 @@ def main [] {
         device: $device
         connection: ($show | where key == GENERAL.CONNECTION | get value.0? | default "")
         ip4: ($show | where key starts-with IP4.ADDRESS | get value.0? | default "")
-        mac: $mac
     } | to json -r | print
 }

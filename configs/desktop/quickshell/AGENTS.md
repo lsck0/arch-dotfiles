@@ -38,6 +38,8 @@ One look for every surface; the shared component owns it, a caller never restyle
   (the polkit prompt) rises above it; `HudFrame` corners mark only a card's outline or the cursor row, never static
   content. Text is never faded with `opacity`: dim is `Colors.textDim`. A `*Text` colour on a row the cursor or pointer
   lights goes through `Colors.textOnRow`.
+- A selection, an on row and a warning are a tinted fill in an even outline on all four sides; never a bar along one
+  edge.
 - State colours are one scale from palette.nu's `SEMANTIC_HUES`: `Colors.ok`, `warn`, `severe`, `urgent`, plus `live`
   (on air) and `capturing` (a recording), each with a `*Text` form. An armed confirm is `warn`, mute is `textDim` with
   the slashed glyph, accent marks only focus and selection, a normal reading is plain text. A value tinted warn or worse

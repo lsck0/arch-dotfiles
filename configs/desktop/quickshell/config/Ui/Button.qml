@@ -145,7 +145,6 @@ BorderSurface {
   readonly property bool _textGlow: Style.fx.glow > 0 && enabled
     && (isIcon ? (_showFocusRing || hot) : isAction && hot)
 
-  // a selected chip is marked like an on PanelRow: its fill and a bar on the left edge, no outline
   SelectedMark { visible: root.isChip && root.selected; accent: root.accent }
 
   PanelToolTip {

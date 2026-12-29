@@ -10,7 +10,6 @@ const PSU_EFFICIENCY = 0.9
 const FIRST_SAMPLE = 300ms
 # base/hardware's root unit: the cpu package's draw in whole watts, energy_uj itself stays root-only
 const CPU_WATTS = "/run/powercap/watts"
-const DMI_DEVICE = "/devices/virtual/dmi/id"
 const CPU_TEMP_DRIVERS = [k10temp coretemp zenpower]
 const CPU_TEMP_LABEL = '^(Tctl|Tdie|Package.*|CPU Temperature)$'
 const CPU_FREQ = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"
@@ -154,21 +153,9 @@ def hardware-detect []: nothing -> record {
             | each { str replace -r '_label$' '_input' } | append $"($h)/temp1_input"
     } | flatten | where { path exists } | get 0?
 
-    # udev's dmi_memory_id import (70-memory.rules) is readable without root, unlike dmidecode
-    let dmi = ^udevadm info --query=property $"--path=($DMI_DEVICE)" | complete | get stdout | lines | parse 'MEMORY_DEVICE_{slot}_{key}={value}'
-    let field = {|key| $dmi | where key == $key }
-    let populated = do $field SIZE | where ($it.value | into int) > 0 | get slot
-    let banks = do $field BANK_LOCATOR | where slot in $populated
     let hardware = {
         static: {
-            cpuName: (open /proc/cpuinfo | lines | where $it starts-with "model name" | get 0? | default ""
-                | str replace -r '^[^:]*:' '' | str trim | default -e unknown)
-            cpuCores: (^nproc | into int)
-            gpuName: ($gpu | get 5? | default unknown)
             gpuVendor: $gpu_vendor
-            memType: (do $field TYPE | where value != Unknown | get value.0? | default "")
-            memSpeedMts: (do $field CONFIGURED_SPEED_MTS | where ($it.value | into int) > 0 | get value.0? | default 0 | into int)
-            memChannels: (if ($banks | length) == ($populated | length) { $banks | get value | uniq | length } else { $populated | length })
         }
         gpu_card: $gpu_card
         gpu_power: (if $amdgpu_hwmon == null { null } else {
@@ -178,10 +165,9 @@ def hardware-detect []: nothing -> record {
         gpu_temp: $gpu_temp
         mem_total_kb: (meminfo-kib MemTotal)
     }
-    assert ($hardware.static.cpuCores > 0) $"hardware-detect: ($hardware.static.cpuCores) cores"
+    assert ($cpu_temp == null or ($cpu_temp | str starts-with "/sys/")) $"hardware-detect: ($cpu_temp) is no sensor"
     assert ($hardware.mem_total_kb > 0) "hardware-detect: no memory, every share would divide by 0"
-    let channels = $hardware.static.memChannels
-    assert ($channels <= ($populated | length)) $"hardware-detect: ($channels) channels on ($populated | length) modules"
+    assert ($gpu_vendor in [intel amd nvidia unknown]) $"hardware-detect: vendor ($gpu_vendor)"
     $hardware
 }
 

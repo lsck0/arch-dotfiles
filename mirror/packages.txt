@@ -485,6 +485,7 @@ netexec
 nethack
 netkit-bsd-finger
 netscanner
+network-manager-applet
 networkmanager
 nftables
 nikto
@@ -1016,7 +1017,13 @@ xdg-terminal-exec
 xdg-user-dirs
 xdg-user-dirs-gtk
 xdg-utils
+xfce4-appfinder
+xfce4-notifyd
 xfce4-panel
+xfce4-power-manager
+xfce4-pulseaudio-plugin
+xfce4-screensaver
+xfce4-screenshooter
 xfce4-session
 xfce4-settings
 xfwm4

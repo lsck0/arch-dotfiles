@@ -232,6 +232,7 @@ unset.
 | `base/tlp.charge_start` | `int` | `95` | Battery charge level below which charging starts (laptops whose firmware supports thresholds) |
 | `base/tlp.charge_stop` | `int` | `100` | Battery charge level at which charging stops; 80 spares an always-plugged battery |
 | `base/tlp.battery_max_perf_percent` | `int` | `90` | CPU performance cap on battery, percent of the maximum (laptops) |
+| `base/tlp.battery_energy_perf_policy` | `string` | `"balance_power"` | CPU energy/performance policy on battery (laptops): how eagerly it raises its clock, up to the battery CPU cap |
 | `base/tlp.platform_profile_ac` | `string` | `"balanced"` | Firmware platform profile on AC (laptops that have one) |
 | `base/tlp.platform_profile_battery` | `string` | `"low-power"` | Firmware platform profile on battery (laptops that have one) |
 | `base/tlp.energy_perf_policy` | `string` | `"performance"` | CPU energy/performance policy of a machine without a battery |

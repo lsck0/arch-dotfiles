@@ -28,7 +28,6 @@ BarWidget {
   readonly property string units: report && report.units ? report.units.temp : "\u00b0C"
   readonly property string windUnits: report && report.units ? report.units.wind : "km/h"
   readonly property string precipUnits: report && report.units && report.units.precip ? report.units.precip : "mm"
-  readonly property string pressureUnits: report && report.units && report.units.pressure ? report.units.pressure : "hPa"
 
   readonly property var wmo: [
     [0, 0, "\u{f0599}", "\u{f0594}", "clear"],
@@ -105,7 +104,6 @@ BarWidget {
   property real alertsNowMs: 0
   readonly property int alertsTickMs: 60 * 1000
   readonly property var alerts: alertsFetched.filter(a => a.expiresAtMs === null || a.expiresAtMs > alertsNowMs)
-  property int countryOthers: 0
 
   readonly property var topAlert: alerts.length > 0 ? alerts[0] : null
   readonly property bool alertProminent: topAlert !== null && Number(topAlert.level) >= 3
@@ -212,7 +210,6 @@ BarWidget {
       root.alertsFetched = (d.alerts || []).map(a => Object.assign({}, a, {
         startsAtMs: atMs(a.startsAt), expiresAtMs: atMs(a.endsAt)
       }))
-      root.countryOthers = d.countryOthers || 0
     }
   }
 
@@ -380,11 +377,8 @@ BarWidget {
             width: content.width
             height: alertRow.implicitHeight + Style.spacing.xs * 2
             color: Util.alpha(root.alertColor(alertItem.modelData.level), Style.tintFillAlpha)
-            Rectangle {
-              width: Style.space(3)
-              height: parent.height
-              color: root.alertColor(alertItem.modelData.level)
-            }
+            border.width: Style.normalBorderWidth
+            border.color: root.alertColor(alertItem.modelData.level)
 
             Column {
               id: alertRow
@@ -443,13 +437,6 @@ BarWidget {
           }
         }
 
-        Label {
-          width: parent.width
-          visible: root.countryOthers > 0
-          text: Util.count(root.countryOthers, "more warning") + " elsewhere in your country"
-          dim: true
-          caption: true
-        }
       }
 
       PanelSeparator { visible: root.alerts.length > 0 }
@@ -519,7 +506,6 @@ BarWidget {
         }
 
         StatCell { glyph: "\u{f058e}"; label: "Humidity"; value: root.current ? root.n0(root.current.humidity) + "%" : "--" }
-        StatCell { glyph: "\u{f0590}"; label: "Cloud"; value: root.current ? root.n0(root.current.cloud) + "%" : "--" }
 
         StatCell {
           glyph: "\u{f0390}"; glyphRotation: root.current ? Number(root.current.windDir) + 180 : 0
@@ -530,11 +516,6 @@ BarWidget {
         }
 
         StatCell { glyph: "\u{f059d}"; label: "Gusts"; value: root.current ? root.n0(root.current.gust) + " " + root.windUnits : "--" }
-
-        StatCell {
-          glyph: "\u{f029a}"; label: "Pressure"
-          value: root.current ? root.n0(root.current.pressure) + " " + root.pressureUnits : "--"
-        }
 
         StatCell {
           visible: root.current !== null && Number(root.current.uv) >= 0.5

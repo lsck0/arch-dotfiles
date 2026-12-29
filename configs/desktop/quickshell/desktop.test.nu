@@ -547,7 +547,7 @@ def query [url: string]: nothing -> record {
 def reply [alerts: list]: nothing -> record {
     let endless = $alerts | where { "endsAt" not-in $in }
     assert ($endless | is-empty) $"reply: weather.nu always gives an endsAt, null included: ($endless | to nuon)"
-    {ok: true, supported: true, alerts: $alerts, countryOthers: 0}
+    {ok: true, supported: true, alerts: $alerts}
 }
 
 # alerts in unix seconds, caches keyed by place, the base map aligned with the radar, two offline cache hits

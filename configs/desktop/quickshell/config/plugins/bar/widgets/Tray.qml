@@ -275,7 +275,7 @@ BarWidget {
     owner: root
     bar: root.bar
     open: root.managePopupOpen
-    contentWidth: managePopup.fittedContentWidth(Style.space(300))
+    contentWidth: managePopup.fittedContentWidth(Style.panelWidth.normal)
     contentHeight: managePopup.fittedContentHeight(manageColumn.implicitHeight)
 
     Column {

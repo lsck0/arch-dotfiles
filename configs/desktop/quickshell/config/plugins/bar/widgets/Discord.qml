@@ -78,8 +78,6 @@ BarWidget {
     staleTimer.start()
   }
 
-  readonly property int speakingCount: participants.filter(p => p.speaking).length
-
   function apply(text) {
     console.assert(typeof text === "string", "apply: takes the state file's text, not", text)
     var d = Util.parseObject(text)
@@ -244,48 +242,11 @@ BarWidget {
       width: parent.width
       spacing: Style.spacing.sm
 
-      Item {
+      Label {
         width: parent.width
-        implicitHeight: Math.max(voiceHero.implicitHeight, voiceMeta.implicitHeight)
-        height: implicitHeight
-
-        Hero {
-          id: voiceHero
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          value: String(root.participants.length)
-          unit: "in call"
-        }
-
-        Column {
-          id: voiceMeta
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width * 0.56
-          spacing: Style.spacing.xxs
-
-          Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignRight
-            text: root.guildName
-              ? root.guildName + " :: " + root.channelName
-              : (root.channelName || "Voice call")
-            color: Colors.menu.text
-            caption: true
-            elide: Text.ElideRight
-          }
-
-          Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignRight
-            visible: root.speakingCount > 0
-            text: root.speakingCount + " speaking"
-            color: Colors.textFor(Colors.ok)
-            caption: true
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: Style.labelTracking
-          }
-        }
+        text: root.guildName ? root.guildName + " :: " + root.channelName : (root.channelName || "Voice call")
+        color: Colors.menu.text
+        elide: Text.ElideRight
       }
 
       PanelSeparator { visible: root.controllable }

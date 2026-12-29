@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=X-XFCE-Helper
+Name=Dolphin
+Icon=org.kde.dolphin
+StartupNotify=true
+X-XFCE-Binaries=dolphin;
+X-XFCE-Category=FileManager
+X-XFCE-Commands=%B;
+X-XFCE-CommandsWithParameter=%B "%s";

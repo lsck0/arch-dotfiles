@@ -11,7 +11,7 @@ BarWidget {
   readonly property var sessionEmpty: ({
     streaming: false, streamReconnecting: false, recording: false, recordPaused: false, streamSeconds: 0,
     recordSeconds: 0, streamBytes: 0, recordBytes: 0, congestion: 0, droppedFrames: 0, dropPct: 0, fps: 0, cpu: 0,
-    memMb: 0, freeDiskMb: 0, frameTimeMs: 0, renderSkipped: 0, renderTotal: 0, encoderSkipped: 0, encoderTotal: 0,
+    freeDiskMb: 0, renderSkipped: 0, renderTotal: 0, encoderSkipped: 0, encoderTotal: 0,
     scene: "", scenes: []
   })
   property var session: sessionEmpty
@@ -21,7 +21,6 @@ BarWidget {
   readonly property real diskSecondsLeft: recordKbps > 0 ? (session.freeDiskMb * 1024 * 8) / recordKbps : 0
   readonly property bool active: session.streaming || session.recording
   property var bitrateHist: []
-  property var dropHist: []
   readonly property color stateColor: degraded || faulted ? Colors.warn
     : session.streaming ? Colors.live : session.recording ? Colors.capturing : Colors.muted
   // stateColor is a stroke colour at 3:1; labels take its text form
@@ -103,7 +102,6 @@ BarWidget {
     if (!next.recording) recordKbps = 0
     else if (!next.recordPaused) recordKbps = rate("recordBytes", recordKbps)
     bitrateHist = Util.historyPush(bitrateHist, next.streaming ? bitrateKbps : recordKbps)
-    dropHist = Util.historyPush(dropHist, next.dropPct)
   }
 
   // OBS volume is an amplitude multiplier, so its dB is 20 log10, not the 60 log10 of a pipewire cubic volume
@@ -236,11 +234,11 @@ BarWidget {
       Sparkline {
         width: parent.width
         height: Style.space(34)
-        visible: root.connected && root.bitrateHist.length > 1
+        visible: root.active && root.bitrateHist.length > 1
         values: root.bitrateHist
         minValue: 0
         maxValue: 0
-        color: root.active ? root.stateColor : Colors.accent
+        color: root.stateColor
       }
 
       Rectangle {
@@ -374,22 +372,9 @@ BarWidget {
         }
 
         PanelSeparator {}
-        PanelSectionHeader { text: "Status" }
+        PanelSectionHeader { text: "Health" }
         StatRow { visible: root.active; label: "Output FPS"; value: root.session.fps.toFixed(1) }
-        StatRow { label: "Frame render"; value: root.session.frameTimeMs.toFixed(2) + " ms" }
         StatRow { label: "OBS CPU"; value: root.session.cpu.toFixed(1) + "%" }
-        StatRow { label: "OBS memory"; value: root.mibText(root.session.memMb) }
-
-        PanelSeparator { visible: root.session.streaming }
-        PanelSectionHeader { visible: root.session.streaming; text: "Stream" }
-        StatRow { visible: root.session.streaming; label: "Sent"; value: Util.bytes(root.session.streamBytes) }
-
-        StatRow {
-          visible: root.session.streaming
-          label: "Dropped frames"
-          value: root.session.droppedFrames + " (" + root.session.dropPct.toFixed(2) + "%)"
-          valueColor: root.session.dropPct >= root.dropPctWarn ? Colors.warnText : Colors.menu.text
-        }
 
         StatRow {
           visible: root.session.streaming
@@ -398,44 +383,39 @@ BarWidget {
           valueColor: root.session.congestion >= root.congestionWarn ? Colors.warnText : Colors.menu.text
         }
 
-        Sparkline {
-          width: parent.width
-          height: Style.space(28)
-          visible: root.session.streaming && root.dropHist.length > 1
-          values: root.dropHist
-          minValue: 0
-          maxValue: 0
-          color: Colors.warn
+        StatRow {
+          visible: root.session.streaming && root.session.droppedFrames > 0
+          label: "Dropped frames"
+          value: root.session.droppedFrames + " (" + root.session.dropPct.toFixed(2) + "%)"
+          valueColor: root.session.dropPct >= root.dropPctWarn ? Colors.warnText : Colors.menu.text
+        }
+
+        StatRow {
+          visible: root.session.renderSkipped > 0
+          label: "Skipped rendering"
+          value: root.session.renderSkipped + "/" + root.session.renderTotal
+          valueColor: root.skippedColor(root.session.renderSkipped, root.session.renderTotal)
+        }
+
+        StatRow {
+          visible: root.session.encoderSkipped > 0
+          label: "Skipped encoding"
+          value: root.session.encoderSkipped + "/" + root.session.encoderTotal
+          valueColor: root.skippedColor(root.session.encoderSkipped, root.session.encoderTotal)
         }
 
         PanelSeparator {}
         PanelSectionHeader { text: "Recording" }
         StatRow { visible: root.session.streaming && root.session.recording; label: "Elapsed"; value: root.clock(root.session.recordSeconds) }
         StatRow { visible: root.session.streaming && root.session.recording; label: "Bitrate"; value: Math.round(root.recordKbps) + " kbps" }
-        StatRow { visible: root.session.recording; label: "Written"; value: Util.bytes(root.session.recordBytes) }
         StatRow { label: "Disk free"; value: root.mibText(root.session.freeDiskMb) }
 
         StatRow {
           visible: root.session.recording && root.diskSecondsLeft > 0
-          label: "Disk headroom"
-          value: root.clock(root.diskSecondsLeft) + " at this rate"
+          label: "Time left on disk"
+          value: Util.span(root.diskSecondsLeft / 60)
           valueColor: root.diskSecondsLeft < root.diskSecondsUrgent ? Colors.urgentText
             : root.diskSecondsLeft < root.diskSecondsWarn ? Colors.warnText : Colors.menu.text
-        }
-
-        PanelSeparator {}
-        PanelSectionHeader { text: "Skipped frames" }
-
-        StatRow {
-          label: "Rendering"
-          value: root.session.renderSkipped + "/" + root.session.renderTotal
-          valueColor: root.skippedColor(root.session.renderSkipped, root.session.renderTotal)
-        }
-
-        StatRow {
-          label: "Encoding"
-          value: root.session.encoderSkipped + "/" + root.session.encoderTotal
-          valueColor: root.skippedColor(root.session.encoderSkipped, root.session.encoderTotal)
         }
       }
     }

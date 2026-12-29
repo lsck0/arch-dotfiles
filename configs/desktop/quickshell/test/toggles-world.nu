@@ -107,12 +107,12 @@ PKEXEC_UID=$(/usr/bin/id -u) exec /usr/bin/nu --no-config-file "$HELPER" "$@"'
     tlp: '
 case $1 in
   performance) c=0 ;; balanced) c=1 ;; power-saver) c=2 ;;
-  start) rm -f /run/tlp/manual_mode; exit 0 ;;
+  start) c=1 ;;
   fullcharge) echo 100 > /sys/class/power_supply/BAT0/charge_control_end_threshold; exit 0 ;;
   setcharge) echo 80 > /sys/class/power_supply/BAT0/charge_control_end_threshold; exit 0 ;;
   *) exit 64 ;;
 esac
-mkdir -p /run/tlp; echo $c > /run/tlp/manual_mode'
+mkdir -p /run/tlp; echo "$c 1" > /run/tlp/last_pwr'
     wg: ''
     wg-quick: '
 case $1 in up) mkdir -p /sys/class/net/$2 ;; down) rmdir /sys/class/net/$2 ;; esac'
@@ -608,8 +608,7 @@ def powermode-cases [w: path]: nothing -> nothing {
     # the bar's selector names auto as a value of its own, never empty
     assert equal (toggle $w powermode set performance).exit_code 0 "powermode-cases: powermode set performance"
     expect $w "performance" ((toggle $w powermode get).stdout | str trim) performance
-    # tlp restarted (its service, a resume): its record is gone and so is the forced mode
-    rm ($w | path join run tlp manual_mode)
+    "1 1\n" | save --force ($w | path join run tlp last_pwr)
     expect $w "tlp restart is auto" (rec $w powermode).state auto
     assert equal (toggle $w powermode set power-saver).exit_code 0 "powermode-cases: powermode set power-saver"
     expect $w "power-saver" (rec $w powermode).state power-saver
@@ -629,7 +628,7 @@ def powermode-cases [w: path]: nothing -> nothing {
     heal $w hyprctl
     let logged = "power saver off: hyprland reload failed: hyprctl reload: no hyprland"
     expect $w "auto: failed reload logged" [$r.exit_code ($r.stderr | str contains $logged)] [0 true]
-    expect $w "auto clears tlp's record" [($w | path join run tlp manual_mode | path exists) (rec $w powermode).state] [false auto]
+    expect $w "auto drops the forced mode" [(runtime $w | path join toggles powermode | path exists) (rec $w powermode).state] [false auto]
     expect $w "auto: saver off" (open --raw (runtime $w | path join toggles powersaver) | str trim) off
     assert equal (toggle $w powermode set balanced).exit_code 0 "powermode-cases: powermode set balanced"
     reboot $w

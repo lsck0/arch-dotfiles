@@ -5,6 +5,7 @@ use ../fprintd/mod.nu [validity-sensor-ids]
 export const meta = {packages: {native: [tlp]}, volatile: true, native_only: [system]}
 
 const PLATFORM_PROFILES = [performance balanced low-power]
+const ENERGY_PERF_POLICIES = [performance balance_performance default balance_power power]
 
 export const options = {
     charge_start: {
@@ -29,6 +30,13 @@ export const options = {
         min: 10
         max: 100
     }
+    battery_energy_perf_policy: {
+        type: string
+        default: balance_power
+        choices: $ENERGY_PERF_POLICIES
+        doc: "CPU energy/performance policy on battery (laptops): how eagerly it raises its clock, up to the battery CPU cap"
+        label: "Battery CPU energy policy"
+    }
     platform_profile_ac: {
         type: string
         default: balanced
@@ -46,7 +54,7 @@ export const options = {
     energy_perf_policy: {
         type: string
         default: performance
-        choices: [performance balance_performance default balance_power power]
+        choices: $ENERGY_PERF_POLICIES
         doc: "CPU energy/performance policy of a machine without a battery"
         label: "CPU energy policy (no battery)"
     }
@@ -88,7 +96,7 @@ export def system [cfg: record] {
         let values = {
             START: $cfg.charge_start, STOP: $cfg.charge_stop, USB_DENYLIST: (validity-sensor-ids | str join ' ')
             MAX_PERF_ON_BAT: $cfg.battery_max_perf_percent, PROFILE_ON_AC: $cfg.platform_profile_ac
-            PROFILE_ON_BAT: $cfg.platform_profile_battery
+            PROFILE_ON_BAT: $cfg.platform_profile_battery, ENERGY_PERF_POLICY_ON_BAT: $cfg.battery_energy_perf_policy
         }
 
         file-render config/bat.tlp.conf /etc/tlp.conf $values --then $restart

@@ -11,28 +11,27 @@ use ../../configs/desktop/hyprland/scripts/reload.nu [hyprland-reload]
 const MODES = {auto: Auto, balanced: Balanced, performance: Performance, power-saver: "Power saver"}
 const REPO = path self ../..
 const GLASS = path self toggle-glass.nu
-# tlp's own record of a forced profile (tlp-func-base's MANUALMODEFILE): gone after any tlp start, a restart included
-const TLP_MANUAL = "/run/tlp/manual_mode"
+# "<profile> <power source>"; tlp 1.11 no longer records a forced mode
+const TLP_PROFILE = "/run/tlp/last_pwr"
 const TLP_PROFILES = {"0": performance, "1": balanced, "2": power-saver}
 # the root helper's word for auto: tlp start drops the forced profile
 const TLP_AUTO = "start"
 const UNSET = "off"
 const SAVER_VALUES = [on off]
 
-# tlp's mode; its record unreadable (a root umask), the last one forced here
+# The mode forced here while tlp still runs its profile, or its record is unreadable; else auto.
 def current []: nothing -> string {
     let forced = $MODES | columns | where $it != auto | sort
     assert (($TLP_PROFILES | values | sort) == $forced) $"current: tlp's profiles are not the forced modes: ($forced | str join ', ')"
     assert ($TLP_PROFILES | columns | all { $in =~ '^\d$' }) "current: tlp records a digit"
-    assert ($TLP_MANUAL | str starts-with "/run/") $"current: ($TLP_MANUAL) would outlive the boot that forced it"
+    assert ($TLP_PROFILE | str starts-with "/run/") $"current: ($TLP_PROFILE) would outlive the boot it describes"
     assert ($UNSET not-in $MODES) $"current: a mode never forced reads as ($UNSET), which is one"
-    if not ($TLP_MANUAL | path exists) { return "auto" }
-    let code = try { open --raw $TLP_MANUAL | str trim } catch { "" }
-    if $code in $TLP_PROFILES { return ($TLP_PROFILES | get $code) }
 
     let stored = state-get powermode --volatile
     assert ($stored != auto) "current: auto is stored by clearing the mode"
-    if $stored in $MODES { $stored } else { "auto" }
+    if $stored not-in $MODES { return "auto" }
+    let code = try { open --raw $TLP_PROFILE | split row " " | first | str trim } catch { return $stored }
+    if ($TLP_PROFILES | get --optional $code) == $stored { $stored } else { "auto" }
 }
 
 def on-battery []: nothing -> bool {
@@ -54,6 +53,7 @@ def saver []: nothing -> bool {
 # Reloads ghostty, hyprland (with the monitor layout and the shader) and the bar, only when the saver state flips.
 def saver-sync []: nothing -> nothing {
     assert ($GLASS | path exists) $"saver-sync: ($GLASS) moved, the terminals would keep their glass"
+    if (current) == auto { state-clear powermode --volatile }
     let saver = if (saver) { "on" } else { "off" }
 
     let stored = state-get powersaver --volatile

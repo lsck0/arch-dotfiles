@@ -82,7 +82,7 @@ BarWidget {
     console.assert(volume.mountpoint !== undefined, "volumeUsage: drives.nu left the mountpoint out", volume.name)
     if (volume.mountpoint === "" || !volume.fsSizeBytes) return Util.bytes(volume.sizeBytes)
     console.assert(volume.fsSizeBytes > 0, "volumeUsage: a filesystem of no size", volume.name)
-    return Util.bytesOf(volume.usedBytes, volume.fsSizeBytes) + " :: " + Math.round(volume.usedBytes / volume.fsSizeBytes * 100) + "%"
+    return Util.bytesOf(volume.usedBytes, volume.fsSizeBytes)
   }
 
   function volumeNote(volume) {
@@ -156,7 +156,7 @@ BarWidget {
     Column {
       id: content
       width: parent.width
-      spacing: Style.spacing.xs
+      spacing: Style.spacing.sm
 
       Repeater {
         model: root.drives
@@ -165,7 +165,7 @@ BarWidget {
           required property var modelData
           required property int index
           width: content.width
-          spacing: Style.spacing.xs
+          spacing: Style.spacing.sm
 
           PanelSeparator { visible: drive.index > 0 }
           PanelSectionHeader {
@@ -193,18 +193,20 @@ BarWidget {
                 value: root.volumeUsage(volume.modelData)
                 note: root.volumeNote(volume.modelData)
               }
-              StatRow {
-                visible: volume.mounted
-                label: "Open"
-                value: volume.modelData.mountpoint
-                valueElide: Text.ElideLeft
-                clickable: true
-                onActivated: root.openInFileManager(volume.modelData.mountpoint)
-              }
-              DriveButton {
+              Row {
                 visible: !volume.modelData.locked
-                text: volume.busy ? (volume.mounted ? "Unmounting" : "Mounting") : (volume.mounted ? "Unmount" : "Mount")
-                onClicked: root.act(volume.mounted ? "unmount" : "mount", volume.modelData.path)
+                spacing: Style.spacing.xs
+
+                DriveButton {
+                  visible: volume.mounted
+                  text: "Open"
+                  tooltipText: volume.modelData.mountpoint
+                  onClicked: root.openInFileManager(volume.modelData.mountpoint)
+                }
+                DriveButton {
+                  text: volume.busy ? (volume.mounted ? "Unmounting" : "Mounting") : (volume.mounted ? "Unmount" : "Mount")
+                  onClicked: root.act(volume.mounted ? "unmount" : "mount", volume.modelData.path)
+                }
               }
               DriveButton {
                 visible: volume.modelData.locked && root.unlockDevice !== volume.modelData.path
