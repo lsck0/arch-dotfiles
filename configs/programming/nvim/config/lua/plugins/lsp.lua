@@ -220,8 +220,14 @@ return {
             -- one position encoding for every server: rust-analyzer, ocamllsp and ruff pick utf-8 from the offered
             -- list while clangd, pyright and ts_ls speak utf-16, and mixed clients on one buffer guess positions
             vim.lsp.config("*", { capabilities = { general = { positionEncodings = { "utf-16" } } } })
-            -- an unreal engine's own clang++, so its system includes are extracted
-            local query_drivers = {}
+            -- cross compilers and an unreal engine's own clang++, so their system includes are extracted; clangd runs
+            -- what matches, so only dirs no project writes to
+            local platformio = vim.env.PLATFORMIO_CORE_DIR or vim.fn.expand("~/.local/share/platformio")
+            local query_drivers = {
+                "/usr/bin/arm-none-eabi-*",
+                "/usr/bin/avr-*",
+                platformio .. "/packages/toolchain-*/bin/*",
+            }
             for _, dir in ipairs(require("local_plugins.unreal").engine_dirs()) do
                 query_drivers[#query_drivers + 1] = dir .. "/**/bin/clang++"
             end

@@ -16,7 +16,7 @@ export const meta = {
             # dictate types with wtype; whisper-cpp and its model come from programming/nvim, which applies after desktop
             wtype
         ]
-        flatpak: {org.remmina.Remmina: b2a4f56c9b3ee7020266692e4fee0cf600ce5bc6c66acb65307a5c3033f7efc2} # built 2026-11-21
+        flatpak: {org.remmina.Remmina: 91ea8a9f26fe8965749e2a38018ac037fed0af01aa4a392f90fa02f4af767f8c} # built 2026-12-23
     }
 }
 

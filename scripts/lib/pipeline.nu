@@ -8,7 +8,10 @@ use profile.nu [profile-load]
 use options.nu [options-resolve]
 use modules.nu [modules-discover modules-graph modules-eval modules-packages-each modules-root-run imports-walk imports-map EVAL_LIB]
 use module.nu [agents-installed]
-use converge.nu [state-read state-path observe-outputs decls-check plan-module json-claims apply-module state-write mode-normal unit-state-holds]
+use converge.nu [
+    state-read state-path observe-outputs decls-check plan-module json-claims apply-module state-write state-write-ahead
+    mode-normal unit-state-holds
+]
 use secrets.nu [secret-is-plaintext OWNER_WITNESS]
 use cause.nu [failure-line cause-from-error cause-from-output cause-text]
 use usage.nu [counted]
@@ -143,6 +146,13 @@ export def --env pipeline-load [repo: path, layer: string, --progress, --only: l
 
     if ($resolved.errors | is-not-empty) {
         error make {msg: $"options:\n($resolved.errors | str join "\n")"}
+    }
+
+    # the user layer reads every options file, so its load says it for both; a command that loads again says it once
+    if $layer == "user" {
+        let said = $env.DOT_NOTES_SAID? | default []
+        $resolved.notes | where $it not-in $said | each { log-warn $in } | ignore
+        $env.DOT_NOTES_SAID = $said ++ $resolved.notes | uniq
     }
 
     let values = $resolved.rows | each {|r| [$r.id $r] } | into record
@@ -537,8 +547,11 @@ export def claims-others [verb: string, planned: list<record>, except: list<stri
 }
 
 # prev: each module's recorded outputs by id; recorded: recorded-hashes; known: what pipeline-plan already observed of the
-# previous outputs; claims: those of modules planned before, so a replan forgets what they now declare.
-const EVAL_DEFAULTS = {verb: "", args: [], prev: {}, force: false, recorded: {}, known: {paths: {}, units: {}}, claims: []}
+# previous outputs; claims: those of modules planned before, so a replan forgets what they now declare; settled: the
+# recorded outputs of the unchanged modules planned beside these, {id decls}.
+const EVAL_DEFAULTS = {
+    verb: "", args: [], prev: {}, force: false, recorded: {}, known: {paths: {}, units: {}}, claims: [], settled: []
+}
 
 # the user layer's two verbs that own files side by side; apply is none, it repeats theirs
 const VERB_SIBLINGS = {link: theme, theme: link}
@@ -551,6 +564,32 @@ def sibling-targets [verb: string]: nothing -> list<string> {
     let targets = module-records --verb $sibling | each { $in.record.outputs? | default [] | get --optional target | default [] } | flatten | uniq
     assert ("" not-in $targets) $"sibling-targets: a ($sibling) record holds an output without a target"
     $targets
+}
+
+# Why each evaluated module sharing a file, link or unit with another cannot be planned, id -> reason: each would write
+# its own version over the other's on every apply. declared, settled: {id decls}; a unit both want in one state is shared.
+export def target-clashes [declared: list<record>, settled: list<record>]: nothing -> record {
+    let evaluated = $declared | each { $in.id }
+    assert ($settled | all { $in.id not-in $evaluated }) "target-clashes: a module both evaluated and settled clashes with itself"
+    let rows = $declared ++ $settled | each {|m|
+        $m.decls | where kind in [file link unit] | each {|d| {id: $m.id, target: $d.target, state: $d.state?} } | uniq
+    } | flatten
+
+    let shared = $rows | get --optional target | default [] | uniq --repeated
+    if ($shared | is-empty) { return {} }
+    let clashes = $rows | where target in $shared | group-by target | items {|target, by|
+        let ids = $by.id | uniq
+        # null is a file's or link's state: two of them always clash
+        if ($ids | length) > 1 and (null in $by.state or ($by.state | uniq | length) > 1) { {target: $target, ids: $ids} }
+    } | compact
+
+    $evaluated | each {|id|
+        let mine = $clashes | where {|c| $id in $c.ids }
+        if ($mine | is-not-empty) {
+            let named = $mine | each {|c| $"($c.target) \(($c.ids | str join ' and ')\)" } | str join ", "
+            [$id $"declared by two modules, each apply would undo the other's: ($named); drop it from one"]
+        }
+    } | compact | into record
 }
 
 # Evaluates options.verb for mods and plans each; options lies over EVAL_DEFAULTS.
@@ -593,6 +632,7 @@ export def eval-plan [ctx: record, mods: table, options: record]: nothing -> tab
             $o.keys? | default [] | any {|k| $k.path not-in ($c.keys | where target == $o.target | get path) }
         }
     }
+    let clashes = target-clashes $declared $options.settled
     let others = if ($orphaned | is-empty) and not $dropping { {targets: [], keys: []} } else { claims-others $verb $options.claims $declared.id }
     let sibling_targets = if ($orphaned | is-empty) { [] } else { sibling-targets $verb }
     let all_targets = ($own | get --optional targets | default [] | flatten) ++ ($others.targets ++ $sibling_targets | where $it in $orphaned) | uniq
@@ -603,6 +643,8 @@ export def eval-plan [ctx: record, mods: table, options: record]: nothing -> tab
 
     $evaluated | each {|r|
         if not $r.ok { return {id: $r.id, actions: [], error: $r.error, claims: null} }
+        let clash = $clashes | get --optional $r.id
+        if $clash != null { return {id: $r.id, actions: [], error: $clash, claims: ($own_by | get $r.id)} }
         try {
             let actions = plan-module $r.id $r.decls {
                 prev: ($prev | get $r.id), seen: $seen, recorded: $options.recorded, repo: $ctx.repo, force: $options.force
@@ -787,7 +829,10 @@ export def pipeline-plan [
     let prev = $natives | each {|n| [$n.id $n.prev.outputs] } | into record
     # nothing writes a record until the apply: one read serves every plan here
     let recorded = recorded-hashes
-    let planned = eval-plan $ctx $to_eval {verb: $verb, args: $args, prev: $prev, force: $force, recorded: $recorded, known: $before}
+    let settled = $natives | where id in $fresh | each {|n| {id: $n.id, decls: $n.prev.outputs} }
+    let planned = eval-plan $ctx $to_eval {
+        verb: $verb, args: $args, prev: $prev, force: $force, recorded: $recorded, known: $before, settled: $settled
+    }
     assert (($planned | length) == ($to_eval | length)) $"pipeline-plan: ($planned | length) plans for ($to_eval | length) modules"
     let gated = $to_eval | where id not-in $retired.id
 
@@ -877,6 +922,7 @@ def native-run [ctx: record, m: record, verb: string, args: list, claims: list<r
 
     loop {
         let current = $actions
+        state-write-ahead $m.id $verb $current $prev
         let done = with-env (platform-env $ctx.platform) { apply-module $current $m.dir $ctx.layer }
 
         $outcomes = $outcomes ++ $done

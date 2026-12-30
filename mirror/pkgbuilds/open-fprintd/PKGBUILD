@@ -1,0 +1,49 @@
+# Maintainer: Luca Sandrock <luca.sandrock@proton.me>
+# Reason for custom package: releasing the reader while its driver is gone throws. A sleep ends a running scan with the
+# driver restarted, so the lock screen's release after it failed with a traceback instead of an answer
+# Based on the AUR recipe by:
+# Maintainer: marcool04
+# Contributor: j.r <j.r@jugendhacker.de>
+# Contributor: Matthew Murray <matt@mattmurr.xyz>
+
+pkgname=open-fprintd
+pkgver=0.7
+pkgrel=3
+pkgdesc="Fprintd replacement which allows you to have your own backend as a standalone service"
+arch=(any)
+url="https://github.com/uunicorn/open-fprintd"
+license=(GPL-2.0-only)
+depends=(
+    dbus-python
+    fprintd-clients
+    gobject-introspection-runtime
+    python
+    python-gobject
+)
+makedepends=(python-setuptools)
+source=(
+    "$pkgname-$pkgver.tar.gz::$url/archive/$pkgver.tar.gz"
+    0001-release-a-claim-while-the-driver-is-gone.patch
+)
+sha256sums=(
+    # 0.7, 2026-12-30
+    becbd941c0463a6af8fcc10f85ecc28a2d04b36f912333dbb53a3db7ac5222b9
+    # written against 0.7, 2026-12-30
+    8990191b4fa16147ebc0ddcd297d33ab2ba5414055decbb05fe4b3f8579c2626
+)
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    patch -Np1 < "$srcdir/0001-release-a-claim-while-the-driver-is-gone.patch"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    python setup.py build
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    python setup.py install --prefix=/usr --root="$pkgdir" --skip-build
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" debian/open-fprintd{,-resume,-suspend}.service
+}

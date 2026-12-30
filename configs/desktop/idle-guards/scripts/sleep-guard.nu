@@ -2,13 +2,17 @@
 # a sleep inhibitor while media plays, a microphone records or an ssh login session is open; dim and lock still happen
 
 use std/assert
+use inhibitor.nu [LOCK_SETTLE locks-hold]
 
-# logind signals no session going to closing (its login gone, a process left behind), so an open one is re-read
-const SSH_RECHECK = 60sec
+# a held lock is looked at this often, a refused or dead one taken again; and logind signals no session going to closing
+# (its login gone, a process left behind), so an open one is re-read
+const RECHECK = 60sec
 # a session coming or going, and gdbus's line once it listens, which starts the first check
 const SESSION_EVENT = 'SessionNew|SessionRemoved|is owned by'
 const ENDED = "ended"
 const TIMEOUT = "timeout"
+# a lock's messages are tagged with its job, and jobs count from 1
+const EVENT_TAG = 0
 # a source's own events: a stream starting or stopping moves its state
 const SOURCE_EVENT = "on source #"
 # a microphone, real or a filter's virtual one; a sink's monitor is an Audio/Sink
@@ -33,38 +37,31 @@ export def mic-recording []: list<record> -> bool {
     }
 }
 
-# Holds the inhibitor while `wanted` says so, asked on each `events` line and, only while held, every `recheck`.
-def guard [who: string, why: string, events: closure, wanted: closure, --recheck: duration] {
+# Holds the inhibitor while `wanted` says so, asked on each `events` line and, only while wanted, every `recheck`.
+export def guard [who: string, why: string, events: closure, wanted: closure, --recheck: duration = $RECHECK] {
     assert ($who =~ '^\S+$') $"sleep-guard: ($who) is no name for systemd-inhibit's list"
     assert ($why | is-not-empty) $"sleep-guard: ($who) gives no reason for holding sleep"
-    assert ($recheck == null or $recheck > 0sec) $"sleep-guard: ($who) would re-read without a pause: ($recheck)"
+    assert ($recheck > $LOCK_SETTLE) $"sleep-guard: a refused lock would be logged at every look: ($recheck)"
     assert ($TIMEOUT != $ENDED) "sleep-guard: a recheck would read as the end of the events"
 
     job spawn {
-        do $events | each { job send 0 } | ignore
-        $ENDED | job send 0
+        do $events | each { job send 0 --tag $EVENT_TAG } | ignore
+        $ENDED | job send 0 --tag $EVENT_TAG
     }
 
-    mut holder: any = null
+    mut locks = {}
 
     loop {
-        let message = if $holder == null or $recheck == null { job recv } else { try { job recv --timeout $recheck } catch { $TIMEOUT } }
+        # tagged, as a lock's end is a message too
+        let message = if $locks == {} { job recv --tag $EVENT_TAG } else {
+            try { job recv --tag $EVENT_TAG --timeout $recheck } catch { $TIMEOUT }
+        }
         assert equal ($message | describe) string $"sleep-guard: ($who) reads events line by line"
         if $message == $ENDED { break }
 
         let hold = do $wanted
         assert equal ($hold | describe) bool $"sleep-guard: ($who) answers no yes or no"
-
-        if $hold {
-            if $holder == null {
-                $holder = job spawn { ^systemd-inhibit --what=sleep --mode=block $"--who=($who)" $"--why=($why)" sleep infinity }
-            }
-        } else if $holder != null {
-            job kill $holder
-            assert ($holder not-in (job list).id) $"sleep-guard: ($who) released, its inhibitor ($holder) runs on"
-            $holder = null
-        }
-        assert equal ($holder != null) $hold $"sleep-guard: ($who) holds the wrong way round"
+        $locks = locks-hold $locks (if $hold { [sleep] } else { [] }) $who $why
     }
 
     # a failure, so Restart=on-failure brings the guard back
@@ -73,6 +70,7 @@ def guard [who: string, why: string, events: closure, wanted: closure, --recheck
 
 # every change re-reads all players, so one paused player cannot release another's hold
 def "main media" [] {
+    assert (which playerctl | is-not-empty) "sleep-guard: no playerctl, no player would ever count"
     (guard media "media playing" { ^playerctl --all-players --follow status e> /dev/null | lines }
         { ^playerctl --all-players status | complete | get stdout | lines | any { $in == Playing } })
 }
@@ -88,10 +86,11 @@ def "main mic" [] {
 }
 
 def "main ssh" [] {
+    assert (which gdbus | is-not-empty) "sleep-guard: no gdbus, no login would be seen"
     assert ("The name org.freedesktop.login1 is owned by :1.4" =~ $SESSION_EVENT) "sleep-guard: nothing starts the first check"
     assert ("org.freedesktop.login1.Manager.SessionRemoved ('4'," =~ $SESSION_EVENT) "sleep-guard: a logout re-reads nothing"
     (guard sshd "ssh session" { ^gdbus monitor --system --dest org.freedesktop.login1 | lines | where $it =~ $SESSION_EVENT }
-        { ssh-session-open } --recheck $SSH_RECHECK)
+        { ssh-session-open })
 }
 
 def main []: nothing -> nothing {

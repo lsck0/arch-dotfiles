@@ -104,6 +104,8 @@ let mac = [
     ["connection.stable-id" "${CONNECTION}/${BOOT}"]
     ["wifi.cloned-mac-address" stable]
     ["ethernet.cloned-mac-address" stable]
+    # an ipv6 that is done first would have the link judged without its ipv4 gateway; not endless, for a v6-only network
+    ["ipv4.required-timeout" "20000"]
 ]
 
 for m in $mac {

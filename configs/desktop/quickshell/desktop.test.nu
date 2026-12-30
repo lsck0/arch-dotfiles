@@ -1349,6 +1349,73 @@ def overlay-switch [root: path]: nothing -> list<record> {
     ]
 }
 
+# do not disturb, mine in a file from before dndOwn; an end I set passes while the screen is shared
+const DND_HOLDS = 'import QtQuick
+import Quickshell
+import "plugins/notifications" as Notifications
+
+ShellRoot {
+  id: shell
+
+  function note(step) { console.log("DND " + step + " " + JSON.stringify([service.doNotDisturb, service.dndSource, service.dndUntilMs > 0])) }
+
+  Notifications.Service { id: service }
+
+  SequentialAnimation {
+    running: true
+    // the saved state is read once the shell is up
+    PauseAnimation { duration: 1500 }
+    ScriptAction { script: {
+      shell.note("loaded")
+      service.dndHold("dndByFocus", true)
+      service.dndHold("dndByFocus", false)
+      shell.note("focus-ended")
+      service.setDoNotDisturb(false)
+      shell.note("switched-off")
+      service.setDoNotDisturbUntil(Date.now() + 500)
+      service.shareSync(true)
+      shell.note("sharing")
+    } }
+    PauseAnimation { duration: 2000 }
+    ScriptAction { script: {
+      shell.note("end-passed")
+      service.shareSync(false)
+      shell.note("share-ended")
+      Qt.quit()
+    } }
+  }
+}
+'
+
+def dnd-holds [root: path]: nothing -> list<record> {
+    if (missing $SESSION_TOOLS | is-not-empty) { return (tier-skip dnd $"needs ($SESSION_TOOLS | str join ', ')") }
+
+    let shell = $root | path join shell
+    shell-offscreen-build $TREE $shell
+    $DND_HOLDS | save --force ($shell | path join shell.qml)
+    let state = $root | path join state quickshell
+    mkdir $state
+    assert not ($state | path join notifications.json | path exists) "dnd-holds: the shell reads another case's settings"
+    {dnd: true, dndByObs: false, dndByShare: false, dndUntilMs: 0} | to json | save ($state | path join notifications.json)
+
+    let run = session-run $root $WIDGETS_WAIT_MAX [quickshell --no-color -p $shell]
+    let log = $run.stdout + $run.stderr
+    assert ($log != "") "dnd-holds: the shell said nothing at all"
+    let got = $log | lines | parse --regex 'DND (?<step>\S+) (?<state>\[.*?\])' | each {|r| {$r.step: ($r.state | from json)} } | into record
+
+    [
+        (check "dnd: each hold ends only itself, the bar's switch all of them" {
+            loaded: [true "" false]
+            focus-ended: [true "" false]
+            switched-off: [false "" false]
+            sharing: [true "" true]
+            end-passed: [true "screen share" false]
+            share-ended: [false "" false]
+        } $got)
+        (check "dnd: no QML error" [] (qml-errors $log))
+    ]
+}
+
 def media-run [root: path]: nothing -> list<record> {
     let tools = $SESSION_TOOLS ++ [python3 magick]
 
@@ -1444,6 +1511,7 @@ def main [] {
         [scripts {|dir| scripts-run $dir }]
         [widgets {|dir| widgets-load $dir }]
         [overlays {|dir| overlay-switch $dir }]
+        [dnd {|dir| dnd-holds $dir }]
         [media {|dir| media-run $dir }]
         [toggles {|dir| toggles-tier $dir }]
         [hyprland {|dir| hyprland-run $dir }]

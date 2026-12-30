@@ -1,0 +1,3 @@
+# every board, usb serial adapter and 3d printer: ttyUSB is a bridge chip (cp210x, ch340, ftdi), ttyACM a board's own usb;
+# 71- tags uaccess before 73-seat-late.rules reads it
+SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TAG+="uaccess"

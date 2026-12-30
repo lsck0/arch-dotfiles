@@ -1022,6 +1022,18 @@ def podman-argv [job: record, src: path, image: string]: nothing -> list<string>
     ]
 }
 
+# Keeps the machine awake until this process ends, beside the job: a refused lock is only logged, the job runs anyway.
+def sleep-hold [id: string]: nothing -> nothing {
+    let runner = $nu.pid
+    assert ($id != "") "sleep-hold: a lock that names no job"
+    let holder = job spawn {
+        let run = (^systemd-inhibit --no-ask-password --what=sleep --mode=block --who=offload $"--why=job ($id)"
+            tail $"--pid=($runner)" --follow /dev/null) | complete
+        print --stderr $"offload worker: no sleep lock, this machine may suspend under ($id): ($run.stderr | str trim)"
+    }
+    assert ($holder > 0) $"sleep-hold: ($id) would wait for its own end"
+}
+
 # The unit's command: checkout, image, cache restore, run by image id, result tar, cache save on exit 0; result stays.
 def "main run" [id: string]: nothing -> nothing {
     let dir = job-dir $id
@@ -1033,6 +1045,7 @@ def "main run" [id: string]: nothing -> nothing {
     assert equal $job.kind $job.spec.kind "main run: the record and its spec name two kinds"
     assert (path-inside-valid $job.spec.output) $"main run: the output ($job.spec.output) leaves the checkout"
     assert not ($dir | path join $EXIT_FILE | path exists) $"main run: ($id) ended already"
+    sleep-hold $id
 
     let attempt = try {
         let src = checkout $dir $job.commit ($job.shallow? | default [])

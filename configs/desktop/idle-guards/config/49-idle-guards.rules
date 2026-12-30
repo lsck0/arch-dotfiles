@@ -5,3 +5,13 @@ polkit.addRule(function (action, subject) {
         return polkit.Result.AUTH_ADMIN;
     }
 });
+
+// a user unit belongs to no session, so with nobody logged in on the screen (woken over ssh) its sleep lock would want a
+// password: offload's jobs, the coding agents' guard and the homelab's sync hold one; on mains the guard holds the lid
+// switch too, refused there outright. A session gets both unasked already
+polkit.addRule(function (action, subject) {
+    if ((action.id === "org.freedesktop.login1.inhibit-block-sleep" ||
+         action.id === "org.freedesktop.login1.inhibit-handle-lid-switch") && subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

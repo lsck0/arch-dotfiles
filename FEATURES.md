@@ -65,6 +65,10 @@ Everything here is set up by the install, bootstrap and then `dot apply`, and ke
   registered per app.
 - Toolchains for C, Rust, Go, Zig, Odin, Haskell, OCaml, Lean, Jai, Python, Java, .NET, Node, Typst, Android; nix,
   devenv, docker, podman, kubernetes, PostgreSQL; Forgejo (`tea`) and Grafana MCP for the homelab.
+- Circuits and CPUs: KiCad with ngspice, SimulIDE, Logisim-evolution, Ripes (RISC-V), Verilog (Icarus, Verilator, Yosys,
+  GTKWave).
+- Microcontrollers: PlatformIO, esptool, avrdude, picocom, debug probes (OpenOCD, probe-rs) and logic analyzers
+  (PulseView); USB serial ports open without a group or sudo.
 - Formal verification (cbmc, TLA+, z3, kani, flux) and debuggers (gdb, cgdb, nnd, raddbg, RenderDoc).
 - Mail (Thunderbird, Proton Mail), LibreOffice, zathura, sioyek, Obsidian, VeraCrypt; mpv, nsxiv, qBittorrent,
   JDownloader; KDE Connect as the phone link.
@@ -80,7 +84,7 @@ Everything here is set up by the install, bootstrap and then `dot apply`, and ke
   Path of Exile (Path of Building, Awakened PoE Trade), Path of Exile 2 (Exiled Exchange 2), Minecraft, VR, emulators
   (RetroArch, melonDS, mGBA), NetHack, Heroic; Proton-GE, vkBasalt.
 - Creating: OBS (streaming, recording, virtual cam), Blender, GIMP, Krita, Inkscape, kdenlive, Audacity, OpenSCAD,
-  Godot, Unreal; MCP servers for OBS, Blender, Inkscape, Audacity, OpenSCAD, Godot and Unreal.
+  OrcaSlicer, Godot, Unreal; MCP servers for OBS, Blender, Inkscape, Audacity, OpenSCAD, Godot and Unreal.
 - LaTeX, Zotero; libvirt, Waydroid, distrobox, qemu-user for foreign architectures; a pentesting toolkit.
 
 ## Workflows
@@ -159,7 +163,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | `latex` | `latex`, `sioyek`, `zotero` |
 | `llm` | `alpaca`, `comfyui`, `ollama`, `vllm` |
 | `pentesting` | `caido`, `ghidra`, `metasploit`, `pentest`, `toolkit`, `wireshark`, `zaproxy` |
-| `programming` | `act`, `agent-rules`, `android`, `boards`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `docker`, `docs`, `elan`, `emacs`, `forgejo`, `formatting`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kubernetes`, `math`, `nix`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
+| `programming` | `act`, `agent-rules`, `android`, `boards`, `bruno`, `bugwarrior`, `cargo`, `caveman`, `circuits`, `claude`, `copilot`, `coursier`, `debugging`, `devtools`, `docker`, `docs`, `elan`, `emacs`, `forgejo`, `formatting`, `gemini-cli`, `gh-dash`, `ghcup`, `godot`, `grafana`, `hermes`, `http`, `infra`, `jai`, `jetbrains`, `kubernetes`, `math`, `nix`, `nvim`, `offload`, `opam`, `playwright`, `postgres`, `projects`, `python`, `registry`, `rtk`, `security`, `task`, `toolchains`, `trmnl-claude`, `unreal`, `vcs`, `verification`, `vscode`, `web-mcp`, `zed` |
 | `qemu` | `libvirt`, `waydroid` |
 | `rocm` | `compute` |
 | `socials` | `apps`, `discord`, `fluxer`, `lab-media`, `spotify`, `telegram` |
@@ -222,6 +226,7 @@ unset.
 | `base/ssh.wake_router` | `string?` | `"192.168.178.29"` | The always-on homelab router whose `wol-pc` wakes the desktop (wake-pc, an owner's login on a homelab machine only) |
 | `base/ssh.wake_router_tunnel` | `string?` | unset | The router's address inside the wireguard tunnel, which wake-pc asks away from home: its lan address is unrouted there, or shadowed by a foreign lan on the same subnet |
 | `base/ssh.wake_host` | `string?` | unset | The desktop wake-pc wakes and then ssh-es into |
+| `base/ssh.wake_name` | `string?` | unset | wake_host's hostname, whose initramfs host key (configs/secrets/keys/initramfs-ssh) is pinned in ~/.ssh/known_hosts.initramfs; wake-pc sends the disk passphrase to no other |
 | `base/systemd.mem_sleep` | `string?` | unset | Suspend mode written to /sys/power/mem_sleep; unset, the firmware's default |
 | `base/systemd.power_key` | `string` | `"suspend"` | What a short press of the power key does, logind.conf(5) HandlePowerKey |
 | `base/systemd.power_key_long_press` | `string` | `"poweroff"` | What a long press of the power key does, logind.conf(5) HandlePowerKeyLongPress |

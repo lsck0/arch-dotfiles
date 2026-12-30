@@ -63,7 +63,8 @@ export def system [cfg: record] {
             --every 5min --ac-power --enable --now)
         (file-render config/config.alloy ($ETC | path join config.alloy)
             {HOST: $host, PROMETHEUS: $HOMELAB.push.prometheus, LOKI: $HOMELAB.push.loki, TEXTFILE: $TEXTFILE_DIR}
-            --then (unit-restart $UNIT --reload))
+            # no reload: right after a restart above, its SIGHUP kills alloy before it handles signals
+            --then $restart)
         (unit-enable $UNIT --now)
         (devtools-guard alloy $UI_PORT)
     ]

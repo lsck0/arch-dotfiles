@@ -5,7 +5,7 @@ use ../../core/wallust/scripts/palette.nu *
 # volatile: link reads the kubeconfig, which no input hash covers wherever KUBECONFIG points
 export const meta = {packages: {pacman: [helm k9s kubecolor kubectl kubectx kubeseal minikube skaffold]}, volatile: true}
 
-# kubernetes-mcp-server pinned by config/mcp's package-lock.json, 0.1.2 of 2026-11-04
+# kubernetes-mcp-server pinned by config/mcp's package-lock.json, 0.2.0 of 2026-12-07
 const MCP_DIR = "config/mcp"
 const MCP_PREFIX = "kubernetes-mcp"
 const MCP_BIN = "kubernetes-mcp-server"

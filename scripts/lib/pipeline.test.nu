@@ -2,7 +2,7 @@
 # Pure records in, reasons and pending lines out; the scheduler, bounds, locks and network are in sim.test.nu.
 use pipeline.nu [
     packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only
-    secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan pipeline-apply
+    secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan target-clashes pipeline-apply
 ]
 use modules.nu [modules-eval imports-map]
 use converge.nu [plan-module]
@@ -485,6 +485,39 @@ def orphan-claim-cases [work: path]: nothing -> nothing {
     }
 }
 
+# Two modules writing one target fail by name, evaluated together or one of them unchanged; a unit both want alike is fine.
+def clash-cases [work: path]: nothing -> nothing {
+    let unit = {|id, state| {id: $id, decls: [{kind: unit, target: x.service, state: $state}]} }
+    let file = {|id, target| {id: $id, decls: [{kind: file, target: $target}]} }
+
+    let cases = [
+        [name declared settled wants];
+        ["apart" [(do $file a/a /x) (do $file a/b /y)] [] []]
+        ["one file" [(do $file a/a /x) (do $file a/b /x) (do $file a/c /z)] [] [a/a a/b]]
+        ["one file, its other module unchanged" [(do $file a/a /x)] [(do $file a/b /x)] [a/a]]
+        ["a unit in one state" [(do $unit a/a enabled) (do $unit a/b enabled)] [] []]
+        ["a unit in two states" [(do $unit a/a enabled) (do $unit a/b disabled)] [] [a/a a/b]]
+    ]
+
+    for c in $cases {
+        let got = target-clashes $c.declared $c.settled
+        assert equal ($got | columns) $c.wants $"clash, ($c.name): ($got | to nuon)"
+        assert ($got | values | all {|why| ["a/a" "a/b"] | all { $in in $why } }) $"clash, ($c.name): a module unnamed: ($got | to nuon)"
+    }
+
+    let target = $work | path join clash-target
+    let mods = [one two] | each {|name|
+        let dir = $work | path join $"clash-($name)"
+        mkdir $dir
+        $"use module.nu *\nexport def link [cfg: record] { file-text ($target | to nuon) ($name) }\n" | save ($dir | path join mod.nu)
+        {id: $"c/($name)", dir: $dir, meta: {}, cfg: {enable: true}}
+    }
+    let ctx = {repo: $work, layer: user, platform: {facts: {dot_test: true}}}
+    let rows = eval-plan $ctx $mods {verb: link, prev: {c/one: [], c/two: []}}
+    assert ($rows | all {|r| ($r.actions | is-empty) and ([$target c/one c/two] | all { $in in ($r.error | default "") }) }) (
+        $"two modules over one file planned: ($rows | select id error | to nuon)")
+}
+
 # Only an input seen while root held the same converged record skips evaluation; a root run since ends the skip.
 def converged-cases []: nothing -> nothing {
     let cases = [
@@ -552,6 +585,7 @@ def main [] {
     barrier-cases $work
     timeout-cases $work
     orphan-claim-cases $work
+    clash-cases $work
     converged-cases
     progress-cases $work
     rm --recursive --force $work

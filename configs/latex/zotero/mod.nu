@@ -9,11 +9,11 @@ export const options = {mcp: $MCP_OPTION}
 
 const ZOTERO_HOME = ".zotero/zotero"
 # MCP_FROZEN cuts off its deps (mcp-uvx); bump both together
-const MCP_VERSION = "0.15.2"
-const MCP_FROZEN = "2026-11-02"
-const BBT_VERSION = "9.0.77"
+const MCP_VERSION = "0.18.0"
+const MCP_FROZEN = "2026-12-10"
+const BBT_VERSION = "9.0.81"
 const BBT_URL = $"https://github.com/retorquere/zotero-better-bibtex/releases/download/v($BBT_VERSION)/zotero-better-bibtex-($BBT_VERSION).xpi"
-const BBT_SHA256 = "a5f1d2baf8ff42c85761b7a3d8f6799ffc306f082e8024d5b83ce80e8592bd0b" # released 2026-11-03
+const BBT_SHA256 = "f48816c005362408a9ac0ea3510fb0964aba5de92330f9887e5295f33bc6526c" # released 2026-12-12
 const BBT_ID = "better-bibtex@iris-advies.com"
 const BBT_TRANSLATOR_BIBTEX = "ca65189f-8815-4afe-8c8b-8c7c15f0edca"
 const ZOTERO_USER_LIBRARY_ID = 1

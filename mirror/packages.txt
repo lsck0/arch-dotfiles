@@ -180,6 +180,7 @@ enola
 entr
 erlang
 espeak-ng
+esptool
 ethtool
 exiled-exchange-2-bin
 expect
@@ -279,6 +280,7 @@ grim
 gtk-engine-murrine
 gtk3
 gtk4
+gtkwave
 gum
 gup
 gvfs
@@ -323,6 +325,7 @@ ipp-usb
 ipython
 irust
 it87-dkms-git
+iverilog
 jdk-openjdk
 jdk21-openjdk
 jdownloader2
@@ -347,6 +350,8 @@ kdenlive
 kdeplasma-addons
 kerbrute-bin
 kernel-modules-hook
+kicad
+kicad-library
 kismet
 kiterunner-bin
 kitty
@@ -488,6 +493,7 @@ netscanner
 network-manager-applet
 networkmanager
 nftables
+ngspice
 nikto
 nim
 ninja
@@ -535,6 +541,7 @@ openapi-tui
 openbsd-netcat
 opencl-icd-loader
 opencomposite-git
+openocd
 openscad
 openssh
 openssl
@@ -573,6 +580,7 @@ pdftk
 perl-file-homedir
 perl-yaml-tiny
 phoronix-test-suite
+picocom
 pince-git
 pipeline-gtk
 piper
@@ -588,6 +596,7 @@ plasma-nm
 plasma-pa
 plasma-vault
 plasma5-integration
+platformio-core
 playerctl
 playwright-mcp
 podman
@@ -602,6 +611,7 @@ posting
 pre-commit
 prettier
 print-manager
+probe-rs
 procs
 protobuf
 proton-authenticator-bin
@@ -613,6 +623,7 @@ proton-vpn-cli
 proton-vpn-qt-app
 protontricks
 proxychains-ng
+pulseview
 pwdsafety
 pwndbg
 py-spy
@@ -677,6 +688,7 @@ responder
 resvg
 retroarch
 rgx
+ripes-bin
 ripgrep
 rizin
 rose-pine-cursor
@@ -715,6 +727,8 @@ shared-mime-info
 shellcheck
 shfmt
 signal-desktop
+sigrok-cli
+sigrok-firmware-fx2lafw
 simple-scan
 sioyek-git
 skaffold
@@ -966,6 +980,7 @@ vale
 valgrind
 ventoy-bin
 veracrypt
+verilator
 vim
 vintagestory
 virt-install
@@ -1042,6 +1057,7 @@ yara
 yay
 yazi
 ydotool
+yosys
 yozefu
 yt-dlp
 yubico-authenticator-bin

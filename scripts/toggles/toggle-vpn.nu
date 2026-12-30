@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 use std/assert
-use lib.nu [switch-run root-run proton-down]
+use lib.nu [switch-run root-run proton-down homelab-down tunnel-want-set tunnel-want-check]
 use ../lib/profile.nu [profile-has]
 use ../lib/platform.nu [platform-load]
 use ../lib/network.nu [WG_IFACE]
@@ -20,9 +20,16 @@ def main [action: string = "toggle", --json] {
         is-on: {|| $LINKS | path join $WG_IFACE | path exists }
         # one tunnel at a time: proton's kill switch cuts wg0. wg0 first, so the link is never bare in between
         on: {||
-            root-run wg up
-            proton-down
+            tunnel-want-set homelab
+            try { root-run wg up } catch {|err|
+                # a proton still dialing stays: there is no homelab to give way to
+                tunnel-want-set proton
+                error make {msg: $err.msg}
+            }
+            tunnel-want-check homelab { homelab-down }
+            # never both: with proton still up, the homelab is the one that goes again
+            try { proton-down } catch {|err| homelab-down; error make {msg: $err.msg} }
         }
-        off: {|| root-run wg down }
+        off: {|| homelab-down }
     } $action --json=$json
 }

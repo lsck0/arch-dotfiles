@@ -1,3 +1,0 @@
-# sketch mode and the bootloader it resets into, SparkFun clones too; 71- runs before 73-seat-late.rules
-SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0036|8036", TAG+="uaccess"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1b4f", ATTRS{idProduct}=="9205|9206", TAG+="uaccess"

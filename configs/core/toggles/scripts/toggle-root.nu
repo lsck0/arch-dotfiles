@@ -35,6 +35,8 @@ const GUARD_STOP_UNITS = [portmaster.service tor-router.service]
 const TOR_UNIT = "tor-router.service"
 # the persona dispatcher's mark on a tor it started: its tor-off stops a marked tor, so a user's choice drops the mark
 const DISPATCHER_TOR = "/run/persona-tor"
+# its note of a user's tor it stopped for a portal window, to start again at the end; a route picked meanwhile drops it
+const PORTAL_TOR = "/run/persona-portal-tor"
 const CGROUP_ROOT = "/sys/fs/cgroup"
 const APPROVAL_DIR = "@APPROVAL_DIR@"
 const APPROVAL_MINUTES = "@APPROVAL_MINUTES@"
@@ -141,7 +143,10 @@ def portal [direction: string]: nothing -> nothing {
                 | where {|l| $"/sys/class/net/($l.dev)/device" | path exists }
 
             if ($links | is-empty) { die "no foreign link to open a portal on" }
-            for link in $links { ^$PERSONA_DISPATCHER $link.dev portal }
+            for link in $links {
+                let run = ^$PERSONA_DISPATCHER $link.dev portal | complete
+                if $run.exit_code != 0 { die ($run.stderr | str trim | lines | last 1 | append "no portal window" | first) }
+            }
         }
         # the timer's service is the dispatcher's own portal-end, with the link's search domains it saved
         off => {
@@ -378,7 +383,7 @@ def constants-check []: nothing -> nothing {
     assert equal ($MODEL_SERVERS | values | flatten | uniq --repeated) [] "toggle-root: one model server's off would stop another"
     assert ($PERSONA_TTLS | all { ($in | into int) in 1..255 }) "toggle-root: a ttl is one byte"
     assert ($POOL_SIZE_MAX < $PORT_MAX) "toggle-root: a port pool larger than the ports"
-    assert ([$DISPATCHER_TOR $PERSONA_LOCKDOWN] | all { str starts-with /run/ }) "toggle-root: a mark that outlives the boot it describes"
+    assert ([$DISPATCHER_TOR $PERSONA_LOCKDOWN $PORTAL_TOR] | all { str starts-with /run/ }) "toggle-root: a mark that outlives the boot it describes"
     assert ($DISPATCHER_TOR != $PERSONA_LOCKDOWN) "toggle-root: dropping one mark would drop the other"
     assert ($TRUSTED_NETWORK | str starts-with /run/) "toggle-root: the last boot's links would still count as trusted"
     # ps rounds down to a second, so a shorter margin lets a call extend its own window
@@ -466,12 +471,12 @@ def main [...args: string] {
             let units = $args | skip 1
             if ($units | is-empty) or ($units | any { $in not-in $GUARD_STOP_UNITS }) { usage }
             ^systemctl stop ...$units
-            if $TOR_UNIT in $units { rm --force $DISPATCHER_TOR }
+            if $TOR_UNIT in $units { rm --force $DISPATCHER_TOR $PORTAL_TOR }
             approval-record
         }
         # the user's tor: unmarked, so the dispatcher's tor-off on a trusted link leaves it running
         [1, "tor-start"] => {
-            rm --force $DISPATCHER_TOR
+            rm --force $DISPATCHER_TOR $PORTAL_TOR
             ^systemctl start $TOR_UNIT
         }
         [_, "anonsocks"] => { anonsocks ($args | skip 1) }

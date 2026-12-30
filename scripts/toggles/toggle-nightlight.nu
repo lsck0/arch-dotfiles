@@ -76,10 +76,11 @@ def schedule-changes [schedule: string, now: datetime, coords: any]: nothing -> 
     $sorted
 }
 
-# What the schedule says now and when it next changes: {on, next}.
+# What the schedule says now, since when, and when it next changes: {on, since, next}.
 def schedule-plan [schedule: string, now: datetime, coords: any]: nothing -> record {
     let changes = schedule-changes $schedule $now $coords
-    let plan = {on: ($changes | where at <= $now | last | get on? | default false), next: ($changes | where at > $now | first | get at?)}
+    let last = $changes | where at <= $now | last
+    let plan = {on: ($last.on? | default false), since: $last.at, next: ($changes | where at > $now | first | get at?)}
     assert ($plan.next != null) $"schedule-plan: ($schedule) ends at ($now)"
     $plan
 }
@@ -91,8 +92,9 @@ def coords-parse [text: string]: nothing -> any {
 }
 
 # The configured schedule's state for now, then a transient timer that runs this again at the next change. --now and
-# --coords stand in for the clock and the weather location, and --plan only prints what it would do.
-def "main schedule" [--now: string, --coords: string, --plan] {
+# --coords stand in for the clock and the weather location, --plan only prints what it would do, and --since leaves a
+# state alone that no change was due for since then.
+def "main schedule" [--now: string, --coords: string, --plan, --since: string] {
     assert ($LOCATION | path exists) $"schedule: ($LOCATION) moved, the sun needs a place"
     assert ("." not-in $SCHEDULE_UNIT) $"schedule: ($SCHEDULE_UNIT) is a unit's stem, its timer and service hang on it"
     let schedule = file-trim (xdg state color-grading schedule) off
@@ -108,7 +110,8 @@ def "main schedule" [--now: string, --coords: string, --plan] {
         coords-parse (^$LOCATION coords | str trim)
     }
     let planned = schedule-plan $schedule $moment $located
-    if $plan { return ($planned | update next { format date "%Y-%m-%dT%H:%M:%S%:z" } | to json --raw) }
+    if $since != null and $planned.since < ($since | into datetime) { return }
+    if $plan { return ($planned | select on next | update next { format date "%Y-%m-%dT%H:%M:%S%:z" } | to json --raw) }
 
     assert ($planned.next > $moment) $"schedule: a timer for ($planned.next) is already past, it would never fire"
     # armed before the switch, whose failure ends the script: the next change still comes. The timer elapsed or is

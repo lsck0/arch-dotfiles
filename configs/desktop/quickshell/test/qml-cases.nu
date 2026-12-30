@@ -367,6 +367,36 @@ TestCase {
     compare(NotificationLogic.joinHyphens("<a href=\"https://a-b\">a-b</a>"), "<a href=\"https://a-b\">a-\u2060b</a>")
   }
 
+  function test_dnd_holds() {
+    // each row: changes in order, then dnd, my own wish and the end it has
+    const cases = [
+      [[{ dndByFocus: true }, { dndByObs: true }, { dndByFocus: false }], true, false, 0],
+      [[{ dndByFocus: true }, { dndByObs: true }, { dndByObs: false }], true, false, 0],
+      [[{ dndByObs: true }, { dndByShare: true }, { dndByObs: false }, { dndByShare: false }], false, false, 0],
+      [[{ dndOwn: true, dndUntilMs: 5 }, { dndByShare: true }, { dndOwn: false }], true, false, 0],
+      [[{ dndByShare: true }, { dndOwn: true, dndUntilMs: 5 }, { dndByShare: false }], true, true, 5],
+      [[{ dndOwn: true }, { dndByFocus: true }, { dndByFocus: false }], true, true, 0],
+      [[{ dndByObs: true }, { dndOwn: false, dndByObs: false, dndByShare: false, dndByFocus: false }], false, false, 0]
+    ]
+    for (const [changes, dnd, own, until] of cases) {
+      const state = changes.reduce(NotificationLogic.dndAfter, { dnd: false })
+      compare([state.dnd, state.dndOwn, state.dndUntilMs].join(), [dnd, own, until].join(), JSON.stringify(changes))
+    }
+  }
+
+  function test_dnd_saved_before_own() {
+    const mine = { dnd: true, dndByObs: false, dndByShare: false, dndUntilMs: 5 }
+    verify(NotificationLogic.dndIsOwn(mine))
+    compare(NotificationLogic.dndAfter(NotificationLogic.dndAfter(mine, { dndByObs: true }), { dndByObs: false }).dndUntilMs, 5)
+    const held = { dnd: true, dndByObs: true, dndByShare: false, dndUntilMs: 0 }
+    verify(!NotificationLogic.dndIsOwn(held))
+    verify(!NotificationLogic.dndAfter(held, { dndByObs: false }).dnd)
+  }
+
+  function test_switch_word() {
+    compare(["true", "ON", "false", "0", "maybe", ""].map(NotificationLogic.switchWord).join(), "true,true,false,false,,")
+  }
+
   function test_bypass_dnd() {
     verify(NotificationLogic.shouldBypassDnd({ appName: "quickshell-action", urgency: 0 }))
     verify(NotificationLogic.shouldBypassDnd({ appName: "alert", urgency: NotificationLogic.URGENCY_CRITICAL }))

@@ -125,6 +125,7 @@
     }
     "base/ssh": {
         wake_host: "192.168.178.138"
+        wake_name: "luca-pc"
     }
     "programming/hermes": {
         system_agent: true

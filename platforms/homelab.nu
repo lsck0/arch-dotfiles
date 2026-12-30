@@ -83,7 +83,7 @@ export const HOMELAB = {
     }
     ntfy: {
         url: "https://ntfy.lsck0.dev"
-        desktop: [homelab-alerts homelab-deploys homelab-hermes]
+        desktop: [homelab-alerts homelab-deploys homelab-hermes homelab-external]
     }
     monitoring: {
         grafana: "https://grafana.lsck0.dev"
@@ -104,4 +104,4 @@ export const HOMELAB = {
 }
 
 # lab.json's commit date: a checkout behind it never rewrites this file
-export const HOMELAB_SOURCE = "2026-12-24T02:27:40+01:00"
+export const HOMELAB_SOURCE = "2026-12-30T13:10:00+01:00"

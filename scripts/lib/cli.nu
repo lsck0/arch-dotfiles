@@ -5,10 +5,12 @@ use log.nu *
 use cause.nu [cause-from-error cause-text]
 use state.nu [save-atomic]
 export use state.nu [flag]
-export use reexec.nu [self-argv supervise state-lock-hold]
+export use reexec.nu [self-argv supervise state-lock-hold state-lock-during]
 
 const REPO = path self ../..
 const CRASH_LOG_LINES = 20
+const THEME_LOCK = "theme.lock"
+const THEME_LOCK_BUSY = "a theme switch is running"
 const CRASH_FILE = "crash.json"
 # wider than any row: the piped table is never wrapped or truncated
 const ROWS_PIPED_WIDTH = 100_000
@@ -195,7 +197,14 @@ export def root-runner []: nothing -> any {
     $runner
 }
 
-# Held by writers of theme.nuon outside dot apply; taken after run.lock, never before, and never by dot apply.
+# Held by writers of theme.nuon outside dot apply for their whole run; dot apply takes it for its theme pass alone
+# (theme-lock-during), never across theme-init, whose switch takes it itself. After run.lock, never before.
 export def theme-locked []: nothing -> nothing {
-    state-lock-hold theme.lock "a theme switch is running"
+    state-lock-hold $THEME_LOCK $THEME_LOCK_BUSY
+}
+
+export def theme-lock-during [body: closure]: nothing -> any {
+    assert (($env.DOT_LAYER? | default user) == user) "theme-lock-during: root themes nothing, its lock keeps nobody out"
+    assert ($THEME_LOCK != "run.lock") "theme-lock-during: the run's own lock, which a part of it would let go"
+    state-lock-during $THEME_LOCK $THEME_LOCK_BUSY $body
 }

@@ -4,7 +4,7 @@ use ../lib/state.nu [xdg file-trim file-lines admin ADMIN_GROUP save-atomic]
 export use ../lib/state.nu [unit-active]
 use ../lib/usage.nu [die]
 use ../lib/proc.nu [succeeds]
-use ../lib/network.nu [TRUSTED_NETWORK]
+use ../lib/network.nu [TRUSTED_NETWORK WG_IFACE]
 # the shell's own bounded ipc call, shared with its action scripts and the wallpaper switch
 export use ../../configs/desktop/quickshell/config/scripts/lib/shell.nu [shell-call]
 
@@ -24,6 +24,10 @@ const SWITCH_KEYS = [label is-on on off]
 const SWITCH_KEYS_OPTIONAL = [available missing text]
 const RADIOS = [wifi wwan]
 export const PROTON_LINK = "/sys/class/net/proton0"
+export const HOMELAB_LINK = $"/sys/class/net/($WG_IFACE)"
+# the tunnel pressed last, by name: toggle-route and toggle-vpn raise one each, under a lock each
+const TUNNEL_WANT = "tunnel-want"
+const TUNNELS = {homelab: "Homelab VPN", proton: ProtonVPN}
 
 # The state file of a toggle; --volatile puts it on tmpfs, for state whose tool resets on boot (tlp, rfkill ids).
 export def state-file [name: string, --volatile]: nothing -> path {
@@ -72,6 +76,32 @@ export def proton-down []: nothing -> nothing {
     let run = ^protonvpn disconnect | complete
     # the cli can exit 1 without a word after its tunnel is down (its location fetch after disconnect): proton0 decides
     if (proton-up) { $run | failure-raise protonvpn }
+}
+
+# Takes the homelab's tunnel down, a no-op without one.
+export def homelab-down []: nothing -> nothing {
+    assert ($HOMELAB_LINK != $PROTON_LINK) "homelab-down: proton's link counts as the homelab's"
+    if not ($HOMELAB_LINK | path exists) { return }
+    # the other toggle may take it down in the same moment, which fails one of the two: the link decides
+    try { root-run wg down } catch {|err| if ($HOMELAB_LINK | path exists) { error make {msg: $err.msg} } }
+    assert (not ($HOMELAB_LINK | path exists)) "homelab-down: wg-quick left the link up"
+}
+
+# Stored before a switch raises its tunnel, so of two switches at once the later press is known to both.
+export def tunnel-want-set [tunnel: string]: nothing -> nothing {
+    assert ($tunnel in $TUNNELS) $"tunnel-want-set: ($tunnel) is none of ($TUNNELS | columns | str join ', ')"
+    state-set $TUNNEL_WANT $tunnel --volatile
+}
+
+# After a switch raised its tunnel: takes it down again and fails when the other one was pressed meanwhile.
+export def tunnel-want-check [tunnel: string, down: closure]: nothing -> nothing {
+    assert ($tunnel in $TUNNELS) $"tunnel-want-check: ($tunnel) is none of ($TUNNELS | columns | str join ', ')"
+    let want = state-get $TUNNEL_WANT --volatile
+    assert ($want in $TUNNELS) $"tunnel-want-check: ($want) was never pressed"
+    if $want != $tunnel {
+        do $down
+        error make {msg: $"($TUNNELS | get $want) was switched on meanwhile"}
+    }
 }
 
 # Passes a completed external's output on, then raises its failure.

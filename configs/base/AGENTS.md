@@ -30,7 +30,15 @@ profiles) is a `step`. Subdirs: `apparmor/`, `boot/` have their own AGENTS.md.
     - `/run/trusted-network` feeds the firewall's `trusted_links` sets, tor-router and the persona; `/run/home-network`
       the homelab wiring. The homelab mirror also comes back first on wg0.
     - `toggle-portal` opens a captive portal window for `portal_window_s` (default 300) on every foreign link (the
-      dispatcher's `<iface> portal`); off ends it early.
+      dispatcher's `<iface> portal`); off ends it early. `/run/persona-portal/<iface>.json` records it: until its end no
+      event starts tor or portmaster, and the first event after an end that never ran (timer gone, suspend, another
+      network, a trusted link beside a stopped tor route) runs it. A Tor route picked by hand is stopped for the window
+      and started again after it (`/run/persona-portal-tor`), refused where fw-egress would not hold the rest. In the
+      window timesyncd alone may send NTP past tor: its servers are looked up at the link's own resolver, like every
+      other name then.
+    - `ipv4.required-timeout` (20 s) holds a link's `up` for DHCPv4: IPv6 done first left it without a gateway to judge.
+    - Under Proton NM withholds a home link's DNS; the persona sets the lab's resolver again with `resolvectl`, for the
+      lab's zone only (`home-dns`, on `dns-change` too).
     - The MAC is one per network and boot (`connection.stable-id`), never the hardware one, except on a home wifi
       profile and on ethernet where `home_wired` holds (detected on a desktop or vm): a laptop's wired link is never
       home.

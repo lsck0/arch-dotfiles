@@ -24,8 +24,8 @@ export const meta = {
     }
 }
 
-const PROTON_GE_VERSION = "GE-Proton11-14"
-const PROTON_GE_SHA256 = "26bcea3324b68dee68bf6b9b005f4425cdb9c29872e126d790df5abfebe332a8" # released 2026-11-23
+const PROTON_GE_VERSION = "GE-Proton11-20"
+const PROTON_GE_SHA256 = "7a5212a5ef8329daebd726afa45db6281f8e9d7d7b1f9da17db3020f8c22bff1" # released 2026-12-26
 const OVERLAY_URL = "https://github.com/thaylorz/proton-ge-custom/releases/download/proton-layered-overlay-v1/Proton-LayeredOverlay.tar.gz"
 const OVERLAY_SHA256 = "ba515bf1fa6e7f9634cb894640f21f0359dc7435c3a5ce458a37087ed6c3a4d7" # released 2026-06-09
 const OVERLAY_DIR = "Proton-LayeredOverlay"

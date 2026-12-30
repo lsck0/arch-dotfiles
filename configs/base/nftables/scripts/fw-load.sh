@@ -26,6 +26,7 @@ case "${1:-}" in
             escape_uid tor_uid tor
             escape_uid fetch_uid alpm
             escape_uid resolver_uid systemd-resolve
+            escape_uid timesync_uid systemd-timesync
         } | /usr/sbin/nft -f - || exec /usr/sbin/nft -f "$rules/fw-egress.nft"
         ;;
     inbound)

@@ -10,7 +10,7 @@ use std/assert
 const LAST_TRUSTED = "trusted"
 const LINK_TYPES = [ethernet wifi gsm bt]
 const MOBILE_TYPES = [gsm bt]
-# 70-home-network decides a new link in parallel with nmcli monitor (up to 1 s of arping)
+# 70-home-network decides a new link in parallel with nmcli monitor (up to 2 s of arping)
 const TRUST_WAIT = 3sec
 const RETRY_FIRST = 15sec
 const RETRY_MAX = 5min
@@ -20,13 +20,17 @@ const MONITOR_END = "eof"
 const CONNECTIVITY_FULL = "Connectivity is now 'full'"
 # the persona dispatcher's mark on a tor it started; a tor route without it is the user's choice
 const DISPATCHER_TOR = "/run/persona-tor"
+# a tor route the user picked, stopped while a captive portal window is open: still that choice
+const PORTAL_TOR = "/run/persona-portal-tor"
 
 def route []: nothing -> string { do { ^$TOGGLE get } | complete | get stdout | str trim }
 
 def vpn-on [route: string]: nothing -> bool { $route == "proton" }
 
 # a tor route the user picked stays: auto-vpn neither adds proton beside it nor ends it on a trusted network
-def user-tor [route: string]: nothing -> bool { $route == "tor" and not ($DISPATCHER_TOR | path exists) }
+def user-tor [route: string]: nothing -> bool {
+    ($route == "tor" and not ($DISPATCHER_TOR | path exists)) or ($PORTAL_TOR | path exists)
+}
 
 # the homelab's tunnel carrying the default route, not only the lab's subnets
 def tunnel-full []: nothing -> bool {
@@ -88,7 +92,7 @@ def main []: nothing -> nothing {
     assert ($MONITOR_END != $CONNECTIVITY_FULL) "auto-vpn: the monitor's end would count as a passed portal"
     assert ($RETRY_FIRST < $RETRY_MAX) "auto-vpn: the wait never grows"
     # 70-home-network's arping
-    assert ($TRUST_WAIT > 1sec) "auto-vpn: a connect before the link's trust is known"
+    assert ($TRUST_WAIT > 2sec) "auto-vpn: a connect before the link's trust is known"
     job spawn {
         # CONNECTIVITY_FULL is matched in nmcli's untranslated wording
         for line in (with-env {LC_ALL: C} { ^nmcli monitor err> /dev/null } | lines) { $line | job send 0 }

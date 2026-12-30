@@ -7,8 +7,8 @@ use scripts/comfy-gen.nu [COMFYUI_PORT FLUX HUNYUAN output-dir]
 export const meta = {deps: [base/essentials], packages: {pacman: [uv]}, native_only: [link]}
 
 const COMFYUI_URL = "https://github.com/comfyanonymous/ComfyUI"
-# v0.44.2, 2026-11-06; pyproject.toml carries this tag's requirements.txt, bump both together
-const COMFYUI_COMMIT = "e6515b16ed360b01bd6548bffaca193f88f181fb"
+# v0.50.0, 2026-12-23; pyproject.toml carries this tag's requirements.txt, bump both together
+const COMFYUI_COMMIT = "908b255d84823bcd8449ce149bdd1ef3706a6490"
 # 12 GiB holds one model at a time beside the desktop; smaller cards stay without
 const VRAM_MIN = 12GiB
 const HF = "https://huggingface.co"

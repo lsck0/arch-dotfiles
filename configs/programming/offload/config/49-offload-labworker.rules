@@ -1,0 +1,6 @@
+// a lab job keeps this machine awake while it runs; its lingering manager has no session, so polkit would want a password
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.login1.inhibit-block-sleep" && subject.isInGroup("@GROUP@")) {
+        return polkit.Result.YES;
+    }
+});

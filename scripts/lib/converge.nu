@@ -7,7 +7,7 @@ use state.nu [
     LIB_DIR SYSTEM_STATE EXIT_PENDING
 ]
 use preserve.nu [sync-guard preserve-aside preserve-copies]
-use json.nu [json-edits-apply json-keys-restore]
+use json.nu [json-edits-apply json-keys json-keys-restore]
 use module.nu [DECL_KEYS DECL_KINDS unit-dir]
 use ini.nu [ini-apply]
 use cause.nu [cause-from-error cause-from-output cause-text argv-text]
@@ -16,6 +16,7 @@ use proc.nu [succeeds]
 
 export const UNREADABLE = "unreadable"
 const UNFINISHED_REASON = "its --then or daemon-reload failed last time"
+const UNIT_UNFINISHED_REASON = "its --now start or stop failed last time"
 const UNREADABLE_REASON = "unreadable as this user, checked at apply"
 # a step or exec past this is killed with its whole tree; a declaration's --timeout overrides it
 export const STEP_TIMEOUT = 20min
@@ -29,6 +30,8 @@ const SCOPES = [user system]
 const ACTION_KINDS = [
     create update record skip drift unreadable merge unmerge enable disable mask unmask exec step undo remove forget
 ]
+# the unit actions a --now adds a start or stop to
+const NOW_KINDS = [enable disable mask]
 const SHA256_HEX_LENGTH = 64
 # a second run of each leaves the same state
 const SYSTEMCTL_VERBS = [enable disable mask unmask daemon-reload]
@@ -371,9 +374,11 @@ export def plan-module [id: string, decls: list<record>, options: record]: nothi
             "unit" => {
                 let state = $seen.units | get --optional $d.target | default "not-found"
                 let verb = match $d.state { "enabled" => "enable", "disabled" => "disable", "masked" => "mask" }
-                if (unit-state-holds $d.state $state) { action $id skip $d.target "" $d $state $state } else {
-                    action $id $verb $d.target $state $d $state $d.state
-                }
+                # is-enabled says nothing of a start: only the record of a failed one asks again, so a unit stopped by hand stays
+                let start_owed = $d.now and $unfinished
+                if not (unit-state-holds $d.state $state) { action $id $verb $d.target $state $d $state $d.state
+                } else if $start_owed { action $id $verb $d.target $UNIT_UNFINISHED_REASON $d $state $d.state
+                } else { action $id skip $d.target "" $d $state $state }
             }
             "exec" | "step" => {
                 let last = prev-of $prev $d.kind $d.target
@@ -489,6 +494,26 @@ def write-file [a: record]: nothing -> nothing {
         $e.raw
     }
     assert ((path-kind $d.target) == file) $"write-file: no file at ($d.target) after its write"
+}
+
+# What a target holds now as a plan's before does: a file's hash, a link's text, null for neither.
+def target-content [target: path]: nothing -> any {
+    assert ($target | str starts-with "/") $"target-content: ($target) depends on the working directory"
+    match (path-kind $target) {
+        "file" => (open --raw $target | hash sha256)
+        "symlink" => (^readlink $target | str trim --right --char "\n")
+        _ => null
+    }
+}
+
+# Whether something wrote a create's or update's target since its plan; the plan already decided for what it saw.
+def target-edited [a: record]: nothing -> bool {
+    assert ($a.kind in [create update]) $"target-edited: a ($a.kind) of ($a.target) writes no file"
+    # a preserving action keeps what is there anyway; a --generated file's other writers are dot's own verbs or the app
+    if ($a.decl.preserve? | default false) or ($a.decl.generated? | default false) { return false }
+    let now = target-content $a.target
+    assert ($now != "") $"target-edited: ($a.target) is there and holds nothing a plan records"
+    $now != null and $now != $a.before and $now != $a.after
 }
 
 def home-short []: path -> string {
@@ -670,7 +695,9 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "create" | "update" => {
                     sync-guard $a.target --link=($a.decl.kind == "link")
                     let inplace = ($a.decl.inplace? | default false) and (path-kind $a.target) == "file"
-                    let aside = if ($a.decl.preserve? | default false) { preserve-aside $a.target --copy=$inplace } else { null }
+                    let edited = target-edited $a
+                    if $edited { log-note $"($a.target): changed while dot ran, that version is kept aside" {module: $a.module, target: $a.target} }
+                    let aside = if $edited or ($a.decl.preserve? | default false) { preserve-aside $a.target --copy=$inplace } else { null }
 
                     if $a.decl.kind == "link" {
                         dir-create ($a.target | path dirname)
@@ -726,16 +753,8 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
                 "unmask" => { systemctl-retry $scope unmask $a.target; {} }
                 "step" => (run-step $a $dir)
                 "remove" => {
-                    let kind = path-kind $a.target
-
-                    let current = match $kind {
-                        "file" => (open --raw $a.target | hash sha256)
-                        "symlink" => (^readlink $a.target | str trim --right --char "\n")
-                        _ => null
-                    }
-
                     # a target that is no longer what dot wrote (the original put back before a failed --then) stays
-                    if ($a.decl.kind == "file" or $kind != "") and $current != $a.before {
+                    if ($a.decl.kind == "file" or (path-kind $a.target) != "") and (target-content $a.target) != $a.before {
                         {}
                     } else {
                         rm --force $a.target
@@ -772,6 +791,8 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
             if $remote != null { outcome {pending: $remote} } else { outcome {ok: false, error: $error} }
         } }
 
+        # systemctl enables before it starts: the unit may read enabled now, with only its start failed
+        let owed = if not $result.ok and $a.kind in $NOW_KINDS and ($a.decl.now? | default false) { {then_failed: true} } else { {} }
         let ms = since-ms $start
         let outcome = if not $result.ok { $result.error } else if $result.pending != null { $"pending, ($result.pending)" } else { "ok" }
 
@@ -781,7 +802,7 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
 
         {
             written: (if $result.hash != null { $acc.written | upsert $a.target $result.hash } else { $acc.written })
-            outcomes: ($acc.outcomes | append ($a | merge $result | insert ms $ms))
+            outcomes: ($acc.outcomes | append ($a | merge $result | insert ms $ms | merge $owed))
             unreloaded: (if $result.ok and (do $unit_change $a) { $acc.unreloaded | append $a.target } else { $acc.unreloaded })
         }
     }
@@ -801,6 +822,64 @@ export def apply-module [actions: list<record>, dir: path, scope: string]: nothi
     let answered = $outcomes ++ $unreadable
     assert (($answered | length) == $due) $"apply-module: ($answered | length) outcomes for ($due) actions"
     $answered
+}
+
+# The first aside is the pre-takeover original; a later --force, reset or edit under a run only preserves a drift copy.
+def aside-first [before: any, done: any]: nothing -> any {
+    assert ($before == null or $done == null or $before.target? == $done.target?) "aside-first: the original of another target"
+    let first = $before.aside?
+    let later = $done.aside?
+    assert ($first == null or ($first | str starts-with "/")) $"aside-first: ($first) depends on the working directory"
+    assert ($later == null or ($later | str starts-with "/")) $"aside-first: ($later) depends on the working directory"
+    if $first != null and ($first | path exists) { $first } else { $later | default $first }
+}
+
+def record-save [id: string, verb: string, input: string, outputs: list<record>]: nothing -> nothing {
+    assert ($input != "" or ($outputs | is-not-empty)) $"record-save ($id): a record that says nothing"
+    assert ($outputs | all { $in.kind? in $DECL_KINDS }) $"record-save ($id): an output the next plan could not read"
+    let file = state-path $id $verb
+    dir-create ($file | path dirname)
+    {input: $input, run: ($env.DOT_RUN_ID? | default ""), time: (clock-now | format date "%+"), outputs: $outputs}
+    | to nuon | save-atomic $file
+    let kept = (state-read $id $verb).outputs | length
+    assert ($kept == ($outputs | length)) $"record-save ($id): ($kept) of ($outputs | length) outputs read back from ($file)"
+}
+
+# What a run killed inside action would leave undone and unrecorded, null for nothing: its output, marked then_failed.
+def output-ahead [a: record, prev: list<record>]: nothing -> any {
+    assert ($a.kind in $ACTION_KINDS) $"output-ahead: apply-module runs no ($a.kind)"
+    if $a.kind not-in ([create update record merge] ++ $NOW_KINDS) { return null }
+    let before = prev-of $prev $a.decl.kind $a.target
+    let bare = {kind: $a.decl.kind, target: $a.target, hash: null, at: null}
+
+    if $a.kind in $NOW_KINDS {
+        if not ($a.decl.now? | default false) { return null }
+        return ($before | default ($bare | merge {state: $a.decl.state?}) | upsert then_failed true)
+    }
+
+    # a file without a record plans as one already written, which runs its --then
+    if $a.kind != "merge" { return (if $before == null { null } else { $before | upsert then_failed true }) }
+    let output = $before | default $bare | upsert then_failed true
+    if $a.decl.kind == "ini" { return $output }
+
+    # the before-values are gone from the file once the merge lands
+    let raw = try { open --raw $a.target } catch { "" }
+    let current = if ($raw | str trim | is-empty) { {} } else { try { $raw | from json } catch { null } }
+    if $current == null { return null }
+    let keys = (json-keys $current $a.decl.edits ($a.decl.known? | default [])) ++ ($a.decl.drop? | default [])
+    assert ($a.decl.edits.path | all { $in in $keys.path }) $"output-ahead ($a.target): a key set without its before-value"
+    $output | upsert keys $keys
+}
+
+# Records what actions are about to do before apply-module runs them: a run killed between a write and state-write would
+# otherwise leave a --then or a start owed, or a json key's before-value lost, with nothing to tell the next one.
+export def state-write-ahead [id: string, verb: string, actions: list<record>, prev: list<record>]: nothing -> nothing {
+    assert ($actions | all { $in.module == $id }) $"state-write-ahead ($id): actions of another module"
+    let ahead = $actions | each {|a| output-ahead $a $prev } | compact
+    if ($ahead | is-empty) { return }
+    let outputs = $prev ++ $ahead | each {|o| [(out-key $o.kind $o.target) $o] } | into record | values
+    assert ($outputs | any { $in.then_failed? == true }) $"state-write-ahead ($id): nothing recorded as owed"
+    record-save $id $verb "" $outputs
 }
 
 # A failed action keeps its previous output and clears the input hash, so it is planned again; a pending one too.
@@ -840,7 +919,11 @@ export def state-write [
             # the merge may have landed before its --then failed: plan-module merges again until the --then ran
             if $a.target in $failed and ($a.decl.then | is-not-empty) {
                 $output | default {kind: $a.decl.kind, target: $a.target, hash: null, at: null} | upsert then_failed true
-            } else if $output != null { $output | reject --optional then_failed } else { null }
+            } else if $output == null { null } else {
+                # a dropped key went back already, as after a merge; a run killed right after its merge still lists it
+                $output | reject --optional then_failed
+                | if $in.keys? == null { $in } else { update keys { where path in $a.decl.edits.path } }
+            }
         } else if $a.kind == "skip" or $o != null {
             {
                 kind: $a.decl.kind
@@ -850,8 +933,7 @@ export def state-write [
                 generated: ($a.decl.generated? | default false)
                 source: (if $a.decl.kind in [exec step] { $a.decl.creates } else { $a.decl.source })
                 state: $a.decl.state?
-                # the first aside is the pre-takeover original; a later --force or reset only preserves a drift copy
-                aside: (if ($before.aside? | default "" | path exists) { $before.aside } else { $o.aside? | default ($before.aside? | default null) })
+                aside: (aside-first $before $o)
                 at: (if $a.decl.kind != "file" { null } else { $o.at? | default ($before.at? | default 0) })
             }
             # a skip declared only --done (a locked secret) keeps the key and undo the run that did it recorded
@@ -861,13 +943,17 @@ export def state-write [
             # a removal runs the --then of the file it removes, which only this record still knows
             | if $a.decl.kind in [file link] and ($a.decl.then? | default [] | is-not-empty) { insert then $a.decl.then } else { $in }
         } else {
-            # the first write of a file dot took over landed, only its --then failed: this record alone knows the original
-            let taken = $outcomes | where {|o| $o.target == $a.target and ($o.aside? | default null) != null } | get --optional 0
+            # the write landed, only its --then, daemon-reload or --now start failed: the next plan owes it, and this record
+            # alone knows the original of a file dot took over
+            let landed = if $a.decl.kind == "exec" { null } else {
+                $outcomes | where {|o| $o.target == $a.target and $o.decl.kind == $a.decl.kind and $o.then_failed? == true } | get --optional 0
+            }
 
-            if $before != null or $taken == null { $before } else {
+            if $landed == null { $before } else {
                 {
-                    kind: $a.decl.kind, target: $a.target, hash: $taken.hash, mode: $a.decl.mode?, generated: ($a.decl.generated? | default false)
-                    source: $a.decl.source, state: null, aside: $taken.aside, at: $taken.at, then: $a.decl.then, then_failed: true
+                    kind: $a.decl.kind, target: $a.target, hash: ($landed.hash | default $before.hash?), mode: $a.decl.mode?
+                    generated: ($a.decl.generated? | default false), source: $a.decl.source?, state: $a.decl.state?
+                    aside: (aside-first $before $landed), at: ($landed.at | default $before.at?), then: $a.decl.then, then_failed: true
                 }
             }
         }
@@ -887,11 +973,7 @@ export def state-write [
         return
     }
 
-    dir-create ($file | path dirname)
-    {input: $input, run: ($env.DOT_RUN_ID? | default ""), time: (clock-now | format date "%+"), outputs: $outputs}
-    | to nuon | save-atomic $file
-    let kept = (state-read $id $verb).outputs | length
-    assert ($kept == ($outputs | length)) $"state-write ($id): ($kept) of ($outputs | length) outputs read back from ($file)"
+    record-save $id $verb $input $outputs
 }
 
 # Removes dir and its parents up to the records root while they are empty.

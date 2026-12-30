@@ -115,10 +115,17 @@ esac
 mkdir -p /run/tlp; echo "$c 1" > /run/tlp/last_pwr'
     wg: ''
     wg-quick: '
-case $1 in up) mkdir -p /sys/class/net/$2 ;; down) rmdir /sys/class/net/$2 ;; esac'
+case $1 in
+  up)
+    if [ -e $W/wg-hold ]; then touch $W/wg-raising; while [ -e $W/wg-hold ]; do sleep 0.05; done; fi
+    mkdir -p /sys/class/net/$2 ;;
+  down) rmdir /sys/class/net/$2 ;; esac'
     protonvpn: '
 case $1 in
-  connect) mkdir -p /sys/class/net/proton0; echo Connected ;;
+  connect)
+    # a dial in flight: it says so, then waits for the go
+    if [ -e $W/proton-hold ]; then touch $W/proton-dialing; while [ -e $W/proton-hold ]; do sleep 0.05; done; fi
+    mkdir -p /sys/class/net/proton0; echo Connected ;;
   disconnect) rmdir /sys/class/net/proton0 2>/dev/null; [ ! -e $W/proton-offline ] || exit 1; echo Disconnected ;;
 esac'
     nm-online: ''
@@ -133,7 +140,10 @@ esac'
 case "$5 $6" in
   "toggles changed") echo "$7" >> $W/events ;;
   "notifications isDnd") cat $W/dnd ;;
-  "notifications setDnd") if [ "$7" = true ]; then echo on > $W/dnd; else echo off > $W/dnd; fi ;;
+  "notifications setDnd"|"notifications setFocusDnd")
+    if [ "$7" = true ]; then touch $W/dnd-by-$6; elif [ $6 = setDnd ]; then rm -f $W/dnd-by-*; else rm -f $W/dnd-by-$6; fi
+    ls $W | grep -q ^dnd-by- && echo on > $W/dnd || echo off > $W/dnd
+    cat $W/dnd ;;
   *) echo "$5 $6" >> $W/shell-calls ;;
 esac'
     notify-send: '
@@ -164,7 +174,23 @@ esac'
 
 # dot set/apply as trust-network calls them: the option lives in the world, a write leaves the system part pending.
 const DOT_STUB = '
+const THEMES = path self ../themes
+const WALLPAPERS = path self ../wallpapers
 def main [] {}
+# as dot theme does it: the newest request wins, its wallpaper is linked at once and its colours come later, here once
+# `theme-go` is there
+def "main theme" [pick: string, --sync] {
+    let wal = $env.XDG_CACHE_HOME | path join wal
+    let theme = $THEMES | path join $"($pick).json"
+    let named = $theme | path exists
+    let wallpaper = if $named { $WALLPAPERS | path join (open $theme).wallpaper } else { $pick }
+    $pick | save --force ($env.WORLD | path join theme-request)
+    ^ln -sfn $wallpaper ($wal | path join wallpaper)
+    while not ($env.WORLD | path join theme-go | path exists) { sleep 20ms }
+    if (open --raw ($env.WORLD | path join theme-request)) != $pick { return }
+    ^cp (if $named { $theme } else { $env.WORLD | path join mine.json }) ($wal | path join colors.json)
+    (if $named { $pick } else { "pywal" }) | save --force ($wal | path join nvim_theme)
+}
 def "main set" [...args: string, --json, --machine, --no-system, --default] {
     let option = $env.WORLD | path join option.nuon
     if $json {
@@ -559,6 +585,21 @@ def focus-cases [w: path]: nothing -> nothing {
     expect $w "focus off grading" (peek $w preset) off
     expect $w "reapply after off does nothing" [(toggle $w focus reapply).exit_code (rec $w keep-awake).state] [0 off]
 
+    # a dnd I turn on during focus is mine: it stays, with focus' own hold gone
+    switched $w on focus on
+    assert equal (toggle $w dnd off).exit_code 0 "focus-cases: dnd off"
+    assert equal (toggle $w dnd on).exit_code 0 "focus-cases: dnd on"
+    switched $w off focus off
+    expect $w "focus off leaves my dnd" (peek $w dnd) on
+    assert equal (toggle $w dnd off).exit_code 0 "focus-cases: dnd off again"
+
+    # a focus from before the hold turned my own dnd on, and says so in its record
+    switched $w on focus on
+    [[name state]; [dnd off] [nightlight off] [color-grading off]] | to nuon | save --force (state-file $w focus-previous)
+    for owner in [setFocusDnd setDnd] { sb $w quickshell - - - notifications $owner ($owner == setDnd | into string) | ignore }
+    switched $w off focus off
+    expect $w "focus off ends an older focus' dnd" (peek $w dnd) off
+
     # a part on before focus stays on after it, and reapply leaves it to its owner
     assert equal (toggle $w keep-awake on).exit_code 0 "focus-cases: keep-awake on"
     assert equal (toggle $w focus on).exit_code 0 "focus-cases: focus on"
@@ -577,6 +618,29 @@ def focus-stuck-cases [w: path]: nothing -> nothing {
     assert equal (toggle $w focus off).exit_code 0 "focus-stuck-cases: focus off"
     expect $w "retry clears focus" (rec $w focus).state off
     assert equal (take $w toasts) ["normal\tFocus mode\tTurned off"] "focus-stuck-cases: the retry"
+}
+
+# The night light's schedule goes on under focus: off takes over a change it slept through, and only such a change.
+def focus-schedule-cases [w: path]: nothing -> nothing {
+    let schedule = $w | path join home .local state color-grading schedule
+    dir-create ($schedule | path dirname)
+    let sunset = (date now) - 10min | format date "%H:%M"
+    let sunrise = (date now) + 6hr | format date "%H:%M"
+    $"($sunset)-($sunrise)" | save $schedule
+
+    for case in [[began want]; ["1 hour ago" on] [now off]] {
+        assert equal (toggle $w focus on).exit_code 0 "focus-schedule-cases: focus on"
+        ^touch --date $case.began (state-file $w focus-previous)
+        take $w toasts | ignore
+        switched $w off focus off
+        expect $w $"night light after a focus begun ($case.began)" (rec $w nightlight).state $case.want
+        expect $w "the schedule is quiet" (take $w toasts) ["normal\tFocus mode\tTurned off"]
+        assert equal (toggle $w nightlight off).exit_code 0 "focus-schedule-cases: night light off"
+    }
+
+    "sun" | save --force $schedule
+    switched $w on focus on
+    switched $w off focus off
 }
 
 def focus-busy-cases [w: path]: nothing -> nothing {
@@ -873,6 +937,7 @@ def tunnel-cases [w: path]: nothing -> nothing {
     take $w toasts | ignore
     let r = failing $w protonvpn '^disconnect' 1 "no reply" vpn on
     expect $w "proton stays up" $r [1 ["critical\tHomelab VPN\tSwitch to on failed: no reply"]]
+    expect $w "proton stays up: alone" [(do $up wg0) (do $up proton0)] [false true]
     assert equal (toggle $w vpn off).exit_code 0 "tunnel-cases: vpn off beside proton"
     switched $w on vpn on
 
@@ -889,6 +954,85 @@ def tunnel-cases [w: path]: nothing -> nothing {
     heal $w protonvpn
     expect $w "silent failure" [$r.exit_code (take $w toasts)] [1 []]
     touch (world $w units system portmaster.service)
+}
+
+# One tunnel however the presses meet: from offline, and with one toggle pressed while the other still raises its own.
+def tunnel-race-cases [w: path]: nothing -> nothing {
+    let up = {|| [wg0 proton0] | where {|link| $w | path join net $link | path exists } }
+    assert equal (do $up) [] "tunnel-race-cases: starts with a tunnel up"
+
+    # offline remembers the homelab, but the way back leads to proton
+    assert equal (toggle $w vpn on).exit_code 0 "tunnel-race-cases: vpn on"
+    switched $w offline route set offline
+    switched $w proton route set proton
+    expect $w "offline to proton" (do $up) [proton0]
+    switched $w on vpn on
+    switched $w offline route set offline
+    let r = failing $w protonvpn '^connect' 1 "Connection failed: no server" route set proton
+    expect $w "offline to a failed proton: homelab back" [$r.0 (do $up)] [1 [wg0]]
+    assert equal (toggle $w vpn off).exit_code 0 "tunnel-race-cases: vpn off"
+    take $w toasts | ignore
+
+    # the first press is held inside its own raise until the second one is through
+    let races = [
+        [first hold reached second links loser];
+        [[route set proton] proton-hold proton-dialing [vpn on] [wg0]
+            "critical\tRoute\tSwitch to ProtonVPN failed, now Direct: Homelab VPN was switched on meanwhile"]
+        [[vpn on] wg-hold wg-raising [route set proton] [proton0]
+            "critical\tHomelab VPN\tSwitch to on failed: ProtonVPN was switched on meanwhile"]
+    ]
+    for race in $races {
+        let what = $"($race.first | str join ' '), then ($race.second | str join ' ')"
+        let done = $w | path join $"race-($race.hold)"
+        touch (world $w $race.hold)
+        job spawn { (toggle $w $race.first.0 ...($race.first | skip 1)).exit_code | into string | save --force $done }
+        await $"($what): the first press" { world $w $race.reached | path exists }
+        let second = toggle $w $race.second.0 ...($race.second | skip 1)
+        rm (world $w $race.hold)
+        await $"($what): the first press done" { ($done | path exists) and (open --raw $done) != "" }
+        expect $w $"($what): the last press wins" [(do $up) $second.exit_code (open --raw $done)] [$race.links 0 "1"]
+        expect $w $"($what): the first says why" ($race.loser in (take $w toasts)) true
+        for link in (do $up) { ^rmdir ($w | path join net $link) }
+    }
+
+    # a homelab that never comes up is no reason to drop the proton still dialing
+    touch (world $w proton-hold)
+    rm --force (world $w proton-dialing)
+    let done = $w | path join race-failed
+    job spawn { (toggle $w route set proton).exit_code | into string | save --force $done }
+    await "proton dialing" { world $w proton-dialing | path exists }
+    let r = failing $w wg-quick '^up' 1 "no route to the lab" vpn on
+    rm (world $w proton-hold)
+    await "proton done" { ($done | path exists) and (open --raw $done) != "" }
+    expect $w "a failed homelab leaves the dial alone" [$r.0 (do $up) (open --raw $done)] [1 [proton0] "0"]
+}
+
+# The dispatcher's note of my tor route, stopped for a portal window: a route I pick meanwhile replaces it.
+def portal-tor-note-cases [w: path]: nothing -> nothing {
+    let note = $w | path join run persona-portal-tor
+    for route in [direct proton tor] {
+        touch $note
+        assert (not (unit-up $w tor-router.service)) "portal-tor-note-cases: tor runs, nothing was stopped for a portal"
+        assert equal (toggle $w route set $route).exit_code 0 $"portal-tor-note-cases: route set ($route)"
+        expect $w $"route ($route) in a portal window drops the note" ($note | path exists) false
+        assert equal (toggle $w route set direct).exit_code 0 "portal-tor-note-cases: route set direct"
+    }
+
+    # auto-vpn's own connect is no pick of mine
+    touch $note
+    assert equal (toggle $w route set proton --keep-tor).exit_code 0 "portal-tor-note-cases: a background proton"
+    expect $w "a background proton keeps the note" ($note | path exists) true
+    rm $note
+
+    # a refused window says why, in the dispatcher's words
+    let dispatcher = $w | path join dispatcher 90-anonymous-persona
+    "#!/bin/sh\necho 'the Tor route is on, switch to Direct first' >&2\nexit 1\n" | save $dispatcher
+    ^chmod +x $dispatcher
+    take $w toasts | ignore
+    let r = toggle $w portal on
+    expect $w "refused portal" [$r.exit_code (take $w toasts)] [
+        1 ["critical\tCaptive portal\tSwitch to on failed: toggle-root: the Tor route is on, switch to Direct first"]
+    ]
 }
 
 def trust-cases [w: path]: nothing -> nothing {
@@ -978,6 +1122,53 @@ def service-cases [w: path]: nothing -> nothing {
     assert equal (toggle $w docker on).exit_code 0 "service-cases: docker on"
     expect $w "docker on brings both" [(unit-up $w docker.service) (unit-up $w docker.socket)] [true true]
     assert equal (take $w toasts) ["normal\tDocker\tTurned off" "normal\tDocker\tTurned on"] "service-cases: off, then on"
+}
+
+# What a game stopped comes back at its end by gamemode's mark: an off drops it, whether the server still ran or not.
+def game-mark-cases [w: path]: nothing -> nothing {
+    let mark = runtime $w | path join toggles gamemode-vllm
+    dir-create ($mark | path dirname)
+    $"(peek $w known-units)\nvllm.socket\n" | save --force (world $w known-units)
+
+    "vllm.socket" | save $mark
+    switched $w off vllm off
+    expect $w "an off during a game lasts" ($mark | path exists) false
+
+    "vllm.socket" | save $mark
+    switched $w on vllm on
+    expect $w "an on during a game keeps the mark" ($mark | path exists) true
+    switched $w off vllm off
+    expect $w "on, then off during a game lasts" ($mark | path exists) false
+}
+
+# A press while a switch still runs goes back to where the first one came from, my own wallpaper and its palette.
+def theme-mode-cases [w: path]: nothing -> nothing {
+    let wal = $w | path join home .cache wal
+    let mine = $w | path join home mine.png
+    dir-create $wal
+    "" | save $mine
+    ^cp ($REPO | path join themes atuel.json) (world $w mine.json)
+    ^cp (world $w mine.json) ($wal | path join colors.json)
+    ^ln -s $mine ($wal | path join wallpaper)
+    "pywal" | save ($wal | path join nvim_theme)
+    let now = {|| [(^readlink ($wal | path join wallpaper) | path basename) (open --raw ($wal | path join nvim_theme))] }
+    let light = "atuel-light"
+    let light_wallpaper = (open ($REPO | path join themes $"($light).json")).wallpaper
+
+    let first = job spawn { toggle $w theme-mode | job send 0 --tag (job id) }
+    await "the first switch's wallpaper" { (^readlink ($wal | path join wallpaper) | path basename) == $light_wallpaper }
+    expect $w "the first switch is under way" (rec $w theme-mode).state dark
+    let second = job spawn { toggle $w theme-mode | job send 0 --tag (job id) }
+    await "the second switch's wallpaper" { (^readlink ($wal | path join wallpaper)) == $mine }
+    "" | save (world $w theme-go)
+    expect $w "both presses exit" ([$first $second] | each { (job recv --tag $in --timeout $LOCK_TAKEN_WAIT_MAX).exit_code }) [0 0]
+    expect $w "back on my wallpaper" (do $now) [mine.png pywal]
+    expect $w "a replaced switch raises no alarm" (take $w toasts | where $it =~ critical) []
+
+    switched $w light theme-mode
+    expect $w "the pair's theme" (do $now) [$light_wallpaper $light]
+    switched $w dark theme-mode
+    expect $w "and back" (do $now) [mine.png pywal]
 }
 
 # reapply replays the saved expressions in the order they were saved: a mirror after a scale stays a mirror
@@ -1091,9 +1282,12 @@ def groups []: nothing -> list<record> {
         [route {|w| route-cases $w }]
         [vpn-tor {|w| vpn-tor-cases $w }]
         [tunnels {|w| tunnel-cases $w }]
+        [tunnel-race {|w| tunnel-race-cases $w }]
+        [portal-tor-note {|w| portal-tor-note-cases $w }]
         [route-failure {|w| route-failure-cases $w }]
         [focus {|w| focus-cases $w }]
         [focus-stuck {|w| focus-stuck-cases $w }]
+        [focus-schedule {|w| focus-schedule-cases $w }]
         [focus-busy {|w| focus-busy-cases $w }]
         [powermode {|w| powermode-cases $w }]
         [charge {|w| charge-cases $w }]
@@ -1104,6 +1298,8 @@ def groups []: nothing -> list<record> {
         [radio {|w| radio-cases $w }]
         [firewall {|w| firewall-cases $w }]
         [service {|w| service-cases $w }]
+        [game-mark {|w| game-mark-cases $w }]
+        [theme-mode {|w| theme-mode-cases $w }]
         [monitor {|w| monitor-cases $w }]
     ]
     assert (($groups.name | uniq) == $groups.name) $"groups: two groups in one world: ($groups.name | to nuon)"

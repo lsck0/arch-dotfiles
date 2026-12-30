@@ -1,5 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 use std/assert
+use ../lib/state.nu [save-atomic]
 use lib.nu [DOT status-record status-print notify notify-failed state-file state-check toggle-log-err]
 use ../../configs/core/wallust/scripts/wallpaper-list.nu [wallpaper-resolve]
 use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get theme-get]
@@ -69,14 +70,37 @@ def current-theme [themes: table, palette: string]: nothing -> record {
     $nearest
 }
 
+# The last flip, null before the first: {from, palette, to}, what it left and the wallpaper it went to; since a press can
+# come before it is through also theme and mode, what it goes to, and settled, whether it got there.
+def last-flip []: nothing -> any {
+    let last = try { open (state-file $LAST_FLIP) }
+    if $last == null { return null }
+    assert ($last | describe | str starts-with record) $"last-flip: ($LAST_FLIP) holds no flip"
+    assert ([$last.from? $last.to?] | all { $in != null }) $"last-flip: a flip from or to nowhere: ($last | to nuon)"
+    $last
+}
+
+# The mode and palette in effect, or those the switch under way goes to: it links its wallpaper long before its colours.
+def aimed []: nothing -> record<mode: string, palette: string> {
+    let last = last-flip
+    let mode = current-mode
+    assert ($mode in $MODES) $"aimed: the palette is ($mode)"
+    if $last.settled? == false and $last.to == (wallpaper-get) and $last.mode != $mode {
+        assert ($last.mode in $MODES) $"aimed: a flip to ($last.mode)"
+        return {mode: $last.mode, palette: $last.theme}
+    }
+    {mode: $mode, palette: (theme-get)}
+}
+
 def target []: nothing -> record {
     let themes = themes
     let from = wallpaper-get
     assert ($LAST_FLIP | str ends-with ".nuon") $"target: open would hand back ($LAST_FLIP) as text"
     assert (($MODES | length) == 2) $"target: the other mode is one of ($MODES | str join ', ')"
-    let mode = $MODES | where $it != (current-mode) | first
-    let palette = theme-get
-    let last = try { open (state-file $LAST_FLIP) }
+    let now = aimed
+    let mode = $MODES | where $it != $now.mode | first
+    let palette = $now.palette
+    let last = last-flip
 
     if $last != null and $last.to == $from and $last.palette? != null and ($last.from | path exists) {
         let theme = if $last.palette in $themes.name { $last.palette } else { "" }
@@ -100,11 +124,32 @@ def flip []: nothing -> nothing {
         let to = target
         assert ($to.mode in $MODES) $"flip: to ($to.mode)"
         assert ($to.wallpaper != "") $"flip: ($to.theme) without a wallpaper, dot theme would pick one"
-        ^nu --no-config-file $DOT theme --sync (if $to.theme != "" { $to.theme } else { $to.wallpaper })
+        let file = state-file $LAST_FLIP
+        let before = try { open --raw $file }
+        let flip = {from: $to.from, palette: $to.palette, to: ($to.wallpaper | path expand), theme: $to.theme, mode: $to.mode}
+        assert ($flip.to | str starts-with "/") $"flip: arrival at ($flip.to) could never be seen"
+        let underway = $flip | insert settled false | to nuon
 
-        if (wallpaper-get) != ($to.wallpaper | path expand) { error make {msg: "a newer switch replaced this one"} }
-        {from: $to.from, palette: $to.palette, to: ($to.wallpaper | path expand)} | to nuon | save --force (state-file $LAST_FLIP)
-        assert ((open (state-file $LAST_FLIP)).to == ($to.wallpaper | path expand)) "flip: the way back would not know this flip"
+        # before the switch: a press that comes while it runs has to find its way back
+        $underway | save-atomic $file
+        let failure = try {
+            ^nu --no-config-file $DOT theme --sync (if $to.theme != "" { $to.theme } else { $to.wallpaper })
+            null
+        } catch {|err| $err.msg }
+
+        let arrived = (wallpaper-get) == $flip.to
+        # a later press left a record of its own, which stands
+        if (open --raw $file) == $underway {
+            if $arrived { $flip | insert settled true | to nuon | save-atomic $file } else if $before == null { rm $file } else {
+                $before | save-atomic $file
+            }
+        }
+        if $failure != null { error make {msg: $failure} }
+        if not $arrived {
+            # a newer switch replaced this one and reports for itself: only the bar's ping goes out
+            with-env {TOGGLES_QUIET: "1"} { notify "Theme" "Replaced by a newer switch" }
+            return
+        }
 
         notify "Theme" $"($to.mode | str capitalize)(if $to.theme != '' { $': ($to.theme)' })"
     } catch {|err|
@@ -132,7 +177,7 @@ def "main target" [] {
 
 def "main set" [mode: string] {
     state-check "theme mode" $mode $MODES
-    if $mode != (try { current-mode }) { flip }
+    if $mode != (try { (aimed).mode }) { flip }
 }
 
 def "main light" [] {

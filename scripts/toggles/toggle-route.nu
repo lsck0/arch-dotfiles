@@ -3,10 +3,10 @@
 use std/assert
 use lib.nu [
     notify notify-failed cycle-next status-record status-print toggle-run state-get state-set state-file
-    root-run unit-active exclusive-run state-check failure-raise PROTON_LINK proton-up proton-down
+    root-run unit-active exclusive-run state-check failure-raise HOMELAB_LINK PROTON_LINK proton-up proton-down
+    homelab-down tunnel-want-set tunnel-want-check
 ]
 use ../lib/state.nu [xdg file-lines flag]
-use ../lib/network.nu [WG_IFACE]
 
 const ROUTES = {direct: Direct, proton: ProtonVPN, tor: Tor, offline: Offline}
 const COUNTRY = "CH"
@@ -14,10 +14,11 @@ const TOR_UNIT = "tor-router.service"
 const NM_ONLINE_TIMEOUT_S = 30
 # the persona dispatcher's mark on a tor it started (lockdown-tor on a foreign network); vpn-up stops that one itself
 const DISPATCHER_TOR = "/run/persona-tor"
+# its note of my tor route, stopped while a captive portal window is open and started again at its end
+const PORTAL_TOR = "/run/persona-portal-tor"
 const PORTMASTER_UNIT = "portmaster.service"
 # all toggle-root's guard-stop takes
 const GUARDS = [$TOR_UNIT $PORTMASTER_UNIT]
-const HOMELAB_LINK = $"/sys/class/net/($WG_IFACE)"
 # protonvpn refreshes a stale server list and still fails that connect; the next one has the list
 const SERVERS_STALE = "Server list is outdated"
 const RFKILL_FIELDS = "TYPE,SOFT"
@@ -79,6 +80,9 @@ def proton-connect []: nothing -> nothing {
     let first = do $dial
     let output = if not (proton-up) and ($first | str contains $SERVERS_STALE) { do $dial } else { $first }
 
+    # toggle-vpn finds no proton0 to take down while this dials
+    tunnel-want-check proton { proton-down; portmaster-restore }
+
     if $output =~ '(?i)authentication required' {
         notify ProtonVPN "Not signed in, run 'protonvpn signin' in a terminal first" --critical
     }
@@ -97,7 +101,8 @@ def proton-disconnect []: nothing -> nothing {
 
 def tor-stop []: nothing -> nothing {
     assert ($TOR_UNIT != $PORTMASTER_UNIT) "tor-stop: it would stop portmaster"
-    guards-stop $TOR_UNIT
+    # stopped for a portal window it is inactive, and would still come back at the window's end
+    if ($PORTAL_TOR | path exists) { root-run guard-stop $TOR_UNIT } else { guards-stop $TOR_UNIT }
 }
 
 # radio types and wg0, persistent: NM's networking off and the rfkill blocks outlast a reboot, rfkill ids may not
@@ -124,7 +129,8 @@ def offline-enter []: nothing -> nothing {
     assert ((state-get $RECORD_VPN) == (if $vpn { "on" } else { "off" })) "offline: the way back forgets the vpn"
 }
 
-def offline-leave []: nothing -> nothing {
+# --homelab-off: the way back leads to proton, which the homelab vpn must not come up beside.
+def offline-leave [--homelab-off]: nothing -> nothing {
     let saved = state-file $RECORD_RADIOS
     let radios_cut = file-lines $saved
     let vpn = state-get $RECORD_VPN
@@ -138,7 +144,7 @@ def offline-leave []: nothing -> nothing {
     ^nmcli networking on | complete | failure-raise nmcli
     let vpn_back = {|| try { with-env {TOGGLES_QUIET: "1"} { toggle-run vpn on o> /dev/null }; true } catch { false } }
 
-    if $vpn == on and not (do $vpn_back) {
+    if $vpn == on and not $homelab_off and not (do $vpn_back) {
         notify Route "Back online, but the homelab vpn did not come back" --critical
     }
 
@@ -150,8 +156,10 @@ def offline-leave []: nothing -> nothing {
 # quiet: the route's own toast speaks for the switch
 def homelab-switch [state: string]: nothing -> nothing {
     assert ($state in [on off]) $"homelab-switch: the vpn is on or off, not ($state)"
-    assert ($WG_IFACE not-in $PROTON_LINK) "homelab-switch: proton's own link would be taken down"
+    assert ($HOMELAB_LINK != $PROTON_LINK) "homelab-switch: proton's own link would be taken down"
     with-env {TOGGLES_QUIET: "1"} { toggle-run vpn $state } | ignore
+    # a flip of its own still under way turns this one away without a failure
+    if $state == off { homelab-down }
 }
 
 # only a user-chosen tor stops, after proton0 is up; the dispatcher stops its own
@@ -165,18 +173,22 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
     # a record outlives networking turned on outside this switch: its radios are still blocked
     let blocked = $from == offline or (state-file $RECORD_RADIOS | path exists)
 
+    # also with proton up already: a homelab still on its way up then gives way
+    if $route == proton { tunnel-want-set proton }
+    let tor_paused = $route == direct and ($PORTAL_TOR | path exists)
     # still a reply: the bar marks the route busy until the script reports back
-    if $route == $from and not ($blocked and $route != offline) {
+    if $route == $from and not $tor_paused and not ($blocked and $route != offline) {
         notify Route ($ROUTES | get $route)
         return
     }
 
     # one tunnel at a time: proton's kill switch cuts wg0. Down first, the dispatcher covers a foreign link with tor
-    let homelab = $route == proton and not $blocked and ($HOMELAB_LINK | path exists)
+    let homelab_up = $route == proton and ($HOMELAB_LINK | path exists)
+    let homelab = $homelab_up or ($route == proton and $blocked and (state-get $RECORD_VPN) == on)
 
     try {
-        if $blocked { offline-leave }
-        if $homelab { homelab-switch off }
+        if $blocked { offline-leave --homelab-off=($route == proton) }
+        if $homelab_up { homelab-switch off }
         let dispatcher_tor = $DISPATCHER_TOR | path exists
         match $route {
             direct => { proton-disconnect; tor-stop }
@@ -193,8 +205,10 @@ def "main _apply" [route: string, --keep-tor]: nothing -> nothing {
         }
     } catch {|err|
         let cause = $err.msg | str trim | lines | first
-        # a failed proton leaves the machine as it was, the homelab included
-        if $homelab and not (proton-up) { try { homelab-switch on } catch { print --stderr "route: the homelab vpn did not come back" } }
+        # a failed proton leaves the machine as it was, the homelab included; still offline, its record brings it back
+        if $homelab and not ((proton-up) or (offline) or ($HOMELAB_LINK | path exists)) {
+            try { homelab-switch on } catch { print --stderr "route: the homelab vpn did not come back" }
+        }
         notify-failed Route $cause --to ($ROUTES | get $route) --now ($ROUTES | get (current))
         print --stderr $err.msg
         exit 1

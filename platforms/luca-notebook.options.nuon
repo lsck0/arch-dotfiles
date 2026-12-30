@@ -53,6 +53,7 @@
     }
     "base/ssh": {
         wake_host: "192.168.178.138"
+        wake_name: "luca-pc"
         wake_router_tunnel: "10.0.0.1"
     }
     "creating/v4l2loopback": {

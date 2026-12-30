@@ -11,6 +11,8 @@ export const meta = {
             aseprite cava converseen drawy famistudio-bin feh gimp giflib gifsicle gpu-screen-recorder handbrake kdenlive
             krita kseexpr lmms lorien-bin rawtherapee sfxr-qt-bin sox tiled xdg-user-dirs xournalpp
         ]
+        # the slicer for the Ender-3 V3 SE, which prusa-slicer in extra has no profile for; 2.5.4, built 2026-12-15
+        flatpak: {com.orcaslicer.OrcaSlicer: 8028bffe8ad923113f06b99ecf15572f7214942eb0097b553d7608a9deaf0e73}
     }
 }
 

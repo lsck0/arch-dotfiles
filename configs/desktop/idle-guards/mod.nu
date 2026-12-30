@@ -14,7 +14,7 @@ export const options = {
     }
 }
 
-const SCRIPTS = [agent-guard.nu sleep-guard.nu]
+const SCRIPTS = [agent-guard.nu sleep-guard.nu inhibitor.nu]
 # unit names stay literal for the ledger; the agent guard runs from the agents' hooks, not a unit
 const UNITS = [
     [guard unit while];

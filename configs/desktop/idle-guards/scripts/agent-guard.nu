@@ -2,6 +2,7 @@
 # keeps the machine awake while a coding agent has a turn or subagent in flight; called from the agents' hooks
 
 use std/assert
+use inhibitor.nu [LOCK_SETTLE locks-hold]
 
 const POLL = 5sec
 const SESSION_DEFAULT = "default"
@@ -115,12 +116,16 @@ def on-battery []: nothing -> bool {
 }
 
 def lid-closed []: nothing -> bool {
-    glob /proc/acpi/button/lid/*/state | any { open --raw $in | str contains closed }
+    let states = glob /proc/acpi/button/lid/*/state | each { open --raw $in }
+    assert ($states | all { $in =~ 'open|closed' }) $"agent-guard: a lid neither open nor closed: ($states)"
+    $states | any { str contains closed }
 }
 
 def docked []: nothing -> bool {
-    (^busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager Docked | complete).stdout
-        | str contains "true"
+    let answer = (^busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager Docked
+        | complete).stdout | str trim
+    assert ($answer in ["" "b true" "b false"]) $"agent-guard: logind says ($answer) of the dock"
+    $answer == "b true"
 }
 
 def power-read []: nothing -> record<on_battery: bool, lid_closed: bool, docked: bool> {
@@ -152,27 +157,14 @@ export def inhibits-wanted [power: record<on_battery: bool, lid_closed: bool, do
     $wanted
 }
 
-# An inhibitor that ends with the holder, so a killed holder never leaks it.
-def inhibit-spawn [what: string]: nothing -> int {
-    # systemd-inhibit takes a list joined by colons; here each lock is released on its own
-    assert ($what !~ ":") $"agent-guard: ($what) are several locks in one"
-    assert ($what in [$INHIBIT_SLEEP $INHIBIT_LID]) $"agent-guard: nothing here releases ($what)"
-    let holder = $nu.pid
-    let job = job spawn {
-        (^systemd-inhibit $"--what=($what)" --who="coding agent" --why="agent working" --mode=block
-            tail $"--pid=($holder)" --follow /dev/null)
-    }
-    assert ($job > 0) $"agent-guard: ($what) held by the main thread's own id"
-    $job
-}
-
 # One holder for all agents; it exits by itself once nothing is busy.
 def holder-ensure [dir: path]: nothing -> nothing {
     assert equal ($env.CURRENT_FILE | path basename) agent-guard.nu "agent-guard: the holder would run another script"
     assert equal ($env.CURRENT_FILE | path type) file $"agent-guard: ($env.CURRENT_FILE) is gone, nothing would hold"
     assert ((ls --long $env.CURRENT_FILE).0.mode =~ '^r.x') $"agent-guard: setsid cannot run ($env.CURRENT_FILE)"
     if (alive (read-or ($dir | path join .holder) "")) { return }
-    ^setsid --fork $env.CURRENT_FILE hold out+err> /dev/null
+    # no unit of its own, so what it has to say goes to the journal by hand
+    ^setsid --fork systemd-cat --identifier=agent-guard $env.CURRENT_FILE hold out+err> /dev/null
 }
 
 # Parallel subagent hooks would lose counts in an unlocked read-modify-write.
@@ -211,6 +203,7 @@ def "main turn-end" []: string -> nothing {
 
 def "main subagent-stop" []: string -> nothing {
     let sid = $in | session-id
+    assert ($sid != "") "agent-guard: a subagent of no session"
     agents-add (state-dir) $sid (-1)
 }
 
@@ -238,6 +231,7 @@ def "main hold" []: nothing -> nothing {
     # all of these before the first lock: a holder that dies drops every lock it has
     assert (not ($holder_file | str ends-with ".pid")) "agent-guard: the holder counts itself as a session"
     assert ($RELEASE_SETTLE < $POLL) $"agent-guard: a release settles in ($RELEASE_SETTLE), longer than a poll"
+    assert ($LOCK_SETTLE < $POLL) "agent-guard: a lock refused at every look would be logged at every look"
     assert ($INHIBIT_SLEEP != $INHIBIT_LID) "agent-guard: one name for both locks"
     let claim = claim-of ($nu.pid | into string)
     assert (alive $claim) $"agent-guard: the holder's own claim ($claim) reads as dead, each hook would start one more"
@@ -247,18 +241,8 @@ def "main hold" []: nothing -> nothing {
     loop {
         while (any-busy $dir) {
             let wanted = inhibits-wanted (power-read)
-            let before = $held
-
-            for what in ($before | columns | where $it not-in $wanted) {
-                let job = $before | get $what
-                job kill $job
-                assert ($job not-in (job list).id) $"agent-guard: ($what) released, its inhibitor ($job) runs on"
-                $held = $held | reject $what
-            }
-
-            for what in ($wanted | where $it not-in ($before | columns)) { $held = $held | insert $what (inhibit-spawn $what) }
-            assert equal ($held | columns | sort) ($wanted | sort) "agent-guard: held and wanted differ"
-            assert equal ($held | values | uniq | length) ($held | columns | length) "agent-guard: two locks in one job"
+            let before = $held | columns
+            $held = locks-hold $held $wanted "coding agent" "agent working"
 
             # lid closed on mains, then the charger pulled: logind handled the lid long ago, so suspend here
             if $INHIBIT_LID in $before and ($wanted | is-empty) {

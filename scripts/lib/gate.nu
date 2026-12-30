@@ -651,7 +651,9 @@ def order-check [ctx: record, verb: string, flags: string]: nothing -> list<stri
 export def platform-options-errors [modules: table, file: string, options: record]: nothing -> list<string> {
     assert ($file != "") "platform-options-errors: the errors of a nameless file would match every line"
     assert ($modules | is-not-empty) $"platform-options-errors: no module to resolve ($file) over"
-    options-resolve $modules {options_file: $file, options: $options} null | get errors | where ($it | str starts-with $"($file): ")
+    let resolved = options-resolve $modules {options_file: $file, options: $options} null
+    # an enable the platform's own groups overrule is only noted on a machine, in the repo it is a mistake
+    $resolved.errors ++ $resolved.notes | where ($it | str starts-with $"($file): ")
 }
 
 # A changed or dropped option breaks only the machines and logins whose options file still sets it, at their next run.

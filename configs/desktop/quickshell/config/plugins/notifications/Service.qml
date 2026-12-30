@@ -37,10 +37,13 @@ Item {
 
     JsonAdapter { // qmllint disable unresolved-type
       id: settings
+      // on for any of the four below; NotificationLogic.dndAfter keeps them together
       property bool dnd: false
+      property bool dndOwn: false
       property bool dndByObs: false
       // a screen share (Discord, a browser) turned it on: Hyprland's screencast event, any portal share
       property bool dndByShare: false
+      property bool dndByFocus: false
       // the bell's news are entries newer than this: the history panel was last closed then
       property double historySeenMs: 0
       // a dnd the user set for a while ends then (epoch ms); 0 holds until switched off
@@ -64,7 +67,8 @@ Item {
   readonly property alias dndUntilMs: settings.dndUntilMs
   readonly property alias mutedApps: settings.mutedApps
   // what holds it on when it was not the user
-  readonly property string dndSource: settings.dndByObs ? "OBS" : settings.dndByShare ? "screen share" : "" // qmllint disable unqualified
+  readonly property string dndSource: NotificationLogic.dndIsOwn(settings) ? "" // qmllint disable unqualified
+    : settings.dndByObs ? "OBS" : settings.dndByShare ? "screen share" : settings.dndByFocus ? "focus mode" : "" // qmllint disable unqualified
   // the bar, OBS and a share change it here, not through toggle-dnd.nu: its readers (settings) still hear of it
   onDoNotDisturbChanged: ToggleEvents.changed("toggle-dnd.nu")
 
@@ -73,12 +77,20 @@ Item {
     console.assert(service.historySeenMs > 0, "historyMarkSeen: the seen history stays news", service.historySeenMs)
   }
 
+  function dndApply(changes) {
+    const next = NotificationLogic.dndAfter(settings, changes) // qmllint disable unqualified
+    console.assert(typeof next.dnd === "boolean", "dndApply: neither on nor off", next.dnd)
+    // dnd last: its readers find what holds it in place
+    for (const key of Object.keys(next)) if (key !== "dnd") settings[key] = next[key] // qmllint disable unqualified
+    settings.dnd = next.dnd // qmllint disable unqualified
+    console.assert(service.doNotDisturb === next.dnd, "dndApply: the state is not kept", next.dnd)
+    console.assert(service.dndUntilMs === 0 || service.doNotDisturb, "dndApply: an end for a dnd that is off", service.dndUntilMs)
+  }
+
+  // my own switch: on joins whatever holds dnd, off ends that too
   function setDoNotDisturb(value) {
     console.assert(typeof value === "boolean", "setDoNotDisturb: neither on nor off", value)
-    settings.dndByObs = false // qmllint disable unqualified
-    settings.dndByShare = false // qmllint disable unqualified
-    settings.dndUntilMs = 0 // qmllint disable unqualified
-    settings.dnd = !!value // qmllint disable unqualified
+    dndApply(value ? { dndOwn: true, dndUntilMs: 0 } : { dndOwn: false, dndByObs: false, dndByShare: false, dndByFocus: false })
     console.assert(service.dndSource === "", "setDoNotDisturb: a hold keeps the dnd I set", service.dndSource)
     console.assert(service.dndUntilMs === 0, "setDoNotDisturb: the end of an earlier dnd ends this one", service.dndUntilMs)
     console.assert(service.doNotDisturb === value, "setDoNotDisturb: the state asked for is not kept", value)
@@ -88,8 +100,7 @@ Item {
   function setDoNotDisturbUntil(untilMs) {
     console.assert(Number.isFinite(untilMs), "setDoNotDisturbUntil: no time to end at", untilMs)
     console.assert(untilMs > Date.now(), "setDoNotDisturbUntil: an end that is over", untilMs)
-    setDoNotDisturb(true)
-    settings.dndUntilMs = untilMs // qmllint disable unqualified
+    dndApply({ dndOwn: true, dndUntilMs: untilMs })
     console.assert(service.doNotDisturb, "setDoNotDisturbUntil: an end for a dnd that is off", untilMs)
     console.assert(service.dndUntilMs === untilMs, "setDoNotDisturbUntil: the end is not kept", service.dndUntilMs)
   }
@@ -111,7 +122,7 @@ Item {
     onRunningChanged: if (running) interval = service.dndCheckIn()
 
     onTriggered: {
-      if (Date.now() >= service.dndUntilMs) service.setDoNotDisturb(false)
+      if (Date.now() >= service.dndUntilMs) service.dndApply({ dndOwn: false })
       else interval = service.dndCheckIn()
     }
   }
@@ -128,25 +139,12 @@ Item {
     console.assert(service.mutedApps.indexOf(app) === service.mutedApps.lastIndexOf(app), "setAppMuted: the app is muted twice", app)
   }
 
-  // OBS and a share hold dnd together: held by one already, the other joins the hold, so the first to end leaves it on;
-  // a hold never takes over a dnd the user set
-  function dndHold(holder, other, holding) {
-    console.assert(holder === "dndByObs" || holder === "dndByShare", "dndHold: no such holder", holder)
-    console.assert(other === "dndByObs" || other === "dndByShare", "dndHold: no such holder", other)
-    console.assert(holder !== other, "dndHold: a hold that joins itself", holder)
+  // a hold ends only itself: another one, or a dnd I set, goes on
+  function dndHold(holder, holding) {
+    console.assert(NotificationLogic.DND_HOLDS.indexOf(holder) >= 0, "dndHold: no such holder", holder)
     console.assert(typeof holding === "boolean", "dndHold: neither held nor let go", holding)
-    if (holding) {
-      if (!settings.dnd || settings[other]) { // qmllint disable unqualified
-        settings[holder] = true // qmllint disable unqualified
-        settings.dnd = true // qmllint disable unqualified
-      }
-      console.assert(service.doNotDisturb, "dndHold: toasts show during a hold", holder)
-      return
-    }
-
-    if (settings[holder] && !settings[other]) settings.dnd = false // qmllint disable unqualified
-    settings[holder] = false // qmllint disable unqualified
-    console.assert(!settings[holder], "dndHold: the ended hold stays on file", holder) // qmllint disable unqualified
+    dndApply({ [holder]: holding })
+    console.assert(!holding || service.doNotDisturb, "dndHold: toasts show during a hold", holder)
   }
 
   function obsSync() {
@@ -154,9 +152,9 @@ Item {
 
     if (ObsProcess.running && !persisted.obsSession) {
       persisted.obsSession = true
-      service.dndHold("dndByObs", "dndByShare", true)
+      service.dndHold("dndByObs", true)
     } else if (!ObsProcess.running) {
-      service.dndHold("dndByObs", "dndByShare", false)
+      service.dndHold("dndByObs", false)
       persisted.obsSession = false
     }
     console.assert(persisted.obsSession === ObsProcess.running, "obsSync: the session kept is not the one that runs", persisted.obsSession)
@@ -166,7 +164,7 @@ Item {
   function shareSync(sharing) {
     console.assert(typeof sharing === "boolean", "shareSync: neither a start nor an end", sharing)
     persisted.shareCount = Math.max(0, persisted.shareCount + (sharing ? 1 : -1))
-    if (sharing || persisted.shareCount === 0) service.dndHold("dndByShare", "dndByObs", sharing)
+    if (sharing || persisted.shareCount === 0) service.dndHold("dndByShare", sharing)
     console.assert(persisted.shareCount > 0 || service.dndSource !== "screen share", "shareSync: an ended share still holds dnd")
   }
 
@@ -952,11 +950,20 @@ Item {
 
     // the new state, on or off, as isDnd answers it
     function setDnd(value: string): string {
-      var word = String(value).toLowerCase()
-      var on = ["true", "1", "on", "yes"].indexOf(word) >= 0
-      if (!on && ["false", "0", "off", "no"].indexOf(word) < 0) return "bad value " + JSON.stringify(value) + ", want on or off"
+      var on = NotificationLogic.switchWord(value)
+      if (on === null) return "bad value " + JSON.stringify(value) + ", want on or off"
       service.setDoNotDisturb(on)
       console.assert(service.doNotDisturb === on, "setDnd: the caller hears the old state", on)
+      return isDnd()
+    }
+
+    // toggle-focus.nu's hold; the answer is setDnd's, and stays on after an off while something else holds it
+    function setFocusDnd(value: string): string {
+      var on = NotificationLogic.switchWord(value)
+      if (on === null) return "bad value " + JSON.stringify(value) + ", want on or off"
+      service.dndHold("dndByFocus", on)
+      console.assert(!on || service.doNotDisturb, "setFocusDnd: focus starts with toasts", on)
+      console.assert(on || service.dndSource !== "focus mode", "setFocusDnd: an ended focus still holds dnd", on)
       return isDnd()
     }
 

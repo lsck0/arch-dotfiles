@@ -494,7 +494,7 @@ def value-errors-seeds []: nothing -> list<string> {
     }
 }
 
-# options-resolve's enable layering: a layer turns a module off, or on over a layer that leaves it on, never on alone.
+# options-resolve's enable layering: a layer turns a module off; one turning it on over an off below is noted, not obeyed.
 def resolve-check [key: string]: nothing -> nothing {
     let layer = {|k| [null true false] | get (draw $k 3) }
     let modules = 0..(draw $"($key)/n" 3) | each {|i| {id: $"g/m($i)", options: {}, selected: (coin $"($key)/sel/($i)"), native: []} }
@@ -515,19 +515,21 @@ def resolve-check [key: string]: nothing -> nothing {
         let u_error = $u == true and not $after_platform
         let value = if $u == null or $u_error { $after_platform } else { $u }
 
-        let errors = [
-            (if $p_error { $"p: ($m.id).enable is true where the machine leaves it off; add its group to the platform's groups" })
-            (if $u_error { $"u: ($m.id).enable is true where the machine leaves it off; the profile only turns a module off" })
-        ] | compact
+        let note = {|layer: string, reset: string|
+            $"($layer): ($m.id).enable is true, but the machine leaves ($m.id) off and that wins; drop it with: dot set ($reset) ($m.id).enable"
+        }
+        let notes = [(if $p_error { do $note p "--machine --default" }) (if $u_error { do $note u "--default" })] | compact
 
-        {id: $m.id, value: $value, errors: $errors}
+        {id: $m.id, value: $value, notes: $notes}
     }
 
-    let want_errors = (if $stray { ["p: g/gone is no module"] } else { [] }) ++ ($model | get errors | flatten)
+    let want_errors = if $stray { ["p: g/gone is no module"] } else { [] }
+    let want_notes = $model | get notes | flatten
     let values = $got.rows | each {|r| {id: $r.id, value: $r.values.enable} }
     let input = $"modules ($modules | select id selected | to nuon), platform ($platform_options | to nuon), profile ($profile | to nuon)"
 
     assert ($got.errors == $want_errors) $"($input): errors ($got.errors | to nuon), want ($want_errors | to nuon)"
+    assert ($got.notes == $want_notes) $"($input): notes ($got.notes | to nuon), want ($want_notes | to nuon)"
     assert ($values == ($model | select id value)) $"($input): enable ($values | to nuon), want ($model | select id value | to nuon)"
 }
 

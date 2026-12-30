@@ -12,7 +12,7 @@ const INBOUND_UNIT = $HERE | path join services fw-inbound.service
 const LOAD = $HERE | path join scripts fw-load.sh
 const LOAD_TARGET = "/usr/local/bin/fw-load"
 const RULESET = $HERE | path join config fw-egress.nft
-const ESCAPES = {fetch_uid: alpm, resolver_uid: systemd-resolve}
+const ESCAPES = {fetch_uid: alpm, resolver_uid: systemd-resolve, timesync_uid: systemd-timesync}
 const INBOUND = $HERE | path join config fw-inbound.nft
 const INBOUND_VALUES = {
     SSH_KNOCK_WINDOW: "1h", SSH_PORT: "2222", SSH_RATE: "10/minute burst 10 packets"
@@ -298,6 +298,49 @@ def devtools []: nothing -> nothing {
     rm --recursive --force $dir
 }
 
+# A datagram per port out of a foreign uplink under fw-egress, then how many left it. The namespace's one user is uid 0,
+# put into timesync_uid or not; SETUP opens the portal window or leaves it shut.
+const TIME_PROBE = 'set -e
+ip link set lo up
+ip link add d0 type dummy
+ip link set d0 addrgenmode none
+ip addr add @HOST@/24 dev d0
+ip link set d0 up
+ip neigh add @PEER@ lladdr 02:00:5e:10:00:01 dev d0
+nft -f @RULES@
+nft add element inet fw_egress timesync_uid "{ @UID@ }"
+@SETUP@
+nft "add table inet probe; add chain inet probe post { type filter hook postrouting priority 300; }"
+nft add rule inet probe post oifname d0 counter
+for port in @PORTS@; do bash -c "echo q > /dev/udp/@PEER@/$port" 2>/dev/null || true; done
+nft -j list table inet probe'
+
+def time-window [rules: path]: nothing -> nothing {
+    let open_window = 'nft add element inet fw_egress portal "{ d0 timeout 60s }"'
+    let cases = [
+        [what setup uid ports sent];
+        ["time sync in a window" $open_window 0 [123] 1]
+        ["time sync without one" "true" 0 [123] 0]
+        ["time sync after its end" $"($open_window); nft delete element inet fw_egress portal '{ d0 }'" 0 [123] 0]
+        ["time sync after the timeout" 'nft add element inet fw_egress portal "{ d0 timeout 1s }"; sleep 1.5' 0 [123] 0]
+        ["another user in a window" $open_window $FOREIGN_UID [123] 0]
+        ["time sync's user on other ports" $open_window 0 [122 124 443 853] 0]
+    ]
+    assert ($cases | any { $in.sent > 0 }) "time-window: a probe that never sends proves nothing"
+    assert ($FOREIGN_UID != 0) "time-window: another user is time sync's"
+
+    for c in $cases {
+        let script = $TIME_PROBE | text-render {
+            HOST: $HOST_ADDRESS PEER: $PEER_ADDRESS RULES: $rules UID: $c.uid SETUP: $c.setup PORTS: ($c.ports | str join " ")
+        }
+        let r = ^unshare -rn bash -c $script | complete
+        assert equal $r.exit_code 0 $"($c.what): the probe failed: ($r.stderr)"
+        let sent = $r.stdout | from json | get nftables | where { $in.rule? != null } | get 0.rule.expr
+            | where { $in.counter? != null } | get 0.counter.packets
+        assert equal $sent $c.sent $"($c.what): ($sent) datagrams left"
+    }
+}
+
 def main [] {
     if (which nft unshare | length) < 2 or (^unshare -rn true | complete).exit_code != 0 {
         print --stderr "nftables.test: skipped: needs nft and unprivileged user namespaces"
@@ -317,6 +360,8 @@ def main [] {
     }
 
     assert equal (set-elements $rules trusted_links) [eth9] "trusted_links did not take /run/trusted-network"
+
+    time-window ($dir | path join fw-egress.nft)
 
     # a fresh install: no tor user, the switch still loads and pacman still gets out
     let shim = $dir | path join bin

@@ -9,6 +9,9 @@ const ROUTER_TIMEOUT_S = 5
 const PORT_MAX = 65535
 const WAKE_TRIES = 45
 const WAKE_INTERVAL = 2sec
+# how often the passphrase is asked for, and the tries a boot gets to leave the initramfs before the next one
+const UNLOCK_SESSIONS = 5
+const UNLOCK_GRACE_TRIES = 5
 
 # Why the host is out of reach from here, or null when home or the tunnel routes its lan address.
 export def reach-blocker [at_home: bool, wg_up: bool, route_dev: string]: nothing -> any {
@@ -86,12 +89,11 @@ export def knock-open [config: record, tries: int]: nothing -> bool {
 # Wakes config.host through the router and waits until the knock opens its sshd; dies when it cannot.
 export def host-wake [
     config: record
-    --unlock-interactive # at the initramfs LUKS prompt (unlock_port) ask once and wait, else die naming the command
+    --unlock-interactive # at the initramfs LUKS prompt (unlock_port) ask until it unlocks, else die naming the command
 ]: nothing -> nothing {
     assert ($config.router != $config.host) $"host-wake: ($config.host) cannot wake itself"
     assert ($config.unlock_port? != $config.port) $"host-wake: the disk prompt would pass for sshd on ($config.port)"
     assert ($config.host != "") "host-wake: no host to wake"
-    assert ($WAKE_INTERVAL >= 1sec) $"host-wake: a knock every ($WAKE_INTERVAL)"
     let home = at-home
     let wg = wg-up
 
@@ -116,24 +118,68 @@ export def host-wake [
     if $blocker != null { die $"magic packet sent, but ($blocker); ssh in from the router" }
 
     print --stderr $"magic packet sent, waiting for ($config.host) ..."
-    mut unlocked = false
+    host-await $config --unlock-interactive=$unlock_interactive
+}
 
-    for _ in 1..$WAKE_TRIES {
-        if (knock-open $config 1) { return }
+# The step a wake stopped at, from the unlock sessions held, the last one's ssh exit code and whether its port is open.
+export def wake-failure [config: record, sessions: int, last_exit: int, unlock_open: bool]: nothing -> string {
+    assert ($sessions >= 0) $"wake-failure: ($sessions) unlock sessions"
+    assert (not $unlock_open or $config.unlock_port? != null) "wake-failure: a prompt answers on no port"
+    let waited = $WAKE_TRIES * $WAKE_INTERVAL
 
-        let unlock = $config.unlock_port?
-        if not $unlocked and $unlock != null and (port-open $config.host $unlock) {
-            if not $unlock_interactive {
-                die $"($config.host) waits for its disk passphrase: ssh -4 -p ($unlock) root@($config.host), then run this again"
-            }
-
-            # tinysshd stays up until the boot leaves the initramfs: ask once, then wait for the real sshd
-            try { ^ssh -4 -p $unlock $"root@($config.host)" }
-            $unlocked = true
-        }
-
-        sleep $WAKE_INTERVAL
+    if $unlock_open {
+        return ($"the disk of ($config.host) is still locked: the prompt on port ($config.unlock_port) answers, but "
+            + $"($sessions) sessions ended without unlocking it \(last ssh exit ($last_exit)\)")
     }
 
-    die $"($config.host) did not answer ssh or the unlock prompt within ~($WAKE_TRIES * $WAKE_INTERVAL)"
+    if $sessions > 0 {
+        return ($"the unlock prompt of ($config.host) is gone, so its disk is unlocked, but sshd on port ($config.port) "
+            + $"did not open to the knock within ~($waited)")
+    }
+
+    let prompt = if $config.unlock_port? != null { $" nor the unlock prompt on port ($config.unlock_port)" } else { "" }
+    $"($config.host) did not come up: neither sshd on port ($config.port)($prompt) answered within ~($waited) of the magic packet"
+}
+
+# Waits until the knock opens config.host's sshd, asking for the disk passphrase on the way; dies naming the failed step.
+export def host-await [config: record, --unlock-interactive, --interval: duration = $WAKE_INTERVAL]: nothing -> nothing {
+    assert ($interval > 0sec) $"host-await: a knock every ($interval)"
+    assert ($UNLOCK_GRACE_TRIES < $WAKE_TRIES) "host-await: the wait ends before a second unlock session"
+    let unlock = $config.unlock_port?
+    mut unlock_open = false
+    mut sessions = 0
+    mut last_exit = 0
+    mut tries = $WAKE_TRIES
+    mut grace = 0
+
+    while $tries > 0 {
+        if (knock-open $config 1) { return }
+        $unlock_open = $unlock != null and (port-open $config.host $unlock)
+
+        if $unlock_open and not $unlock_interactive {
+            die $"($config.host) waits for its disk passphrase: ssh -4 -p ($unlock) root@($config.host), then run this again"
+        }
+
+        # a closed session proves nothing: one opened before the disk asks ends by itself. tinysshd stays up for a few
+        # seconds after an unlock too, so only a port open past the grace is a disk still locked
+        if $unlock_open and $grace <= 0 {
+            if $sessions == $UNLOCK_SESSIONS { break }
+            if $sessions > 0 { print --stderr "the unlock prompt still answers, asking again (a menu there means unlocked: q)" }
+            # the passphrase goes only to the pinned initramfs key (base/ssh's known_hosts.initramfs)
+            $last_exit = try {
+                ^ssh -4 -o StrictHostKeyChecking=yes -p $unlock $"root@($config.host)"
+                0
+            } catch {|e| $e.exit_code? | default 1 }
+            $sessions += 1
+            $grace = $UNLOCK_GRACE_TRIES
+            # the time spent typing is not the boot's
+            $tries = $WAKE_TRIES
+        }
+
+        $grace -= 1
+        $tries -= 1
+        sleep $interval
+    }
+
+    die (wake-failure $config $sessions $last_exit $unlock_open)
 }

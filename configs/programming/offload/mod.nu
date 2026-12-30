@@ -171,6 +171,8 @@ def labworker [builder: record, setup: list<string>]: nothing -> list<any> {
         (file-copy config/labworker.tmpfiles $LAB_TMPFILES --then $setup)
         # sshd's UsePAM is on (openssh's 99-archlinux.conf), so the key logs in to sysusers' locked ("!") account
         (file-text $LAB_AUTHORIZED $key)
+        # sysusers gives the user a group of its own name
+        (polkit-rules config/49-offload-labworker.rules --values {GROUP: $LABWORKER})
         (step sshd-dropin --key (open --raw config/labworker-sshd.conf | hash sha256)
             --undo [sh -c $"rm -f ($LAB_SSHD) && systemctl try-reload-or-restart sshd.service"])
         (exec $"offload labworker subids ($LAB_SUBIDS)"

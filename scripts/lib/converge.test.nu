@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Pure records in, actions and state records out; a restored original and a truncated record are in sim.test.nu.
-use converge.nu [plan-module json-claims state-write state-read state-path ask-batch apply-module observe]
+use converge.nu [plan-module json-claims state-write state-write-ahead state-read state-path ask-batch apply-module observe]
 use module.nu [file-text json-merge json-set exec step unit-enable root-decides]
 use ledger.nu [ledger-diff ledger-remove ledger-get ledger-set]
 use state.nu [nu-bin recorded-hashes]
@@ -532,6 +532,96 @@ def unmask-cases [work: path]: nothing -> nothing {
     assert equal $got ["--user unmask dot-test.service" "--user enable dot-test.service"] $"enable a masked unit ran ($got | to nuon)"
 }
 
+# Plans decls over the record named verb, applies them and records the outcome: each action's kind, and whether all went.
+def record-round [work: path, verb: string, decls: list<record>, units: record = {}]: nothing -> record {
+    let prev = state-read $ID $verb | get outputs
+    let files = $decls ++ $prev | where kind != unit | get target | uniq
+    let seen = observe $files [] user | merge {units: $units}
+    let actions = plan-module $ID $decls {prev: $prev, seen: $seen, recorded: (recorded-hashes), repo: $REPO}
+    let outcomes = apply-module $actions $work user
+    state-write $ID $verb "input" $actions $outcomes $prev
+    {kinds: ($actions | get kind), ok: ($outcomes | all { $in.ok })}
+}
+
+# A changed file whose --then failed: the next apply owes the --then, also when the wanted content moved on meanwhile.
+def landed-cases [work: path]: nothing -> nothing {
+    let file = $work | path join landed
+    let ran = $work | path join landed-ran
+    let round = {|text, then| record-round $work landed [(file-text $file $text --then $then)] }
+
+    assert equal (do $round "v1\n" ["true"]) {kinds: [create], ok: true} "landed: the first write"
+    assert equal (do $round "v2\n" ["false"]) {kinds: [update], ok: false} "landed: the update whose --then fails"
+    assert equal (do $round "v2\n" [touch $ran]) {kinds: [record], ok: true} "landed: the owed --then was forgotten"
+    assert ($ran | path exists) "landed: the owed --then did not run"
+    assert equal (do $round "v3\n" ["false"]) {kinds: [update], ok: false} "landed: another update whose --then fails"
+    assert equal (do $round "v4\n" ["true"]) {kinds: [update], ok: true} "landed: dot's own write read as a hand edit"
+}
+
+# systemctl enable --now enables, then starts: a start that failed is tried again, a unit stopped by hand is not started.
+def start-failed-cases [work: path]: nothing -> nothing {
+    let bin = $work | path join start-bin
+    let start_exit = $work | path join start-exit
+    mkdir $bin
+    $"#!/bin/sh\nexit $\(cat ($start_exit)\)\n" | save ($bin | path join systemctl)
+    ^chmod +x ($bin | path join systemctl)
+    let round = {|state| record-round $work start [(unit-enable dot-test.service --now)] {"dot-test.service": $state} }
+
+    with-env {PATH: ([$bin] ++ $env.PATH)} {
+        "1" | save --force $start_exit
+        assert equal (do $round disabled) {kinds: [enable], ok: false} "start: the first enable --now"
+        "0" | save --force $start_exit
+        assert equal (do $round enabled) {kinds: [enable], ok: true} "start: a failed start was not tried again"
+        assert equal (do $round enabled) {kinds: [skip], ok: true} "start: a unit stopped by hand was started"
+    }
+}
+
+# A run killed after apply-module and before state-write leaves only state-write-ahead's record.
+def killed-cases [work: path]: nothing -> nothing {
+    let file = $work | path join killed-conf
+    let settings = $work | path join killed.json
+    let ran = $work | path join killed-ran
+    {theme: mine} | to json | save $settings
+
+    let round = {|decls, killed|
+        let prev = state-read $ID killed | get outputs
+        let actions = plan-module $ID $decls {prev: $prev, seen: (observe [$file $settings] [] user), recorded: (recorded-hashes), repo: $REPO}
+        state-write-ahead $ID killed $actions $prev
+        # its --then never ran
+        let actions = if $killed { $actions | update decl { upsert then [] } } else { $actions }
+        let outcomes = apply-module $actions $work user
+        if not $killed { state-write $ID killed "input" $actions $outcomes $prev }
+        $actions | get kind
+    }
+
+    do $round [(file-text $file "v1\n")] false | ignore
+    let decls = [(file-text $file "v2\n" --then [touch $ran]) (json-merge $settings [(json-set [theme] dots)])]
+    assert equal (do $round $decls true) [update merge] "killed: the run that dies"
+    assert equal [(open --raw $file) (open $settings).theme] ["v2\n" dots] "killed: it died before its writes, so it tests nothing"
+    assert equal (state-read $ID killed).input "" "killed: the record reads as converged"
+    do $round $decls false | ignore
+    assert ($ran | path exists) "killed: the --then it never ran was forgotten"
+    do $round [(file-text $file "v2\n")] false | ignore
+    assert equal (open $settings).theme mine "killed: the value before dot's was lost"
+}
+
+# A file changed between the plan and its write is kept aside; one that still holds what the plan saw is not.
+def edited-cases [work: path]: nothing -> nothing {
+    let file = $work | path join edited
+    let planned = {|text| plan-module $ID [(file-text $file $text)] {
+        prev: [{kind: file, target: $file, hash: (sha "one\n"), mode: "644"}], seen: (observe [$file] [] user), repo: $REPO
+    } }
+
+    "one\n" | save $file
+    let plain = apply-module (do $planned "two\n") $work user | first
+    assert equal $plain.aside null "edited: an untouched file was kept aside"
+    "one\n" | save --force $file
+    let actions = do $planned "two\n"
+    "mine\n" | save --force $file
+    let edited = apply-module $actions $work user | first
+    assert equal (open --raw $file) "two\n" "edited: the planned write did not land"
+    assert ($edited.aside != null and (open --raw $edited.aside) == "mine\n") $"edited: the edit made under the run is lost: ($edited.aside)"
+}
+
 # A row of unit writes reloads systemd once, before the next other action and once more before the --then hooks; a
 # failed reload fails the writes it covered.
 def reload-batch-cases [work: path]: nothing -> nothing {
@@ -612,6 +702,10 @@ def main [] {
             root-decides-cases
             unmask-cases $work
             reload-batch-cases $work
+            landed-cases $work
+            start-failed-cases $work
+            killed-cases $work
+            edited-cases $work
 
             with-env {DOTFILES_UNATTENDED: "1", DOT_TEST_REMOVED: ($work | path join removed)} {
                 ledger-diff-cases

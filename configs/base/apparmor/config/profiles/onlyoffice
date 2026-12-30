@@ -17,13 +17,11 @@ profile onlyoffice @{exec_path} flags=(attach_disconnected) {
   include <abstractions/cups-client>
   include <abstractions/dconf-write>
   include <abstractions/desktop>
-  include <abstractions/dotfiles/viewer-read>
+  # an editor saves where the document lies, not only in the xdg dirs
+  include <abstractions/dotfiles/save-anywhere>
   include <abstractions/fontconfig-cache-read>
   include <abstractions/graphics>
   include <abstractions/nameservice-strict>
-  include <abstractions/user-download-strict>
-  include <abstractions/user-read-strict>
-  include <abstractions/user-write-strict>
 
   network netlink raw,
   network inet dgram,

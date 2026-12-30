@@ -6,6 +6,7 @@ use ../../quickshell/config/scripts/lib/shell.nu [SHELL_CONFIG action-ask action
 
 const RECORDER = "gpu-screen-recorder"
 const UNIT = "screen-record.service"
+const LOCK_UNIT = "screen-record-awake.service"
 const SLICE = "background-graphical.slice"
 const FPS = 60
 const AUDIO = "default_output"
@@ -31,6 +32,17 @@ def recording-stop []: nothing -> nothing {
     let open = [xdg-open $file]
     let body = $"Saved ($file | str replace $nu.home-dir '~')"
     if (action-ask $GLYPH $TITLE $body {open: "Open"} --open $open) == "open" { ^uwsm-app -- ...$open }
+}
+
+# Keeps the screen and the machine awake for the recording, in a unit of its own that ends with the recorder's: a refused
+# lock is a line in its journal, and the recorder still gets its SIGINT first hand.
+def awake-hold []: nothing -> nothing {
+    assert ($LOCK_UNIT != $UNIT) "record: the lock would replace the recorder"
+    assert ($LOCK_UNIT | str ends-with ".service") $"record: ($LOCK_UNIT) is no service to run"
+    let started = (^systemd-run --user --collect --unit $LOCK_UNIT --slice $SLICE -p $"BindsTo=($UNIT)" -p $"After=($UNIT)"
+        -p OnFailure= systemd-inhibit --no-ask-password --what=sleep:idle --mode=block --who=record
+        --why="screen recording" sleep infinity) | complete
+    if $started.exit_code != 0 { print --stderr $"record: the screen may lock while recording: ($started.stderr | str trim)" }
 }
 
 def recording-file []: nothing -> path {
@@ -68,6 +80,7 @@ def main []: nothing -> nothing {
         $RECORDER -w portal -restore-portal-session yes -f $FPS -a $AUDIO -o $file) | complete
 
     if $started.exit_code != 0 { notify $"Could not start: ($started.stderr | str trim)"; return }
+    awake-hold
 
     # a shell that is down misses only this refresh; the indicator reads the unit again when it starts
     shell-call toggles changed record.nu | complete | ignore

@@ -64,6 +64,12 @@ export const options = {
         default: null
         doc: "The desktop wake-pc wakes and then ssh-es into"
     }
+    wake_name: {
+        type: string?
+        default: null
+        doc: ("wake_host's hostname, whose initramfs host key (configs/secrets/keys/initramfs-ssh) is pinned in "
+            + "~/.ssh/known_hosts.initramfs; wake-pc sends the disk passphrase to no other")
+    }
 }
 
 const DROPIN = "/etc/ssh/sshd_config.d/10-hardening.conf"
@@ -72,6 +78,8 @@ const MANAGED_END = "# end arch-dotfiles managed keys"
 const HOST_KEY_DIR = "/etc/ssh"
 const PRIVATE_KEY = "configs/secrets/keys/ssh/private.asc"
 const PUBLIC_KEY = "configs/secrets/keys/ssh/public.asc"
+const UNLOCK_CONF = "../boot/remote-unlock/services/tinysshd.conf"
+const ED25519_PK_BYTES = 32
 
 export def system [cfg: record] {
     if not $cfg.server { return (unit-disable sshd.service --now) }
@@ -182,6 +190,33 @@ def ssh-dir [...file: string]: nothing -> path {
     $nu.home-dir | path join .ssh ...$file
 }
 
+# The known_hosts line of an ed25519 host key given as tinyssh's bare 32 bytes.
+export def known-hosts-ed25519 [address: string, port: string, public: binary]: nothing -> string {
+    assert ($address !~ '[\s,*?]') $"known-hosts-ed25519: ($address | to nuon) is no single address"
+    assert equal ($public | bytes length) $ED25519_PK_BYTES "known-hosts-ed25519: no bare ed25519 public key"
+    # ssh's wire form: each field behind its length as 4 bytes, 11 for the type's name and 32 for the key
+    let blob = [0x[0000000b] ("ssh-ed25519" | into binary) 0x[00000020] $public] | bytes collect | encode base64
+    $"[($address)]:($port) ssh-ed25519 ($blob)\n"
+}
+
+# The initramfs tinysshd's port, read where it is set (offload reads it the same way).
+def unlock-port []: nothing -> string {
+    let port = open --raw $UNLOCK_CONF | parse --regex '(?m)^Environment=SSHD_PORT=(?<p>\d+)' | get --optional 0.p
+    if $port == null { error make {msg: $"ssh: ($UNLOCK_CONF) sets no Environment=SSHD_PORT=, wake-pc needs its port"} }
+    assert (($port | into int) in $options.port.min..$options.port.max) $"unlock-port: ($UNLOCK_CONF) sets no port: ($port)"
+    $port
+}
+
+# known_hosts.initramfs: the pinned initramfs key of wake_name; locked secrets keep the live file.
+def initramfs-hosts [cfg: record, dest: path]: nothing -> any {
+    assert ($cfg.wake_name =~ '^[\w-]+$') $"initramfs-hosts: ($cfg.wake_name | to nuon) is no hostname, its key would be another path"
+    assert ($dest | path basename | str starts-with known_hosts) $"initramfs-hosts: ssh reads no host keys from ($dest)"
+    let key = secret-path keys initramfs-ssh $cfg.wake_name sshkeydir ed25519.pk
+    if not ($key | path exists) { error make {msg: $"ssh: wake_name ($cfg.wake_name) has no pinned initramfs key ($key)"} }
+    if not (secret-is-plaintext $key) { return (file-raw $dest null) }
+    known-hosts-ed25519 $cfg.wake_host (unlock-port) (open --raw $key | into binary)
+}
+
 export def link [cfg: record] {
     let owner = profile-has secrets
     let homelab = $owner and (platform-has homelab)
@@ -197,6 +232,13 @@ export def link [cfg: record] {
             "    UserKnownHostsFile ~/.ssh/known_hosts.homelab" "    StrictHostKeyChecking accept-new" ""
         ] | str join "\n"
     } else { "" }
+    let wakes = $homelab and $cfg.wake_router != null and $cfg.wake_host != null
+    let initramfs_file = ssh-dir known_hosts.initramfs
+    let initramfs = if $wakes and $cfg.wake_name != null { initramfs-hosts $cfg $initramfs_file }
+    # its lines name the unlock port, so the booted sshd's key stays in known_hosts
+    let wake_block = if $initramfs != null {
+        $"Host ($cfg.wake_host)\n    UserKnownHostsFile ~/.ssh/known_hosts ~/.ssh/known_hosts.initramfs\n"
+    } else { "" }
 
     [
         # claimed disabled: an orphan disable of the vendor unit would take ssh-agent.socket along (Also=)
@@ -204,15 +246,13 @@ export def link [cfg: record] {
         (unit-enable ssh-agent.socket --now)
         (unit-file services/ssh-add.service --values {DOTFILES: $env.DOTFILES})
         (unit-switch ssh-add.service $owner)
-        (file-text (ssh-dir config) $"Include ~/.ssh/config.d/*\n($hosts)" --mode 600)
+        (file-text (ssh-dir config) $"Include ~/.ssh/config.d/*\n($hosts)($wake_block)" --mode 600)
+        (if $initramfs != null { file-text $initramfs_file $initramfs --mode 600 })
         (if $owner and not (authorize-done) { step authorize })
         (file-render scripts/sshk.nu ($bin | path join sshk) {DOTFILES: $env.DOTFILES, PORT: $cfg.port, KNOCK: $knock}
             --mode 755)
-        (if $homelab and $cfg.wake_router != null and $cfg.wake_host != null {
-            # the initramfs tinysshd's port, read where it is set (offload reads it the same way)
-            let unlock_conf = "../boot/remote-unlock/services/tinysshd.conf"
-            let unlock = open --raw $unlock_conf | parse --regex '(?m)^Environment=SSHD_PORT=(?<p>\d+)' | get --optional 0.p
-            if $unlock == null { error make {msg: $"ssh: ($unlock_conf) sets no Environment=SSHD_PORT=, wake-pc needs its port"} }
+        (if $wakes {
+            let unlock = unlock-port
             # wake-pc would take the initramfs prompt for the booted machine's sshd
             assert ($unlock != ($cfg.port | into string)) $"ssh: the disk prompt and sshd both listen on ($unlock)"
             let values = {

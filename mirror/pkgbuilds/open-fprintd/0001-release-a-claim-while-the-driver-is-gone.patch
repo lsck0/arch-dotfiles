@@ -1,0 +1,41 @@
+--- a/openfprintd/device.py
++++ b/openfprintd/device.py
+@@ -97,6 +97,11 @@
+     def unset_target(self):
+         self.target = None
+ 
++    def cancel_target(self):
++        # the driver is gone, and its scan with it: nothing to cancel, and the client's release still counts
++        if self.target is not None:
++            self.target.Cancel(signature='')
++
+     def Resume(self):
+         self.suspended = False
+ 
+@@ -213,7 +218,7 @@
+             self.owner_watcher = None
+ 
+         if self.busy:
+-            self.target.Cancel(signature='')
++            self.cancel_target()
+             self.busy = False
+ 
+     # ------------------ Verify --------------------------
+@@ -245,7 +250,7 @@
+             raise ClaimDevice()
+         
+         self.busy = False
+-        self.target.Cancel(signature='')
++        self.cancel_target()
+ 
+     @dbus.service.signal(dbus_interface=INTERFACE_NAME, signature='s')
+     def VerifyFingerSelected(self, finger):
+@@ -289,7 +294,7 @@
+             raise ClaimDevice()
+ 
+         self.busy = False
+-        self.target.Cancel(signature='')
++        self.cancel_target()
+ 
+ 
+     @dbus.service.signal(dbus_interface=INTERFACE_NAME, signature='sb')

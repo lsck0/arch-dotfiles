@@ -52,11 +52,11 @@ export def migrations-run [repo: path, layer: string, --baseline]: nothing -> li
     let pending = migrations-pending $repo $layer
     let fresh = migrations-fresh $layer
 
-    if $fresh { ledger-set initialised (ledger-get initialised | append $layer) }
-    assert not (migrations-fresh $layer) $"migrations-run: the ($layer) layer still looks fresh"
-
     if $baseline or $fresh {
         ledger-set migration (ledger-get migration | append $pending.id)
+        # last: a run killed before it baselines again, one killed after an earlier mark would run every migration
+        if $fresh { ledger-set initialised (ledger-get initialised | append $layer) }
+        assert not (migrations-fresh $layer) $"migrations-run: the ($layer) layer still looks fresh"
         assert (migrations-pending $repo $layer | is-empty) "migrations-run: the baseline left a migration to run"
         return $pending.id
     }

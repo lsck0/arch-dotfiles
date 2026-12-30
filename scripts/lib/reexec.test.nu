@@ -31,6 +31,35 @@ def lock-cases [dir: path]: nothing -> nothing {
     assert equal ($nested.stdout | lines) [returned] "a run already holding run.lock re-execed under it again"
 }
 
+# A lock held for a part of a run: theirs while body runs, free after it, also when body fails or the run is killed.
+def during-cases [dir: path]: nothing -> nothing {
+    let state = $dir | path join during
+    let lock = $state | path join dotfiles part.lock
+    let inside = $dir | path join inside
+    let call = {|body| with-env {XDG_STATE_HOME: $state} {
+        ^$nu.current-exe --no-config-file -I ($env.FILE_PWD) -c $"use reexec.nu [state-lock-during]; ($body)" | complete
+    } }
+    let part = {|body| $"state-lock-during part.lock busy { ($body) }" }
+    let argv = probe $lock
+    let run = do $call ([
+        (do $part $"^($argv.0) -c ($argv.2 | to nuon)") (do $part (do $part "print nested")) $"try { (do $part 'error make {msg: x}') }"
+    ] | str join "; ")
+
+    assert equal $run.exit_code 0 $run.stderr
+    assert equal ($run.stdout | lines) [$lock held nested] "the body did not run once under the lock, or a nested one waited"
+    assert (succeeds flock --nonblock $lock true) "the lock outlived its body"
+
+    let killed = job spawn { do $call $"$nu.pid | save ($inside | to nuon); (do $part $'touch ($inside).held; sleep 300sec')" }
+    let started = wait-until $STEP_WAIT 50ms { $"($inside).held" | path exists }
+    let pid = open --raw $inside | str trim
+    assert ($pid =~ '^[1-9]\d+$') $"the run wrote no pid: ($pid | to nuon)"
+    let held = not (succeeds flock --nonblock $lock true)
+    ^kill -KILL $pid
+    assert ($started and $held) "the killed run never held the lock, so it tests nothing"
+    # tail looks for its pid once a second
+    assert (wait-until $STEP_WAIT 50ms { succeeds flock --nonblock $lock true }) "a killed run left the lock held"
+}
+
 # A closed terminal hangs up the run's whole group; a step in a session of its own (log.nu's) has to end with it.
 def hangup-cases [dir: path]: nothing -> nothing {
     let step = $dir | path join step
@@ -54,7 +83,7 @@ def hangup-cases [dir: path]: nothing -> nothing {
 def main [] {
     let dir = mktemp --directory --tmpdir dot-reexec-test-XXXXXX
 
-    try { lock-cases $dir; hangup-cases $dir } catch {|e|
+    try { lock-cases $dir; during-cases $dir; hangup-cases $dir } catch {|e|
         rm --recursive --force $dir
         error make $e
     }

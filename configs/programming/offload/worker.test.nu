@@ -325,6 +325,13 @@ exit 0'
 const STUB_SYSTEMD_RUN = '#!/bin/sh
 printf "%s\n" "$@" > "$STUB_LOG.systemd-run"'
 
+# granted for as long as the command it is given runs, refused while the file $STUB_LOG.refuse is there
+const STUB_INHIBIT = '#!/bin/sh
+echo "$*" >> "$STUB_LOG.inhibit"
+[ -e "$STUB_LOG.refuse" ] && { echo "Failed to inhibit: Access denied" >&2; exit 1; }
+while [ "${1#--}" != "$1" ]; do shift; done
+exec "$@"'
+
 # the unit a run stands in lists itself as active, as systemd does for the unit's own process
 const STUB_SYSTEMCTL = '#!/bin/sh
 [ "$2" = list-units ] && [ -n "$STUB_ACTIVE" ] && echo "offload-$STUB_ACTIVE.service loaded active running x"
@@ -374,7 +381,7 @@ def flow-cases [] {
     let bin = $scratch | path join bin
 
     mkdir ($scratch | path join root etc offload) ($scratch | path join root run offload metrics)
-    stubs-save $bin {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF}
+    stubs-save $bin {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF, systemd-inhibit: $STUB_INHIBIT}
 
     {memoryMiB: 8192, cpus: 4} | to nuon | save ($scratch | path join root etc offload limits.nuon)
     let repo = $scratch | path join repo
@@ -435,6 +442,9 @@ def flow-cases [] {
     }
     let ran = do $run $id
     assert equal $ran.exit_code 0 $"run: ($ran.stderr)"
+    let lock = $"--what=sleep --mode=block --who=offload --why=job ($id) tail --pid="
+    assert (open --raw $"($log).inhibit" | str contains $lock) "the job ran without a sleep lock"
+    assert ($ran.stderr !~ "no sleep lock") $"a granted lock is reported missing: ($ran.stderr)"
     let container = open --raw $"($log).podman" | lines
     let hex = $image.id | str replace "sha256:" ""
     for want in [--network=none --read-only --security-opt=no-new-privileges --cgroups=disabled --pull=never $hex build] {
@@ -462,11 +472,15 @@ def flow-cases [] {
     let key = cache-key $host $spec.repo $image.id
     let cached = $scratch | path join cache offload $key tree .cache build x
     assert equal (open --raw $cached | str trim) v1 "cache: the first job's path"
+    # from here on the sleep lock is refused, and every job still runs
+    touch $"($log).refuse"
     let jobs = [[last restored kept]; [fail v1 v1] [v2 v1 v2] [evil v2 v2]]
     for j in $jobs {
         let next = do $submit ($spec | update command [build $j.last]) $pack null
         let next_id = $next.stdout | from json | get id
-        do $run $next_id | ignore
+        let next_run = do $run $next_id
+        assert equal $next_run.exit_code (if $j.last == fail { 3 } else { 0 }) $"without a sleep lock ($j.last) ended: ($next_run.stderr)"
+        assert ($next_run.stderr =~ $"no sleep lock.*($next_id).*Access denied") $"the refused lock is not in the job's log: ($next_run.stderr)"
         assert equal (open --raw $"($log).restored" | str trim) $j.restored $"cache: ($j.last) found ($j.restored)"
         assert equal (open --raw $cached | str trim) $j.kept $"cache: after ($j.last) it holds the wrong job's"
     }

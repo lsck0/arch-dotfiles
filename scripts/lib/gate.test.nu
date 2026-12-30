@@ -137,6 +137,9 @@ def platform-options-check [] {
         [base/out {} false []]
     ]
 
+    let overruled = ("f: base/out.enable is true, but the machine leaves base/out off and that wins; "
+        + "drop it with: dot set --machine --default base/out.enable")
+
     let cases = [
         [name options wants];
         ["fine" {"base/x": {mode: b, enable: false}} []]
@@ -144,8 +147,7 @@ def platform-options-check [] {
         ["no option" {"base/x": {gone: 1}} ["f: base/x.gone is no option of it"]]
         ["outside the choices" {"base/x": {mode: c}} ['f: base/x.mode: "c" is not one of [a, b]']]
         ["the wrong type" {"base/x": {mode: 1}} ["f: base/x.mode: 1 is int, wants string"]]
-        ["on outside the groups" {"base/out": {enable: true}}
-            ["f: base/out.enable is true where the machine leaves it off; add its group to the platform's groups"]]
+        ["on outside the groups" {"base/out": {enable: true}} [$overruled]]
     ]
 
     cases-check "platform options" $cases {|c| platform-options-errors $modules f $c.options }

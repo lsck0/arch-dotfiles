@@ -1,5 +1,6 @@
 -- parsers installed eagerly by the module's link verb (mod.nu reads this list)
 local parsers = {
+    "arduino",
     "asm",
     "bash",
     "bibtex",

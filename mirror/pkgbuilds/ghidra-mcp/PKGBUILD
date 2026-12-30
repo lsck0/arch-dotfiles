@@ -3,17 +3,17 @@
 # ghidra the build runs with and depends on exactly that version, so a ghidra update makes the mirror rebuild it.
 
 pkgname=ghidra-mcp
-pkgver=7.1.0
+pkgver=7.3.0
 pkgrel=1
 pkgdesc="Model Context Protocol server and Ghidra extension for reverse engineering"
 arch=(any)
 url="https://github.com/bethington/ghidra-mcp"
 license=(Apache-2.0)
-depends=(ghidra python python-pydantic)
+depends=(ghidra python python-mcp python-pydantic)
 makedepends=(maven 'java-environment>=25' python-build python-installer python-hatchling python-wheel)
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# v7.1.0, 2026-11-24
-sha256sums=(62a81b916df8220c55c5fdeb7c9e051630f0d0a383e3e889974103d2dc4da4a6)
+# v7.3.0, 2026-12-28
+sha256sums=(43be38be1dce132a6a161d958c0ae73da1ea4d01e947d56de419176c6f87d8b3)
 
 _ghidra_home=/opt/ghidra
 
@@ -49,8 +49,6 @@ package() {
     # reads before ghidra is installed (an empty "ghidra=" then); only the built package pins the exact version
     depends[${#depends[@]}]="ghidra=$(pacman -Q ghidra | cut -d' ' -f2)"
     cd "$pkgname-$pkgver"
-    # the bridge needs mcp<2 (it imports mcp.server.fastmcp, gone in 2.x); configs/pentesting/ghidra runs it from its
-    # own mcp-compat python, so the system's python-mcp 2.x stays untouched
     python -m installer --destdir="$pkgdir" dist/ghidra_mcp_bridge-*.whl
     install -Dm644 -t "$pkgdir$_ghidra_home/Extensions/Ghidra" target/GhidraMCP-*.zip
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

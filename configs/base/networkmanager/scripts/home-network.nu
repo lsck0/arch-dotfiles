@@ -82,8 +82,8 @@ export def gateway-mac [link: string, gateway: string]: nothing -> string {
     let known = out ip neigh show $gateway dev $link | parse --regex 'lladdr (?<mac>\S+)' | get --optional 0.mac
     if $known != null { return $known }
 
-    # fw-egress drops a ping out of an undecided link, arp sits below it
-    out arping -c1 -w1 -I $link $gateway | parse --regex '(?m)^\w* reply from \S+ \[(?<mac>[0-9A-Fa-f:]+)\]'
+    # fw-egress drops a ping out of an undecided link, arp sits below it; a second probe goes out when the first is lost
+    out arping -c1 -w2 -I $link $gateway | parse --regex '(?m)^\w* reply from \S+ \[(?<mac>[0-9A-Fa-f:]+)\]'
     | get --optional 0.mac | default ""
 }
 

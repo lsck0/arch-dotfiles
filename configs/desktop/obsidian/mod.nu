@@ -5,13 +5,13 @@ use ../../core/wallust/scripts/palette.nu [accent-app hex-to-rgb readable-on rgb
 
 export const meta = {packages: {pacman: [obsidian]}}
 
-const REST_VERSION = "5.5.2"
+const REST_VERSION = "5.6.0"
 const REST_URL = $"https://github.com/coddingtonbear/obsidian-local-rest-api/releases/download/($REST_VERSION)"
 const REST_SHA256 = {
-    # released 2026-10-17
-    main.js: 90494b6444c5fede5d12f97346aab839265b5c7a09520fe87b4efc22360b6cd8
-    manifest.json: 2ce46dfa1ee9b6150dd8dd0dbcc68636ee15d5433f9a3fa24e9b6cc8446ebe25
-    styles.css: 19956deaf4d14142381f81fdf92cae8241fd0aa08a1a3a5464b0d007bae1924d
+    # released 2026-11-27
+    main.js: fbc84c28c35f16f531bfe89c8994e440613bf498bfc96fa747acd32cd653e67e
+    manifest.json: 0686ebfc418b54ac271ef4f1149079eddd405947614474d5c5dfb3e730b27d6a
+    styles.css: 86fc3abdee5de4a1b3f2b9b533a0c5483c0fd6c5dbbde244b679a63a7c679e59
 }
 const REST_ID = "obsidian-local-rest-api"
 const REST_PORT = 27123

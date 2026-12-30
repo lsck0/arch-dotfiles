@@ -2,8 +2,8 @@
 # Reason for custom package: bru cli not packaged
 
 pkgname=bruno-cli
-pkgver=4.3.0
-pkgrel=2
+pkgver=4.4.0
+pkgrel=1
 pkgdesc="Bruno CLI (bru): run .bru API collections from the terminal"
 arch=(any)
 url="https://www.usebruno.com"
@@ -11,11 +11,11 @@ license=(MIT)
 depends=(nodejs)
 makedepends=(npm)
 provides=(bru)
-# package-lock.json: the tarball's dependency tree, resolved by npm install --package-lock-only --before=2026-10-23
+# package-lock.json: the tarball's dependency tree, resolved by npm install --package-lock-only --before=2026-11-25
 source=("$pkgname-$pkgver.tgz::https://registry.npmjs.org/@usebruno/cli/-/cli-$pkgver.tgz"
     package-lock.json)
-sha256sums=(d464781e90d014a9523a344f6ddf6846205a0ee7f8f3807ef6b97c93da30bcd1 # 4.3.0, 2026-10-22
-    114b9a5edc5aadcf65ae08a69de5cad2dc5e0b69fd9478abf884e254de68b588) # package-lock.json, resolved 2026-10-22
+sha256sums=(1ea90e2a2a3843a58f2f02dd1a6172d8e605959af5829509e9ad3f76aff1abc3 # 4.4.0, 2026-11-24
+    bb89ba888f4cf3673793c6f10cf5fa1191ee65187d7090d79488f0441674e0e1) # package-lock.json, resolved 2026-11-24
 
 build() {
     cd package

@@ -237,6 +237,16 @@ export def enable-raised [id: string, layer: record]: nothing -> string {
     $"($layer.file): ($id).($OPTION_ENABLE) is true where the machine leaves it off; ($fix)"
 }
 
+# What an enable a layer sets over an off below it is worth: nothing. A note, never an error: the machine's off may come
+# after it (another machine shares the profile, a group is dropped), and an error would stop the dot set that undoes it.
+def enable-overruled [id: string, layer: record]: nothing -> string {
+    assert ($layer.name in [platform profile]) $"enable-overruled: dot set stores in no layer '($layer.name)'"
+    assert ($id != "") $"enable-overruled: ($layer.file) enables no module"
+    let reset = if $layer.name == "profile" { "" } else { "--machine " }
+    ($"($layer.file): ($id).($OPTION_ENABLE) is true, but the machine leaves ($id) off and that wins; drop it with: "
+        + $"dot set ($reset)--default ($id).($OPTION_ENABLE)")
+}
+
 # An option target as its module and key ({mod, key}), null for a target that names no option key.
 export def option-target-parse [target: string]: nothing -> any {
     let parsed = $target | parse --regex $OPTION_TARGET | get --optional 0
@@ -266,7 +276,7 @@ export def options-file-set [file: path, cell: list<string>, value: any, --remov
     if $updated != $text { $updated | save-atomic $file }
 }
 
-# Each module's option values and where each came from, plus every error across the layers.
+# Each module's option values and where each came from, plus every error across the layers and a note per overruled enable.
 export def options-resolve [modules: table, platform: record, profile: any, detected: record = {}]: nothing -> record {
     let ids = $modules.id
     assert (($ids | uniq | length) == ($ids | length)) "options-resolve: a module twice"
@@ -287,7 +297,7 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
 
     let rows = $modules | par-each --keep-order {|module|
         if ($module.options | is-empty) and $module.id not-in $set_ids and $module.id not-in $detected_ids {
-            return {id: $module.id, values: {enable: $module.selected}, sources: {enable: default}, errors: []}
+            return {id: $module.id, values: {enable: $module.selected}, sources: {enable: default}, errors: [], notes: []}
         }
 
         let schema = options-schema $module
@@ -301,6 +311,7 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
             values: ($schema | items {|name, spec| [$name $spec.default?] } | into record)
             sources: ($schema | items {|name, _| [$name default] } | into record)
             errors: ($shadowed | each { $"configs/($module.id)/mod.nu: detect returned ($in.name), whose non-null default always wins" })
+            notes: []
         }
 
         let detected_in = $entries | where name not-in $shadowed.name | reduce --fold $start {|d, acc|
@@ -320,22 +331,27 @@ export def options-resolve [modules: table, platform: record, profile: any, dete
         let resolved = $set | flatten | reduce --fold $detected_in {|e, acc|
             let spec = $schema | get --optional $e.name
 
+            if $e.name == $OPTION_ENABLE and $e.value == true and not ($acc.values | get $OPTION_ENABLE) {
+                return ($acc | upsert notes { append (enable-overruled $module.id $e.layer) })
+            }
+
             let bad = if $spec == null {
                 [$"($e.layer.file): ($module.id).($e.name) is no option of it"]
             } else if $e.layer.name == "profile" and $spec.scope == "machine" {
                 [$"($e.layer.file): ($module.id).($e.name) is a machine option, set it with dot set --machine"]
-            } else if $e.name == $OPTION_ENABLE and $e.value == true and not ($acc.values | get $OPTION_ENABLE) {
-                [(enable-raised $module.id $e.layer)]
             } else { option-value-errors $module.id $e.name $spec $e.value $e.layer.file }
 
             option-land $acc $e.name $e.value $e.layer.name $bad
         }
 
-        {id: $module.id, values: $resolved.values, sources: $resolved.sources, errors: ($spec_errors ++ $resolved.errors)}
+        $resolved | select values sources notes | merge {id: $module.id, errors: ($spec_errors ++ $resolved.errors)}
     }
 
     assert equal ($rows | each { $in.id }) $ids "options-resolve: rows of other modules"
-    {rows: ($rows | reject errors), errors: ($unknown_modules ++ ($rows | get errors | flatten))}
+    {
+        rows: ($rows | reject errors notes), errors: ($unknown_modules ++ ($rows | get errors | flatten))
+        notes: ($rows | get notes | flatten)
+    }
 }
 
 # Nuon with records and lists one entry per line, never the table form, key order kept; --inline on one line.

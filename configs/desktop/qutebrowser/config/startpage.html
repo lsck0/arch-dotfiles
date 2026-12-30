@@ -13,7 +13,7 @@
     @LAB@  a JSON string or null: the origin serving /status.json and /icons/<route>.svg|png ("" for the page's own
            origin), null where no lab serves them
   A link with a route is a lab service: its icon comes from the lab, and status.json ({origin: online|down|sleeping|
-  parked: memory}) marks it. Any other link shows a monogram: the page fetches nothing from outside the lab.
+  parked: memory}) marks it while down. Any other link shows a monogram: the page fetches nothing from outside the lab.
 -->
 <html lang="en">
   <head>
@@ -115,16 +115,12 @@
       a.link img.icon { border: 0; object-fit: contain; }
       a.link .group { display: none; margin-left: auto; padding-left: 1rem; color: var(--muted); }
       #matches a.link .group { display: inline; }
-      /* a lab service's state from status.json: a dot on its icon, none while unknown */
-      a.link .slot { position: relative; flex: none; display: grid; }
-      a.link[data-state] .slot::after {
-        content: ""; position: absolute; right: -0.2rem; top: -0.15rem;
-        width: 0.42rem; height: 0.42rem; border-radius: 50%; border: 1px solid var(--surface);
+      /* a lab service that status.json calls down: a mark between its icon and name; every other state shows none */
+      a.link.down .name { color: var(--muted); }
+      a.link.down .name::before {
+        content: ""; display: inline-block; width: 0.42rem; height: 0.42rem; margin-right: 0.4rem;
+        vertical-align: middle; border-radius: 50%; background: var(--urgent);
       }
-      a.link[data-state="online"] .slot::after { background: var(--accent); }
-      a.link[data-state="down"] .slot::after { background: var(--urgent); }
-      a.link[data-state="sleeping"] .slot::after, a.link[data-state="parked: memory"] .slot::after { background: var(--muted); }
-      a.link[data-state="down"] .name { color: var(--muted); }
       a.link:hover, a.link.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
       /* accent text on the accent tint stays under 4.5:1, so the selection is marked by an accent edge instead */
       a.link.sel { box-shadow: inset 2px 0 var(--accent); }
@@ -186,16 +182,8 @@
         try { return new URL(url).origin; } catch (e) { return ""; }
       }
 
-      // a lab service's icon from the lab, svg then png; anything else, or an icon that fails, its first letter. The slot
-      // around it carries the status dot.
+      // a lab service's icon from the lab, svg then png; anything else, or an icon that fails, its first letter
       function iconOf(link) {
-        const slot = document.createElement("span");
-        slot.className = "slot";
-        slot.appendChild(iconIn(link));
-        return slot;
-      }
-
-      function iconIn(link) {
         const text = (link.label || link.name).replace(/^lab-/, "");
         const mono = document.createElement("span");
         mono.className = "icon";
@@ -363,18 +351,19 @@
         a.click();
       }
 
-      // the lab's states by origin; a link the lab does not list, or a lab that does not answer, shows no dot
+      // marks the links the lab calls down; one it does not list, or a lab that does not answer, shows no mark
       async function status() {
         if (LAB === null || document.hidden) return;
         let states = {};
         try {
           const r = await fetch(LAB + "/status.json", { cache: "no-store" });
           if (r.ok) states = await r.json();
-        } catch (e) { /* the lab is out of reach: no dots */ }
+        } catch (e) { /* the lab is out of reach: no marks */ }
         const all = items.concat(topItems);
         for (const it of all) {
-          const s = states[it.origin];
-          if (s) it.a.dataset.state = s; else delete it.a.dataset.state;
+          const down = states[it.origin] === "down";
+          it.a.classList.toggle("down", down);
+          it.a.title = down ? "down" : "";
         }
       }
 

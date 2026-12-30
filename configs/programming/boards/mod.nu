@@ -1,21 +1,18 @@
 use std/assert
 use module.nu *
 
-export const meta = {packages: {pacman: [avrdude]}}
+# openocd, probe-rs and libsigrok bring the uaccess rules of the probes and logic analyzers they drive
+export const meta = {
+    packages: {
+        pacman: [avrdude esptool openocd picocom platformio-core probe-rs pulseview sigrok-cli sigrok-firmware-fx2lafw]
+    }
+}
 
-# Seat access to Arduboy FX and Espressif boards over their USB serial or JTAG unit, without the uucp group and its
-# re-login. A board already plugged in gets no add event; the tty has the vendor only as usb_id's property, not an
-# attribute.
+# Seat access to USB serial ports without the uucp group and its re-login, and without platformio-core-udev, whose rules
+# open the boards to every local user. A board already plugged in gets no add event.
 export def system [cfg: record] {
-    let arduboy = open --raw config/71-arduboy.rules
-    let espressif = open --raw config/71-espressif.rules
-    # the triggers below name the vendors again: one the rules lack gets an event that changes nothing
-    assert ([2341 1b4f] | all {|vendor| $arduboy | str contains $'idVendor}=="($vendor)"' }) "boards: 71-arduboy.rules lacks a vendor it triggers"
-    assert ($espressif | str contains 'idVendor}=="303a", ATTRS{idProduct}=="1001"') "boards: 71-espressif.rules lacks the device it triggers"
-
-    [
-        (udev-rules config/71-arduboy.rules --then (udev-reload --action=change --property-match=ID_VENDOR_ID=2341
-            --and "udevadm trigger --action=change --property-match=ID_VENDOR_ID=1b4f"))
-        (udev-rules config/71-espressif.rules --action=change --property-match=ID_VENDOR_ID=303a --property-match=ID_MODEL_ID=1001)
-    ]
+    let serial = open --raw config/71-usb-serial.rules
+    assert ($serial | str contains 'SUBSYSTEM=="tty"') "boards: 71-usb-serial.rules lacks the subsystem it triggers"
+    assert ($serial | str contains 'TAG+="uaccess"') "boards: 71-usb-serial.rules gives the seat nothing"
+    udev-rules config/71-usb-serial.rules --action=change --subsystem-match=tty
 }

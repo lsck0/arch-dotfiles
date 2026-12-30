@@ -1,12 +1,10 @@
 # Maintainer: Luca Sandrock <luca.sandrock@proton.me>
-# Reason for custom package: the AUR's pip-installs v1.5.1's unpinned git dependencies, and Certipy's head now names
-# itself certipy-nxc, which pip refuses for certipy-ad. This builds the v1.5.1 commit (2026-02-23) with the git
-# dependencies at the commits its poetry.lock records and every PyPI one hashed in requirements.txt; that lock's own
-# versions predate python 3.14 (greenlet 3.1 no longer compiles), so requirements.txt is resolved anew.
+# Reason for custom package: the AUR's pip-installs unpinned git dependencies. This builds the v1.6.0 commit with the git
+# dependencies at the commits its poetry.lock records and every PyPI one hashed in requirements.txt
 
 pkgname=netexec
-pkgver=1.5.1
-pkgrel=3
+pkgver=1.6.0
+pkgrel=1
 pkgdesc="A swiss army knife for pentesting Windows/Active Directory environments"
 arch=(x86_64)
 url="https://github.com/Pennyw0rth/NetExec"
@@ -15,35 +13,25 @@ replaces=(crackmapexec)
 makedepends=(git python python-build python-setuptools python-wheel python-poetry-core python-poetry-dynamic-versioning
     uv)
 options=(!strip)
-# Certipy's locked commit is a fork merge its force-pushed main no longer reaches, so git cannot check it out; GitHub
-# still serves its archive
-_certipy=017dab8ff4d4447976b2a0c2b2203fd61b888681 # 2025-09-30
 _pypi=https://files.pythonhosted.org/packages/source
-source=("$pkgname::git+$url.git#commit=c7dc286ba65daf10402cdc470e531b84e6d3d911" # v1.5.1, 2026-02-23
-    "certipy-$_certipy.tar.gz::https://github.com/Pennyw0rth/Certipy/archive/$_certipy.tar.gz"
-    "impacket::git+https://github.com/fortra/impacket.git#commit=caba5facdd3a01b5d0decc6daf5871839f22f792"       # 2025-12-03
-    "oscrypto::git+https://github.com/wbond/oscrypto.git#commit=1547f535001ba568b239b8797465536759c742a3"        # 2023-08-23
-    "nfsclient::git+https://github.com/Pennyw0rth/NfsClient.git#commit=9b61e0a6385743923ccffa6a80f8dbbf0714121d" # 2025-11-26
-    "$_pypi/a/arc4/arc4-0.6.0.tar.gz"
-    "$_pypi/a/asn1tools/asn1tools-0.169.0.tar.gz"
+source=("$pkgname::git+$url.git#commit=0642779621e8ceb6435f2a384af9d63016ed3552" # v1.6.0, 2026-12-24
+    "impacket::git+https://github.com/fortra/impacket.git#commit=0b1d15555abfcc71c9990b84e7a50d5008488107"       # 2026-12-16
+    "nfsclient::git+https://github.com/Pennyw0rth/NfsClient.git#commit=4cefeb605c80a3369de3126016b77839149b8433" # 2026-07-26
+    "$_pypi/n/netifaces/netifaces-0.11.0.tar.gz"
     "$_pypi/p/python-libnmap/python-libnmap-0.7.3.tar.gz"
     requirements.txt)
-sha256sums=(SKIP
-    9211cf1fb0aa734406ab4a34ca21f46eb1f8fd6dc5415718945d9210bb4cffc7 # Certipy, 2025-09-30
-    SKIP SKIP SKIP
-    9ac1316a559c16109cb9c7f9414653e2556f85ea53b16a1a766fe13d03c1f9ef  # arc4 0.6.0, 2026-12-02
-    3d15caab63d8d27e8ddd0c3ad88975bbd3d48a359070d87be894bba1df767a50  # asn1tools 0.169.0, 2026-09-01
+sha256sums=(SKIP SKIP SKIP
+    043a79146eb2907edf439899f262b3dfe41717d34124298ed281139a8b93ca32  # netifaces 0.11.0, 2021-05-31
     d03629256c2ee9ab37390c28d4c4c2ae9637cd0861dd8ab9e0f32779545936c0  # python-libnmap 0.7.3, 2022-09-01
-    227b24afc2b7b140ab5dff4ec44b36a57813966a4d08c63f1d38317180040e9d) # requirements.txt, resolved 2026-10-05
+    d54ad619dda84cb038ad8205b60c17b730176cad74722228750456060e0d9af4) # requirements.txt, resolved 2026-12-25
 
 # requirements.txt's resolve date; its hashes pin the files, this bounds what uv considers
-_exclude_newer="2026-10-05"
+_exclude_newer="2026-12-25"
 
 build() {
     export UV_CACHE_DIR="$srcdir/uv-cache"
     local dir
-    for dir in "Certipy-$_certipy" impacket oscrypto nfsclient arc4-0.6.0 asn1tools-0.169.0 python-libnmap-0.7.3 \
-        "$pkgname"; do
+    for dir in impacket nfsclient netifaces-0.11.0 python-libnmap-0.7.3 "$pkgname"; do
         (cd "$dir" && python -m build --wheel --no-isolation --outdir "$srcdir/wheels")
     done
     uv venv --python /usr/bin/python venv

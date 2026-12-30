@@ -99,7 +99,7 @@ export def option-target-check [target: string]: nothing -> any {
 }
 
 # Stores value at mod.key in the machine's or profile's options file; --default removes it so the layer below applies.
-export def option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
+export def --env option-write [mod: string, key: string, value: any, machine: bool, --default]: nothing -> record {
     assert (not $default or $value == null) $"option-write: ($mod).($key) reset and set to ($value | to nuon) at once"
     # the module's own detect is all a store reads; every module stays in the context, the rest undetected
     let ctx = pipeline-load $REPO user --only [$mod]
@@ -124,6 +124,17 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
     let after = pipeline-load $REPO user --only [$mod]
     let resolved = module-get $after $mod
     let layer = if $machine { $after.platform } else { $after.profile }
+    let source = $resolved.sources | get $key
+    if $machine and not $default and $source == "profile" {
+        log-warn ($"($mod).($key): stored for the machine, but the profile's value in ($after.profile.options_file) wins here; "
+            + $"drop that with: dot set --default ($mod).($key)")
+    }
+
+    if $key == $OPTION_ENABLE and not $resolved.cfg.enable {
+        let dependents = $after.modules | where {|d| $d.cfg.enable and $mod in $d.meta.deps } | get id
+        if ($dependents | is-not-empty) { log-warn $"($mod) is off, still on and depending on it: ($dependents | str join ', ')" }
+    }
+
     let stored = $layer.options | get --optional $mod | get --optional $key
     assert ($stored == $value) $"option-write: ($mod).($key) reads back as ($stored | to nuon), not ($value | to nuon)"
 
@@ -135,7 +146,7 @@ export def option-write [mod: string, key: string, value: any, machine: bool, --
 
     assert ($mod not-in $readers) $"option-write: ($mod) reads its own options through cfg.deps"
     {
-        module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: ($resolved.sources | get $key), machine: $machine
+        module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: $source, machine: $machine
         # root's set ran the module's system part in the same entry
         system_done: (not $writable), readers: $readers
     }
@@ -278,6 +289,11 @@ export def --env platform-apply [target: string, set: record]: nothing -> nothin
     assert ($target | str starts-with $"($PLATFORM_TARGET).") $"platform-apply: ($target) is no platform key"
     assert ($set.spec.apply in [live apply packages]) $"platform-apply: ($target) is applied by '($set.spec.apply)'"
     if $set.changed {
+        # its load warns of an enable the new groups overrule; the key is stored, so an options error is only told too
+        if $target == $"($PLATFORM_TARGET).groups" {
+            try { pipeline-load $REPO user --only [] | ignore } catch {|e| log-warn $e.msg }
+        }
+
         match $set.spec.apply {
             "apply" => {
                 pending-add $target

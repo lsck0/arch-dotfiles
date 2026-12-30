@@ -4,6 +4,6 @@
   "private": true,
   "description": "Repo-pinned local install of kubernetes-mcp-server for the agents' kubernetes MCP server (arch-dotfiles/configs/programming/kubernetes).",
   "dependencies": {
-    "kubernetes-mcp-server": "0.1.2"
+    "kubernetes-mcp-server": "0.2.0"
   }
 }

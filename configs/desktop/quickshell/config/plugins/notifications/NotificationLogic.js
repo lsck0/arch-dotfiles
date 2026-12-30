@@ -69,6 +69,43 @@ var TOGGLES_APP = "toggles"
 // laptop battery (Commons/Battery.qml)
 var DND_CRITICAL_APPS = ["notify-send", ALERT_APP, TOGGLES_APP, "oomd", "systemd", "dotfiles", "Battery"]
 
+// what keeps dnd on beside my own wish, by its key in settings.json
+var DND_HOLDS = ["dndByObs", "dndByShare", "dndByFocus"]
+
+function dndHeld(state) {
+  console.assert(state !== null && typeof state === "object", "dndHeld: no settings to read", typeof state)
+  console.assert(DND_HOLDS.every(function (hold) { return typeof state[hold] !== "string" }), "dndHeld: a hold saved as text never counts")
+  return DND_HOLDS.some(function (hold) { return state[hold] === true })
+}
+
+// whether I asked for dnd myself; a file from before dndOwn has it on with no hold beside it
+function dndIsOwn(state) {
+  console.assert(typeof state.dnd !== "string", "dndIsOwn: dnd saved as text reads as off", state.dnd)
+  console.assert(typeof state.dndOwn !== "string", "dndIsOwn: my own wish saved as text reads as none", state.dndOwn)
+  return state.dndOwn === true || (state.dnd === true && !dndHeld(state))
+}
+
+// the dnd settings once `changes` (my own wish, its end or a hold) are in: on while I want it or anything holds it
+function dndAfter(state, changes) {
+  var next = { dndOwn: dndIsOwn(state), dndUntilMs: state.dndUntilMs || 0 }
+  DND_HOLDS.forEach(function (hold) { next[hold] = state[hold] === true })
+  console.assert(Object.keys(changes).every(function (key) { return key in next }), "dndAfter: a change nothing reads", JSON.stringify(changes))
+  Object.assign(next, changes)
+  if (!next.dndOwn) next.dndUntilMs = 0
+  next.dnd = next.dndOwn || dndHeld(next)
+  console.assert(dndIsOwn(next) === next.dndOwn, "dndAfter: the next change takes a hold for my own wish", JSON.stringify(next))
+  return next
+}
+
+// what an ipc caller means by on or off, null for any other word
+function switchWord(value) {
+  console.assert(value !== undefined && value !== null, "switchWord: a call without its argument", value)
+  console.assert(typeof value !== "object", "switchWord: an object is no word", typeof value)
+  var word = String(value).toLowerCase()
+  if (["true", "1", "on", "yes"].indexOf(word) >= 0) return true
+  return ["false", "0", "off", "no"].indexOf(word) >= 0 ? false : null
+}
+
 function shouldBypassDnd(notification) {
   console.assert(DND_CRITICAL_APPS.indexOf(ACTION_APP) < 0, "shouldBypassDnd: an app that passes at any urgency needs no row here", ACTION_APP)
   var appName = String((notification && notification.appName) || "")

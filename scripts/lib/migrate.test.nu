@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Baselining a machine that is not fresh would skip changes it still needs, so an initialised layer never baselines.
 use migrate.nu [migrations-run migrations-pending]
-use ledger.nu [ledger-get ledger-set]
+use ledger.nu [ledger-file ledger-get ledger-set]
 use std/assert
 
 def migration [repo: path, id: string, body: string, --system]: nothing -> nothing {
@@ -51,11 +51,33 @@ def check [work: path]: nothing -> nothing {
     assert equal (ran $work) [ran-after ran-first ran-later ran-mended] "an initialised layer skipped its migrations"
 }
 
+# A first run cut off between its two ledger writes leaves the layer fresh, so the next one baselines again.
+def baseline-cut [work: path]: nothing -> nothing {
+    let repo = $work | path join cut-repo
+    let bin = $work | path join cut-bin
+    mkdir ($repo | path join migrations) $bin
+    migration $repo 0001-first "error make {msg: ran}"
+    # save-atomic calls chmod only over a file already there: the second write fails
+    "#!/bin/sh\nexit 1\n" | save ($bin | path join chmod)
+    ^chmod +x ($bin | path join chmod)
+
+    with-env {XDG_STATE_HOME: ($work | path join cut-state)} {
+        let cut = try { with-env {PATH: ([$bin] ++ $env.PATH)} { migrations-run $repo user | ignore }; false } catch { true }
+        assert ($cut and (ledger-file | path exists)) "baseline cut: not between the two writes, so it tests nothing"
+        assert equal (ledger-get initialised) [] "baseline cut: marked initialised, the next run would run every migration"
+        migrations-run $repo user | ignore
+        assert equal [(ledger-get migration) (ledger-get initialised)] [[0001-first] [user]] "baseline cut: the next run did not baseline"
+    }
+}
+
 def main []: nothing -> nothing {
     let work = mktemp --directory --tmpdir dot-migrate-test-XXXXXX
 
     let outcome = try {
-        with-env {XDG_STATE_HOME: ($work | path join state), DOT_LAYER: user, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} { check $work }
+        with-env {XDG_STATE_HOME: ($work | path join state), DOT_LAYER: user, DOT_RUN_ID: "", DOT_RUN_FILE: "", FAILURES_FILE: ""} {
+            check $work
+            baseline-cut $work
+        }
         null
     } catch {|e| $e }
 

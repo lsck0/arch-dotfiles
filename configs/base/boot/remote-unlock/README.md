@@ -16,6 +16,9 @@ It reads three secrets, all of them listed in the module's `meta.secrets`.
   the first apply generates one and prints the backup command. Copy it, then `chown` the copy to your user so `dot sync`
   can commit it.
 
+The public half beside it, `ed25519.pk`, is pinned on every machine whose `base/ssh.wake_name` names this one, in
+`~/.ssh/known_hosts.initramfs`. `wake-pc` sends the passphrase to no other key, and asks again while the disk is locked.
+
 From another machine, wake it, unlock it, then log in.
 
 ```

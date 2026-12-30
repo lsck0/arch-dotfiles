@@ -3,6 +3,7 @@
 use std/assert
 use state.nu [dir-create state-dir cache-dir path-kind file-trim path-swap file-replace-in-place]
 use online.nu [remote-pending]
+use log.nu [log-note]
 
 # git has no retry of its own: a remote's 5xx or 429 gets these waits before the fetch fails (curl retries files itself)
 const GIT_RETRY_WAITS = [5sec 20sec]
@@ -15,6 +16,8 @@ const CURL_RETRY = [--retry 5 --retry-delay 3 --retry-all-errors]
 # a long download says how far it got this often, so a slow one never reads as a hung run
 const PROGRESS_INTERVAL = 30sec
 const PROGRESS_POLL = 1sec
+# curl's: the server answers a resume with the whole file, or refuses the range
+const CURL_RANGE_REFUSED = 33
 const SHA256 = '^[0-9a-f]{64}$'
 
 const GIT_COMMIT = '^([0-9a-f]{40}|[0-9a-f]{64})$'
@@ -56,10 +59,22 @@ def extract [archive: path, into: path]: nothing -> nothing {
     ^bsdtar -xof $archive -C $into
 }
 
-# Downloads url into part, resuming one there, saying every PROGRESS_INTERVAL how much has landed; curl's complete record.
+# Downloads url into part, resuming one there; a server that cannot resume starts it over, once.
 def curl-progress [url: string, part: path, name: string]: nothing -> record {
     assert ($url =~ '^\w+://') $"curl-progress: ($url) is no url"
     assert ($part | str starts-with "/") $"curl-progress: ($part) depends on the working directory"
+    let resumed = curl-attempt $url $part $name
+    if $resumed.exit_code != $CURL_RANGE_REFUSED { return $resumed }
+    # kept, it would fail every later run the same way
+    log-note $"($name): the server cannot resume a download, starting over"
+    rm --force $part
+    curl-attempt $url $part $name
+}
+
+# One curl of url into part, saying every PROGRESS_INTERVAL how much has landed; curl's complete record.
+def curl-attempt [url: string, part: path, name: string]: nothing -> record {
+    assert ($name != "") $"curl-attempt: ($url) reports its progress for no file"
+    assert ($part != $url) $"curl-attempt: ($url) onto itself"
     let result = $"($part).result"
     rm --force $result
     # a job, so this thread can report; a step timeout still ends curl, which carries the run's environment mark
@@ -172,10 +187,37 @@ export def fetch-unpinned [url: string, dest: path, --timeout: duration = 60sec]
     $got
 }
 
+# Whether a git process works in dir or below it: git -C changes into it, so the process's own cwd tells.
+def git-running [dir: path]: nothing -> bool {
+    assert ($dir | str starts-with "/") $"git-running: ($dir) depends on the working directory"
+    let real = $dir | path expand
+    let pids = ^pgrep -x git | complete | get stdout | lines
+    assert ($pids | all { $in =~ '^\d+$' }) $"git-running: pgrep answers ($pids | str join ' ')"
+    # another user's cwd is unreadable, and that user has no business in this checkout
+    $pids | any {|pid|
+        let cwd = ^readlink $"/proc/($pid)/cwd" | complete | get stdout | str trim
+        $cwd == $real or ($cwd | str starts-with $"($real)/")
+    }
+}
+
+# Removes the locks a git killed in dir (a power loss) left, on which every later one fails; never while a git runs
+# there. The checkout itself stays: a tool may keep its own files in it.
+def git-locks-clear [dir: path]: nothing -> nothing {
+    let git_dir = $dir | path join .git
+    assert ($dir | str starts-with "/") $"git-locks-clear: ($git_dir) depends on the working directory"
+    if (path-kind $git_dir) != "dir" { return }
+    let locks = ^find $git_dir -type f -name "*.lock" | lines
+    if ($locks | is-empty) or (git-running $dir) { return }
+    assert ($locks | all { str starts-with $"($git_dir)/" }) $"git-locks-clear: a lock outside ($git_dir)"
+    log-note $"($dir): removing what a killed git left locked: ($locks | path basename | str join ' ')"
+    rm --force ...$locks
+}
+
 # A shallow checkout of url at commit in dir, submodules included.
 export def fetch-git-run [url: string, commit: string, dir: path]: nothing -> nothing {
     assert ($commit =~ $GIT_COMMIT) $"fetch-git-run: ($url) is pinned to ($commit), no commit"
     if (fetch-git-done $commit $dir) { return }
+    git-locks-clear $dir
     ^git init -q $dir
     mut got = ^git -C $dir ...$GIT_STALL_LIMITS fetch -q --depth 1 $url $commit | complete
 

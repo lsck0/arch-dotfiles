@@ -33,6 +33,7 @@ const POLL = 50ms
 const TEST_TIME_MAX = 60sec
 const EXIT_OK = 0
 const EXIT_FAILED = 1
+const EXIT_PENDING = 3
 # timeout's own code at the bound, and the one after its KILL
 const EXIT_KILLED = [124 137]
 const COMMIT_SHA = '^[0-9a-f]{40}$'
@@ -85,7 +86,7 @@ def sandbox-create [root: path, template: path, name: string, groups: list<strin
     ^cp -a $template $repo
     # no groups: every group under configs/
     {hostname: sim, form_factor: desktop} | if ($groups | is-empty) { $in } else { insert groups $groups }
-        | to nuon | save ($repo | path join platforms local.nuon)
+        | $"($in | to nuon)\n" | save ($repo | path join platforms local.nuon)
     let home = $base | path join home
     let dirs = {
         HOME: $home, XDG_CONFIG_HOME: ($home | path join .config), XDG_STATE_HOME: ($home | path join .local state)
@@ -482,6 +483,25 @@ def fetch [sb: record]: nothing -> list<record> {
 
     fetch-module $sb (archive-make $sb v3 "three\n") no-such-member
     let missing = dot $sb [apply]
+    let missing_text = text-of $file
+    let missing_failures = failures-of $sb
+
+    # half a download from a server that cannot resume: curl refuses with 33 as long as the half is there
+    let four = archive-make $sb v4 "four\n"
+    let half = $sb.env.XDG_CACHE_HOME | path join dotfiles fetch $"($four.sha256).part"
+    assert ($half | path dirname | path exists) "fetch: the cache is elsewhere, so it tests no resume"
+    "half" | save $half
+    let stub = $sb.sim | path join bin
+    mkdir $stub
+    r#'#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" = -o ] && part=$2; shift; done
+case "$part" in *.part) ;; *) exit 0 ;; esac
+[ -s "$part" ] && exit 33
+cp "${1#file://}" "$part"
+'# | save ($stub | path join curl)
+    ^chmod +x ($stub | path join curl)
+    fetch-module $sb $four
+    let refused = dot $sb [apply] {PATH: $"($stub):($sb.env.PATH)"}
 
     [
         (check "fetch: first apply extracts the member" {exit: $EXIT_OK, text: "one\n"} {exit: $first.exit_code, text: $fetched})
@@ -490,9 +510,12 @@ def fetch [sb: record]: nothing -> list<record> {
         (check "fetch: a killed run's extract dir is not merged into dest" false $leftover)
         (check "fetch: a new pin replaces the old dest" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: $bumped_text})
         (check "fetch: a missing member fails its module, the old dest kept" {exit: $EXIT_FAILED, text: "two\n"} {
-            exit: $missing.exit_code, text: (text-of $file)
+            exit: $missing.exit_code, text: $missing_text
         })
-        (check "fetch: the failure names its module" true (failures-of $sb | any { str starts-with "sim/fetched" }))
+        (check "fetch: a download the server cannot resume starts over" {exit: $EXIT_OK, text: "four\n"} {
+            exit: $refused.exit_code, text: (text-of $file)
+        })
+        (check "fetch: the failure names its module" true ($missing_failures | any { str starts-with "sim/fetched" }))
         (check "fetch: no extract dir left, failed or not" [] (glob $"($sb.out)/*.dot-*"))
     ]
 }
@@ -548,7 +571,25 @@ def fetch-git [sb: record]: nothing -> list<record> {
     let moved_apply = dot $sb [apply]
     let moved_back = text-of $file
 
+    # what a git killed mid-fetch leaves; a file of the tool's own beside the checkout stays
+    let locks = [shallow.lock index.lock] | each {|name| $checkout | path join .git $name }
+    $locks | each {|lock| "" | save $lock } | ignore
+    "mine\n" | save ($checkout | path join model.bin)
     fetch-git-module $sb $commits.1
+
+    # a process named git working there: the locks are its own; asked outside dot's namespace, which hides its cwd
+    let git = $sb.sim | path join git
+    ^cp (which --all sleep | where type == external | get 0.path) $git
+    let running = job spawn { cd $checkout; ^$git 300 }
+    let git_there = wait-for { (^pgrep --full $"^($git) 300" | complete).exit_code == 0 }
+    let call = [($"file://($sb.sim | path join src)") $commits.1 $checkout] | each { to nuon } | str join " "
+    let busy = with-env $sb.env {
+        ^$nu.current-exe --no-config-file -I ($sb.repo | path join scripts lib) -c $"use fetch.nu [fetch-git-run]; fetch-git-run ($call)" | complete
+    }
+    let kept = $locks | all { path exists }
+    job kill $running
+    let git_gone = wait-for { (^pgrep --full $"^($git) 300" | complete).exit_code != 0 }
+    assert ($git_there and $git_gone) "fetch-git: the other git did not come and go, so it tests nothing"
     let bumped = dot $sb [apply]
 
     [
@@ -557,6 +598,10 @@ def fetch-git [sb: record]: nothing -> list<record> {
         (check "fetch-git: apply restores a deleted checkout" {exit: $EXIT_OK, text: "one\n"} {exit: $deleted_apply.exit_code, text: $restored})
         (check "fetch-git: an evaluated module returns a checkout moved off its pin" {exit: $EXIT_OK, text: "one\n"} {
             exit: $moved_apply.exit_code, text: $moved_back
+        })
+        (check "fetch-git: a running git keeps its locks" {exit: $EXIT_FAILED, locks: true} {exit: $busy.exit_code, locks: $kept})
+        (check "fetch-git: a killed git's locks go, the tool's files stay" {locks: false, model: "mine\n"} {
+            locks: ($locks | any { path exists }), model: (text-of ($checkout | path join model.bin))
         })
         (check "fetch-git: a new pin checks out its commit" {exit: $EXIT_OK, text: "two\n"} {exit: $bumped.exit_code, text: (text-of $file)})
     ]
@@ -747,6 +792,117 @@ def crash [sb: record]: nothing -> list<record> {
     ]
 }
 
+const THEMED = 'export def theme [cfg: record, wallpaper: string] {
+    let lock = $env.XDG_STATE_HOME | path join dotfiles theme.lock
+    let out = $env.DOT_SIM_DIR | path join theme-lock
+    [(exec probe [sh -c "flock --nonblock \"$0\" true && echo free > \"$1\" || echo held > \"$1\"" $lock $out])]
+}'
+
+def theme-lock [sb: record]: nothing -> list<record> {
+    module-write $sb sim/themed $THEMED
+    let wal = $sb.env.XDG_CACHE_HOME | path join wal
+    mkdir $wal
+    ^ln -s ($sb.repo | path join platforms local.nuon) ($wal | path join wallpaper)
+    assert ($wal | path join wallpaper | path exists) "theme-lock: no wallpaper, so no theme verb runs"
+    let run = dot $sb [apply]
+    assert ($run.stderr !~ "waiting for it") $"theme-lock: something else held it:\n($run.stderr)"
+    [(check "theme lock: held while an apply themes" {exit: $EXIT_OK, lock: "held\n"} {
+        exit: $run.exit_code, lock: (text-of ($sb.sim | path join theme-lock))
+    })]
+}
+
+# An enable over an off, whichever came first: the machine's off wins, is told, and either side can be undone.
+def contradiction [sb: record]: nothing -> list<record> {
+    let user = $sb.env.XDG_CONFIG_HOME | path join dotfiles options.nuon
+    let note = "but the machine leaves sim/base off and that wins"
+    module-write $sb sim/base 'export const options = {size: {type: int, default: 1, doc: "Its size", scope: user}}
+export def link [cfg: record] { [(file-text ($env.HOME | path join out base.txt) $"($cfg.size)\n")] }'
+    module-write $sb sim/dep $DEP
+    mkdir ($user | path dirname)
+    $"({sim/base: {enable: true, size: 3}} | to nuon)\n" | save $user
+
+    module-write $sb extra/kept $EXTRA
+    let dropped = dot $sb [set platform.groups "[extra]"]
+    let regrouped = dot $sb [set platform.groups "[sim]"]
+    assert ($dropped.stdout !~ "create") "contradiction: a group's set applied something, dot apply does"
+    let shadowed = dot $sb [set --machine sim/base.size "2"]
+    let off = dot $sb [set --machine sim/base.enable "false"]
+    let apply = dot $sb [apply]
+    let base = text-of ($sb.out | path join base.txt)
+    let undone = dot $sb [set --default sim/base.enable]
+    let quiet = dot $sb [plan]
+    let undone_machine = dot $sb [set --machine --default sim/base.enable]
+
+    [
+        (check "contradiction: a group dropped under the profile's on is told, and comes back" {exits: [$EXIT_PENDING $EXIT_PENDING], told: true} {
+            exits: [$dropped.exit_code $regrouped.exit_code], told: ($dropped.stderr | str contains $note)
+        })
+        (check "contradiction: a machine value the profile shadows is told" true ($shadowed.stderr | str contains "but the profile's value in"))
+        (check "contradiction: the machine's off is stored over the profile's on, and told once" {exit: $EXIT_OK, told: 1} {
+            exit: $off.exit_code, told: ($off.stderr | lines | where ($it | str contains $note) | length)
+        })
+        (check "contradiction: a module still on and depending on it is named" true ($off.stderr | str contains "depending on it: sim/dep"))
+        (check "contradiction: apply goes through, the module off" {exit: $EXIT_OK, base: null, told: true} {
+            exit: $apply.exit_code, base: $base, told: ($apply.stderr | str contains $note)
+        })
+        (check "contradiction: either side can be undone" [$EXIT_OK $EXIT_OK] [$undone.exit_code $undone_machine.exit_code])
+        (check "contradiction: undone, nothing is told" false ($quiet.stderr | str contains $note))
+    ]
+}
+
+def clash [sb: record]: nothing -> list<record> {
+    module-write $sb sim/base $BASE_RETIRED
+    module-write $sb sim/dep $DEP
+    let first = dot $sb [apply]
+    assert equal $first.exit_code $EXIT_OK $"clash: the first apply failed:\n($first.stderr)"
+    module-write $sb sim/dep ($DEP | str replace dep.txt base.txt)
+    assert ($sb.out | path join dep.txt | path exists) "clash: the dependent wrote nothing before"
+    let run = dot $sb [apply]
+    let named = failures-of $sb | where {|l| [sim/base sim/dep ($sb.out | path join base.txt)] | all { $in in $l } }
+
+    [(check "clash: the changed module fails, naming both and the file, which stays" {exit: $EXIT_FAILED, named: 1, text: "base\n"} {
+        exit: $run.exit_code, named: ($named | length), text: (text-of ($sb.out | path join base.txt))
+    })]
+}
+
+# A sync's merge that stopped in a file dot installs: both sides in it, unmerged in the index.
+def conflict [sb: record]: nothing -> list<record> {
+    let source = $sb.repo | path join configs sim copied config tool.conf
+    let installed = $sb.out | path join tool.conf
+    let git = {|args| ^git -C $sb.repo ...$GIT ...$args | complete | ignore }
+    mkdir ($source | path dirname)
+    module-write $sb sim/copied 'export def link [cfg: record] { [(file-copy config/tool.conf ($env.HOME | path join out tool.conf))] }'
+    "base\n" | save $source
+    let first = dot $sb [apply]
+    assert equal (text-of $installed) "base\n" $"conflict: the first apply installed nothing:\n($first.stderr)"
+
+    do $git [add --all]
+    do $git [commit --quiet --message base]
+    do $git [checkout --quiet -b other]
+    "other\n" | save --force $source
+    do $git [commit --quiet --all --message other]
+    do $git [checkout --quiet -]
+    "ours\n" | save --force $source
+    do $git [commit --quiet --all --message ours]
+    do $git [merge other]
+    assert (text-of $source | str contains "<<<<<<< ") "conflict: the merge went through, so it tests nothing"
+    assert (^git -C $sb.repo ls-files --unmerged | is-not-empty) "conflict: git lists nothing unmerged"
+    let refused = dot $sb [apply]
+    let kept = text-of $installed
+    # resolved in the file, not yet added
+    "both\n" | save --force $source
+    let resolved = dot $sb [apply]
+
+    [
+        (check "conflict: apply refuses, naming the file, and installs no marker" {exit: $EXIT_FAILED, named: true, text: "base\n"} {
+            exit: $refused.exit_code, named: ($refused.stderr | str contains "configs/sim/copied/config/tool.conf"), text: $kept
+        })
+        (check "conflict: resolved in the file, apply goes through" {exit: $EXIT_OK, text: "both\n"} {
+            exit: $resolved.exit_code, text: (text-of $installed)
+        })
+    ]
+}
+
 # only: the scenarios to run, all without; --keep leaves the scratch checkouts for a look
 def main [...only: string, --keep] {
     if (which unshare rsync git pkill | length) < 4 { print --stderr "sim.test: warn: skipped, needs unshare, rsync, git and pkill"; return }
@@ -773,6 +929,10 @@ def main [...only: string, --keep] {
             {name: bounds, groups: [sim], run: {|sb| bounds $sb }}
             {name: lock, groups: [sim], run: {|sb| lock $sb }}
             {name: crash, groups: [sim], run: {|sb| crash $sb }}
+            {name: theme-lock, groups: [sim], run: {|sb| theme-lock $sb }}
+            {name: contradiction, groups: [sim], run: {|sb| contradiction $sb }}
+            {name: clash, groups: [sim], run: {|sb| clash $sb }}
+            {name: conflict, groups: [sim], run: {|sb| conflict $sb }}
         ]
 
         let unknown = $only | where $it not-in $scenarios.name

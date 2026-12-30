@@ -12,6 +12,7 @@ table inet fw_egress {
     set tor_uid { type uid; }
     set fetch_uid { type uid; }
     set resolver_uid { type uid; }
+    set timesync_uid { type uid; }
 
     chain output {
         type filter hook output priority 0; policy drop;
@@ -33,6 +34,8 @@ table inet fw_egress {
         oifname @portal tcp dport { 80, 443 } accept
         oifname @portal meta l4proto { tcp, udp } th dport 53 accept
         oifname @portal tcp dport 853 accept
+        # a clock that was reset fails tor and strict DoT, so nothing else could set it right
+        oifname @portal meta skuid @timesync_uid udp dport 123 accept
 
         meta l4proto tcp reject with tcp reset
         reject

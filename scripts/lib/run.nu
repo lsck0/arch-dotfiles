@@ -2,7 +2,7 @@
 
 const REPO = path self ../..
 use log.nu *
-use cli.nu [flag jobs root-runner]
+use cli.nu [flag jobs root-runner theme-lock-during]
 export use reexec.nu [user-locked]
 use state.nu [
     dir-create SYSTEM_REPO SYSTEM_STATE LIB_DIR state-dir module-records save-atomic EXIT_ABORTED EXIT_PENDING xdg CONFIG_ISSUE
@@ -91,6 +91,7 @@ const INPUT_HASH = '^[0-9a-f]{64}$'
 const ENTRY_STAGES = [install config sync]
 const REPORT_STAGES = [install packages config]
 const PLAN_VERBS = [link theme system unlink]
+const CONFLICT_MARKER = '^(<{7}|>{7}) '
 
 def summary [results: table]: nothing -> nothing {
     let negative = $results | where {|r| $r.ms < 0 } | get --optional id
@@ -144,6 +145,22 @@ export def plan-print [planned: table, verb: string, modules: table = [], mods: 
     if ($busy | is-empty) and ($absent | is-empty) { print (if $verb == "unlink" { "nothing to undo" } else { "nothing to apply" }) }
 }
 
+# The checkout's files still holding a merge's conflict markers, which an apply would install as they are.
+export def conflicts-marked [repo: path]: nothing -> list<string> {
+    assert ($repo | str starts-with "/") $"conflicts-marked: ($repo) depends on the working directory"
+    let unmerged = ^git -C $repo ls-files --unmerged -z | complete | get stdout | split row (char nul) | where $it != ""
+        | each { split row (char tab) | skip 1 | str join (char tab) } | uniq
+    assert ("" not-in $unmerged) "conflicts-marked: git lists an unmerged file without its name"
+    $unmerged | where {|file| succeeds grep --quiet --extended-regexp $CONFLICT_MARKER ($repo | path join $file) }
+}
+
+def conflicts-refuse []: nothing -> nothing {
+    let marked = conflicts-marked $REPO
+    if ($marked | is-not-empty) {
+        error make {msg: $"nothing applied: ($marked | str join ', ') in ($REPO) still hold a sync's conflict markers, resolve them first"}
+    }
+}
+
 # The user layer's run; --user-only notes the system parts left out, --ctx reuses a user layer the caller loaded.
 export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: record]: nothing -> table {
     let full = $mods | is-empty
@@ -152,6 +169,7 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     assert ($THEME_DEFAULT | path exists) $"link-run: no ($THEME_DEFAULT) for a first palette"
     let ctx = if $ctx != null { $ctx } else { pipeline-load $REPO user --progress=$full --only=(if $full { null } else { $mods }) }
     assert equal $ctx.repo $REPO "link-run: the modules of another checkout"
+    conflicts-refuse
     # an added login or WSL has no install chain to do this: its first sync would take a migration it pulls for one that
     # came before the login
     if (migrations-fresh user) { migrations-run $REPO user --baseline | ignore }
@@ -167,9 +185,13 @@ export def --env link-run [mods: list<string>, force: bool, --user-only, --ctx: 
     assert ($unplanned | is-empty) $"link-run: ran what it never planned: ($unplanned | str join ' ')"
     pending-save $planned.id $results --full=$full
     if ($results | any { $in.pending? != null }) { $env.DOT_SYSTEM_PENDING = true }
-    let theme = theme-plan $ctx $planned $mods ($results | where pending? != null | get id)
-    let themed = if ($theme.planned | is-empty) { [] } else {
-        pipeline-apply $ctx $theme.planned theme (jobs) [$theme.wallpaper] --timeout $THEME_VERB_TIMEOUT
+    let waiting = $results | where pending? != null | get id
+    # planned under the lock too: a switch before it changed the wallpaper this reads, one after it themes everything anew
+    let themed = theme-lock-during {
+        let theme = theme-plan $ctx $planned $mods $waiting
+        if ($theme.planned | is-empty) { [] } else {
+            pipeline-apply $ctx $theme.planned theme (jobs) [$theme.wallpaper] --timeout $THEME_VERB_TIMEOUT
+        }
     }
 
     if $full {
@@ -416,6 +438,7 @@ export def entry-enter [runner: string, copy: path, head: string, stage: string,
 # One root entry for a stage of system-apply.nu's `apply`: {code, stages: [{stage, code, failures}], run: root's id}.
 def system-run [stage: string, --force, --yes]: nothing -> record {
     assert ($stage in $ENTRY_STAGES) $"system-run: root's entry has no stage ($stage)"
+    conflicts-refuse
     let runner = system-runner
     if not (root-prompt-accepted $runner) { return {code: 1, stages: [], run: null, declined: true} }
     let head = ^git -C $REPO rev-parse HEAD | str trim
