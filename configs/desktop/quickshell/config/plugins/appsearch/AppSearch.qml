@@ -141,9 +141,8 @@ Item {
     return root.appLibrary.sortedEntries(root.modeQuery).map(function (entry) {
       console.assert(!!entry.id, "appRows: an app that cannot be launched", entry.name)
       const name = AppSearch.entryName(entry)
-      const sub = AppSearch.entrySubtext(entry)
       const icon = root.appLibrary.iconSource(entry.icon)
-      return root.row("app", "\u{f08c6}", name, sub.toLowerCase() === name.toLowerCase() ? "" : sub, entry, root.brokenIcons[icon] ? "" : icon)
+      return root.row("app", "\u{f08c6}", name, "", entry, root.brokenIcons[icon] ? "" : icon)
     })
   }
 
@@ -723,8 +722,6 @@ Item {
 
           Column {
             anchors.verticalCenter: parent.verticalCenter
-            // a hidden description keeps its line: the name alone is centered on the icon
-            anchors.verticalCenterOffset: sub.visible ? sub.height * (1 - sub.opacity) / 2 : 0
             width: parent.width - root.iconSize - cursorMark.width - keysLabel.width - parent.spacing * 3
 
             Label {
@@ -739,13 +736,9 @@ Item {
             }
 
             Label {
-              id: sub
               width: parent.width
               visible: text.length > 0
               text: rowDelegate.modelData.sub
-              // an app's description waits for the cursor or the pointer; the other modes' lines are their content
-              opacity: rowDelegate.modelData.kind !== "app" || rowDelegate.selected || rowMouse.containsMouse ? 1 : 0
-              FadeBehavior on opacity {}
               color: rowDelegate.selected ? Colors.menu.selectedText : Colors.textDim
               caption: true
               elide: Text.ElideRight

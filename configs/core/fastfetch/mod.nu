@@ -7,7 +7,7 @@ export const options = {
     on_shell_start: {
         type: bool
         default: true
-        doc: "Run fastfetch (system summary, local address) atop each new top-level terminal, zsh and nushell"
+        doc: "Run fastfetch (system summary, local address) atop each new terminal (zsh, nushell) and tmux tab"
         label: "Fetch on shell start"
         scope: user
     }

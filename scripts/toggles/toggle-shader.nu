@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # Each .frag carries @label, @doc, @cost (scanout: no direct scanout, frame: also a redraw every frame), and optional
-# @variants, @tool (folded under the Display panel's tools) and @themed (the theme's colours replace its own).
+# @variants and @themed (the theme's colours replace its own).
 
 use std/assert
 use lib.nu [
@@ -51,7 +51,6 @@ def shaders []: nothing -> table {
             doc: ($meta | where key == doc | get value.0? | default "")
             cost: $cost
             variants: ($meta | where key == variants | get value.0? | default "" | split row " " | compact --empty)
-            tool: ("tool" in $meta.key)
             themed: ("themed" in $meta.key)
         }
     }
@@ -220,7 +219,7 @@ def "main get" [--json] {
 }
 
 def "main list" [] { print (entries (shaders) | str join "\n") }
-def "main status" [] { {current: (current), shaders: (shaders | select name label doc cost variants tool)} | to json --raw }
+def "main status" [] { {current: (current), shaders: (shaders | select name label doc cost variants)} | to json --raw }
 
 # Each press a latest-run: a burst ends on the entry its last press picked.
 def shader-set [entry: string]: nothing -> nothing {

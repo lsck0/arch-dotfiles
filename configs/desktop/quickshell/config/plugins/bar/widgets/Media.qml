@@ -407,7 +407,6 @@ BarWidget {
 
         TransportButton {
           iconText: root.player && root.player.shuffle ? "\u{f049d}" : "\u{f049e}"
-          tooltipText: root.player && root.player.shuffle ? "Shuffle: on" : "Shuffle: off"
           foreground: root.player && root.player.shuffle ? MediaState.accentText : Colors.menu.text
           visible: root.player !== null && root.player.shuffleSupported
           onClicked: if (root.player) root.player.shuffle = !root.player.shuffle
@@ -415,14 +414,12 @@ BarWidget {
 
         TransportButton {
           iconText: "\u{f048}"
-          tooltipText: "Previous"
           enabled: root.player !== null && root.player.canGoPrevious
           onClicked: if (root.player) root.player.previous()
         }
 
         TransportButton {
           iconText: root.playing ? "\u{f04c}" : "\u{f04b}"
-          tooltipText: root.playing ? "Pause" : "Play"
           enabled: root.player !== null && root.player.canTogglePlaying
           fontSize: Style.font.icon + Style.space(4)
           onClicked: if (root.player) root.player.togglePlaying()
@@ -430,7 +427,6 @@ BarWidget {
 
         TransportButton {
           iconText: "\u{f051}"
-          tooltipText: "Next"
           enabled: root.player !== null && root.player.canGoNext
           onClicked: if (root.player) root.player.next()
         }
@@ -438,14 +434,6 @@ BarWidget {
         TransportButton {
           iconText: !root.player || root.player.loopState === MprisLoopState.None ? "\u{f0457}"
             : root.player.loopState === MprisLoopState.Track ? "\u{f0458}" : "\u{f0456}"
-          tooltipText: {
-            if (!root.player) return "Repeat"
-            switch (root.player.loopState) {
-            case MprisLoopState.Track: return "Repeat: track"
-            case MprisLoopState.Playlist: return "Repeat: playlist"
-            default: return "Repeat: off"
-            }
-          }
           foreground: root.player && root.player.loopState !== MprisLoopState.None
             ? MediaState.accentText : Colors.menu.text
           visible: root.player !== null && root.player.loopSupported

@@ -761,7 +761,6 @@ TestCase {
     compare(ids(Schema.rows(modules, [], "desktop/d", "", null)), "desktop/d.y,#desktop/d/look,desktop/d.z")
     var hits = Schema.rows(modules, [], "", "desktop", null)
     compare(hits.filter(function (r) { return r.kind === "header" }).map(function (r) { return r.text }).join(","), "desktop/d,desktop :: modules")
-    compare(Schema.sectionDoc(modules, "desktop/c"), "C does a thing.")
   }
 
   // the doc and default of the cursor row in one caption

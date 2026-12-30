@@ -102,8 +102,6 @@ BarWidget {
       ? (root.unseenCount > 0 ? "\u{ec09}" : "\u{ec08}")
       : (root.unseenCount > 0 ? "\u{eb9a}" : "\u{eaa2}")
     useActiveColor: false
-    tooltipText: (root.dndOn ? "Do not disturb :: " : "") + (root.unseenCount > 0 ? root.unseenCount + " new :: " : "")
-      + Util.count(root.history.length, "recent notification") + " :: MMB dnd"
     onPressed: function(b) { if (b === Qt.MiddleButton) root.toggleDnd() }
   }
 

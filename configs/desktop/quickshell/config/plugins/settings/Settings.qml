@@ -77,7 +77,6 @@ Item {
   }
   readonly property var section: sections[sectionIndex] || null
   readonly property var rows: Schema.rows(modules, listedToggles, section ? section.id : "", searched, dotStatus, machine, found)
-  readonly property string sectionDoc: section && !searched ? Schema.sectionDoc(modules, section.id) : ""
   readonly property var cursorRow: rowIndex >= 0 && rowIndex < rows.length ? rows[rowIndex] : null
   readonly property var choiceList: expandedId && cursorRow && cursorRow.id === expandedId
     ? Schema.choicesMatching(cursorRow.option, choiceQuery) : []
@@ -1173,7 +1172,6 @@ Item {
       anchors.leftMargin: sectionList.gutter + Style.spacing.xl
       anchors.right: parent.right
 
-      // a load error, else the listed module's doc under its section's title
       Label {
         id: sourceLine
         anchors.top: parent.top
@@ -1182,8 +1180,8 @@ Item {
         leftPadding: Style.spacing.md
         bottomPadding: Style.spacing.sm
         visible: text !== ""
-        text: root.loadError ? "x " + root.loadError : root.sectionDoc
-        color: root.loadError ? Colors.urgentText : Colors.textDim
+        text: root.loadError ? "x " + root.loadError : ""
+        color: Colors.urgentText
         caption: true
         wrapMode: Text.Wrap
       }

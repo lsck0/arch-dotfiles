@@ -326,7 +326,6 @@ BarWidget {
           variant: "icon"
           focusable: true
           text: "\u{f0141}"
-          tooltipText: "Previous month"
           onClicked: root.monthStep(-1)
         }
 
@@ -349,7 +348,6 @@ BarWidget {
           variant: "icon"
           focusable: true
           text: "\u{f0142}"
-          tooltipText: "Next month"
           onClicked: root.monthStep(1)
         }
       }

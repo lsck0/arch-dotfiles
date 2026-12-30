@@ -93,8 +93,8 @@ sudo-at-terminal() {
   command sudo "$@"
 }
 
-# not in every tmux or herdr pane or nvim terminal
-@FASTFETCH_OFF@[[ -t 1 && $TERM != dumb && -z $TMUX$HERDR_ENV$NVIM ]] && fastfetch
+# not in every herdr pane or nvim terminal; in tmux only a new tab's own shell, no split, popup or nested one
+@FASTFETCH_OFF@[[ -t 1 && $TERM != dumb && -z $HERDR_ENV$NVIM ]] && [[ -z $TMUX || $(tmux display-message -p -t "$TMUX_PANE" '#{window_panes} #{pane_pid}') == "1 $$" ]] && fastfetch
 
 zsh_init_cache starship init zsh --print-full-init && source $REPLY
 RPROMPT=

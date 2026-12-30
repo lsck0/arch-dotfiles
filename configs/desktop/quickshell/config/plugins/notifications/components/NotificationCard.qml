@@ -361,7 +361,6 @@ BorderSurface {
     anchors.rightMargin: Style.spacing.xs
     variant: "icon"
     iconText: root.appMuted ? "\u{f009b}" : "\u{f009a}"
-    tooltipText: root.appMuted ? "Unmute app" : "Mute app"
     foreground: root.appMuted ? Colors.textDim : Colors.notifications.text
     fontSize: Style.font.caption
     visible: root.isRow && root.app !== "" && opacity > 0

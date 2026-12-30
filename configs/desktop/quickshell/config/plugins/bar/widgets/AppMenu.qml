@@ -19,7 +19,6 @@ BarWidget {
     labelVisible: false
     hasVisualContent: true
     fixedWidth: Style.bar.iconSlot
-    tooltipText: "Applications"
     onPressed: Quickshell.execDetached(Paths.ipcCall("appsearch", "toggle"))
 
     // the lsck0 mark: a white mask in the bar's text colour, like every other bar glyph

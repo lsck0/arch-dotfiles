@@ -388,7 +388,6 @@ Item {
                 anchors.right: cancel.left
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "\u{f03eb}" // md-pencil
-                tooltipText: "Rename reminder"
                 onClicked: root.askRename(reminderRow.modelData)
               }
               IconButton {
@@ -397,7 +396,6 @@ Item {
                 anchors.rightMargin: Style.spacing.xs
                 anchors.verticalCenter: parent.verticalCenter
                 iconText: "\u{f0156}"
-                tooltipText: "Cancel reminder"
                 onClicked: {
                   root.selectedIndex = reminderRow.index
                   cancelArm.press(false, reminderRow.modelData.unit)
@@ -476,7 +474,6 @@ Item {
 
             IconButton {
               iconText: root.pomo.paused ? "\u{f040a}" : "\u{f03e4}"
-              tooltipText: root.pomo.paused ? "Resume" : "Pause"
               fontSize: Style.font.heading
               onClicked: root.run([root.pomodoroScript, "toggle"])
             }
@@ -490,7 +487,6 @@ Item {
 
             IconButton {
               iconText: "\u{f04db}"
-              tooltipText: "Stop"
               fontSize: Style.font.heading
               onClicked: root.run([root.pomodoroScript, "stop"])
             }
@@ -552,7 +548,6 @@ Item {
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "\u{f0374}" // md-minus
-                  tooltipText: "Shorter"
                   enabled: root.pomoValue(length.modelData.key) > root.pomoMin(length.modelData.key)
                   onClicked: root.pomoStep(length.modelData, -1)
                 }
@@ -568,7 +563,6 @@ Item {
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
                   iconText: "\u{f0415}" // md-plus
-                  tooltipText: "Longer"
                   enabled: root.pomoValue(length.modelData.key) < root.pomoMax(length.modelData.key)
                   onClicked: root.pomoStep(length.modelData, 1)
                 }

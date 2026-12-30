@@ -7,13 +7,6 @@ function entryName(entry) {
   return name
 }
 
-function entrySubtext(entry) {
-  console.assert(!entry || typeof entry === "object", "entrySubtext: takes the entry, not its id", entry)
-  var subtext = String((entry && entry.genericName) || "")
-  console.assert(subtext !== "" || !entry || !entry.genericName, "entrySubtext: loses the generic name")
-  return subtext
-}
-
 function keywordText(entry) {
   console.assert(entry !== undefined, "keywordText: no entry")
   console.assert(!entry || typeof entry === "object", "keywordText: takes the entry, not its id", entry)

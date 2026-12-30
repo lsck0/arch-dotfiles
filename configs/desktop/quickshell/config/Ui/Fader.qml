@@ -55,7 +55,6 @@ Item {
     size: root.glyphSize
     iconText: root.iconSource.toString() !== "" ? "" : root.muted ? root.mutedGlyph : root.glyph
     foreground: root.muted ? Colors.textDim : Colors.menu.text
-    tooltipText: root.muted ? "Unmute" : "Mute"
     onClicked: root.muteToggled()
 
     IconImage {

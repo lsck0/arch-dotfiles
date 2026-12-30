@@ -949,13 +949,6 @@ function rows(modules, toggles, sectionId, query, status, machine, found) {
   return module ? moduleRows(module) : []
 }
 
-// a section's caption under its title: a module's doc
-function sectionDoc(modules, sectionId) {
-  console.assert(typeof sectionId === "string", "sectionDoc: no section's id", typeof sectionId)
-  var module = modules.find(function (m) { return m.name === sectionId })
-  return module ? String(module.doc || "") : ""
-}
-
 function selectable(list, index, direction) {
   console.assert(Math.abs(direction) === 1, "selectable: a step that skips rows or never ends", direction)
   console.assert(Number.isInteger(index), "selectable: the index is no integer", index)

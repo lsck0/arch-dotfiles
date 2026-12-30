@@ -45,7 +45,7 @@ export def link [cfg: record] {
 
     [
         # generated: xfconfd rewrites these files in its own form, which is no edit to keep
-        ([xfce4-session xfce4-power-manager] | each {|name|
+        ([xfce4-session xfce4-power-manager xfce4-keyboard-shortcuts xfwm4] | each {|name|
             file-text (channel $name) (open --raw $"config/($name).xml") --generated --then $reload
         })
         # the panel saves every change made in it there, so only a new layout in the repo replaces the live one

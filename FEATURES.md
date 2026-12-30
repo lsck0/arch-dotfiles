@@ -251,7 +251,7 @@ unset.
 | `core/btop.accent` | `string` | `"c4"` | Palette slot for titles, highlights and the selection |
 | `core/btop.update_ms` | `int` | `500` | Milliseconds between samples |
 | `core/btop.temp_scale` | `string` | `"celsius"` | Unit of the temperature readouts |
-| `core/fastfetch.on_shell_start` | `bool` | `true` | Run fastfetch (system summary, local address) atop each new top-level terminal, zsh and nushell |
+| `core/fastfetch.on_shell_start` | `bool` | `true` | Run fastfetch (system summary, local address) atop each new terminal (zsh, nushell) and tmux tab |
 | `core/git.default_branch` | `string` | `"master"` | Branch git init starts with, init.defaultBranch |
 | `core/git.pull_rebase` | `bool` | `true` | git pull rebases local commits instead of merging, pull.rebase |
 | `core/git.side_by_side` | `bool` | `true` | delta shows diffs in two columns, delta.side-by-side |

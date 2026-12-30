@@ -242,9 +242,6 @@ BarWidget {
           fontSize: Style.font.caption
           hoverFill: true
           text: root.moreCount > 0 ? "+" + root.moreCount : "\u{f141}"
-          tooltipText: (root.moreCount > 0
-            ? Util.count(root.moreCount, "more tray icon") + (root.hiddenCount > 0 ? " (" + root.hiddenCount + " hidden)" : "")
-            : "Tray icons") + " :: click to manage"
           onPressed: root.managePopupOpen = !root.managePopupOpen
         }
 

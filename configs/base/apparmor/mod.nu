@@ -33,6 +33,7 @@ export const OVERRIDES = {
 export const HOOKS = {
     "abstractions/common/chromium.d/dotfiles-qtwebengine": qtwebengine
     "abstractions/app/firefox_crashhelper.d/dotfiles": firefox-crashhelper
+    "abstractions/X-strict.d/dotfiles": x11-ly
 }
 
 export def hook-text [name: string]: nothing -> string {

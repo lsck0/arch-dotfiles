@@ -1039,7 +1039,6 @@ BarWidget {
           focusable: true
           variant: "icon"
           iconText: root.radarPlaying ? "\u{f04c}" : "\u{f04b}"
-          tooltipText: root.radarPlaying ? "pause radar" : "play radar"
           size: Style.space(22)
           fontSize: Style.font.caption
           onClicked: root.radarPlaying = !root.radarPlaying

@@ -89,8 +89,6 @@ BarWidget {
   property int kelvinDragged: -1
 
   readonly property var shaderActive: (root.shaders.shaders || []).find(s => s.name === root.shaderName(root.shaders.current)) || null
-  readonly property var shadersEveryday: (root.shaders.shaders || []).filter(s => !s.tool)
-  readonly property var shadersTools: (root.shaders.shaders || []).filter(s => s.tool)
 
   // a full redraw every frame costs battery: said where it is picked
   function shaderOption(shader) {
@@ -125,7 +123,7 @@ BarWidget {
     return p ? String(p.label) : name
   }
 
-  // what the bar's glyph marks: night light, a preset other than off and the default, a shader
+  // what the reset row undoes: night light, a preset other than off and the default, a shader
   readonly property var lookEffects: {
     const on = []
     if (root.grading.nightlight === true) on.push("night light")
@@ -388,10 +386,7 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "\u{f0379}"
-    active: root.lookEffects.length > 0 || root.keptAwake
-    tooltipText: "Brightness " + (root.brightnessKnown ? Math.round(root.brightnessPct) + "%" : "--")
-      + (root.lookEffects.length > 0 ? " :: " + root.lookEffects.join(", ") : "")
-      + (root.keptAwake ? " :: kept on" : "") + " :: scroll +-" + root.brightnessStepPct
+    active: root.keptAwake
     onWheelMoved: function(delta) {
       if (root.brightnessKnown && delta !== 0) root.applyBrightnessAll(root.brightnessPct + (delta > 0 ? 1 : -1) * root.brightnessStepPct)
     }
@@ -559,10 +554,17 @@ BarWidget {
       PanelSeparator {}
       PanelSectionHeader { text: "Look" }
 
-      // one choice a row, each caption naming what its chips change; the everyday effects first, then the tools
+      // one choice a row, each caption naming what its chips change
+      ChoiceRow {
+        caption: "Surfaces"
+        options: [{ value: "glass", label: "Glass" }, { value: "solid", label: "Solid" }]
+        value: Style.translucency.solid ? "solid" : "glass"
+        onChanged: function(v) { if (v !== value) Quickshell.execDetached([root.glassScript, "set", v]) }
+      }
+
       ChoiceRow {
         visible: options.length > 0
-        caption: "Color"
+        caption: "Grading"
         options: (root.grading.presets || []).map(p => ({ value: p.name, label: String(p.label) }))
         value: root.grading.preset
         onChanged: function(v) { if (v !== root.grading.preset) colorQueue.enqueue([root.gradingScript, "set", v]) }
@@ -600,20 +602,12 @@ BarWidget {
         }
       }
 
-      // the screen runs one shader at a time, a tool included
+      // the screen runs one shader at a time
       ChoiceRow {
         caption: "Effect"
         value: root.shaderPicked
         onChanged: function(v) { root.pickShader(v) }
-        options: [{ value: "off", label: "Off" }].concat(root.shadersEveryday.map(root.shaderOption))
-      }
-
-      ChoiceRow {
-        visible: options.length > 0
-        caption: "Tools"
-        value: root.shaderPicked
-        onChanged: function(v) { root.pickShader(v) }
-        options: root.shadersTools.map(root.shaderOption)
+        options: [{ value: "off", label: "Off" }].concat((root.shaders.shaders || []).map(root.shaderOption))
       }
 
       ChoiceRow {
@@ -624,14 +618,7 @@ BarWidget {
         onChanged: function(v) { if (v !== value) colorQueue.enqueue([root.shaderScript, "set", root.shaderActive.name + ":" + v]) }
       }
 
-      ChoiceRow {
-        caption: "Surfaces"
-        options: [{ value: "glass", label: "Glass" }, { value: "solid", label: "Solid" }]
-        value: Style.translucency.solid ? "solid" : "glass"
-        onChanged: function(v) { if (v !== value) Quickshell.execDetached([root.glassScript, "set", v]) }
-      }
-
-      // what the bar's glyph marks, undone at once
+      // every look effect undone at once
       PanelRow {
         visible: root.lookEffects.length > 0
         width: parent.width

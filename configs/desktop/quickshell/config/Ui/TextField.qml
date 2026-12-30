@@ -52,7 +52,6 @@ Controls.TextField {
     variant: "icon"
     focusable: true
     iconText: root.revealed ? "\u{f0209}" : "\u{f0208}"
-    tooltipText: root.revealed ? "Hide password" : "Show password"
     // back to the field: the next key types on
     onClicked: {
       root.revealed = !root.revealed
