@@ -98,7 +98,7 @@ def pending-network-cases []: nothing -> nothing {
 def user-only-cases []: nothing -> nothing {
     let user = [
         "gaming/steam: steam is open, it overwrites localconfig.vdf on exit"
-        $"latex/latex: packages missing: bisemutium-git; ($MISSING_HINT)"
+        $"latex/latex: packages missing: biber; ($MISSING_HINT)"
         "base/both: waits on base/x (pending)"
     ]
 

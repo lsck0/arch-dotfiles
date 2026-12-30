@@ -5,7 +5,7 @@ export const meta = {
     packages: {
         # xorg-fonts-misc: texlive's xdvi exits without the core X font 9x15 its file selector asks for
         pacman: [
-            biber bibiman-bin bisemutium-git lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker
+            biber bibiman-bin lyx perl-file-homedir perl-yaml-tiny tectonic texlab texlive texlive-lang texmaker
             xorg-fonts-misc
         ]
     }

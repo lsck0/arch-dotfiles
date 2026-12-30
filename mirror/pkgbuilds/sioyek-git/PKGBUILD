@@ -1,0 +1,40 @@
+# Maintainer: Luca Sandrock <luca.sandrock@proton.me>
+# Reason for custom package: the AUR's patch no longer applies since upstream's build got system_mupdf (f742bb8), and
+# its version from the tag sioyek3-alpha1 sorts below every 2.0.0 build; pinned, without the patch
+
+pkgname=sioyek-git
+pkgver=2.0.0.r1192.g4b39c13
+pkgrel=1
+pkgdesc="PDF viewer for research papers and technical books (git)"
+arch=(x86_64)
+url="https://github.com/ahrm/sioyek"
+license=(GPL-3.0-only)
+depends=(libmupdf qt6-declarative qt6-speech qt6-svg zlib)
+makedepends=(git qt6-3d)
+optdepends=("qt6-wayland: wayland support")
+provides=(sioyek)
+conflicts=(sioyek)
+# development, 2026-12-30
+source=("git+https://github.com/ahrm/sioyek.git#commit=4b39c1302d6f931b480bde67c4c53887025da3a4")
+sha256sums=(SKIP)
+
+prepare() {
+    cd sioyek
+    sed -i 's/<C-S-o>$/<C-S-O>/' pdf_viewer/keys.config
+}
+
+build() {
+    cd sioyek
+    qmake6 CONFIG+=linux_app_image CONFIG+=system_mupdf CONFIG+=system_zlib \
+        DEFINES+=LINUX_STANDARD_PATHS pdf_viewer_build_config.pro
+    make
+}
+
+package() {
+    cd sioyek
+    make INSTALL_ROOT="$pkgdir/" install
+    install -Dm644 -t "$pkgdir/usr/share/sioyek" tutorial.pdf pdf_viewer/keys.config pdf_viewer/prefs.config
+    install -Dm644 -t "$pkgdir/usr/share/man/man1" resources/sioyek.1
+    install -d "$pkgdir/usr/share/sioyek/shaders"
+    cp -R pdf_viewer/shaders/* "$pkgdir/usr/share/sioyek/shaders"
+}

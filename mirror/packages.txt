@@ -50,7 +50,6 @@ bibiman-bin
 bind
 binsider
 binwalk
-bisemutium-git
 bleachbit
 blender
 bloaty
