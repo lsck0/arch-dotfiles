@@ -17,6 +17,7 @@ use invariants.nu [invariants-load]
 use cli.nu [crash-file crash-list crash-read]
 use usage.nu [counted]
 use ../../configs/base/yubikey/scripts/audit.nu [audit-findings]
+use ../../configs/core/alloy/scripts/desktop-metrics.nu [crashes-own journal-text COREDUMP_FIELDS COREDUMP_MESSAGE]
 use ../../configs/base/xdg/scripts/reclaim.nu [reclaim-conflicts reclaim-target]
 
 # the boot chain barrier's record (base/boot/systemd-boot's meta.barrier): when it last went through
@@ -50,7 +51,6 @@ const SL_DIFFERS = '^(?<repo>\S+) (?<name>\S+) (?<version>\S+) \[installed: (?<i
 const CORES_SINCE = "-24h"
 # a nix store path: /nix/store/<32-char hash>-<package>/...
 const NIX_STORE_EXE = '^/nix/store/[0-9a-z]{32}-(?<package>[^/]+)/'
-const CORE_NAMELESS = "unknown"
 const SHOWN_MAX = 8
 # failure groups dot status shows per FAILURES file, one line each
 const GROUPS_SHOWN = 5
@@ -313,10 +313,10 @@ def stuck []: nothing -> list<record> {
     stuck-reports $rows
 }
 
-# dumps: coredumpctl's records ({exe, sig}, exe null where the kernel gave none); one line per program, most crashes first.
+# dumps: the crashes to show ({exe}); one line per program, most crashes first.
 export def cores-reports [dumps: list<record>]: nothing -> list<record> {
-    if ($dumps | is-empty) { return [(report ok cores "no program dumped core in the last day")] }
-    let programs = $dumps | default --empty $CORE_NAMELESS exe | group-by exe | items {|exe, runs|
+    if ($dumps | is-empty) { return [(report ok cores "no installed program dumped core in the last day")] }
+    let programs = $dumps | group-by exe | items {|exe, runs|
         # a nix store program goes by its package too: graphviz-15.1.1/dot, not this dot
         let store = $exe | parse --regex $NIX_STORE_EXE | get --optional 0
         {exe: ([$store.package? ($exe | path basename)] | compact | str join "/"), count: ($runs | length)}
@@ -328,14 +328,18 @@ export def cores-reports [dumps: list<record>]: nothing -> list<record> {
     [(report note cores $"dumped core in the last day: (names-shown $shown $SHOWN_MAX); coredumpctl info <exe>")]
 }
 
+# The filter is the metrics' own: a project's test run that crashes on purpose is no finding about this machine.
 def cores []: nothing -> list<record> {
     if (which coredumpctl | is-empty) { return [] }
-    let out = ^coredumpctl --since $CORES_SINCE --json=short --no-pager list | complete
-    # no dump in the window exits 1 with nothing on stdout; a dump landing mid-listing can cut the json short
+    let out = ^journalctl $COREDUMP_MESSAGE --since $CORES_SINCE -o json $COREDUMP_FIELDS --no-pager | complete
+    if $out.exit_code != 0 and ($out.stderr | str trim) != "" {
+        return [(report note cores $"journalctl failed: ($out.stderr | str trim | lines | first)")]
+    }
+    # no dump in the window leaves stdout empty; a dump landing mid-listing can cut the json short
     if ($out.stdout | str trim | is-empty) { return (cores-reports []) }
-    let dumps = try { $out.stdout | from json } catch { null }
-    if $dumps == null { return [(report note cores "coredumpctl's listing did not parse; coredumpctl list")] }
-    cores-reports $dumps
+    let dumps = try { $out.stdout | lines | each { from json } } catch { null }
+    if $dumps == null { return [(report note cores "the crash records did not parse; coredumpctl list")] }
+    cores-reports ($dumps | crashes-own | each {|d| {exe: (journal-text $d.COREDUMP_EXE)} })
 }
 
 # A package group counts as installed. ctx: the system layer as the caller loaded it, null to load it here.

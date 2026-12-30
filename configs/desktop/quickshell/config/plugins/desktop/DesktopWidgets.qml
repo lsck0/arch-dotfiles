@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick.Effects
 import qs.Commons
@@ -116,9 +117,10 @@ Item {
       color: "transparent"
       WlrLayershell.namespace: "quickshell-desktop-widgets"
       WlrLayershell.layer: WlrLayer.Bottom
-      // the notes take keys on a click; mapped while a bar panel is open, an on-demand layer takes the focus and the
-      // panel's focus grab clears, closing it
-      WlrLayershell.keyboardFocus: bar && bar.activePanelWindow ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
+      // only a click into the notes takes keys: Hyprland hands an on-demand layer the keyboard when it maps and when the
+      // pointer crosses it, and with mouse_refocus off the terminal under the pointer does not get it back
+      WlrLayershell.keyboardFocus: notesEdit.focus ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+      onVisibleChanged: if (!visible) notesEdit.focus = false
       exclusionMode: ExclusionMode.Ignore
 
       anchors {
@@ -126,6 +128,13 @@ Item {
         right: true
         bottom: true
         left: true
+      }
+
+      // the click focuses at once, not at the next pointer move; one outside the notes ends it
+      HyprlandFocusGrab {
+        active: panel.visible && notesEdit.focus
+        windows: [panel]
+        onCleared: notesEdit.focus = false
       }
 
       ScreenMoveRemap {

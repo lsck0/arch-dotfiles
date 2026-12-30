@@ -4,13 +4,21 @@
 use std/assert
 
 export const VERBS = [offer submit status get cancel gc]
-const OCI_KINDS = [static-site oci-image arch-base]
+const OCI_KINDS = [static-site oci-image arch-base arch-packages]
 export const KIND_RUN = "run"
 export const KIND_AGENT = "agent"
-export const KIND_TIMEOUT_S = {static-site: 7200, oci-image: 3600, arch-base: 10800}
-const NETWORK_KINDS = [arch-base]
+export const KIND_TIMEOUT_S = {static-site: 7200, oci-image: 3600, arch-base: 10800, arch-packages: 72000}
+const NETWORK_KINDS = [arch-base arch-packages]
+# may ask for the persistent volume at /cache (spec key volume)
+const VOLUME_KINDS = [arch-packages]
+# run pacman and bubblewrap as the container's root: a writable root filesystem, HOME left alone and podman's default
+# capabilities, spelled out; the container is rootless, so they reach labworker's own ids alone
+const ROOT_KINDS = [arch-packages]
+const ROOT_CAPS = [CHOWN DAC_OVERRIDE FOWNER FSETID KILL NET_BIND_SERVICE SETFCAP SETGID SETPCAP SETUID SYS_CHROOT]
+# base/apparmor's profile for them: without it the host's tar, curl and unzip profiles confine the container's copies
+const ROOT_PROFILE = "offload-job"
 const SPEC_KEYS = [kind repo commit toolchain command workdir output network memoryMiB cpus timeoutS]
-const SPEC_OPTIONAL = [cache]
+const SPEC_OPTIONAL = [cache volume]
 const HEADER_KEYS = [image pack shallow]
 const SHALLOW_MAX = 64
 export const JOB_ID = '^[a-z0-9][a-z0-9._-]{0,63}$'
@@ -43,6 +51,9 @@ const CACHE_PATHS_MAX = 16
 const CACHE_KEY_MAX = 21474836480
 const CACHE_TOTAL_MAX = 64424509440
 const IMAGE_UNUSED = 7day
+# all volumes of this user together, 150 GiB; outside CACHE_TOTAL_MAX
+const VOLUME_MAX = 161061273600
+const VOLUME_UNUSED = 60day
 const RUNNING_MAX = 1
 
 const SELF = path self
@@ -84,6 +95,7 @@ const IMAGE_FILE = "image.tar"
 const ERROR_FILE = "error"
 const CACHE_TREE = "tree"
 const CACHE_USED = "used"
+const VOLUME_MOUNT = "/cache"
 const SOURCE_DIR = "src"
 const ARTIFACT = "artifact.tar.zst"
 const MANIFEST = "manifest.json"
@@ -246,6 +258,11 @@ export def spec-validate [spec: any, limits: record]: nothing -> record {
 
     if "cache" in $keys { cache-validate $spec.cache }
 
+    if "volume" in $keys {
+        if ($spec.volume | describe) != "bool" { fail "volume is a bool" }
+        if $spec.volume and $spec.kind not-in $VOLUME_KINDS { fail $"only ($VOLUME_KINDS | str join ', ') may use a volume" }
+    }
+
     $spec
 }
 
@@ -382,7 +399,7 @@ export def offer-build [reasons: list<string>, running: int, free_mib: int, limi
         cap: {
             memoryMiB: $limits.memoryMiB, cpus: $limits.cpus, kinds: $OCI_KINDS, toolchains: [oci]
             timeoutS: $KIND_TIMEOUT_S, imageBytes: $IMAGE_MAX, packBytes: $PACK_MAX
-            cacheBytes: $CACHE_KEY_MAX
+            cacheBytes: $CACHE_KEY_MAX, volumeBytes: $VOLUME_MAX
         }
     }
 }
@@ -679,7 +696,9 @@ def verb-submit [device: string, local: bool, text: string]: nothing -> record {
     }
 
     let free = ^df --output=avail --block-size=1 $jobs | lines | last | str trim | into int
-    if $free < $DISK_MIN + $header.image + $header.pack { fail "refused: too little free disk" }
+    # a volume may grow to its cap while the job runs, where nothing stops it
+    let room = if ($spec.volume? | default false) { $VOLUME_MAX } else { 0 }
+    if $free < $DISK_MIN + $room + $header.image + $header.pack { fail "refused: too little free disk" }
     let id = job-id $device (date now) (random binary $NONCE_BYTES | encode hex --lower)
     let dir = $jobs | path join $id
     mkdir $dir
@@ -731,7 +750,7 @@ def verb-cancel [device: string, local: bool, id: string]: nothing -> record {
     job-state (job-dir $id) (units-active)
 }
 
-# Removes this caller's finished oci jobs older than GC_AGE, unused images and cache entries past CACHE_TOTAL_MAX.
+# Removes this caller's finished oci jobs older than GC_AGE, unused images and volumes, cache past CACHE_TOTAL_MAX.
 def verb-gc [device: string, local: bool]: nothing -> record {
     let longest = ($KIND_TIMEOUT_S | values | math max) * 1sec
     assert ($GC_AGE > $longest) $"verb-gc: a job may run ($longest) and is old after ($GC_AGE)"
@@ -748,7 +767,7 @@ def verb-gc [device: string, local: bool]: nothing -> record {
             and (ls --directory $d | get 0.modified) < $cutoff)
     } | where {|d| unshare-rm $d } | path basename
 
-    {removed: $removed, images: (images-gc), cache: (cache-trim 0 null)}
+    {removed: $removed, images: (images-gc), cache: (cache-trim 0 null), volumes: (volumes-gc $active)}
 }
 
 # Every answer is one JSON line on stdout but get's, which is the result tar; a refusal is {error} and exit 1.
@@ -882,8 +901,9 @@ def tree-bytes [path: path]: nothing -> int {
     $got.stdout | split row "\t" | first | into int
 }
 
-def cache-entries []: nothing -> list<record> {
-    let root = cache-root
+# The entries below root, each a dir named by its key with a stamp of its last use.
+def cache-entries [root: path]: nothing -> list<record> {
+    assert ($root | str starts-with "/") $"cache-entries: ($root) depends on the working directory"
     if not ($root | path exists) { return [] }
 
     ls $root | where type == dir and ($it.name | path basename) =~ $SHA256_HEX | each {|d|
@@ -905,11 +925,58 @@ def cache-trim [incoming: int, keep: any]: nothing -> list<string> {
         | each { unshare-rm $in.name } | ignore
     }
 
-    let evict = cache-evict (cache-entries) $CACHE_TOTAL_MAX $incoming $keep
+    let evict = cache-evict (cache-entries $root) $CACHE_TOTAL_MAX $incoming $keep
     assert ($keep not-in $evict) $"cache-trim: the entry ($keep) is about to be replaced, not evicted"
     for key in $evict { unshare-rm (cache-root | path join $key) | ignore }
 
     $evict
+}
+
+def volume-root []: nothing -> path { cache-root | path join volumes }
+
+# The device's volume for repo, made on first use and never copied; before the job starts the least recently used others
+# go until all fit VOLUME_MAX, and one over the cap by itself starts empty.
+def volume-open [device: string, repo: string]: nothing -> path {
+    assert ($device =~ $DEVICE) $"volume-open: ($device) is no device name"
+    assert ($repo =~ $REPO_NAME) $"volume-open: ($repo) is no repo name"
+    let root = volume-root
+    let key = [$device $repo] | str join "\n" | hash sha256
+    let entry = $root | path join $key
+    let tree = $entry | path join $CACHE_TREE
+    let entries = cache-entries $root
+    let own = $entries | where key == $key | get --optional 0.bytes | default 0
+
+    if $own > $VOLUME_MAX {
+        print --stderr $"offload worker: the volume holds ($own) bytes, over ($VOLUME_MAX): emptied, this job starts cold"
+        if not (unshare-rm $entry) { fail "the volume is over its cap and could not be emptied" }
+    }
+
+    let kept = if $own > $VOLUME_MAX { 0 } else { $own }
+    for old in (cache-evict $entries $VOLUME_MAX $kept $key) {
+        print --stderr $"offload worker: volume ($old) removed to make room"
+        if not (unshare-rm ($root | path join $old)) { fail $"volume ($old) could not be removed to make room" }
+    }
+
+    mkdir $tree
+    ^chmod 755 $tree
+    "" | save --force ($entry | path join $CACHE_USED)
+
+    $tree
+}
+
+# Removes the volumes no job used for VOLUME_UNUSED; none while a job runs, it may hold one.
+def volumes-gc [active: list<string>]: nothing -> list<string> {
+    let longest = ($KIND_TIMEOUT_S | values | math max) * 1sec
+    assert ($VOLUME_UNUSED > $longest) $"volumes-gc: a job of ($longest) outlives its volume"
+    let root = volume-root
+    if ($active | is-not-empty) or not ($root | path exists) { return [] }
+    let cutoff = (date now) - $VOLUME_UNUSED
+
+    ls $root | where type == dir and ($it.name | path basename) =~ $SHA256_HEX | get name | where {|entry|
+        let used = $entry | path join $CACHE_USED
+        # one without its stamp was cut off while it was made
+        not ($used | path exists) or (ls $used | get 0.modified) < $cutoff
+    } | where {|entry| unshare-rm $entry } | path basename
 }
 
 # Whether any symlink under path resolves outside root: a cached path never carries one out of the checkout.
@@ -1004,11 +1071,16 @@ def job-error [dir: path, msg: string]: nothing -> nothing {
     $msg | save --force ($dir | path join $ERROR_FILE)
 }
 
-def podman-argv [job: record, src: path, image: string]: nothing -> list<string> {
+# volume: the host dir mounted read-write at VOLUME_MOUNT, null without one.
+def podman-argv [job: record, src: path, image: string, volume: any]: nothing -> list<string> {
     assert ($image =~ $SHA256_HEX) $"podman-argv: ($image) is a name, the job runs by id"
     assert not ($src | str contains ",") $"podman-argv: a comma in ($src) would end the mount's src"
     assert (not $job.spec.network or $job.spec.kind in $NETWORK_KINDS) $"podman-argv: ($job.spec.kind) may not use the network"
+    assert ($volume == null or not ($volume | str contains ",")) $"podman-argv: a comma in ($volume) would end the mount's src"
     let spec = $job.spec
+    let rooted = $spec.kind in $ROOT_KINDS
+    let sandbox = if $rooted { [--cap-drop=ALL $"--cap-add=($ROOT_CAPS | str join ',')"] } else { [--read-only --env=HOME=/tmp] }
+    let mounts = if $volume == null { [] } else { [$"--mount=type=bind,src=($volume),dst=($VOLUME_MOUNT)"] }
     let workdir = if $spec.workdir == "." { $SANDBOX } else { $SANDBOX | path join $spec.workdir }
     assert (target-inside $SANDBOX $workdir) $"podman-argv: the workdir ($workdir) is outside the mounted checkout"
 
@@ -1016,7 +1088,8 @@ def podman-argv [job: record, src: path, image: string]: nothing -> list<string>
         --runtime=crun --cgroup-manager=cgroupfs run --rm --cgroups=disabled --pull=never --log-driver=passthrough
         $"--name=(unit-name $job.job | str replace '.service' '')"
         $"--network=(if $spec.network { 'pasta' } else { 'none' })"
-        --read-only --security-opt=no-new-privileges --env=HOME=/tmp $"--timeout=($spec.timeoutS)"
+        ...$sandbox --security-opt=no-new-privileges $"--timeout=($spec.timeoutS)"
+        ...$mounts
         $"--mount=type=bind,src=($src),dst=($SANDBOX)" $"--workdir=($workdir)"
         $image ...$spec.command
     ]
@@ -1062,7 +1135,10 @@ def "main run" [id: string]: nothing -> nothing {
             cache-restore $src $key $cache
         }
 
-        let code = try { ^podman ...(podman-argv $job $src $image); 0 } catch { [$env.LAST_EXIT_CODE 1] | math max }
+        let volume = if ($job.spec.volume? | default false) { volume-open $job.client $job.spec.repo }
+        let podman = [podman ...(podman-argv $job $src $image $volume)]
+        let argv = if $job.spec.kind in $ROOT_KINDS { [aa-exec $"--profile=($ROOT_PROFILE)" -- ...$podman] } else { $podman }
+        let code = try { run-external ...$argv; 0 } catch { [$env.LAST_EXIT_CODE 1] | math max }
 
         {code: $code, key: $key}
     } catch {|e|

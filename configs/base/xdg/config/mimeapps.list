@@ -5,6 +5,8 @@
 application/pdf=@PDF_VIEWER_FIRST@
 inode/directory=@FILE_MANAGER_FIRST@
 x-scheme-handler/curseforge=curseforge.desktop;
+# bruno adds itself at its start
+x-scheme-handler/bruno=bruno.desktop;
 
 [Default Applications]
 # office: onlyoffice, libreoffice as the fallback

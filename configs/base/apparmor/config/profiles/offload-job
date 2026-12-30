@@ -1,0 +1,30 @@
+# managed by arch-dotfiles/apparmor
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+@{att} = ""
+
+# A package build's container (programming/offload, kind arch-packages), entered by aa-exec alone: no attachment.
+# A profile attaches by path inside a container too, so the host's tar, curl or unzip confined a recipe's own copy.
+# Everything the job starts stays in here: what holds it is the rootless container, its capabilities and labworker.
+profile offload-job flags=(attach_disconnected,mediate_deleted) {
+  capability,
+  network,
+  mount,
+  remount,
+  umount,
+  pivot_root,
+  userns,
+  unix,
+  signal,
+  ptrace,
+  mqueue,
+  io_uring,
+
+  /{,**} rwlkm,
+  /** ix,
+
+  include if exists <local/offload-job>
+}

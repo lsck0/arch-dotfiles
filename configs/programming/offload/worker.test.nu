@@ -51,8 +51,15 @@ def spec-cases [] {
     let cached = $SPEC | insert cache {paths: [node_modules .cache/zola]}
     assert equal (spec-validate $cached $LIMITS) $cached "spec: a cache"
 
+    let packages = $SPEC | update kind arch-packages | update network true | update timeoutS 72000 | insert volume true
+    assert equal (spec-validate $packages $LIMITS) $packages "spec: a package build with its volume"
+    assert equal (spec-validate ($packages | reject volume) $LIMITS).kind arch-packages "spec: a package build without one"
+
     let bad = [
         [name spec];
+        [volume-kind ($SPEC | insert volume true)]
+        [volume-type ($packages | update volume "/home")]
+        [volume-timeout ($packages | update timeoutS 72001)]
         [not-a-record [1 2]]
         [missing ($SPEC | reject output)]
         [unknown ($SPEC | insert shell true)]
@@ -99,7 +106,7 @@ def spec-cases [] {
     ]
 
     for c in $bad { refused $"spec ($c.name)" { spec-validate $c.spec $LIMITS } }
-    assert equal ($KIND_TIMEOUT_S | select static-site oci-image arch-base) {static-site: 7200, oci-image: 3600, arch-base: 10800}
+    assert equal $KIND_TIMEOUT_S {static-site: 7200, oci-image: 3600, arch-base: 10800, arch-packages: 72000}
     let nix = try { toolchain-validate {nix: "/nix/store/x", drv: "/nix/store/x.drv"}; "" } catch {|e| $e.msg }
     assert ($nix | str starts-with "nix toolchains are not offered") $"nix refusal reads ($nix)"
     for p in ["." "public" "a/b/c" "a..b" target/release/app] { assert (path-inside-valid $p) $"path ($p) refused" }
@@ -223,9 +230,9 @@ def record-cases [] {
     assert equal $offer.images ["sha256:01"]
 
     assert equal $offer.cap {
-        memoryMiB: 16384, cpus: 8, kinds: [static-site oci-image arch-base], toolchains: [oci]
-        timeoutS: {static-site: 7200, oci-image: 3600, arch-base: 10800}, imageBytes: 8589934592
-        packBytes: 2147483648, cacheBytes: 21474836480
+        memoryMiB: 16384, cpus: 8, kinds: [static-site oci-image arch-base arch-packages], toolchains: [oci]
+        timeoutS: {static-site: 7200, oci-image: 3600, arch-base: 10800, arch-packages: 72000}, imageBytes: 8589934592
+        packBytes: 2147483648, cacheBytes: 21474836480, volumeBytes: 161061273600
     }
 
     assert equal (offer-build ["a game runs in gamemode"] 0 1 $LIMITS []).reason "a game runs in gamemode"
@@ -312,6 +319,7 @@ esac
 [ "$1" = run ] || exit 9
 for a; do case $a in --mount=*) src=${a#*src=}; src=${src%%,*} ;; esac; done
 printf "%s\n" "$@" > "$log.podman"
+for a; do case $a in --mount=*,dst=/cache) v=${a#*src=}; ls "${v%%,*}" > "$log.volume"; : > "${v%%,*}/$$" ;; esac; done
 if [ -e "$src/.cache/build/x" ]; then cat "$src/.cache/build/x"; else echo none; fi > "$log.restored"
 mkdir -p "$src/public" "$src/.cache/build" && echo built > "$src/public/index.html"
 for last; do :; done
@@ -321,6 +329,11 @@ case "$last" in
   evil) ln -s /etc "$src/.cache/build/evil" ;;
 esac
 exit 0'
+
+const STUB_AA_EXEC = '#!/bin/sh
+echo "$1 $2" > "$STUB_LOG.aa-exec"
+shift 2
+exec "$@"'
 
 const STUB_SYSTEMD_RUN = '#!/bin/sh
 printf "%s\n" "$@" > "$STUB_LOG.systemd-run"'
@@ -381,7 +394,10 @@ def flow-cases [] {
     let bin = $scratch | path join bin
 
     mkdir ($scratch | path join root etc offload) ($scratch | path join root run offload metrics)
-    stubs-save $bin {podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF, systemd-inhibit: $STUB_INHIBIT}
+    stubs-save $bin {
+        podman: $STUB_PODMAN, systemd-run: $STUB_SYSTEMD_RUN, systemctl: $STUB_SYSTEMCTL, df: $STUB_DF
+        systemd-inhibit: $STUB_INHIBIT, aa-exec: $STUB_AA_EXEC
+    }
 
     {memoryMiB: 8192, cpus: 4} | to nuon | save ($scratch | path join root etc offload limits.nuon)
     let repo = $scratch | path join repo
@@ -511,6 +527,32 @@ def flow-cases [] {
     let other = do $submit ($spec | update commit $parent) $pack null
     let other_run = do $run ($other.stdout | from json | get id)
     assert ($other_run.exit_code != 0) "a pack of another commit checked out"
+
+    # a package build: its own sandbox and profile, one volume every job of the client and repo finds, a failed one's too
+    assert not ($"($log).aa-exec" | path exists) "another kind ran under the package build's profile"
+    let packages = $spec | reject cache | update kind arch-packages | update network true | insert volume true
+    let volumes = $scratch | path join cache offload volumes
+    for j in [[last found]; [fail 0] [v6 1] [v7 2]] {
+        let next = do $submit ($packages | update command [build $j.last]) $pack null
+        let next_run = do $run ($next.stdout | from json | get id)
+        assert equal $next_run.exit_code (if $j.last == fail { 3 } else { 0 }) $"packages ($j.last): ($next_run.stderr)"
+        assert equal (open --raw $"($log).volume" | lines | length) $j.found $"volume: ($j.last) found another job's"
+    }
+    let container = open --raw $"($log).podman" | lines
+    let caps = "CHOWN,DAC_OVERRIDE,FOWNER,FSETID,KILL,NET_BIND_SERVICE,SETFCAP,SETGID,SETPCAP,SETUID,SYS_CHROOT"
+    for want in [--network=pasta --cap-drop=ALL $"--cap-add=($caps)" --security-opt=no-new-privileges --cgroups=disabled] {
+        assert ($want in $container) $"packages: podman lacks ($want): ($container)"
+    }
+    assert not ($container | any { $in in [--read-only --env=HOME=/tmp] }) "packages: the root is read-only or HOME forced"
+    assert equal (open --raw $"($log).aa-exec" | str trim) "--profile=offload-job --" "packages: ran outside its profile"
+    let volume = ls $volumes | get name
+    assert equal ($volume | length) 1 "volume: one client and repo made several"
+    assert equal (ls --directory --long ($volume.0 | path join tree) | get 0.mode) rwxr-xr-x "volume: the builder cannot enter it"
+    assert equal (do $worker local $host gc | get stdout | from json | get volumes) [] "volume: gc took one in use lately"
+    ^touch --date=-61days ($volume.0 | path join used)
+    let held = with-env {STUB_ACTIVE: "x-20260101-000000-ab"} { do $worker local $host gc } | get stdout | from json
+    assert equal $held.volumes [] "volume: gc took one under a running job"
+    assert equal (do $worker local $host gc | get stdout | from json | get volumes) ($volume | path basename) "volume: gc kept an old one"
     let escaping = do $submit ($spec | update output '../x') $pack null
     assert equal $escaping.exit_code 1 "an escaping output was submitted"
     rm --recursive --force $scratch

@@ -37,6 +37,10 @@
       (`offload worker`, and `offload host start` admits through it).
     - Admission is idle-only (`gate.nu`: gamemode, obs output; power) and per-device consent (`consent.nu`'s
       notification, trusted devices revoked from the bar's homelab panel).
+    - The kind `arch-packages` (the lab's mirror build) alone has a writable root, podman's default capabilities, up to
+      20 h and, with `volume: true`, a directory per client and repo at `/cache` that outlives every job (150 GiB for
+      all, gone after 60 days unused). It runs under `base/apparmor`'s `offload-job`: profiles attach by path inside a
+      container too, so the host's `tar` or `curl` profile would confine a recipe's.
     - Jobs run in `offload.slice`, each under a sleep inhibitor; a refused one is a line in the job's log and the job
       runs on (labworker's is granted by `config/49-offload-labworker.rules`). `offload-enforce.path` cancels them, the
       worker's and `offload host start`'s runs alike, when the desktop gets busy: the reason in the job's `cancelled`

@@ -1,0 +1,3 @@
+# managed by arch-dotfiles/apparmor
+# Arch puts the extcap helpers in /usr/lib/wireshark, not under the @{multiarch} dir the profile expects
+@{lib}/wireshark/extcap/* rix,

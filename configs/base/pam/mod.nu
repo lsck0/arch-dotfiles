@@ -17,6 +17,7 @@ export const options = {
 
 const U2F_MODULE = "/usr/lib/security/pam_u2f.so"
 const FPRINT_MODULE = "/usr/lib/security/pam_fprintd.so"
+const FAILLOCK_PACNEW = "/etc/security/faillock.conf.pacnew"
 const POLKIT_VENDOR = "/usr/lib/pam.d/polkit-1"
 const SUDO = "/etc/pam.d/sudo"
 const SYSTEM_AUTH = "/etc/pam.d/system-auth"
@@ -81,6 +82,7 @@ export def system [cfg: record] {
         # the lock screen offers the finger only where this service exists
         (if $fprint { file-copy config/quickshell-lock-fprint /etc/pam.d/quickshell-lock-fprint })
         (file-copy config/faillock.conf /etc/security/faillock.conf)
+        (step faillock-pacnew ($FAILLOCK_PACNEW | path exists | into string))
         (step sudo-stack ($u2f | into string) $line ($fprint | into string))
         (step system-auth-homed ($homed | into string))
         # pkexec takes the same factors as sudo: the key, then an enrolled finger, then the password
@@ -93,6 +95,13 @@ export def system [cfg: record] {
             file-text /etc/pam.d/polkit-1 ($lines | to text)
         })
     ]
+}
+
+# Drops the stock file pacman leaves beside mine: every setting is declared in config/, there is nothing to merge.
+export def faillock-pacnew [found: string]: nothing -> nothing {
+    assert ($found in ["true" "false"]) $"faillock-pacnew: found is ($found)"
+    assert ($FAILLOCK_PACNEW | str ends-with ".pacnew") $"faillock-pacnew: ($FAILLOCK_PACNEW) is a live file"
+    if $found == "true" { rm --force $FAILLOCK_PACNEW }
 }
 
 # The names of the human logins in passwd text: a uid in HUMAN_UIDS and a shell that logs in.

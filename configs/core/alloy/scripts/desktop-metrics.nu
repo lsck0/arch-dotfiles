@@ -13,9 +13,11 @@ const DEV_EXE = '^(/tmp/|/var/tmp/|/home/[^/]+/projects/)'
 const AGENT_CGROUP = 'app-com\.anthropic\.Claude|/run-p[0-9]+-i[0-9]+\.scope$'
 const AGENT_CMDLINE = '/\.claude/shell-snapshots/|/tmp/claude-[0-9]+/'
 const AGENT_CWD = '^/tmp/claude-[0-9]+/|/\.claude/worktrees/'
-const COREDUMP_MESSAGE = "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"
-# only what crashes-desktop reads: whole entries carry the stack trace and environment, 84 MB for a month of dumps
-const COREDUMP_FIELDS = "--output-fields=COREDUMP_EXE,COREDUMP_CMDLINE,COREDUMP_CGROUP,COREDUMP_CWD"
+# a shell that dies in a project's tree is a test script signalling itself: its exe is only the interpreter
+const SHELL_EXE = '/(bash|dash|sh|zsh)$'
+export const COREDUMP_MESSAGE = "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"
+# only what crashes-own reads: whole entries carry the stack trace and environment, 84 MB for a month of dumps
+export const COREDUMP_FIELDS = "--output-fields=COREDUMP_EXE,COREDUMP_CMDLINE,COREDUMP_CGROUP,COREDUMP_CWD"
 const HELP = {
     dot_run_last_timestamp_seconds: "Unix time the newest dot run of this verb ended"
     dot_run_last_success_timestamp_seconds: "Unix time the newest ok dot run of this verb ended"
@@ -51,7 +53,7 @@ const CRASH_WINDOW = "-30d"
 const OFFLOAD_RUN = "/run/offload"
 const OFFLOAD_METRICS = "/run/offload/metrics"
 const OFFLOAD_WORKER = "/usr/local/lib/offload/worker.nu"
-const OFFLOAD_KINDS = [static-site oci-image arch-base run]
+const OFFLOAD_KINDS = [static-site oci-image arch-base arch-packages run]
 const OFFLOAD_FILE_MAX = 100_000
 # another account's file is read as that uid with no group of its own
 const NOBODY_GID = 65534
@@ -273,7 +275,7 @@ def offload-rows []: nothing -> list<record> {
 }
 
 # A field of journalctl's json as text: unprintable bytes make it a list of byte values, too many of them null.
-def journal-text [value: any]: nothing -> string {
+export def journal-text [value: any]: nothing -> string {
     match ($value | describe) {
         "string" => $value
         "list<int>" => ($value | each { char --integer $in } | str join)
@@ -282,10 +284,10 @@ def journal-text [value: any]: nothing -> string {
 }
 
 # systemd-coredump's journal entries less development and agent crashes: the desktop's own programs dying.
-export def crashes-desktop []: list<record> -> list<record> {
+export def crashes-own []: list<record> -> list<record> {
     # journalctl leaves out a field it was not asked for, and an absent one reads as a desktop crash
     for field in [COREDUMP_EXE COREDUMP_CMDLINE COREDUMP_CGROUP COREDUMP_CWD] {
-        assert ($COREDUMP_FIELDS =~ $"[=,]($field)\(,|$\)") $"crashes-desktop: ($field) is not in COREDUMP_FIELDS"
+        assert ($COREDUMP_FIELDS =~ $"[=,]($field)\(,|$\)") $"crashes-own: ($field) is not in COREDUMP_FIELDS"
     }
 
     $in | where {|d|
@@ -295,9 +297,17 @@ export def crashes-desktop []: list<record> -> list<record> {
         let cwd = journal-text $d.COREDUMP_CWD?
 
         ($exe != "" and $exe !~ $DEV_EXE and $cgroup !~ $AGENT_CGROUP and $cmdline !~ $AGENT_CMDLINE
-            and $cwd !~ $AGENT_CWD)
+            and $cwd !~ $AGENT_CWD and not ($exe =~ $SHELL_EXE and $cwd =~ $DEV_EXE))
     }
-    | each {|d|
+}
+
+# The desktop's own crashes as the metrics name them: the program and when it died.
+export def crashes-desktop []: list<record> -> list<record> {
+    let own = $in | crashes-own
+    assert ($own | all { (journal-text $in.COREDUMP_EXE) != "" }) "crashes-desktop: a crash without its program"
+    assert ($own | all { "__REALTIME_TIMESTAMP" in $in }) "crashes-desktop: a crash without its time"
+
+    $own | each {|d|
         let time = ($d.__REALTIME_TIMESTAMP | into int) // 1_000_000
         {program: (journal-text $d.COREDUMP_EXE | path basename), time: $time}
     }

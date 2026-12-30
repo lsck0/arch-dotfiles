@@ -129,8 +129,10 @@ PanelWindow {
   }
   readonly property bool held: pinned || barPinned || textFocused
   onHeldChanged: if (!held && !hover.hovered && bar) bar.hoverPanelExit(moduleName)
+  // hovering never takes the keyboard from the window being typed in, only a click, a pin or opening it by key does
   WlrLayershell.keyboardFocus: !root.shown ? WlrKeyboardFocus.None
-    : root.keyboardOpened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+    : root.keyboardOpened ? WlrKeyboardFocus.Exclusive
+    : root.held || root.clicked ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
   property bool clicked: false
 

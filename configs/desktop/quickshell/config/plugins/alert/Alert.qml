@@ -157,12 +157,21 @@ Item {
     color: "transparent"
     WlrLayershell.namespace: "quickshell-alert"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+    // an on-demand layer takes the keyboard as it maps: an alert would swallow what is being typed, and a typed 5 or 1
+    // would snooze it. Its keys work from a click in it until the pointer leaves
+    property bool clicked: false
+    WlrLayershell.keyboardFocus: clicked ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    onVisibleChanged: if (!visible) clicked = false
     exclusionMode: ExclusionMode.Ignore
 
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
+
+      HoverHandler { onHoveredChanged: if (!hovered) win.clicked = false }
+      // passive, so the cards' buttons still get the press
+      PointHandler { onActiveChanged: if (active) win.clicked = true }
+
       onCloseRequested: root.dismissNewest()
       onTextKey: function(text) {
         if (text === "5") root.snoozeNewest(root.snoozeShortMin)

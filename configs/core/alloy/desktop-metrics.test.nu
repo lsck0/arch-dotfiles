@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Offload rows summed and picked across users, malformed states dropped, and every name has its HELP.
 
-use scripts/desktop-metrics.nu [crashes-desktop offload-metrics]
+use scripts/desktop-metrics.nu [crashes-desktop crashes-own offload-metrics]
 use std/assert
 
 const SCRIPT = path self scripts/desktop-metrics.nu
@@ -39,6 +39,12 @@ def crash-cases []: nothing -> nothing {
     assert equal ($entries | crashes-desktop) [
         {program: firefox, time: 1795800000} {program: kitty, time: 1795800000}
     ] "only firefox's and kitty's crashes are the desktop's"
+
+    # project-nya's tests of 2026-12-30: scripts that kill themselves, which left the shell's name alone
+    let shell = {|cwd| {COREDUMP_EXE: /usr/bin/bash, COREDUMP_CMDLINE: "/bin/sh x", COREDUMP_CWD: $cwd} }
+    let dumps = [(do $shell /home/luca/projects/project-nya/target/runs) (do $shell /home/luca)
+        {COREDUMP_EXE: /usr/bin/nvim, COREDUMP_CWD: /home/luca/projects/project-nya}]
+    assert equal ($dumps | crashes-own) ($dumps | skip 1) "a project's test script is dropped, an installed program there is not"
 }
 
 def main [] {
