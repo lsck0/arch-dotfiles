@@ -208,7 +208,7 @@
 | lucas-andrade-shell.jpg | Lucas Andrade: "Shell" (2021) | https://invent.kde.org/plasma/plasma-workspace-wallpapers/-/tree/master/Shell | CC BY-SA 4.0 (KDE Plasma wallpapers) |
 | martin-johnson-heade-approaching-thunder-storm.jpg | Martin Johnson Heade: "Approaching Thunder Storm" (1859) | https://commons.wikimedia.org/wiki/File:Approaching_Thunder_Storm_MET_DT79.jpg | CC0 (The Metropolitan Museum of Art open access); cropped to 16:9 |
 | masterteacher-highlands.jpg | MasterTeacher: "Highlands" (2013) | https://www.deviantart.com/masterteacher/art/Highlands-370280800 (wallhaven.cc/w/47oxxv) | (c) artist, all rights reserved; personal desktop use (via wallhaven.cc) |
-| mcgraw-40c3-model-citizens.jpg | mcgraw: "40C3: Model Citizens" (2026) | https://events.ccc.de/en/2026/11/06/40c3-design/ | CC0 per https://events.ccc.de/congress/2026/infos/styleguide/; padded to 16:9 |
+| mcgraw-40c3-model-citizens.jpg | mcgraw: "40C3: Model Citizens" (2026) | https://events.ccc.de/en/2026/11/06/40c3-design/ | CC0 per https://events.ccc.de/congress/2026/infos/styleguide/; padded to 16:9, upscaled to 4K |
 | mosha-winter-the-frontier.jpeg | Mosha Winter (MoeWanders): "The Frontier" (2022) | https://www.artstation.com/artwork/Ar8wR5 | (c) artist, all rights reserved; personal desktop use |
 | nick-nazzaro-desert.jpg | Nick Nazzaro: "Desert" (2017) | https://github.com/pop-os/wallpapers/blob/master/original/nick-nazzaro-desert.png | CC BY-SA 4.0 (System76 Conceptobots backgrounds, Pop!_OS wallpapers) |
 | nick-nazzaro-jungle-red.jpg | Nick Nazzaro: "Jungle (red)" (2017) | https://github.com/pop-os/wallpapers/blob/master/original/nick-nazzaro-jungle-red.png | CC BY-SA 4.0 (System76 Conceptobots backgrounds, Pop!_OS wallpapers) |
