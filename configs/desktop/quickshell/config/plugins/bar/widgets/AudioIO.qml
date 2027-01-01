@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pipewire
 import qs.Commons
 import qs.Ui
@@ -39,6 +40,53 @@ BarWidget {
   visible: sink !== null
   implicitWidth: button.implicitWidth
 
+  // audio-output.nu list: plugged outputs behind another profile of their card, which have no sink to pick
+  property var hiddenOutputs: []
+  property string switchingTo: ""
+
+  function outputKey(output) {
+    console.assert(!!output.card, "outputKey: an output without a card", output)
+    console.assert(!!output.profile, "outputKey: an output without a profile", output.card)
+    return output.card + " " + output.profile
+  }
+
+  function outputSwitch(key) {
+    console.assert(key !== "", "outputSwitch: no output picked")
+    console.assert(key.includes(" "), "outputSwitch: a sink's id, not a card and its profile", key)
+    const output = hiddenOutputs.find(o => outputKey(o) === key)
+    if (!output || outputSetProc.running) return
+    switchingTo = key
+    outputSetProc.command = [Paths.barWidget("audio-output.nu"), "set", output.card, output.profile]
+    outputSetProc.running = true
+  }
+
+  JsonProcess {
+    id: outputsProc
+    command: [Paths.barWidget("audio-output.nu"), "list"]
+    onParsed: function(data) { root.hiddenOutputs = Util.isList(data) ? data : [] }
+  }
+
+  Process {
+    id: outputSetProc
+    onExited: function(exitCode) {
+      if (exitCode !== 0) console.warn("audio: switching to " + root.switchingTo + " failed, exit " + exitCode)
+      root.switchingTo = ""
+      outputsProc.run()
+    }
+  }
+
+  // a plug or unplug while the panel is open
+  Connections {
+    target: Audio
+    enabled: root.live
+
+    function onSinksChanged() {
+      console.assert(root.live, "onSinksChanged: reads the cards for a closed panel")
+      console.assert(outputsProc.command[1] === "list", "onSinksChanged: would switch an output", outputsProc.command)
+      outputsProc.run()
+    }
+  }
+
   PwObjectTracker {
     objects: [root.sink, root.source].filter(n => !!n)
       .concat(root.live ? Audio.appStreams.concat(Audio.loopbackOuts, Audio.micListeners, Audio.sinks) : [])
@@ -58,7 +106,10 @@ BarWidget {
     anchorWidget: root
     title: "Audio"
     implicitWidth: Style.panelWidth.wide
-    onShownChanged: if (!shown) root.routingStreamId = -1
+    onShownChanged: {
+      if (shown) outputsProc.run()
+      else root.routingStreamId = -1
+    }
 
     Column {
       id: content
@@ -98,6 +149,8 @@ BarWidget {
         width: content.width
         nodes: Audio.sinks
         current: root.sink
+        extraOptions: root.hiddenOutputs.map(o => ({ value: root.outputKey(o), label: o.label, busy: root.switchingTo === root.outputKey(o) }))
+        onExtraPicked: function(key) { root.outputSwitch(key) }
         onPicked: function(node) { Pipewire.preferredDefaultAudioSink = node }
       }
 
@@ -287,16 +340,20 @@ BarWidget {
     id: group
     property var nodes: []
     property var current: null
+    // choices that are no node yet
+    property var extraOptions: []
 
     signal picked(var node)
+    signal extraPicked(string value)
 
     spacing: Style.spacing.xs
     upper: false
-    options: nodes.map(n => ({ value: String(n.id), label: Audio.deviceName(n) }))
+    options: nodes.map(n => ({ value: String(n.id), label: Audio.deviceName(n) })).concat(extraOptions)
     value: current ? String(current.id) : ""
     onChanged: function(v) {
       const node = group.nodes.find(n => String(n.id) === v)
-      if (node && node !== group.current) group.picked(node)
+      if (!node) group.extraPicked(v)
+      else if (node !== group.current) group.picked(node)
     }
   }
 

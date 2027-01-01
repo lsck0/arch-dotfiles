@@ -7,6 +7,7 @@ use test/qml-test.nu [qml-test-available qml-test-run session-run shell-offscree
 use test/qml-cases.nu *
 use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit stubs-save]
+use config/plugins/bar/widgets/audio-output.nu [outputs-from]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
 use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
 use ../../base/tlp/mod.nu [UPOWER_LEVELS]
@@ -350,6 +351,47 @@ def volume [name: string, fstype: string, fields: record = {}]: nothing -> recor
     let unknown = $fields | columns | where $it not-in ($whole | columns)
     assert ($unknown | is-empty) $"volume: drives.nu gives a volume no ($unknown | to nuon)"
     $whole | merge $fields
+}
+
+# a laptop's one card, its speakers and the HDMI ports beside them: what the output list adds to the sinks
+def audio-output-checks []: nothing -> list<record> {
+    let profile = {|sinks, priority, available| {description: "", sinks: $sinks, sources: 0, priority: $priority, available: $available} }
+    let port = {|type, availability, profiles, properties|
+        {description: $type, type: $type, availability: $availability, properties: $properties, profiles: $profiles}
+    }
+    let speakers = "output:analog-stereo+input:analog-stereo"
+    let tv = "output:hdmi-stereo+input:analog-stereo"
+
+    let laptop = {
+        name: pch, active_profile: $speakers
+        profiles: {
+            off: (do $profile 0 0 true)
+            $speakers: (do $profile 1 6565 true)
+            "output:hdmi-stereo": (do $profile 1 5900 true)
+            $tv: (do $profile 1 5965 true)
+            "output:hdmi-surround": (do $profile 1 800 true)
+            "output:hdmi-stereo-extra1": (do $profile 1 5700 false)
+            pro-audio: (do $profile 4 1 true)
+        }
+        ports: {
+            speaker: (do $port Speaker "availability unknown" [$speakers] {})
+            headphones: (do $port Headphones "not available" [$speakers] {})
+            hdmi-0: (do $port HDMI available ["output:hdmi-stereo" $tv "output:hdmi-surround"] {"device.product.name": "LG TV"})
+            hdmi-1: (do $port HDMI "not available" ["output:hdmi-stereo-extra1"] {})
+            spdif: (do $port SPDIF "availability unknown" ["output:hdmi-stereo"] {})
+        }
+    }
+
+    assert ($laptop.active_profile in $laptop.profiles) "audio-output-checks: the laptop plays a profile it has not"
+    assert ($laptop.ports | values | get profiles | flatten | all { $in in $laptop.profiles }) "audio-output-checks: a port of no profile"
+
+    [
+        (check "audio: a plugged TV is offered, with the microphone kept" [{card: pch, profile: $tv, label: "LG TV"}] (outputs-from [$laptop]))
+        (check "audio: the speakers are offered while the TV plays" [{card: pch, profile: $speakers, label: Speaker}] (
+            outputs-from [($laptop | merge {active_profile: $tv})]
+        ))
+        (check "audio: a card turned off offers nothing" [] (outputs-from [($laptop | merge {active_profile: off})]))
+    ]
 }
 
 # removable or hot-pluggable drives with media and their filesystems (mounted, open LUKS, locked), udisksctl's reasons
@@ -770,7 +812,7 @@ def units [root: path]: nothing -> list<record> {
     let feed = if (missing [python3 uconv] | is-empty) {
         weather-feed-checks $root (place-key $BERLIN.lat $BERLIN.lon)
     } else { tier-skip "weather feed" "needs python3 and uconv" }
-    (drive-checks) ++ (homelab-checks $root) ++ $weather ++ $feed
+    (drive-checks) ++ (audio-output-checks) ++ (homelab-checks $root) ++ $weather ++ $feed
 }
 
 const ART_BLUE = "#2050E0"

@@ -113,13 +113,13 @@ def monitors-persisted []: nothing -> list<record> {
     $saved
 }
 
-# The saved mode and position of a monitor, highrr and auto where none is saved.
+# The saved mode and position of a monitor, else hyprland_monitors.lua's: highrr can take a 4K TV down to 1080p.
 def persisted-of [name: string]: nothing -> record {
     let found = monitors-persisted | where output == $name
     assert (($found | length) <= 1) $"persisted-of: ($name) is saved ($found | length) times, hyprland takes the last"
     let saved = $found | get --optional 0
     assert ($saved.mode? != "") $"persisted-of: the mode of ($name) is saved as nothing"
-    {mode: ($saved.mode? | default highrr), position: ($saved.position? | default auto)}
+    {mode: ($saved.mode? | default preferred), position: ($saved.position? | default auto)}
 }
 
 def monitor-entry [monitor: record]: nothing -> record {
