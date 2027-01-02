@@ -7,7 +7,7 @@ use system.nu [ENTRY]
 use cli.nu [root-runner]
 use options.nu [OPTION_ENABLE ROOT_OPTIONS_DIR options-schema option-target-parse option-store-check options-file-set]
 use platform.nu [PLATFORM_TARGET platform-load platform-spec platform-rows platform-target platform-update]
-use pipeline.nu [module-get pipeline-load pipeline-plan pipeline-apply]
+use pipeline.nu [module-get module-readers pipeline-load pipeline-plan pipeline-apply]
 use run.nu [link-run unlink-run system-part pending-exit pending-add root-prompt-accepted entry-declined]
 use modules.nu [modules-discover]
 use usage.nu [die]
@@ -138,16 +138,11 @@ export def --env option-write [mod: string, key: string, value: any, machine: bo
     let stored = $layer.options | get --optional $mod | get --optional $key
     assert ($stored == $value) $"option-write: ($mod).($key) reads back as ($stored | to nuon), not ($value | to nuon)"
 
-    # modules listing this one in meta.deps or meta.reads read its options through cfg.deps: they re-link with it, a
-    # theme-only one too, since link-run themes the modules it is named
-    let readers = $after.modules
-        | where {|r| $mod in ($r.meta.deps ++ ($r.meta.reads? | default [])) and ("link" in $r.verbs or "theme" in $r.verbs) and $r.cfg.enable }
-        | get id
-
-    assert ($mod not-in $readers) $"option-write: ($mod) reads its own options through cfg.deps"
+    # they re-link with it, a theme-only one too, since link-run themes the modules it is named
+    let readers = module-readers $after.modules $mod [link theme]
     {
         module: $m, spec: $spec, value: ($resolved.cfg | get $key), source: $source, machine: $machine
-        # root's set ran the module's system part in the same entry
+        # root's set ran the module's system part and its readers' in the same entry
         system_done: (not $writable), readers: $readers
     }
 }

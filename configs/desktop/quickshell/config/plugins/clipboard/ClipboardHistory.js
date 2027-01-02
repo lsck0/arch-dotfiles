@@ -195,8 +195,8 @@ function previewText(entry, paths, text) {
 function uriListText(entry) {
   console.assert(entry.type === "text", "uriListText: only a text entry holds a uri-list", entry.type)
   var uris = String(entry && entry.text || "").split(/\r?\n/)
-    console.assert(uris.length === searchIndex(entry).paths.length, "uriListText: a file of the entry is lost", uris.length)
     .filter(function (line) { return decodeFileUri(line) }).map(function (line) { return line.trim() })
+  console.assert(uris.length === searchIndex(entry).paths.length, "uriListText: a file of the entry is lost", uris.length)
   return uris.length > 0 ? uris.join("\r\n") + "\r\n" : ""
 }
 

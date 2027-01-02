@@ -182,6 +182,16 @@ export def module-get [ctx: record, id: string]: nothing -> record {
     $m
 }
 
+# The enabled modules that read id's options through cfg.deps (meta.deps, meta.reads) and have one of verbs.
+export def module-readers [modules: table, id: string, verbs: list<string>]: nothing -> list<string> {
+    assert ($verbs | is-not-empty) $"module-readers: no verb of ($id)'s readers asked for"
+    let readers = $modules | where {|m|
+        $m.cfg.enable and $id in ($m.meta.deps ++ ($m.meta.reads? | default [])) and ($verbs | any { $in in $m.verbs })
+    } | get id
+    assert ($id not-in $readers) $"module-readers: ($id) reads its own options through cfg.deps"
+    $readers
+}
+
 def flatpak-installed []: nothing -> list<string> {
     let listed = ^flatpak list --user --app --columns=application | complete
     if $listed.exit_code != 0 { error make {msg: $"flatpak list exited ($listed.exit_code): ($listed.stderr | str trim)"} }

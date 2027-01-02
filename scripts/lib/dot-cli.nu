@@ -198,7 +198,7 @@ def "main module remove" [
         if not $mine.ok { error make {msg: $"not offering packages for removal, ($mod)'s packages hook failed"} }
         let own = packages-resolve $mine.pacman
         # the same spares as the ledger's removal: dot itself, the shell and the boot chain never go
-        let only = $own | where {|p| $p not-in $others and not ($p =~ $PACKAGES_DENY) }
+        let only = $own | where {|p| $p not-in ($others ++ $ctx.platform.packages_keep) and not ($p =~ $PACKAGES_DENY) }
 
         let denied = $only | where $it =~ $PACKAGES_DENY
         let unnamed = $only | where $it !~ $PACKAGE_NAME

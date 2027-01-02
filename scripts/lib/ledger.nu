@@ -194,12 +194,13 @@ export def packages-orphans-remove [resolved: list<string>, remove: list<string>
     $remove | where $it not-in $orphans
 }
 
-# Removes recorded packages no module declares after a yes; one another package needs stays as a dependency.
-export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothing {
+# Removes recorded packages no module declares after a yes, never one of keep (the platform's packages_keep); one another
+# package needs stays as a dependency.
+export def ledger-packages [declared: list<string>, keep: list<string>, yes: bool]: nothing -> nothing {
     let resolved = packages-resolve $declared | sort
     if ($resolved | is-empty) { error make {msg: $"none of the ($declared | length) declared packages is installed, refusing"} }
     let installed = ^pacman -Qq | lines
-    let dropped = (ledger-diff (ledger-get pkg) $resolved $installed).dropped | where not ($it =~ $PACKAGES_DENY)
+    let dropped = (ledger-diff (ledger-get pkg) $resolved $installed).dropped | where $it not-in $keep and not ($it =~ $PACKAGES_DENY)
     # pacman -D stops at the first name it does not know
     assert ($dropped | all {|n| $n in $installed }) $"ledger-packages: would remove what is not installed: ($dropped | str join ' ')"
     assert ($dropped | all {|n| $n not-in $declared }) $"ledger-packages: would remove a declared package: ($dropped | str join ' ')"
@@ -209,7 +210,7 @@ export def ledger-packages [declared: list<string>, yes: bool]: nothing -> nothi
     let owned = $resolved ++ (if $removing { [] } else { $dropped })
     ledger-set pkg $owned
     # what the bootstrap's pacstrap installs (PACKAGES_DENY) is no one's by hand
-    let by_hand = ^pacman -Qqe | lines | where $it not-in $owned and not ($it =~ $PACKAGES_DENY)
+    let by_hand = ^pacman -Qqe | lines | where $it not-in ($owned ++ $keep) and not ($it =~ $PACKAGES_DENY)
     if ($by_hand | is-not-empty) { log-info $"installed by hand, not managed: ($by_hand | str join ' ')" }
 }
 

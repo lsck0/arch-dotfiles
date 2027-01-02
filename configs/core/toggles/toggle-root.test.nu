@@ -2,7 +2,7 @@
 # Root on session-chosen argv: each --flag=(expr) is refused unevaluated, and the polkit verb lists take nothing else.
 
 use std/assert
-use scripts/toggle-root.nu [anonsocks-rate-cap-loaded]
+use scripts/toggle-root.nu [anonsocks-rate-cap-loaded firewall-start]
 use ../../../scripts/launchers.test.nu [hostile]
 
 const HERE = path self .
@@ -125,7 +125,40 @@ def llm-toggles-runtime-only []: nothing -> nothing {
     }
 }
 
+# A ruleset that does not load never leaves the machine without one, and the caller hears of it.
+def firewall-fallback []: nothing -> nothing {
+    let dir = mktemp --directory --tmpdir dot-toggle-root-test-XXXXXX
+    let log = $dir | path join calls
+    '#!/bin/sh
+case "$1" in
+    is-active) [ "$3" = "$ACTIVE" ] ;;
+    start) echo "$2" >> "$CALLS"; [ "$2" != "$BROKEN" ] ;;
+esac
+' | save ($dir | path join systemctl)
+    ^chmod +x ($dir | path join systemctl)
+    let inbound = "fw-inbound.service"
+    let lockdown = "fw-lockdown.service"
+
+    for c in [
+        [state active broken starts fails];
+        [default $lockdown "" [$inbound] false]
+        [default $lockdown $inbound [$inbound $lockdown] true]
+        [default "" $inbound [$inbound $lockdown] true]
+        [restrictive $inbound $lockdown [$lockdown $inbound] true]
+        [restrictive "" $lockdown [$lockdown] true]
+    ] {
+        "" | save --force $log
+        let env_stub = {PATH: ($env.PATH | prepend $dir), CALLS: $log, ACTIVE: $c.active, BROKEN: $c.broken}
+        let failure = with-env $env_stub { firewall-start $c.state }
+        assert equal (open --raw $log | lines) $c.starts $"firewall ($c.state) from '($c.active)', '($c.broken)' broken"
+        assert equal ($failure != null) $c.fails $"firewall ($c.state), '($c.broken)' broken: ($failure)"
+    }
+
+    rm --recursive --force $dir
+}
+
 def main [] {
+    firewall-fallback
     helper-refuses
     rule-allowlist
     rate-cap-compare

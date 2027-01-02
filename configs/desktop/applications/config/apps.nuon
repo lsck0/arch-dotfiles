@@ -184,7 +184,7 @@
         categories: [Development Debugger ConsoleOnly],
         exec: "@BIN@/desktop-run --ask Command -- strace-tui trace -- sh -c"}
     {id: superseedr, comment: "BitTorrent client", icon: ktorrent, categories: [Network P2P FileTransfer ConsoleOnly]}
-    {id: task-dashboard, name: "Task Dashboard", comment: "Taskwarrior, timewarrior and agent tasks", icon: korg-todo,
+    {id: task-dashboard, name: "Task Dashboard", comment: "Taskwarrior and timewarrior", icon: korg-todo,
         categories: [Office ProjectManagement ConsoleOnly], exec: "@BIN@/task-dashboard",
         tryexec: "@BIN@/task-dashboard"}
     {id: tig, comment: "Git history browser", icon: folder-git, categories: [Development RevisionControl ConsoleOnly],

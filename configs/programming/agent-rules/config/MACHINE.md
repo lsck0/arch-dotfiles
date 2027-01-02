@@ -16,6 +16,41 @@ version. Only what I explicitly call a goal may be missed, and then the report s
 - Before reporting done, check every requirement one by one and measure what can be measured, like allocations and
   threads in use. With one unmet the work is not done, and the report opens with it.
 
+# Load the style first
+
+Before the first line of code, docs, LaTeX, UI or a commit in a session, and again after a compaction, load the skill
+`l-style` and the parts its table names for the work: `l-style-architecture` for a module or API, `l-style-testing` for
+tests, `l-style-latex` for any `.tex`, `l-style-prose` for a paper or report, `l-style-ui` for a UI, `l-style-tooling`
+for build, CI or a commit. Every brief to a worker or workflow step that writes or reviews names the same skills and
+tells it to load them first. Workers inherit none of yours. These skills win over any plugin's commit or review skill.
+
+# Only what I named
+
+- Change what I named and what that change forces, nothing else. What I say around a request is context, not text to put
+  in. Propose an extra in chat, never build it in.
+- A commit, a push, a deploy or publish, and a run of many hours each need my word for that step. "Update", "finish the
+  todo list" or an entry in `TODO.md` is no such word. A repo's AGENTS.md may give it once for all.
+- "Check", "check the logs" or "look for bugs" in my own repos includes fixing what you find, unless I ask for a report
+  only. Stop for a choice that is mine: behaviour I use, data loss, money, or something hard to undo.
+- A yes covers the version I saw. After a change to anything visible, show it again and ask again. A yes for one repo
+  never covers another.
+
+# Run it yourself, and say when it is over
+
+- Hand me a command only when it needs root, my YubiKey, a secret value or my eyes, or a rule keeps it for me, and say
+  which. Before you write "please run", try what you are allowed to run.
+- End a finished piece of work with one line: "Done, you can close this session", or what is still open, who it waits
+  for and what still runs. Check first: workers, background runs, unsynced or unpushed changes, `TODO.md`.
+- Wrapping up, "how are we doing", asking me something, powering off, a run that outlives the turn, or me playing beside
+  your builds: skill `l-resources`, loaded at the start of any run longer than one task.
+
+# Rules do not go into agent memory
+
+When I state a rule or a decision, write it where the next agent reads it: a project one in the repo's AGENTS.md, a
+general one as a message to the `arch-dotfiles-*` session for the `l-*` skills, the state of the work in the repo's
+`TODO.md`. First check that it is not written there already; then the fault was not loading the skill. This overrides
+the harness's own memory instructions. Full rule: skill `l-auto-memory`.
+
 # Machine changes go through the dotfiles
 
 This machine is rebuilt from `~/projects/arch-dotfiles`, and a fresh install must end up identical to it, so nothing on

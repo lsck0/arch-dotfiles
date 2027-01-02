@@ -1,6 +1,6 @@
 #!/usr/bin/env -S nu --no-config-file
 # No declared names resolve to no packages, never all of pacman -Q; a corrupt ledger keeps what it still holds.
-use ledger.nu [packages-resolve packages-convergence ledger-get ledger-set ledger-file ledger-units]
+use ledger.nu [packages-resolve packages-convergence ledger-get ledger-set ledger-file ledger-units ledger-packages]
 use std/assert
 
 def corrupt-cases []: nothing -> nothing {
@@ -77,9 +77,37 @@ for u in "$@"; do echo enabled; done
     rm --recursive --force $dir
 }
 
+# A recorded package no module declares goes, one in packages_keep stays; pacman stubbed, its removals written down.
+def keep-cases []: nothing -> nothing {
+    let dir = mktemp --directory --tmpdir dot-ledger-test.XXXXXX
+    mkdir ($dir | path join bin)
+    "#!/bin/sh
+case \"$1\" in
+-Qdttq) printf 'dropped\\nkept\\n' ;;
+-Qq | -Qqe) if [ $# -gt 1 ]; then echo bash; else printf 'bash\\ndropped\\nkept\\n'; fi ;;
+-Rns) echo \"$@\" >> \"$REMOVED\" ;;
+-T | -Qg | -Sg) exit 1 ;;
+esac
+" | save ($dir | path join bin pacman)
+    ^chmod +x ($dir | path join bin pacman)
+    let removed = $dir | path join removed
+
+    let path = $env.PATH | prepend ($dir | path join bin)
+    with-env {XDG_STATE_HOME: ($dir | path join state), DOT_LAYER: user, REMOVED: $removed, PATH: $path} {
+        mkdir (ledger-file | path dirname)
+        ledger-set pkg [bash dropped kept]
+        ledger-packages [bash] [kept] true
+        assert equal (open --raw $removed | lines) ["-Rns --noconfirm dropped"] "ledger-packages: removed the wrong packages"
+        assert equal (ledger-get pkg) [bash] "ledger-packages: the ledger still claims what it removed or the platform keeps"
+    }
+
+    rm --recursive --force $dir
+}
+
 def main []: nothing -> nothing {
     corrupt-cases
     units-cases
+    keep-cases
     assert equal (packages-resolve []) [] "no declared packages resolved to installed ones"
     if (which pacman | is-empty) { return }
     let none = packages-convergence [] []

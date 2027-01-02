@@ -163,6 +163,12 @@ TestCase {
     compare(loaded[0].addedMs, 1000)
   }
 
+  function test_file_entry_copies_its_uris() {
+    var uris = "file:///tmp/a.txt\r\nfile:///tmp/b%20c.txt\r\n"
+    compare(ClipboardHistory.copyText({ type: "text", mime: "text/uri-list", text: uris }), uris)
+    compare(ClipboardHistory.copyText({ type: "text", text: "plain" }), "plain")
+  }
+
   function test_unstamped_counts_from_load() {
     var loaded = ClipboardHistory.parseHistory(JSON.stringify([{ type: "text", text: "old" }, "bare"]))
     verify(ClipboardHistory.stampUnstamped(loaded, 5000))

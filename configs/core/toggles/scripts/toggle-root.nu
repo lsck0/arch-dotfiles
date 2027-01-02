@@ -362,10 +362,25 @@ def portmaster-decide []: nothing -> nothing {
     }
 }
 
+# Starts the state's ruleset; null, or why it did not load. The swap has stopped the other unit by then, so a failed load
+# falls back to lockdown, and lockdown's own to the inbound rules that ran before.
+export def firewall-start [state: string]: nothing -> oneof<nothing, string> {
+    assert ($state in [default restrictive]) $"firewall-start: ($state) does not raise it"
+    let unit = if $state == default { "fw-inbound.service" } else { "fw-lockdown.service" }
+    let other = if $state == default { "fw-lockdown.service" } else { "fw-inbound.service" }
+    let other_ran = (^systemctl is-active --quiet $other | complete).exit_code == 0
+
+    let run = ^systemctl start $unit | complete
+    if $run.exit_code == 0 { return null }
+
+    let held = ($state == default or $other_ran) and (^systemctl start $other | complete).exit_code == 0
+    $"($unit) did not load, (if $held { $'($other) holds' } else { 'no ruleset replaced it' }): ($run.stderr | str trim)"
+}
+
 def firewall-raise [state: string]: nothing -> nothing {
-    assert ($state in [default restrictive]) $"firewall-raise: ($state) does not raise it"
-    ^systemctl start (if $state == default { "fw-inbound.service" } else { "fw-lockdown.service" })
+    let failure = firewall-start $state
     portmaster-decide
+    if $failure != null { die $failure }
 }
 
 # What the verbs rest on, all of it before the first command runs as root.
@@ -452,6 +467,8 @@ def main [...args: string] {
 
             if $state == permissive {
                 ^systemctl stop fw-inbound.service fw-lockdown.service portmaster.service
+                # a failed load left the table without a unit to stop
+                ^nft destroy table inet fw
             } else {
                 firewall-raise $state
             }

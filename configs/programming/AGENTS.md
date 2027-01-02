@@ -50,3 +50,8 @@
       fails.
 - `forgejo`: git over https and tea read the token at each use from `/mnt/labtokens/forgejo-desktop.token`, which the
   lab mints and re-mints on its own (`forgejo-credential`, the `tea` shell function); never copy it into `keys/`.
+- The Hermes agent's own model is the option `programming/hermes.model` (`delegation_model` for subagents):
+  `DOT_SYSTEM=skip dot set programming/hermes.model <id>` then `dot apply programming/hermes`, never `hermes config set`
+  or an edit of `~/.local/share/hermes/config.yaml`, which dot rewrites. Whether a model id exists:
+  `hermes chat -q ok -m <id> --provider anthropic -Q` answers, a made-up id gives HTTP 404; the picker's list and the
+  live `/v1/models` fetch can lag a new id.

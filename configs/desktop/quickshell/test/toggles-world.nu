@@ -104,6 +104,9 @@ for a in "$@"; do case $a in --unit=*) mkdir -p $W/units/user; touch "$W/units/u
 [ "$1" = /usr/local/bin/toggle-root ] || { echo "pkexec stub: not the helper: $1" >&2; exit 127; }
 shift
 PKEXEC_UID=$(/usr/bin/id -u) exec /usr/bin/nu --no-config-file "$HELPER" "$@"'
+    nft: '
+[ "$*" = "destroy table inet fw" ] || { echo "nft stub: unhandled $*" >&2; exit 64; }
+'
     tlp: '
 case $1 in
   performance) c=0 ;; balanced) c=1 ;; power-saver) c=2 ;;

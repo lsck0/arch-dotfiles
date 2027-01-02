@@ -9,6 +9,7 @@ use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit stubs-save]
 use config/plugins/bar/widgets/audio-output.nu [outputs-from]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
+use config/plugins/bar/widgets/system-stats.nu [sample-wh]
 use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
 use ../../base/tlp/mod.nu [UPOWER_LEVELS]
 use config/plugins/bar/widgets/homelab-status.nu [auth-headers minecraft-from query-all source-load]
@@ -807,12 +808,23 @@ def weather-feed-checks [root: path, key: string]: nothing -> list<record> {
     $rows
 }
 
+# 100 W sampled every 2 s: a normal tick, 8 h of suspend inside one, and a clock set back.
+def energy-checks []: nothing -> list<record> {
+    assert ((sample-wh 0 1800 2000) == 0) "energy-checks: no power drawn still counts energy"
+    assert ((sample-wh 200 1800 2000) > (sample-wh 100 1800 2000)) "energy-checks: more power does not count more energy"
+    [
+        (check "energy: a tick" (sample-wh 100 1800 2000 | math round --precision 4) 0.05)
+        (check "energy: a suspend" (sample-wh 100 28_800_000 2000 | math round --precision 4) 0.1111)
+        (check "energy: a clock set back" (sample-wh 100 (-3_600_000) 2000 | math round --precision 4) 0.0)
+    ]
+}
+
 def units [root: path]: nothing -> list<record> {
     let weather = if (missing [magick] | is-empty) { weather-checks $root } else { tier-skip "weather" "needs magick" }
     let feed = if (missing [python3 uconv] | is-empty) {
         weather-feed-checks $root (place-key $BERLIN.lat $BERLIN.lon)
     } else { tier-skip "weather feed" "needs python3 and uconv" }
-    (drive-checks) ++ (audio-output-checks) ++ (homelab-checks $root) ++ $weather ++ $feed
+    (drive-checks) ++ (energy-checks) ++ (audio-output-checks) ++ (homelab-checks $root) ++ $weather ++ $feed
 }
 
 const ART_BLUE = "#2050E0"

@@ -11,7 +11,7 @@ RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /etc/nftables.d/fw-lockdown.nft
 ExecStartPost=/usr/bin/touch /run/persona-lockdown
 ExecReload=/usr/sbin/nft -f /etc/nftables.d/fw-lockdown.nft
-ExecStop=/usr/sbin/nft destroy table inet fw
+ExecStop=/usr/local/bin/fw-load drop
 
 [Install]
 WantedBy=multi-user.target

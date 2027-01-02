@@ -1,6 +1,7 @@
 # desktop/quickshell
 
-Editing, reload, logs, screenshots: `l-dotfiles-quickshell-dev`.
+Before any edit here load `l-dotfiles-quickshell-dev` (reload, logs, screenshots), and `l-style-ui` for anything seen on
+screen.
 
 - `config/shell.qml`: one `Bar` per screen, loads `plugins/Plugins.js` (summon ids), owns the `shell` and `discord` IPC
   targets; every other target lives in the plugin or `Commons/` singleton it drives.
@@ -40,6 +41,11 @@ One look for every surface; the shared component owns it, a caller never restyle
   lights goes through `Colors.textOnRow`.
 - A selection, an on row and a warning are a tinted fill in an even outline on all four sides; never a bar along one
   edge.
+- Shape is fixed: square rows, fields and buttons, chamfered cards with corner brackets. "Calmer", "zen" or "comfy"
+  means room, softer contrast and slower motion, never rounding.
+- A review or cleanup does not fold, reorder or restyle a panel; it proposes that with a before and after image first.
+  The homelab panel stays flat with open sections.
+- Translucency yields to reading: text on glass is checked over a bright, busy wallpaper.
 - State colours are one scale from palette.nu's `SEMANTIC_HUES`: `Colors.ok`, `warn`, `severe`, `urgent`, plus `live`
   (on air) and `capturing` (a recording), each with a `*Text` form. An armed confirm is `warn`, mute is `textDim` with
   the slashed glyph, accent marks only focus and selection, a normal reading is plain text. A value tinted warn or worse
@@ -62,6 +68,18 @@ One look for every surface; the shared component owns it, a caller never restyle
 - Hover panels stay compact: a reading appears once per panel (a number with a sparkline or a gauge, not both), empty
   sections, zero readings and one-point sparklines hide, a long list caps with a `PanelRow` expand row
   (`trailing: "+N"`), about 1000 logical px a panel.
+- An action on a list row (forget, remove) is visible without hovering. A hover-only control reads as a missing feature.
+  It arms through `ConfirmArm` and also answers `DEL` and right click.
+- A control I look for in a fixed place (trusted network, firewall, route) stays visible always. When there is nothing
+  to switch it is greyed out and says why through the toggle's `text`. A row that comes and goes with state reads as a
+  missing button. Only an offer that makes no sense otherwise (lift a charge limit that is not set) and a widget with
+  nothing to report (agent usage at zero) hide, gated on the toggle's `available` or the data itself, not on a guess
+  from related state.
+- A prompt that waits for an answer (polkit) does not close on a click outside it: set `modal` on `OverlayCard`. A stray
+  click otherwise cancels the action without a word.
+- UI for a toggle (bar panel chips, rows) flips its highlight at the press and shows a spinner in the control until the
+  script reports back; the state is read again for that one toggle (`status.nu <name>`) and then drops the guess, which
+  also reverts a failed flip. Waiting on the full `status.nu` re-read before the highlight moves is too slow.
 - Launcher prefixes: `=` calc, `>` run, `@` windows, `?` keys, `:` clipboard, and the capture modes `+` task, `!`
   reminder, `#` note (through `scripts/capture.nu`), `*` screen (hyprland's `screenshot.nu` and `record.nu`, each row's
   line and keys read from its binds, run once the card has faded out); `appsearch openWith '<text>'` opens it on a mode

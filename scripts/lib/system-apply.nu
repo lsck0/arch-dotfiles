@@ -7,7 +7,7 @@ use state.nu [
     SYSTEM_REPO SYSTEM_STATE NU_ROOT EMPTY_SKEL EXIT_ABORTED EXIT_PENDING INSTALL_PASS_FILE CONFIG_ISSUE PENDING_ISSUE ADMIN_GROUP
     process-running tmp-dir-run files-under group-exists save-atomic file-lines
 ]
-use pipeline.nu [PACMAN_UNMET module-get pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
+use pipeline.nu [PACMAN_UNMET module-get module-readers pipeline-load pipeline-plan pipeline-apply pending-save barriers-run]
 use options.nu [ROOT_OPTIONS_DIR option-target-parse option-store-check options-file-set]
 use platform.nu [platform-load platform-target platform-update]
 use modules.nu [modules-packages]
@@ -411,7 +411,11 @@ def "main set" [target: string, --default]: nothing -> nothing {
 
         if $module == null { true } else {
             let ctx = pipeline-load $repo system
-            if "system" in (module-get $ctx $module).verbs { module-system $ctx $module } else { true }
+            let own = if "system" in (module-get $ctx $module).verbs { [$module] } else { [] }
+            # a reader's files hold the option too: the firewall must open the port sshd just moved to
+            # all of them run before the verdict: `all` on the stream would stop at the first failure
+            let passed = $own ++ (module-readers $ctx.modules $module [system]) | each {|id| module-system $ctx $id } | collect
+            $passed | all { $in }
         }
     } catch {|e| run-journal; error make $e }
 
@@ -539,7 +543,9 @@ def install-run [repo: path, unattended: bool, yes: bool]: nothing -> nothing {
     if ($declared.incomplete | is-not-empty) {
         fail $"ledger: not removing dropped packages, these modules declare none: ($declared.incomplete | str join ' ')"
     } else {
-        try { ledger-packages $declared.pacman $yes } catch {|e| fail $"ledger: removing dropped packages: (cause-text (cause-from-error $e))" }
+        try { ledger-packages $declared.pacman $ctx.platform.packages_keep $yes } catch {|e|
+            fail $"ledger: removing dropped packages: (cause-text (cause-from-error $e))"
+        }
     }
 
     if ($declared.nix | is-not-empty) and (which nix | is-not-empty) {

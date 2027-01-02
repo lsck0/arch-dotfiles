@@ -26,6 +26,13 @@ const BYTES_PER_MIB = 1048576
 # TASK_COMM_LEN 16 less its NUL: a comm this long is likely cut
 const COMM_LENGTH_MAX = 15
 
+# The energy of one sample; a suspend or a clock step inside it counts as no more than two intervals, never below 0.
+export def sample-wh [power_w: number, dt_ms: number, interval_ms: number]: nothing -> float {
+    assert ($interval_ms > 0) $"sample-wh: a sample every ($interval_ms) ms"
+    assert ($power_w >= 0) $"sample-wh: a draw of ($power_w) W"
+    $power_w * ([0 ([$dt_ms ($interval_ms * 2)] | math min)] | math max) / $MS_PER_HOUR | into float
+}
+
 # Unreadable or absent reads as missing: a throw here respawns the script forever.
 def line-read [path?: string]: nothing -> string {
     if $path == null { return "" }
@@ -233,7 +240,8 @@ def main [interval_s: number = 5, --top, --screen: string = ""] {
             if ($batteries | is-not-empty) { $parts } else { ($parts + $OVERHEAD_W) / $PSU_EFFICIENCY }
         }
 
-        let energy_wh = (line-read $energy_file | default -e "0" | into float) + ($power_w | default 0) * $dt_ms / $MS_PER_HOUR
+        let energy_wh = ((line-read $energy_file | default -e "0" | into float)
+            + (sample-wh ($power_w | default 0) $dt_ms ($interval_s * 1000)))
         if $power_w != null { $"($energy_wh | math round -p 4)\n" | save -f $energy_file }
         let vram_used_mb = if $amd { vram-mb $device used }
         let vram_total_mb = if $amd { vram-mb $device total }

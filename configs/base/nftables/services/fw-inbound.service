@@ -8,7 +8,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/fw-load inbound
 ExecReload=/usr/local/bin/fw-load inbound
-ExecStop=/usr/sbin/nft destroy table inet fw
+ExecStop=/usr/local/bin/fw-load drop
 
 [Install]
 WantedBy=multi-user.target

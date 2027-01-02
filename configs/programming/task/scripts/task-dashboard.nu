@@ -5,23 +5,17 @@ use std/assert
 use ($LIB | path join state.nu) [xdg command-exists]
 
 const HUMAN_TASKRC = [task taskrc]
-const AGENT_DB_GLOB = "projects/*/tasks/.taskrc"
 const READY_LIMIT = 10
 const AGING_LIMIT = 10
 const GITHUB_LIMIT = 15
-const AGENT_DESC_MAX = 50
 const PROJECT_TOP_TASKS = 2
 const ACTIVE_TAG_LIMIT = 3
 const BUGWARRIOR_TAG = "github"
 const BUGWARRIOR_UDA = "githuburl"
-const HUMAN_INPUT_TAGS = [human-clarification-needed human-review-ready]
-# the two tabs of work waiting on a human: tag words on own tasks, the agent tickets' kind, the headings
+# the two tabs of work waiting on me: words in a task's tags, the heading
 const HUMAN_TABS = {
-    Review: {words: [review approval], kind: review, tasks: "TASKS NEEDING REVIEW", agents: "AGENT PRS AWAITING REVIEW"}
-    Clarify: {
-        words: [needs-human clarification], kind: clarify
-        tasks: "TASKS NEEDING CLARIFICATION (needs human input)", agents: "AGENT TICKETS NEEDING YOU"
-    }
+    Review: {words: [review approval], title: "TASKS NEEDING REVIEW"}
+    Clarify: {words: [needs-human clarification], title: "TASKS NEEDING CLARIFICATION (needs human input)"}
 }
 const SECONDS_PER_DAY = 86400
 const SECONDS_PER_HOUR = 3600
@@ -40,15 +34,14 @@ const TTY_HEIGHT = 24
 const BAR_PROJECT_W = 6
 const BAR_TIME_W = 8
 const STYLES = {normal: "", dim: "\e[38;5;245m", bold: "\e[1m", reverse: "\e[7m"}
-const TABS = [Dashboard Review Clarify Due GitHub Agents Burndown]
+const TABS = [Dashboard Review Clarify Due GitHub Burndown]
 const FOOTER_KEYS = "Tab h l: tabs  j k: scroll  r: refresh  q: quit"
 const SCREEN_ENTER = "\e[?1049h\e[?25l"
 const SCREEN_LEAVE = "\e[?25h\e[?1049l"
 
 # The constants against each other: a slip in them draws a broken screen without an error.
 def constants-check []: nothing -> nothing {
-    let human = $HUMAN_TABS | values
-    let words = $human | get words | flatten
+    let words = $HUMAN_TABS | values | get words | flatten
     let left_w = ($MIN_WIDTH * $COLUMN_RATIO | into int) - $COLUMN_PAD
     let right_w = $MIN_WIDTH - $left_w - 2 * $COLUMN_PAD - 1
     let tab_bar = $TABS | enumerate | each { $" ($in.index + 1):($in.item) " } | str join
@@ -60,19 +53,20 @@ def constants-check []: nothing -> nothing {
     assert (($" 1-9 ($FOOTER_KEYS)" | str length) < $TTY_WIDTH) $"FOOTER_KEYS: cut off at ($TTY_WIDTH) columns"
 
     assert ($HUMAN_TABS | columns | all { $in in $TABS }) "HUMAN_TABS: work waiting on me has no tab"
-    assert equal ($human.kind | uniq) $human.kind "HUMAN_TABS: two tabs list the same agent tickets"
+    assert ($HUMAN_TABS | values | all { $in.words | is-not-empty }) "HUMAN_TABS: a tab without words stays empty"
     assert equal ($words | uniq) $words "HUMAN_TABS: a tag word puts one task into two tabs"
-    assert equal ($words | str lowercase) $words "HUMAN_TABS: human-items lowercases the tags, this word never matches"
-    assert ("human-answered" not-in $HUMAN_INPUT_TAGS) "HUMAN_INPUT_TAGS: an answered ticket would wait on me again"
+    assert equal ($words | str lowercase) $words "HUMAN_TABS: human-tasks lowercases the tags, this word never matches"
 
     assert ($left_w >= $BAR_TIME_W + 7) $"COLUMN_RATIO: ($left_w) columns on the left hold no task"
     assert ($right_w >= $BAR_TIME_W + 8) $"BAR_TIME_W: no room for a name in ($right_w) columns"
     assert ($right_w >= $BAR_PROJECT_W + 7) $"BAR_PROJECT_W: no room for a name in ($right_w) columns"
     assert ($MIN_HEIGHT > 4) $"MIN_HEIGHT: tab bar, rule and footer leave no line of ($MIN_HEIGHT)"
-    assert ($AGENT_DESC_MAX > 3) "AGENT_DESC_MAX: truncate has no room for its dots"
 
     assert ($MIN_WIDTH <= $TTY_WIDTH) $"MIN_WIDTH: a tty of ($TTY_WIDTH) columns counts as too small"
     assert ($MIN_HEIGHT <= $TTY_HEIGHT) $"MIN_HEIGHT: a tty of ($TTY_HEIGHT) lines counts as too small"
+    assert ($READY_LIMIT > 0) "READY_LIMIT: limit:0 prints every ready task"
+    assert ($PROJECT_TOP_TASKS > 0) "PROJECT_TOP_TASKS: a project shows none of its tasks"
+    assert ($ACTIVE_TAG_LIMIT > 0) "ACTIVE_TAG_LIMIT: an active task hides its tags"
     assert ($AGING_LIMIT > 0) "AGING_LIMIT: the oldest tasks are never listed"
     assert ($GITHUB_LIMIT > 0) "GITHUB_LIMIT: the page counts the issues and shows none"
     assert ($BUGWARRIOR_UDA | str starts-with $BUGWARRIOR_TAG) "BUGWARRIOR_UDA: another service's field than the tag's"
@@ -89,8 +83,10 @@ def constants-check []: nothing -> nothing {
     assert ($SCREEN_ENTER | str contains "\e[?1049h") "SCREEN_ENTER: draws over the shell's own screen"
     assert ($SCREEN_LEAVE | str contains "\e[?1049l") "SCREEN_LEAVE: the terminal stays on the alternate screen"
     assert ($SCREEN_LEAVE | str contains "\e[?25h") "SCREEN_LEAVE: the terminal's cursor stays hidden"
-    assert (not ($AGENT_DB_GLOB | str starts-with "/")) "AGENT_DB_GLOB: path join drops the home dir before it"
 }
+
+# a read leaves the db alone: no garbage collection that renumbers the ids I see, no new recurring tasks
+const READ_ONLY = [rc.gc=0 rc.recurrence=0 rc.verbose=nothing]
 
 def --wrapped capture [...argv: string]: nothing -> string {
     assert ($argv | is-not-empty) "capture: no command"
@@ -104,13 +100,13 @@ def run-json [...argv: string]: nothing -> list {
 
 def tasks-fetch [...filters: string]: nothing -> list {
     assert ("export" not-in $filters) "tasks-fetch: taskwarrior takes the first export as the command, the second as a filter"
-    if (command-exists task) { run-json task rc.verbose=nothing ...$filters export } else { [] }
+    if (command-exists task) { run-json task ...$READ_ONLY ...$filters export } else { [] }
 }
 
 def report [...args: string, --plain]: nothing -> string {
     assert ($args | is-not-empty) "report: taskwarrior would run its default command"
     assert ("export" not-in $args) "report: export prints json, tasks-fetch reads that"
-    capture task rc.verbose=nothing $"rc._forcecolor=(if $plain { 'off' } else { 'on' })" ...$args
+    capture task ...$READ_ONLY $"rc._forcecolor=(if $plain { 'off' } else { 'on' })" ...$args
 }
 
 def one-line [text: string]: nothing -> string { $text | str trim | split row --regex '\s+' | str join " " }
@@ -131,69 +127,6 @@ def today []: nothing -> string {
 
 def is-ready [task: record]: nothing -> bool {
     $task.status? == pending and ($task.wait? == null or ($task.wait | into datetime) <= (date now))
-}
-
-def agent-db [taskrc: path]: nothing -> record {
-    assert equal ($taskrc | path basename) .taskrc $"agent-db: ($taskrc) is no taskrc"
-    assert equal ($taskrc | path dirname | path basename) tasks $"agent-db: ($taskrc) names the wrong project"
-    let root = $taskrc | path dirname --num-levels 2
-    let name = $root | path basename
-
-    # a cloned repo's taskrc can alias export to execute: never load it, only read its data dir
-    let data = $taskrc | path dirname | path join .task
-
-    let export = with-env {TASKRC: /dev/null} {
-        do { ^task $"rc.data.location=($data)" rc.hooks=0 rc.verbose=nothing export } | complete
-    }
-
-    let all = try { $export.stdout | from json } catch { null }
-    if $export.exit_code != 0 or $all == null { return {name: $name, note: "(unreadable db)"} }
-
-    let open = $all | where { $in.status? == pending and "agent-task" in (tags-of $in) }
-    if ($open | is-empty) { return {name: $name, note: "(no open agent tickets)"} }
-
-    let gated = $open | where {|t| tags-of $t | any { $in in $HUMAN_INPUT_TAGS } }
-    let waiting = $gated | where { "human-answered" not-in (tags-of $in) }
-    let short = {|t| truncate (one-line $t.description) $AGENT_DESC_MAX }
-    let annotations = {|t| $t.annotations? | default [] | get description }
-
-    let project = {
-        name: $name
-        note: ""
-        open: ($open | length)
-        stages: ($open | each { tags-of $in | where { str starts-with stage- } | get --optional 0 | default "stage--" }
-            | str substring 6.. | uniq --count | sort-by value | each { $"($in.value):($in.count)" } | str join " ")
-        clarify: ($waiting | where { "human-clarification-needed" in (tags-of $in) } | each {|t|
-            let annotated = do $annotations $t | where { str contains tasks/context/questions/ } | get --optional 0
-            let link = if $annotated != null { $annotated | split row "context: " | last } else {
-                glob ($root | path join tasks context questions $"($t.uuid | str substring 0..<8)-*.md") | sort
-                | get --optional 0 | if $in == null { null } else { $in | path relative-to $root }
-            }
-
-            {id: $t.id, desc: (do $short $t), link: $link}
-        })
-        review: ($waiting | where { "human-review-ready" in (tags-of $in) } | each {|t|
-            let notes = do $annotations $t
-            let pr = $notes | where { ($in | str starts-with "pr: ") or ($in | str contains /pull/) } | get --optional 0
-            # a repo where agents never commit hands over a working tree instead (l-agent-task-db's tree: annotation)
-            let tree = $notes | where { $in | str starts-with "tree: " } | get --optional 0
-            let link = if $pr != null { $pr | split row "pr: " | last } else if $tree != null { $"working tree: ($tree | str substring 6..)" }
-
-            {id: $t.id, desc: (do $short $t), link: $link}
-        })
-        answered: ($gated | where { "human-answered" in (tags-of $in) } | length)
-    }
-
-    assert equal ($project.answered + ($waiting | length)) ($gated | length) $"agent-db: a gated ticket of ($name) is lost"
-    (assert (($project.clarify | length) + ($project.review | length) >= ($waiting | length))
-        $"agent-db: a tag of HUMAN_INPUT_TAGS has no list, tickets of ($name) wait unseen")
-    $project
-}
-
-def agent-dbs []: nothing -> list<record> {
-    let projects = glob ($nu.home-dir | path join $AGENT_DB_GLOB) | sort | each { agent-db $in }
-    assert ($projects | all { ($in.note == "") == ("open" in $in) }) "agent-dbs: a project has either tickets or a note why not"
-    $projects
 }
 
 def github-issues [tasks: list]: nothing -> list {
@@ -248,7 +181,6 @@ def refresh-slow [state: record]: nothing -> record {
         tasks: (tasks-fetch)
         week: (if (command-exists timew) { run-json timew export :week } else { [] })
         burndown: (if (command-exists task) { report burndown.daily --plain } else { "" })
-        agents: (agent-dbs)
         slow_at: (date now)
         updated: (date now | format date "%H:%M:%S")
     }
@@ -293,28 +225,6 @@ def lines-github [issues: list, limit: int]: nothing -> list {
     $lines
 }
 
-def lines-agent-flow [projects: list]: nothing -> list {
-    if ($projects | is-empty) { return [(line "  (no agent task dbs under ~/projects)" dim)] }
-    let lines = $projects | each {|p|
-        if $p.note != "" { return [(line $"  ($p.name): ($p.note)" dim)] }
-        [(line $"  ($p.name): ($p.open) open  [($p.stages)]")]
-        | append ($p.clarify | each {|c|
-            [(line $"      NEEDS YOU: #($c.id) ($c.desc)" bold)]
-            | append (if $c.link != null { line $"                 -> ($c.link)" dim })
-        } | flatten)
-        | append ($p.review | each {|r|
-            [
-                (line $"      REVIEW: #($r.id) ($r.desc)" bold)
-                (line $"                 -> ($r.link | default '(no PR or tree annotated)')" dim)
-            ]
-        } | flatten)
-        | append (if $p.answered > 0 { line $"      \(($p.answered) answered, awaiting agent\)" dim })
-    } | flatten
-
-    assert (($lines | length) >= ($projects | length)) "lines-agent-flow: a project has no line"
-    $lines
-}
-
 def heading [text: string]: nothing -> string {
     assert ($text | is-not-empty) "heading: no text"
     assert ($text !~ '\n') $"heading: more than one line: ($text)"
@@ -354,8 +264,6 @@ def page []: nothing -> string {
         ...(section PROJECTS (report summary))
         ...(section "BURNDOWN (daily)" (report burndown.daily))
         ...(if (command-exists timew) { section "TIME THIS WEEK" (capture timew summary :week) } else { [] })
-        (heading "AGENT FLOW (per project)")
-        (lines-agent-flow (agent-dbs) | get s | str join "\n")
     ] | where { is-not-empty } | str join "\n"
 }
 
@@ -599,13 +507,6 @@ def lines-task-table [tasks: list]: nothing -> list {
     })
 }
 
-def lines-agent-items [items: list]: nothing -> list {
-    assert ($items | all { "project" in $in }) "lines-agent-items: a ticket does not say whose it is, its id counts per project"
-    or-none ($items | each {|i|
-        [(line $"  ($i.project) #($i.id) ($i.desc)" bold) (line $"      -> ($i.link | default '(none annotated)')" dim)]
-    } | flatten)
-}
-
 def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
     assert ($label | is-not-empty) "lines-due: a list without a heading"
     let rows = $tasks | each {|t|
@@ -616,31 +517,19 @@ def lines-due [tasks: list, label: string, describe: closure]: nothing -> list {
     [(line $label bold)] ++ (or-none $rows) ++ [(line "")]
 }
 
-# Own pending tasks with a tag containing one of the tab's words, and the agent tickets of its kind.
-def human-items [state: record, tab: string]: nothing -> record {
-    assert ($tab in $HUMAN_TABS) $"human-items: nothing on ($tab) waits on me"
-    let spec = $HUMAN_TABS | get $tab
-    let projects = $state.agents | where note == ""
-    assert ($projects | all { $spec.kind in $in }) $"human-items: agent-db lists no ($spec.kind) tickets"
-    let tagged = {|task| tags-of $task | any {|tag| $spec.words | any {|word| $tag | str lowercase | str contains $word } } }
-
-    {
-        spec: $spec
-        tasks: ($state.tasks | where {|task| $task.status? == pending and (do $tagged $task) })
-        agents: ($projects | each {|project| $project | get $spec.kind | insert project $project.name } | flatten)
-    }
+# Pending tasks with a tag containing one of the tab's words.
+def human-tasks [state: record, tab: string]: nothing -> list {
+    assert ($tab in $HUMAN_TABS) $"human-tasks: nothing on ($tab) waits on me"
+    let words = $HUMAN_TABS | get $tab | get words
+    let tagged = {|task| tags-of $task | any {|tag| $words | any {|word| $tag | str lowercase | str contains $word } } }
+    $state.tasks | where {|task| $task.status? == pending and (do $tagged $task) }
 }
 
 def tab-lines [state: record, tab: string]: nothing -> list {
     assert ($tab in $TABS) $"tab-lines: no tab ($tab), it would show the burndown"
     assert ($tab != $TABS.0) $"tab-lines: ($tab) is drawn by render-dashboard, it would show the burndown"
     match $tab {
-        Review | Clarify => {
-            let items = human-items $state $tab
-
-            ([(line $items.spec.tasks bold)] ++ (lines-task-table $items.tasks)
-                ++ [(line "") (line $items.spec.agents bold)] ++ (lines-agent-items $items.agents))
-        }
+        Review | Clarify => ([(line ($HUMAN_TABS | get $tab | get title) bold)] ++ (lines-task-table (human-tasks $state $tab)))
         Due => ((lines-due (by-due-day $state.tasks {|due, day| $due < $day }) OVERDUE {|t| due-relative $t })
             ++ (lines-due (by-due-day $state.tasks {|due, day| $due == $day }) "DUE TODAY" {|t| due-relative $t })
             ++ (lines-due (aging $state.tasks) "AGING (oldest pending)" {|t| age $t }))
@@ -649,7 +538,6 @@ def tab-lines [state: record, tab: string]: nothing -> list {
 
             [(line "GITHUB ISSUES (bugwarrior)" bold)] ++ (or-none (lines-github $issues ($issues | length)))
         }
-        Agents => ([(line "AGENT FLOW (per project)" bold)] ++ (lines-agent-flow $state.agents))
         _ => ([(line "BURNDOWN (daily)" bold)] ++ (or-none ($state.burndown | lines | each { line $in })))
     }
 }
@@ -657,10 +545,9 @@ def tab-lines [state: record, tab: string]: nothing -> list {
 def tab-count [state: record, tab: string]: nothing -> any {
     assert ($tab in $TABS) $"tab-count: no tab ($tab), it would show without a count"
     match $tab {
-        Review | Clarify => { let items = human-items $state $tab; ($items.tasks | length) + ($items.agents | length) }
+        Review | Clarify => (human-tasks $state $tab | length)
         Due => (by-due-day $state.tasks {|due, day| $due <= $day } | length)
         GitHub => (github-issues $state.tasks | length)
-        Agents => ($state.agents | get --optional open | compact | append 0 | math sum)
         _ => null
     }
 }
@@ -730,7 +617,7 @@ def tui []: nothing -> nothing {
     let never = 0 | into datetime
 
     mut state: record = {
-        tasks: [], week: [], burndown: "", agents: [], active: [], timer: null
+        tasks: [], week: [], burndown: "", active: [], timer: null
         slow_at: $never, fast_at: $never, updated: ""
     }
 
@@ -768,7 +655,7 @@ def tui []: nothing -> nothing {
     }
 }
 
-# Read-only dashboard of tasks, time, issues and agent task dbs: a TUI on a tty, else one printed page.
+# Read-only dashboard of tasks, time and issues: a TUI on a tty, else one printed page.
 def main [
     --print # print one page instead of the TUI (default off a tty)
     --page (-p) # print one page through less
@@ -776,7 +663,6 @@ def main [
     constants-check
     $env.TASKRC = xdg config ...$HUMAN_TASKRC
     hide-env --ignore-errors TASKDATA TIMEWARRIORDB
-    # an agent's shell points these at its project's own db
     assert ("TASKDATA" not-in $env) $"task-dashboard: TASKDATA beats my taskrc: ($env.TASKDATA?)"
     assert ("TIMEWARRIORDB" not-in $env) $"task-dashboard: the times would come from ($env.TIMEWARRIORDB?)"
     let tty = (is-terminal --stdout)

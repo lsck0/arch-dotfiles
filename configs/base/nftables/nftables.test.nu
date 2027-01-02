@@ -207,6 +207,34 @@ def lockdown-default []: nothing -> nothing {
     assert equal $policy drop "fw-lockdown's input policy is not drop"
 }
 
+# The inbound units' stop keeps the table while the other ruleset is about to replace it, and drops it on a plain stop.
+def drop-swap []: nothing -> nothing {
+    for unit in [$INBOUND_UNIT $LOCKDOWN_UNIT] {
+        assert ($"ExecStop=($LOAD_TARGET) drop" in (open --raw $unit | lines)) $"($unit | path basename): another stop"
+    }
+
+    let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
+    "#!/bin/sh\n[ \"$JOBS\" != unreadable ] || exit 1\necho \"$JOBS\"\n" | save ($dir | path join systemctl)
+    ^chmod +x ($dir | path join systemctl)
+
+    for c in [
+        [jobs kept];
+        ["1 fw-lockdown.service stop  running\n2 fw-inbound.service  start waiting" true]
+        ["1 fw-inbound.service stop running\n2 fw-lockdown.service start waiting" true]
+        ["1 fw-inbound.service restart running" true]
+        ["1 fw-inbound.service stop running\n2 tor-router.service start waiting" false]
+        ["" false]
+        [unreadable true]
+    ] {
+        let script = $"nft -f ($LOCKDOWN) && sh ($LOAD) drop && nft list tables"
+        let r = with-env {PATH: ($env.PATH | prepend $dir), JOBS: $c.jobs} { ^unshare -rn sh -c $script | complete }
+        assert equal $r.exit_code 0 $"fw-load drop failed: ($r.stderr)"
+        assert equal ($r.stdout | str contains "table inet fw") $c.kept $"fw-load drop with jobs ($c.jobs | to nuon)"
+    }
+
+    rm --recursive --force $dir
+}
+
 # fw-devtools' ruleset copied with the include pointed at dir; ExecStart and ExecReload must both run it.
 def devtools-load [dir: path, owners: path]: nothing -> list {
     let lines = open --raw $DEVTOOLS_UNIT | lines
@@ -377,6 +405,7 @@ def main [] {
     assert not (inbound-rules "" | str contains $PENTEST_IFACE) "fw-inbound opens tun0 without pentest_listeners"
     assert (inbound-rules $PENTEST_LINKS | str contains $PENTEST_IFACE) "fw-inbound leaves tun0 out with pentest_listeners"
     lockdown-default
+    drop-swap
     inbound-knock
     devtools
     assert equal (devtools-port-args dotfiles-test-unguarded $DEVTOOLS_PORT) [] "a port without its guard file"

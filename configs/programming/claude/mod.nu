@@ -45,8 +45,8 @@ const SECRET_READS_HOME = [
     ".netrc" ".pgpass" ".local/share/pgpass" ".kube/config" ".local/state/homelab/read-login" ".claude/.credentials.json"
     ".local/state/syncthing/key.pem" ".local/state/syncthing/https-key.pem" ".local/state/syncthing/config.xml"
     ".local/share/caido/secrets.db*" ".local/share/msf4/rpc.env" ".local/share/msf4/database.yml"
-    # Claude Code's MCP bearer headers, the veracrypt vault's mount, ModrinthApp's account tokens
-    ".claude.json" "vault/**" ".local/share/ModrinthApp/app.db*"
+    # Claude Code's MCP bearer headers with its temp and backup copies, the veracrypt vault's mount, ModrinthApp's account tokens
+    ".claude.json*" ".claude/backups/**" "vault/**" ".local/share/ModrinthApp/app.db*"
 ]
 
 # under ~/.<agent> and base/xdg's link target ~/.local/share/<agent>; .env* takes hermes' .env.bak-<time> copies along;
@@ -58,8 +58,8 @@ const SECRET_READS_AGENT = [
 
 # a repo's .identity (scripts/identity/envrc), wherever identity-init put it
 const SECRET_READS_IDENTITY = [
-    env claude-token copilot-token zsh_history claude/.credentials.json hermes/.env* hermes/auth.json ssh/** gnupg/**
-    gh/** aws/** stackit/** terraform/** docker/** containers/** kube/** helm/** chromium/**
+    env claude-token copilot-token zsh_history claude/.credentials.json claude/.claude.json* claude/backups/**
+    hermes/.env* hermes/auth.json ssh/** gnupg/** gh/** aws/** stackit/** terraform/** docker/** containers/** kube/** helm/** chromium/**
 ]
 
 const ACCOUNT_KEYS = [oauthAccount userID hasCompletedOnboarding lastOnboardingVersion]

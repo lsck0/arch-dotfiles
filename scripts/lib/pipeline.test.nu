@@ -3,6 +3,7 @@
 use pipeline.nu [
     packages-gate packages-absent links-alive module-held pending-lines pending-network pending-user-only
     secrets-stamp lib-stamp imports-closed imports-outside barriers-run input-converged eval-plan target-clashes pipeline-apply
+    module-readers
 ]
 use modules.nu [modules-eval imports-map]
 use converge.nu [plan-module]
@@ -47,6 +48,21 @@ def gate-cases []: nothing -> nothing {
     }
 
     assert equal (packages-gate $declared {pacman: [], flatpak: [], nix: []}) {} "gate: nothing absent still holds a module"
+}
+
+# nftables opens the port base/ssh.port names, so root's set of it runs both.
+def readers-cases []: nothing -> nothing {
+    let modules = [
+        [id verbs cfg meta];
+        [base/ssh [system] {enable: true} {deps: []}]
+        [base/nftables [system] {enable: true} {deps: [], reads: [base/ssh]}]
+        [base/fail2ban [link system] {enable: true} {deps: [base/ssh]}]
+        [desktop/bar [link] {enable: true} {deps: [base/ssh]}]
+        [base/off [system] {enable: false} {deps: [base/ssh]}]
+    ]
+    assert equal (module-readers $modules base/ssh [system]) [base/nftables base/fail2ban] "readers: root's layer"
+    assert equal (module-readers $modules base/ssh [link theme]) [base/fail2ban desktop/bar] "readers: the user layer"
+    assert equal (module-readers $modules base/nftables [system]) [] "readers: of a module nobody reads"
 }
 
 def held-cases []: nothing -> nothing {
@@ -571,6 +587,7 @@ def main [] {
     $env.GIT_CONFIG_GLOBAL = "/dev/null"
     $env.GIT_CONFIG_SYSTEM = "/dev/null"
     gate-cases
+    readers-cases
     held-cases
     pending-lines-cases
     user-only-cases

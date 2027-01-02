@@ -207,23 +207,29 @@ def usage-by [column: string]: table -> table {
 }
 
 # Rows deduped by message and request id: every content block repeats its reply's usage, resumed sessions copy history.
-def usage-rows [since: datetime]: nothing -> table {
+export def usage-rows [since: datetime]: nothing -> table {
     pricing-check
     assert ($since < (date now)) $"usage-rows: no usage since ($since) yet"
     let bases = [(claude-dir | path join projects) ($nu.home-dir | path join .config claude projects)] | uniq
         | where ($it | path exists)
 
-    let files = $bases | each {|b| glob ($b | path join "*" "*.jsonl") } | flatten
+    # <project>/<session>.jsonl, its subagents and workflow agents at any depth below <project>/<session>/
+    let files = $bases | each {|b|
+        glob ($b | path join "*" "**" "*.jsonl") | each {|f|
+            let parts = $f | path relative-to $b | path split
+            {file: $f, project: $parts.0, session: ($parts.1 | str replace --regex '\.jsonl$' "")}
+        }
+    } | flatten
 
     if ($files | is-empty) { return [] }
 
-    let rows = ls ...$files | where modified >= ($since - 1hr) | get name
-    | each {|file|
-        let project = project-name ($file | path dirname | path basename)
-        open --raw $file | lines | where ($it | str contains '"assistant"')
+    let rows = $files | where {|f| (ls --directory $f.file | get 0.modified) >= ($since - 1hr) }
+    | each {|f|
+        let project = project-name $f.project
+        open --raw $f.file | lines | where ($it | str contains '"assistant"')
         | each {|line| try { $line | from json } catch { null } }
         | where {|e| $e.type? == assistant and $e.timestamp? != null and $e.message?.usage? != null }
-        | each {|e| usage-row $e ($file | path parse | get stem) $project $since }
+        | each {|e| usage-row $e $f.session $project $since }
     } | flatten | uniq-by id | where model != null
 
     let first_day = $since | date to-timezone local | format date "%Y-%m-%d"

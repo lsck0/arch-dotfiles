@@ -1,6 +1,7 @@
 #!/bin/sh
 # fw-egress.service's and fw-inbound.service's start and reload (`fw-load egress|inbound`): the ruleset with
 # trusted_links filled from /run/trusted-network, egress also with the escape uids looked up on every load.
+# `fw-load drop` is fw-inbound.service's and fw-lockdown.service's stop.
 # pipefail (Arch's sh is bash): an unreadable ruleset fails the load instead of loading nothing
 set -eu
 set -o pipefail
@@ -34,8 +35,15 @@ case "${1:-}" in
         /usr/sbin/nft -f "$rules/fw-inbound.nft"
         [ ! -s "$trusted" ] || exec /usr/sbin/nft add element inet fw trusted_links "{ $(links) }"
         ;;
+    drop)
+        # in a swap the other ruleset replaces the table in one transaction, so it stays until then, and stays when that
+        # load fails; unreadable jobs keep it too
+        jobs=$(systemctl list-jobs --no-legend --plain) || exit 0
+        if printf '%s\n' "$jobs" | grep -E ' fw-(inbound|lockdown)\.service +(start|restart) ' > /dev/null; then exit 0; fi
+        exec /usr/sbin/nft destroy table inet fw
+        ;;
     *)
-        echo "usage: fw-load egress|inbound" >&2
+        echo "usage: fw-load egress|inbound|drop" >&2
         exit 2
         ;;
 esac
