@@ -289,6 +289,33 @@ def home-dns-cases [dir: path, script: path]: nothing -> nothing {
     rm $lab
 }
 
+# eduvpn replaces tor and portmaster on a foreign link and hands both back; its resolver is asked without dot.
+def eduvpn-cases [dir: path, script: path]: nothing -> nothing {
+    let link = $dir | path join links eduVPN
+    let no_dot = "resolvectl dnsovertls eduVPN no"
+    window-open $dir $script
+    dispatch $dir $script [$IFACE portal-end] | ignore
+    ended $dir "before eduvpn"
+
+    dispatch $dir $script [eduVPN pre-up] | ignore
+    assert not (unit-up $dir $PORTMASTER_UNIT) "eduvpn pre-up: portmaster clobbers the handshake's mark"
+
+    touch $link
+    dispatch $dir $script [eduVPN up] | ignore
+    assert ($no_dot in (dispatcher-calls $dir)) "eduvpn up: its resolver is asked over dot"
+    for event in [[$IFACE up] ["" portmaster] ["" dns-change]] {
+        dispatch $dir $script $event | ignore
+        for unit in [$TOR_UNIT $PORTMASTER_UNIT] { assert not (unit-up $dir $unit) $"($event | str join ' ') under eduvpn: ($unit) runs" }
+    }
+    assert ($no_dot in (dispatcher-calls $dir)) "a push of NM's under eduvpn puts dot back"
+    assert (unit-up $dir fw-egress.service) "eduvpn lifted the kill switch"
+
+    # the link lingers until NM deletes it
+    dispatch $dir $script [eduVPN down] | ignore
+    for unit in [$TOR_UNIT $PORTMASTER_UNIT] { assert (unit-up $dir $unit) $"eduvpn down: ($unit) is not back" }
+    rm $link
+}
+
 # The firewall button drops the lockdown's marker: a foreign link unplugged later still gives everything else back.
 def firewall-pressed [dir: path, script: path]: nothing -> nothing {
     window-open $dir $script
@@ -396,6 +423,7 @@ def main [] {
     portal-cases $dir $script
     portal-tor-cases $dir $script
     home-dns-cases $dir $script
+    eduvpn-cases $dir $script
     firewall-pressed $dir $script
     rm --recursive --force $dir
 }

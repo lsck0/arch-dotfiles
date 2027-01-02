@@ -3,8 +3,8 @@
 
 use std/assert
 use lib/dispatch.nu [
-    HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines ipv6-method-set
-    lab-env lab-nets link-domains link-physical ok out save-atomic untrusted-policy
+    EDUVPN_IFACE HOME_NETWORK LOCKDOWN_MARKER TOR_ROUTER TRUSTED_NETWORK VPN_IFACE WG_IFACE attempt file-lines
+    ipv6-method-set lab-env lab-nets link-domains link-physical ok out save-atomic untrusted-policy
 ]
 
 const SELF = path self
@@ -116,9 +116,9 @@ def portals-open []: nothing -> list<string> {
 def tor-on [policy: string, gone: string = ""]: nothing -> nothing {
     assert ($policy in $POLICIES) $"tor-on: no policy ($policy), a lockdown would stay without tor"
     # any other name leaves the tunnel going down counted as up, and tor off
-    assert ($gone in ["" $VPN_IFACE $WG_IFACE]) $"tor-on: ($gone) is no tunnel"
+    assert ($gone in ["" $VPN_IFACE $WG_IFACE $EDUVPN_IFACE]) $"tor-on: ($gone) is no tunnel"
     if $policy != lockdown-tor or (tor-missing) or ($VM_GUEST | path exists) { return }
-    if ([$VPN_IFACE $WG_IFACE] | any {|t| $t != $gone and (ok ip link show $t) }) { return }
+    if ([$VPN_IFACE $WG_IFACE $EDUVPN_IFACE] | any {|t| $t != $gone and (ok ip link show $t) }) { return }
     if (ok systemctl is-active -q tor-router.service) or (portals-open | is-not-empty) { return }
 
     touch $TOR_MARKER
@@ -133,10 +133,11 @@ def tor-off []: nothing -> nothing {
     ok systemctl stop --no-block tor-router.service | ignore
 }
 
-# Off under proton or a read netns mark (connmark clobbers wg's fwmark), and locked without tor (fw-egress blocks it).
+# Off under proton, eduvpn or a read netns mark (connmark clobbers wg's fwmark), and locked without tor (fw-egress
+# blocks it).
 def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
     assert ($policy in $POLICIES) $"portmaster-on: no policy ($policy), portmaster would start in a lockdown"
-    assert ($gone in ["" $VPN_IFACE]) $"portmaster-on: ($gone) is not the tunnel it stays off under"
+    assert ($gone in ["" $VPN_IFACE $EDUVPN_IFACE]) $"portmaster-on: ($gone) is not a tunnel it stays off under"
     assert ($NETNS_IFACE != $VPN_IFACE) "portmaster-on: the namespace's tunnel has the name of ours"
     let locked = $policy == lockdown-tor and (foreign $policy)
     let mark_read = $locked or (ok systemctl is-active -q tor-router.service)
@@ -146,7 +147,7 @@ def portmaster-on [policy: string, gone: string = ""]: nothing -> nothing {
         return
     }
 
-    if ($VPN_IFACE != $gone and (ok ip link show $VPN_IFACE)) or (portals-open | is-not-empty) { return }
+    if ([$VPN_IFACE $EDUVPN_IFACE] | any {|t| $t != $gone and (ok ip link show $t) }) or (portals-open | is-not-empty) { return }
     if (ok systemctl is-active -q fw-inbound.service fw-lockdown.service) { ok systemctl start portmaster.service | ignore }
 }
 
@@ -223,6 +224,31 @@ def vpn-event [policy: string, action: string]: nothing -> nothing {
         "down" | "vpn-down" => {
             if (foreign $policy) { tor-on $policy $VPN_IFACE }
             portmaster-on $policy $VPN_IFACE
+        }
+    }
+}
+
+# The university's resolver speaks no dot, and only it knows the internal names. NM's pushes drop the setting.
+def eduvpn-dns []: nothing -> nothing {
+    assert ($EDUVPN_IFACE =~ $IFNAME) $"eduvpn-dns: ($EDUVPN_IFACE) is no link name"
+    assert ($EDUVPN_IFACE != $WG_IFACE) "eduvpn-dns: the lab's tunnel would lose its own settings"
+    if (ok ip link show $EDUVPN_IFACE) { ok resolvectl dnsovertls $EDUVPN_IFACE no | ignore }
+}
+
+def eduvpn-event [policy: string, action: string]: nothing -> nothing {
+    assert ($EDUVPN_IFACE not-in [$VPN_IFACE $WG_IFACE]) "eduvpn-event: another tunnel has its name"
+    assert ($policy in $POLICIES) $"eduvpn-event: no policy ($policy)"
+    match $action {
+        # before the first handshake, whose fwmark portmaster would clobber
+        "pre-up" => { ok systemctl stop portmaster.service | ignore }
+        "up" => {
+            ok systemctl stop portmaster.service | ignore
+            tor-off
+            eduvpn-dns
+        }
+        "down" => {
+            if (foreign $policy) { tor-on $policy $EDUVPN_IFACE }
+            portmaster-on $policy $EDUVPN_IFACE
         }
     }
 }
@@ -489,7 +515,7 @@ def tor-arrived [policy: string]: nothing -> nothing {
 }
 
 def main [iface: string = "", action: string = ""]: nothing -> nothing {
-    assert ([$VPN_IFACE $WG_IFACE $NETNS_IFACE] | all { $in =~ $IFNAME }) "persona-dispatcher: a tunnel name no link can have"
+    assert ([$VPN_IFACE $WG_IFACE $EDUVPN_IFACE $NETNS_IFACE] | all { $in =~ $IFNAME }) "persona-dispatcher: a tunnel name no link can have"
     assert ($TOR_ROUTER != $TOR) "persona-dispatcher: the router's script is tor itself"
     let policy = policy
 
@@ -499,11 +525,13 @@ def main [iface: string = "", action: string = ""]: nothing -> nothing {
 
     if $action == dns-change {
         for link in (portals-open) { portal-dns $link }
+        eduvpn-dns
         return (home-dns)
     }
 
     if $iface == $VPN_IFACE or $env.VPN_IP_IFACE? == $VPN_IFACE { return (vpn-event $policy $action) }
     if $iface == $WG_IFACE { return (wg-event $policy $action) }
+    if $iface == $EDUVPN_IFACE { return (eduvpn-event $policy $action) }
     if $action == tor-arrived { return (tor-arrived $policy) }
 
     # toggle-firewall's way back to portmaster, decided here like on every link event

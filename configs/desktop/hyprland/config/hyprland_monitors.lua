@@ -11,6 +11,11 @@ end
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
+-- an unplugged projector must not leave a notebook whose panel is off without a picture
+hl.on("monitor.removed", function()
+    hl.exec_cmd("$DOTFILES/configs/desktop/hyprland/scripts/lid.nu unplugged")
+end)
+
 hl.config({
     misc = {
         allow_session_lock_restore = true,

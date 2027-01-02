@@ -1,6 +1,6 @@
 #!/usr/sbin/nft -f
-define inner_ifaces = { "lo", "@VPN_IFACE@", "wg*", "tun*", "docker*", "br-*", "veth*", "virbr*", "waydroid*", "lxc*" }
-define tunnel_marks = { 0x0ea13b2c, 0x0000ca6c }
+define inner_ifaces = { "lo", "@VPN_IFACE@", "@EDUVPN_IFACE@", "wg*", "tun*", "docker*", "br-*", "veth*", "virbr*", "waydroid*", "lxc*" }
+define tunnel_marks = { 0x0ea13b2c, 0x0000ca6c, 0x0000ca94 }
 define game_mark = 0x6761
 
 add table inet fw_egress

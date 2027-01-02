@@ -5,13 +5,16 @@
 use std/assert
 use checks.nu [check checks-exit sandbox-dirs]
 use mod.nu [
-    ITEM_RELATIVE_KEYS WEBSOCKET_SETTINGS applied-file canvas-size encoder-native encoder-repo obs-dir options profile-back
-    profile-values repo-profiles repo-scenes scene-back scene-hash scene-mic scene-render scene-unmute strip-token
+    ITEM_RELATIVE_KEYS WEBSOCKET_SETTINGS applied-file canvas-size encoder-native encoder-repo obs-dir options
+    profile-back
+    profile-values repo-profiles repo-scenes scene-back scene-hash scene-mic scene-pages scene-render scene-unmute strip-token
     websocket-init websocket-ok
 ]
 use module.nu [file-render]
 
 const SEEDS = path self config/scenes
+const LAYOUT_TEST = path self test/layout-test.js
+const LAYOUT = path self config/layout
 const DEVICE = "/dev/dri/by-path/pci-0000:03:00.0-render"
 const MIC = "alsa_input.usb-test"
 const WEBCAM = "/dev/v4l/by-id/usb-test-video-index0"
@@ -232,12 +235,32 @@ def websocket-rows []: nothing -> list<record> {
     ]
 }
 
+# The layout: its pages exist, are found on the machine and come back as placeholders.
+def layout-rows []: nothing -> list<record> {
+    let seed = $SEEDS | path join Layout.json
+    let dir = obs-dir | path join layout
+    let repo = open $seed
+    let live = scene-render (machine) $seed --machine | from json
+    let pages = {|c| $c.sources | where id == browser_source | get settings }
+    let names = do $pages $repo | get local_file | path basename
+    assert ($names | all { $LAYOUT | path join $in | path exists }) $"a scene shows a page the repo lacks: ($names | to nuon)"
+
+    let script = ^node $LAYOUT_TEST | complete
+
+    [
+        (check "the pages' path" [$dir] (do $pages $live | get local_file | path dirname | uniq))
+        (check "the pages' size" [[3840 2160]] (do $pages $live | each { [$in.width $in.height] } | uniq))
+        (check "the pages go back as they were" (do $pages $repo | get local_file) (do $pages ($live | scene-pages $dir "@LAYOUT@") | get local_file))
+        (check "the pages' script" [0 ""] [$script.exit_code $script.stderr])
+    ]
+}
+
 def main []: nothing -> nothing {
     let root = mktemp --directory --tmpdir dot-obs-test-XXXXXX
     let rows = try {
         with-env (sandbox-dirs $root) {
             assert (obs-dir | str starts-with $root) $"(obs-dir) is the live obs's"
-            (encoder-rows) ++ (size-rows) ++ (scene-rows $root) ++ (scene-back-rows $root) ++ (profile-rows $root) ++ (websocket-rows)
+            [(encoder-rows) (size-rows) (scene-rows $root) (scene-back-rows $root) (profile-rows $root) (websocket-rows) (layout-rows)] | flatten
         }
     } catch {|e| rm --recursive --force $root; error make $e }
     rm --recursive --force $root

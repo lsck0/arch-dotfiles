@@ -1,0 +1,220 @@
+/* The stream layout's look, the desktop shell's: chamfered cards, corner brackets, scanlines. palette.css, written by the
+   theme verb, overrides the colours below. */
+:root {
+    --bg: #0b0e14;
+    --fg: #bfbdb6;
+    --accent: #39bae6;
+    --accent-text: #39bae6;
+    --alt: #ffb454;
+    --dim: #858582;
+    --font: "Kode Mono";
+    --cut: 22px;
+    --edge: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+}
+
+html,
+body {
+    overflow: hidden;
+    background: transparent;
+    color: var(--fg);
+    font:
+        20px/1.45 var(--font),
+        monospace;
+    font-feature-settings:
+        "calt" 0,
+        "liga" 0;
+}
+
+#stage {
+    position: absolute;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: 0 0;
+}
+
+.wall {
+    position: absolute;
+    inset: 0;
+    background:
+        repeating-linear-gradient(0deg, color-mix(in srgb, var(--accent) 9%, transparent) 0 1px, transparent 1px 60px),
+        repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 9%, transparent) 0 1px, transparent 1px 60px),
+        radial-gradient(circle at 72% 30%, color-mix(in srgb, var(--accent) 24%, var(--bg)), var(--bg) 64%);
+}
+
+.card,
+.frame {
+    position: absolute;
+}
+
+.card::before,
+.card > .glass {
+    content: "";
+    position: absolute;
+    inset: 0;
+    clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+}
+
+.card::before {
+    background: var(--edge);
+}
+
+.card > .glass {
+    inset: 2px;
+    background:
+        repeating-linear-gradient(0deg, transparent 0 2px, rgb(0 0 0 / 18%) 2px 3px),
+        color-mix(in srgb, var(--bg) 94%, var(--accent));
+}
+
+.card > .body {
+    position: absolute;
+    inset: 16px 20px;
+    overflow: hidden;
+}
+
+.brackets {
+    --len: 34px;
+    --thick: 4px;
+    --ink: linear-gradient(var(--accent), var(--accent));
+    position: absolute;
+    inset: 0;
+    background:
+        var(--ink) 0 0 / var(--len) var(--thick),
+        var(--ink) 0 0 / var(--thick) var(--len),
+        var(--ink) 0 100% / var(--len) var(--thick),
+        var(--ink) 0 100% / var(--thick) var(--len),
+        var(--ink) 100% 100% / var(--len) var(--thick),
+        var(--ink) 100% 100% / var(--thick) var(--len);
+    background-repeat: no-repeat;
+}
+
+.head {
+    color: var(--accent-text);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.head::before {
+    content: "> ";
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* the model stands in front of it */
+.behind {
+    opacity: 0.45;
+}
+
+.loose {
+    position: absolute;
+}
+
+.word {
+    position: absolute;
+    left: 110px;
+    bottom: 330px;
+    font-size: 150px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: pre;
+    text-shadow: 0 0 34px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+.word .tail {
+    color: var(--accent-text);
+}
+
+.word.torn {
+    text-shadow:
+        -7px 0 var(--accent),
+        7px 0 var(--alt);
+    transform: translateX(5px) skewX(-3deg);
+}
+
+.track {
+    position: absolute;
+    left: 110px;
+    right: 110px;
+    bottom: 280px;
+    height: 4px;
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.track > div {
+    width: 100%;
+    height: 100%;
+    background: var(--accent);
+    box-shadow: 0 0 18px var(--accent);
+    transform-origin: 0 0;
+}
+
+.timer {
+    position: absolute;
+    right: 110px;
+    bottom: 320px;
+    color: var(--accent-text);
+    font-size: 120px;
+    line-height: 1;
+}
+
+.subject {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.screen .subject {
+    position: absolute;
+    left: 110px;
+    right: 620px;
+    bottom: 205px;
+    font-size: 34px;
+}
+
+.clock {
+    color: var(--dim);
+}
+
+.chat {
+    position: absolute;
+    inset: 40px 0 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+}
+
+.chat p {
+    flex: none;
+    margin-top: 9px;
+    font-size: 19px;
+    overflow-wrap: anywhere;
+}
+
+.chat b {
+    color: var(--accent-text);
+}
+
+.chat b.other {
+    color: var(--alt);
+}
+
+.chat img {
+    height: 1.4em;
+    vertical-align: middle;
+}
+
+[hidden] {
+    display: none !important;
+}

@@ -197,7 +197,7 @@ def "main theme" [pick: string, --sync] {
 def "main set" [...args: string, --json, --machine, --no-system, --default] {
     let option = $env.WORLD | path join option.nuon
     if $json {
-        {modules: [{options: [{key: trusted_gateways, value: (open $option)}]}]} | to json --raw | print
+        {modules: [{options: [{key: trusted_gateways, value: (open $option)} {key: monitors, value: (open $option)}]}]} | to json --raw | print
         return
     }
     $"dot set ($args | str join (char space))\n" | save --append ($env.WORLD | path join calls)
@@ -1199,6 +1199,72 @@ def monitor-cases [w: path]: nothing -> nothing {
     rm ($dir | path join monitor-HDMI-A-1-scale) ($dir | path join monitor-HDMI-A-1-layout)
 }
 
+# hyprctl over a monitors.json that each hl.monitor changes; an output named in monitors-stuck stays as it is
+const HYPRCTL_STUB = '
+case "$*" in
+  "-j monitors all") cat $W/monitors.json ;;
+  "eval "*)
+    name=$(echo "$2" | sed -n "s/.*output = \"\(desc:\)\{0,1\}\([^\"]*\)\".*/\2/p")
+    mirror=$(echo "$2" | sed -n "s/.*mirror = \"\([^\"]*\)\".*/\1/p")
+    case "$2" in *"disabled = true"*) off=true ;; *) off=false ;; esac
+    if ! grep -qsx "$name" $W/monitors-stuck; then
+      jq --arg n "$name" --arg m "${mirror:-none}" --argjson off $off \
+        "map(if .name == \$n or .description == \$n then .disabled = \$off | .mirrorOf = \$m else . end)" $W/monitors.json > $W/monitors.new
+      mv $W/monitors.new $W/monitors.json
+    fi
+    echo ok ;;
+esac'
+
+# A notebook with a projector: each arrangement from each other one, and never a moment without a picture.
+def arrange-cases [w: path]: nothing -> nothing {
+    stub-write ($w | path join bin hyprctl) $HYPRCTL_STUB
+    let screen = {|name|
+        {
+            name: $name, description: $"Test ($name)", width: 1920, height: 1080, refreshRate: 60.0, x: 0, y: 0
+            scale: 1.0, transform: 0, disabled: false, mirrorOf: none
+        }
+    }
+    let plugged = [(do $screen eDP-1) (do $screen HDMI-A-1)]
+    let now = {|| open (world $w monitors.json) | each {|m| if $m.disabled { "off" } else { $m.mirrorOf } } }
+    let shows = {extend: [none none], mirror: [none eDP-1], external: [off none], internal: [none off]}
+    $plugged | to json | save --force (world $w monitors.json)
+
+    for from in ($shows | columns) {
+        for to in ($shows | columns) {
+            expect $w $"arrange ($from)" [(toggle $w monitor-scale arrange $from).exit_code (do $now)] [0 ($shows | get $from)]
+            expect $w $"arrange ($from) to ($to)" [(toggle $w monitor-scale arrange $to).exit_code (do $now)] [0 ($shows | get $to)]
+        }
+    }
+
+    # a projector that stays dark keeps the panel on, and says so
+    take $w toasts | ignore
+    toggle $w monitor-scale arrange internal | ignore
+    "Test HDMI-A-1\n" | save --force (world $w monitors-stuck)
+    let r = toggle $w monitor-scale arrange external
+    expect $w "a dark projector keeps the panel" [$r.exit_code (do $now)] [1 [none off]]
+    let toast = take $w toasts | last
+    assert ($toast =~ "^critical\tScreens\t.*HDMI-A-1 did not come on") $"arrange-cases: ($toast)"
+    rm (world $w monitors-stuck)
+
+    # the next projector on the port has none of this one's rules, live or saved
+    take $w calls | ignore
+    toggle $w monitor-scale arrange mirror | ignore
+    expect $w "a projector's rule names the projector" (take $w calls | where $it =~ 'mirror = "eDP-1"' | str replace --regex ', mode.*' "") [
+        'hyprctl eval hl.monitor({ output = "desc:Test HDMI-A-1"'
+    ]
+    toggle $w monitor-scale arrange extend | ignore
+    for relation in [below above] { toggle $w monitor-scale position HDMI-A-1 $relation eDP-1 | ignore }
+    expect $w "saved by what moves, the panel by its port" (open (world $w option.nuon) | get output | sort) ["desc:Test HDMI-A-1" eDP-1]
+
+    # a closed lid is the machine's own, and keeps the panel off
+    if (glob /proc/acpi/button/lid/*/state | any { open --raw $in | str contains closed }) { return }
+    let unplugged = {|| sb $w ($REPO | path join configs desktop hyprland scripts lid.nu) unplugged }
+    toggle $w monitor-scale arrange external | ignore
+    expect $w "one of two screens unplugged" [(do $unplugged).exit_code (do $now)] [0 [off none]]
+    open (world $w monitors.json) | where name == eDP-1 | append (do $screen FALLBACK) | to json | save --force (world $w monitors.json)
+    expect $w "the projector unplugged" [(do $unplugged).exit_code (do $now | first)] [0 none]
+}
+
 def radio-cases [w: path]: nothing -> nothing {
     expect $w "wifi on" (rec $w wifi | select state available) {state: on, available: true}
     assert equal (toggle $w wifi off).exit_code 0 "radio-cases: wifi off"
@@ -1304,6 +1370,7 @@ def groups []: nothing -> list<record> {
         [game-mark {|w| game-mark-cases $w }]
         [theme-mode {|w| theme-mode-cases $w }]
         [monitor {|w| monitor-cases $w }]
+        [arrange {|w| arrange-cases $w }]
     ]
     assert (($groups.name | uniq) == $groups.name) $"groups: two groups in one world: ($groups.name | to nuon)"
     $groups

@@ -664,11 +664,24 @@ function monitorFields(parentId, parent, output) {
   return editors
 }
 
+// what an output is saved as, toggle-monitor-scale.nu's monitor-key: on a notebook an external one by its description
+var internalPanel = /^(eDP|LVDS|DSI)-/
+function outputKey(field) {
+  console.assert(!!field.output, "outputKey: a field of no output", field.key)
+  console.assert(Array.isArray(field.parent.outputs), "outputKey: the editor lists no outputs", field.parentId)
+  var output = field.output
+  var outputs = field.parent.outputs
+  var travels = !internalPanel.test(output.name) && outputs.some(function (o) { return internalPanel.test(o.name) })
+  var same = outputs.filter(function (o) { return o.description === output.description }).length
+  return travels && /^[^"\\\n]+$/.test(output.description) && same === 1 ? "desc:" + output.description : output.name
+}
+
 // a monitors field's value in a monitors list: the saved entry's, else the output as it runs, vrr the module's own
 function monitorField(monitors, field) {
   console.assert(!!field.parentId, "monitorField: no field of an output", field.key)
   console.assert(!!field.output, "monitorField: a field of no output", field.key)
-  var entry = (monitors || []).find(function (e) { return e && e.output === field.output.name })
+  var key = outputKey(field)
+  var entry = (monitors || []).find(function (e) { return e && e.output === key })
   var value = entry ? entry[field.key] : undefined
   if (value === undefined || value === null) value = field.key === "vrr" ? field.parent.vrrDefault : field.output[field.key]
   console.assert(value !== undefined, "monitorField: the output does not say how it runs", field.key)
@@ -684,10 +697,11 @@ function monitorsWith(monitors, field, value) {
   console.assert(value !== undefined, "monitorsWith: the field would vanish from the file", field.key)
   console.assert(!!field.output, "monitorsWith: a field of no output", field.key)
   var list = (monitors || []).slice()
-  var at = list.findIndex(function (e) { return e && e.output === field.output.name })
+  var key = outputKey(field)
+  var at = list.findIndex(function (e) { return e && e.output === key })
   var output = field.output
   var entry = at >= 0 ? Object.assign({}, list[at])
-    : { output: output.name, mode: output.mode, position: output.position, scale: output.scale }
+    : { output: key, mode: output.mode, position: output.position, scale: output.scale }
   entry[field.key] = value
   if (at >= 0) {
     list[at] = entry

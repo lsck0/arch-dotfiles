@@ -9,6 +9,7 @@ use test/toggles-world.nu [toggles-run]
 use checks.nu [check checks-exit stubs-save]
 use config/plugins/bar/widgets/audio-output.nu [outputs-from]
 use config/plugins/bar/widgets/drives.nu [drives-from error-from]
+use config/plugins/bar/widgets/obs-status.nu [layout-next]
 use config/plugins/bar/widgets/system-stats.nu [sample-wh]
 use config/plugins/bar/widgets/timezone-offsets.nu [ZONES_DEFAULT]
 use ../../base/tlp/mod.nu [UPOWER_LEVELS]
@@ -1152,6 +1153,8 @@ const ANSWERS = {
     GetSceneList: {scenes: [{sceneName: Break} {sceneName: Main}]}
     GetProfileList: {currentProfileName: Streaming}
     GetInputList: {inputs: [{inputName: Firefox}]}
+    GetSceneCollectionList: {currentSceneCollectionName: Layout}
+    CallVendorRequest: {}
 }
 
 let refused = {|| open --raw ($env.ROOT | path join refused) | lines }
@@ -1161,6 +1164,8 @@ let result = {|request|
     let data = match $type {
         GetInputMute => {inputMuted: ($request.requestData.inputName == "Mic/Aux")}
         GetInputVolume => {inputVolumeMul: (if $request.requestData.inputName == "Firefox" { 0.25 } else { 1.0 })}
+        GetPersistentData => {slotValue: (try { open ($env.ROOT | path join slot.json) } catch { null })}
+        SetPersistentData => { $request.requestData.slotValue | to json | save --force ($env.ROOT | path join slot.json); {} }
         _ => ($ANSWERS | get $type)
     }
     {requestType: $type, requestId: $request.requestId, requestStatus: {result: true, code: 100}, responseData: $data}
@@ -1193,6 +1198,28 @@ const OBS_CASES = [
 ]
 const OP_REQUEST_BATCH = 8
 
+# The stream layout's state after each command of the widget, at 1000000 ms; null changes nothing.
+def layout-checks []: nothing -> list<record> {
+    let none = {timer: null, subject: s, channel: c}
+    let runs = $none | update timer {totalMs: 300000, leftMs: 300000, endMs: 1200000}
+    let paused = $none | update timer {totalMs: 300000, leftMs: 200000, endMs: null}
+    assert ($runs.timer.endMs - 1000000 == $paused.timer.leftMs) "layout-checks: the two timers stand at different times"
+    let cases = [
+        [case state message want];
+        [start $none {timer: start, minutes: 5} {totalMs: 300000, leftMs: 300000, endMs: 1300000}]
+        [pause $runs {timer: pause} $paused.timer]
+        [resume $paused {timer: pause} {totalMs: 300000, leftMs: 200000, endMs: 1200000}]
+        ["a minute more" $runs {timer: move, minutes: 1} {totalMs: 360000, leftMs: 260000, endMs: 1260000}]
+        ["a minute less while paused" $paused {timer: move, minutes: -1} {totalMs: 240000, leftMs: 140000, endMs: null}]
+        ["less than is left" $runs {timer: move, minutes: -9} {totalMs: 0, leftMs: 0, endMs: 1000000}]
+        [hide $runs {timer: hide} null]
+    ]
+    let refused = [{timer: start, minutes: 0} {timer: start, minutes: 601} {timer: pause} {timer: bogus} {channel: "a b"} {}]
+    let timers = $cases | each {|c| check $"layout: ($c.case)" $c.want (layout-next $c.state $c.message 1000000 | get timer) }
+    assert (($timers | length) == ($cases | length)) "layout-checks: a case was skipped"
+    $timers ++ [(check "layout: what it refuses" [] ($refused | where (layout-next $none $it 1000000) != null))]
+}
+
 # One snapshot of the fake obs per case, over one connection: its state or error, and the round trips it took.
 def obs-snapshot-checks [root: path, port: int]: nothing -> list<record> {
     assert (($root | path type) == dir) $"obs-snapshot-checks: no ($root) to log to"
@@ -1215,8 +1242,21 @@ def obs-snapshot-checks [root: path, port: int]: nothing -> list<record> {
         }
         socket-close $connected
         $got | to json -r'#
+    # the bar's own run: a command on its stdin, then the state it prints
+    let helper = $TREE | path join plugins/bar/widgets/obs-status.nu
+    let layout_run = {||
+        # the last case's refusals would have it reconnect forever
+        for name in [refused dropped] { "" | save --force ($root | path join $name) }
+        let lines = [
+            {cmd: layout, subject: " Sheaves "}
+            {cmd: layout, channel: "https://twitch.tv/Some_One/"}
+            {cmd: layout, timer: start, minutes: 5}
+        ] | each { to json -r } | str join "\n"
+        with-env {XDG_CONFIG_HOME: $root, XDG_STATE_HOME: $root, ROOT: $root} { $lines | ^timeout 20 nu --no-config-file $helper | complete }
+    }
     let cases = $OBS_CASES | to nuon
     let run = with-env {XDG_CONFIG_HOME: $root, ROOT: $root, CASES: $cases} { ^nu --no-config-file -c $probe | complete }
+    let shown = do $layout_run | get stdout | lines | last | from json | get layout
     job kill $server
     if $run.exit_code != 0 { return [(check "obs: snapshots of the fake" null ($run.stderr | str trim))] }
     let got = $run.stdout | from json
@@ -1236,6 +1276,10 @@ def obs-snapshot-checks [root: path, port: int]: nothing -> list<record> {
             mutes: {Mic: true, Desktop: false, Game: false, Firefox: false}
             volumes: {Mic: 1.0, Desktop: 1.0, Game: 1.0, Firefox: 0.25}
         } $full)
+        (check "obs: the layout before any command" {timer: null, subject: "", channel: ""} $got.0.state.layout)
+        (check "obs: the layout's commands reach obs and come back" ["Sheaves" some_one 300000]
+            [$shown.subject $shown.channel $shown.timer.totalMs])
+        ...(layout-checks)
         (check "obs: a snapshot is two round trips" [$OP_REQUEST_BATCH $OP_REQUEST_BATCH] $got.0.ops)
     ]
 }

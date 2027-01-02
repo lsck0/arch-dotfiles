@@ -43,7 +43,8 @@ export const options = {
         type: list<record>?
         default: null
         doc: (
-            "One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: "
+            "One hl.monitor per output: output (a port, or desc:<description> for one monitor on any port), mode, position, scale, "
+            + "vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: "
             + "the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale"
         )
         label: "Monitors"
@@ -541,7 +542,10 @@ def platform-lua [cfg: record]: nothing -> string {
         xwayland_scale: ($cfg.xwayland_scale | default (monitors-xwayland-scale $monitors $main $env.FORM_FACTOR) | into string)
         main_monitor: $main
         monitors: $monitors
-        workspaces: (if $cfg.bind_workspaces { $cfg.workspaces | default (workspaces-split ($monitors | each { $in.output }) $main) } else { {} })
+        # one saved by its description comes and goes: toggle-monitor-scale.nu, on a notebook
+        workspaces: (if $cfg.bind_workspaces {
+            $cfg.workspaces | default (workspaces-split ($monitors | each { $in.output } | where $it !~ '^desc:') $main)
+        } else { {} })
         app_workspaces: $cfg.app_workspaces
         autostart: $cfg.autostart
         monitor_speaker_volume: $cfg.monitor_speaker_volume

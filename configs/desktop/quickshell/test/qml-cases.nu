@@ -868,6 +868,13 @@ TestCase {
     compare(Schema.fromText(field("DP-1", "position"), "1920x-1080"), "1920x-1080")
     compare(Schema.fromText(field("DP-1", "position"), "left"), undefined)
     compare(Schema.toText(monitors, saved), "DP-2")
+    // a notebook saves an external monitor by its description, its panel by the port
+    var panel = { name: "eDP-1", description: "Panel", width: 1920, height: 1080, refreshRate: 60, scale: 1, x: 0, y: 0, availableModes: [] }
+    var docked = Schema.moduleNormalize(module, [panel, outputs[0]]).options[0]
+    var dockedField = function (output) { return Schema.monitorFields("desktop/hyprland.monitors", docked, docked.outputs[output])[1] }
+    compare(Schema.monitorsWith([], dockedField(1), 2)[0].output, "desc:Dell")
+    compare(Schema.monitorsWith([], dockedField(0), 2)[0].output, "eDP-1")
+    compare(Schema.monitorField([{ output: "desc:Dell", scale: 1.5 }], dockedField(1)), 1.5)
     // no hyprctl outputs: the monitors stay their json
     compare(Schema.moduleNormalize({ name: "m", options: [{ key: "monitors", type: "list<record>?", editor: "monitors" }] }).options[0].type, "json")
   }

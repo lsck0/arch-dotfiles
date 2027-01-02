@@ -1,14 +1,19 @@
 use module.nu *
 use std/assert
 use ../spotify/mod.nu [spicetify-palette]
-use ../../core/wallust/scripts/palette.nu [RADIUS_PX hex-rgb255 hex-to-rgb readable-on rgb-to-hex semantic]
+use ../../core/wallust/scripts/palette.nu [
+    RADIUS_PX hex-rgb255 hex-to-rgb opacity-boost opacity-shell readable-on rgb-to-hex semantic
+]
 use ../../core/wallust/scripts/font.nu [font-load]
 use ../../base/nftables/mod.nu [DEVTOOLS_DIR devtools-guard devtools-port-args]
 
 const DEVTOOLS_NAME = "discord"
 
 # the guard file appearing (the system layer, after this) re-plans the devtools port
-export const meta = {deps: [core/wallust], packages: {pacman: [discord discordo-git]}, inputs: [$"($DEVTOOLS_DIR)/($DEVTOOLS_NAME).nft"]}
+export const meta = {
+    deps: [core/wallust], reads: [desktop/hyprland], packages: {pacman: [discord discordo-git]}
+    inputs: [$"($DEVTOOLS_DIR)/($DEVTOOLS_NAME).nft"]
+}
 
 const BOOTSTRAP = "/usr/share/discord/updater_bootstrap"
 const BOOTSTRAP_TIMEOUT = "900"
@@ -184,6 +189,12 @@ export def link [cfg: record] {
         log-note $"discord: restart Discord or enable in BetterDiscord settings: ($disabled | str join ', ')"
     }
 
+    # likewise read once, as discord creates its window: without it the theme's glass lies on an opaque window
+    let client_settings = $data | path join settings.json
+    if (open-or-empty $client_settings | get --optional window.transparency) != true and (process-running Discord) {
+        log-note "discord: quit Discord, dot apply socials/discord, start it again: its window turns transparent only at a start"
+    }
+
     let bootstrapping = process-running updater_bootstr
     let port = devtools-port-args $DEVTOOLS_NAME $DEVTOOLS_PORT
 
@@ -212,7 +223,7 @@ export def link [cfg: record] {
             ]
         })
         (json-merge ($data | path join themes.json) [(json-set [(addon-name $THEME)] true)])
-        (json-merge ($data | path join settings.json) [(json-set [addons checkForUpdates] false)])
+        (json-merge $client_settings [(json-set [addons checkForUpdates] false) (json-set [window transparency] true)])
         # discord self-updates and relaunches past any wrapper, so the hook stays armed
         (user-hook betterdiscord-inject scripts/hook/betterdiscord-inject.nu --watch [
             "%h/.config/discord/Discord" "%h/.local/state/betterdiscord-modules"
@@ -236,6 +247,8 @@ export def theme [cfg: record, wallpaper: string] {
     let palette = spicetify-palette
     if $palette == null { return [] }
     let font = font-load
+    # one layer carries the glass, the panes over it paint nothing: stacked, each would add to the last
+    let glass = opacity-shell (opacity-boost $cfg --toggled)
     let bg = $palette.main | hex-to-rgb
     # semantic's hue walk is bounded, so readable-on holds the text ratio
     let status = $THEME_STATUS | items {|var, role|
@@ -245,6 +258,7 @@ export def theme [cfg: record, wallpaper: string] {
         | where hex != null | each {|c| {var: $c.var, value: ($c.hex | hex-rgb255 | str join ", ")} }
     let values = $colours ++ [
         {var: radius, value: $"($RADIUS_PX)px"} {var: font, value: $'"($font.family)"'} {var: font-scale, value: $font.scale}
+        {var: glass, value: $glass} {var: pane, value: (if $glass < 1 { 0 } else { 1 })}
     ]
 
     let breaking = $values | where {|v| $"($v.value)" =~ '[;{}]' }

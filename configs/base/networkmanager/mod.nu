@@ -1,7 +1,7 @@
 use std/assert
 use module.nu *
 use ../../../platforms/homelab.nu [HOMELAB]
-use scripts/lib/dispatch.nu [LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE ipv6-method-set route-gateway]
+use scripts/lib/dispatch.nu [EDUVPN_IFACE LOCKDOWN_MARKER TRUSTED_NETWORK VPN_IFACE ipv6-method-set route-gateway]
 use scripts/home-network.nu [TIER_NONE gateways-parse link-seen link-tier links-save]
 
 export const meta = {
@@ -112,9 +112,9 @@ const HOMELAB_UNREACHABLE_METRIC = 4000
 const NM_METRIC_MAX = 700
 const ARPHRD_ETHER = "1"
 const WIFI_OFF_MARK = "/var/lib/NetworkManager/dotfiles-wifi-off"
-# NM's blocking pre-up hook: a symlink would not find lib/, and only the tunnel's activation waits on nu
+# NM's blocking pre-up hook: a symlink would not find lib/, and only these tunnels' activation waits on nu
 const PRE_UP = "#!/bin/sh
-[ \"$1\" = @IFACE@ ] || exit 0
+case \"$1\" in @IFACES@) ;; *) exit 0 ;; esac
 exec @SCRIPT@ \"$@\"
 "
 
@@ -182,9 +182,9 @@ export def system [cfg: record] {
     # run by NM, they find the engine's network.nu only through this
     let lib_flag = $"-I ($SYSTEM_REPO)/scripts/lib"
     assert ($scripts | all { open --raw $in | lines | first | str contains $lib_flag }) "networkmanager: a dispatcher that would not start"
-    let pre_up = $PRE_UP | str replace @IFACE@ $VPN_IFACE | str replace @SCRIPT@ $"($DISPATCHERS)/90-anonymous-persona"
+    let pre_up = $PRE_UP | str replace @IFACES@ $"($VPN_IFACE)|($EDUVPN_IFACE)" | str replace @SCRIPT@ $"($DISPATCHERS)/90-anonymous-persona"
     assert ($pre_up !~ '@[A-Z]+@') "networkmanager: the pre-up hook keeps a placeholder"
-    assert ($pre_up | str contains $"= ($VPN_IFACE) ]") "networkmanager: the pre-up hook blocks other links than the tunnel"
+    assert ($pre_up | str contains $" in ($VPN_IFACE)|($EDUVPN_IFACE)\) ;;") "networkmanager: the pre-up hook blocks other links than the tunnels"
     let dispatcher = {|src, name| file-copy $src $"($DISPATCHERS)/($name)" --mode 755 }
 
     [
@@ -199,6 +199,8 @@ export def system [cfg: record] {
             file-text $"($NM)/conf.d/30-no-connectivity-check.conf" "[connectivity]\nenabled=false\n" --then $restart
         })
         (dropin wpa_supplicant.service services/wpa-log-filter.conf)
+        # the private ca of Goettingen's eduroam login servers, named by the shell's network-wifi.nu; valid until 2056
+        (file-copy config/gwdg-eduroam-ca.pem $"($NM)/certs/gwdg-eduroam-ca.pem")
         # NM's one auto wired profile serves every wired network, so a laptop's ethernet is never home (fail closed)
         (if $home_wired { file-copy config/home-wired.conf $"($NM)/conf.d/10-home-wired.conf" --then $restart })
         (if $cfg.wake_on_lan {[

@@ -7,7 +7,7 @@ use scripts/gen-fancontrol.nu [BOARD BOARD_NAME_FILE CONFIG]
 export const meta = {
     packages: {
         # the gpu's userspace drivers are desktop/graphics'
-        native: [alsa-firmware jolt linux-firmware linux-tools-meta lm_sensors scx-scheds sof-firmware wireless-regdb]
+        native: [alsa-firmware bolt jolt linux-firmware linux-tools-meta lm_sensors scx-scheds sof-firmware wireless-regdb]
     }
     native_only: [system]
 }

@@ -60,6 +60,7 @@ bluetui
 bluez
 bluez-obex
 bluez-utils
+bolt
 bookokrat-bin
 bootvine
 bpftop
@@ -630,6 +631,7 @@ python
 python-adblock
 python-cairo
 python-certipy-ad-git
+python-eduvpn-client
 python-evdev
 python-faker
 python-frida

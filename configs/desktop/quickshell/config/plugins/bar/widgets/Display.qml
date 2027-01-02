@@ -212,6 +212,22 @@ BarWidget {
     else root.monitorRun(["layout", name, action])
   }
 
+  // as INTERNAL_PANEL in scripts/lib/platform.nu
+  readonly property var internalMonitors: monitors.filter(function (m) { return /^(eDP|LVDS|DSI)-/.test(m.name) })
+  readonly property var externalMonitors: monitors.filter(function (m) { return !root.internalMonitors.includes(m) })
+
+  // the whole setup as toggle-monitor-scale.nu arrange leaves it, "" for any mix of its own
+  readonly property string arrangement: {
+    const internals = root.internalMonitors, externals = root.externalMonitors
+    if (internals.length === 0 || externals.length === 0) return ""
+    if (root.monitors.every(root.monitorActive)) return "extend"
+    if (internals.every(root.monitorActive)) {
+      if (externals.every(m => m.disabled)) return "internal"
+      if (externals.every(m => !m.disabled && !root.monitorActive(m))) return "mirror"
+    }
+    return internals.every(m => m.disabled) && externals.every(root.monitorActive) ? "external" : ""
+  }
+
   readonly property var monitorScales: [1, 1.25, 1.5, 1.666667, 2]
 
   // saved like mode and position: set persists the scale hyprland settled on
@@ -429,6 +445,15 @@ BarWidget {
 
       PanelSeparator {}
       PanelSectionHeader { text: "Monitors" }
+
+      ChoiceRow {
+        visible: root.internalMonitors.length > 0 && root.externalMonitors.length > 0
+        caption: "Screens"
+        options: [{ value: "extend", label: "Extend" }, { value: "mirror", label: "Mirror" },
+          { value: "external", label: "External only" }, { value: "internal", label: "Notebook only" }]
+        value: root.arrangement
+        onChanged: function(v) { if (v !== root.arrangement) root.monitorRun(["arrange", v]) }
+      }
 
       // one row per monitor; its settings open under it, one monitor at a time, a lone monitor always
       Repeater {

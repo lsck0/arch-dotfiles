@@ -13,7 +13,7 @@ const SEND_TIMEOUT = "2"
 
 use std/assert
 use ../../../scripts/lib/state.nu [text-render]
-use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
+use ../networkmanager/scripts/lib/dispatch.nu [EDUVPN_IFACE VPN_IFACE]
 
 def router-consts []: nothing -> record {
     let consts = open --raw $ROUTER | parse --regex '(?m)^const (?<k>[A-Z_]+) = "?(?<v>[^"\n]*)"?$' | transpose --header-row --as-record
@@ -100,7 +100,7 @@ def main [] {
     $text | save $rules
 
     let egress = $dir | path join fw-egress.nft
-    open --raw $EGRESS | text-render {VPN_IFACE: $VPN_IFACE} | save $egress
+    open --raw $EGRESS | text-render {VPN_IFACE: $VPN_IFACE EDUVPN_IFACE: $EDUVPN_IFACE} | save $egress
 
     let r = probe $egress $rules
 

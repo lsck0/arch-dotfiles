@@ -1,7 +1,7 @@
 #!/usr/bin/env -S nu --no-config-file
 # Glass or solid for every translucent surface at once. The shell reads the state itself (Commons/Style.qml); each
 # terminal includes an overlay after its generated style, carrying solid's opacity or power saver's lift on the glass;
-# the browsers' chrome takes it from their theme verbs (palette.nu opacity-boost --toggled), rerun here.
+# the browsers' chrome and discord take it from their theme verbs (palette.nu opacity-boost --toggled), rerun here.
 use std/assert
 use lib.nu [
     notify status-record status-print state-get state-set state-file cycle-next latest-run latest-superseded
@@ -14,8 +14,8 @@ use ../../configs/core/wallust/scripts/wallpaper.nu [wallpaper-get]
 const MODES = {glass: Glass, solid: Solid}
 const REPO = path self ../..
 const INTERNAL = path self ../lib/internal.nu
-# the modules whose theme verb writes a glass the app cannot reread live: firefox at its next start, qutebrowser's page
-const THEMED = [desktop/firefox desktop/qutebrowser]
+# the modules whose theme verb writes the glass: firefox reads it at its next start, qutebrowser's page and discord live
+const THEMED = [desktop/firefox desktop/qutebrowser socials/discord]
 # the generated style each terminal's theme verb writes, its opacity key, the overlay its config includes after it
 const TERMINALS = [
     {process: ghostty, style: [dotfiles ghostty-style.conf], key: "background-opacity", assign: " = ",
@@ -82,7 +82,7 @@ def themed-sync [mode: string]: nothing -> nothing {
     let wallpaper = wallpaper-get
     if not ($wallpaper | path exists) { return }
     let run = ^nu --no-config-file $INTERNAL theme apply $wallpaper ...$THEMED | complete
-    if $run.exit_code != 0 { toggle-log-err $"glass ($mode): the browsers' theme verbs failed: ($run.stderr | str trim)" }
+    if $run.exit_code != 0 { toggle-log-err $"glass ($mode): the theme verbs failed: ($run.stderr | str trim)" }
 }
 
 def "main _apply" [mode: string]: nothing -> nothing {

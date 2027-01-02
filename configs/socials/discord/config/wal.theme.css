@@ -21,6 +21,8 @@
     --font: "Kode Mono";
     --font-scale: 1.1;
     --radius: 2px;
+    --glass: 1;
+    --pane: 1;
 }
 
 :root,
@@ -59,25 +61,25 @@
 .visual-refresh.theme-dark,
 .visual-refresh.theme-light,
 .visual-refresh.theme-amoled {
-    --background-base-low: rgb(var(--backgroundprimary)) !important;
-    --background-base-lower: rgb(var(--backgroundsecondary)) !important;
-    --background-base-lowest: rgb(var(--backgroundtertiary)) !important;
+    --background-base-low: rgba(var(--backgroundprimary), var(--pane)) !important;
+    --background-base-lower: rgba(var(--backgroundsecondary), var(--pane)) !important;
+    --background-base-lowest: rgba(var(--backgroundtertiary), var(--pane)) !important;
     --background-surface-high: rgb(var(--backgroundprimary)) !important;
     --background-surface-higher: rgb(var(--backgroundprimary)) !important;
     --background-surface-highest: rgb(var(--backgroundaccent)) !important;
-    --background-primary: rgb(var(--backgroundprimary)) !important;
-    --background-secondary: rgb(var(--backgroundsecondary)) !important;
-    --background-secondary-alt: rgb(var(--backgroundsecondaryalt)) !important;
-    --background-tertiary: rgb(var(--backgroundtertiary)) !important;
+    --background-primary: rgba(var(--backgroundprimary), var(--pane)) !important;
+    --background-secondary: rgba(var(--backgroundsecondary), var(--pane)) !important;
+    --background-secondary-alt: rgba(var(--backgroundsecondaryalt), var(--pane)) !important;
+    --background-tertiary: rgba(var(--backgroundtertiary), var(--pane)) !important;
     --background-accent: rgb(var(--backgroundaccent)) !important;
     --background-floating: rgb(var(--backgroundfloating)) !important;
     --background-code: rgb(var(--backgroundcode)) !important;
-    --home-background: rgb(var(--backgroundprimary)) !important;
+    --home-background: rgba(var(--backgroundprimary), var(--pane)) !important;
     --modal-background: rgb(var(--backgroundprimary)) !important;
     --modal-footer-background: rgb(var(--backgroundsecondary)) !important;
     --bg-surface-overlay: rgb(var(--backgroundprimary)) !important;
     --bg-surface-raised: rgb(var(--backgroundprimary)) !important;
-    --chat-background-default: rgb(var(--backgroundprimary)) !important;
+    --chat-background-default: rgba(var(--backgroundprimary), var(--pane)) !important;
     --card-background-default: rgb(var(--backgroundsecondary)) !important;
     --card-primary-bg: rgb(var(--backgroundprimary)) !important;
     --card-secondary-bg: rgb(var(--backgroundsecondary)) !important;
@@ -198,6 +200,15 @@
 
 html {
     color: rgb(var(--textbrighter));
+    background: transparent !important;
+}
+
+/* the window's one translucent layer; popups, menus and dialogs keep their own opaque surface */
+body {
+    background: rgba(var(--backgroundprimary), var(--glass)) !important;
+}
+#app-mount {
+    background-color: rgba(var(--backgroundprimary), var(--pane)) !important;
 }
 
 :root {

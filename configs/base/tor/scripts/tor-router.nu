@@ -8,7 +8,8 @@ use state.nu [file-lines text-render unit-active]
 const TABLE = "tor_router"
 const TRANS_PORT = 9040
 const DNS_PORT = 6669
-const TUNNEL_MARKS = "0x0ea13b2c, 0x0000ca6c"
+# proton, wg-quick, eduvpn (51860, the default in its nm.py)
+const TUNNEL_MARKS = "0x0ea13b2c, 0x0000ca6c, 0x0000ca94"
 # proton's local agent (LOCAL_AGENT_SERVER_ADDR in its client), asked through the tunnel before a connect counts as up
 const PROTON_AGENT = "10.2.0.1"
 const PROTON_AGENT_PORT = 65432

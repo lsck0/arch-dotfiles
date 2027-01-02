@@ -2,6 +2,8 @@ use module.nu *
 use std/assert
 use ../../base/xdg/mod.nu [user-dir]
 use ini.nu [ini-rows]
+use ../../core/wallust/scripts/font.nu [font-load]
+use ../../core/wallust/scripts/palette.nu [accent2-from app-roles dim-toward palette-rgb readable-on rgb-to-hex]
 
 export const meta = {
     packages: {
@@ -90,6 +92,9 @@ const PORTAL_TOKEN = "RestoreToken"
 const SECRET_SCENES = "Streaming.json"
 const STREAMING_COLLECTION = "Streaming.json"
 const SECRET_SERVICE = "service.json"
+# a local page's path in a repo collection, the layout's dir on the machine
+const LAYOUT_PLACEHOLDER = "@LAYOUT@"
+const LAYOUT_DIM_RATIO = 4.6
 # scene item keys obs derives from pos, scale and bounds on load
 export const ITEM_RELATIVE_KEYS = [pos_rel scale_rel scale_ref bounds_rel]
 const GLOBAL = {General: {AutomaticSearch: "true", SafeMode: "false", ConfirmOnExit: "true"}}
@@ -151,6 +156,8 @@ export def detect [cfg: record]: nothing -> record {
 }
 
 export def obs-dir []: nothing -> path { xdg config obs-studio }
+
+def layout-dir []: nothing -> path { obs-dir | path join layout }
 
 # The canvas the live profiles have, for an apply outside the session, where no monitor answers.
 def live-canvas []: nothing -> oneof<string, nothing> {
@@ -265,6 +272,19 @@ def json-text []: record -> string {
     $"($value | to json --indent 2)\n"
 }
 
+# Swaps the dir from for to in the collection's local pages; a page of the canvas's own size does not scale its text up.
+export def scene-pages [from: string, to: string, --size: record]: record -> record {
+    assert ($from != $to) $"obs: the pages are in ($to) already"
+    assert ($from != "") "obs: without a dir to replace every page's path would change"
+    assert ($size == null or ($size.w > 0 and $size.h > 0)) $"obs: a page of ($size | to nuon)"
+    $in | update sources { each {|src|
+        let file = $src.settings?.local_file? | default ""
+        if $src.id != "browser_source" or not ($file | str starts-with $"($from)/") { return $src }
+        let drawn = if $size == null { {} } else { {width: $size.w, height: $size.h} }
+        $src | update settings { merge $drawn | merge {local_file: ($file | str replace $from $to)} }
+    } }
+}
+
 # A collection for this machine: its mic, with --machine also its canvas and webcam (the shared Streaming layout stays).
 export def scene-render [cfg: record, src: path, --machine]: nothing -> string {
     let scene = open $src | scene-mic $cfg.mic | scene-unmute ($src | path dirname)
@@ -272,7 +292,8 @@ export def scene-render [cfg: record, src: path, --machine]: nothing -> string {
     if not $machine { return ($scene | json-text) }
 
     let size = canvas-size $cfg
-    let machine = $scene | scene-fit $size | if $cfg.webcam == null { $in } else {
+    let machine = $scene | scene-fit $size | scene-pages $LAYOUT_PLACEHOLDER (layout-dir) --size $size
+        | if $cfg.webcam == null { $in } else {
         update sources { each {|src| if $src.id == "v4l2_input" { $src | upsert settings.device_id $cfg.webcam } else { $src } } }
     }
     assert ($machine.resolution == {x: $size.w, y: $size.h}) $"obs: ($src) is laid out for ($machine.resolution | to nuon), not ($size | to nuon)"
@@ -436,6 +457,7 @@ export def link [cfg: record] {
         (ini-merge ($obs | path join global.ini) $GLOBAL)
         (ini-merge ($obs | path join user.ini) ({Basic: $selection} | merge $USER_GENERAL) --missing-only)
         (step websocket-init $websocket --done=(websocket-ok $websocket))
+        (files-into (layout-dir) ...(glob config/layout/*))
         # obs saves its files 0644 over the 600 dot gives the Streaming collection
         (dir-private $obs)
         $mcp
@@ -471,6 +493,26 @@ export def websocket-init [file: path]: nothing -> nothing {
     assert ((websocket-read $file).server_password? == $password) $"obs: ($file) does not hold its password"
 }
 
+# Writes the layout's colours and font as css variables; pages open in a running obs get them sent, others load the file.
+export def theme [cfg: record, wallpaper: string] {
+    let p = palette-rgb "obs layout"
+    if $p == null { return [] }
+    let roles = $p | app-roles
+    let fg = $p.fg | readable-on $roles.bg
+    let colours = {
+        bg: $roles.bg, fg: $fg, accent: $roles.accent, accent-text: $roles.primary
+        alt: (accent2-from $p $roles.accent $roles.bg | readable-on $roles.bg), dim: ($fg | dim-toward $roles.bg --ratio $LAYOUT_DIM_RATIO)
+    } | items {|name, rgb| {$name: ($rgb | rgb-to-hex --prefix "#")} } | into record
+    let font = (font-load).family
+    assert ($colours | values | all { $in =~ '^#[0-9A-Fa-f]{6}$' }) $"obs: a colour css cannot read: ($colours | to nuon)"
+    assert ($font !~ '["\\;{}\n]') $"obs: the font ($font) would end its css declaration"
+    assert ($colours.fg != $colours.bg) "obs: the layout's text would be invisible"
+    let palette = $colours | insert font $'"($font)"'
+    let css = $palette | items {|name, value| $"    --($name): ($value);" } | str join "\n"
+    let send = [($HERE | path join scripts obs-layout-recolor.nu) ($palette | to json --raw)]
+    file-text (layout-dir | path join palette.css) $":root {\n($css)\n}\n" --generated --then $send
+}
+
 # Skips a collection obs has not loaded; drops a machine copy equal to its --seed render; never stores the portal token.
 export def scene-back [cfg: record, live: path, src: path, dest: path, --machine, --seed: path]: nothing -> nothing {
     assert (($live | path basename) == ($src | path basename)) $"obs: ($live) would be written back into ($src)"
@@ -497,7 +539,7 @@ export def scene-back [cfg: record, live: path, src: path, dest: path, --machine
 
     let next = if $unchanged { rm --force $dest; $seed } else {
         mkdir ($dest | path dirname)
-        $saved | json-text | save --force $dest
+        $saved | if $machine { scene-pages (layout-dir) $LAYOUT_PLACEHOLDER } else { $in } | json-text | save --force $dest
         $dest
     }
 

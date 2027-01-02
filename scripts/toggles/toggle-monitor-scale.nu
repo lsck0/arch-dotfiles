@@ -1,10 +1,10 @@
 #!/usr/bin/env -S nu --no-config-file
 use std/assert
 use lib.nu [
-    DOT status-record status-print notify session-state-get session-state-set state-file hyprland-instance option-value
+    DOT status-record status-print notify notify-failed session-state-get session-state-set state-file hyprland-instance option-value
     latest-run latest-superseded latest-want
 ]
-use ../lib/platform.nu [monitors-live]
+use ../lib/platform.nu [monitors-live INTERNAL_PANEL]
 
 const HYPRLAND = "desktop/hyprland"
 # 1.67 is the 4K monitors' own setting (3840 / 1.67 = 2304 logical px wide)
@@ -14,6 +14,10 @@ const SCALE_SETTLE = 400ms
 # a press within this of the one before joins its burst: one save, a dot set of seconds, for all of them
 const BURST_SETTLE = 800ms
 const REFRESH_DECIMALS = 5
+# a projector takes a moment to come on; the panel never goes off before it has
+const ACTIVE_POLLS = 30
+const ACTIVE_POLL = 100ms
+const ARRANGEMENTS = {extend: "Extend", mirror: "Mirror", external: "External only", internal: "Notebook only"}
 const RELATIONS = [left-of right-of above below]
 # reapply brings these back, a kind it does not know would be lost
 const KINDS = [layout scale]
@@ -23,6 +27,8 @@ const SCALE = '^[0-9]+(\.[0-9]+)?$'
 # what this toggle sets of hl.monitor's fields
 const MONITOR_FIELDS = [output mode position scale mirror disabled]
 const TRANSFORMS = 0..7
+# a description that can stand in a lua string
+const DESCRIPTION = '^[^"\\\n]+$'
 
 def monitor-get [name: string]: nothing -> record {
     let monitor = monitors-live --all | where name == $name | get 0?
@@ -107,6 +113,31 @@ export def positions-normalize [placed: list<record>]: nothing -> list<record> {
     $moved
 }
 
+# What a monitor is saved as: a notebook meets another one on the same port every day, so there an external one goes by
+# its description, unless two share it. On a desktop, and for the panel, by its port.
+export def monitor-key [monitor: record, live: list<record>]: nothing -> string {
+    let description = $monitor.description? | default ""
+    let travels = $monitor.name !~ $INTERNAL_PANEL and ($live | any { $in.name =~ $INTERNAL_PANEL })
+    let same = $live | where { ($in.description? | default "") == $description } | length
+    let key = if $travels and $description =~ $DESCRIPTION and $same == 1 { $"desc:($description)" } else { $monitor.name }
+    assert ($key != "") "monitor-key: hyprland's rule for every monitor"
+    assert ($key !~ '["\\\n]') $"monitor-key: ($key) ends its own quote in lua"
+    $key
+}
+
+# The saved list with the entry of each connected monitor under its port's name, as the changes name them.
+def entries-by-name [saved: list<record>, live: list<record>]: nothing -> list<record> {
+    let keys = $live | each {|m| {key: (monitor-key $m $live), name: $m.name} }
+    let known = $saved | where {|s| $keys | any { $in.key == $s.output } } | get output
+    # a port's entry from before the description was used gives way to it
+    let old = $keys | where { $in.key in $known and $in.key != $in.name } | get name
+    let named = $saved | where $it.output not-in $old | each {|s|
+        $s | update output ($keys | where key == $s.output | get name.0? | default $s.output)
+    }
+    assert (($named.output? | default [] | uniq | length) == ($named | length)) $"entries-by-name: a monitor twice in ($named | to nuon)"
+    $named
+}
+
 def monitors-persisted []: nothing -> list<record> {
     let saved = option-value $HYPRLAND monitors | default []
     assert ($saved | all { "output" in $in }) "monitors-persisted: a saved monitor names no output"
@@ -115,7 +146,7 @@ def monitors-persisted []: nothing -> list<record> {
 
 # The saved mode and position of a monitor, else hyprland_monitors.lua's: highrr can take a 4K TV down to 1080p.
 def persisted-of [name: string]: nothing -> record {
-    let found = monitors-persisted | where output == $name
+    let found = entries-by-name (monitors-persisted) (monitors-live --all) | where output == $name
     assert (($found | length) <= 1) $"persisted-of: ($name) is saved ($found | length) times, hyprland takes the last"
     let saved = $found | get --optional 0
     assert ($saved.mode? != "") $"persisted-of: the mode of ($name) is saved as nothing"
@@ -147,7 +178,11 @@ export def monitors-merge [saved: list<record>, live: list<record>, changes: lis
 }
 
 def persisted-update [changes: list<record>]: nothing -> nothing {
-    let updated = monitors-merge (monitors-persisted) (monitors-live --all) $changes
+    let live = monitors-live --all
+    let updated = monitors-merge (entries-by-name (monitors-persisted) $live) $live $changes | each {|entry|
+        let monitor = $live | where name == $entry.output | get --optional 0
+        if $monitor == null { $entry } else { $entry | update output (monitor-key $monitor $live) }
+    } | sort-by output
     assert ($changes | all { $in | columns | all { $in in $MONITOR_FIELDS } }) $"persisted-update: a field hl.monitor has not: ($changes | to nuon)"
     assert ($updated | all { "mode" in $in }) "persisted-update: a monitor without a mode starts in hyprland's own pick"
     assert ($updated | all { "position" in $in }) "persisted-update: a monitor without a position moves at the next login"
@@ -183,13 +218,15 @@ def lua-monitor [fields: record]: nothing -> string {
 # Runs one hl.monitor and keeps it, per output and kind, for reapply.
 def monitor-eval [kind: string, fields: record]: nothing -> nothing {
     assert ($kind in $KINDS) $"monitor-eval: reapply brings back no ($kind)"
-    let expr = lua-monitor $fields
+    let live = monitors-live --all
+    let key = monitor-key ($live | where name == $fields.output | first) $live
+    let expr = lua-monitor ($fields | update output $key)
     assert ($expr !~ "\n") $"monitor-eval: a kept expression is one line, not ($expr)"
     let reply = ^hyprctl eval $expr | complete
 
     if $reply.stdout !~ ok { error make {msg: $"hyprctl rejected ($expr): ($reply.stdout)($reply.stderr)"} }
 
-    session-state-set $"monitor-($fields.output)-($kind)" $expr
+    session-state-set $"monitor-($key | str replace --all --regex '[^A-Za-z0-9-]' _)-($kind)" $expr
 }
 
 # The monitor as it runs with some fields changed, saved as a scale: a later one replaces it.
@@ -261,6 +298,51 @@ def "main layout" [name: string, action: string, source: string = ""] {
     assert ($fields.mirror? != $name) $"layout: ($name) would mirror itself"
     assert ("disabled" in $fields) $"layout: ($action) leaves open whether ($name) is on"
     monitor-eval layout ({output: $name} | merge $fields)
+}
+
+# Turns on what is off or mirrored, and waits until all of them show their own picture.
+def monitors-extend [names: list<string>]: nothing -> nothing {
+    assert ($names | is-not-empty) "monitors-extend: nothing would be left on"
+    assert ($ACTIVE_POLLS > 0) "monitors-extend: the other screens go off without a look at these"
+    let missing = {|| let on = monitors-live --all | where { monitor-is-active $in } | get name; $names | where $it not-in $on }
+    for name in (do $missing) { main layout $name extend }
+
+    for _ in 1..$ACTIVE_POLLS {
+        if (do $missing | is-empty) { return }
+        sleep $ACTIVE_POLL
+    }
+    let dark = do $missing
+    if ($dark | is-not-empty) { error make {msg: $"($dark | str join ', ') did not come on"} }
+}
+
+# The notebook's panel and every external screen at once; what shows the picture comes on before anything goes off.
+def "main arrange" [arrangement: string] {
+    if $arrangement not-in $ARRANGEMENTS { error make {msg: $"arrangement is one of ($ARRANGEMENTS | columns | str join ', ')"} }
+    let names = monitors-live --all | get name
+    let internal = $names | where $it =~ $INTERNAL_PANEL
+    let external = $names | where $it !~ $INTERNAL_PANEL
+    if ($internal | is-empty) or ($external | is-empty) { error make {msg: "needs a built-in panel and an external screen"} }
+
+    try {
+        match $arrangement {
+            extend => { monitors-extend ($internal ++ $external) }
+            mirror => {
+                monitors-extend $internal
+                for name in $external { main layout $name mirror $internal.0 }
+            }
+            external => {
+                monitors-extend $external
+                for name in $internal { main layout $name off }
+            }
+            internal => {
+                monitors-extend $internal
+                for name in $external { main layout $name off }
+            }
+        }
+    } catch {|err|
+        notify-failed "Screens" $err.msg --to ($ARRANGEMENTS | get $arrangement)
+        exit 1
+    }
 }
 
 def monitor-active [name: string]: nothing -> record {
@@ -346,5 +428,5 @@ def "main toggle" [] {
     scale-press $monitor $next
 }
 
-# Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout (this session); bare: get
+# Monitor scale: get [--json], list, set, live (unsaved), toggle, mode, position, layout and arrange (this session); bare: get
 def main [] { main get }

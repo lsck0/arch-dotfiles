@@ -12,6 +12,10 @@ const UUID = '^[0-9a-f-]{36}$'
 const RESCAN_SETTLE = 1.5sec
 const GITCRYPT_MAGIC = 0x[00 47 49 54 43 52 59 50 54]
 const CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
+# where the login server is not named after the realm, or has a private ca: from the realm's profile on cat.eduroam.org
+# (idp 5792 and 5055, 2027-01-02); base/networkmanager installs the ca
+const GWDG_LOGIN = {server: "eduroam.gwdg.de", ca: "/etc/NetworkManager/certs/gwdg-eduroam-ca.pem"}
+const REALM_LOGINS = {"uni-goettingen.de": $GWDG_LOGIN, "gwdg.de": $GWDG_LOGIN}
 
 # NM's saved wifi profiles with their ssid; by uuid, as a profile's name need not be its ssid.
 def wifi-profiles []: nothing -> table<uuid: string, ssid: string> {
@@ -38,19 +42,34 @@ def profile-uuid [ssid: string]: nothing -> any {
     wifi-profiles | where ssid == $ssid | get 0?.uuid
 }
 
-# eduroam: peap/mschapv2, radius cert checked against the system cas (no evil twin), anonymous outer identity
+# The radius server a realm logs in at, the ca it is checked against and the outer identity shown to the visited network;
+# a subdomain (stud.uni-goettingen.de) logs in at its parent's.
+def realm-login [realm: string]: nothing -> record<server: string, ca: string, anonymous: string> {
+    assert ($realm != "") "realm-login: without a realm any server with a public certificate would do"
+    let known = $REALM_LOGINS | columns | where {|r| $realm == $r or ($realm | str ends-with $".($r)") } | get --optional 0
+    if $known == null { return {server: $realm, ca: $CA_BUNDLE, anonymous: $"anonymous@($realm)"} }
+    let login = $REALM_LOGINS | get $known
+    assert ($login.ca != $CA_BUNDLE or $login.server != $realm) $"realm-login: the entry of ($known) says nothing new"
+    $login | insert anonymous $"wifi@($known)"
+}
+
+# eduroam: peap/mschapv2, the radius cert checked against a ca and a name (no evil twin), anonymous outer identity
 def connect-enterprise [ssid: string, identity: string, password: string]: nothing -> nothing {
-    let realm = $identity | split row "@" | get --optional 1 | default ""
+    let realm = $identity | split row "@" | get --optional 1 | default "" | str lowercase
     if $realm == "" { error make {msg: $"wifi: ($ssid) wants an identity as user@realm"} }
+    let login = realm-login $realm
+    if not ($login.ca | path exists) {
+        error make {msg: $"wifi: no ($login.ca) to check ($login.server) against, dot apply --system installs it"}
+    }
     let eap = [
         wifi-sec.key-mgmt wpa-eap
         802-1x.eap peap 802-1x.phase2-auth mschapv2
-        802-1x.identity $identity 802-1x.anonymous-identity $"anonymous@($realm)"
-        802-1x.ca-cert $CA_BUNDLE 802-1x.domain-suffix-match $realm
+        802-1x.identity $identity 802-1x.anonymous-identity $login.anonymous
+        802-1x.ca-cert $login.ca 802-1x.domain-suffix-match $login.server
         802-1x.password-flags 0
     ]
     assert (($eap | length) mod 2 == 0) $"connect-enterprise: ($eap | length) words are no property and value pairs"
-    assert ($CA_BUNDLE | path exists) $"connect-enterprise: no ($CA_BUNDLE), any access point could pose as ($ssid)"
+    assert ($login.server != "") $"connect-enterprise: no server name, any access point could pose as ($ssid)"
     # a saved profile takes the identity typed now: a corrected one (and its realm) would else be ignored
     let saved = profile-uuid $ssid
     let uuid = if $saved == null {

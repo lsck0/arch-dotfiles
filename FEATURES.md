@@ -155,7 +155,7 @@ Every module under `configs/`, the owner's own in `configs/secrets/` aside. A pl
 | group | modules |
 |---|---|
 | `base` | `apparmor`, `boot/hardening`, `boot/luks`, `boot/remote-unlock`, `boot/sata`, `boot/sbctl`, `boot/systemd-boot`, `bootvine`, `cleanup`, `coredump`, `dot`, `endlessh`, `essentials`, `fail2ban`, `failure-notify`, `fprintd`, `fwupd`, `ghostmirror`, `hardening`, `hardware`, `i2c`, `keyboard`, `networkmanager`, `nftables`, `oomd`, `pacman`, `pam`, `protonvpn-netns`, `resolved`, `sandbox`, `smartd`, `ssh`, `systemd`, `tlp`, `tor`, `wazuh`, `wireguard`, `xdg`, `yubikey`, `zram` |
-| `core` | `alloy`, `btop`, `cli`, `fastfetch`, `gh`, `git`, `gnupg`, `herdr`, `locale`, `nas`, `ntfy`, `nushell`, `proton/pass`, `proton/sessions`, `proton/vpn`, `starship`, `syncthing`, `timezone-auto`, `tmux`, `toggles`, `trash`, `veracrypt`, `wallust`, `yazi`, `yt-dlp`, `zsh` |
+| `core` | `alloy`, `btop`, `cli`, `eduvpn`, `fastfetch`, `gh`, `git`, `gnupg`, `herdr`, `locale`, `nas`, `ntfy`, `nushell`, `proton/pass`, `proton/sessions`, `proton/vpn`, `starship`, `syncthing`, `timezone-auto`, `tmux`, `toggles`, `trash`, `veracrypt`, `wallust`, `yazi`, `yt-dlp`, `zsh` |
 | `creating` | `apps`, `audacity`, `blender`, `inkscape`, `manim`, `obs`, `openscad`, `v4l2loopback` |
 | `desktop` | `applications`, `bookokrat`, `chromium`, `color-grading`, `cursor`, `firefox`, `ghostty`, `gparted`, `graphics`, `gtk`, `hyprland`, `idle-guards`, `jdownloader`, `kdeconnect`, `kitty`, `lact`, `libreoffice`, `ly`, `mpv`, `nsxiv`, `obsidian`, `oomox`, `pipewire`, `plasma`, `portmaster`, `printing`, `qbittorrent`, `quickshell`, `qutebrowser`, `shimeji`, `tablet`, `thunderbird`, `tk`, `v4l-utils`, `xfce`, `zathura` |
 | `fonts` | `fonts` |
@@ -319,7 +319,7 @@ unset.
 | `desktop/ghostty.window_rows` | `int` | `35` | A new window's height in cells, kitty's too |
 | `desktop/ghostty.scroll_multiplier` | `float` | `1.5` | Mouse and touchpad scroll distance multiplier |
 | `desktop/gtk.button_layout` | `string` | `":"` | Client-side title bar buttons, gnome's button-layout form (left:right, e.g. close,minimize:) |
-| `desktop/hyprland.monitors` | `list<record>?` | detected | One hl.monitor per output: output, mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale |
+| `desktop/hyprland.monitors` | `list<record>?` | detected | One hl.monitor per output: output (a port, or desc:<description> for one monitor on any port), mode, position, scale, vrr (0 off, 1 on, 2 fullscreen, 3 fullscreen games; unset: the vrr option); detected from the connected outputs, any other output gets its preferred mode and an auto scale |
 | `desktop/hyprland.main_monitor` | `string?` | detected | The output holding workspace 1, the bar's notifications, steam's toasts and the tablet; detected: the internal panel, else the largest, leftmost on a tie |
 | `desktop/hyprland.bind_workspaces` | `bool` | `true` | Each workspace lives on its own monitor (the layout below); off, a workspace opens on the focused monitor |
 | `desktop/hyprland.workspaces` | `record?` | unset | Workspace to output; unset: the first ceil(10 / outputs) on the main monitor, the rest split over the others left to right |

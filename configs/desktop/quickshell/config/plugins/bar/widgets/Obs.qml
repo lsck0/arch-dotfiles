@@ -12,7 +12,7 @@ BarWidget {
     streaming: false, streamReconnecting: false, recording: false, recordPaused: false, streamSeconds: 0,
     recordSeconds: 0, streamBytes: 0, recordBytes: 0, congestion: 0, droppedFrames: 0, dropPct: 0, fps: 0, cpu: 0,
     freeDiskMb: 0, renderSkipped: 0, renderTotal: 0, encoderSkipped: 0, encoderTotal: 0,
-    scene: "", scenes: []
+    scene: "", scenes: [], layout: null
   })
   property var session: sessionEmpty
   property real sampleMs: 0
@@ -43,6 +43,14 @@ BarWidget {
     : (session.streaming && session.recording ? "LIVE+REC"
       : session.streaming ? "LIVE"
       : session.recording ? (session.recordPaused ? "REC PAUSED" : "REC") : "") + (session.streaming && degraded ? " !" : "")
+
+  // the stream layout's state, null on a collection without it; a paused timer has no endMs
+  readonly property var layout: session.layout
+  readonly property var layoutTimer: layout ? layout.timer : null
+  readonly property bool layoutPaused: layoutTimer !== null && layoutTimer.endMs === null
+  property real layoutNowMs: 0
+  readonly property real layoutLeftS: !layoutTimer ? 0
+    : Math.ceil(Math.max(0, layoutPaused ? layoutTimer.leftMs : layoutTimer.endMs - layoutNowMs) / 1000)
 
   // the timers keep a padded minute (05:03), so the pill does not widen at 10:00
   function clock(seconds) {
@@ -111,6 +119,54 @@ BarWidget {
     return Math.round(mul * 100) + "% " + (mul > 0 ? (20 * Math.log(mul) / Math.LN10).toFixed(1) : "-inf") + " dB"
   }
 
+  function layoutSend(change) {
+    console.assert(Util.isPlainObject(change), "layoutSend: takes a change, not", change)
+    console.assert(root.layout !== null, "layoutSend: this collection has no layout")
+    ObsProcess.send(Object.assign({ "cmd": "layout" }, change))
+  }
+
+  // a text of the layout: sent on enter or when the field is left, then shown as obs-status.nu stored it
+  component LayoutField: Row {
+    id: field
+    property string caption: ""
+    property string stored: ""
+    property var draft: null
+    signal entered(string text)
+
+    width: parent.width
+    spacing: Style.spacing.xs
+
+    Connections {
+      target: root
+      function onSessionChanged() {
+        console.assert(field.caption !== "", "onSessionChanged: a field without its name")
+        console.assert(typeof field.stored === "string", "onSessionChanged: no text stored for", field.caption)
+        if (!input.activeFocus) field.draft = null
+      }
+    }
+
+    Label {
+      width: Style.space(72)
+      anchors.verticalCenter: parent.verticalCenter
+      text: field.caption
+      dim: true
+      caption: true
+      font.capitalization: Font.AllUppercase
+    }
+
+    TextField {
+      id: input
+      width: parent.width - Style.space(72) - field.spacing
+      maximumLength: 80
+      onTextEdited: field.draft = text
+      onEditingFinished: if (field.draft !== null && field.draft !== field.stored) field.entered(field.draft)
+
+      Binding on text {
+        value: field.draft ?? field.stored
+      }
+    }
+  }
+
   moduleName: "obs"
   barPriority: 35
 
@@ -173,7 +229,16 @@ BarWidget {
     }
   }
 
+  Timer {
+    interval: 250
+    repeat: true
+    triggeredOnStart: true
+    running: obsPanel.shown && root.layoutTimer !== null && !root.layoutPaused
+    onTriggered: root.layoutNowMs = Date.now()
+  }
+
   HoverPanel {
+    id: obsPanel
     anchorWidget: root
     title: "OBS"
     implicitWidth: Style.panelWidth.normal
@@ -335,6 +400,83 @@ BarWidget {
           text: "> NO SCENES"
           dim: true
           caption: true
+        }
+
+        PanelSeparator { visible: root.layout !== null }
+
+        Column {
+          width: parent.width
+          spacing: Style.spacing.xs
+          visible: root.layout !== null
+
+          PanelSectionHeader { text: "Layout" }
+
+          StatRow {
+            label: "Timer"
+            value: root.layoutTimer ? root.clock(root.layoutLeftS) + (root.layoutPaused ? " paused" : "") : "--"
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.spacing.xs
+
+            TextField {
+              id: minutesInput
+              width: (parent.width - Style.spacing.xs * 2) / 3
+              text: "5"
+              inputMethodHints: Qt.ImhDigitsOnly
+              validator: IntValidator { bottom: 1; top: 600 }
+              onAccepted: startButton.clicked()
+            }
+
+            ActionButton {
+              id: startButton
+              text: "Start min"
+              enabled: minutesInput.acceptableInput
+              onClicked: root.layoutSend({ "timer": "start", "minutes": Number(minutesInput.text) })
+            }
+
+            ActionButton {
+              text: "Hide"
+              enabled: root.layoutTimer !== null
+              onClicked: root.layoutSend({ "timer": "hide" })
+            }
+          }
+
+          Row {
+            width: parent.width
+            spacing: Style.spacing.xs
+
+            ActionButton {
+              text: root.layoutPaused ? "Resume" : "Pause"
+              enabled: root.layoutTimer !== null
+              onClicked: root.layoutSend({ "timer": "pause" })
+            }
+
+            ActionButton {
+              text: "-1 min"
+              enabled: root.layoutTimer !== null
+              onClicked: root.layoutSend({ "timer": "move", "minutes": -1 })
+            }
+
+            ActionButton {
+              text: "+1 min"
+              enabled: root.layoutTimer !== null
+              onClicked: root.layoutSend({ "timer": "move", "minutes": 1 })
+            }
+          }
+
+          LayoutField {
+            caption: "Title"
+            stored: root.layout ? root.layout.subject : ""
+            onEntered: function(text) { root.layoutSend({ "subject": text }) }
+          }
+
+          LayoutField {
+            caption: "Twitch"
+            stored: root.layout ? root.layout.channel : ""
+            onEntered: function(text) { root.layoutSend({ "channel": text }) }
+          }
         }
 
         PanelSeparator { visible: root.mixerInputs.length > 0 }

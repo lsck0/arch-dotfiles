@@ -4,7 +4,7 @@
 use std/assert
 use module.nu [decls-flatten text-render]
 use mod.nu [system devtools-guard devtools-port-args]
-use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
+use ../networkmanager/scripts/lib/dispatch.nu [EDUVPN_IFACE VPN_IFACE]
 
 const HERE = path self .
 const UNIT = $HERE | path join services fw-egress.service
@@ -369,6 +369,41 @@ def time-window [rules: path]: nothing -> nothing {
     }
 }
 
+# Two datagrams out of LINK, one of them carrying MARK, then how many left it.
+const TUNNEL_PROBE = 'set -e
+ip link set lo up
+ip link add @LINK@ type dummy
+ip link set @LINK@ addrgenmode none
+ip addr add @HOST@/24 dev @LINK@
+ip link set @LINK@ up
+ip neigh add @PEER@ lladdr 02:00:5e:10:00:01 dev @LINK@
+nft -f @RULES@
+nft "add table inet probe; add chain inet probe stamp { type filter hook output priority -10; }"
+nft add rule inet probe stamp udp dport 51820 meta mark set @MARK@
+nft "add chain inet probe post { type filter hook postrouting priority 300; }"
+nft add rule inet probe post oifname @LINK@ counter
+for port in 53 51820; do bash -c "echo q > /dev/udp/@PEER@/$port" 2>/dev/null || true; done
+nft -j list chain inet probe post'
+
+def tunnel-egress [rules: path]: nothing -> nothing {
+    let cases = [
+        [what link mark sent];
+        ["inside eduvpn" $EDUVPN_IFACE 1 2]
+        ["eduvpn's own packets on a foreign uplink" d0 51860 1]
+        ["an unknown mark on a foreign uplink" d0 1 0]
+    ]
+    for c in $cases {
+        let script = $TUNNEL_PROBE | text-render {
+            LINK: $c.link HOST: $HOST_ADDRESS PEER: $PEER_ADDRESS RULES: $rules MARK: $c.mark
+        }
+        let r = ^unshare -rn bash -c $script | complete
+        assert equal $r.exit_code 0 $"($c.what): the probe failed: ($r.stderr)"
+        let sent = $r.stdout | from json | get nftables | where { $in.rule? != null } | get 0.rule.expr
+            | where { $in.counter? != null } | get 0.counter.packets
+        assert equal $sent $c.sent $"($c.what): ($sent) datagrams left"
+    }
+}
+
 def main [] {
     if (which nft unshare | length) < 2 or (^unshare -rn true | complete).exit_code != 0 {
         print --stderr "nftables.test: skipped: needs nft and unprivileged user namespaces"
@@ -378,7 +413,7 @@ def main [] {
     let dir = mktemp --directory --tmpdir dot-nftables-test-XXXXXX
     let trusted_network = $dir | path join trusted-network
     "eth9\n" | save $trusted_network
-    open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE} | save ($dir | path join fw-egress.nft)
+    open --raw $RULESET | text-render {VPN_IFACE: $VPN_IFACE EDUVPN_IFACE: $EDUVPN_IFACE} | save ($dir | path join fw-egress.nft)
     let command = load-command $UNIT egress $dir $trusted_network
     let rules = load $command []
 
@@ -390,6 +425,7 @@ def main [] {
     assert equal (set-elements $rules trusted_links) [eth9] "trusted_links did not take /run/trusted-network"
 
     time-window ($dir | path join fw-egress.nft)
+    tunnel-egress ($dir | path join fw-egress.nft)
 
     # a fresh install: no tor user, the switch still loads and pacman still gets out
     let shim = $dir | path join bin

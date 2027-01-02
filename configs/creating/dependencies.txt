@@ -1,1 +1,2 @@
-core                              # wallust palette.nu (audacity theme hook)
+core                              # wallust palette.nu (audacity theme hook), palette.nu and font.nu (obs layout)
+desktop unordered                 # obs-status.nu, the websocket client (obs)

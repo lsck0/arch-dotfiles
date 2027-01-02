@@ -9,6 +9,8 @@ export const LOCKDOWN_MARKER = "/run/persona-lockdown"
 export const TOR_ROUTER = "/usr/local/bin/tor-router"
 # core/proton/vpn's tunnel, the one source for every module, script and ruleset that names it
 export const VPN_IFACE = "proton0"
+# core/eduvpn's tunnel, named by the client itself (translation_domain in its variants.py)
+export const EDUVPN_IFACE = "eduVPN"
 
 # A call that cannot run reads as empty output here, and as a failure in ok: only an assertion tells the two apart.
 export def --wrapped out [...argv: string]: nothing -> string {

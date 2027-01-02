@@ -1,6 +1,6 @@
 use std/assert
 use module.nu *
-use ../networkmanager/scripts/lib/dispatch.nu [VPN_IFACE]
+use ../networkmanager/scripts/lib/dispatch.nu [EDUVPN_IFACE VPN_IFACE]
 
 # reads, not deps: the firewall never waits on another module's packages, a fresh install gets it from the first run
 export const meta = {packages: {native: [nftables]}, volatile: true, reads: [base/networkmanager base/ssh]}
@@ -105,7 +105,7 @@ export def system [cfg: record] {
         # the inbound lockdown holds from the first run, unless a trusted link already loaded fw-inbound
         (file-copy config/fw-lockdown.nft $"($DIR)/fw-lockdown.nft" --then [sh -c $LOCKDOWN_START])
         # the escape uids are filled in by the unit at start, so it never waits on tor being installed
-        (file-render config/fw-egress.nft $"($DIR)/fw-egress.nft" {VPN_IFACE: $VPN_IFACE}
+        (file-render config/fw-egress.nft $"($DIR)/fw-egress.nft" {VPN_IFACE: $VPN_IFACE EDUVPN_IFACE: $EDUVPN_IFACE}
             --then (unit-restart fw-egress.service --reload --if-running))
         (file-copy config/fw-egress-uids.hook $HOOK)
         # the owner uids are filled in by the unit at start, from the owners record the system layer keeps

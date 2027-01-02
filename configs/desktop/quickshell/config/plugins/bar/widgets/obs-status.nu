@@ -26,6 +26,14 @@ const COMMANDS = {
     saveReplay: [SaveReplayBuffer null]
     setScene: [SetCurrentProgramScene sceneName]
 }
+# the stream layout of creating/obs: its state is kept in obs, its pages take it as a browser event
+const LAYOUT_COLLECTION = "Layout"
+const LAYOUT_SLOT = {realm: OBS_WEBSOCKET_DATA_REALM_GLOBAL, slotName: dot-layout}
+const LAYOUT_EMPTY = {timer: null, subject: "", channel: ""}
+const LAYOUT_MINUTES_MAX = 600
+const LAYOUT_SUBJECT_MAX = 80
+const TWITCH_CHANNEL = '^[a-z0-9_]{0,25}$'
+const MINUTE_MS = 60_000
 const OP_HELLO = 0
 const OP_IDENTIFY = 1
 const OP_IDENTIFIED = 2
@@ -196,6 +204,72 @@ def timecode-seconds []: any -> int {
     $seconds
 }
 
+def layout-stored []: any -> record {
+    let stored = $in | get -o slotValue | default {}
+    assert (($stored | describe) =~ '^record') $"layout-stored: ($stored | describe) in obs's slot"
+    let state = $LAYOUT_EMPTY | merge $stored
+    assert ($state.channel =~ $TWITCH_CHANNEL) $"layout-stored: ($state.channel) is no channel"
+    $state
+}
+
+# The layout's state after a widget's command, null for one that changes nothing. A paused timer has no endMs.
+export def layout-next [state: record, message: record, now_ms: int]: nothing -> any {
+    assert (($state | columns | sort) == ($LAYOUT_EMPTY | columns | sort)) $"layout-next: a state of ($state | columns | to nuon)"
+    assert ($now_ms > 0) $"layout-next: the clock says ($now_ms)"
+    if $message.subject? != null {
+        return ($state | update subject ($message.subject | into string | str trim | str substring --grapheme-clusters 0..<$LAYOUT_SUBJECT_MAX))
+    }
+    if $message.channel? != null {
+        # a pasted address gives its last part
+        let channel = $message.channel | into string | str trim | str trim --right --char "/" | split row "/" | last | str lowercase
+        return (if $channel =~ $TWITCH_CHANNEL { $state | update channel $channel })
+    }
+
+    let minutes = try { $message.minutes | into int } catch { 0 }
+    let timer = $state.timer
+    if $message.timer? == start {
+        if $minutes not-in 1..$LAYOUT_MINUTES_MAX { return null }
+        let ms = $minutes * $MINUTE_MS
+        return ($state | update timer {totalMs: $ms, leftMs: $ms, endMs: ($now_ms + $ms)})
+    }
+    if $timer == null { return null }
+
+    let paused = $timer.endMs == null
+    let left = [0 (if $paused { $timer.leftMs } else { $timer.endMs - $now_ms })] | math max
+    match $message.timer? {
+        pause => ($state | update timer ($timer | merge {leftMs: $left, endMs: (if $paused { $now_ms + $left })}))
+        move => {
+            let moved = [0 ($left + $minutes * $MINUTE_MS)] | math max
+            let total = [$moved ($timer.totalMs + $minutes * $MINUTE_MS)] | math max
+            $state | update timer {totalMs: $total, leftMs: $moved, endMs: (if not $paused { $now_ms + $moved })}
+        }
+        hide => ($state | update timer null)
+        _ => null
+    }
+}
+
+# Stores the state a command gives in obs and sends it to the pages.
+def layout-apply [socket: int, message: record]: nothing -> nothing {
+    let state = request $socket GetPersistentData $LAYOUT_SLOT | layout-stored
+    let next = layout-next $state $message ((date now | into int) // 1_000_000)
+    if $next == null {
+        print --stderr $"obs-status: the layout takes no ($message | reject cmd | to nuon)"
+        return
+    }
+    assert ($next.timer?.leftMs? | default 0 | $in >= 0) $"layout-apply: a timer below zero: ($next | to nuon)"
+
+    assert ($next.channel =~ $TWITCH_CHANNEL) $"layout-apply: ($next.channel) is no channel"
+
+    let event = {event_name: $LAYOUT_SLOT.slotName, event_data: {state: $next}}
+    if (request $socket SetPersistentData ($LAYOUT_SLOT | insert slotValue $next)) == null {
+        print --stderr "obs-status: SetPersistentData rejected, the layout keeps its state"
+        return
+    }
+    if (request $socket CallVendorRequest {vendorName: "obs-browser", requestType: emit_event, requestData: $event}) == null {
+        print --stderr "obs-status: obs-browser took no event, the layout's pages keep their state"
+    }
+}
+
 # Two round trips: the inputs of the second are named by the first.
 export def snapshot [socket: int]: nothing -> record {
     let got = requests-batch $socket {
@@ -207,6 +281,8 @@ export def snapshot [socket: int]: nothing -> record {
         scene: {type: GetCurrentProgramScene}
         scenes: {type: GetSceneList}
         profile: {type: GetProfileList}
+        collection: {type: GetSceneCollectionList}
+        layout: {type: GetPersistentData, data: $LAYOUT_SLOT}
         apps: {type: GetInputList, data: {inputKind: $APP_CAPTURE_KIND}}
     }
     let stats = $got.stats | default {}
@@ -263,6 +339,8 @@ export def snapshot [socket: int]: nothing -> record {
         scene: ($scene.currentProgramSceneName? | default "")
         # obs lists scenes bottom first
         scenes: ($scenes.scenes? | default [] | reverse | get -o sceneName | compact --empty)
+        # null on a collection without the layout's pages
+        layout: (if $got.collection.currentSceneCollectionName? == $LAYOUT_COLLECTION { $got.layout | layout-stored })
         mutes: ($inputs | where mute != null | each {|i| [$i.label $i.mute] } | into record)
         volumes: ($inputs | where volume != null | each {|i| [$i.label ($i.volume | round-to 4)] } | into record)
     } | merge (if $record.outputActive? == true and $profile == $PROFILE_VIRTUALCAM {
@@ -294,6 +372,11 @@ def command-apply [socket: int, line: string]: nothing -> bool {
         }
         # the widget already moved its fader; a re-poll would fight a live drag
         return false
+    }
+
+    if $cmd == layout {
+        layout-apply $socket $message
+        return true
     }
 
     let entry = $COMMANDS | get -o $cmd
